@@ -1,0 +1,34 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-cirrus-bg: #111214;
+  --color-cirrus-secondary: #191B20;
+  --color-cirrus-card: #202329;
+  --color-cirrus-blue: #246BFD;
+  --color-cirrus-blue-hover: #1455FF;
+  --color-cirrus-light-blue: #B9DEFF;
+  --color-cirrus-muted: #A0A5B0;
+}
+
+@layer base {
+  html {
+    background-color: #111214;
+    color: #ffffff;
+    font-family: var(--font-sans);
+    scroll-padding-top: 5rem;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+}

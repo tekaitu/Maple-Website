@@ -1,0 +1,6 @@
+{
+  "name": "Cirrus Client",
+  "description": "Official website for Cirrus Client, a Minecraft client focused on performance, customization, and a clean user experience.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
