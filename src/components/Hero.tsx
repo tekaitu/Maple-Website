@@ -2,154 +2,15 @@ import {useState} from 'react';
 import {ExternalLinkType, siteConfig} from '../config/site';
 import {ActionLink} from './ActionLink';
 import {CirrusLogo} from './CirrusLogo';
+import {CirrusModMenu} from './CirrusModMenu';
 import {WindowsIcon, DiscordIcon} from './Icons';
 
 interface HeroProps {
   onExternalAction: (type: ExternalLinkType) => void;
 }
 
-type ModTabId = 'performance' | 'hud' | 'mods' | 'configs';
-
-interface MenuToggleItem {
-  id: string;
-  tab: ModTabId;
-  title: string;
-  subtitle: string;
-  enabled: boolean;
-}
-
-const MENU_TABS: {id: ModTabId; label: string}[] = [
-  {id: 'performance', label: 'Performance'},
-  {id: 'hud', label: 'HUD'},
-  {id: 'mods', label: 'Mods'},
-  {id: 'configs', label: 'Configs'},
-];
-
-const INITIAL_MENU_ITEMS: MenuToggleItem[] = [
-  {
-    id: 'hud-editor',
-    tab: 'hud',
-    title: 'HUD editor',
-    subtitle: 'Arrange on-screen elements',
-    enabled: true,
-  },
-  {
-    id: 'perf-options',
-    tab: 'hud',
-    title: 'Performance options',
-    subtitle: 'Tune the client for your setup',
-    enabled: true,
-  },
-  {
-    id: 'config-profiles',
-    tab: 'hud',
-    title: 'Config profiles',
-    subtitle: 'Save and switch setups',
-    enabled: false,
-  },
-  {
-    id: 'interface-layout',
-    tab: 'hud',
-    title: 'Interface',
-    subtitle: 'Menus and layout',
-    enabled: true,
-  },
-  {
-    id: 'frame-pacing',
-    tab: 'performance',
-    title: 'Frame pacing',
-    subtitle: 'Reduce frame-time spikes',
-    enabled: true,
-  },
-  {
-    id: 'entity-culling',
-    tab: 'performance',
-    title: 'Entity visibility',
-    subtitle: 'Skip off-screen rendering',
-    enabled: true,
-  },
-  {
-    id: 'chunk-updates',
-    tab: 'performance',
-    title: 'Chunk scheduling',
-    subtitle: 'Balanced background loading',
-    enabled: true,
-  },
-  {
-    id: 'low-overhead',
-    tab: 'performance',
-    title: 'Minimal overlay pass',
-    subtitle: 'Lightweight UI draw calls',
-    enabled: false,
-  },
-  {
-    id: 'fps-counter',
-    tab: 'mods',
-    title: 'Frame counter',
-    subtitle: 'Compact display module',
-    enabled: true,
-  },
-  {
-    id: 'keystrokes',
-    tab: 'mods',
-    title: 'Keystrokes',
-    subtitle: 'Live input display',
-    enabled: true,
-  },
-  {
-    id: 'coordinates',
-    tab: 'mods',
-    title: 'Coordinates',
-    subtitle: 'Clean world position text',
-    enabled: true,
-  },
-  {
-    id: 'optic-zoom',
-    tab: 'mods',
-    title: 'Optic zoom',
-    subtitle: 'Smooth keybind magnification',
-    enabled: false,
-  },
-  {
-    id: 'profile-default',
-    tab: 'configs',
-    title: 'Default profile',
-    subtitle: 'Balanced everyday layout',
-    enabled: true,
-  },
-  {
-    id: 'profile-minimal',
-    tab: 'configs',
-    title: 'Minimal HUD preset',
-    subtitle: 'Reduced screen elements',
-    enabled: false,
-  },
-  {
-    id: 'auto-backup',
-    tab: 'configs',
-    title: 'Local config sync',
-    subtitle: 'Preserve settings across updates',
-    enabled: true,
-  },
-  {
-    id: 'per-server',
-    tab: 'configs',
-    title: 'Server profiles',
-    subtitle: 'Auto-switch per server',
-    enabled: false,
-  },
-];
-
 export function Hero({onExternalAction}: HeroProps) {
   const [bgError, setBgError] = useState(false);
-  const [activeTab, setActiveTab] = useState<ModTabId>('hud');
-  const [menuItems, setMenuItems] = useState<MenuToggleItem[]>(INITIAL_MENU_ITEMS);
-
-  const toggleItem = (id: string) => {
-    setMenuItems((prev) =>
-      prev.map((item) => (item.id === id ? {...item, enabled: !item.enabled} : item)),
-    );
-  };
 
   const scrollToDownload = () => {
     const el = document.getElementById('download');
@@ -157,8 +18,6 @@ export function Hero({onExternalAction}: HeroProps) {
       el.scrollIntoView({behavior: 'smooth'});
     }
   };
-
-  const visibleItems = menuItems.filter((item) => item.tab === activeTab);
 
   return (
     <section
@@ -175,7 +34,6 @@ export function Hero({onExternalAction}: HeroProps) {
             onError={() => setBgError(true)}
             className="h-full w-full object-cover object-center opacity-55"
           />
-          {/* Directional dark scrims matching reference composition while preserving center corridor visibility */}
           <div className="absolute inset-0 bg-gradient-to-r from-[#111214]/95 via-[#111214]/45 to-[#111214]/85" />
           <div className="absolute inset-0 bg-gradient-to-b from-[#111214]/65 via-transparent to-[#111214]" />
         </div>
@@ -232,92 +90,9 @@ export function Hero({onExternalAction}: HeroProps) {
             </p>
           </div>
 
-          {/* Right column: Floating Cirrus Mod Menu interface preview */}
+          {/* Right column: Upgraded Cirrus Mod Menu */}
           <div className="lg:col-span-6 lg:pl-4">
-            <div className="overflow-hidden rounded-lg border border-white/12 bg-[#191B20]/95 shadow-2xl">
-              {/* Menu Titlebar */}
-              <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
-                <span className="font-display text-sm font-semibold text-white">
-                  Cirrus Mod Menu
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="h-2 w-2 rounded-[2px] bg-[#246BFD]"
-                />
-              </div>
-
-              {/* Menu Body: Sidebar + Settings Toggles */}
-              <div className="grid grid-cols-1 sm:grid-cols-12">
-                {/* Category sidebar */}
-                <div
-                  role="tablist"
-                  aria-label="Cirrus Mod Menu categories"
-                  className="flex flex-row gap-1 border-b border-white/[0.08] p-3 sm:col-span-4 sm:flex-col sm:border-r sm:border-b-0"
-                >
-                  {MENU_TABS.map((tab) => {
-                    const isActive = tab.id === activeTab;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={isActive}
-                        onClick={() => setActiveTab(tab.id)}
-                        className={`w-full rounded-md px-3 py-2 text-left text-xs font-medium transition-colors duration-150 whitespace-nowrap ${
-                          isActive
-                            ? 'bg-[#246BFD] text-white'
-                            : 'text-[#A0A5B0] hover:bg-[#202329] hover:text-white'
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Toggle rows */}
-                <div className="divide-y divide-white/[0.06] sm:col-span-8">
-                  {visibleItems.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-4 px-5 py-4"
-                    >
-                      <div>
-                        <div className="text-sm font-semibold text-white">
-                          {item.title}
-                        </div>
-                        <div className="mt-0.5 text-xs text-[#A0A5B0]">
-                          {item.subtitle}
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={item.enabled}
-                        aria-label={`Toggle ${item.title}`}
-                        onClick={() => toggleItem(item.id)}
-                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-md border transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B9DEFF] ${
-                          item.enabled
-                            ? 'border-[#3B7DFF] bg-[#246BFD]'
-                            : 'border-white/15 bg-[#202329]'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-4 w-4 rounded-sm bg-white transition-transform duration-150 ${
-                            item.enabled ? 'translate-x-6' : 'translate-x-1'
-                          }`}
-                        />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <p className="mt-3 text-xs text-[#A0A5B0]">
-              Interface preview. The final design may differ.
-            </p>
+            <CirrusModMenu />
           </div>
         </div>
       </div>

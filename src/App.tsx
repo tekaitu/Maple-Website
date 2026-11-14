@@ -8,12 +8,14 @@ import {DownloadSection} from './components/DownloadSection';
 import {FaqSection} from './components/FaqSection';
 import {Footer} from './components/Footer';
 import {ActionNoticeModal} from './components/ActionNoticeModal';
+import {ScrollProgressBar} from './components/ScrollProgressBar';
 
 export default function App() {
   const [modalLinkType, setModalLinkType] = useState<ExternalLinkType | null>(null);
 
   return (
     <div className="min-h-screen bg-[#111214] text-white">
+      <ScrollProgressBar />
       <Navbar onExternalAction={setModalLinkType} />
 
       <main>
