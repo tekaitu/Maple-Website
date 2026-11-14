@@ -35,6 +35,12 @@ export function Footer({onExternalAction}: FooterProps) {
             >
               Download
             </a>
+            <a
+              href="#changelog"
+              className="font-medium text-[#A0A5B0] transition-colors duration-150 hover:text-white"
+            >
+              Changelog
+            </a>
             <ActionLink
               linkType="githubRepo"
               onMissingLink={onExternalAction}

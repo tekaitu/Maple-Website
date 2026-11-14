@@ -1,4 +1,5 @@
 import {useState} from 'react';
+import {motion, useReducedMotion} from 'motion/react';
 import {ExternalLinkType, siteConfig} from '../config/site';
 import {ActionLink} from './ActionLink';
 import {CirrusLogo} from './CirrusLogo';
@@ -11,6 +12,7 @@ interface HeroProps {
 
 export function Hero({onExternalAction}: HeroProps) {
   const [bgError, setBgError] = useState(false);
+  const shouldReduceMotion = useReducedMotion();
 
   const scrollToDownload = () => {
     const el = document.getElementById('download');
@@ -24,7 +26,7 @@ export function Hero({onExternalAction}: HeroProps) {
       id="home"
       className="relative overflow-hidden bg-[#111214] pt-16 pb-20 sm:pt-24 sm:pb-28"
     >
-      {/* Full-bleed Hero background image (first uploaded Minecraft screenshot) */}
+      {/* Full-bleed Hero background image */}
       {!bgError && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
           <img
@@ -42,7 +44,12 @@ export function Hero({onExternalAction}: HeroProps) {
       <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-10">
           {/* Left column: Brand lockup, headline, CTAs */}
-          <div className="lg:col-span-6">
+          <motion.div
+            initial={shouldReduceMotion ? undefined : {opacity: 0, y: 18}}
+            animate={{opacity: 1, y: 0}}
+            transition={{duration: 0.42, ease: [0.16, 1, 0.3, 1]}}
+            className="lg:col-span-6"
+          >
             <div className="inline-flex items-center gap-4">
               <CirrusLogo size="lg" className="h-14 w-14 sm:h-16 sm:w-16" />
               <div className="flex flex-col">
@@ -88,12 +95,17 @@ export function Hero({onExternalAction}: HeroProps) {
             <p className="mt-6 text-xs text-[#A0A5B0]">
               Available on Windows. Linux is in development.
             </p>
-          </div>
+          </motion.div>
 
           {/* Right column: Upgraded Cirrus Mod Menu */}
-          <div className="lg:col-span-6 lg:pl-4">
+          <motion.div
+            initial={shouldReduceMotion ? undefined : {opacity: 0, y: 20}}
+            animate={{opacity: 1, y: 0}}
+            transition={{duration: 0.48, delay: 0.08, ease: [0.16, 1, 0.3, 1]}}
+            className="lg:col-span-6 lg:pl-4"
+          >
             <CirrusModMenu />
-          </div>
+          </motion.div>
         </div>
       </div>
     </section>

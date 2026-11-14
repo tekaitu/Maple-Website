@@ -15,15 +15,21 @@ const sanitizeUrl = (value: string | undefined): string | null => {
   }
 };
 
+const DEFAULT_GITHUB_REPO = 'https://github.com/tekaitu/Cirrus-Client';
+const DEFAULT_GITHUB_RELEASES = 'https://github.com/tekaitu/Cirrus-Client/releases';
+
 export const siteConfig = {
   name: 'Cirrus Client',
   tagline: 'A Better Way to Experience Minecraft.',
   description:
     'Built around performance, clean customization, and a modern interface that stays out of your way.',
   links: {
-    windowsDownload: sanitizeUrl(import.meta.env.VITE_WINDOWS_DOWNLOAD_URL),
-    githubReleases: sanitizeUrl(import.meta.env.VITE_GITHUB_RELEASES_URL),
-    githubRepo: sanitizeUrl(import.meta.env.VITE_GITHUB_REPO_URL),
+    windowsDownload:
+      sanitizeUrl(import.meta.env.VITE_WINDOWS_DOWNLOAD_URL) ?? DEFAULT_GITHUB_RELEASES,
+    githubReleases:
+      sanitizeUrl(import.meta.env.VITE_GITHUB_RELEASES_URL) ?? DEFAULT_GITHUB_RELEASES,
+    githubRepo:
+      sanitizeUrl(import.meta.env.VITE_GITHUB_REPO_URL) ?? DEFAULT_GITHUB_REPO,
     discord: sanitizeUrl(import.meta.env.VITE_DISCORD_INVITE_URL),
   },
   envVarNames: {
@@ -39,6 +45,24 @@ export const siteConfig = {
     clientPreview: '/assets/aistudio/2026-11-14_13.55.07_a3e02b1a.png',
   },
 } as const;
+
+export const getGitHubRepoSlug = (): string | null => {
+  const candidate = siteConfig.links.githubRepo ?? siteConfig.links.githubReleases;
+  if (!candidate) return null;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.hostname !== 'github.com' && parsed.hostname !== 'www.github.com') {
+      return null;
+    }
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    if (segments.length >= 2) {
+      return `${segments[0]}/${segments[1].replace(/\.git$/, '')}`;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
 
 export interface FeatureItem {
   id: string;
