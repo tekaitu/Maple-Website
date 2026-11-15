@@ -31,6 +31,7 @@ export const siteConfig = {
     githubRepo:
       sanitizeUrl(import.meta.env.VITE_GITHUB_REPO_URL) ?? DEFAULT_GITHUB_REPO,
     discord: sanitizeUrl(import.meta.env.VITE_DISCORD_INVITE_URL),
+    discordGuildId: '1570898740896731186',
   },
   envVarNames: {
     windowsDownload: 'VITE_WINDOWS_DOWNLOAD_URL',

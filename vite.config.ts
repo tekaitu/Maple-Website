@@ -2,13 +2,25 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {defineConfig} from 'vite';
+import {defineConfig, type Plugin} from 'vite';
+import minecraftSkinHandler from './api/minecraft-skin.ts';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
+function minecraftSkinDevPlugin(): Plugin {
+  return {
+    name: 'cirrus-minecraft-skin-api',
+    configureServer(server) {
+      server.middlewares.use('/api/minecraft-skin', (req, res) => {
+        void minecraftSkinHandler(req, res);
+      });
+    },
+  };
+}
+
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), minecraftSkinDevPlugin()],
     resolve: {
       alias: {
         '@': rootDir,

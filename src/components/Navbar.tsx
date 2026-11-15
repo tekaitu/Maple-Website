@@ -11,6 +11,7 @@ interface NavbarProps {
 
 const NAV_ITEMS = [
   {label: 'Home', href: '#home'},
+  {label: '3D Stage', href: '#stage'},
   {label: 'Features', href: '#features'},
   {label: 'Download', href: '#download'},
   {label: 'Changelog', href: '#changelog'},

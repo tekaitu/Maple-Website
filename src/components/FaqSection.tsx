@@ -13,7 +13,10 @@ export function FaqSection() {
   };
 
   return (
-    <section id="faq" className="bg-[#111214] py-20 sm:py-24">
+    <section
+      id="faq"
+      className="border-t border-white/[0.08] bg-[#191B20] py-20 sm:py-24"
+    >
       <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
         <Reveal>
           <div>
@@ -29,7 +32,7 @@ export function FaqSection() {
         </Reveal>
 
         <Reveal delay={0.08}>
-          <div className="mt-10 divide-y divide-white/[0.08] rounded-lg border border-white/[0.08] bg-[#191B20]">
+          <div className="mt-10 divide-y divide-white/[0.08] rounded-lg border border-white/[0.08] bg-[#202329]">
             {FAQS.map((item) => {
               const isOpen = openId === item.id;
               const buttonId = `faq-btn-${item.id}`;
