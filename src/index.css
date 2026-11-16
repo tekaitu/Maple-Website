@@ -1,34 +1,58 @@
 @import "tailwindcss";
 
-@theme {
-  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+@custom-variant dark (&:where(.dark, .dark *));
 
-  --color-cirrus-bg: #111214;
-  --color-cirrus-secondary: #191B20;
-  --color-cirrus-card: #202329;
-  --color-cirrus-blue: #246BFD;
-  --color-cirrus-blue-hover: #1455FF;
-  --color-cirrus-light-blue: #B9DEFF;
-  --color-cirrus-muted: #A0A5B0;
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
   html {
-    background-color: #111214;
+    background-color: #e8eeff;
+    color: #0f172a;
+  }
+
+  html.dark {
+    background-color: #0e1117;
     color: #ffffff;
-    font-family: var(--font-sans);
-    scroll-padding-top: 5rem;
   }
 
-  h1, h2, h3, h4, h5, h6 {
-    font-family: var(--font-display);
+  body {
+    overflow-x: hidden;
   }
+}
 
-  @media (prefers-reduced-motion: reduce) {
-    html {
-      scroll-behavior: auto;
-    }
+@keyframes cirrus-marquee-rtl {
+  0% {
+    transform: translate3d(0, 0, 0);
   }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes cirrus-marquee-ltr {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.cirrus-marquee-track-rtl {
+  animation: cirrus-marquee-rtl 17s linear infinite;
+  will-change: transform;
+}
+
+.cirrus-marquee-track-ltr {
+  animation: cirrus-marquee-ltr 16s linear infinite;
+  will-change: transform;
+}
+
+.cirrus-marquee-group:hover .cirrus-marquee-track-rtl,
+.cirrus-marquee-group:hover .cirrus-marquee-track-ltr {
+  animation-play-state: paused;
 }

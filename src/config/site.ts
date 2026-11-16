@@ -1,36 +1,33 @@
-export type ExternalLinkType = 'windowsDownload' | 'githubReleases' | 'githubRepo' | 'discord';
+export type ExternalLinkType =
+  | 'windowsDownload'
+  | 'githubReleases'
+  | 'githubRepo'
+  | 'discord';
 
-const sanitizeUrl = (value: string | undefined): string | null => {
-  if (!value) return null;
+const trimEnv = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null;
   const trimmed = value.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-      return parsed.toString();
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  return trimmed.length > 0 ? trimmed : null;
 };
 
 const DEFAULT_GITHUB_REPO = 'https://github.com/tekaitu/Cirrus-Client';
 const DEFAULT_GITHUB_RELEASES = 'https://github.com/tekaitu/Cirrus-Client/releases';
 
 export const siteConfig = {
-  name: 'Cirrus Client',
-  tagline: 'A Better Way to Experience Minecraft.',
-  description:
-    'Built around performance, clean customization, and a modern interface that stays out of your way.',
+  brand: {
+    name: 'Cirrus Client',
+    shortName: 'Cirrus',
+  },
+  assets: {
+    logoMark: '/assets/aistudio/793ed65f-391d-4e86-a404-9ea120bb4e99_4163797a.png',
+    heroBackdrop: '/assets/aistudio/2026-09-11_09.32.41_9d95d84b.webp',
+    showcaseScreenshot: '/assets/aistudio/2026-11-14_13.55.07_a3e02b1a.png',
+  },
   links: {
-    windowsDownload:
-      sanitizeUrl(import.meta.env.VITE_WINDOWS_DOWNLOAD_URL) ?? DEFAULT_GITHUB_RELEASES,
-    githubReleases:
-      sanitizeUrl(import.meta.env.VITE_GITHUB_RELEASES_URL) ?? DEFAULT_GITHUB_RELEASES,
-    githubRepo:
-      sanitizeUrl(import.meta.env.VITE_GITHUB_REPO_URL) ?? DEFAULT_GITHUB_REPO,
-    discord: sanitizeUrl(import.meta.env.VITE_DISCORD_INVITE_URL),
+    windowsDownload: trimEnv(import.meta.env.VITE_WINDOWS_DOWNLOAD_URL) ?? DEFAULT_GITHUB_RELEASES,
+    githubReleases: trimEnv(import.meta.env.VITE_GITHUB_RELEASES_URL) ?? DEFAULT_GITHUB_RELEASES,
+    githubRepo: trimEnv(import.meta.env.VITE_GITHUB_REPO_URL) ?? DEFAULT_GITHUB_REPO,
+    discord: trimEnv(import.meta.env.VITE_DISCORD_INVITE_URL),
     discordGuildId: '1570898740896731186',
   },
   envVarNames: {
@@ -38,32 +35,15 @@ export const siteConfig = {
     githubReleases: 'VITE_GITHUB_RELEASES_URL',
     githubRepo: 'VITE_GITHUB_REPO_URL',
     discord: 'VITE_DISCORD_INVITE_URL',
-  } satisfies Record<ExternalLinkType, string>,
-  assets: {
-    logoMark: '/assets/aistudio/2fcbd221-c65f-4236-b58e-d26608e451a0_7617f9d4.png',
-    wordmarkBanner: '/assets/aistudio/a67adfd5-be68-49ec-88a5-c77a408dae38_8213d798.png',
-    websiteBackground: '/assets/aistudio/2026-09-11_09.32.41_9d95d84b.webp',
-    clientPreview: '/assets/aistudio/2026-11-14_13.55.07_a3e02b1a.png',
   },
 } as const;
 
-export const getGitHubRepoSlug = (): string | null => {
-  const candidate = siteConfig.links.githubRepo ?? siteConfig.links.githubReleases;
-  if (!candidate) return null;
-  try {
-    const parsed = new URL(candidate);
-    if (parsed.hostname !== 'github.com' && parsed.hostname !== 'www.github.com') {
-      return null;
-    }
-    const segments = parsed.pathname.split('/').filter(Boolean);
-    if (segments.length >= 2) {
-      return `${segments[0]}/${segments[1].replace(/\.git$/, '')}`;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-};
+export function getGitHubRepoSlug(): string | null {
+  const url = siteConfig.links.githubRepo;
+  if (!url) return null;
+  const match = url.match(/github\.com\/([^/]+\/[^/?#]+)/i);
+  return match ? match[1].replace(/\.git$/i, '') : null;
+}
 
 export interface FeatureItem {
   id: string;
@@ -78,52 +58,52 @@ export const FEATURES: FeatureItem[] = [
   {
     id: 'performance',
     index: '01',
-    title: 'Performance-Focused Experience',
+    title: 'Tuned Performance Pipeline',
     description:
-      'Engineered to keep frame pacing steady and cut unnecessary overhead so Minecraft stays responsive in busy worlds and multiplayer lobbies.',
-    detail: 'Lightweight runtime architecture without bloated background services.',
+      'Engineered to keep frame pacing smooth and responsive during intensive PvP, hub lobbies, and custom packs.',
+    detail: 'Minimal overhead & clean tick execution',
     spanWide: true,
   },
   {
     id: 'hud',
     index: '02',
-    title: 'Customizable HUD',
+    title: 'Modular HUD Editor',
     description:
-      'Arrange, resize, and toggle on-screen elements cleanly so you only see the information you actually use.',
-    detail: 'Snap-aligned layout positioning with instant visibility toggles.',
+      'Snap, scale, and arrange FPS, Ping, Keystrokes, and Armor status overlays cleanly anywhere on your screen.',
+    detail: 'Pixel-crisp alignment with live preview',
   },
   {
     id: 'mod-menu',
     index: '03',
-    title: 'Advanced Mod Menu',
+    title: 'Structured Mod Menu',
     description:
-      'Browse, search, and configure built-in modules inside an organized overlay designed for quick mid-game adjustments.',
-    detail: 'Structured categories and per-module settings in one place.',
+      'Toggle modules and fine-tune visual or PvP settings inside a fast, distraction-free menu layout.',
+    detail: 'Categorized tabs with instant toggles',
   },
   {
     id: 'configs',
     index: '04',
-    title: 'Personalized Configurations',
+    title: 'All Minecraft Versions',
     description:
-      'Keep dedicated configuration profiles for different servers or playstyles and switch between them whenever you need.',
-    detail: 'Portable profile management for your HUD and module preferences.',
+      'Save separate HUD layouts and module presets and launch seamlessly across every supported Minecraft version from 1.8.9 to 1.21.4+.',
+    detail: 'Full legacy & modern version support',
   },
   {
     id: 'interface',
     index: '05',
-    title: 'Clean & Modern Interface',
+    title: 'Cirrus Nametag Badges',
     description:
-      'A restrained dark interface built with clear hierarchy, legible typography, and responsive controls instead of visual noise.',
-    detail: 'Consistent design language across both the launcher and in-game menus.',
-    spanWide: true,
+      'Spot other Cirrus Client players in-game with a crisp Cirrus emblem rendered cleanly beside their nametag.',
+    detail: 'Lightweight badge sync across sessions',
   },
   {
     id: 'updates',
     index: '06',
-    title: 'Easy Installation & Updates',
+    title: 'GitHub Releases Delivery',
     description:
-      'Get started quickly with the Windows release packaged on GitHub Releases and stay current with straightforward updates.',
-    detail: 'Direct Windows installer distribution via GitHub Releases.',
+      'Open-source builds and transparent changelogs published straight through official GitHub Releases.',
+    detail: 'Verifiable builds from tekaitu/Cirrus-Client',
+    spanWide: true,
   },
 ];
 
@@ -135,33 +115,33 @@ export interface FaqItem {
 
 export const FAQS: FaqItem[] = [
   {
-    id: 'what-is-cirrus',
-    question: 'What is Cirrus Client?',
+    id: 'versions',
+    question: 'Which Minecraft versions does Cirrus Client support?',
     answer:
-      'Cirrus Client is a Minecraft client focused on performance, customization, and a clean, modern user experience. It brings together a customizable HUD, an organized mod menu, and profile-based configurations in a streamlined interface.',
+      'Cirrus Client supports all major Minecraft versions from classic 1.8.9 PvP through 1.12.2, 1.20.x, and the latest 1.21.4+ releases with unified HUD profiles and performance optimizations.',
   },
   {
-    id: 'supported-versions',
-    question: 'Which Minecraft versions are supported?',
+    id: 'platform',
+    question: 'Which operating systems are supported right now?',
     answer:
-      'Supported Minecraft: Java Edition versions are listed directly with each release notes entry on GitHub Releases. Check the latest Windows release or join the official Discord server for up-to-date version compatibility.',
+      'Cirrus Client currently ships Windows 10 and Windows 11 (64-bit) builds via GitHub Releases. Native Linux desktop support is actively in development and will be released once testing is complete.',
   },
   {
-    id: 'how-to-install',
-    question: 'How do I install it?',
+    id: 'launcher-status',
+    question: 'What stage is the Cirrus Launcher currently in?',
     answer:
-      'Click the Windows download button in the Download section to get the latest stable Windows release from GitHub Releases. Run the installer, follow the setup steps, sign in with your Minecraft account, and launch the game.',
+      'The standalone Cirrus Launcher is in early alpha and under active development. Official releases, changelogs, and bug fixes are tracked on GitHub Releases and in the community Discord.',
   },
   {
-    id: 'is-it-free',
-    question: 'Is Cirrus Client free?',
+    id: 'open-source',
+    question: 'Where can I inspect the source code and downloads?',
     answer:
-      'Yes. Cirrus Client is free to download and use on Windows.',
+      'All public releases and source updates are hosted on the tekaitu/Cirrus-Client GitHub repository. You can verify releases and read release notes directly on GitHub.',
   },
   {
-    id: 'linux-support',
-    question: 'When will Linux support arrive?',
+    id: 'support',
+    question: 'How do I report a bug or request a module?',
     answer:
-      'Native Linux support is currently in active development. We do not have a confirmed release date yet—progress updates and release announcements will be shared on GitHub Releases and in the Cirrus Client Discord.',
+      'Join the Cirrus Client Discord server or open an issue on the GitHub repository with screenshots, your Minecraft version, and steps to reproduce.',
   },
 ];

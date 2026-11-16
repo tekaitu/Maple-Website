@@ -49,7 +49,7 @@ export function PlayerStageSection() {
     const scene = new THREE.Scene();
 
     const camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 45);
-    camera.position.set(1.12, 1.38, 3.62);
+    camera.position.set(1.08, 1.36, 3.85);
 
     const renderer = new THREE.WebGLRenderer({
       alpha: true,
@@ -59,7 +59,7 @@ export function PlayerStageSection() {
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NeutralToneMapping;
-    renderer.toneMappingExposure = 0.96;
+    renderer.toneMappingExposure = 1.0;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
@@ -74,14 +74,13 @@ export function PlayerStageSection() {
     scene.environment = envTexture;
     pmremGenerator.dispose();
 
-    // Even neutral ambient base preserving true texture pigment in light & shadow
-    const hemiLight = new THREE.HemisphereLight(0xeef4ff, 0x222834, 0.62);
+    // Balanced studio lighting keeping skin pigments natural and vivid without washout
+    const hemiLight = new THREE.HemisphereLight(0xf3f7ff, 0x222630, 0.78);
     scene.add(hemiLight);
 
-    // Calibrated key light casting soft shadows without blowing out light skin or hair colors
-    const keyLight = new THREE.DirectionalLight(0xfffaf2, 1.35);
-    keyLight.position.set(2.1, 3.6, 3.1);
-    keyLight.target.position.set(0, 1.0, 0);
+    const keyLight = new THREE.DirectionalLight(0xfff8f0, 1.35);
+    keyLight.position.set(2.0, 2.75, 3.2);
+    keyLight.target.position.set(0, 1.05, 0);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.width = 2048;
     keyLight.shadow.mapSize.height = 2048;
@@ -92,21 +91,19 @@ export function PlayerStageSection() {
     keyLight.shadow.camera.right = d;
     keyLight.shadow.camera.top = d;
     keyLight.shadow.camera.bottom = -d;
-    keyLight.shadow.bias = -0.00012;
-    keyLight.shadow.normalBias = 0.0018;
-    keyLight.shadow.radius = 1.3;
+    keyLight.shadow.bias = -0.0001;
+    keyLight.shadow.normalBias = 0.0014;
+    keyLight.shadow.radius = 1.1;
     scene.add(keyLight);
     scene.add(keyLight.target);
 
-    // Subtle soft fill preserving facial & outfit detail on the shadow side
-    const fillLight = new THREE.DirectionalLight(0xdce8ff, 0.48);
-    fillLight.position.set(-2.4, 1.7, 2.2);
+    const fillLight = new THREE.DirectionalLight(0xdce8ff, 0.58);
+    fillLight.position.set(-2.5, 1.7, 2.4);
     scene.add(fillLight);
 
-    // Subtle back rim separating hair and cape cleanly off the dark backdrop
-    const backRimLight = new THREE.DirectionalLight(0xd4e8ff, 0.65);
-    backRimLight.position.set(0.6, 2.4, -3.1);
-    scene.add(backRimLight);
+    const rimLight = new THREE.DirectionalLight(0x9ec5ff, 0.76);
+    rimLight.position.set(-1.1, 2.7, -3.0);
+    scene.add(rimLight);
 
     const characterRig = createMinecraftCharacterRig({
       canvas: createOvilyFallbackSkinCanvas(),
@@ -114,7 +111,7 @@ export function PlayerStageSection() {
       variant: 'slim',
       source: 'fallback',
     });
-    characterRig.bodyPivot.rotation.y = -0.34;
+    characterRig.bodyPivot.rotation.y = -0.3;
 
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
     const stage = createPedestalStageGroup(maxAnisotropy, envTexture);
@@ -127,7 +124,7 @@ export function PlayerStageSection() {
     nametagRef.current = nametag;
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 1.08, 0);
+    controls.target.set(0, 1.04, 0);
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.06;
     controls.enablePan = false;
@@ -173,7 +170,7 @@ export function PlayerStageSection() {
       pointerDownActive = true;
     };
 
-    const onPointerMove = (e: PointerEvent) => {
+    const onCanvasPointerMove = (e: PointerEvent) => {
       if (isSoftwareGl) return;
       const hoveringChar = isHittingCharacter(e.clientX, e.clientY);
       renderer.domElement.style.cursor = hoveringChar ? 'pointer' : '';
@@ -193,7 +190,7 @@ export function PlayerStageSection() {
     };
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
-    renderer.domElement.addEventListener('pointermove', onPointerMove);
+    renderer.domElement.addEventListener('pointermove', onCanvasPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointercancel', onPointerCancel);
 
@@ -267,11 +264,11 @@ export function PlayerStageSection() {
       characterRig.bodyPivot.position.y = jumpY;
       characterRig.bodyPivot.scale.set(squashXZ, squashY, squashXZ);
 
-      characterRig.headPivot.rotation.y = 0.14 + sway * 0.025;
-      characterRig.headPivot.rotation.x = 0.03 + breath * 0.015 - jumpArc * 0.08;
-      characterRig.rightArmPivot.rotation.x = 0.06 + breath * 0.024 - jumpArc * 0.34;
+      characterRig.headPivot.rotation.y = 0.16 + sway * 0.03;
+      characterRig.headPivot.rotation.x = 0.02 + breath * 0.016 - jumpArc * 0.08;
+      characterRig.rightArmPivot.rotation.x = 0.05 + breath * 0.024 - jumpArc * 0.34;
       characterRig.rightArmPivot.rotation.z = -0.045 - breath * 0.012 - jumpArc * 0.16;
-      characterRig.leftArmPivot.rotation.x = -0.1 + breath * 0.024 + jumpArc * 0.3;
+      characterRig.leftArmPivot.rotation.x = -0.08 + breath * 0.024 + jumpArc * 0.3;
       characterRig.leftArmPivot.rotation.z = 0.05 + breath * 0.012 + jumpArc * 0.16;
       characterRig.rightLegPivot.rotation.x = -0.035 + jumpArc * 0.24;
       characterRig.leftLegPivot.rotation.x = 0.035 - jumpArc * 0.22;
@@ -302,7 +299,7 @@ export function PlayerStageSection() {
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer.domElement.removeEventListener('pointermove', onCanvasPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
       resizeObserver.disconnect();
@@ -371,47 +368,51 @@ export function PlayerStageSection() {
   };
 
   return (
-    <section id="stage" className="bg-[#111214] py-20 sm:py-24">
+    <section id="stage" className="py-20 sm:py-24">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <Reveal>
           <div className="mx-auto max-w-xl text-center">
-            <p className="text-sm font-medium text-[#B9DEFF]">In-Game Nametag Preview</p>
-            <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-white sm:text-4xl text-balance">
+            <p className="text-sm font-semibold text-[#246BFD] dark:text-[#689BFF]">
+              In-Game Nametag Preview
+            </p>
+            <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
               Preview your skin &amp; Cirrus icon.
             </h2>
-            <p className="mt-3 text-sm leading-relaxed text-[#A0A5B0]">
+            <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-[#A0A5B0]">
               Enter a Minecraft username below — drag to orbit or click your character to jump.
             </p>
           </div>
         </Reveal>
 
-        <div
-          ref={canvasMountRef}
-          aria-label={`Interactive 3D Minecraft character stage for ${activeUsername}`}
-          className="mx-auto mt-4 h-[480px] w-full max-w-3xl cursor-grab active:cursor-grabbing sm:h-[540px]"
-        />
-
-        <form
-          onSubmit={handleUsernameSubmit}
-          className="mx-auto mt-2 flex max-w-xs items-center gap-2 rounded-md border border-white/[0.1] bg-[#191B20] p-1.5"
-        >
-          <input
-            type="text"
-            value={inputUsername}
-            onChange={(e) => handleInputChange(e.target.value)}
-            maxLength={16}
-            aria-label="Minecraft username"
-            placeholder="Username (e.g. ovily)"
-            className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 font-mono text-xs text-white placeholder-[#A0A5B0]/60 focus:outline-none"
+        <div className="mx-auto mt-8 max-w-3xl overflow-hidden rounded-2xl border border-[#246BFD]/18 bg-[#11131B] p-4 shadow-[0_24px_64px_rgba(15,23,42,0.16)] sm:p-6 dark:border-white/[0.1] dark:shadow-[0_24px_64px_rgba(0,0,0,0.55)]">
+          <div
+            ref={canvasMountRef}
+            aria-label={`Interactive 3D Minecraft character stage for ${activeUsername}`}
+            className="h-[460px] w-full cursor-grab active:cursor-grabbing sm:h-[520px]"
           />
-          <button
-            type="submit"
-            disabled={isLoadingSkin}
-            className="shrink-0 rounded bg-[#246BFD] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1455FF] disabled:opacity-60"
+
+          <form
+            onSubmit={handleUsernameSubmit}
+            className="mx-auto mt-3 flex max-w-xs items-center gap-2 rounded-lg border border-white/[0.12] bg-[#191C26] p-1.5"
           >
-            {isLoadingSkin ? 'Loading...' : 'Preview'}
-          </button>
-        </form>
+            <input
+              type="text"
+              value={inputUsername}
+              onChange={(e) => handleInputChange(e.target.value)}
+              maxLength={16}
+              aria-label="Minecraft username"
+              placeholder="Username (e.g. ovily)"
+              className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 font-mono text-xs text-white placeholder-[#A0A5B0]/60 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={isLoadingSkin}
+              className="shrink-0 rounded-md bg-[#246BFD] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1455FF] disabled:opacity-60"
+            >
+              {isLoadingSkin ? 'Loading...' : 'Preview'}
+            </button>
+          </form>
+        </div>
       </div>
     </section>
   );

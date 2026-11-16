@@ -1,873 +1,13 @@
 import * as THREE from 'three';
-import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {siteConfig} from '../config/site';
 
-export type SkinModelVariant = 'classic' | 'slim';
+export type SkinVariant = 'classic' | 'slim';
 
-export interface LoadedSkinResult {
+export interface MinecraftSkinData {
   canvas: HTMLCanvasElement;
   capeCanvas: HTMLCanvasElement | null;
-  variant: SkinModelVariant;
+  variant: SkinVariant;
   source: 'mojang' | 'fallback';
-}
-
-const SKIN_PIXEL_SCALE = 0.0625; // 16px = 1 world unit -> 32px tall player = 2.0 units
-
-/**
- * Sets UV coordinates on a Three.js BoxGeometry to sample a Mojang skin/cape texture net.
- * BoxGeometry face order: 0:+X (char left), 1:-X (char right), 2:+Y (top), 3:-Y (bottom), 4:+Z (front), 5:-Z (back).
- */
-function setBoxUVs(
-  geometry: THREE.BoxGeometry,
-  u: number,
-  v: number,
-  w: number,
-  h: number,
-  d: number,
-  texW = 64,
-  texH = 64,
-  swapFrontBack = false,
-): void {
-  const uvAttr = geometry.attributes.uv as THREE.BufferAttribute;
-  const indexAttr = geometry.index;
-  const visited = new Uint8Array(uvAttr.count);
-
-  const mapFace = (
-    faceIndex: number,
-    px: number,
-    py: number,
-    pw: number,
-    ph: number,
-    flipX = false,
-    flipY = false,
-  ) => {
-    const u0 = px / texW;
-    const u1 = (px + pw) / texW;
-    const v1 = 1 - py / texH;
-    const v0 = 1 - (py + ph) / texH;
-
-    const left = flipX ? u1 : u0;
-    const right = flipX ? u0 : u1;
-    const top = flipY ? v0 : v1;
-    const bottom = flipY ? v1 : v0;
-
-    const group = geometry.groups[faceIndex];
-    if (group && indexAttr) {
-      const end = group.start + group.count;
-      for (let i = group.start; i < end; i++) {
-        const vIdx = indexAttr.getX(i);
-        if (visited[vIdx]) continue;
-        visited[vIdx] = 1;
-        const rawU = uvAttr.getX(vIdx);
-        const rawV = uvAttr.getY(vIdx);
-        uvAttr.setXY(
-          vIdx,
-          THREE.MathUtils.lerp(left, right, rawU),
-          THREE.MathUtils.lerp(bottom, top, rawV),
-        );
-      }
-      return;
-    }
-
-    const base = faceIndex * 4;
-    uvAttr.setXY(base + 0, left, top);
-    uvAttr.setXY(base + 1, right, top);
-    uvAttr.setXY(base + 2, left, bottom);
-    uvAttr.setXY(base + 3, right, bottom);
-  };
-
-  mapFace(0, u + d + w, v + d, d, h); // +X
-  mapFace(1, u, v + d, d, h); // -X
-  mapFace(2, u + d, v, w, d); // +Y
-  mapFace(3, u + d + w, v, w, d, false, true); // -Y
-
-  if (swapFrontBack) {
-    mapFace(4, u + d + w + d, v + d, w, h); // +Z (facing torso)
-    mapFace(5, u + d, v + d, w, h); // -Z (outward cape art)
-  } else {
-    mapFace(4, u + d, v + d, w, h); // +Z (front)
-    mapFace(5, u + d + w + d, v + d, w, h); // -Z (back)
-  }
-
-  uvAttr.needsUpdate = true;
-}
-
-/**
- * Adds subtle per-vertex ambient occlusion at character joint seams (top under chin/waist, inner creases)
- * so shadows feel naturally grounded without washing out texture colors.
- */
-function applyJointAmbientOcclusion(
-  geometry: THREE.BoxGeometry,
-  topFactor: number,
-  bottomFactor: number,
-): void {
-  const pos = geometry.attributes.position as THREE.BufferAttribute;
-  geometry.computeBoundingBox();
-  const minY = geometry.boundingBox?.min.y ?? -0.5;
-  const maxY = geometry.boundingBox?.max.y ?? 0.5;
-  const spanY = Math.max(maxY - minY, 0.0001);
-
-  const colors = new Float32Array(pos.count * 3);
-  for (let i = 0; i < pos.count; i++) {
-    const t = (pos.getY(i) - minY) / spanY; // 0 = bottom, 1 = top
-    const ao = THREE.MathUtils.lerp(bottomFactor, topFactor, t);
-    colors[i * 3 + 0] = ao;
-    colors[i * 3 + 1] = ao;
-    colors[i * 3 + 2] = ao;
-  }
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-}
-
-function createSkinBoxMesh(
-  wPx: number,
-  hPx: number,
-  dPx: number,
-  u: number,
-  v: number,
-  uvWidthPx: number,
-  material: THREE.Material,
-  topAO = 1.0,
-  bottomAO = 1.0,
-): THREE.Mesh {
-  const geometry = new THREE.BoxGeometry(
-    wPx * SKIN_PIXEL_SCALE,
-    hPx * SKIN_PIXEL_SCALE,
-    dPx * SKIN_PIXEL_SCALE,
-  );
-  setBoxUVs(geometry, u, v, uvWidthPx, hPx, dPx, 64, 64, false);
-  applyJointAmbientOcclusion(geometry, topAO, bottomAO);
-
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-const _voxelColor = new THREE.Color();
-
-/**
- * Builds a true 3D voxel-extruded Geometry from a 64x64 skin's second-layer pixels
- * (hat, jacket, sleeves, pants) with subtle underside vertex crease AO so hair bangs,
- * jacket lapels, and cuffs show crisp physical relief and cast clean shadows.
- */
-function buildExtrudedOverlayGeometry(
-  skinCanvas: HTMLCanvasElement,
-  u: number,
-  v: number,
-  wPx: number,
-  hPx: number,
-  dPx: number,
-  extrudePx: number,
-): THREE.BufferGeometry | null {
-  const ctx = skinCanvas.getContext('2d');
-  if (!ctx) return null;
-  const imgData = ctx.getImageData(0, 0, 64, 64).data;
-
-  const S = SKIN_PIXEL_SCALE;
-  const depth = extrudePx * S;
-  const boxes: THREE.BufferGeometry[] = [];
-
-  const pushVoxel = (
-    vx: number,
-    vy: number,
-    vz: number,
-    sx: number,
-    sy: number,
-    sz: number,
-    r: number,
-    g: number,
-    b: number,
-  ) => {
-    const geo = new THREE.BoxGeometry(sx, sy, sz);
-    geo.translate(vx, vy, vz);
-
-    _voxelColor.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    const norm = geo.attributes.normal as THREE.BufferAttribute;
-    const colors = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) {
-      // Subtle physical crease shading on downward-facing voxel undersides
-      const ny = norm.getY(i);
-      const shade = ny < -0.5 ? 0.86 : ny > 0.5 ? 1.03 : 1.0;
-      colors[i * 3 + 0] = Math.min(1, _voxelColor.r * shade);
-      colors[i * 3 + 1] = Math.min(1, _voxelColor.g * shade);
-      colors[i * 3 + 2] = Math.min(1, _voxelColor.b * shade);
-    }
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    boxes.push(geo);
-  };
-
-  const sample = (px: number, py: number): [number, number, number, number] => {
-    const idx = (py * 64 + px) * 4;
-    return [imgData[idx], imgData[idx + 1], imgData[idx + 2], imgData[idx + 3]];
-  };
-
-  const extrudeFace = (
-    texX: number,
-    texY: number,
-    cols: number,
-    rows: number,
-    face: 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom',
-  ) => {
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < cols; col++) {
-        const [r, g, b, a] = sample(texX + col, texY + row);
-        if (a < 128) continue;
-
-        const padLeft = col === 0 ? depth : 0;
-        const padRight = col === cols - 1 ? depth : 0;
-        const padTop = row === 0 ? depth : 0;
-        const padBottom = row === rows - 1 ? depth : 0;
-
-        const spanU = S + padLeft + padRight;
-        const spanV = S + padTop + padBottom;
-        const offsetU = (padRight - padLeft) * 0.5;
-        const offsetV = (padTop - padBottom) * 0.5;
-
-        if (face === 'front') {
-          const x = (col - cols / 2 + 0.5) * S + offsetU;
-          const y = (rows / 2 - row - 0.5) * S + offsetV;
-          const z = (dPx / 2) * S + depth * 0.5;
-          pushVoxel(x, y, z, spanU, spanV, depth, r, g, b);
-        } else if (face === 'back') {
-          const x = (cols / 2 - col - 0.5) * S - offsetU;
-          const y = (rows / 2 - row - 0.5) * S + offsetV;
-          const z = -(dPx / 2) * S - depth * 0.5;
-          pushVoxel(x, y, z, spanU, spanV, depth, r, g, b);
-        } else if (face === 'left') {
-          const z = (cols / 2 - col - 0.5) * S - offsetU;
-          const y = (rows / 2 - row - 0.5) * S + offsetV;
-          const x = (wPx / 2) * S + depth * 0.5;
-          pushVoxel(x, y, z, depth, spanV, spanU, r, g, b);
-        } else if (face === 'right') {
-          const z = (col - cols / 2 + 0.5) * S + offsetU;
-          const y = (rows / 2 - row - 0.5) * S + offsetV;
-          const x = -(wPx / 2) * S - depth * 0.5;
-          pushVoxel(x, y, z, depth, spanV, spanU, r, g, b);
-        } else if (face === 'top') {
-          const x = (col - cols / 2 + 0.5) * S + offsetU;
-          const z = (row - rows / 2 + 0.5) * S + offsetV;
-          const y = (hPx / 2) * S + depth * 0.5;
-          pushVoxel(x, y, z, spanU, depth, spanV, r, g, b);
-        } else {
-          const x = (col - cols / 2 + 0.5) * S + offsetU;
-          const z = (rows / 2 - row - 0.5) * S - offsetV;
-          const y = -(hPx / 2) * S - depth * 0.5;
-          pushVoxel(x, y, z, spanU, depth, spanV, r, g, b);
-        }
-      }
-    }
-  };
-
-  extrudeFace(u + dPx, v + dPx, wPx, hPx, 'front');
-  extrudeFace(u + dPx + wPx + dPx, v + dPx, wPx, hPx, 'back');
-  extrudeFace(u + dPx + wPx, v + dPx, dPx, hPx, 'left');
-  extrudeFace(u, v + dPx, dPx, hPx, 'right');
-  extrudeFace(u + dPx, v, wPx, dPx, 'top');
-  extrudeFace(u + dPx + wPx, v, wPx, dPx, 'bottom');
-
-  if (boxes.length === 0) return null;
-  const merged = mergeGeometries(boxes, false);
-  boxes.forEach((b) => b.dispose());
-  return merged;
-}
-
-/**
- * Creates a subdivided, naturally draped 64x32 Mojang/OptiFine cape mesh so cloth
- * curves gently away from the torso and legs instead of looking like a flat plank.
- */
-function createCapeBoxMesh(material: THREE.Material): THREE.Mesh {
-  const width = 10 * SKIN_PIXEL_SCALE;
-  const height = 16 * SKIN_PIXEL_SCALE;
-  const depth = 1 * SKIN_PIXEL_SCALE;
-  const geometry = new THREE.BoxGeometry(width, height, depth, 4, 10, 1);
-  setBoxUVs(geometry, 0, 0, 10, 16, 1, 64, 32, true);
-
-  const pos = geometry.attributes.position as THREE.BufferAttribute;
-  const halfW = width * 0.5;
-  const halfH = height * 0.5;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    // Normalized height from top shoulder seam (0) down to bottom hem (1)
-    const downT = Math.max(0, Math.min(1, (halfH - y) / height));
-    const edgeBillow = Math.cos((x / halfW) * (Math.PI * 0.42)) * 0.018 * downT;
-    const drapeCurve = -Math.pow(downT, 1.35) * 0.075 + Math.sin(downT * Math.PI) * 0.014;
-    pos.setZ(i, z + drapeCurve - edgeBillow);
-  }
-  pos.needsUpdate = true;
-  geometry.computeVertexNormals();
-
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-export function createOvilyFallbackSkinCanvas(): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, 64, 64);
-
-  const px = (x: number, y: number, w: number, h: number, color: string) => {
-    ctx.fillStyle = color;
-    ctx.fillRect(x, y, w, h);
-  };
-
-  px(0, 0, 32, 16, '#87B5FF');
-  px(8, 8, 8, 8, '#FEDBD0');
-  px(8, 8, 8, 3, '#72A2FA');
-  px(9, 12, 2, 2, '#1A1C22');
-  px(13, 12, 1, 1, '#C5556D');
-  px(13, 13, 1, 1, '#1A3566');
-
-  px(40, 0, 8, 8, '#95C2FF');
-  px(32, 8, 8, 6, '#7EADF9');
-  px(48, 8, 8, 6, '#7EADF9');
-  px(56, 8, 8, 7, '#6D9DF2');
-  px(40, 8, 8, 3, '#8DBDFF');
-  px(41, 11, 2, 2, '#7AA9FA');
-  px(45, 11, 2, 2, '#8DBDFF');
-
-  px(16, 16, 28, 16, '#14161B');
-  px(20, 20, 8, 12, '#F4F6FA');
-  px(20, 20, 2, 12, '#14161B');
-  px(26, 20, 2, 12, '#14161B');
-  px(23, 20, 2, 8, '#4E94E2');
-  px(23, 25, 1, 1, '#1D2129');
-  px(23, 27, 1, 1, '#1D2129');
-
-  px(40, 16, 16, 16, '#F4F6FA');
-  px(32, 48, 16, 16, '#F4F6FA');
-  px(0, 16, 16, 16, '#1B1817');
-  px(16, 48, 16, 16, '#1B1817');
-
-  return canvas;
-}
-
-function normalizeSkinImage(
-  img: HTMLImageElement,
-  capeCanvas: HTMLCanvasElement | null,
-  explicitVariant?: SkinModelVariant,
-): LoadedSkinResult {
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d')!;
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(img, 0, 0);
-
-  if (img.height === 32) {
-    ctx.drawImage(canvas, 0, 16, 16, 16, 16, 48, 16, 16);
-    ctx.drawImage(canvas, 40, 16, 16, 16, 32, 48, 16, 16);
-    return {canvas, capeCanvas, variant: explicitVariant ?? 'classic', source: 'mojang'};
-  }
-
-  if (explicitVariant) {
-    return {canvas, capeCanvas, variant: explicitVariant, source: 'mojang'};
-  }
-
-  const data = ctx.getImageData(54, 20, 2, 12).data;
-  let allTransparent = true;
-  for (let i = 3; i < data.length; i += 4) {
-    if (data[i] > 10) {
-      allTransparent = false;
-      break;
-    }
-  }
-
-  return {
-    canvas,
-    capeCanvas,
-    variant: allTransparent ? 'slim' : 'classic',
-    source: 'mojang',
-  };
-}
-
-function normalizeCapeImage(img: HTMLImageElement): HTMLCanvasElement {
-  const w = Math.max(64, img.naturalWidth || 64);
-  const h = Math.max(32, img.naturalHeight || 32);
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(img, 0, 0, w, h);
-  return canvas;
-}
-
-function loadCorsImage(url: string, signal?: AbortSignal): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new DOMException('Aborted', 'AbortError'));
-      return;
-    }
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.referrerPolicy = 'no-referrer';
-
-    const onAbort = () => {
-      img.src = '';
-      reject(new DOMException('Aborted', 'AbortError'));
-    };
-
-    signal?.addEventListener('abort', onAbort, {once: true});
-
-    img.onload = () => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve(img);
-    };
-    img.onerror = () => {
-      signal?.removeEventListener('abort', onAbort);
-      reject(new Error(`Failed to load image: ${url}`));
-    };
-    img.src = url;
-  });
-}
-
-export async function fetchMinecraftSkin(
-  username: string,
-  signal?: AbortSignal,
-): Promise<LoadedSkinResult> {
-  const cleanName = username.trim() || 'ovily';
-  const encoded = encodeURIComponent(cleanName);
-
-  try {
-    const apiRes = await fetch(`/api/minecraft-skin?username=${encoded}`, {signal});
-    if (apiRes.ok) {
-      const payload = (await apiRes.json()) as {
-        dataUrl?: string;
-        capeDataUrl?: string | null;
-        variant?: SkinModelVariant;
-      };
-      if (payload.dataUrl) {
-        const [skinImg, capeImg] = await Promise.all([
-          loadCorsImage(payload.dataUrl, signal),
-          payload.capeDataUrl
-            ? loadCorsImage(payload.capeDataUrl, signal).catch(() => null)
-            : Promise.resolve(null),
-        ]);
-        const capeCanvas = capeImg ? normalizeCapeImage(capeImg) : null;
-        return normalizeSkinImage(skinImg, capeCanvas, payload.variant);
-      }
-    }
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw err;
-    }
-  }
-
-  const fallbackUrls = [
-    `https://mc-heads.net/skin/${encoded}`,
-    `https://nmsr.nickac.dev/skin/${encoded}`,
-  ];
-
-  for (const url of fallbackUrls) {
-    try {
-      const img = await loadCorsImage(url, signal);
-      return normalizeSkinImage(img, null);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        throw err;
-      }
-    }
-  }
-
-  return {
-    canvas: createOvilyFallbackSkinCanvas(),
-    capeCanvas: null,
-    variant: 'slim',
-    source: 'fallback',
-  };
-}
-
-/**
- * Builds the sleek studio pedestal column with brushed titanium bevel ring
- * and shadow-receiving slate deck.
- */
-export function createPedestalStageGroup(
-  maxAnisotropy: number,
-  metallicEnvMap?: THREE.Texture | null,
-): {
-  group: THREE.Group;
-  dispose: () => void;
-} {
-  const group = new THREE.Group();
-  const disposables: {dispose: () => void}[] = [];
-
-  const deckCanvas = document.createElement('canvas');
-  deckCanvas.width = 512;
-  deckCanvas.height = 512;
-  const dCtx = deckCanvas.getContext('2d')!;
-  const grad = dCtx.createRadialGradient(256, 256, 12, 256, 256, 256);
-  grad.addColorStop(0, '#444954');
-  grad.addColorStop(0.72, '#353942');
-  grad.addColorStop(1, '#262A32');
-  dCtx.fillStyle = grad;
-  dCtx.fillRect(0, 0, 512, 512);
-
-  const deckTexture = new THREE.CanvasTexture(deckCanvas);
-  deckTexture.colorSpace = THREE.SRGBColorSpace;
-  deckTexture.anisotropy = maxAnisotropy;
-  disposables.push(deckTexture);
-
-  const fadeCanvas = document.createElement('canvas');
-  fadeCanvas.width = 64;
-  fadeCanvas.height = 256;
-  const fCtx = fadeCanvas.getContext('2d')!;
-  const fGrad = fCtx.createLinearGradient(0, 0, 0, 256);
-  fGrad.addColorStop(0, '#FFFFFF');
-  fGrad.addColorStop(0.5, '#D8D8D8');
-  fGrad.addColorStop(1, '#000000');
-  fCtx.fillStyle = fGrad;
-  fCtx.fillRect(0, 0, 64, 256);
-  const fadeAlphaTex = new THREE.CanvasTexture(fadeCanvas);
-  disposables.push(fadeAlphaTex);
-
-  const columnGeo = new THREE.CylinderGeometry(0.62, 0.62, 0.56, 72, 1, true);
-  const columnMat = new THREE.MeshStandardMaterial({
-    color: 0x1b1e25,
-    roughness: 0.48,
-    metalness: 0.25,
-    alphaMap: fadeAlphaTex,
-    transparent: true,
-    depthWrite: true,
-    envMapIntensity: 0.28,
-  });
-  const columnMesh = new THREE.Mesh(columnGeo, columnMat);
-  columnMesh.position.y = -0.31;
-  columnMesh.receiveShadow = true;
-  group.add(columnMesh);
-  disposables.push(columnGeo, columnMat);
-
-  // Compact crisp satin-silver bevel rim tightly framing the boots
-  const rimPoints = [
-    new THREE.Vector2(0.57, -0.024),
-    new THREE.Vector2(0.635, -0.024),
-    new THREE.Vector2(0.642, -0.006),
-    new THREE.Vector2(0.615, 0.006),
-    new THREE.Vector2(0.57, 0.006),
-  ];
-  const rimGeo = new THREE.LatheGeometry(rimPoints, 80);
-  rimGeo.computeVertexNormals();
-  const rimMat = new THREE.MeshStandardMaterial({
-    color: 0xd4dae3,
-    metalness: 0.42,
-    roughness: 0.34,
-    envMap: metallicEnvMap ?? null,
-    envMapIntensity: 0.85,
-  });
-  const rimMesh = new THREE.Mesh(rimGeo, rimMat);
-  rimMesh.receiveShadow = true;
-  group.add(rimMesh);
-  disposables.push(rimGeo, rimMat);
-
-  const deckGeo = new THREE.CylinderGeometry(0.59, 0.59, 0.03, 72);
-  const deckMat = new THREE.MeshStandardMaterial({
-    map: deckTexture,
-    roughness: 0.72,
-    metalness: 0.08,
-    envMapIntensity: 0.16,
-  });
-  const deckMesh = new THREE.Mesh(deckGeo, deckMat);
-  deckMesh.position.y = -0.015;
-  deckMesh.receiveShadow = true;
-  group.add(deckMesh);
-  disposables.push(deckGeo, deckMat);
-
-  const shadowCanvas = document.createElement('canvas');
-  shadowCanvas.width = 256;
-  shadowCanvas.height = 256;
-  const sCtx = shadowCanvas.getContext('2d')!;
-  const sGrad = sCtx.createRadialGradient(128, 128, 10, 128, 128, 124);
-  sGrad.addColorStop(0, 'rgba(0, 0, 0, 0.52)');
-  sGrad.addColorStop(0.55, 'rgba(0, 0, 0, 0.22)');
-  sGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  sCtx.fillStyle = sGrad;
-  sCtx.fillRect(0, 0, 256, 256);
-
-  const shadowTex = new THREE.CanvasTexture(shadowCanvas);
-  shadowTex.colorSpace = THREE.SRGBColorSpace;
-  const contactGeo = new THREE.PlaneGeometry(0.76, 0.76);
-  contactGeo.rotateX(-Math.PI / 2);
-  const contactMat = new THREE.MeshBasicMaterial({
-    map: shadowTex,
-    transparent: true,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
-  const contactMesh = new THREE.Mesh(contactGeo, contactMat);
-  contactMesh.position.y = 0.004;
-  group.add(contactMesh);
-  disposables.push(shadowTex, contactGeo, contactMat);
-
-  return {
-    group,
-    dispose: () => {
-      disposables.forEach((d) => d.dispose());
-    },
-  };
-}
-
-const MC_PIXEL_GLYPHS: Record<string, string[]> = {
-  A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
-  B: ['####.', '#...#', '#...#', '####.', '#...#', '#...#', '####.'],
-  C: ['.####', '#....', '#....', '#....', '#....', '#....', '.####'],
-  D: ['####.', '#...#', '#...#', '#...#', '#...#', '#...#', '####.'],
-  E: ['#####', '#....', '#....', '####.', '#....', '#....', '#####'],
-  F: ['#####', '#....', '#....', '####.', '#....', '#....', '#....'],
-  G: ['.####', '#....', '#....', '#..##', '#...#', '#...#', '.####'],
-  H: ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
-  I: ['###', '.#.', '.#.', '.#.', '.#.', '.#.', '###'],
-  J: ['..###', '....#', '....#', '....#', '#...#', '#...#', '.###.'],
-  K: ['#...#', '#..#.', '#.#..', '##...', '#.#..', '#..#.', '#...#'],
-  L: ['#....', '#....', '#....', '#....', '#....', '#....', '#####'],
-  M: ['#...#', '##.##', '#.#.#', '#...#', '#...#', '#...#', '#...#'],
-  N: ['#...#', '##..#', '#.#.#', '#..##', '#...#', '#...#', '#...#'],
-  O: ['.###.', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
-  P: ['####.', '#...#', '#...#', '####.', '#....', '#....', '#....'],
-  Q: ['.###.', '#...#', '#...#', '#...#', '#.#.#', '#..#.', '.##.#'],
-  R: ['####.', '#...#', '#...#', '####.', '#.#..', '#..#.', '#...#'],
-  S: ['.####', '#....', '#....', '.###.', '....#', '....#', '####.'],
-  T: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..'],
-  U: ['#...#', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
-  V: ['#...#', '#...#', '#...#', '#...#', '#...#', '.#.#.', '..#..'],
-  W: ['#...#', '#...#', '#...#', '#...#', '#.#.#', '##.##', '#...#'],
-  X: ['#...#', '#...#', '.#.#.', '..#..', '.#.#.', '#...#', '#...#'],
-  Y: ['#...#', '#...#', '.#.#.', '..#..', '..#..', '..#..', '..#..'],
-  Z: ['#####', '....#', '...#.', '..#..', '.#...', '#....', '#####'],
-  a: ['.....', '.....', '.###.', '....#', '.####', '#...#', '.####'],
-  b: ['#....', '#....', '####.', '#...#', '#...#', '#...#', '####.'],
-  c: ['.....', '.....', '.####', '#....', '#....', '#....', '.####'],
-  d: ['....#', '....#', '.####', '#...#', '#...#', '#...#', '.####'],
-  e: ['.....', '.....', '.###.', '#...#', '#####', '#....', '.###.'],
-  f: ['..##', '.#..', '###.', '.#..', '.#..', '.#..', '.#..'],
-  g: ['.....', '.....', '.####', '#...#', '#...#', '.####', '....#', '.###.'],
-  h: ['#....', '#....', '####.', '#...#', '#...#', '#...#', '#...#'],
-  i: ['#', '.', '#', '#', '#', '#', '#'],
-  j: ['..#', '...', '..#', '..#', '..#', '..#', '#.#', '.#.'],
-  k: ['#...', '#...', '#..#', '#.#.', '##..', '#.#.', '#..#'],
-  l: ['#.', '#.', '#.', '#.', '#.', '#.', '.#'],
-  m: ['.....', '.....', '##.#.', '#.#.#', '#.#.#', '#...#', '#...#'],
-  n: ['.....', '.....', '####.', '#...#', '#...#', '#...#', '#...#'],
-  o: ['.....', '.....', '.###.', '#...#', '#...#', '#...#', '.###.'],
-  p: ['.....', '.....', '####.', '#...#', '#...#', '####.', '#....', '#....'],
-  q: ['.....', '.....', '.####', '#...#', '#...#', '.####', '....#', '....#'],
-  r: ['.....', '.....', '#.##.', '##..#', '#....', '#....', '#....'],
-  s: ['.....', '.....', '.####', '#....', '.###.', '....#', '####.'],
-  t: ['.#.', '.#.', '###', '.#.', '.#.', '.#.', '..#'],
-  u: ['.....', '.....', '#...#', '#...#', '#...#', '#...#', '.####'],
-  v: ['.....', '.....', '#...#', '#...#', '#...#', '.#.#.', '..#..'],
-  w: ['.....', '.....', '#...#', '#...#', '#.#.#', '#.#.#', '.#.#.'],
-  x: ['.....', '.....', '#...#', '.#.#.', '..#..', '.#.#.', '#...#'],
-  y: ['.....', '.....', '#...#', '#...#', '#...#', '.####', '....#', '.###.'],
-  z: ['.....', '.....', '#####', '...#.', '..#..', '.#...', '#####'],
-  '0': ['.###.', '#..##', '#.#.#', '#.#.#', '##..#', '#...#', '.###.'],
-  '1': ['.#.', '##.', '.#.', '.#.', '.#.', '.#.', '###'],
-  '2': ['.###.', '#...#', '....#', '..##.', '.#...', '#....', '#####'],
-  '3': ['####.', '....#', '....#', '.###.', '....#', '....#', '####.'],
-  '4': ['#...#', '#...#', '#...#', '#####', '....#', '....#', '....#'],
-  '5': ['#####', '#....', '####.', '....#', '....#', '#...#', '.###.'],
-  '6': ['.###.', '#....', '####.', '#...#', '#...#', '#...#', '.###.'],
-  '7': ['#####', '....#', '...#.', '..#..', '.#...', '.#...', '.#...'],
-  '8': ['.###.', '#...#', '#...#', '.###.', '#...#', '#...#', '.###.'],
-  '9': ['.###.', '#...#', '#...#', '.####', '....#', '....#', '.###.'],
-  _: ['.....', '.....', '.....', '.....', '.....', '.....', '.....', '#####'],
-  '-': ['...', '...', '...', '###', '...', '...', '...'],
-  '.': ['.', '.', '.', '.', '.', '.', '#'],
-  ' ': ['...', '...', '...', '...', '...', '...', '...'],
-};
-
-function drawCirrusMarkOnCanvas(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  size: number,
-  logoImg: HTMLImageElement | null,
-): void {
-  if (logoImg && logoImg.complete && logoImg.naturalWidth > 0) {
-    ctx.drawImage(logoImg, x, y, size, size);
-    return;
-  }
-
-  ctx.save();
-  ctx.translate(x, y);
-  const s = size / 36;
-  ctx.scale(s, s);
-  ctx.strokeStyle = '#FFFFFF';
-  ctx.lineWidth = 2.8;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(11, 24.5);
-  ctx.bezierCurveTo(7.4, 24.5, 4.5, 21.6, 4.5, 18);
-  ctx.bezierCurveTo(4.5, 14.7, 6.9, 12, 10.1, 11.6);
-  ctx.bezierCurveTo(11.4, 8.3, 14.6, 6, 18.4, 6);
-  ctx.bezierCurveTo(23.1, 6, 26.9, 9.5, 27.3, 14.1);
-  ctx.bezierCurveTo(29.7, 14.8, 31.5, 17, 31.5, 19.6);
-  ctx.bezierCurveTo(31.5, 22.4, 29.3, 24.6, 26.5, 24.6);
-  ctx.lineTo(11, 24.6);
-  ctx.stroke();
-  ctx.fillStyle = '#B9DEFF';
-  ctx.beginPath();
-  ctx.moveTo(28, 7);
-  ctx.lineTo(28.8, 9.2);
-  ctx.lineTo(31, 10);
-  ctx.lineTo(28.8, 10.8);
-  ctx.lineTo(28, 13);
-  ctx.lineTo(27.2, 10.8);
-  ctx.lineTo(25, 10);
-  ctx.lineTo(27.2, 9.2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
-export interface NametagController {
-  sprite: THREE.Sprite;
-  setName: (ign: string) => void;
-  dispose: () => void;
-}
-
-/**
- * Renders the authentic Minecraft nametag onto a fixed-dimension (1024x128) CanvasTexture
- * so WebGL texture storage never mutates or clips when typing names of any length.
- */
-export function createMinecraftNametagSprite(
-  initialIgn: string,
-  maxAnisotropy: number,
-  onRedraw?: () => void,
-): NametagController {
-  const CANVAS_W = 1024;
-  const CANVAS_H = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = CANVAS_W;
-  canvas.height = CANVAS_H;
-  const ctx = canvas.getContext('2d')!;
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = maxAnisotropy;
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-
-  const material = new THREE.SpriteMaterial({
-    map: texture,
-    transparent: true,
-    depthTest: true,
-    depthWrite: false,
-  });
-
-  // Match exact 8:1 aspect ratio of 1024x128 so pixels stay crisp and never stretch
-  const sprite = new THREE.Sprite(material);
-  sprite.scale.set(2.08, 0.26, 1);
-  sprite.position.set(0, 2.23, 0);
-  sprite.renderOrder = 10;
-
-  let currentIgn = initialIgn.trim() || 'ovily';
-  let logoImg: HTMLImageElement | null = null;
-  let disposed = false;
-
-  const redraw = () => {
-    if (disposed) return;
-
-    const displayName = currentIgn.slice(0, 16);
-    const pxUnit = 7;
-    const glyphList = Array.from(displayName).map((ch) => {
-      if (MC_PIXEL_GLYPHS[ch]) return MC_PIXEL_GLYPHS[ch];
-      const upper = ch.toUpperCase();
-      if (MC_PIXEL_GLYPHS[upper]) return MC_PIXEL_GLYPHS[upper];
-      return MC_PIXEL_GLYPHS[' '];
-    });
-
-    const textPixelWidth = glyphList.reduce(
-      (acc, glyph, i) => acc + glyph[0].length + (i < glyphList.length - 1 ? 1 : 0),
-      0,
-    );
-
-    const iconSize = 9 * pxUnit; // 63px
-    const iconGap = 2 * pxUnit; // 14px
-    const padX = 3 * pxUnit; // 21px
-    const padTop = 2 * pxUnit; // 14px
-    const padBottom = 2 * pxUnit; // 14px
-    const glyphBoxHeight = 8 * pxUnit; // 56px
-
-    const boxW = Math.min(
-      CANVAS_W - 16,
-      Math.ceil(padX * 2 + iconSize + iconGap + textPixelWidth * pxUnit),
-    );
-    const boxH = Math.ceil(padTop + glyphBoxHeight + padBottom); // 84px
-    const boxX = Math.round((CANVAS_W - boxW) / 2);
-    const boxY = Math.round((CANVAS_H - boxH) / 2);
-
-    ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-    ctx.imageSmoothingEnabled = false;
-
-    // Centered tight translucent Minecraft nametag box
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
-    ctx.fillRect(boxX, boxY, boxW, boxH);
-
-    // Transparent Cirrus Client icon right before the IGN
-    const iconX = boxX + Math.round(padX);
-    const iconY = boxY + Math.round((boxH - iconSize) / 2);
-    ctx.imageSmoothingEnabled = true;
-    drawCirrusMarkOnCanvas(ctx, iconX, iconY, iconSize, logoImg);
-    ctx.imageSmoothingEnabled = false;
-
-    const cursorX = iconX + iconSize + iconGap;
-    const baseY = boxY + Math.round(padTop);
-
-    const drawTextPass = (color: string, ox: number, oy: number) => {
-      ctx.fillStyle = color;
-      let cx = cursorX;
-      for (const glyph of glyphList) {
-        for (let r = 0; r < glyph.length; r++) {
-          const rowStr = glyph[r];
-          for (let c = 0; c < rowStr.length; c++) {
-            if (rowStr[c] === '#') {
-              ctx.fillRect(cx + c * pxUnit + ox, baseY + r * pxUnit + oy, pxUnit, pxUnit);
-            }
-          }
-        }
-        cx += (glyph[0].length + 1) * pxUnit;
-      }
-    };
-
-    drawTextPass('#3E3E3E', pxUnit, pxUnit);
-    drawTextPass('#FFFFFF', 0, 0);
-
-    texture.needsUpdate = true;
-    onRedraw?.();
-  };
-
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.onload = () => {
-    if (disposed) return;
-    logoImg = img;
-    redraw();
-  };
-  img.src = siteConfig.assets.logoMark;
-
-  redraw();
-
-  return {
-    sprite,
-    setName: (ign: string) => {
-      currentIgn = ign.trim() || 'ovily';
-      redraw();
-    },
-    dispose: () => {
-      disposed = true;
-      texture.dispose();
-      material.dispose();
-    },
-  };
 }
 
 export interface MinecraftCharacterRig {
@@ -879,157 +19,818 @@ export interface MinecraftCharacterRig {
   rightLegPivot: THREE.Group;
   leftLegPivot: THREE.Group;
   capePivot: THREE.Group;
-  setSkin: (result: LoadedSkinResult) => void;
+  setSkin: (skin: MinecraftSkinData) => void;
   dispose: () => void;
 }
 
-/**
- * Builds an articulated 64x64 Minecraft player rig with true 3D extruded voxel overlays,
- * joint ambient occlusion shading, draped cape geometry, and clean PBR surface materials.
- */
-export function createMinecraftCharacterRig(initialSkin: LoadedSkinResult): MinecraftCharacterRig {
-  const root = new THREE.Group();
-  const bodyPivot = new THREE.Group();
-  root.add(bodyPivot);
+export interface NametagController {
+  sprite: THREE.Sprite;
+  setName: (username: string) => void;
+  dispose: () => void;
+}
 
-  const createTextureFromCanvas = (canvas: HTMLCanvasElement) => {
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.magFilter = THREE.NearestFilter;
-    tex.minFilter = THREE.NearestFilter;
-    tex.generateMipmaps = false;
-    tex.needsUpdate = true;
-    return tex;
-  };
+export interface PedestalStageController {
+  group: THREE.Group;
+  dispose: () => void;
+}
 
-  let currentSkinTexture = createTextureFromCanvas(initialSkin.canvas);
-  let currentCapeTexture: THREE.CanvasTexture | null = initialSkin.capeCanvas
-    ? createTextureFromCanvas(initialSkin.capeCanvas)
-    : null;
+// Scale tuned so character (32px) + plinth (y: 0.09 -> 0.22) + nametag (y: 2.23) frame cleanly
+const SKIN_PIXEL_SCALE = 0.0555;
+const PLINTH_TOP_Y = 0.22;
 
-  const baseMaterial = new THREE.MeshStandardMaterial({
-    map: currentSkinTexture,
-    vertexColors: true,
-    roughness: 0.92,
-    metalness: 0.0,
-    envMapIntensity: 0.16,
-  });
+interface FaceUVRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
-  const voxelOverlayMaterial = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.88,
-    metalness: 0.0,
-    envMapIntensity: 0.18,
-  });
+interface BoxUVSpec {
+  right: FaceUVRect; // +X
+  left: FaceUVRect; // -X
+  top: FaceUVRect; // +Y
+  bottom: FaceUVRect; // -Y
+  front: FaceUVRect; // +Z
+  back: FaceUVRect; // -Z
+}
 
-  const capeMaterial = new THREE.MeshStandardMaterial({
-    map: currentCapeTexture,
-    roughness: 0.88,
-    metalness: 0.0,
-    envMapIntensity: 0.16,
-    alphaTest: 0.1,
-  });
+function setBoxUVs(
+  geometry: THREE.BoxGeometry,
+  spec: BoxUVSpec,
+  texW = 64,
+  texH = 64,
+): void {
+  const uvAttr = geometry.attributes.uv as THREE.BufferAttribute;
+  const posAttr = geometry.attributes.position as THREE.BufferAttribute;
+  const indexAttr = geometry.index;
 
-  // Head pivot
-  const headPivot = new THREE.Group();
-  headPivot.position.set(0, 24 * SKIN_PIXEL_SCALE, 0);
-  bodyPivot.add(headPivot);
+  const faceOrder: Array<keyof BoxUVSpec> = ['left', 'right', 'top', 'bottom', 'front', 'back'];
+  const groups =
+    geometry.groups.length === 6
+      ? geometry.groups
+      : faceOrder.map((_, idx) => ({start: idx * 6, count: 6, materialIndex: idx}));
 
-  const headMesh = createSkinBoxMesh(8, 8, 8, 0, 0, 8, baseMaterial, 1.0, 0.92);
-  headMesh.position.y = 4 * SKIN_PIXEL_SCALE;
-  headPivot.add(headMesh);
+  for (let faceIdx = 0; faceIdx < 6; faceIdx++) {
+    const faceName = faceOrder[faceIdx];
+    const rect = spec[faceName];
+    const group = groups[faceIdx];
+    if (!rect || !group) continue;
 
-  // Torso (subtle under-chin neck ambient occlusion at top)
-  const torsoMesh = createSkinBoxMesh(8, 12, 4, 16, 16, 8, baseMaterial, 0.84, 0.96);
-  torsoMesh.position.set(0, 18 * SKIN_PIXEL_SCALE, 0);
-  bodyPivot.add(torsoMesh);
+    // Collect all unique vertices belonging to this BoxGeometry face group
+    const vertSet = new Set<number>();
+    for (let i = group.start; i < group.start + group.count; i++) {
+      const vi = indexAttr ? indexAttr.getX(i) : i;
+      vertSet.add(vi);
+    }
 
-  // Cape mounted cleanly behind back jacket layer at shoulder line
-  const capePivot = new THREE.Group();
-  capePivot.position.set(0, 23.6 * SKIN_PIXEL_SCALE, -2.55 * SKIN_PIXEL_SCALE);
-  capePivot.visible = Boolean(currentCapeTexture);
-  bodyPivot.add(capePivot);
+    // Determine bounding range along the face's 2D tangent axes for proper subdivided (e.g. 4x10 cape) UV mapping
+    const verts = Array.from(vertSet);
+    let minA = Infinity;
+    let maxA = -Infinity;
+    let minB = Infinity;
+    let maxB = -Infinity;
 
-  const capeMesh = createCapeBoxMesh(capeMaterial);
-  capeMesh.position.set(0, -8 * SKIN_PIXEL_SCALE, -0.55 * SKIN_PIXEL_SCALE);
-  capePivot.add(capeMesh);
-
-  // Legs (subtle waist crease AO at top)
-  const rightLegPivot = new THREE.Group();
-  rightLegPivot.position.set(-2 * SKIN_PIXEL_SCALE, 12 * SKIN_PIXEL_SCALE, 0);
-  bodyPivot.add(rightLegPivot);
-
-  const rightLegMesh = createSkinBoxMesh(4, 12, 4, 0, 16, 4, baseMaterial, 0.86, 1.0);
-  rightLegMesh.position.y = -6 * SKIN_PIXEL_SCALE;
-  rightLegPivot.add(rightLegMesh);
-
-  const leftLegPivot = new THREE.Group();
-  leftLegPivot.position.set(2 * SKIN_PIXEL_SCALE, 12 * SKIN_PIXEL_SCALE, 0);
-  bodyPivot.add(leftLegPivot);
-
-  const leftLegMesh = createSkinBoxMesh(4, 12, 4, 16, 48, 4, baseMaterial, 0.86, 1.0);
-  leftLegMesh.position.y = -6 * SKIN_PIXEL_SCALE;
-  leftLegPivot.add(leftLegMesh);
-
-  // Arms
-  const rightArmPivot = new THREE.Group();
-  const leftArmPivot = new THREE.Group();
-  bodyPivot.add(rightArmPivot, leftArmPivot);
-
-  let dynamicMeshes: THREE.Mesh[] = [];
-
-  const rebuildOverlaysAndArms = (skinCanvas: HTMLCanvasElement, variant: SkinModelVariant) => {
-    dynamicMeshes.forEach((m) => {
-      m.parent?.remove(m);
-      m.geometry.dispose();
-    });
-    dynamicMeshes = [];
-
-    const armW = variant === 'slim' ? 3 : 4;
-    const armOffsetX = (4 + armW / 2) * SKIN_PIXEL_SCALE;
-
-    rightArmPivot.position.set(-armOffsetX, 22 * SKIN_PIXEL_SCALE, 0);
-    leftArmPivot.position.set(armOffsetX, 22 * SKIN_PIXEL_SCALE, 0);
-
-    const rArm = createSkinBoxMesh(armW, 12, 4, 40, 16, armW, baseMaterial, 0.9, 1.0);
-    rArm.position.y = -4 * SKIN_PIXEL_SCALE;
-    rightArmPivot.add(rArm);
-
-    const lArm = createSkinBoxMesh(armW, 12, 4, 32, 48, armW, baseMaterial, 0.9, 1.0);
-    lArm.position.y = -4 * SKIN_PIXEL_SCALE;
-    leftArmPivot.add(lArm);
-
-    dynamicMeshes.push(rArm, lArm);
-
-    const addVoxelOverlay = (
-      parent: THREE.Object3D,
-      posY: number,
-      u: number,
-      v: number,
-      w: number,
-      h: number,
-      d: number,
-      extrudePx: number,
-    ) => {
-      const geo = buildExtrudedOverlayGeometry(skinCanvas, u, v, w, h, d, extrudePx);
-      if (!geo) return;
-      const mesh = new THREE.Mesh(geo, voxelOverlayMaterial);
-      mesh.position.y = posY;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      parent.add(mesh);
-      dynamicMeshes.push(mesh);
+    const getLocalAxes = (vi: number): [number, number] => {
+      const x = posAttr.getX(vi);
+      const y = posAttr.getY(vi);
+      const z = posAttr.getZ(vi);
+      switch (faceName) {
+        case 'left': // +X (character's left side): front (+Z) -> back (-Z)
+          return [-z, y];
+        case 'right': // -X (character's right side): back (-Z) -> front (+Z)
+          return [z, y];
+        case 'top': // +Y
+          return [x, -z];
+        case 'bottom': // -Y
+          return [x, z];
+        case 'front': // +Z
+          return [x, y];
+        case 'back': // -Z
+          return [-x, y];
+      }
     };
 
-    addVoxelOverlay(headPivot, 4 * SKIN_PIXEL_SCALE, 32, 0, 8, 8, 8, 0.62);
-    addVoxelOverlay(bodyPivot, 18 * SKIN_PIXEL_SCALE, 16, 32, 8, 12, 4, 0.4);
-    addVoxelOverlay(rightArmPivot, -4 * SKIN_PIXEL_SCALE, 40, 32, armW, 12, 4, 0.4);
-    addVoxelOverlay(leftArmPivot, -4 * SKIN_PIXEL_SCALE, 48, 48, armW, 12, 4, 0.4);
-    addVoxelOverlay(rightLegPivot, -6 * SKIN_PIXEL_SCALE, 0, 32, 4, 12, 4, 0.36);
-    addVoxelOverlay(leftLegPivot, -6 * SKIN_PIXEL_SCALE, 0, 48, 4, 12, 4, 0.36);
+    for (const vi of verts) {
+      const [a, b] = getLocalAxes(vi);
+      if (a < minA) minA = a;
+      if (a > maxA) maxA = a;
+      if (b < minB) minB = b;
+      if (b > maxB) maxB = b;
+    }
+
+    const spanA = maxA - minA || 1;
+    const spanB = maxB - minB || 1;
+
+    const u0 = rect.x / texW;
+    const u1 = (rect.x + rect.w) / texW;
+    const vTop = 1 - rect.y / texH;
+    const vBottom = 1 - (rect.y + rect.h) / texH;
+
+    for (const vi of verts) {
+      const [a, b] = getLocalAxes(vi);
+      const tx = (a - minA) / spanA;
+      const ty = (b - minB) / spanB;
+      const u = u0 + tx * (u1 - u0);
+      const v = vBottom + ty * (vTop - vBottom);
+      uvAttr.setXY(vi, u, v);
+    }
+  }
+
+  uvAttr.needsUpdate = true;
+}
+
+function makeSkinBoxSpec(
+  u: number,
+  v: number,
+  w: number,
+  h: number,
+  d: number,
+): BoxUVSpec {
+  return {
+    right: {x: u, y: v + d, w: d, h},
+    front: {x: u + d, y: v + d, w, h},
+    left: {x: u + d + w, y: v + d, w: d, h},
+    back: {x: u + d + w + d, y: v + d, w, h},
+    top: {x: u + d, y: v, w, h: d},
+    bottom: {x: u + d + w, y: v, w, h: d},
+  };
+}
+
+function createExtrudedOverlayMesh(
+  canvas: HTMLCanvasElement,
+  spec: BoxUVSpec,
+  boxW: number,
+  boxH: number,
+  boxD: number,
+  expandPx: number,
+  material: THREE.MeshStandardMaterial,
+  disposables: Array<{dispose: () => void}>,
+): THREE.Mesh {
+  // Build crisp 3D extruded pixel voxels for every opaque pixel on the 6 overlay faces
+  const ctx = canvas.getContext('2d', {willReadFrequently: true});
+  if (!ctx) {
+    const fallbackGeo = new THREE.BoxGeometry(
+      (boxW + expandPx * 2) * SKIN_PIXEL_SCALE,
+      (boxH + expandPx * 2) * SKIN_PIXEL_SCALE,
+      (boxD + expandPx * 2) * SKIN_PIXEL_SCALE,
+    );
+    setBoxUVs(fallbackGeo, spec, 64, 64);
+    disposables.push(fallbackGeo);
+    return new THREE.Mesh(fallbackGeo, material);
+  }
+
+  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  const px = SKIN_PIXEL_SCALE;
+  const voxelDepth = expandPx * px;
+  const halfW = (boxW * px) / 2;
+  const halfH = (boxH * px) / 2;
+  const halfD = (boxD * px) / 2;
+
+  const isPixelOpaque = (tx: number, ty: number): boolean => {
+    if (tx < 0 || tx >= 64 || ty < 0 || ty >= 64) return false;
+    return imgData[(ty * 64 + tx) * 4 + 3] > 28;
   };
 
-  rebuildOverlaysAndArms(initialSkin.canvas, initialSkin.variant);
+  let vertCount = 0;
+  const pushQuad = (
+    p0: [number, number, number],
+    p1: [number, number, number],
+    p2: [number, number, number],
+    p3: [number, number, number],
+    n: [number, number, number],
+    u0: number,
+    v0: number,
+    u1: number,
+    v1: number,
+  ) => {
+    positions.push(...p0, ...p1, ...p2, ...p3);
+    normals.push(...n, ...n, ...n, ...n);
+    uvs.push(u0, v0, u1, v0, u1, v1, u0, v1);
+    indices.push(
+      vertCount,
+      vertCount + 1,
+      vertCount + 2,
+      vertCount,
+      vertCount + 2,
+      vertCount + 3,
+    );
+    vertCount += 4;
+  };
+
+  const addVoxel = (
+    cx: number,
+    cy: number,
+    cz: number,
+    sx: number,
+    sy: number,
+    sz: number,
+    texX: number,
+    texY: number,
+  ) => {
+    const x0 = cx - sx / 2;
+    const x1 = cx + sx / 2;
+    const y0 = cy - sy / 2;
+    const y1 = cy + sy / 2;
+    const z0 = cz - sz / 2;
+    const z1 = cz + sz / 2;
+
+    const u0 = (texX + 0.12) / 64;
+    const u1 = (texX + 0.88) / 64;
+    const vTop = 1 - (texY + 0.12) / 64;
+    const vBot = 1 - (texY + 0.88) / 64;
+
+    // +Z
+    pushQuad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], u0, vBot, u1, vTop);
+    // -Z
+    pushQuad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], u0, vBot, u1, vTop);
+    // +X
+    pushQuad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], u0, vBot, u1, vTop);
+    // -X
+    pushQuad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], u0, vBot, u1, vTop);
+    // +Y
+    pushQuad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], u0, vBot, u1, vTop);
+    // -Y
+    pushQuad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], u0, vBot, u1, vTop);
+  };
+
+  // Front (+Z)
+  for (let row = 0; row < spec.front.h; row++) {
+    for (let col = 0; col < spec.front.w; col++) {
+      const tx = spec.front.x + col;
+      const ty = spec.front.y + row;
+      if (!isPixelOpaque(tx, ty)) continue;
+      const cx = -halfW + (col + 0.5) * px;
+      const cy = halfH - (row + 0.5) * px;
+      const cz = halfD + voxelDepth / 2;
+      addVoxel(cx, cy, cz, px, px, voxelDepth, tx, ty);
+    }
+  }
+
+  // Back (-Z)
+  for (let row = 0; row < spec.back.h; row++) {
+    for (let col = 0; col < spec.back.w; col++) {
+      const tx = spec.back.x + col;
+      const ty = spec.back.y + row;
+      if (!isPixelOpaque(tx, ty)) continue;
+      const cx = halfW - (col + 0.5) * px;
+      const cy = halfH - (row + 0.5) * px;
+      const cz = -halfD - voxelDepth / 2;
+      addVoxel(cx, cy, cz, px, px, voxelDepth, tx, ty);
+    }
+  }
+
+  // Character's Left (+X of model, spec.left: col 0 at +Z front -> col d-1 at -Z back)
+  for (let row = 0; row < spec.left.h; row++) {
+    for (let col = 0; col < spec.left.w; col++) {
+      const tx = spec.left.x + col;
+      const ty = spec.left.y + row;
+      if (!isPixelOpaque(tx, ty)) continue;
+      const cx = halfW + voxelDepth / 2;
+      const cy = halfH - (row + 0.5) * px;
+      const cz = halfD - (col + 0.5) * px;
+      addVoxel(cx, cy, cz, voxelDepth, px, px, tx, ty);
+    }
+  }
+
+  // Character's Right (-X of model, spec.right: col 0 at -Z back -> col d-1 at +Z front)
+  for (let row = 0; row < spec.right.h; row++) {
+    for (let col = 0; col < spec.right.w; col++) {
+      const tx = spec.right.x + col;
+      const ty = spec.right.y + row;
+      if (!isPixelOpaque(tx, ty)) continue;
+      const cx = -halfW - voxelDepth / 2;
+      const cy = halfH - (row + 0.5) * px;
+      const cz = -halfD + (col + 0.5) * px;
+      addVoxel(cx, cy, cz, voxelDepth, px, px, tx, ty);
+    }
+  }
+
+  // Top (+Y)
+  for (let row = 0; row < spec.top.h; row++) {
+    for (let col = 0; col < spec.top.w; col++) {
+      const tx = spec.top.x + col;
+      const ty = spec.top.y + row;
+      if (!isPixelOpaque(tx, ty)) continue;
+      const cx = -halfW + (col + 0.5) * px;
+      const cy = halfH + voxelDepth / 2;
+      const cz = -halfD + (row + 0.5) * px;
+      addVoxel(cx, cy, cz, px, voxelDepth, px, tx, ty);
+    }
+  }
+
+  // Bottom (-Y)
+  for (let row = 0; row < spec.bottom.h; row++) {
+    for (let col = 0; col < spec.bottom.w; col++) {
+      const tx = spec.bottom.x + col;
+      const ty = spec.bottom.y + row;
+      if (!isPixelOpaque(tx, ty)) continue;
+      const cx = -halfW + (col + 0.5) * px;
+      const cy = -halfH - voxelDepth / 2;
+      const cz = halfD - (row + 0.5) * px;
+      addVoxel(cx, cy, cz, px, voxelDepth, px, tx, ty);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  disposables.push(geo);
+
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+export function createOvilyFallbackSkinCanvas(): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+
+  const fillRect = (x: number, y: number, w: number, h: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  };
+
+  // Skin base (peach)
+  fillRect(0, 0, 64, 64, 'rgba(0,0,0,0)');
+  // Head base (8,8,8,8 front + sides)
+  fillRect(0, 8, 32, 8, '#f4d3c2');
+  fillRect(8, 0, 16, 8, '#f4d3c2');
+  // Hair cap on base
+  fillRect(8, 0, 8, 8, '#73a3f7');
+  fillRect(0, 8, 8, 4, '#5a8be6');
+  fillRect(16, 8, 16, 5, '#5a8be6');
+  fillRect(8, 8, 8, 2, '#7db0ff');
+  // Face eyes & shading
+  fillRect(9, 12, 2, 2, '#1c1d24'); // eyepatch/eye left
+  fillRect(13, 12, 2, 2, '#22417a'); // eye right
+  fillRect(10, 14, 2, 1, '#d89a90');
+
+  // Hair outer layer (32,0)
+  fillRect(40, 0, 8, 8, '#85b8ff');
+  fillRect(32, 8, 8, 7, '#6498f2');
+  fillRect(48, 8, 16, 8, '#5587e0');
+  fillRect(40, 8, 8, 3, '#7db0ff');
+  fillRect(40, 11, 2, 3, '#6498f2');
+  fillRect(46, 11, 2, 3, '#6498f2');
+
+  // Torso (dark vest + white shirt + blue tie)
+  fillRect(16, 20, 24, 12, '#171920');
+  fillRect(20, 16, 16, 4, '#171920');
+  fillRect(22, 20, 4, 10, '#f0f2f6');
+  fillRect(23, 20, 2, 9, '#3e84e6');
+
+  // Legs (charcoal trousers & shoes)
+  fillRect(0, 20, 16, 12, '#161b22');
+  fillRect(4, 16, 8, 4, '#161b22');
+  fillRect(16, 52, 16, 12, '#161b22');
+  fillRect(20, 48, 8, 4, '#161b22');
+
+  // Arms (slim white shirt sleeves + peach hands)
+  fillRect(40, 20, 14, 9, '#f2f4f8');
+  fillRect(44, 16, 6, 4, '#f2f4f8');
+  fillRect(40, 29, 14, 3, '#f4d3c2');
+
+  fillRect(32, 52, 14, 9, '#f2f4f8');
+  fillRect(36, 48, 6, 4, '#f2f4f8');
+  fillRect(32, 61, 14, 3, '#f4d3c2');
+
+  return canvas;
+}
+
+function createBrushedSlateDeckTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const half = size / 2;
+
+  const baseGrad = ctx.createRadialGradient(half, half, 20, half, half, half);
+  baseGrad.addColorStop(0, '#3a404b');
+  baseGrad.addColorStop(0.65, '#2b303a');
+  baseGrad.addColorStop(0.94, '#22262f');
+  baseGrad.addColorStop(1, '#1b1f27');
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, size, size);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = Math.min(8, maxAnisotropy);
+  return texture;
+}
+
+function createContactShadowTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const half = size / 2;
+
+  const grad = ctx.createRadialGradient(half, half, half * 0.28, half, half, half);
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
+  grad.addColorStop(0.6, 'rgba(0, 0, 0, 0.35)');
+  grad.addColorStop(0.88, 'rgba(0, 0, 0, 0.08)');
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+export function createPedestalStageGroup(
+  maxAnisotropy: number,
+  envTexture: THREE.Texture,
+): PedestalStageController {
+  const group = new THREE.Group();
+  const disposables: Array<{dispose: () => void}> = [];
+
+  const shadowTex = createContactShadowTexture();
+  const deckTex = createBrushedSlateDeckTexture(maxAnisotropy);
+  disposables.push(shadowTex, deckTex);
+
+  // Soft studio contact shadow beneath pedestal base
+  const shadowGeo = new THREE.CircleGeometry(1.22, 64);
+  const shadowMat = new THREE.MeshBasicMaterial({
+    map: shadowTex,
+    transparent: true,
+    depthWrite: false,
+  });
+  const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+  shadowMesh.rotation.x = -Math.PI / 2;
+  shadowMesh.position.y = -0.02;
+  group.add(shadowMesh);
+  disposables.push(shadowGeo, shadowMat);
+
+  // Clean cylindrical studio pedestal (grounded from y=-0.02 up to y=0.22)
+  const drumGeo = new THREE.CylinderGeometry(0.64, 0.68, 0.24, 64);
+  const drumMat = new THREE.MeshStandardMaterial({
+    color: 0x161a22,
+    roughness: 0.48,
+    metalness: 0.42,
+    envMap: envTexture,
+    envMapIntensity: 0.48,
+  });
+  const drumMesh = new THREE.Mesh(drumGeo, drumMat);
+  drumMesh.position.y = 0.1;
+  drumMesh.receiveShadow = true;
+  group.add(drumMesh);
+  disposables.push(drumGeo, drumMat);
+
+  // Metallic grey top bezel edge
+  const bevelGeo = new THREE.CylinderGeometry(0.662, 0.64, 0.024, 64);
+  const bevelMat = new THREE.MeshStandardMaterial({
+    color: 0x7a8394,
+    roughness: 0.34,
+    metalness: 0.68,
+    envMap: envTexture,
+    envMapIntensity: 0.72,
+  });
+  const bevelMesh = new THREE.Mesh(bevelGeo, bevelMat);
+  bevelMesh.position.y = PLINTH_TOP_Y - 0.012;
+  bevelMesh.receiveShadow = true;
+  group.add(bevelMesh);
+  disposables.push(bevelGeo, bevelMat);
+
+  // Smooth metallic grey display top surface at y = PLINTH_TOP_Y (0.22)
+  const deckGeo = new THREE.CircleGeometry(0.64, 64);
+  const deckMat = new THREE.MeshStandardMaterial({
+    map: deckTex,
+    roughness: 0.46,
+    metalness: 0.28,
+    envMap: envTexture,
+    envMapIntensity: 0.38,
+  });
+  const deckMesh = new THREE.Mesh(deckGeo, deckMat);
+  deckMesh.rotation.x = -Math.PI / 2;
+  deckMesh.position.y = PLINTH_TOP_Y + 0.001;
+  deckMesh.receiveShadow = true;
+  group.add(deckMesh);
+  disposables.push(deckGeo, deckMat);
+
+  return {
+    group,
+    dispose: () => {
+      for (const d of disposables) d.dispose();
+    },
+  };
+}
+
+export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): MinecraftCharacterRig {
+  const root = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  root.position.y = PLINTH_TOP_Y + 0.008;
+  root.add(bodyPivot);
+
+  const headPivot = new THREE.Group();
+  const rightArmPivot = new THREE.Group();
+  const leftArmPivot = new THREE.Group();
+  const rightLegPivot = new THREE.Group();
+  const leftLegPivot = new THREE.Group();
+  const capePivot = new THREE.Group();
+
+  bodyPivot.add(headPivot, rightArmPivot, leftArmPivot, rightLegPivot, leftLegPivot, capePivot);
+
+  let skinDisposables: Array<{dispose: () => void}> = [];
+  let capeDisposables: Array<{dispose: () => void}> = [];
+
+  const clearGroup = (g: THREE.Group) => {
+    while (g.children.length > 0) {
+      g.remove(g.children[0]);
+    }
+  };
+
+  const buildSkinGeometry = (skin: MinecraftSkinData) => {
+    for (const d of skinDisposables) d.dispose();
+    skinDisposables = [];
+
+    for (const d of capeDisposables) d.dispose();
+    capeDisposables = [];
+
+    clearGroup(headPivot);
+    clearGroup(rightArmPivot);
+    clearGroup(leftArmPivot);
+    clearGroup(rightLegPivot);
+    clearGroup(leftLegPivot);
+    clearGroup(capePivot);
+
+    // Also remove any static torso meshes directly on bodyPivot (keep the 6 pivot groups)
+    const keepSet = new Set<THREE.Object3D>([
+      headPivot,
+      rightArmPivot,
+      leftArmPivot,
+      rightLegPivot,
+      leftLegPivot,
+      capePivot,
+    ]);
+    for (let i = bodyPivot.children.length - 1; i >= 0; i--) {
+      if (!keepSet.has(bodyPivot.children[i])) {
+        bodyPivot.remove(bodyPivot.children[i]);
+      }
+    }
+
+    const skinTex = new THREE.CanvasTexture(skin.canvas);
+    skinTex.colorSpace = THREE.SRGBColorSpace;
+    skinTex.magFilter = THREE.NearestFilter;
+    skinTex.minFilter = THREE.NearestFilter;
+    skinTex.generateMipmaps = false;
+    skinDisposables.push(skinTex);
+
+    // Matte standard material preserving vivid Mojang skin pigments without highlight washout
+    const baseMat = new THREE.MeshStandardMaterial({
+      map: skinTex,
+      roughness: 0.9,
+      metalness: 0.02,
+      envMapIntensity: 0.16,
+      alphaTest: 0.1,
+    });
+    const overlayMat = new THREE.MeshStandardMaterial({
+      map: skinTex,
+      roughness: 0.9,
+      metalness: 0.02,
+      envMapIntensity: 0.16,
+      transparent: true,
+      alphaTest: 0.1,
+    });
+    skinDisposables.push(baseMat, overlayMat);
+
+    const px = SKIN_PIXEL_SCALE;
+    const isSlim = skin.variant === 'slim';
+    const armW = isSlim ? 3 : 4;
+
+    // 1. Head (8x8x8) pivoted at neck y = 24px
+    headPivot.position.set(0, 24 * px, 0);
+    const headGeo = new THREE.BoxGeometry(8 * px, 8 * px, 8 * px);
+    setBoxUVs(headGeo, makeSkinBoxSpec(0, 0, 8, 8, 8));
+    const headMesh = new THREE.Mesh(headGeo, baseMat);
+    headMesh.position.y = 4 * px;
+    headMesh.castShadow = true;
+    headMesh.receiveShadow = true;
+    headPivot.add(headMesh);
+    skinDisposables.push(headGeo);
+
+    const hatMesh = createExtrudedOverlayMesh(
+      skin.canvas,
+      makeSkinBoxSpec(32, 0, 8, 8, 8),
+      8,
+      8,
+      8,
+      0.55,
+      overlayMat,
+      skinDisposables,
+    );
+    hatMesh.castShadow = false;
+    hatMesh.receiveShadow = false;
+    hatMesh.position.y = 4 * px;
+    headPivot.add(hatMesh);
+
+    // 2. Torso (8x12x4) centered at y = 18px
+    const torsoGeo = new THREE.BoxGeometry(8 * px, 12 * px, 4 * px);
+    setBoxUVs(torsoGeo, makeSkinBoxSpec(16, 16, 8, 12, 4));
+    const torsoMesh = new THREE.Mesh(torsoGeo, baseMat);
+    torsoMesh.position.y = 18 * px;
+    torsoMesh.castShadow = true;
+    torsoMesh.receiveShadow = true;
+    bodyPivot.add(torsoMesh);
+    skinDisposables.push(torsoGeo);
+
+    const jacketMesh = createExtrudedOverlayMesh(
+      skin.canvas,
+      makeSkinBoxSpec(16, 32, 8, 12, 4),
+      8,
+      12,
+      4,
+      0.38,
+      overlayMat,
+      skinDisposables,
+    );
+    jacketMesh.position.y = 18 * px;
+    bodyPivot.add(jacketMesh);
+
+    // 3. Right Arm (-X side in character space = screen-left when facing +Z)
+    const armOffsetX = (4 + armW / 2) * px;
+    rightArmPivot.position.set(-armOffsetX, 22 * px, 0);
+    const rArmGeo = new THREE.BoxGeometry(armW * px, 12 * px, 4 * px);
+    setBoxUVs(rArmGeo, makeSkinBoxSpec(40, 16, armW, 12, 4));
+    const rArmMesh = new THREE.Mesh(rArmGeo, baseMat);
+    rArmMesh.position.y = -4 * px;
+    rArmMesh.castShadow = true;
+    rArmMesh.receiveShadow = true;
+    rightArmPivot.add(rArmMesh);
+    skinDisposables.push(rArmGeo);
+
+    const rSleeveMesh = createExtrudedOverlayMesh(
+      skin.canvas,
+      makeSkinBoxSpec(40, 32, armW, 12, 4),
+      armW,
+      12,
+      4,
+      0.34,
+      overlayMat,
+      skinDisposables,
+    );
+    rSleeveMesh.position.y = -4 * px;
+    rightArmPivot.add(rSleeveMesh);
+
+    // 4. Left Arm (+X side)
+    leftArmPivot.position.set(armOffsetX, 22 * px, 0);
+    const lArmGeo = new THREE.BoxGeometry(armW * px, 12 * px, 4 * px);
+    setBoxUVs(lArmGeo, makeSkinBoxSpec(32, 48, armW, 12, 4));
+    const lArmMesh = new THREE.Mesh(lArmGeo, baseMat);
+    lArmMesh.position.y = -4 * px;
+    lArmMesh.castShadow = true;
+    lArmMesh.receiveShadow = true;
+    leftArmPivot.add(lArmMesh);
+    skinDisposables.push(lArmGeo);
+
+    const lSleeveMesh = createExtrudedOverlayMesh(
+      skin.canvas,
+      makeSkinBoxSpec(48, 48, armW, 12, 4),
+      armW,
+      12,
+      4,
+      0.34,
+      overlayMat,
+      skinDisposables,
+    );
+    lSleeveMesh.position.y = -4 * px;
+    leftArmPivot.add(lSleeveMesh);
+
+    // 5. Right Leg (-2px X)
+    rightLegPivot.position.set(-2 * px, 12 * px, 0);
+    const rLegGeo = new THREE.BoxGeometry(4 * px, 12 * px, 4 * px);
+    setBoxUVs(rLegGeo, makeSkinBoxSpec(0, 16, 4, 12, 4));
+    const rLegMesh = new THREE.Mesh(rLegGeo, baseMat);
+    rLegMesh.position.y = -6 * px;
+    rLegMesh.castShadow = true;
+    rLegMesh.receiveShadow = true;
+    rightLegPivot.add(rLegMesh);
+    skinDisposables.push(rLegGeo);
+
+    const rPantsMesh = createExtrudedOverlayMesh(
+      skin.canvas,
+      makeSkinBoxSpec(0, 32, 4, 12, 4),
+      4,
+      12,
+      4,
+      0.34,
+      overlayMat,
+      skinDisposables,
+    );
+    rPantsMesh.position.y = -6 * px;
+    rightLegPivot.add(rPantsMesh);
+
+    // 6. Left Leg (+2px X)
+    leftLegPivot.position.set(2 * px, 12 * px, 0);
+    const lLegGeo = new THREE.BoxGeometry(4 * px, 12 * px, 4 * px);
+    setBoxUVs(lLegGeo, makeSkinBoxSpec(16, 48, 4, 12, 4));
+    const lLegMesh = new THREE.Mesh(lLegGeo, baseMat);
+    lLegMesh.position.y = -6 * px;
+    lLegMesh.castShadow = true;
+    lLegMesh.receiveShadow = true;
+    leftLegPivot.add(lLegMesh);
+    skinDisposables.push(lLegGeo);
+
+    const lPantsMesh = createExtrudedOverlayMesh(
+      skin.canvas,
+      makeSkinBoxSpec(0, 48, 4, 12, 4),
+      4,
+      12,
+      4,
+      0.34,
+      overlayMat,
+      skinDisposables,
+    );
+    lPantsMesh.position.y = -6 * px;
+    leftLegPivot.add(lPantsMesh);
+
+    // Adjust root.position.y so feet (including extruded shoe overlay & idle tilt) rest flush on deckMesh (PLINTH_TOP_Y + 0.001)
+    let hasSoleOverlay = false;
+    const legCtx = skin.canvas.getContext('2d', {willReadFrequently: true});
+    if (legCtx) {
+      const legImg = legCtx.getImageData(0, 0, 64, 64).data;
+      const hasOpaqueRect = (rx: number, ry: number, rw: number, rh: number): boolean => {
+        for (let py = ry; py < ry + rh; py++) {
+          for (let pxIdx = rx; pxIdx < rx + rw; pxIdx++) {
+            if (legImg[(py * 64 + pxIdx) * 4 + 3] > 28) return true;
+          }
+        }
+        return false;
+      };
+      // Check bottom faces & lowest pixel rows of right/left leg overlays
+      hasSoleOverlay =
+        hasOpaqueRect(8, 32, 4, 4) ||
+        hasOpaqueRect(8, 48, 4, 4) ||
+        hasOpaqueRect(0, 47, 16, 1) ||
+        hasOpaqueRect(0, 63, 16, 1);
+    }
+    const soleClearance = hasSoleOverlay ? 0.34 * px + 0.006 : 0.006;
+    root.position.y = PLINTH_TOP_Y + 0.001 + soleClearance;
+
+    // 7. Draped 64x32 Cape (cleared cleanly behind back jacket voxels)
+    capePivot.position.set(0, 23.8 * px, -2.55 * px);
+    if (skin.capeCanvas) {
+      const capeTex = new THREE.CanvasTexture(skin.capeCanvas);
+      capeTex.colorSpace = THREE.SRGBColorSpace;
+      capeTex.magFilter = THREE.NearestFilter;
+      capeTex.minFilter = THREE.NearestFilter;
+      capeTex.generateMipmaps = false;
+
+      const capeMat = new THREE.MeshStandardMaterial({
+        map: capeTex,
+        roughness: 0.92,
+        metalness: 0.02,
+        envMapIntensity: 0.14,
+        alphaTest: 0.1,
+      });
+
+      const capeGeo = new THREE.BoxGeometry(10 * px, 16 * px, 1 * px, 4, 10, 1);
+      // Slight gentle fabric billow along height (clamp normDown >= 0 to prevent Math.pow NaN)
+      const capePos = capeGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < capePos.count; i++) {
+        const py = capePos.getY(i);
+        const normDown = Math.max(0, (8 * px - py) / (16 * px));
+        const curveZ = -Math.pow(normDown, 1.35) * 1.15 * px;
+        capePos.setZ(i, capePos.getZ(i) + curveZ);
+      }
+      capeGeo.computeVertexNormals();
+      // Standard 64x32 Minecraft cape UV layout: outer visible design at (1,1,10,16) faces -Z (back)
+      setBoxUVs(
+        capeGeo,
+        {
+          right: {x: 0, y: 1, w: 1, h: 16},
+          back: {x: 1, y: 1, w: 10, h: 16},
+          left: {x: 11, y: 1, w: 1, h: 16},
+          front: {x: 12, y: 1, w: 10, h: 16},
+          top: {x: 1, y: 0, w: 10, h: 1},
+          bottom: {x: 11, y: 0, w: 10, h: 1},
+        },
+        64,
+        32,
+      );
+
+      const capeMesh = new THREE.Mesh(capeGeo, capeMat);
+      capeMesh.position.set(0, -8 * px, -0.5 * px);
+      capeMesh.castShadow = true;
+      capeMesh.receiveShadow = true;
+      capePivot.add(capeMesh);
+      capeDisposables.push(capeTex, capeMat, capeGeo);
+    }
+  };
+
+  buildSkinGeometry(initialSkin);
 
   return {
     root,
@@ -1040,39 +841,325 @@ export function createMinecraftCharacterRig(initialSkin: LoadedSkinResult): Mine
     rightLegPivot,
     leftLegPivot,
     capePivot,
-    setSkin: (result: LoadedSkinResult) => {
-      const nextTexture = createTextureFromCanvas(result.canvas);
-      currentSkinTexture.dispose();
-      currentSkinTexture = nextTexture;
-      baseMaterial.map = currentSkinTexture;
-      baseMaterial.needsUpdate = true;
-
-      rebuildOverlaysAndArms(result.canvas, result.variant);
-
-      if (currentCapeTexture) {
-        currentCapeTexture.dispose();
-        currentCapeTexture = null;
-      }
-      if (result.capeCanvas) {
-        currentCapeTexture = createTextureFromCanvas(result.capeCanvas);
-        capeMaterial.map = currentCapeTexture;
-        capeMaterial.needsUpdate = true;
-        capePivot.visible = true;
-      } else {
-        capeMaterial.map = null;
-        capeMaterial.needsUpdate = true;
-        capePivot.visible = false;
-      }
-    },
+    setSkin: buildSkinGeometry,
     dispose: () => {
-      [headMesh, torsoMesh, capeMesh, rightLegMesh, leftLegMesh, ...dynamicMeshes].forEach((m) =>
-        m.geometry.dispose(),
-      );
-      currentSkinTexture.dispose();
-      currentCapeTexture?.dispose();
-      baseMaterial.dispose();
-      voxelOverlayMaterial.dispose();
-      capeMaterial.dispose();
+      for (const d of skinDisposables) d.dispose();
+      for (const d of capeDisposables) d.dispose();
     },
+  };
+}
+
+function drawCirrusMarkOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  const s = size / 1024;
+  ctx.scale(s, s);
+  ctx.fillStyle = '#ffffff';
+
+  const drawPath = (d: string) => {
+    ctx.fill(new Path2D(d));
+  };
+
+  drawPath(
+    'M276 728C152 695 86 584 128 476C160 392 252 346 342 364C272 406 238 482 268 552C292 608 348 648 412 666C360 704 318 738 276 728Z',
+  );
+  drawPath(
+    'M236 392C306 250 472 184 624 236C726 270 806 348 846 446C792 384 716 348 632 348C530 348 440 404 394 488C384 440 326 400 236 392Z',
+  );
+  drawPath(
+    'M446 436C514 360 628 344 720 398C804 446 846 538 808 618C784 668 738 702 684 720C728 666 738 594 698 532C656 468 566 436 446 436Z',
+  );
+  drawPath(
+    'M294 946C358 936 420 894 468 830C444 716 364 624 242 586C256 710 318 804 424 850C384 892 340 924 294 946Z',
+  );
+  drawPath(
+    'M490 834C562 708 698 618 906 536C876 708 746 838 552 864C510 898 446 942 346 958C414 926 458 886 490 834Z',
+  );
+  drawPath(
+    'M768 148L792 224L868 248L792 272L768 348L744 272L668 248L744 224L768 148Z',
+  );
+  drawPath(
+    'M852 322L866 364L908 378L866 392L852 434L838 392L796 378L838 364L852 322Z',
+  );
+  ctx.restore();
+}
+
+export function createMinecraftNametagSprite(
+  initialUsername: string,
+  maxAnisotropy: number,
+): NametagController {
+  // Fixed 1024x128 CanvasTexture so WebGL texture allocation never shifts across username lengths
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = Math.min(8, maxAnisotropy);
+
+  const material = new THREE.SpriteMaterial({
+    map: texture,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+  });
+
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(2.08, 0.26, 1);
+  sprite.position.set(0, 2.23, 0);
+
+  let currentName = initialUsername || 'ovily';
+  let logoImage: HTMLImageElement | null = null;
+  let disposed = false;
+
+  const redraw = (username: string) => {
+    if (disposed) return;
+    currentName = username || 'ovily';
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const fontSize = 52;
+    ctx.font = `600 ${fontSize}px "JetBrains Mono", "Inter", monospace`;
+    ctx.textBaseline = 'middle';
+
+    const iconSize = 58;
+    const iconGap = 18;
+    const padX = 28;
+    const textWidth = ctx.measureText(currentName).width;
+    const boxW = Math.min(canvas.width - 24, padX * 2 + iconSize + iconGap + textWidth);
+    const boxH = 88;
+    const boxX = (canvas.width - boxW) / 2;
+    const boxY = (canvas.height - boxH) / 2;
+
+    // Centered translucent Minecraft nametag box
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.46)';
+    ctx.fillRect(boxX, boxY, boxW, boxH);
+
+    const iconX = boxX + padX;
+    const iconY = boxY + (boxH - iconSize) / 2;
+
+    if (logoImage && logoImage.complete && logoImage.naturalWidth > 0) {
+      ctx.drawImage(logoImage, iconX, iconY, iconSize, iconSize);
+    } else {
+      drawCirrusMarkOnCanvas(ctx, iconX, iconY, iconSize);
+    }
+
+    // Crisp Minecraft nametag text shadow + foreground white text
+    const textX = iconX + iconSize + iconGap;
+    const textY = boxY + boxH / 2 + 2;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+    ctx.fillText(currentName, textX + 3, textY + 3);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(currentName, textX, textY);
+
+    texture.needsUpdate = true;
+  };
+
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    logoImage = img;
+    redraw(currentName);
+  };
+  img.src = siteConfig.assets.logoMark;
+
+  redraw(currentName);
+
+  return {
+    sprite,
+    setName: (username: string) => redraw(username),
+    dispose: () => {
+      disposed = true;
+      texture.dispose();
+      material.dispose();
+    },
+  };
+}
+
+function loadImageToCanvas(
+  src: string,
+  expectedW: number,
+  expectedH: number,
+  signal?: AbortSignal,
+): Promise<HTMLCanvasElement | null> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve(null);
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+
+    const onAbort = () => {
+      img.src = '';
+      resolve(null);
+    };
+    signal?.addEventListener('abort', onAbort, {once: true});
+
+    img.onload = () => {
+      signal?.removeEventListener('abort', onAbort);
+      const canvas = document.createElement('canvas');
+      canvas.width = expectedW;
+      canvas.height = expectedH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(null);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, expectedW, expectedH);
+      resolve(canvas);
+    };
+    img.onerror = () => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve(null);
+    };
+    img.src = src;
+  });
+}
+
+function convertLegacy64x32To64x64(srcCanvas: HTMLCanvasElement): HTMLCanvasElement {
+  const out = document.createElement('canvas');
+  out.width = 64;
+  out.height = 64;
+  const ctx = out.getContext('2d')!;
+  ctx.drawImage(srcCanvas, 0, 0);
+  // Mirror right leg -> left leg & right arm -> left arm for 64x32 skins
+  ctx.drawImage(srcCanvas, 0, 16, 16, 16, 16, 48, 16, 16);
+  ctx.drawImage(srcCanvas, 40, 16, 16, 16, 32, 48, 16, 16);
+  return out;
+}
+
+export async function fetchMinecraftSkin(
+  username: string,
+  signal?: AbortSignal,
+): Promise<MinecraftSkinData> {
+  const clean = encodeURIComponent(username.trim() || 'ovily');
+
+  // 1. Primary server-side Mojang + OptiFine cape resolver (/api/minecraft-skin)
+  try {
+    const apiRes = await fetch(`/api/minecraft-skin?username=${clean}`, {signal});
+    if (apiRes.ok) {
+      const data = (await apiRes.json()) as {
+        variant?: SkinVariant;
+        dataUrl?: string;
+        capeDataUrl?: string | null;
+      };
+      if (data.dataUrl) {
+        const rawImg = await new Promise<HTMLImageElement | null>((resolve) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = () => resolve(null);
+          img.src = data.dataUrl!;
+        });
+
+        if (rawImg && !signal?.aborted) {
+          const rawCanvas = document.createElement('canvas');
+          rawCanvas.width = rawImg.naturalWidth || 64;
+          rawCanvas.height = rawImg.naturalHeight || 64;
+          rawCanvas.getContext('2d')!.drawImage(rawImg, 0, 0);
+
+          const skinCanvas =
+            rawCanvas.height === 32 ? convertLegacy64x32To64x64(rawCanvas) : rawCanvas;
+
+          const capeCanvas = data.capeDataUrl
+            ? await loadImageToCanvas(data.capeDataUrl, 64, 32, signal)
+            : null;
+
+          return {
+            canvas: skinCanvas,
+            capeCanvas,
+            variant: data.variant === 'slim' ? 'slim' : 'classic',
+            source: 'mojang',
+          };
+        }
+      }
+    }
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+  }
+
+  // 2. Fallback to Ashcon Mojang proxy
+  try {
+    const res = await fetch(`https://api.ashcon.app/mojang/v2/user/${clean}`, {signal});
+    if (res.ok) {
+      const data = (await res.json()) as {
+        textures?: {
+          slim?: boolean;
+          skin?: {data?: string; url?: string};
+          cape?: {data?: string; url?: string};
+        };
+      };
+
+      const variant: SkinVariant = data.textures?.slim ? 'slim' : 'classic';
+      const skinSrc = data.textures?.skin?.data
+        ? `data:image/png;base64,${data.textures.skin.data}`
+        : data.textures?.skin?.url;
+
+      if (skinSrc) {
+        const rawImg = await new Promise<HTMLImageElement | null>((resolve) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => resolve(img);
+          img.onerror = () => resolve(null);
+          img.src = skinSrc;
+        });
+
+        if (rawImg && !signal?.aborted) {
+          const rawCanvas = document.createElement('canvas');
+          rawCanvas.width = rawImg.naturalWidth || 64;
+          rawCanvas.height = rawImg.naturalHeight || 64;
+          rawCanvas.getContext('2d')!.drawImage(rawImg, 0, 0);
+
+          const skinCanvas =
+            rawCanvas.height === 32 ? convertLegacy64x32To64x64(rawCanvas) : rawCanvas;
+
+          let capeCanvas: HTMLCanvasElement | null = null;
+          const capeSrc = data.textures?.cape?.data
+            ? `data:image/png;base64,${data.textures.cape.data}`
+            : data.textures?.cape?.url;
+
+          if (capeSrc) {
+            capeCanvas = await loadImageToCanvas(capeSrc, 64, 32, signal);
+          }
+
+          return {
+            canvas: skinCanvas,
+            capeCanvas,
+            variant,
+            source: 'mojang',
+          };
+        }
+      }
+    }
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+  }
+
+  // Fallback to Minotar skin endpoint
+  const minotarCanvas = await loadImageToCanvas(`https://minotar.net/skin/${clean}`, 64, 64, signal);
+  if (minotarCanvas) {
+    return {
+      canvas: minotarCanvas,
+      capeCanvas: null,
+      variant: 'classic',
+      source: 'mojang',
+    };
+  }
+
+  return {
+    canvas: createOvilyFallbackSkinCanvas(),
+    capeCanvas: null,
+    variant: 'slim',
+    source: 'fallback',
   };
 }

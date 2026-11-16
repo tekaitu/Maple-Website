@@ -1,6 +1,5 @@
 {
   "name": "Cirrus Client",
-  "description": "Official website for Cirrus Client, a Minecraft client focused on performance, customization, and a clean user experience.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "description": "Official showcase for Cirrus Client — a lightweight, open-source Minecraft Java PvP & performance client with custom nametag icons, modular HUD overlays, and an interactive 3D skin stage.",
+  "requestFramePermissions": []
 }

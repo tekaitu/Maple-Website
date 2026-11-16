@@ -1,4 +1,4 @@
-import {ExternalLinkType} from '../config/site';
+import {ExternalLinkType, siteConfig} from '../config/site';
 import {ActionLink} from './ActionLink';
 import {CirrusLogo} from './CirrusLogo';
 
@@ -7,63 +7,67 @@ interface FooterProps {
 }
 
 export function Footer({onExternalAction}: FooterProps) {
-  const currentYear = new Date().getFullYear();
-
   return (
-    <footer className="border-t border-white/[0.08] bg-[#111214] py-12">
+    <footer className="border-t border-[#246BFD]/[0.1] bg-white/45 py-12 backdrop-blur-xs dark:border-white/[0.08] dark:bg-[#0B0E14]">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col justify-between gap-8 md:flex-row md:items-center">
-          <div>
-            <a
-              href="#home"
-              className="inline-flex items-center gap-2.5 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#246BFD]"
-            >
-              <CirrusLogo size="sm" />
-              <span className="font-display text-base font-bold tracking-tight text-white">
-                Cirrus Client
+        <div className="flex flex-col items-start justify-between gap-8 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-3">
+            <CirrusLogo size="sm" tone="auto" />
+            <div>
+              <span className="block font-display text-sm font-bold text-slate-950 dark:text-white">
+                {siteConfig.brand.name}
               </span>
-            </a>
-            <p className="mt-2 max-w-sm text-sm text-[#A0A5B0]">
-              A Better Way to Experience Minecraft.
-            </p>
+              <span className="block text-xs text-slate-600 dark:text-[#A0A5B0]">
+                Built for performance and cleaner Minecraft customization.
+              </span>
+            </div>
           </div>
 
-          <nav aria-label="Footer Navigation" className="flex flex-wrap items-center gap-6 text-sm">
+          <div className="flex flex-wrap items-center gap-6 text-xs font-semibold text-slate-600 dark:text-[#A0A5B0]">
+            <a href="#mods" className="transition-colors hover:text-[#246BFD] dark:hover:text-white">
+              Mods
+            </a>
+            <a
+              href="#performance"
+              className="transition-colors hover:text-[#246BFD] dark:hover:text-white"
+            >
+              Performance
+            </a>
+            <a
+              href="#launcher"
+              className="transition-colors hover:text-[#246BFD] dark:hover:text-white"
+            >
+              Launcher
+            </a>
             <a
               href="#download"
-              className="font-medium text-[#A0A5B0] transition-colors duration-150 hover:text-white"
+              className="transition-colors hover:text-[#246BFD] dark:hover:text-white"
             >
               Download
             </a>
-            <a
-              href="#changelog"
-              className="font-medium text-[#A0A5B0] transition-colors duration-150 hover:text-white"
-            >
-              Changelog
+            <a href="#faq" className="transition-colors hover:text-[#246BFD] dark:hover:text-white">
+              FAQ
             </a>
             <ActionLink
               linkType="githubRepo"
               onMissingLink={onExternalAction}
-              className="font-medium text-[#A0A5B0] transition-colors duration-150 hover:text-white"
+              className="transition-colors hover:text-[#246BFD] dark:hover:text-white"
             >
-              GitHub Repository
+              GitHub
             </ActionLink>
             <ActionLink
               linkType="discord"
               onMissingLink={onExternalAction}
-              className="font-medium text-[#A0A5B0] transition-colors duration-150 hover:text-white"
+              className="transition-colors hover:text-[#246BFD] dark:hover:text-white"
             >
               Discord
             </ActionLink>
-          </nav>
+          </div>
         </div>
 
-        <div className="mt-8 flex flex-col justify-between gap-4 border-t border-white/[0.06] pt-6 text-xs text-[#A0A5B0] sm:flex-row sm:items-center">
-          <p>&copy; {currentYear} Cirrus Client. All rights reserved.</p>
-          <p>
-            Not an official Minecraft product. Not approved by or associated with Mojang or
-            Microsoft.
-          </p>
+        <div className="mt-8 border-t border-slate-900/[0.07] pt-6 text-xs text-slate-500 dark:border-white/[0.06] dark:text-[#A0A5B0]/80">
+          Not an official Minecraft product. Not approved by or associated with Mojang or
+          Microsoft.
         </div>
       </div>
     </footer>

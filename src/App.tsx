@@ -1,64 +1,59 @@
-import {Suspense, lazy, useState} from 'react';
+import {useEffect, useState} from 'react';
 import {ExternalLinkType} from './config/site';
-import {Navbar} from './components/Navbar';
-import {Hero} from './components/Hero';
-import {Features} from './components/Features';
-import {Showcase} from './components/Showcase';
-import {CommunityStats} from './components/CommunityStats';
-import {DownloadSection} from './components/DownloadSection';
-import {ChangelogSection} from './components/ChangelogSection';
-import {DiscordSection} from './components/DiscordSection';
-import {FaqSection} from './components/FaqSection';
-import {Footer} from './components/Footer';
 import {ActionNoticeModal} from './components/ActionNoticeModal';
-import {ScrollProgressBar} from './components/ScrollProgressBar';
 import {AlphaNotice} from './components/AlphaNotice';
+import {ChangelogSection} from './components/ChangelogSection';
+import {CommunityStats} from './components/CommunityStats';
+import {DiscordSection} from './components/DiscordSection';
+import {DownloadSection} from './components/DownloadSection';
+import {FaqSection} from './components/FaqSection';
+import {Features} from './components/Features';
+import {Footer} from './components/Footer';
+import {Hero} from './components/Hero';
+import {LauncherSection} from './components/LauncherSection';
+import {ModsMarqueeSection} from './components/ModsMarqueeSection';
+import {Navbar} from './components/Navbar';
+import {PerformanceSection} from './components/PerformanceSection';
+import {ScrollProgressBar} from './components/ScrollProgressBar';
+import {Showcase} from './components/Showcase';
 
-const PlayerStageSection = lazy(() =>
-  import('./components/PlayerStageSection').then((m) => ({default: m.PlayerStageSection})),
-);
+export function App() {
+  const [activeModalLink, setActiveModalLink] = useState<ExternalLinkType | null>(null);
+  const [isDark, setIsDark] = useState(false);
 
-export default function App() {
-  const [modalLinkType, setModalLinkType] = useState<ExternalLinkType | null>(null);
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+  }, [isDark]);
 
   return (
-    <div className="min-h-screen bg-[#111214] text-white">
+    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,#F4F7FF_0%,#DDE7FF_45%,#EBF1FF_100%)] text-slate-900 transition-colors duration-200 dark:bg-[radial-gradient(ellipse_at_top,#151B2B_0%,#0E1117_55%,#0B0E14_100%)] dark:text-white">
       <ScrollProgressBar />
-      <Navbar onExternalAction={setModalLinkType} />
-
+      <Navbar
+        onExternalAction={setActiveModalLink}
+        isDark={isDark}
+        onToggleTheme={() => setIsDark((prev) => !prev)}
+      />
       <main>
-        <Hero onExternalAction={setModalLinkType} />
-        <Suspense
-          fallback={
-            <section
-              id="stage"
-              className="border-t border-white/[0.06] bg-[#111214] py-20 sm:py-24"
-            >
-              <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-                <div className="h-[520px] w-full rounded-lg border border-white/[0.08] bg-[#0D0F13] sm:h-[580px]" />
-              </div>
-            </section>
-          }
-        >
-          <PlayerStageSection />
-        </Suspense>
+        <Hero onExternalAction={setActiveModalLink} />
+        <ModsMarqueeSection />
+        <PerformanceSection />
+        <LauncherSection />
         <Features />
         <Showcase />
         <CommunityStats />
-        <DownloadSection onExternalAction={setModalLinkType} />
-        <ChangelogSection onExternalAction={setModalLinkType} />
-        <DiscordSection onExternalAction={setModalLinkType} />
+        <DownloadSection onExternalAction={setActiveModalLink} />
+        <DiscordSection onExternalAction={setActiveModalLink} />
+        <ChangelogSection onExternalAction={setActiveModalLink} />
         <FaqSection />
       </main>
-
-      <Footer onExternalAction={setModalLinkType} />
-
+      <Footer onExternalAction={setActiveModalLink} />
       <AlphaNotice />
-
       <ActionNoticeModal
-        activeLinkType={modalLinkType}
-        onClose={() => setModalLinkType(null)}
+        activeLinkType={activeModalLink}
+        onClose={() => setActiveModalLink(null)}
       />
     </div>
   );
 }
+
+export default App;
