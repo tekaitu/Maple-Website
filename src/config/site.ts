@@ -22,7 +22,11 @@ export const siteConfig = {
   assets: {
     logoMark: '/assets/aistudio/793ed65f-391d-4e86-a404-9ea120bb4e99_4163797a.png',
     heroBackdrop: '/assets/aistudio/2026-09-11_09.32.41_9d95d84b.webp',
-    clientUiScreenshot: '/assets/aistudio/image_16da0313.png',
+    clientUiScreenshot: '/assets/aistudio/light-1600x900-home_4eff5773.png',
+    clientUiLightWide: '/assets/aistudio/light-1600x900-home_4eff5773.png',
+    clientUiLightCompact: '/assets/aistudio/light-1366x768-home_f30ee180.png',
+    clientUiDarkWide: '/assets/aistudio/dark-1600x900-home_c68f964a.png',
+    clientUiDarkCompact: '/assets/aistudio/dark-1366x768-home_eeaff614.png',
     showcaseScreenshot: '/assets/aistudio/2026-11-14_13.55.07_a3e02b1a.png',
   },
   links: {

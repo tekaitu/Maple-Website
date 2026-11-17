@@ -54,23 +54,29 @@ export function LauncherSection() {
           {/* Left Flank Preview */}
           <div
             aria-hidden="true"
-            className="hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-[#12151E] p-4 text-white opacity-80 shadow-2xl select-none lg:block"
+            className="hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-slate-900/10 bg-white/85 p-3 text-slate-900 opacity-90 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/10 dark:bg-[#12151E] dark:text-white dark:shadow-2xl"
           >
-            <div className="text-xs font-semibold text-slate-400">Logs &amp; Telemetry</div>
-            <div className="mt-3 space-y-2 font-mono text-[10px] text-slate-400">
-              <div className="rounded bg-white/[0.04] p-2 text-emerald-400">
-                [FabricLoader] 18 optimization mods verified
-              </div>
-              <div className="rounded bg-white/[0.04] p-2">
-                [Sodium] Chunk mesh threads: 8
-              </div>
-              <div className="rounded bg-white/[0.04] p-2">
-                [CirrusAuth] Session synced
-              </div>
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              <span>Compact Layout</span>
+              <span>0.3.1</span>
             </div>
-            <div className="mt-4 rounded-lg bg-[#246BFD] py-2 text-center text-xs font-semibold text-white">
-              Launch
+            <div className="mt-2.5 overflow-hidden rounded-xl border border-slate-900/10 dark:border-white/10">
+              <img
+                src={siteConfig.assets.clientUiLightCompact}
+                alt=""
+                className="block aspect-video w-full object-cover dark:hidden"
+                draggable={false}
+              />
+              <img
+                src={siteConfig.assets.clientUiDarkCompact}
+                alt=""
+                className="hidden aspect-video w-full object-cover dark:block"
+                draggable={false}
+              />
             </div>
+            <p className="mt-2.5 text-[11px] leading-snug text-slate-600 dark:text-slate-400">
+              Clean icon navigation built for smaller screens and fast switching.
+            </p>
           </div>
 
           {/* Main Centered Dark Launcher Window */}
@@ -259,20 +265,29 @@ export function LauncherSection() {
           {/* Right Flank Preview */}
           <div
             aria-hidden="true"
-            className="hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-[#12151E] p-4 text-white opacity-80 shadow-2xl select-none lg:block"
+            className="hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-slate-900/10 bg-white/85 p-3 text-slate-900 opacity-90 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/10 dark:bg-[#12151E] dark:text-white dark:shadow-2xl"
           >
-            <div className="text-xs font-semibold text-slate-400">Versions</div>
-            <div className="mt-3 space-y-2.5">
-              {LAUNCHER_VERSIONS.map((v) => (
-                <div
-                  key={v.version}
-                  className="rounded-xl border border-white/[0.08] bg-[#191E2B] p-3"
-                >
-                  <div className="text-xs font-bold text-white">{v.version}</div>
-                  <div className="mt-0.5 text-[10px] text-[#689BFF]">{v.tag}</div>
-                </div>
-              ))}
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              <span>Light &amp; Dark Themes</span>
+              <span>0.3.1</span>
             </div>
+            <div className="mt-2.5 overflow-hidden rounded-xl border border-slate-900/10 dark:border-white/10">
+              <img
+                src={siteConfig.assets.clientUiDarkWide}
+                alt=""
+                className="block aspect-video w-full object-cover dark:hidden"
+                draggable={false}
+              />
+              <img
+                src={siteConfig.assets.clientUiLightWide}
+                alt=""
+                className="hidden aspect-video w-full object-cover dark:block"
+                draggable={false}
+              />
+            </div>
+            <p className="mt-2.5 text-[11px] leading-snug text-slate-600 dark:text-slate-400">
+              Instant light and dark launcher themes with unified profile cards.
+            </p>
           </div>
         </div>
       </Reveal>
