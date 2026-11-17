@@ -100,19 +100,19 @@ export function CirrusModMenu() {
               </span>
             </div>
             <span className="text-[11px] font-medium text-slate-300/85">
-              All Minecraft Versions · Clean HUD
+              All Minecraft Versions · Client Preview
             </span>
           </div>
 
-          {/* Crisp In-Game HUD Screen Image */}
+          {/* Crisp Cirrus Client Interior Screen Image */}
           <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#0D1017]">
             <img
-              src={siteConfig.assets.showcaseScreenshot}
-              alt="Cirrus Client in-game screen with clean HUD and Cirrus nametag icon"
+              src={siteConfig.assets.clientUiScreenshot}
+              alt="Cirrus Client interface showing 1.21.11 Fabric, 1.20.6 Vanilla, and launcher navigation"
               className="h-full w-full object-cover object-center select-none"
               draggable={false}
             />
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0D1017]/35 via-transparent to-transparent" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0D1017]/25 via-transparent to-transparent" />
           </div>
 
           {/* Cursor hover highlight sheen */}

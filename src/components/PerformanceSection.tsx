@@ -299,14 +299,6 @@ export function PerformanceSection() {
     };
   }, [showdownInView]);
 
-  const handleManualSelect = (id: CompetitorId) => {
-    if (advanceTimerRef.current !== null) {
-      window.clearTimeout(advanceTimerRef.current);
-      advanceTimerRef.current = null;
-    }
-    setSelectedId(id);
-  };
-
   const active = COMPETITORS.find((item) => item.id === selectedId) ?? COMPETITORS[0];
   const CompetitorMark = active.mark;
   const gainPct = Math.round(((active.cirrusFps - active.competitorFps) / active.competitorFps) * 100);
@@ -331,33 +323,10 @@ export function PerformanceSection() {
           </div>
         </Reveal>
 
-        {/* Competitor Client Indicators (auto-cycling cleanly after each count finishes) */}
-        <Reveal delay={0.05}>
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
-            {COMPETITORS.map((comp) => {
-              const isSelected = comp.id === selectedId;
-              return (
-                <button
-                  key={comp.id}
-                  type="button"
-                  onClick={() => handleManualSelect(comp.id)}
-                  className={`rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
-                    isSelected
-                      ? 'bg-[#246BFD] text-white shadow-[0_8px_20px_rgba(36,107,253,0.34)]'
-                      : 'border border-slate-900/[0.08] bg-white/85 text-slate-700 hover:bg-white dark:border-white/[0.1] dark:bg-[#191D28] dark:text-[#A0A5B0] dark:hover:text-white'
-                  }`}
-                >
-                  vs {comp.name}
-                </button>
-              );
-            })}
-          </div>
-        </Reveal>
-
         {/* Big Head-to-Head Logo & Auto-Cycling 0->Max FPS Showdown */}
         <div
           ref={showdownRef}
-          className="mt-10 flex flex-col items-center justify-center gap-8 sm:flex-row sm:gap-16"
+          className="mt-12 flex flex-col items-center justify-center gap-8 sm:flex-row sm:gap-16"
         >
           <motion.div
             key={`cirrus-${selectedId}-${showdownInView ? 'in' : 'out'}`}
