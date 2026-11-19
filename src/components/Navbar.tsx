@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {useState} from 'react';
 import {ExternalLinkType, siteConfig} from '../config/site';
+import {downloadLatestWindowsRelease} from '../lib/github';
 import {ActionLink} from './ActionLink';
 import {CirrusLogo} from './CirrusLogo';
 import {DiscordIcon} from './Icons';
@@ -30,6 +31,18 @@ const navLinks = [
 
 export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
+
+  const handleDirectDownload = async () => {
+    if (isDownloading) return;
+    setIsDownloading(true);
+    setMobileOpen(false);
+    try {
+      await downloadLatestWindowsRelease();
+    } finally {
+      window.setTimeout(() => setIsDownloading(false), 900);
+    }
+  };
 
   return (
     <header className="sticky top-0 z-50 border-b border-[#246BFD]/[0.1] bg-[#EEF3FF]/85 backdrop-blur-md transition-colors duration-200 dark:border-white/[0.08] dark:bg-[#0E1117]/88">
@@ -81,13 +94,15 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             <DiscordIcon className="h-4 w-4" />
           </ActionLink>
 
-          <a
-            href="#download"
-            className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-lg bg-[#246BFD] px-4 py-2 text-sm font-semibold text-white shadow-[0_6px_18px_rgba(36,107,253,0.34),inset_0_1px_0_rgba(255,255,255,0.22)] transition-all hover:bg-[#1455FF]"
+          <button
+            type="button"
+            onClick={() => void handleDirectDownload()}
+            disabled={isDownloading}
+            className="inline-flex whitespace-nowrap shrink-0 cursor-pointer items-center gap-2 rounded-lg bg-[#246BFD] px-4 py-2 text-sm font-semibold text-white shadow-[0_6px_18px_rgba(36,107,253,0.34),inset_0_1px_0_rgba(255,255,255,0.22)] transition-all hover:bg-[#1455FF] disabled:cursor-wait disabled:opacity-85"
           >
             <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Download</span>
-          </a>
+            <span>{isDownloading ? 'Downloading...' : 'Download'}</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-2 md:hidden">
@@ -137,14 +152,15 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 </a>
               );
             })}
-            <a
-              href="#download"
-              onClick={() => setMobileOpen(false)}
-              className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#246BFD] px-4 py-2.5 text-sm font-semibold text-white"
+            <button
+              type="button"
+              onClick={() => void handleDirectDownload()}
+              disabled={isDownloading}
+              className="mt-2 inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#246BFD] px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-wait disabled:opacity-85"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
-              <span>Download</span>
-            </a>
+              <span>{isDownloading ? 'Downloading...' : 'Download'}</span>
+            </button>
           </nav>
         </div>
       )}

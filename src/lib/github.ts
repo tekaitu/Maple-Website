@@ -37,9 +37,23 @@ export interface CirrusGitHubData {
   releases: GitHubRelease[];
   latestRelease: GitHubRelease | null;
   latestWindowsDownloadUrl: string | null;
+  latestWindowsAssetName: string | null;
 }
 
+const FALLBACK_DIRECT_ASSET_URL =
+  'https://github.com/tekaitu/Cirrus-Client/releases/download/v0.3.1/CirrusClient-windows-exe.zip';
+const FALLBACK_DIRECT_ASSET_NAME = 'CirrusClient-windows-exe.zip';
+
 let cachedPromise: Promise<CirrusGitHubData> | null = null;
+
+const findWindowsAsset = (assets: GitHubReleaseAsset[] | undefined): GitHubReleaseAsset | null => {
+  if (!assets || assets.length === 0) return null;
+  return (
+    assets.find((asset) => /\.(exe|msi)$/i.test(asset.name)) ??
+    assets.find((asset) => /\.zip$/i.test(asset.name)) ??
+    assets[0]
+  );
+};
 
 async function loadGitHubData(repoSlug: string, signal?: AbortSignal): Promise<CirrusGitHubData> {
   const headers = {Accept: 'application/vnd.github+json'};
@@ -67,9 +81,8 @@ async function loadGitHubData(repoSlug: string, signal?: AbortSignal): Promise<C
   );
 
   const latestRelease = releases[0] ?? null;
-  const windowsAsset = latestRelease?.assets?.find((asset) =>
-    /\.(exe|msi|zip)$/i.test(asset.name),
-  );
+  const latestWithAsset = releases.find((release) => findWindowsAsset(release.assets) !== null);
+  const windowsAsset = findWindowsAsset(latestWithAsset?.assets);
 
   return {
     repoSlug,
@@ -80,6 +93,7 @@ async function loadGitHubData(repoSlug: string, signal?: AbortSignal): Promise<C
     releases,
     latestRelease,
     latestWindowsDownloadUrl: windowsAsset?.browser_download_url ?? null,
+    latestWindowsAssetName: windowsAsset?.name ?? null,
   };
 }
 
@@ -100,4 +114,37 @@ export function fetchCirrusGitHubData(options?: {
   }
 
   return cachedPromise;
+}
+
+function triggerDirectFileDownload(url: string, filename: string) {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.rel = 'noopener noreferrer';
+  anchor.className = 'hidden';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
+export async function downloadLatestWindowsRelease(): Promise<{
+  tag: string | null;
+  fileName: string;
+}> {
+  try {
+    const data = await fetchCirrusGitHubData();
+    const downloadUrl = data.latestWindowsDownloadUrl ?? FALLBACK_DIRECT_ASSET_URL;
+    const fileName = data.latestWindowsAssetName ?? FALLBACK_DIRECT_ASSET_NAME;
+    triggerDirectFileDownload(downloadUrl, fileName);
+    return {
+      tag: data.latestRelease?.tag_name ?? null,
+      fileName,
+    };
+  } catch {
+    triggerDirectFileDownload(FALLBACK_DIRECT_ASSET_URL, FALLBACK_DIRECT_ASSET_NAME);
+    return {
+      tag: null,
+      fileName: FALLBACK_DIRECT_ASSET_NAME,
+    };
+  }
 }

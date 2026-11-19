@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react';
-import {ExternalLink, CheckCircle2, Clock} from 'lucide-react';
-import {ExternalLinkType, siteConfig} from '../config/site';
-import {fetchCirrusGitHubData} from '../lib/github';
+import {CheckCircle2, Clock} from 'lucide-react';
+import {ExternalLinkType} from '../config/site';
+import {downloadLatestWindowsRelease, fetchCirrusGitHubData} from '../lib/github';
 import {ActionLink} from './ActionLink';
 import {WindowsIcon, LinuxIcon, DiscordIcon} from './Icons';
 import {TiltCard} from './TiltCard';
@@ -13,22 +13,31 @@ interface DownloadSectionProps {
 
 export function DownloadSection({onExternalAction}: DownloadSectionProps) {
   const [latestReleaseTag, setLatestReleaseTag] = useState<string | null>(null);
-  const [directAssetUrl, setDirectAssetUrl] = useState<string | null>(null);
+  const [assetName, setAssetName] = useState<string | null>(null);
+  const [isDownloading, setIsDownloading] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
     fetchCirrusGitHubData({signal: controller.signal})
       .then((data) => {
         setLatestReleaseTag(data.latestRelease?.tag_name ?? null);
-        setDirectAssetUrl(data.latestWindowsDownloadUrl);
+        setAssetName(data.latestWindowsAssetName);
       })
       .catch(() => {
-        // Fallback smoothly to configured GitHub Releases URL
+        // Fallback smoothly via downloadLatestWindowsRelease
       });
     return () => controller.abort();
   }, []);
 
-  const resolvedWindowsUrl = directAssetUrl ?? siteConfig.links.windowsDownload;
+  const handleDirectDownload = async () => {
+    if (isDownloading) return;
+    setIsDownloading(true);
+    try {
+      await downloadLatestWindowsRelease();
+    } finally {
+      window.setTimeout(() => setIsDownloading(false), 900);
+    }
+  };
 
   return (
     <section id="download" className="py-20 sm:py-24">
@@ -83,36 +92,24 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
                   </p>
                 </div>
 
-                <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-slate-900/[0.08] pt-6 dark:border-white/[0.08]">
-                  {resolvedWindowsUrl ? (
-                    <a
-                      href={resolvedWindowsUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#246BFD] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_22px_rgba(36,107,253,0.34),inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-[#1455FF] active:translate-y-px"
-                    >
-                      <WindowsIcon className="h-4 w-4 shrink-0" />
-                      <span>Download for Windows</span>
-                    </a>
-                  ) : (
-                    <ActionLink
-                      linkType="windowsDownload"
-                      onMissingLink={onExternalAction}
-                      className="inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#246BFD] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_22px_rgba(36,107,253,0.34),inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-[#1455FF] active:translate-y-px"
-                    >
-                      <WindowsIcon className="h-4 w-4 shrink-0" />
-                      <span>Download for Windows</span>
-                    </ActionLink>
-                  )}
-
-                  <ActionLink
-                    linkType="githubReleases"
-                    onMissingLink={onExternalAction}
-                    className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-xl border border-slate-900/[0.1] bg-slate-100/80 px-4 py-2.5 text-sm font-semibold text-slate-700 transition-all duration-150 hover:bg-slate-200/75 hover:text-slate-950 active:translate-y-px dark:border-white/12 dark:bg-[#1E2331] dark:text-[#A0A5B0] dark:hover:text-white"
+                <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-slate-900/[0.08] pt-6 dark:border-white/[0.08]">
+                  <button
+                    type="button"
+                    onClick={() => void handleDirectDownload()}
+                    disabled={isDownloading}
+                    className="inline-flex whitespace-nowrap shrink-0 cursor-pointer items-center gap-2.5 rounded-xl bg-[#246BFD] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_22px_rgba(36,107,253,0.34),inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-[#1455FF] active:translate-y-px disabled:cursor-wait disabled:opacity-85"
                   >
-                    <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>GitHub Releases</span>
-                  </ActionLink>
+                    <WindowsIcon className="h-4 w-4 shrink-0" />
+                    <span>
+                      {isDownloading ? 'Starting Download...' : 'Download for Windows'}
+                    </span>
+                  </button>
+
+                  {assetName && (
+                    <span className="font-mono text-xs text-slate-500 dark:text-[#A0A5B0]">
+                      {assetName}
+                    </span>
+                  )}
                 </div>
               </div>
               </TiltCard>

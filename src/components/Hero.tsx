@@ -1,4 +1,6 @@
+import {useEffect, useState} from 'react';
 import {ExternalLinkType} from '../config/site';
+import {downloadLatestWindowsRelease, fetchCirrusGitHubData} from '../lib/github';
 import {ActionLink} from './ActionLink';
 import {CirrusModMenu} from './CirrusModMenu';
 import {DiscordIcon, GitHubIcon, WindowsIcon} from './Icons';
@@ -9,6 +11,31 @@ interface HeroProps {
 }
 
 export function Hero({onExternalAction}: HeroProps) {
+  const [latestTag, setLatestTag] = useState<string | null>(null);
+  const [isDownloading, setIsDownloading] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchCirrusGitHubData({signal: controller.signal})
+      .then((data) => {
+        setLatestTag(data.latestRelease?.tag_name ?? null);
+      })
+      .catch(() => {
+        // Keep clean UI if rate-limited
+      });
+    return () => controller.abort();
+  }, []);
+
+  const handleDirectDownload = async () => {
+    if (isDownloading) return;
+    setIsDownloading(true);
+    try {
+      await downloadLatestWindowsRelease();
+    } finally {
+      window.setTimeout(() => setIsDownloading(false), 900);
+    }
+  };
+
   return (
     <section id="home" className="relative overflow-hidden pt-16 pb-16 sm:pt-24 sm:pb-24">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
@@ -30,14 +57,21 @@ export function Hero({onExternalAction}: HeroProps) {
             </p>
 
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
-              <ActionLink
-                linkType="windowsDownload"
-                onMissingLink={onExternalAction}
-                className="inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#246BFD] px-6 py-3.5 text-sm font-semibold text-white shadow-[0_10px_28px_rgba(36,107,253,0.36),inset_0_1px_0_rgba(255,255,255,0.22)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#1455FF]"
+              <button
+                type="button"
+                onClick={() => void handleDirectDownload()}
+                disabled={isDownloading}
+                className="inline-flex whitespace-nowrap shrink-0 cursor-pointer items-center gap-2.5 rounded-xl bg-[#246BFD] px-6 py-3.5 text-sm font-semibold text-white shadow-[0_10px_28px_rgba(36,107,253,0.36),inset_0_1px_0_rgba(255,255,255,0.22)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#1455FF] disabled:cursor-wait disabled:opacity-85"
               >
                 <WindowsIcon className="h-4 w-4 shrink-0" />
-                <span>Download for Windows</span>
-              </ActionLink>
+                <span>
+                  {isDownloading
+                    ? 'Downloading...'
+                    : latestTag
+                      ? `Download for Windows (${latestTag})`
+                      : 'Download for Windows'}
+                </span>
+              </button>
 
               <ActionLink
                 linkType="discord"
@@ -48,26 +82,20 @@ export function Hero({onExternalAction}: HeroProps) {
                 <span>Support</span>
               </ActionLink>
 
-              <ActionLink
-                linkType="githubRepo"
-                onMissingLink={onExternalAction}
-                className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-xl border border-slate-900/[0.08] bg-white/85 px-5 py-3.5 text-sm font-semibold text-slate-800 shadow-[0_6px_18px_rgba(15,23,42,0.06)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-white dark:border-white/[0.1] dark:bg-[#191D28] dark:text-white dark:hover:bg-[#222736]"
+              <button
+                type="button"
+                disabled
+                aria-disabled="true"
+                className="inline-flex whitespace-nowrap shrink-0 cursor-not-allowed items-center gap-2 rounded-xl border border-slate-900/[0.07] bg-slate-100/75 px-5 py-3.5 text-sm font-semibold text-slate-400 opacity-70 dark:border-white/[0.06] dark:bg-[#191D28]/60 dark:text-[#A0A5B0]/50"
               >
                 <GitHubIcon className="h-4 w-4 shrink-0" />
                 <span>View on GitHub</span>
-              </ActionLink>
+              </button>
             </div>
 
             <p className="mt-4 text-xs text-slate-500 dark:text-[#A0A5B0]">
-              Supports all Minecraft versions (1.8.9 – 1.21.4+) via{' '}
-              <ActionLink
-                linkType="githubReleases"
-                onMissingLink={onExternalAction}
-                className="underline decoration-slate-400 underline-offset-4 transition-colors hover:text-[#246BFD] dark:hover:text-white"
-              >
-                GitHub Releases
-              </ActionLink>{' '}
-              · Native Linux support in development.
+              Supports all Minecraft versions (1.8.9 – 1.21.4+) · Direct Windows installer
+              download · Native Linux support in development.
             </p>
           </div>
         </Reveal>
