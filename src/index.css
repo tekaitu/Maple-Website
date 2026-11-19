@@ -56,3 +56,60 @@
 .cirrus-marquee-group:hover .cirrus-marquee-track-ltr {
   animation-play-state: paused;
 }
+
+@keyframes cirrus-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -7px, 0);
+  }
+}
+
+@keyframes cirrus-float-soft {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+.cirrus-float {
+  animation: cirrus-float 5.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.cirrus-float-soft {
+  animation: cirrus-float-soft 6.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.cirrus-float-delay-1 {
+  animation-delay: -0.9s;
+}
+
+.cirrus-float-delay-2 {
+  animation-delay: -2.1s;
+}
+
+.cirrus-float-delay-3 {
+  animation-delay: -3.4s;
+}
+
+.cirrus-float-delay-4 {
+  animation-delay: -4.6s;
+}
+
+.cirrus-float-delay-5 {
+  animation-delay: -5.5s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cirrus-float,
+  .cirrus-float-soft {
+    animation: none;
+  }
+}

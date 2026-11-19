@@ -27,7 +27,7 @@ export const siteConfig = {
     clientUiLightCompact: '/assets/aistudio/light-1366x768-home_f30ee180.png',
     clientUiDarkWide: '/assets/aistudio/dark-1600x900-home_c68f964a.png',
     clientUiDarkCompact: '/assets/aistudio/dark-1366x768-home_eeaff614.png',
-    showcaseScreenshot: '/assets/aistudio/2026-11-14_13.55.07_a3e02b1a.png',
+    showcaseScreenshot: '/assets/aistudio/image_7e1a5cf8.png',
   },
   links: {
     windowsDownload: trimEnv(import.meta.env.VITE_WINDOWS_DOWNLOAD_URL) ?? DEFAULT_GITHUB_RELEASES,

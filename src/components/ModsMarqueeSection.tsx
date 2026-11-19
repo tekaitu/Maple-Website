@@ -106,9 +106,18 @@ const BOTTOM_ROW_MODS: MarqueeMod[] = [
   },
 ];
 
-function MarqueeCard({mod}: {mod: MarqueeMod}) {
+const FLOAT_DELAYS = [
+  'cirrus-float-delay-1',
+  'cirrus-float-delay-2',
+  'cirrus-float-delay-3',
+  'cirrus-float-delay-4',
+  'cirrus-float-delay-5',
+] as const;
+
+function MarqueeCard({mod, index}: {mod: MarqueeMod; index: number}) {
+  const delayClass = FLOAT_DELAYS[index % FLOAT_DELAYS.length];
   return (
-    <div className="shrink-0 pr-4">
+    <div className={`cirrus-float-soft ${delayClass} shrink-0 pr-4`}>
       <div className="relative flex w-56 flex-col overflow-hidden rounded-2xl border border-[#246BFD]/14 bg-white/85 shadow-[0_12px_30px_rgba(36,107,253,0.09)] backdrop-blur-md transition-transform duration-200 hover:-translate-y-1 sm:w-64 dark:border-white/[0.1] dark:bg-[#171B26]/95 dark:shadow-[0_12px_30px_rgba(0,0,0,0.45)]">
         <span
           aria-hidden="true"
@@ -156,18 +165,18 @@ export function ModsMarqueeSection() {
       </div>
 
       {/* Horizontal continuous streams: Top moves Left-to-Right, Bottom moves Right-to-Left */}
-      <div className="cirrus-marquee-group relative mt-12 space-y-5 overflow-hidden py-2 [mask-image:linear-gradient(to_right,transparent,black_6%,black_94%,transparent)]">
+      <div className="cirrus-marquee-group relative mt-12 space-y-5 overflow-hidden py-4 [mask-image:linear-gradient(to_right,transparent,black_6%,black_94%,transparent)]">
         {/* Top Row: Left -> Right */}
         <div className="cirrus-marquee-track-ltr flex w-max">
           {[...TOP_ROW_MODS, ...TOP_ROW_MODS].map((mod, index) => (
-            <MarqueeCard key={`ltr-${mod.id}-${index}`} mod={mod} />
+            <MarqueeCard key={`ltr-${mod.id}-${index}`} mod={mod} index={index} />
           ))}
         </div>
 
         {/* Bottom Row: Right -> Left */}
         <div className="cirrus-marquee-track-rtl flex w-max">
           {[...BOTTOM_ROW_MODS, ...BOTTOM_ROW_MODS].map((mod, index) => (
-            <MarqueeCard key={`rtl-${mod.id}-${index}`} mod={mod} />
+            <MarqueeCard key={`rtl-${mod.id}-${index}`} mod={mod} index={index} />
           ))}
         </div>
       </div>

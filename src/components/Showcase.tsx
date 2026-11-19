@@ -11,20 +11,20 @@ export function Showcase() {
               In-Game Showcase
             </p>
             <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
-              Clean HUD visibility during real gameplay.
+              Clean HUD and interface from the moment you launch.
             </h2>
             <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#A0A5B0]">
-              Cirrus Client keeps your field of view unobstructed while displaying subtle Cirrus
-              emblems next to player nametags.
+              Cirrus Client keeps every screen clean and responsive with quick-pin servers,
+              account switching, cosmetics, and screenshots right at your fingertips.
             </p>
           </div>
         </Reveal>
 
         <Reveal delay={0.08} className="mt-10">
-          <div className="overflow-hidden rounded-2xl border border-[#246BFD]/15 bg-white/80 p-1.5 shadow-[0_24px_70px_rgba(36,107,253,0.14)] dark:border-white/[0.1] dark:bg-[#161A24] dark:shadow-[0_24px_70px_rgba(0,0,0,0.45)]">
+          <div className="cirrus-float cirrus-float-delay-2 overflow-hidden rounded-2xl border border-[#246BFD]/15 bg-white/80 p-1.5 shadow-[0_24px_70px_rgba(36,107,253,0.14)] dark:border-white/[0.1] dark:bg-[#161A24] dark:shadow-[0_24px_70px_rgba(0,0,0,0.45)]">
             <img
               src={siteConfig.assets.showcaseScreenshot}
-              alt="Cirrus Client in-game showcase featuring Cirrus nametag badges"
+              alt="Cirrus Client HUD interface showing quick-pin servers, account profile, and navigation buttons"
               className="w-full rounded-xl object-cover"
             />
           </div>

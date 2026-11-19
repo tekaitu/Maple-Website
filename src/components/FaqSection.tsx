@@ -29,7 +29,7 @@ export function FaqSection() {
         </Reveal>
 
         <Reveal delay={0.08}>
-          <div className="mt-10 divide-y divide-slate-900/[0.08] overflow-hidden rounded-2xl border border-[#246BFD]/12 bg-white/85 shadow-[0_12px_32px_rgba(36,107,253,0.06)] dark:divide-white/[0.08] dark:border-white/[0.08] dark:bg-[#161A24]/95">
+          <div className="cirrus-float-soft cirrus-float-delay-1 mt-10 divide-y divide-slate-900/[0.08] overflow-hidden rounded-2xl border border-[#246BFD]/12 bg-white/85 shadow-[0_12px_32px_rgba(36,107,253,0.06)] dark:divide-white/[0.08] dark:border-white/[0.08] dark:bg-[#161A24]/95">
             {FAQS.map((item) => {
               const isOpen = openId === item.id;
               const buttonId = `faq-btn-${item.id}`;

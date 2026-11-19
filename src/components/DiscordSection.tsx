@@ -80,7 +80,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
             </p>
 
             <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="rounded-xl border border-[#246BFD]/12 bg-white/85 p-4 shadow-xs dark:border-white/[0.08] dark:bg-[#161A24]/95">
+              <div className="cirrus-float-soft cirrus-float-delay-1 rounded-xl border border-[#246BFD]/12 bg-white/85 p-4 shadow-xs dark:border-white/[0.08] dark:bg-[#161A24]/95">
                 <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#A0A5B0]">
                   <span>Server</span>
                   <MessageSquare className="h-3.5 w-3.5 text-[#246BFD] dark:text-[#689BFF]" aria-hidden="true" />
@@ -90,7 +90,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                 </p>
               </div>
 
-              <div className="rounded-xl border border-[#246BFD]/12 bg-white/85 p-4 shadow-xs dark:border-white/[0.08] dark:bg-[#161A24]/95">
+              <div className="cirrus-float-soft cirrus-float-delay-2 rounded-xl border border-[#246BFD]/12 bg-white/85 p-4 shadow-xs dark:border-white/[0.08] dark:bg-[#161A24]/95">
                 <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#A0A5B0]">
                   <span>Online Now</span>
                   <Users className="h-3.5 w-3.5 text-[#246BFD] dark:text-[#689BFF]" aria-hidden="true" />
@@ -127,11 +127,12 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
           </Reveal>
 
           <Reveal delay={0.08} className="flex justify-center lg:col-span-6 lg:justify-end">
-            <motion.div
-              whileHover={shouldReduceMotion ? undefined : {y: -3}}
-              transition={{duration: 0.2, ease: [0.16, 1, 0.3, 1]}}
-              className="w-full max-w-[374px] overflow-hidden rounded-2xl border border-slate-900/12 bg-[#161924] text-white shadow-[0_20px_48px_rgba(15,23,42,0.24)] dark:border-white/12 dark:shadow-[0_20px_48px_rgba(0,0,0,0.5)]"
-            >
+            <div className="cirrus-float cirrus-float-delay-2 w-full max-w-[374px]">
+              <motion.div
+                whileHover={shouldReduceMotion ? undefined : {y: -3}}
+                transition={{duration: 0.2, ease: [0.16, 1, 0.3, 1]}}
+                className="w-full overflow-hidden rounded-2xl border border-slate-900/12 bg-[#161924] text-white shadow-[0_20px_48px_rgba(15,23,42,0.24)] dark:border-white/12 dark:shadow-[0_20px_48px_rgba(0,0,0,0.5)]"
+              >
               <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-[#1E2230] px-4 py-3">
                 <div className="flex items-center gap-2.5">
                   <div className="flex h-7 w-7 items-center justify-center rounded bg-[#246BFD]/20 text-[#689BFF]">
@@ -296,7 +297,8 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                   </div>
                 </div>
               )}
-            </motion.div>
+              </motion.div>
+            </div>
           </Reveal>
         </div>
       </div>

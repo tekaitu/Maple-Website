@@ -223,20 +223,21 @@ export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
           <div className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-2">
             {releases.map((release, idx) => {
               const highlights = extractHighlights(release.body);
+              const delayClass = `cirrus-float-delay-${(idx % 4) + 1}`;
               return (
-                <motion.article
-                  key={release.id}
-                  initial={shouldReduceMotion ? undefined : {opacity: 0, y: 16}}
-                  whileInView={shouldReduceMotion ? undefined : {opacity: 1, y: 0}}
-                  viewport={{once: true, amount: 0.15}}
-                  transition={{
-                    duration: 0.35,
-                    delay: shouldReduceMotion ? 0 : idx * 0.06,
-                    ease: [0.16, 1, 0.3, 1],
-                  }}
-                  whileHover={shouldReduceMotion ? undefined : {y: -3}}
-                  className="flex flex-col justify-between rounded-2xl border border-[#246BFD]/12 bg-white/85 p-6 shadow-[0_12px_30px_rgba(36,107,253,0.06)] transition-colors duration-150 hover:border-[#246BFD]/45 dark:border-white/[0.08] dark:bg-[#161A24]/95 dark:shadow-[0_12px_30px_rgba(0,0,0,0.4)]"
-                >
+                <div key={release.id} className={`cirrus-float-soft ${delayClass} h-full`}>
+                  <motion.article
+                    initial={shouldReduceMotion ? undefined : {opacity: 0, y: 16}}
+                    whileInView={shouldReduceMotion ? undefined : {opacity: 1, y: 0}}
+                    viewport={{once: true, amount: 0.15}}
+                    transition={{
+                      duration: 0.35,
+                      delay: shouldReduceMotion ? 0 : idx * 0.06,
+                      ease: [0.16, 1, 0.3, 1],
+                    }}
+                    whileHover={shouldReduceMotion ? undefined : {y: -3}}
+                    className="flex h-full flex-col justify-between rounded-2xl border border-[#246BFD]/12 bg-white/85 p-6 shadow-[0_12px_30px_rgba(36,107,253,0.06)] transition-colors duration-150 hover:border-[#246BFD]/45 dark:border-white/[0.08] dark:bg-[#161A24]/95 dark:shadow-[0_12px_30px_rgba(0,0,0,0.4)]"
+                  >
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-2 font-mono font-semibold text-[#246BFD] dark:text-[#689BFF]">
@@ -292,7 +293,8 @@ export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
                       </span>
                     )}
                   </div>
-                </motion.article>
+                  </motion.article>
+                </div>
               );
             })}
           </div>
@@ -301,20 +303,22 @@ export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
         {(!repoSlug || (status === 'success' && releases.length === 0)) && (
           <div className="mt-10 space-y-6">
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-              {DEVELOPMENT_PROGRESS.map((item, idx) => (
-                <motion.article
-                  key={item.id}
-                  initial={shouldReduceMotion ? undefined : {opacity: 0, y: 16}}
-                  whileInView={shouldReduceMotion ? undefined : {opacity: 1, y: 0}}
-                  viewport={{once: true, amount: 0.15}}
-                  transition={{
-                    duration: 0.35,
-                    delay: shouldReduceMotion ? 0 : idx * 0.06,
-                    ease: [0.16, 1, 0.3, 1],
-                  }}
-                  whileHover={shouldReduceMotion ? undefined : {y: -3}}
-                  className="flex flex-col justify-between rounded-2xl border border-[#246BFD]/12 bg-white/85 p-6 shadow-[0_12px_30px_rgba(36,107,253,0.06)] transition-colors duration-150 hover:border-[#246BFD]/45 dark:border-white/[0.08] dark:bg-[#161A24]/95 dark:shadow-[0_12px_30px_rgba(0,0,0,0.4)]"
-                >
+              {DEVELOPMENT_PROGRESS.map((item, idx) => {
+                const delayClass = `cirrus-float-delay-${(idx % 3) + 1}`;
+                return (
+                  <div key={item.id} className={`cirrus-float-soft ${delayClass} h-full`}>
+                    <motion.article
+                      initial={shouldReduceMotion ? undefined : {opacity: 0, y: 16}}
+                      whileInView={shouldReduceMotion ? undefined : {opacity: 1, y: 0}}
+                      viewport={{once: true, amount: 0.15}}
+                      transition={{
+                        duration: 0.35,
+                        delay: shouldReduceMotion ? 0 : idx * 0.06,
+                        ease: [0.16, 1, 0.3, 1],
+                      }}
+                      whileHover={shouldReduceMotion ? undefined : {y: -3}}
+                      className="flex h-full flex-col justify-between rounded-2xl border border-[#246BFD]/12 bg-white/85 p-6 shadow-[0_12px_30px_rgba(36,107,253,0.06)] transition-colors duration-150 hover:border-[#246BFD]/45 dark:border-white/[0.08] dark:bg-[#161A24]/95 dark:shadow-[0_12px_30px_rgba(0,0,0,0.4)]"
+                    >
                   <div>
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-semibold text-[#246BFD] dark:text-[#689BFF]">
@@ -342,11 +346,13 @@ export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
                       ))}
                     </ul>
                   </div>
-                </motion.article>
-              ))}
+                    </motion.article>
+                  </div>
+                );
+              })}
             </div>
 
-            <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#246BFD]/12 bg-white/85 px-6 py-4 sm:flex-row sm:items-center dark:border-white/[0.08] dark:bg-[#161A24]/95">
+            <div className="cirrus-float-soft cirrus-float-delay-2 flex flex-col justify-between gap-4 rounded-2xl border border-[#246BFD]/12 bg-white/85 px-6 py-4 sm:flex-row sm:items-center dark:border-white/[0.08] dark:bg-[#161A24]/95">
               <p className="text-xs leading-relaxed text-slate-600 dark:text-[#A0A5B0]">
                 {repoSlug
                   ? `Connected to ${repoSlug} — no public GitHub Releases have been published yet.`

@@ -51,7 +51,8 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
         <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-2">
           {/* Windows Platform Card */}
           <Reveal delay={0.05}>
-            <TiltCard>
+            <div className="cirrus-float-soft cirrus-float-delay-1 h-full">
+              <TiltCard>
               <div className="flex h-full flex-col justify-between rounded-2xl border border-[#246BFD]/15 bg-white/88 p-6 shadow-[0_14px_36px_rgba(36,107,253,0.1)] transition-colors duration-150 hover:border-[#246BFD]/50 sm:p-8 dark:border-white/[0.1] dark:bg-[#161A24]/95 dark:shadow-[0_14px_36px_rgba(0,0,0,0.45)]">
                 <div>
                   <div className="flex items-center justify-between gap-4">
@@ -114,12 +115,14 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
                   </ActionLink>
                 </div>
               </div>
-            </TiltCard>
+              </TiltCard>
+            </div>
           </Reveal>
 
           {/* Linux Platform Card */}
           <Reveal delay={0.1}>
-            <TiltCard>
+            <div className="cirrus-float-soft cirrus-float-delay-3 h-full">
+              <TiltCard>
               <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-900/[0.08] bg-white/80 p-6 shadow-[0_12px_32px_rgba(15,23,42,0.05)] transition-colors duration-150 hover:border-[#246BFD]/35 sm:p-8 dark:border-white/[0.08] dark:bg-[#161A24]/95 dark:shadow-[0_12px_32px_rgba(0,0,0,0.4)]">
                 <div>
                   <div className="flex items-center justify-between gap-4">
@@ -171,7 +174,8 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
                   </ActionLink>
                 </div>
               </div>
-            </TiltCard>
+              </TiltCard>
+            </div>
           </Reveal>
         </div>
       </div>

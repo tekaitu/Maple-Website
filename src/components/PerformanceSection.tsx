@@ -187,27 +187,37 @@ function AnimatedFpsNumber({
   );
 }
 
+const FLOAT_DELAYS = [
+  'cirrus-float-delay-1',
+  'cirrus-float-delay-2',
+  'cirrus-float-delay-3',
+  'cirrus-float-delay-4',
+  'cirrus-float-delay-5',
+] as const;
+
 function BenchmarkCard({rig, idx}: {rig: RigBenchmark; idx: number}) {
   const cardRef = useRef<HTMLElement>(null);
   const inView = useInView(cardRef, {once: false, amount: 0.18});
+  const delayClass = FLOAT_DELAYS[idx % FLOAT_DELAYS.length];
 
   const OtherLogo = rig.otherMark;
   const cirrusPct = Math.min(100, Math.round((rig.cirrusFps / rig.maxFps) * 100));
   const otherPct = Math.min(100, Math.round((rig.otherFps / rig.maxFps) * 100));
 
   return (
-    <motion.article
-      ref={cardRef}
-      initial={{opacity: 0, y: 20, scale: 0.97}}
-      animate={inView ? {opacity: 1, y: 0, scale: 1} : {opacity: 0.35, y: 14, scale: 0.98}}
-      transition={{
-        duration: 0.42,
-        delay: (idx % 3) * 0.06,
-        ease: [0.16, 1, 0.3, 1],
-      }}
-      whileHover={{y: -4}}
-      className="rounded-2xl border border-[#246BFD]/14 bg-white/88 p-5 shadow-[0_14px_34px_rgba(36,107,253,0.08)] backdrop-blur-md transition-colors hover:border-[#246BFD]/40 dark:border-white/[0.08] dark:bg-[#161A24]/95 dark:shadow-[0_14px_34px_rgba(0,0,0,0.45)]"
-    >
+    <div className={`cirrus-float-soft ${delayClass} h-full`}>
+      <motion.article
+        ref={cardRef}
+        initial={{opacity: 0, y: 20, scale: 0.97}}
+        animate={inView ? {opacity: 1, y: 0, scale: 1} : {opacity: 0.35, y: 14, scale: 0.98}}
+        transition={{
+          duration: 0.42,
+          delay: (idx % 3) * 0.06,
+          ease: [0.16, 1, 0.3, 1],
+        }}
+        whileHover={{y: -4}}
+        className="h-full rounded-2xl border border-[#246BFD]/14 bg-white/88 p-5 shadow-[0_14px_34px_rgba(36,107,253,0.08)] backdrop-blur-md transition-colors hover:border-[#246BFD]/40 dark:border-white/[0.08] dark:bg-[#161A24]/95 dark:shadow-[0_14px_34px_rgba(0,0,0,0.45)]"
+      >
       <div className="flex items-center justify-between gap-2">
         <span className="font-display text-sm font-bold text-slate-900 dark:text-white">
           {rig.tierLabel}{' '}
@@ -265,6 +275,7 @@ function BenchmarkCard({rig, idx}: {rig: RigBenchmark; idx: number}) {
         </div>
       </div>
     </motion.article>
+    </div>
   );
 }
 
@@ -335,7 +346,9 @@ export function PerformanceSection() {
             transition={{duration: 0.45, ease: [0.16, 1, 0.3, 1]}}
             className="flex flex-col items-center text-center"
           >
-            <CirrusClientMark size="lg" />
+            <div className="cirrus-float">
+              <CirrusClientMark size="lg" />
+            </div>
             <div className="mt-4 font-display text-2xl font-extrabold tracking-tight tabular-nums text-slate-950 sm:text-3xl dark:text-white">
               <AnimatedFpsNumber
                 value={active.cirrusFps}
@@ -362,7 +375,9 @@ export function PerformanceSection() {
             transition={{duration: 0.45, delay: 0.08, ease: [0.16, 1, 0.3, 1]}}
             className="flex flex-col items-center text-center"
           >
-            <CompetitorMark size="lg" />
+            <div className="cirrus-float cirrus-float-delay-2">
+              <CompetitorMark size="lg" />
+            </div>
             <div className="mt-4 font-display text-2xl font-extrabold tracking-tight tabular-nums text-red-500 sm:text-3xl">
               <AnimatedFpsNumber
                 value={active.competitorFps}

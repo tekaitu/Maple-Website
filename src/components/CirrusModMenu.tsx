@@ -65,7 +65,8 @@ export function CirrusModMenu() {
       onPointerLeave={handlePointerLeave}
       className="mx-auto max-w-4xl [perspective:1400px]"
     >
-      <motion.div
+      <div className="cirrus-float [transform-style:preserve-3d]">
+        <motion.div
         style={
           shouldReduceMotion
             ? undefined
@@ -149,6 +150,7 @@ export function CirrusModMenu() {
           />
         </motion.div>
       </motion.div>
+      </div>
     </div>
   );
 }

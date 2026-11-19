@@ -54,7 +54,7 @@ export function LauncherSection() {
           {/* Left Flank Preview */}
           <div
             aria-hidden="true"
-            className="hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-slate-900/10 bg-white/85 p-3 text-slate-900 opacity-90 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/10 dark:bg-[#12151E] dark:text-white dark:shadow-2xl"
+            className="cirrus-float-soft cirrus-float-delay-1 hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-slate-900/10 bg-white/85 p-3 text-slate-900 opacity-90 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/10 dark:bg-[#12151E] dark:text-white dark:shadow-2xl"
           >
             <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400">
               <span>Compact Layout</span>
@@ -80,7 +80,7 @@ export function LauncherSection() {
           </div>
 
           {/* Main Centered Dark Launcher Window */}
-          <div className="w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-900/15 bg-[#12151E] text-white shadow-[0_32px_90px_rgba(15,23,42,0.35)] dark:border-white/[0.12] dark:shadow-[0_32px_90px_rgba(0,0,0,0.75)]">
+          <div className="cirrus-float cirrus-float-delay-2 w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-900/15 bg-[#12151E] text-white shadow-[0_32px_90px_rgba(15,23,42,0.35)] dark:border-white/[0.12] dark:shadow-[0_32px_90px_rgba(0,0,0,0.75)]">
             {/* Launcher Top Bar */}
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] bg-[#161924] px-5 py-3.5">
               <div className="flex items-center gap-2.5">
@@ -265,7 +265,7 @@ export function LauncherSection() {
           {/* Right Flank Preview */}
           <div
             aria-hidden="true"
-            className="hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-slate-900/10 bg-white/85 p-3 text-slate-900 opacity-90 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/10 dark:bg-[#12151E] dark:text-white dark:shadow-2xl"
+            className="cirrus-float-soft cirrus-float-delay-3 hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-slate-900/10 bg-white/85 p-3 text-slate-900 opacity-90 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/10 dark:bg-[#12151E] dark:text-white dark:shadow-2xl"
           >
             <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400">
               <span>Light &amp; Dark Themes</span>
