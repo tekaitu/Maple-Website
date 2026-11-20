@@ -191,7 +191,7 @@ export function LauncherSection() {
                   <h3 className="font-display text-lg font-bold text-white">
                     Installed Fabric Profiles
                   </h3>
-                  <span className="text-xs text-[#689BFF]">Auto-updates via GitHub</span>
+                  <span className="text-xs text-[#689BFF]">Auto-updates included</span>
                 </div>
                 {LAUNCHER_VERSIONS.map((item) => (
                   <div

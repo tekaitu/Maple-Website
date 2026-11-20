@@ -1,9 +1,8 @@
 import {ComponentType, useCallback, useEffect, useState} from 'react';
 import {motion, useReducedMotion} from 'motion/react';
-import {Download, Star, Tag, Sliders, RefreshCw, ExternalLink} from 'lucide-react';
+import {Download, Star, Tag, Sliders, RefreshCw} from 'lucide-react';
 import {BUILT_IN_MODULE_COUNT} from './CirrusModMenu';
 import {CirrusGitHubData, fetchCirrusGitHubData} from '../lib/github';
-import {siteConfig} from '../config/site';
 import {Reveal} from './Reveal';
 
 interface StatCardItem {
@@ -47,19 +46,19 @@ export function CommunityStats() {
           : status === 'error'
             ? '—'
             : (data?.totalDownloads ?? 0).toLocaleString(),
-      description: 'Verified asset downloads tracked across GitHub Releases.',
+      description: 'Verified release downloads tracked across published builds.',
       icon: Download,
     },
     {
       id: 'stars',
-      label: 'GitHub Stars',
+      label: 'Community Stars',
       value:
         status === 'loading'
           ? '...'
           : status === 'error'
             ? '—'
             : (data?.stars ?? 0).toLocaleString(),
-      description: 'Community members starring tekaitu/Cirrus-Client on GitHub.',
+      description: 'Community supporters starring the Cirrus Client project.',
       icon: Star,
     },
     {
@@ -72,8 +71,8 @@ export function CommunityStats() {
             ? '—'
             : (data?.releases.length ?? 0).toLocaleString(),
       description: data?.latestRelease
-        ? `Latest release tag: ${data.latestRelease.tag_name}`
-        : 'Builds are published directly to GitHub Releases.',
+        ? `Latest release: ${data.latestRelease.tag_name}`
+        : 'Builds are delivered as direct installer downloads.',
       icon: Tag,
     },
     {
@@ -98,11 +97,10 @@ export function CommunityStats() {
                 Project Stats
               </p>
               <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
-                Live metrics from GitHub.
+                Live project &amp; release metrics.
               </h2>
               <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#A0A5B0]">
-                Real-time release downloads, stars, and published versions pulled directly from
-                the official repository.
+                Real-time release downloads, community stars, and published Cirrus Client builds.
               </p>
             </div>
 
@@ -119,16 +117,6 @@ export function CommunityStats() {
                 />
                 <span>Refresh</span>
               </button>
-
-              <a
-                href={data?.repoUrl ?? siteConfig.links.githubRepo ?? '#'}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-lg border border-slate-900/[0.08] bg-white/85 px-3.5 py-2 text-xs font-semibold text-slate-900 transition-all duration-150 hover:border-[#246BFD]/50 hover:bg-white active:translate-y-px dark:border-white/12 dark:bg-[#191D28] dark:text-white"
-              >
-                <ExternalLink className="h-3.5 w-3.5 text-[#246BFD] dark:text-[#689BFF]" aria-hidden="true" />
-                <span>tekaitu/Cirrus-Client</span>
-              </a>
             </div>
           </div>
         </Reveal>

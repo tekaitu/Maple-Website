@@ -27,7 +27,7 @@ export const siteConfig = {
     clientUiLightCompact: '/assets/aistudio/light-1366x768-home_f30ee180.png',
     clientUiDarkWide: '/assets/aistudio/dark-1600x900-home_c68f964a.png',
     clientUiDarkCompact: '/assets/aistudio/dark-1366x768-home_eeaff614.png',
-    showcaseScreenshot: '/assets/aistudio/image_7e1a5cf8.png',
+    showcaseScreenshot: '/assets/aistudio/redesign-home_671a3ef8.png',
   },
   links: {
     windowsDownload: trimEnv(import.meta.env.VITE_WINDOWS_DOWNLOAD_URL) ?? DEFAULT_GITHUB_RELEASES,
@@ -105,10 +105,10 @@ export const FEATURES: FeatureItem[] = [
   {
     id: 'updates',
     index: '06',
-    title: 'GitHub Releases Delivery',
+    title: 'Direct Release Delivery',
     description:
-      'Open-source builds and transparent changelogs published straight through official GitHub Releases.',
-    detail: 'Verifiable builds from tekaitu/Cirrus-Client',
+      'Verified builds and release changelogs delivered directly with instant one-click installer downloads.',
+    detail: 'Verified Cirrus Client builds',
     spanWide: true,
   },
 ];
@@ -130,24 +130,24 @@ export const FAQS: FaqItem[] = [
     id: 'platform',
     question: 'Which operating systems are supported right now?',
     answer:
-      'Cirrus Client currently ships Windows 10 and Windows 11 (64-bit) builds via GitHub Releases. Native Linux desktop support is actively in development and will be released once testing is complete.',
+      'Cirrus Client currently ships Windows 10 and Windows 11 (64-bit) builds via direct download on this page. Native Linux desktop support is actively in development and will be released once testing is complete.',
   },
   {
     id: 'launcher-status',
     question: 'What stage is the Cirrus Launcher currently in?',
     answer:
-      'The standalone Cirrus Launcher is in early alpha and under active development. Official releases, changelogs, and bug fixes are tracked on GitHub Releases and in the community Discord.',
+      'The standalone Cirrus Launcher is in early alpha and under active development. Official releases, changelogs, and bug fixes are shared directly here and in the community Discord.',
   },
   {
     id: 'open-source',
-    question: 'Where can I inspect the source code and downloads?',
+    question: 'How do updates and downloads work?',
     answer:
-      'All public releases and source updates are hosted on the tekaitu/Cirrus-Client GitHub repository. You can verify releases and read release notes directly on GitHub.',
+      'Clicking any Download button automatically fetches the latest verified Cirrus Client package directly for your machine without leaving this site.',
   },
   {
     id: 'support',
     question: 'How do I report a bug or request a module?',
     answer:
-      'Join the Cirrus Client Discord server or open an issue on the GitHub repository with screenshots, your Minecraft version, and steps to reproduce.',
+      'Join the Cirrus Client Discord server with screenshots, your Minecraft version, and steps to reproduce so our team can assist quickly.',
   },
 ];

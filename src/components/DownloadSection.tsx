@@ -51,7 +51,7 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
               Get the latest Cirrus Client release.
             </h2>
             <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#A0A5B0]">
-              Official builds are published through GitHub Releases with full support for all
+              Official builds download directly from our release server with full support for all
               Minecraft versions (1.8.9 through 1.21.4+). Select your operating system below.
             </p>
           </div>
@@ -87,8 +87,8 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
                   </div>
 
                   <p className="mt-5 text-sm leading-relaxed text-slate-600 dark:text-[#A0A5B0]">
-                    Download the latest stable Windows release from GitHub Releases. Includes
-                    the Cirrus Client installer and automatic update support.
+                    Download the latest stable Windows installer directly. Includes the Cirrus Client
+                    launcher and automatic update support.
                   </p>
                 </div>
 
@@ -145,8 +145,7 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
 
                   <p className="mt-5 text-sm leading-relaxed text-slate-600 dark:text-[#A0A5B0]">
                     Native Linux support is still in development. A Linux build is not yet
-                    available for download and will be published to GitHub Releases once
-                    testing is complete.
+                    available for download and will be unlocked here once testing is complete.
                   </p>
                 </div>
 

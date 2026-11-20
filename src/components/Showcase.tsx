@@ -8,7 +8,7 @@ export function Showcase() {
         <Reveal>
           <div className="max-w-2xl">
             <p className="text-sm font-semibold text-[#246BFD] dark:text-[#689BFF]">
-              In-Game Showcase
+              HUD &amp; Client Interface
             </p>
             <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
               Clean HUD and interface from the moment you launch.
@@ -21,12 +21,17 @@ export function Showcase() {
         </Reveal>
 
         <Reveal delay={0.08} className="mt-10">
-          <div className="cirrus-float cirrus-float-delay-2 overflow-hidden rounded-2xl border border-[#246BFD]/15 bg-white/80 p-1.5 shadow-[0_24px_70px_rgba(36,107,253,0.14)] dark:border-white/[0.1] dark:bg-[#161A24] dark:shadow-[0_24px_70px_rgba(0,0,0,0.45)]">
-            <img
-              src={siteConfig.assets.showcaseScreenshot}
-              alt="Cirrus Client HUD interface showing quick-pin servers, account profile, and navigation buttons"
-              className="w-full rounded-xl object-cover"
-            />
+          <div className="cirrus-float cirrus-float-delay-2 overflow-hidden rounded-2xl border border-[#246BFD]/15 bg-[#0B0F1A] p-1.5 shadow-[0_24px_70px_rgba(36,107,253,0.14)] dark:border-white/[0.1] dark:bg-[#161A24] dark:shadow-[0_24px_70px_rgba(0,0,0,0.45)]">
+            <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-[#0B0F1A]">
+              <img
+                key="cirrus-redesigned-showcase"
+                src={siteConfig.assets.showcaseScreenshot}
+                alt="Redesigned Cirrus Client 0.3.1 interface showing 1.21.11 Fabric, Microsoft account status, and quick profile cards"
+                loading="eager"
+                className="h-full w-full object-cover object-center select-none"
+                draggable={false}
+              />
+            </div>
           </div>
         </Reveal>
       </div>

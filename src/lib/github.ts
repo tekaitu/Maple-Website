@@ -46,7 +46,9 @@ const FALLBACK_DIRECT_ASSET_NAME = 'CirrusClient-windows-exe.zip';
 
 let cachedPromise: Promise<CirrusGitHubData> | null = null;
 
-const findWindowsAsset = (assets: GitHubReleaseAsset[] | undefined): GitHubReleaseAsset | null => {
+export const findWindowsAsset = (
+  assets: GitHubReleaseAsset[] | undefined,
+): GitHubReleaseAsset | null => {
   if (!assets || assets.length === 0) return null;
   return (
     assets.find((asset) => /\.(exe|msi)$/i.test(asset.name)) ??
@@ -55,11 +57,11 @@ const findWindowsAsset = (assets: GitHubReleaseAsset[] | undefined): GitHubRelea
   );
 };
 
-async function loadGitHubData(repoSlug: string, signal?: AbortSignal): Promise<CirrusGitHubData> {
+async function loadGitHubData(repoSlug: string): Promise<CirrusGitHubData> {
   const headers = {Accept: 'application/vnd.github+json'};
   const [repoRes, releasesRes] = await Promise.all([
-    fetch(`https://api.github.com/repos/${repoSlug}`, {signal, headers}),
-    fetch(`https://api.github.com/repos/${repoSlug}/releases?per_page=10`, {signal, headers}),
+    fetch(`https://api.github.com/repos/${repoSlug}`, {headers}),
+    fetch(`https://api.github.com/repos/${repoSlug}/releases?per_page=10`, {headers}),
   ]);
 
   if (!repoRes.ok && !releasesRes.ok) {
@@ -107,16 +109,41 @@ export function fetchCirrusGitHubData(options?: {
   }
 
   if (options?.force || !cachedPromise) {
-    cachedPromise = loadGitHubData(repoSlug, options?.signal).catch((err) => {
+    cachedPromise = loadGitHubData(repoSlug).catch((err) => {
       cachedPromise = null;
       throw err;
     });
   }
 
-  return cachedPromise;
+  const signal = options?.signal;
+  if (!signal) {
+    return cachedPromise;
+  }
+
+  return new Promise<CirrusGitHubData>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+
+    const onAbort = () => {
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, {once: true});
+
+    cachedPromise!
+      .then((data) => {
+        signal.removeEventListener('abort', onAbort);
+        if (!signal.aborted) resolve(data);
+      })
+      .catch((err) => {
+        signal.removeEventListener('abort', onAbort);
+        if (!signal.aborted) reject(err);
+      });
+  });
 }
 
-function triggerDirectFileDownload(url: string, filename: string) {
+export function triggerDirectFileDownload(url: string, filename: string) {
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = filename;
@@ -124,7 +151,7 @@ function triggerDirectFileDownload(url: string, filename: string) {
   anchor.className = 'hidden';
   document.body.appendChild(anchor);
   anchor.click();
-  anchor.remove();
+  window.setTimeout(() => anchor.remove(), 200);
 }
 
 export async function downloadLatestWindowsRelease(): Promise<{

@@ -49,13 +49,6 @@ export function Footer({onExternalAction}: FooterProps) {
               FAQ
             </a>
             <ActionLink
-              linkType="githubRepo"
-              onMissingLink={onExternalAction}
-              className="transition-colors hover:text-[#246BFD] dark:hover:text-white"
-            >
-              GitHub
-            </ActionLink>
-            <ActionLink
               linkType="discord"
               onMissingLink={onExternalAction}
               className="transition-colors hover:text-[#246BFD] dark:hover:text-white"
