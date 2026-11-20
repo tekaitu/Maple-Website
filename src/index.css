@@ -57,6 +57,26 @@
   animation-play-state: paused;
 }
 
+@keyframes cirrus-review-flow {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
+.cirrus-review-flow {
+  padding-left: 100%;
+  animation: cirrus-review-flow 20s linear infinite;
+  animation-delay: -9s;
+  will-change: transform;
+}
+
+.cirrus-review-group:hover .cirrus-review-flow {
+  animation-play-state: paused;
+}
+
 @keyframes cirrus-float {
   0%,
   100% {
@@ -109,7 +129,16 @@
 
 @media (prefers-reduced-motion: reduce) {
   .cirrus-float,
-  .cirrus-float-soft {
+  .cirrus-float-soft,
+  .cirrus-review-flow {
     animation: none;
   }
+
+  .cirrus-review-flow {
+    width: 100%;
+    padding-left: 0;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
 }
+

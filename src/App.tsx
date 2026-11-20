@@ -14,6 +14,7 @@ import {LauncherSection} from './components/LauncherSection';
 import {ModsMarqueeSection} from './components/ModsMarqueeSection';
 import {Navbar} from './components/Navbar';
 import {PerformanceSection} from './components/PerformanceSection';
+import {ReviewsSection} from './components/ReviewsSection';
 import {ScrollProgressBar} from './components/ScrollProgressBar';
 import {Showcase} from './components/Showcase';
 
@@ -37,6 +38,7 @@ export function App() {
         <Hero onExternalAction={setActiveModalLink} />
         <ModsMarqueeSection />
         <PerformanceSection />
+        <ReviewsSection />
         <LauncherSection />
         <Features />
         <Showcase />

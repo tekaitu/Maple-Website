@@ -34,6 +34,12 @@ export function Footer({onExternalAction}: FooterProps) {
               Performance
             </a>
             <a
+              href="#reviews"
+              className="transition-colors hover:text-[#246BFD] dark:hover:text-white"
+            >
+              Reviews
+            </a>
+            <a
               href="#launcher"
               className="transition-colors hover:text-[#246BFD] dark:hover:text-white"
             >

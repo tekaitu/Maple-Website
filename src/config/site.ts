@@ -28,6 +28,8 @@ export const siteConfig = {
     clientUiDarkWide: '/assets/aistudio/dark-1600x900-home_c68f964a.png',
     clientUiDarkCompact: '/assets/aistudio/dark-1366x768-home_eeaff614.png',
     showcaseScreenshot: '/assets/aistudio/redesign-home_671a3ef8.png',
+    reviewFpsBoost: '/assets/aistudio/image_53fcc100.png',
+    reviewLowRam: '/assets/aistudio/image_8135b0ad.png',
   },
   links: {
     windowsDownload: trimEnv(import.meta.env.VITE_WINDOWS_DOWNLOAD_URL) ?? DEFAULT_GITHUB_RELEASES,
