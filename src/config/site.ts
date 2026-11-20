@@ -34,7 +34,7 @@ export const siteConfig = {
     githubReleases: trimEnv(import.meta.env.VITE_GITHUB_RELEASES_URL) ?? DEFAULT_GITHUB_RELEASES,
     githubRepo: trimEnv(import.meta.env.VITE_GITHUB_REPO_URL) ?? DEFAULT_GITHUB_REPO,
     discord: trimEnv(import.meta.env.VITE_DISCORD_INVITE_URL) ?? DEFAULT_DISCORD_INVITE,
-    discordGuildId: '1570898740896731186',
+    discordGuildId: '1569124808476856412',
   },
   envVarNames: {
     windowsDownload: 'VITE_WINDOWS_DOWNLOAD_URL',
