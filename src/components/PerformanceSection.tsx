@@ -2,7 +2,7 @@ import {Cpu, Monitor} from 'lucide-react';
 import {motion, useInView} from 'motion/react';
 import {ComponentType, useCallback, useEffect, useRef, useState} from 'react';
 import {
-  CirrusClientMark,
+  MapleClientMark,
   FeatherClientMark,
   LunarClientMark,
   OptiFineClientMark,
@@ -216,30 +216,30 @@ function BenchmarkCard({rig, idx}: {rig: RigBenchmark; idx: number}) {
           ease: [0.16, 1, 0.3, 1],
         }}
         whileHover={{y: -4}}
-        className="h-full rounded-2xl border border-[#246BFD]/14 bg-white/88 p-5 shadow-[0_14px_34px_rgba(36,107,253,0.08)] backdrop-blur-md transition-colors hover:border-[#246BFD]/40 dark:border-white/[0.08] dark:bg-[#161A24]/95 dark:shadow-[0_14px_34px_rgba(0,0,0,0.45)]"
+        className="h-full rounded-2xl border border-[#E25303]/14 bg-white/88 p-5 shadow-[0_14px_34px_rgba(226,83,3,0.08)] backdrop-blur-md transition-colors hover:border-[#E25303]/45 dark:border-white/[0.14] dark:bg-[#220B02]/92 dark:shadow-[0_14px_34px_rgba(0,0,0,0.45)]"
       >
       <div className="flex items-center justify-between gap-2">
         <span className="font-display text-sm font-bold text-slate-900 dark:text-white">
           {rig.tierLabel}{' '}
-          <span className="text-xs font-medium text-slate-500 dark:text-[#A0A5B0]">
+          <span className="text-xs font-medium text-slate-500 dark:text-[#E8C5B3]">
             · vs {rig.otherName}
           </span>
         </span>
-        <span className="text-[11px] font-semibold text-[#246BFD] dark:text-[#689BFF]">
+        <span className="text-[11px] font-semibold text-[#E25303] dark:text-[#FF9E66]">
           +{Math.round(((rig.cirrusFps - rig.otherFps) / rig.otherFps) * 100)}% more FPS
         </span>
       </div>
 
       <div className="mt-4 space-y-3">
-        {/* Cirrus Bar + 0->Max Counter */}
+        {/* Maple Bar + 0->Max Counter */}
         <div className="flex items-center gap-3">
-          <CirrusClientMark size="sm" />
+          <MapleClientMark size="sm" />
           <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-200/80 dark:bg-white/[0.08]">
             <motion.div
               initial={{width: 0}}
               animate={inView ? {width: `${cirrusPct}%`} : {width: 0}}
               transition={{duration: 1.4, ease: [0.16, 1, 0.3, 1]}}
-              className="h-full rounded-full bg-[#246BFD]"
+              className="h-full rounded-full bg-[#E25303]"
             />
           </div>
           <span className="w-16 text-right font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-white">
@@ -258,19 +258,19 @@ function BenchmarkCard({rig, idx}: {rig: RigBenchmark; idx: number}) {
               className="h-full rounded-full bg-slate-400 dark:bg-slate-600"
             />
           </div>
-          <span className="w-16 text-right font-mono text-xs font-medium tabular-nums text-slate-600 dark:text-[#A0A5B0]">
+          <span className="w-16 text-right font-mono text-xs font-medium tabular-nums text-slate-600 dark:text-[#E8C5B3]">
             <AnimatedFpsNumber value={rig.otherFps} active={inView} durationMs={1400} />
           </span>
         </div>
       </div>
 
-      <div className="mt-5 space-y-1.5 border-t border-slate-900/[0.07] pt-3.5 text-xs text-slate-600 dark:border-white/[0.08] dark:text-[#A0A5B0]">
+      <div className="mt-5 space-y-1.5 border-t border-slate-900/[0.07] pt-3.5 text-xs text-slate-600 dark:border-white/[0.1] dark:text-[#E8C5B3]">
         <div className="flex items-center gap-2">
-          <Cpu className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+          <Cpu className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-[#C99B83]" aria-hidden="true" />
           <span className="truncate">{rig.cpu}</span>
         </div>
         <div className="flex items-center gap-2">
-          <Monitor className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+          <Monitor className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-[#C99B83]" aria-hidden="true" />
           <span className="truncate">{rig.gpu}</span>
         </div>
       </div>
@@ -323,10 +323,10 @@ export function PerformanceSection() {
               Simply Insane{' '}
               <span className="font-extrabold text-slate-950 dark:text-white">Performance</span>
             </h2>
-            <p className="mt-4 text-base leading-relaxed text-slate-600 sm:text-lg dark:text-[#A0A5B0]">
-              Cirrus Client removes bloated background hooks and always delivers higher FPS than
+            <p className="mt-4 text-base leading-relaxed text-slate-600 sm:text-lg dark:text-[#F4D9CA]">
+              Maple Client removes bloated background hooks and always delivers higher FPS than
               competing clients across desktops and laptops — achieving up to{' '}
-              <span className="font-semibold text-[#246BFD] dark:text-[#689BFF]">
+              <span className="font-semibold text-[#E25303] dark:text-[#FFB58A]">
                 +{gainPct}% more FPS
               </span>{' '}
               than {active.name}.
@@ -340,14 +340,14 @@ export function PerformanceSection() {
           className="mt-12 flex flex-col items-center justify-center gap-8 sm:flex-row sm:gap-16"
         >
           <motion.div
-            key={`cirrus-${selectedId}-${showdownInView ? 'in' : 'out'}`}
+            key={`maple-${selectedId}-${showdownInView ? 'in' : 'out'}`}
             initial={{opacity: 0, scale: 0.85, y: 18}}
             animate={showdownInView ? {opacity: 1, scale: 1, y: 0} : {opacity: 0, scale: 0.9, y: 12}}
             transition={{duration: 0.45, ease: [0.16, 1, 0.3, 1]}}
             className="flex flex-col items-center text-center"
           >
             <div className="cirrus-float">
-              <CirrusClientMark size="lg" />
+              <MapleClientMark size="lg" />
             </div>
             <div className="mt-4 font-display text-2xl font-extrabold tracking-tight tabular-nums text-slate-950 sm:text-3xl dark:text-white">
               <AnimatedFpsNumber
@@ -360,7 +360,7 @@ export function PerformanceSection() {
               />
             </div>
             <div className="mt-1 text-xs font-semibold text-slate-900 dark:text-white">
-              Cirrus Client
+              Maple Client
             </div>
           </motion.div>
 
@@ -378,7 +378,7 @@ export function PerformanceSection() {
             <div className="cirrus-float cirrus-float-delay-2">
               <CompetitorMark size="lg" />
             </div>
-            <div className="mt-4 font-display text-2xl font-extrabold tracking-tight tabular-nums text-red-500 sm:text-3xl">
+            <div className="mt-4 font-display text-2xl font-extrabold tracking-tight tabular-nums text-red-500 dark:text-[#FFD2B8] sm:text-3xl">
               <AnimatedFpsNumber
                 value={active.competitorFps}
                 prefix="~"
@@ -387,15 +387,15 @@ export function PerformanceSection() {
                 durationMs={1400}
               />
             </div>
-            <div className="mt-1 text-xs font-semibold text-slate-600 dark:text-[#A0A5B0]">
+            <div className="mt-1 text-xs font-semibold text-slate-600 dark:text-[#F4D9CA]">
               {active.name}
             </div>
           </motion.div>
         </div>
 
-        <p className="mt-6 text-center text-xs text-slate-500 dark:text-[#A0A5B0]">
+        <p className="mt-6 text-center text-xs text-slate-500 dark:text-[#F4D9CA]/85">
           Internal 1080p benchmark at 12 render distance (Minecraft 1.21.1, Fast Graphics).
-          Cirrus Client consistently leads in frame rate and stability across all hardware tiers.
+          Maple Client consistently leads in frame rate and stability across all hardware tiers.
         </p>
 
         {/* Per-card individual scroll triggers showing both client icons and 0->max FPS raising */}

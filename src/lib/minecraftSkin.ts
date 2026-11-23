@@ -849,7 +849,7 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
   };
 }
 
-function drawCirrusMarkOnCanvas(
+function drawMapleMarkOnCanvas(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -857,34 +857,13 @@ function drawCirrusMarkOnCanvas(
 ): void {
   ctx.save();
   ctx.translate(x, y);
-  const s = size / 1024;
+  const s = size / 100;
   ctx.scale(s, s);
-  ctx.fillStyle = '#ffffff';
-
-  const drawPath = (d: string) => {
-    ctx.fill(new Path2D(d));
-  };
-
-  drawPath(
-    'M276 728C152 695 86 584 128 476C160 392 252 346 342 364C272 406 238 482 268 552C292 608 348 648 412 666C360 704 318 738 276 728Z',
-  );
-  drawPath(
-    'M236 392C306 250 472 184 624 236C726 270 806 348 846 446C792 384 716 348 632 348C530 348 440 404 394 488C384 440 326 400 236 392Z',
-  );
-  drawPath(
-    'M446 436C514 360 628 344 720 398C804 446 846 538 808 618C784 668 738 702 684 720C728 666 738 594 698 532C656 468 566 436 446 436Z',
-  );
-  drawPath(
-    'M294 946C358 936 420 894 468 830C444 716 364 624 242 586C256 710 318 804 424 850C384 892 340 924 294 946Z',
-  );
-  drawPath(
-    'M490 834C562 708 698 618 906 536C876 708 746 838 552 864C510 898 446 942 346 958C414 926 458 886 490 834Z',
-  );
-  drawPath(
-    'M768 148L792 224L868 248L792 272L768 348L744 272L668 248L744 224L768 148Z',
-  );
-  drawPath(
-    'M852 322L866 364L908 378L866 392L852 434L838 392L796 378L838 364L852 322Z',
+  ctx.fillStyle = '#E25303';
+  ctx.fill(
+    new Path2D(
+      'M50 6L60 28L76 22L70 42L92 48L74 60L79 75L56 71L52 94H48L44 71L21 75L26 60L8 48L30 42L24 22L40 28L50 6Z',
+    ),
   );
   ctx.restore();
 }
@@ -945,9 +924,21 @@ export function createMinecraftNametagSprite(
     const iconY = boxY + (boxH - iconSize) / 2;
 
     if (logoImage && logoImage.complete && logoImage.naturalWidth > 0) {
-      ctx.drawImage(logoImage, iconX, iconY, iconSize, iconSize);
+      const nw = logoImage.naturalWidth;
+      const nh = logoImage.naturalHeight;
+      ctx.drawImage(
+        logoImage,
+        nw * 0.18,
+        nh * 0.17,
+        nw * 0.65,
+        nh * 0.65,
+        iconX,
+        iconY,
+        iconSize,
+        iconSize,
+      );
     } else {
-      drawCirrusMarkOnCanvas(ctx, iconX, iconY, iconSize);
+      drawMapleMarkOnCanvas(ctx, iconX, iconY, iconSize);
     }
 
     // Crisp Minecraft nametag text shadow + foreground white text

@@ -16,11 +16,11 @@ const DEFAULT_DISCORD_INVITE = 'https://discord.gg/nhw9QDgasy';
 
 export const siteConfig = {
   brand: {
-    name: 'Cirrus Client',
-    shortName: 'Cirrus',
+    name: 'Maple Client',
+    shortName: 'Maple',
   },
   assets: {
-    logoMark: '/assets/aistudio/793ed65f-391d-4e86-a404-9ea120bb4e99_4163797a.png',
+    logoMark: '/assets/aistudio/image_2026-11-23_185242642-removebg-preview_0f413fb0.webp',
     heroBackdrop: '/assets/aistudio/2026-09-11_09.32.41_9d95d84b.webp',
     clientUiScreenshot: '/assets/aistudio/light-1600x900-home_4eff5773.png',
     clientUiLightWide: '/assets/aistudio/light-1600x900-home_4eff5773.png',
@@ -99,9 +99,9 @@ export const FEATURES: FeatureItem[] = [
   {
     id: 'interface',
     index: '05',
-    title: 'Cirrus Nametag Badges',
+    title: 'Maple Nametag Badges',
     description:
-      'Spot other Cirrus Client players in-game with a crisp Cirrus emblem rendered cleanly beside their nametag.',
+      'Spot other Maple Client players in-game with a crisp Maple emblem rendered cleanly beside their nametag.',
     detail: 'Lightweight badge sync across sessions',
   },
   {
@@ -110,7 +110,7 @@ export const FEATURES: FeatureItem[] = [
     title: 'Direct Release Delivery',
     description:
       'Verified builds and release changelogs delivered directly with instant one-click installer downloads.',
-    detail: 'Verified Cirrus Client builds',
+    detail: 'Verified Maple Client builds',
     spanWide: true,
   },
 ];
@@ -124,32 +124,32 @@ export interface FaqItem {
 export const FAQS: FaqItem[] = [
   {
     id: 'versions',
-    question: 'Which Minecraft versions does Cirrus Client support?',
+    question: 'Which Minecraft versions does Maple Client support?',
     answer:
-      'Cirrus Client supports all major Minecraft versions from classic 1.8.9 PvP through 1.12.2, 1.20.x, and the latest 1.21.4+ releases with unified HUD profiles and performance optimizations.',
+      'Maple Client supports all major Minecraft versions from classic 1.8.9 PvP through 1.12.2, 1.20.x, and the latest 1.21.4+ releases with unified HUD profiles and performance optimizations.',
   },
   {
     id: 'platform',
     question: 'Which operating systems are supported right now?',
     answer:
-      'Cirrus Client currently ships Windows 10 and Windows 11 (64-bit) builds via direct download on this page. Native Linux desktop support is actively in development and will be released once testing is complete.',
+      'Maple Client currently ships Windows 10 and Windows 11 (64-bit) builds via direct download on this page. Native Linux desktop support is actively in development and will be released once testing is complete.',
   },
   {
     id: 'launcher-status',
-    question: 'What stage is the Cirrus Launcher currently in?',
+    question: 'What stage is the Maple Launcher currently in?',
     answer:
-      'The standalone Cirrus Launcher is in early alpha and under active development. Official releases, changelogs, and bug fixes are shared directly here and in the community Discord.',
+      'The standalone Maple Launcher is in early alpha and under active development. Official releases, changelogs, and bug fixes are shared directly here and in the community Discord.',
   },
   {
     id: 'open-source',
     question: 'How do updates and downloads work?',
     answer:
-      'Clicking any Download button automatically fetches the latest verified Cirrus Client package directly for your machine without leaving this site.',
+      'Clicking any Download button automatically fetches the latest verified Maple Client package directly for your machine without leaving this site.',
   },
   {
     id: 'support',
     question: 'How do I report a bug or request a module?',
     answer:
-      'Join the Cirrus Client Discord server with screenshots, your Minecraft version, and steps to reproduce so our team can assist quickly.',
+      'Join the Maple Client Discord server with screenshots, your Minecraft version, and steps to reproduce so our team can assist quickly.',
   },
 ];

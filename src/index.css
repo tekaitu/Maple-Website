@@ -10,12 +10,12 @@
 
 @layer base {
   html {
-    background-color: #e8eeff;
+    background-color: #fff3ec;
     color: #0f172a;
   }
 
   html.dark {
-    background-color: #0e1117;
+    background-color: #331100;
     color: #ffffff;
   }
 

@@ -17,11 +17,11 @@ export function FaqSection() {
       <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
         <Reveal>
           <div>
-            <p className="text-sm font-semibold text-[#246BFD] dark:text-[#689BFF]">FAQ</p>
+            <p className="text-sm font-semibold text-[#E25303] dark:text-[#FFB58A]">FAQ</p>
             <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
               Frequently asked questions.
             </h2>
-            <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#A0A5B0]">
+            <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
               Straight answers about platform availability, installation, and supported
               versions.
             </p>
@@ -29,7 +29,7 @@ export function FaqSection() {
         </Reveal>
 
         <Reveal delay={0.08}>
-          <div className="cirrus-float-soft cirrus-float-delay-1 mt-10 divide-y divide-slate-900/[0.08] overflow-hidden rounded-2xl border border-[#246BFD]/12 bg-white/85 shadow-[0_12px_32px_rgba(36,107,253,0.06)] dark:divide-white/[0.08] dark:border-white/[0.08] dark:bg-[#161A24]/95">
+          <div className="cirrus-float-soft cirrus-float-delay-1 mt-10 divide-y divide-slate-900/[0.08] overflow-hidden rounded-2xl border border-[#E25303]/12 bg-white/85 shadow-[0_12px_32px_rgba(226,83,3,0.06)] dark:divide-white/[0.1] dark:border-white/[0.14] dark:bg-[#220B02]/92">
             {FAQS.map((item) => {
               const isOpen = openId === item.id;
               const buttonId = `faq-btn-${item.id}`;
@@ -50,8 +50,8 @@ export function FaqSection() {
                         {item.question}
                       </span>
                       <ChevronDown
-                        className={`h-4 w-4 shrink-0 text-slate-500 transition-transform duration-200 dark:text-[#A0A5B0] ${
-                          isOpen ? 'rotate-180 text-[#246BFD] dark:text-[#689BFF]' : ''
+                        className={`h-4 w-4 shrink-0 text-slate-500 transition-transform duration-200 dark:text-[#C99B83] ${
+                          isOpen ? 'rotate-180 text-[#E25303] dark:text-[#FF9E66]' : ''
                         }`}
                         aria-hidden="true"
                       />
@@ -72,7 +72,7 @@ export function FaqSection() {
                         transition={{duration: 0.2, ease: [0.16, 1, 0.3, 1]}}
                         className="overflow-hidden"
                       >
-                        <div className="px-6 pb-5 text-sm leading-relaxed text-slate-600 dark:text-[#A0A5B0]">
+                        <div className="px-6 pb-5 text-sm leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
                           {item.answer}
                         </div>
                       </motion.div>

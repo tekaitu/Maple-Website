@@ -135,20 +135,20 @@ export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
   return (
     <section
       id="changelog"
-      className="border-y border-[#246BFD]/[0.08] bg-white/40 py-20 backdrop-blur-xs sm:py-24 dark:border-white/[0.08] dark:bg-[#12151E]/60"
+      className="border-y border-[#E25303]/[0.08] bg-white/40 py-20 backdrop-blur-xs sm:py-24 dark:border-white/[0.12] dark:bg-[#1E0A01]/35"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <Reveal>
           <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
             <div className="max-w-2xl">
-              <p className="text-sm font-semibold text-[#246BFD] dark:text-[#689BFF]">
+              <p className="text-sm font-semibold text-[#E25303] dark:text-[#FFB58A]">
                 Changelog
               </p>
               <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
                 Development progress and releases.
               </h2>
-              <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#A0A5B0]">
-                Follow recent Cirrus Client builds, release milestones, and early-alpha updates.
+              <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
+                Follow recent Maple Client builds, release milestones, and early-alpha updates.
               </p>
             </div>
 
@@ -158,7 +158,7 @@ export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
                   type="button"
                   onClick={() => void loadReleases(true)}
                   disabled={status === 'loading'}
-                  className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-lg border border-slate-900/[0.08] bg-white/85 px-4 py-2.5 text-sm font-medium text-slate-700 transition-all duration-150 hover:bg-white hover:text-[#246BFD] active:translate-y-px disabled:cursor-wait disabled:opacity-60 dark:border-white/12 dark:bg-[#191D28] dark:text-[#A0A5B0] dark:hover:text-white"
+                  className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-lg border border-slate-900/[0.08] bg-white/85 px-4 py-2.5 text-sm font-medium text-slate-700 transition-all duration-150 hover:bg-white hover:text-[#E25303] active:translate-y-px disabled:cursor-wait disabled:opacity-60 dark:border-white/15 dark:bg-[#220B01]/80 dark:text-[#F4D9CA] dark:hover:bg-[#381402] dark:hover:text-white"
                 >
                   <RefreshCw
                     className={`h-4 w-4 ${status === 'loading' ? 'animate-spin' : ''}`}
@@ -176,13 +176,13 @@ export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
             {[0, 1].map((skeleton) => (
               <div
                 key={skeleton}
-                className="rounded-2xl border border-[#246BFD]/12 bg-white/80 p-6 dark:border-white/[0.08] dark:bg-[#161A24]"
+                className="rounded-2xl border border-[#E25303]/12 bg-white/80 p-6 dark:border-white/[0.14] dark:bg-[#220B02]/92"
               >
-                <div className="h-4 w-28 rounded bg-slate-200 dark:bg-[#232838]" />
-                <div className="mt-4 h-6 w-56 rounded bg-slate-200 dark:bg-[#232838]" />
+                <div className="h-4 w-28 rounded bg-slate-200 dark:bg-[#3B1806]" />
+                <div className="mt-4 h-6 w-56 rounded bg-slate-200 dark:bg-[#3B1806]" />
                 <div className="mt-4 space-y-2">
-                  <div className="h-3.5 w-full rounded bg-slate-200 dark:bg-[#232838]" />
-                  <div className="h-3.5 w-4/5 rounded bg-slate-200 dark:bg-[#232838]" />
+                  <div className="h-3.5 w-full rounded bg-slate-200 dark:bg-[#3B1806]" />
+                  <div className="h-3.5 w-4/5 rounded bg-slate-200 dark:bg-[#3B1806]" />
                 </div>
               </div>
             ))}
@@ -190,18 +190,18 @@ export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
         )}
 
         {repoSlug && status === 'error' && (
-          <div className="mt-10 rounded-2xl border border-[#246BFD]/15 bg-white/85 p-6 sm:p-8 dark:border-white/10 dark:bg-[#161A24]">
+          <div className="mt-10 rounded-2xl border border-[#E25303]/15 bg-white/85 p-6 sm:p-8 dark:border-white/14 dark:bg-[#220B02]/92">
             <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div className="flex items-start gap-3">
                 <AlertCircle
-                  className="mt-0.5 h-5 w-5 shrink-0 text-[#246BFD] dark:text-[#689BFF]"
+                  className="mt-0.5 h-5 w-5 shrink-0 text-[#E25303] dark:text-[#FF9E66]"
                   aria-hidden="true"
                 />
                 <div>
                   <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
                     Could not load latest release notes
                   </h3>
-                  <p className="mt-1 text-sm text-slate-600 dark:text-[#A0A5B0]">
+                  <p className="mt-1 text-sm text-slate-600 dark:text-[#E8C5B3]">
                     {errorMessage} Please try refreshing in a moment.
                   </p>
                 </div>
@@ -210,7 +210,7 @@ export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
               <button
                 type="button"
                 onClick={() => void loadReleases(true)}
-                className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-lg bg-[#246BFD] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1455FF]"
+                className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-lg bg-[#E25303] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#C74602]"
               >
                 <RefreshCw className="h-4 w-4" aria-hidden="true" />
                 <span>Try Again</span>
@@ -237,22 +237,22 @@ export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
                       ease: [0.16, 1, 0.3, 1],
                     }}
                     whileHover={shouldReduceMotion ? undefined : {y: -3}}
-                    className="flex h-full flex-col justify-between rounded-2xl border border-[#246BFD]/12 bg-white/85 p-6 shadow-[0_12px_30px_rgba(36,107,253,0.06)] transition-colors duration-150 hover:border-[#246BFD]/45 dark:border-white/[0.08] dark:bg-[#161A24]/95 dark:shadow-[0_12px_30px_rgba(0,0,0,0.4)]"
+                    className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/12 bg-white/85 p-6 shadow-[0_12px_30px_rgba(226,83,3,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 dark:border-white/[0.14] dark:bg-[#220B02]/92 dark:shadow-[0_12px_30px_rgba(0,0,0,0.4)]"
                   >
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-2 font-mono font-semibold text-[#246BFD] dark:text-[#689BFF]">
+                      <div className="flex items-center gap-2 font-mono font-semibold text-[#E25303] dark:text-[#FF9E66]">
                         <span>{release.tag_name}</span>
                         <span aria-hidden="true" className="text-slate-400">
                           ·
                         </span>
-                        <span className="font-sans font-medium text-slate-500 dark:text-[#A0A5B0]">
+                        <span className="font-sans font-medium text-slate-500 dark:text-[#E8C5B3]">
                           {release.prerelease ? 'Pre-release' : 'Stable Release'}
                         </span>
                       </div>
                       <time
                         dateTime={release.published_at ?? undefined}
-                        className="font-mono tabular-nums text-slate-500 dark:text-[#A0A5B0]"
+                        className="font-mono tabular-nums text-slate-500 dark:text-[#C99B83]"
                       >
                         {formatReleaseDate(release.published_at)}
                       </time>
@@ -262,11 +262,11 @@ export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
                       {release.name || release.tag_name}
                     </h3>
 
-                    <ul className="mt-4 space-y-2 text-sm text-slate-600 dark:text-[#A0A5B0]">
+                    <ul className="mt-4 space-y-2 text-sm text-slate-600 dark:text-[#E8C5B3]">
                       {highlights.map((line, lineIdx) => (
                         <li key={lineIdx} className="flex items-start gap-2.5">
                           <GitCommitHorizontal
-                            className="mt-0.5 h-4 w-4 shrink-0 text-[#246BFD]"
+                            className="mt-0.5 h-4 w-4 shrink-0 text-[#E25303] dark:text-[#FF9E66]"
                             aria-hidden="true"
                           />
                           <span>{line}</span>
@@ -275,7 +275,7 @@ export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
                     </ul>
                   </div>
 
-                  <div className="mt-6 flex items-center justify-between border-t border-slate-900/[0.07] pt-4 dark:border-white/[0.06]">
+                  <div className="mt-6 flex items-center justify-between border-t border-slate-900/[0.07] pt-4 dark:border-white/[0.1]">
                     {windowsAsset ? (
                       <button
                         type="button"
@@ -285,18 +285,18 @@ export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
                             windowsAsset.name,
                           )
                         }
-                        className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[#246BFD] transition-colors hover:text-[#1455FF] dark:text-[#689BFF] dark:hover:text-white"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#E25303] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-neutral-200"
                       >
                         <Download className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Download {release.tag_name}</span>
                       </button>
                     ) : (
-                      <span className="text-xs font-medium text-slate-400 dark:text-[#A0A5B0]/70">
+                      <span className="text-xs font-medium text-slate-400 dark:text-[#C99B83]/75">
                         Archived build
                       </span>
                     )}
                     {release.assets && release.assets.length > 0 && (
-                      <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-[#A0A5B0]">
+                      <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-[#C99B83]">
                         {release.assets
                           .reduce((acc, asset) => acc + asset.download_count, 0)
                           .toLocaleString()}{' '}
@@ -328,28 +328,28 @@ export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
                         ease: [0.16, 1, 0.3, 1],
                       }}
                       whileHover={shouldReduceMotion ? undefined : {y: -3}}
-                      className="flex h-full flex-col justify-between rounded-2xl border border-[#246BFD]/12 bg-white/85 p-6 shadow-[0_12px_30px_rgba(36,107,253,0.06)] transition-colors duration-150 hover:border-[#246BFD]/45 dark:border-white/[0.08] dark:bg-[#161A24]/95 dark:shadow-[0_12px_30px_rgba(0,0,0,0.4)]"
+                      className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/12 bg-white/85 p-6 shadow-[0_12px_30px_rgba(226,83,3,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 dark:border-white/[0.14] dark:bg-[#220B02]/92 dark:shadow-[0_12px_30px_rgba(0,0,0,0.4)]"
                     >
                   <div>
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-[#246BFD] dark:text-[#689BFF]">
+                      <span className="font-semibold text-[#E25303] dark:text-[#FF9E66]">
                         {item.area}
                       </span>
-                      <span className="text-slate-500 dark:text-[#A0A5B0]">{item.stage}</span>
+                      <span className="text-slate-500 dark:text-[#C99B83]">{item.stage}</span>
                     </div>
 
                     <h3 className="mt-3 font-display text-lg font-bold text-slate-900 dark:text-white">
                       {item.title}
                     </h3>
-                    <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#A0A5B0]">
+                    <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
                       {item.summary}
                     </p>
 
-                    <ul className="mt-4 space-y-2 border-t border-slate-900/[0.07] pt-4 text-xs text-slate-600 dark:border-white/[0.06] dark:text-[#A0A5B0]">
+                    <ul className="mt-4 space-y-2 border-t border-slate-900/[0.07] pt-4 text-xs text-slate-600 dark:border-white/[0.1] dark:text-[#E8C5B3]">
                       {item.points.map((point) => (
                         <li key={point} className="flex items-start gap-2">
                           <GitCommitHorizontal
-                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#246BFD]"
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-[#FF9E66]"
                             aria-hidden="true"
                           />
                           <span>{point}</span>
@@ -363,17 +363,17 @@ export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
               })}
             </div>
 
-            <div className="cirrus-float-soft cirrus-float-delay-2 flex flex-col justify-between gap-4 rounded-2xl border border-[#246BFD]/12 bg-white/85 px-6 py-4 sm:flex-row sm:items-center dark:border-white/[0.08] dark:bg-[#161A24]/95">
-              <p className="text-xs leading-relaxed text-slate-600 dark:text-[#A0A5B0]">
-                Follow early-alpha announcements, changelogs, and new Cirrus Client builds directly on Discord.
+            <div className="cirrus-float-soft cirrus-float-delay-2 flex flex-col justify-between gap-4 rounded-2xl border border-[#E25303]/12 bg-white/85 px-6 py-4 sm:flex-row sm:items-center dark:border-white/[0.14] dark:bg-[#220B02]/92">
+              <p className="text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+                Follow early-alpha announcements, changelogs, and new Maple Client builds directly on Discord.
               </p>
 
               <ActionLink
                 linkType="discord"
                 onMissingLink={onExternalAction}
-                className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-lg border border-slate-900/[0.08] bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-800 transition-all duration-150 hover:border-[#246BFD]/45 hover:bg-[#EEF3FF] dark:border-white/12 dark:bg-[#1E2331] dark:text-white"
+                className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-lg border border-slate-900/[0.08] bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-800 transition-all duration-150 hover:border-[#E25303]/45 hover:bg-[#FFF1E8] dark:border-white/15 dark:bg-[#381402] dark:text-white"
               >
-                <DiscordIcon className="h-3.5 w-3.5 text-[#246BFD] dark:text-[#689BFF]" />
+                <DiscordIcon className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FF9E66]" />
                 <span>Dev Updates on Discord</span>
               </ActionLink>
             </div>

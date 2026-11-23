@@ -67,16 +67,16 @@ function ReviewCard({review, index}: {review: ReviewItem; index: number}) {
 
   return (
     <div className={`cirrus-float-soft ${delayClass} shrink-0 pr-4`}>
-      <article className="flex h-full w-[258px] flex-col justify-between rounded-2xl border border-[#246BFD]/16 bg-white/90 p-3.5 shadow-[0_12px_28px_rgba(36,107,253,0.08)] backdrop-blur-md transition-transform duration-200 hover:-translate-y-1 sm:w-[276px] dark:border-white/[0.1] dark:bg-[#161A24]/95 dark:shadow-[0_12px_28px_rgba(0,0,0,0.42)]">
+      <article className="flex h-full w-[258px] flex-col justify-between rounded-2xl border border-[#E25303]/16 bg-white/90 p-3.5 shadow-[0_12px_28px_rgba(226,83,3,0.08)] backdrop-blur-md transition-transform duration-200 hover:-translate-y-1 sm:w-[276px] dark:border-white/[0.14] dark:bg-[#220B02]/92 dark:shadow-[0_12px_28px_rgba(0,0,0,0.42)]">
         <div>
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
               {avatarFailed ? (
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#246BFD]/12 text-[11px] font-bold text-[#246BFD] dark:bg-[#246BFD]/20 dark:text-[#78A6FF]">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E25303]/12 text-[11px] font-bold text-[#E25303] dark:bg-[#E25303]/25 dark:text-[#FF9E66]">
                   {review.avatarInitials}
                 </div>
               ) : (
-                <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full ring-1 ring-[#246BFD]/20 dark:ring-white/[0.14]">
+                <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full ring-1 ring-[#E25303]/20 dark:ring-white/[0.18]">
                   <img
                     src={review.avatarSrc}
                     alt={`${review.author} Discord avatar`}
@@ -95,12 +95,12 @@ function ReviewCard({review, index}: {review: ReviewItem; index: number}) {
                     {review.author}
                   </span>
                   {review.tag ? (
-                    <span className="shrink-0 text-[10px] font-semibold tracking-wide text-slate-500 dark:text-slate-400">
+                    <span className="shrink-0 text-[10px] font-semibold tracking-wide text-slate-500 dark:text-[#E8C5B3]">
                       {review.tag}
                     </span>
                   ) : null}
                 </div>
-                <p className="text-[11px] tabular-nums text-slate-500 dark:text-[#8E96A5]">
+                <p className="text-[11px] tabular-nums text-slate-500 dark:text-[#C99B83]">
                   Discord · {review.timestamp}
                 </p>
               </div>
@@ -108,11 +108,11 @@ function ReviewCard({review, index}: {review: ReviewItem; index: number}) {
 
             <DiscordIcon
               aria-hidden="true"
-              className="h-3.5 w-3.5 shrink-0 text-[#5865F2] dark:text-[#8EA1FF]"
+              className="h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-[#FF9E66]"
             />
           </div>
 
-          <div className="mt-2.5 space-y-0.5 text-[13px] leading-snug text-slate-700 dark:text-[#DCE1EA]">
+          <div className="mt-2.5 space-y-0.5 text-[13px] leading-snug text-slate-700 dark:text-[#FCEFE8]">
             {review.lines.map((line, lineIndex) => (
               <p key={lineIndex} className="break-words">
                 “{line}”
@@ -121,7 +121,7 @@ function ReviewCard({review, index}: {review: ReviewItem; index: number}) {
           </div>
 
           {review.screenshotSrc && !screenshotFailed ? (
-            <div className="mt-2.5 overflow-hidden rounded-xl border border-slate-200/80 dark:border-white/[0.08]">
+            <div className="mt-2.5 overflow-hidden rounded-xl border border-slate-200/80 dark:border-white/[0.1]">
               <img
                 src={review.screenshotSrc}
                 alt={review.screenshotAlt ?? `${review.author} performance screenshot`}
@@ -135,8 +135,8 @@ function ReviewCard({review, index}: {review: ReviewItem; index: number}) {
           ) : null}
         </div>
 
-        <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-200/80 pt-2 text-[11px] dark:border-white/[0.08]">
-          <span className="font-semibold tabular-nums text-[#246BFD] dark:text-[#689BFF]">
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-200/80 pt-2 text-[11px] dark:border-white/[0.1]">
+          <span className="font-semibold tabular-nums text-[#E25303] dark:text-[#FF9E66]">
             {review.highlight}
           </span>
           {review.reactionCount ? (
@@ -145,7 +145,7 @@ function ReviewCard({review, index}: {review: ReviewItem; index: number}) {
               <span>{review.reactionCount}</span>
             </span>
           ) : (
-            <span className="text-slate-400 dark:text-slate-500">Verified player</span>
+            <span className="text-slate-400 dark:text-[#C99B83]">Verified player</span>
           )}
         </div>
       </article>
@@ -157,18 +157,18 @@ export function ReviewsSection() {
   return (
     <section
       id="reviews"
-      className="relative overflow-hidden border-y border-[#246BFD]/[0.08] bg-white/40 py-16 backdrop-blur-xs sm:py-20 dark:border-white/[0.08] dark:bg-[#12151E]/60"
+      className="relative overflow-hidden border-y border-[#E25303]/[0.08] bg-white/40 py-16 backdrop-blur-xs sm:py-20 dark:border-white/[0.12] dark:bg-[#1E0A01]/35"
     >
       <div className="mx-auto max-w-3xl px-4 text-center sm:px-6">
         <Reveal>
-          <p className="text-sm font-semibold text-[#246BFD] dark:text-[#689BFF]">
+          <p className="text-sm font-semibold text-[#E25303] dark:text-[#FFB58A]">
             Player Reviews
           </p>
           <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
-            Real feedback from Cirrus Client players.
+            Real feedback from Maple Client players.
           </h2>
-          <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#A0A5B0]">
-            Real Discord feedback from players running Cirrus Client on everyday
+          <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
+            Real Discord feedback from players running Maple Client on everyday
             hardware and high-refresh setups.
           </p>
         </Reveal>

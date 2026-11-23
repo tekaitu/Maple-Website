@@ -1,4 +1,4 @@
-import {CirrusLogo} from './CirrusLogo';
+import {MapleLogo} from './CirrusLogo';
 
 interface ClientBadgeProps {
   size?: 'sm' | 'lg';
@@ -11,17 +11,19 @@ const SIZE_CLASSES: Record<NonNullable<ClientBadgeProps['size']>, string> = {
 };
 
 /**
- * Pure transparent Cirrus Client emblem without extra container boxes.
+ * Pure transparent Maple Client emblem without extra container boxes.
  */
-export function CirrusClientMark({size = 'lg', className = ''}: ClientBadgeProps) {
+export function MapleClientMark({size = 'lg', className = ''}: ClientBadgeProps) {
   return (
     <div
       className={`relative inline-flex shrink-0 items-center justify-center ${SIZE_CLASSES[size]} ${className}`}
     >
-      <CirrusLogo size="full" tone="auto" />
+      <MapleLogo size="full" />
     </div>
   );
 }
+
+export const CirrusClientMark = MapleClientMark;
 
 /**
  * Official Lunar Client icon uploaded by the user, framed cleanly at uniform size.

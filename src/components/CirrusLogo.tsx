@@ -1,12 +1,12 @@
 import {siteConfig} from '../config/site';
 
-interface CirrusLogoProps {
+interface MapleLogoProps {
   size?: 'sm' | 'md' | 'lg' | 'xl' | 'full';
   tone?: 'dark' | 'white' | 'auto';
   className?: string;
 }
 
-const sizeClasses: Record<NonNullable<CirrusLogoProps['size']>, string> = {
+const sizeClasses: Record<NonNullable<MapleLogoProps['size']>, string> = {
   sm: 'h-6 w-6',
   md: 'h-7 w-7',
   lg: 'h-10 w-10',
@@ -15,36 +15,22 @@ const sizeClasses: Record<NonNullable<CirrusLogoProps['size']>, string> = {
 };
 
 /**
- * Preserves Cirrus Client's true monochrome identity (crisp obsidian ink on light
- * backgrounds and pure white on dark surfaces) with tight scaling so small badges remain sharp.
+ * Renders Maple Client's signature #E25303 maple leaf emblem cleanly across light and dark themes.
  */
-export function CirrusLogo({
-  size = 'md',
-  tone = 'auto',
-  className = '',
-}: CirrusLogoProps) {
-  const toneClasses =
-    tone === 'white'
-      ? 'bg-white'
-      : tone === 'dark'
-        ? 'bg-slate-950'
-        : 'bg-slate-950 dark:bg-white';
-
+export function MapleLogo({size = 'md', className = ''}: MapleLogoProps) {
   return (
     <span
-      role="img"
-      aria-label="Cirrus Client logo"
-      className={`inline-block shrink-0 select-none ${sizeClasses[size]} ${toneClasses} ${className}`}
-      style={{
-        maskImage: `url(${siteConfig.assets.logoMark})`,
-        WebkitMaskImage: `url(${siteConfig.assets.logoMark})`,
-        maskRepeat: 'no-repeat',
-        WebkitMaskRepeat: 'no-repeat',
-        maskPosition: 'center',
-        WebkitMaskPosition: 'center',
-        maskSize: '122%',
-        WebkitMaskSize: '122%',
-      }}
-    />
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden select-none ${sizeClasses[size]} ${className}`}
+    >
+      <img
+        src={siteConfig.assets.logoMark}
+        alt="Maple Client logo"
+        className="h-full w-full scale-[1.52] object-contain select-none"
+        draggable={false}
+      />
+    </span>
   );
 }
+
+export const CirrusLogo = MapleLogo;
+

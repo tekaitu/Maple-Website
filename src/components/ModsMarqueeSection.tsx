@@ -118,11 +118,11 @@ function MarqueeCard({mod, index}: {mod: MarqueeMod; index: number}) {
   const delayClass = FLOAT_DELAYS[index % FLOAT_DELAYS.length];
   return (
     <div className={`cirrus-float-soft ${delayClass} shrink-0 pr-4`}>
-      <div className="relative flex w-56 flex-col overflow-hidden rounded-2xl border border-[#246BFD]/14 bg-white/85 shadow-[0_12px_30px_rgba(36,107,253,0.09)] backdrop-blur-md transition-transform duration-200 hover:-translate-y-1 sm:w-64 dark:border-white/[0.1] dark:bg-[#171B26]/95 dark:shadow-[0_12px_30px_rgba(0,0,0,0.45)]">
+      <div className="relative flex w-56 flex-col overflow-hidden rounded-2xl border border-[#E25303]/14 bg-white/85 shadow-[0_12px_30px_rgba(226,83,3,0.09)] backdrop-blur-md transition-transform duration-200 hover:-translate-y-1 sm:w-64 dark:border-white/[0.14] dark:bg-[#220B02]/92 dark:shadow-[0_12px_30px_rgba(0,0,0,0.45)]">
         <span
           aria-hidden="true"
           className={`absolute top-3 right-3 h-2 w-2 rounded-full ${
-            mod.bundled ? 'bg-[#246BFD]' : 'bg-slate-300 dark:bg-slate-600'
+            mod.bundled ? 'bg-[#E25303]' : 'bg-slate-300 dark:bg-[#7A503B]'
           }`}
         />
         <div className="flex h-24 items-center justify-center p-4">
@@ -137,8 +137,8 @@ function MarqueeCard({mod, index}: {mod: MarqueeMod; index: number}) {
         <div
           className={`flex min-h-[42px] items-center justify-center px-3 py-2 text-center text-xs font-semibold ${
             mod.bundled
-              ? 'bg-[#246BFD] text-white'
-              : 'bg-[#DCE4FA]/85 text-slate-800 dark:bg-white/[0.06] dark:text-[#E2E8F0]'
+              ? 'bg-[#E25303] text-white'
+              : 'bg-[#FDE7D9]/85 text-slate-800 dark:bg-white/[0.06] dark:text-[#E2E8F0]'
           }`}
         >
           <span className="line-clamp-2 leading-tight">{mod.name}</span>
@@ -153,13 +153,13 @@ export function ModsMarqueeSection() {
     <section id="mods" className="relative overflow-hidden py-18 sm:py-24">
       <div className="mx-auto max-w-3xl px-4 text-center sm:px-6">
         <Reveal>
-          <p className="font-display text-base leading-relaxed font-medium text-slate-700 sm:text-lg dark:text-[#B5BECF]">
+          <p className="font-display text-base leading-relaxed font-medium text-slate-700 sm:text-lg dark:text-[#F4D9CA]">
             We constantly research and integrate the fastest performance and PvP mods across{' '}
             <span className="font-bold text-slate-950 dark:text-white">
               all Minecraft versions
             </span>
             . Drop in your own Fabric mods and configure everything cleanly inside{' '}
-            <span className="font-bold text-slate-950 dark:text-white">Cirrus Client</span>.
+            <span className="font-bold text-slate-950 dark:text-white">Maple Client</span>.
           </p>
         </Reveal>
       </div>

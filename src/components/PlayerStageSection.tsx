@@ -372,19 +372,19 @@ export function PlayerStageSection() {
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <Reveal>
           <div className="mx-auto max-w-xl text-center">
-            <p className="text-sm font-semibold text-[#246BFD] dark:text-[#689BFF]">
+            <p className="text-sm font-semibold text-[#E25303] dark:text-[#FFB58A]">
               In-Game Nametag Preview
             </p>
             <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
-              Preview your skin &amp; Cirrus icon.
+              Preview your skin &amp; Maple icon.
             </h2>
-            <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-[#A0A5B0]">
+            <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
               Enter a Minecraft username below — drag to orbit or click your character to jump.
             </p>
           </div>
         </Reveal>
 
-        <div className="mx-auto mt-8 max-w-3xl overflow-hidden rounded-2xl border border-[#246BFD]/18 bg-[#11131B] p-4 shadow-[0_24px_64px_rgba(15,23,42,0.16)] sm:p-6 dark:border-white/[0.1] dark:shadow-[0_24px_64px_rgba(0,0,0,0.55)]">
+        <div className="mx-auto mt-8 max-w-3xl overflow-hidden rounded-2xl border border-[#E25303]/18 bg-[#11131B] p-4 shadow-[0_24px_64px_rgba(15,23,42,0.16)] sm:p-6 dark:border-white/[0.14] dark:bg-[#1E0A02] dark:shadow-[0_24px_64px_rgba(0,0,0,0.55)]">
           <div
             ref={canvasMountRef}
             aria-label={`Interactive 3D Minecraft character stage for ${activeUsername}`}
@@ -407,7 +407,7 @@ export function PlayerStageSection() {
             <button
               type="submit"
               disabled={isLoadingSkin}
-              className="shrink-0 rounded-md bg-[#246BFD] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1455FF] disabled:opacity-60"
+              className="shrink-0 rounded-md bg-[#E25303] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60"
             >
               {isLoadingSkin ? 'Loading...' : 'Preview'}
             </button>

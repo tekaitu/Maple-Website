@@ -65,35 +65,35 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
           <Reveal className="lg:col-span-6">
-            <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#246BFD] dark:text-[#689BFF]">
+            <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#E25303] dark:text-[#FFB58A]">
               <DiscordIcon className="h-4 w-4" />
               <span>Community</span>
             </div>
 
             <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
-              Join the Cirrus Client Discord.
+              Join the Maple Client Discord.
             </h2>
 
-            <p className="mt-4 max-w-lg text-base leading-relaxed text-slate-600 dark:text-[#A0A5B0]">
+            <p className="mt-4 max-w-lg text-base leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
               Get early-alpha launcher updates, share HUD configurations, report bugs, and
               follow Linux development progress directly with the community.
             </p>
 
             <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="cirrus-float-soft cirrus-float-delay-1 rounded-xl border border-[#246BFD]/12 bg-white/85 p-4 shadow-xs dark:border-white/[0.08] dark:bg-[#161A24]/95">
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#A0A5B0]">
+              <div className="cirrus-float-soft cirrus-float-delay-1 rounded-xl border border-[#E25303]/12 bg-white/85 p-4 shadow-xs dark:border-white/[0.14] dark:bg-[#220B02]/92">
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#E8C5B3]">
                   <span>Server</span>
-                  <MessageSquare className="h-3.5 w-3.5 text-[#246BFD] dark:text-[#689BFF]" aria-hidden="true" />
+                  <MessageSquare className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FF9E66]" aria-hidden="true" />
                 </div>
                 <p className="mt-2 truncate font-display text-base font-bold text-slate-900 dark:text-white">
-                  {widgetData?.name ?? 'Cirrus Client'}
+                  {widgetData?.name ?? 'Maple Client'}
                 </p>
               </div>
 
-              <div className="cirrus-float-soft cirrus-float-delay-2 rounded-xl border border-[#246BFD]/12 bg-white/85 p-4 shadow-xs dark:border-white/[0.08] dark:bg-[#161A24]/95">
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#A0A5B0]">
+              <div className="cirrus-float-soft cirrus-float-delay-2 rounded-xl border border-[#E25303]/12 bg-white/85 p-4 shadow-xs dark:border-white/[0.14] dark:bg-[#220B02]/92">
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#E8C5B3]">
                   <span>Online Now</span>
-                  <Users className="h-3.5 w-3.5 text-[#246BFD] dark:text-[#689BFF]" aria-hidden="true" />
+                  <Users className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FF9E66]" aria-hidden="true" />
                 </div>
                 <p className="mt-2 font-display text-base font-bold tabular-nums text-slate-900 dark:text-white">
                   {widgetData ? widgetData.presence_count.toLocaleString() : 'Live Widget'}
@@ -107,17 +107,17 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                   href={inviteUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#246BFD] px-5 py-3 text-sm font-semibold text-white shadow-[0_10px_24px_rgba(36,107,253,0.34),inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-[#1455FF] active:translate-y-px"
+                  className="inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#E25303] px-5 py-3 text-sm font-semibold text-white shadow-[0_10px_24px_rgba(226,83,3,0.34),inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-[#C74602] active:translate-y-px dark:border dark:border-white/25"
                 >
                   <DiscordIcon className="h-4 w-4 shrink-0" />
                   <span>Join Discord Server</span>
-                  <ExternalLink className="h-3.5 w-3.5 text-blue-100" aria-hidden="true" />
+                  <ExternalLink className="h-3.5 w-3.5 text-orange-100" aria-hidden="true" />
                 </a>
               ) : (
                 <ActionLink
                   linkType="discord"
                   onMissingLink={onExternalAction}
-                  className="inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#246BFD] px-5 py-3 text-sm font-semibold text-white shadow-[0_10px_24px_rgba(36,107,253,0.34),inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-[#1455FF] active:translate-y-px"
+                  className="inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#E25303] px-5 py-3 text-sm font-semibold text-white shadow-[0_10px_24px_rgba(226,83,3,0.34),inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-[#C74602] active:translate-y-px dark:border dark:border-white/25"
                 >
                   <DiscordIcon className="h-4 w-4 shrink-0" />
                   <span>Join Discord Server</span>
@@ -135,12 +135,12 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
               >
               <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-[#1E2230] px-4 py-3">
                 <div className="flex items-center gap-2.5">
-                  <div className="flex h-7 w-7 items-center justify-center rounded bg-[#246BFD]/20 text-[#689BFF]">
+                  <div className="flex h-7 w-7 items-center justify-center rounded bg-[#E25303]/20 text-[#E25303]">
                     <DiscordIcon className="h-4 w-4" />
                   </div>
                   <div className="min-w-0">
                     <div className="truncate font-display text-xs font-semibold text-white">
-                      {widgetData?.name ?? 'Cirrus Discord'}
+                      {widgetData?.name ?? 'Maple Discord'}
                     </div>
                     <div className="text-[11px] tabular-nums text-[#A0A5B0]">
                       {widgetData
@@ -162,7 +162,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                     onClick={() => setViewMode('embed')}
                     className={`rounded px-2 py-1 text-[11px] font-medium transition-colors duration-150 ${
                       viewMode === 'embed'
-                        ? 'bg-[#246BFD] text-white'
+                        ? 'bg-[#E25303] text-white'
                         : 'text-[#A0A5B0] hover:text-white'
                     }`}
                   >
@@ -175,7 +175,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                     onClick={() => setViewMode('native')}
                     className={`rounded px-2 py-1 text-[11px] font-medium transition-colors duration-150 ${
                       viewMode === 'native'
-                        ? 'bg-[#246BFD] text-white'
+                        ? 'bg-[#E25303] text-white'
                         : 'text-[#A0A5B0] hover:text-white'
                     }`}
                   >
@@ -187,7 +187,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
               {viewMode === 'embed' ? (
                 <div className="flex justify-center bg-[#161924] p-3">
                   <iframe
-                    title="Cirrus Client Discord Widget"
+                    title="Maple Client Discord Widget"
                     src={`https://discord.com/widget?id=${guildId}&theme=dark`}
                     width="350"
                     height="500"
@@ -212,7 +212,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                                   className="flex items-center gap-2 rounded bg-[#1E2230] px-2.5 py-1.5 text-xs text-white"
                                 >
                                   <Hash
-                                    className="h-3.5 w-3.5 shrink-0 text-[#689BFF]"
+                                    className="h-3.5 w-3.5 shrink-0 text-[#E25303]"
                                     aria-hidden="true"
                                   />
                                   <span className="truncate">{channel.name}</span>
@@ -244,7 +244,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                                       {member.username}
                                     </div>
                                     {member.game?.name && (
-                                      <div className="truncate text-[10px] text-[#689BFF]">
+                                      <div className="truncate text-[10px] text-[#E25303]">
                                         Playing {member.game.name}
                                       </div>
                                     )}
@@ -260,7 +260,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                       </>
                     ) : (
                       <div className="flex h-[420px] flex-col items-center justify-center text-center">
-                        <DiscordIcon className="h-8 w-8 text-[#689BFF]" />
+                        <DiscordIcon className="h-8 w-8 text-[#E25303]" />
                         <p className="mt-3 text-sm font-semibold text-white">
                           Live Roster Unavailable
                         </p>
@@ -279,7 +279,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                         href={inviteUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#246BFD] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1455FF]"
+                        className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#E25303] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602]"
                       >
                         <DiscordIcon className="h-3.5 w-3.5" />
                         <span>Connect to Discord</span>
@@ -288,7 +288,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                       <ActionLink
                         linkType="discord"
                         onMissingLink={onExternalAction}
-                        className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#246BFD] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1455FF]"
+                        className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#E25303] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602]"
                       >
                         <DiscordIcon className="h-3.5 w-3.5" />
                         <span>Connect to Discord</span>

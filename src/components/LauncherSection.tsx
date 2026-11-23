@@ -1,7 +1,7 @@
 import {Bell, Check, Download, Play, Settings, SlidersHorizontal, Sparkles} from 'lucide-react';
 import {useState} from 'react';
 import {siteConfig} from '../config/site';
-import {CirrusLogo} from './CirrusLogo';
+import {MapleLogo} from './CirrusLogo';
 import {Reveal} from './Reveal';
 
 type LauncherTab = 'Home' | 'Versions' | 'Browse' | 'Stats';
@@ -14,7 +14,7 @@ const LAUNCHER_VERSIONS = [
 ];
 
 const LAUNCHER_MOD_TILES = [
-  {name: 'Cirrus Performance Pack', meta: 'Sodium + Lithium + C2ME'},
+  {name: 'Maple Performance Pack', meta: 'Sodium + Lithium + C2ME'},
   {name: 'Competitive PvP Suite', meta: 'HUD, DamageTint & Hitboxes'},
   {name: 'All-Version Compatibility', meta: 'One profile synced 1.8.9 – 1.21.4+'},
 ];
@@ -37,8 +37,8 @@ export function LauncherSection() {
               The Perfect{' '}
               <span className="font-extrabold text-slate-950 dark:text-white">Launcher</span>
             </h2>
-            <p className="mt-4 text-base leading-relaxed text-slate-600 sm:text-lg dark:text-[#A0A5B0]">
-              With zero unnecessary bloat, the Cirrus Launcher supports{' '}
+            <p className="mt-4 text-base leading-relaxed text-slate-600 sm:text-lg dark:text-[#F4D9CA]">
+              With zero unnecessary bloat, the Maple Launcher supports{' '}
               <span className="font-semibold text-slate-900 dark:text-white">
                 all Minecraft versions
               </span>{' '}
@@ -54,7 +54,7 @@ export function LauncherSection() {
           {/* Left Flank Preview */}
           <div
             aria-hidden="true"
-            className="cirrus-float-soft cirrus-float-delay-1 hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-slate-900/10 bg-white/85 p-3 text-slate-900 opacity-90 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/10 dark:bg-[#12151E] dark:text-white dark:shadow-2xl"
+            className="cirrus-float-soft cirrus-float-delay-1 hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-slate-900/10 bg-white/85 p-3 text-slate-900 opacity-90 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/15 dark:bg-[#220B02]/92 dark:text-white dark:shadow-2xl"
           >
             <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400">
               <span>Compact Layout</span>
@@ -84,9 +84,9 @@ export function LauncherSection() {
             {/* Launcher Top Bar */}
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] bg-[#161924] px-5 py-3.5">
               <div className="flex items-center gap-2.5">
-                <CirrusLogo size="sm" tone="white" />
+                <MapleLogo size="sm" />
                 <span className="font-display text-sm font-extrabold tracking-wider text-white uppercase">
-                  CIRRUS CLIENT
+                  MAPLE CLIENT
                 </span>
               </div>
 
@@ -104,7 +104,7 @@ export function LauncherSection() {
                     >
                       {tab}
                       {isActive && (
-                        <span className="absolute right-0 bottom-0 left-0 h-0.5 rounded-full bg-[#246BFD]" />
+                        <span className="absolute right-0 bottom-0 left-0 h-0.5 rounded-full bg-[#E25303]" />
                       )}
                     </button>
                   );
@@ -114,7 +114,7 @@ export function LauncherSection() {
               <div className="hidden items-center gap-3 text-slate-400 sm:flex">
                 <Bell className="h-4 w-4" aria-hidden="true" />
                 <Settings className="h-4 w-4" aria-hidden="true" />
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded bg-[#246BFD] text-[10px] font-bold text-white">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded bg-[#E25303] text-[10px] font-bold text-white">
                   MC
                 </span>
               </div>
@@ -127,7 +127,7 @@ export function LauncherSection() {
                 <div className="relative h-72 sm:h-80">
                   <img
                     src={siteConfig.assets.heroBackdrop}
-                    alt="Cirrus Client launcher active Minecraft profile"
+                    alt="Maple Client launcher active Minecraft profile"
                     className="h-full w-full object-cover object-center"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#12151E] via-[#12151E]/45 to-[#12151E]/25" />
@@ -137,13 +137,13 @@ export function LauncherSection() {
                       1.21.4 Fabric
                     </div>
                     <p className="mt-1 text-xs font-medium text-slate-300">
-                      Cirrus Performance Profile · Ready for Launch
+                      Maple Performance Profile · Ready for Launch
                     </p>
                     <div className="mt-4 flex items-center gap-2.5">
                       <button
                         type="button"
                         onClick={handleLaunchClick}
-                        className="inline-flex items-center gap-2 rounded-lg bg-[#246BFD] px-6 py-2.5 text-sm font-semibold text-white shadow-[0_10px_24px_rgba(36,107,253,0.45)] transition-all hover:bg-[#1455FF] active:translate-y-px"
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#E25303] px-6 py-2.5 text-sm font-semibold text-white shadow-[0_10px_24px_rgba(226,83,3,0.45)] transition-all hover:bg-[#C74602] active:translate-y-px"
                       >
                         {launched ? (
                           <>
@@ -174,10 +174,10 @@ export function LauncherSection() {
                   {LAUNCHER_MOD_TILES.map((tile) => (
                     <div
                       key={tile.name}
-                      className="rounded-xl border border-white/[0.08] bg-[#191E2B] p-3.5 transition-colors hover:border-[#246BFD]/50"
+                      className="rounded-xl border border-white/[0.08] bg-[#191E2B] p-3.5 transition-colors hover:border-[#E25303]/50"
                     >
                       <div className="flex items-center gap-2 text-xs font-bold text-white">
-                        <Sparkles className="h-3.5 w-3.5 text-[#689BFF]" aria-hidden="true" />
+                        <Sparkles className="h-3.5 w-3.5 text-[#E25303]" aria-hidden="true" />
                         <span>{tile.name}</span>
                       </div>
                       <p className="mt-1 text-[11px] text-slate-400">{tile.meta}</p>
@@ -191,7 +191,7 @@ export function LauncherSection() {
                   <h3 className="font-display text-lg font-bold text-white">
                     Installed Fabric Profiles
                   </h3>
-                  <span className="text-xs text-[#689BFF]">Auto-updates included</span>
+                  <span className="text-xs text-[#E25303]">Auto-updates included</span>
                 </div>
                 {LAUNCHER_VERSIONS.map((item) => (
                   <div
@@ -209,7 +209,7 @@ export function LauncherSection() {
                     <button
                       type="button"
                       onClick={() => setActiveTab('Home')}
-                      className="rounded-lg bg-[#246BFD] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1455FF]"
+                      className="rounded-lg bg-[#E25303] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#C74602]"
                     >
                       {item.status}
                     </button>
@@ -230,7 +230,7 @@ export function LauncherSection() {
                     <button
                       type="button"
                       onClick={() => setActiveTab('Home')}
-                      className="mt-4 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#246BFD] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1455FF]"
+                      className="mt-4 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#E25303] px-3 py-2 text-xs font-semibold text-white hover:bg-[#C74602]"
                     >
                       <Download className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Use Profile</span>
@@ -248,7 +248,7 @@ export function LauncherSection() {
                 </div>
                 <div className="rounded-xl border border-white/[0.08] bg-[#191E2B] p-4">
                   <div className="text-xs text-slate-400">Peak Benchmark</div>
-                  <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#689BFF]">
+                  <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#E25303]">
                     910 FPS
                   </div>
                 </div>
@@ -265,7 +265,7 @@ export function LauncherSection() {
           {/* Right Flank Preview */}
           <div
             aria-hidden="true"
-            className="cirrus-float-soft cirrus-float-delay-3 hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-slate-900/10 bg-white/85 p-3 text-slate-900 opacity-90 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/10 dark:bg-[#12151E] dark:text-white dark:shadow-2xl"
+            className="cirrus-float-soft cirrus-float-delay-3 hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-slate-900/10 bg-white/85 p-3 text-slate-900 opacity-90 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/15 dark:bg-[#220B02]/92 dark:text-white dark:shadow-2xl"
           >
             <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400">
               <span>Light &amp; Dark Themes</span>

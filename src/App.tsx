@@ -27,7 +27,7 @@ export function App() {
   }, [isDark]);
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,#F4F7FF_0%,#DDE7FF_45%,#EBF1FF_100%)] text-slate-900 transition-colors duration-200 dark:bg-[radial-gradient(ellipse_at_top,#151B2B_0%,#0E1117_55%,#0B0E14_100%)] dark:text-white">
+    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,#FFF8F3_0%,#FFE6D8_45%,#FFF2EA_100%)] text-slate-900 transition-colors duration-200 dark:bg-[radial-gradient(ellipse_at_top,#8A3202_0%,#592001_48%,#331100_100%)] dark:text-white">
       <ScrollProgressBar />
       <Navbar
         onExternalAction={setActiveModalLink}

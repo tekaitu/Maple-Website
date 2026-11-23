@@ -42,14 +42,14 @@ export function Hero({onExternalAction}: HeroProps) {
         <Reveal>
           <div className="mx-auto max-w-3xl text-center">
             <h1 className="font-display text-4xl font-light tracking-tight text-slate-900 sm:text-5xl lg:text-[56px] lg:leading-[1.08] text-balance dark:text-white">
-              Cirrus —{' '}
+              Maple —{' '}
               <span className="font-extrabold text-slate-950 dark:text-white">
-                the sky is the limit.
+                built for pure FPS.
               </span>
             </h1>
 
-            <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg dark:text-[#A0A5B0]">
-              Cirrus Client ships maximum FPS optimizations and clean HUD modules across{' '}
+            <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg dark:text-[#F4D9CA]">
+              Maple Client ships maximum FPS optimizations and clean HUD modules across{' '}
               <span className="font-semibold text-slate-900 dark:text-white">
                 all Minecraft versions
               </span>
@@ -61,7 +61,7 @@ export function Hero({onExternalAction}: HeroProps) {
                 type="button"
                 onClick={() => void handleDirectDownload()}
                 disabled={isDownloading}
-                className="inline-flex whitespace-nowrap shrink-0 cursor-pointer items-center gap-2.5 rounded-xl bg-[#246BFD] px-6 py-3.5 text-sm font-semibold text-white shadow-[0_10px_28px_rgba(36,107,253,0.36),inset_0_1px_0_rgba(255,255,255,0.22)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#1455FF] disabled:cursor-wait disabled:opacity-85"
+                className="inline-flex whitespace-nowrap shrink-0 cursor-pointer items-center gap-2.5 rounded-xl bg-[#E25303] px-6 py-3.5 text-sm font-semibold text-white shadow-[0_10px_28px_rgba(226,83,3,0.36),inset_0_1px_0_rgba(255,255,255,0.22)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#C74602] disabled:cursor-wait disabled:opacity-85 dark:bg-white dark:text-black dark:shadow-[0_10px_28px_rgba(255,255,255,0.16)] dark:hover:bg-neutral-200"
               >
                 <WindowsIcon className="h-4 w-4 shrink-0" />
                 <span>
@@ -76,7 +76,7 @@ export function Hero({onExternalAction}: HeroProps) {
               <ActionLink
                 linkType="discord"
                 onMissingLink={onExternalAction}
-                className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-xl border border-slate-900/[0.08] bg-white/85 px-5 py-3.5 text-sm font-semibold text-slate-800 shadow-[0_6px_18px_rgba(15,23,42,0.06)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-white dark:border-white/[0.1] dark:bg-[#191D28] dark:text-white dark:hover:bg-[#222736]"
+                className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-xl border border-slate-900/[0.08] bg-white/85 px-5 py-3.5 text-sm font-semibold text-slate-800 shadow-[0_6px_18px_rgba(15,23,42,0.06)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-white dark:border-white/[0.16] dark:bg-[#220B01]/85 dark:text-white dark:hover:bg-[#381402]"
               >
                 <DiscordIcon className="h-4 w-4 shrink-0" />
                 <span>Support</span>
@@ -86,14 +86,14 @@ export function Hero({onExternalAction}: HeroProps) {
                 type="button"
                 disabled
                 aria-disabled="true"
-                className="inline-flex whitespace-nowrap shrink-0 cursor-not-allowed items-center gap-2 rounded-xl border border-slate-900/[0.07] bg-slate-100/75 px-5 py-3.5 text-sm font-semibold text-slate-400 opacity-70 dark:border-white/[0.06] dark:bg-[#191D28]/60 dark:text-[#A0A5B0]/50"
+                className="inline-flex whitespace-nowrap shrink-0 cursor-not-allowed items-center gap-2 rounded-xl border border-slate-900/[0.07] bg-slate-100/75 px-5 py-3.5 text-sm font-semibold text-slate-400 opacity-70 dark:border-white/[0.1] dark:bg-[#220B01]/55 dark:text-[#F4D9CA]/55"
               >
                 <GitHubIcon className="h-4 w-4 shrink-0" />
                 <span>View on GitHub</span>
               </button>
             </div>
 
-            <p className="mt-4 text-xs text-slate-500 dark:text-[#A0A5B0]">
+            <p className="mt-4 text-xs text-slate-500 dark:text-[#F4D9CA]/85">
               Supports all Minecraft versions (1.8.9 – 1.21.4+) · Direct Windows installer
               download · Native Linux support in development.
             </p>
@@ -103,7 +103,7 @@ export function Hero({onExternalAction}: HeroProps) {
         <Reveal delay={0.12} className="relative mt-12 sm:mt-14">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-8 left-1/2 h-64 w-3/4 -translate-x-1/2 rounded-full bg-slate-900/10 blur-3xl dark:bg-white/10"
+            className="pointer-events-none absolute -top-8 left-1/2 h-64 w-3/4 -translate-x-1/2 rounded-full bg-slate-900/10 blur-3xl dark:bg-[#E25303]/28"
           />
           <div className="relative">
             <CirrusModMenu />
