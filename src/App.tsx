@@ -17,6 +17,7 @@ import {PerformanceSection} from './components/PerformanceSection';
 import {ReviewsSection} from './components/ReviewsSection';
 import {ScrollProgressBar} from './components/ScrollProgressBar';
 import {Showcase} from './components/Showcase';
+import {TeamSection} from './components/TeamSection';
 
 export function App() {
   const [activeModalLink, setActiveModalLink] = useState<ExternalLinkType | null>(null);
@@ -45,6 +46,7 @@ export function App() {
         <CommunityStats />
         <DownloadSection onExternalAction={setActiveModalLink} />
         <DiscordSection onExternalAction={setActiveModalLink} />
+        <TeamSection />
         <ChangelogSection onExternalAction={setActiveModalLink} />
         <FaqSection />
       </main>

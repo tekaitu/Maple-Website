@@ -8,8 +8,8 @@ interface MapleLogoProps {
 
 const sizeClasses: Record<NonNullable<MapleLogoProps['size']>, string> = {
   sm: 'h-6 w-6',
-  md: 'h-7 w-7',
-  lg: 'h-10 w-10',
+  md: 'h-9 w-9',
+  lg: 'h-11 w-11',
   xl: 'h-20 w-20',
   full: 'h-full w-full',
 };

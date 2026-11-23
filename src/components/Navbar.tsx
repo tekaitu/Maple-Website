@@ -1,4 +1,5 @@
 import {
+  Bell,
   Download,
   Gauge,
   LayoutGrid,
@@ -7,9 +8,10 @@ import {
   Rocket,
   Sparkles,
   Sun,
+  Users,
   X,
 } from 'lucide-react';
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {ExternalLinkType, siteConfig} from '../config/site';
 import {downloadLatestWindowsRelease} from '../lib/github';
 import {ActionLink} from './ActionLink';
@@ -27,11 +29,58 @@ const navLinks = [
   {label: 'Mods', href: '#mods', icon: LayoutGrid},
   {label: 'Performance', href: '#performance', icon: Gauge},
   {label: 'Launcher', href: '#launcher', icon: Rocket},
+  {label: 'Team', href: '#team', icon: Users},
 ];
+
+// Auto-deletes after a few days (Nov 29, 2026)
+const REBRAND_ANNOUNCEMENT_EXPIRES_AT = Date.parse('2026-11-29T23:59:59-08:00');
 
 export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [announcementOpen, setAnnouncementOpen] = useState(false);
+  const [hasReadAnnouncement, setHasReadAnnouncement] = useState(false);
+  const notificationRef = useRef<HTMLDivElement | null>(null);
+
+  const nowMs = Date.now();
+  const hasActiveAnnouncement = nowMs < REBRAND_ANNOUNCEMENT_EXPIRES_AT;
+  const daysRemaining = hasActiveAnnouncement
+    ? Math.max(1, Math.ceil((REBRAND_ANNOUNCEMENT_EXPIRES_AT - nowMs) / 86_400_000))
+    : 0;
+
+  useEffect(() => {
+    if (!announcementOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setAnnouncementOpen(false);
+      }
+    };
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        notificationRef.current &&
+        !notificationRef.current.contains(event.target as Node)
+      ) {
+        setAnnouncementOpen(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [announcementOpen]);
+
+  const toggleAnnouncement = () => {
+    setAnnouncementOpen((prev) => {
+      const next = !prev;
+      if (next) setHasReadAnnouncement(true);
+      return next;
+    });
+  };
 
   const handleDirectDownload = async () => {
     if (isDownloading) return;
@@ -46,18 +95,21 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
 
   return (
     <header className="sticky top-0 z-50 border-b border-[#E25303]/[0.12] bg-[#FFF5EE]/85 backdrop-blur-md transition-colors duration-200 dark:border-white/[0.14] dark:bg-[#2E1001]/85">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <div
+        ref={notificationRef}
+        className="relative mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8"
+      >
         <a
           href="#home"
           className="flex shrink-0 items-center gap-2.5 text-slate-950 dark:text-white"
         >
-          <MapleLogo size="md" />
+          <MapleLogo size="lg" />
           <span className="whitespace-nowrap font-display text-base font-extrabold tracking-[0.06em] uppercase">
             {siteConfig.brand.name}
           </span>
         </a>
 
-        <nav className="hidden items-center gap-6 lg:flex">
+        <nav className="hidden items-center gap-5 lg:flex">
           {navLinks.map((link) => {
             const Icon = link.icon;
             return (
@@ -74,6 +126,25 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
         </nav>
 
         <div className="hidden items-center gap-2.5 md:flex">
+          {hasActiveAnnouncement && (
+            <button
+              type="button"
+              onClick={toggleAnnouncement}
+              aria-expanded={announcementOpen}
+              aria-label="Open rebrand announcement"
+              title="Rebrand Announcement"
+              className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-900/[0.08] bg-white/85 text-slate-700 shadow-xs transition-all hover:bg-white hover:text-[#E25303] dark:border-white/[0.15] dark:bg-[#220B01]/80 dark:text-[#F4D9CA] dark:hover:bg-[#381402] dark:hover:text-white"
+            >
+              <Bell className="h-4 w-4" />
+              {!hasReadAnnouncement && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#E25303] ring-2 ring-white dark:bg-[#FF9E66] dark:ring-[#220B01]"
+                />
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onToggleTheme}
@@ -89,7 +160,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             onMissingLink={onExternalAction}
             aria-label="Join Maple Client Discord"
             title="Join Discord"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-900/[0.08] bg-white/85 text-[#E25303] shadow-xs transition-all hover:bg-white hover:text-[#C74602] dark:border-white/[0.15] dark:bg-[#220B01]/80 dark:text-[#FF9E66] dark:hover:bg-[#381402] dark:hover:text-white"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-900/[0.08] bg-white/85 text-[#E25303] shadow-xs transition-all hover:border-[#5865F2] hover:bg-[#5865F2] hover:text-white dark:border-white/[0.15] dark:bg-[#220B01]/80 dark:text-[#F4D9CA] dark:hover:border-[#5865F2] dark:hover:bg-[#5865F2] dark:hover:text-white"
           >
             <DiscordIcon className="h-4 w-4" />
           </ActionLink>
@@ -106,6 +177,24 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
         </div>
 
         <div className="flex items-center gap-2 md:hidden">
+          {hasActiveAnnouncement && (
+            <button
+              type="button"
+              onClick={toggleAnnouncement}
+              aria-expanded={announcementOpen}
+              aria-label="Open rebrand announcement"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-900/[0.08] bg-white/85 text-slate-700 dark:border-white/[0.15] dark:bg-[#220B01]/80 dark:text-[#F4D9CA]"
+            >
+              <Bell className="h-4 w-4" />
+              {!hasReadAnnouncement && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#E25303] ring-2 ring-white dark:bg-[#FF9E66] dark:ring-[#220B01]"
+                />
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onToggleTheme}
@@ -119,7 +208,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             linkType="discord"
             onMissingLink={onExternalAction}
             aria-label="Join Maple Client Discord"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-900/[0.08] bg-white/85 text-[#E25303] dark:border-white/[0.15] dark:bg-[#220B01]/80 dark:text-[#FF9E66]"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-900/[0.08] bg-white/85 text-[#E25303] transition-all hover:border-[#5865F2] hover:bg-[#5865F2] hover:text-white dark:border-white/[0.15] dark:bg-[#220B01]/80 dark:text-[#F4D9CA] dark:hover:border-[#5865F2] dark:hover:bg-[#5865F2] dark:hover:text-white"
           >
             <DiscordIcon className="h-4 w-4" />
           </ActionLink>
@@ -133,6 +222,70 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         </div>
+
+        {/* Temporary Rebrand Announcement Popover (auto-deletes after expiry) */}
+        {hasActiveAnnouncement && announcementOpen && (
+          <div
+            role="dialog"
+            aria-label="Rebrand announcement"
+            className="absolute top-[calc(100%+0.5rem)] right-4 left-4 z-50 rounded-2xl border border-[#E25303]/20 bg-white/95 p-4 text-slate-900 shadow-[0_20px_50px_rgba(15,23,42,0.18)] backdrop-blur-xl sm:left-auto sm:w-[400px] dark:border-white/[0.16] dark:bg-[#220B02]/96 dark:text-white dark:shadow-[0_24px_60px_rgba(0,0,0,0.6)]"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-slate-900/[0.08] pb-2.5 dark:border-white/[0.1]">
+              <div className="flex items-center gap-2">
+                <Bell className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FF9E66]" aria-hidden="true" />
+                <span className="text-xs font-bold tracking-wide text-slate-900 uppercase dark:text-white">
+                  Announcement
+                </span>
+                <span className="rounded bg-[#FFF1E8] px-1.5 py-0.5 text-[10px] font-semibold text-[#E25303] dark:bg-[#381402] dark:text-[#FFB58A]">
+                  Deletes in {daysRemaining} {daysRemaining === 1 ? 'day' : 'days'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setAnnouncementOpen(false)}
+                aria-label="Close announcement"
+                className="flex h-6 w-6 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-900/[0.06] hover:text-slate-900 dark:text-[#C99B83] dark:hover:bg-white/[0.1] dark:hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 text-sm font-bold text-slate-950 dark:text-white">
+              <img
+                src="/assets/aistudio/cirrus-logo.png"
+                alt="Cirrus logo"
+                className="h-5 w-5 shrink-0 object-contain invert select-none dark:invert-0"
+                draggable={false}
+              />
+              <span>Cirrus Client becomes</span>
+              <img
+                src={siteConfig.assets.logoMark}
+                alt="Maple logo"
+                className="h-6 w-6 shrink-0 scale-[1.4] object-contain select-none"
+                draggable={false}
+              />
+              <span>Maple Client</span>
+            </div>
+
+            <p className="mt-2.5 text-[13px] leading-relaxed text-slate-700 dark:text-[#F4D9CA]">
+              <span className="mr-1.5 inline-block rounded bg-[#5865F2]/15 px-1.5 py-0.5 font-semibold text-[#5865F2] dark:bg-[#5865F2]/30 dark:text-[#C7CEFF]">
+                @everyone
+              </span>
+              We’re officially rebranding! Say goodbye to Cirrus and hello to Maple Client. Same
+              great features, brand new identity. Let us know what you think of the new name/logo
+              and give us ideas in{' '}
+              <ActionLink
+                linkType="discord"
+                onMissingLink={onExternalAction}
+                className="inline-flex items-center rounded bg-[#5865F2]/15 px-1.5 py-0.5 font-semibold text-[#5865F2] transition-colors hover:bg-[#5865F2]/25 dark:bg-[#5865F2]/30 dark:text-[#C7CEFF] dark:hover:bg-[#5865F2]/45"
+              >
+                💡・suggestions
+              </ActionLink>
+              .
+            </p>
+          </div>
+        )}
       </div>
 
       {mobileOpen && (

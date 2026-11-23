@@ -54,6 +54,9 @@ export function Footer({onExternalAction}: FooterProps) {
             <a href="#faq" className="transition-colors hover:text-[#E25303] dark:hover:text-white">
               FAQ
             </a>
+            <a href="#team" className="transition-colors hover:text-[#E25303] dark:hover:text-white">
+              Team
+            </a>
             <ActionLink
               linkType="discord"
               onMissingLink={onExternalAction}
