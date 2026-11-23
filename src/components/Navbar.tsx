@@ -13,10 +13,11 @@ import {
 } from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 import {ExternalLinkType, siteConfig} from '../config/site';
-import {downloadLatestWindowsRelease} from '../lib/github';
 import {ActionLink} from './ActionLink';
 import {MapleLogo} from './CirrusLogo';
 import {DiscordIcon} from './Icons';
+
+const BETA_DOWNLOAD_NOTICE = 'You can download our client once we enter the beta phase.';
 
 interface NavbarProps {
   onExternalAction: (type: ExternalLinkType) => void;
@@ -37,7 +38,6 @@ const REBRAND_ANNOUNCEMENT_EXPIRES_AT = Date.parse('2026-11-29T23:59:59-08:00');
 
 export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [isDownloading, setIsDownloading] = useState(false);
   const [announcementOpen, setAnnouncementOpen] = useState(false);
   const [hasReadAnnouncement, setHasReadAnnouncement] = useState(false);
   const notificationRef = useRef<HTMLDivElement | null>(null);
@@ -80,17 +80,6 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
       if (next) setHasReadAnnouncement(true);
       return next;
     });
-  };
-
-  const handleDirectDownload = async () => {
-    if (isDownloading) return;
-    setIsDownloading(true);
-    setMobileOpen(false);
-    try {
-      await downloadLatestWindowsRelease();
-    } finally {
-      window.setTimeout(() => setIsDownloading(false), 900);
-    }
   };
 
   return (
@@ -165,15 +154,26 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             <DiscordIcon className="h-4 w-4" />
           </ActionLink>
 
-          <button
-            type="button"
-            onClick={() => void handleDirectDownload()}
-            disabled={isDownloading}
-            className="inline-flex whitespace-nowrap shrink-0 cursor-pointer items-center gap-2 rounded-lg bg-[#E25303] px-4 py-2 text-sm font-semibold text-white shadow-[0_6px_18px_rgba(226,83,3,0.34),inset_0_1px_0_rgba(255,255,255,0.22)] transition-all hover:bg-[#C74602] disabled:cursor-wait disabled:opacity-85 dark:bg-white dark:text-black dark:shadow-[0_6px_18px_rgba(255,255,255,0.16)] dark:hover:bg-neutral-200"
+          <span
+            title={BETA_DOWNLOAD_NOTICE}
+            className="group/dl relative inline-flex cursor-not-allowed"
           >
-            <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{isDownloading ? 'Downloading...' : 'Download'}</span>
-          </button>
+            <button
+              type="button"
+              disabled
+              aria-disabled="true"
+              className="pointer-events-none inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-lg bg-[#E25303] px-4 py-2 text-sm font-semibold text-white opacity-60 shadow-[0_6px_18px_rgba(226,83,3,0.28)] dark:bg-white dark:text-black dark:shadow-[0_6px_18px_rgba(255,255,255,0.12)]"
+            >
+              <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Download</span>
+            </button>
+            <span
+              role="tooltip"
+              className="pointer-events-none invisible absolute top-full right-0 z-50 mt-2 w-60 rounded-xl border border-[#E25303]/20 bg-white px-3 py-2 text-center text-xs font-medium leading-snug text-slate-800 opacity-0 shadow-xl transition-all duration-150 group-hover/dl:visible group-hover/dl:opacity-100 dark:border-white/[0.16] dark:bg-[#220B02] dark:text-[#FCEFE8]"
+            >
+              {BETA_DOWNLOAD_NOTICE}
+            </span>
+          </span>
         </div>
 
         <div className="flex items-center gap-2 md:hidden">
@@ -305,15 +305,26 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 </a>
               );
             })}
-            <button
-              type="button"
-              onClick={() => void handleDirectDownload()}
-              disabled={isDownloading}
-              className="mt-2 inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#C74602] disabled:cursor-wait disabled:opacity-85 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+            <span
+              title={BETA_DOWNLOAD_NOTICE}
+              className="group/dl relative mt-2 flex w-full cursor-not-allowed"
             >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              <span>{isDownloading ? 'Downloading...' : 'Download'}</span>
-            </button>
+              <button
+                type="button"
+                disabled
+                aria-disabled="true"
+                className="pointer-events-none inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white opacity-60 dark:bg-white dark:text-black"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                <span>Download</span>
+              </button>
+              <span
+                role="tooltip"
+                className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2 w-64 -translate-x-1/2 rounded-xl border border-[#E25303]/20 bg-white px-3 py-2 text-center text-xs font-medium leading-snug text-slate-800 opacity-0 shadow-xl transition-all duration-150 group-hover/dl:visible group-hover/dl:opacity-100 dark:border-white/[0.16] dark:bg-[#220B02] dark:text-[#FCEFE8]"
+              >
+                {BETA_DOWNLOAD_NOTICE}
+              </span>
+            </span>
           </nav>
         </div>
       )}

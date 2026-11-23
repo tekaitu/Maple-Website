@@ -6,11 +6,12 @@ import {
   fetchCirrusGitHubData,
   findWindowsAsset,
   GitHubRelease,
-  triggerDirectFileDownload,
 } from '../lib/github';
 import {ActionLink} from './ActionLink';
 import {DiscordIcon} from './Icons';
 import {Reveal} from './Reveal';
+
+const BETA_DOWNLOAD_NOTICE = 'You can download our client once we enter the beta phase.';
 
 interface ChangelogSectionProps {
   onExternalAction: (type: ExternalLinkType) => void;
@@ -277,19 +278,26 @@ export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
 
                   <div className="mt-6 flex items-center justify-between border-t border-slate-900/[0.07] pt-4 dark:border-white/[0.1]">
                     {windowsAsset ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          triggerDirectFileDownload(
-                            windowsAsset.browser_download_url,
-                            windowsAsset.name,
-                          )
-                        }
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#E25303] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                      <span
+                        title={BETA_DOWNLOAD_NOTICE}
+                        className="group/dl relative inline-flex cursor-not-allowed"
                       >
-                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Download {release.tag_name}</span>
-                      </button>
+                        <button
+                          type="button"
+                          disabled
+                          aria-disabled="true"
+                          className="pointer-events-none inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3 py-1.5 text-xs font-semibold text-white opacity-60 dark:bg-white dark:text-black"
+                        >
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Download {release.tag_name}</span>
+                        </button>
+                        <span
+                          role="tooltip"
+                          className="pointer-events-none invisible absolute bottom-full left-0 z-50 mb-2 w-60 rounded-xl border border-[#E25303]/20 bg-white px-3 py-2 text-xs font-medium leading-snug text-slate-800 opacity-0 shadow-xl transition-all duration-150 group-hover/dl:visible group-hover/dl:opacity-100 dark:border-white/[0.16] dark:bg-[#220B02] dark:text-[#FCEFE8]"
+                        >
+                          {BETA_DOWNLOAD_NOTICE}
+                        </span>
+                      </span>
                     ) : (
                       <span className="text-xs font-medium text-slate-400 dark:text-[#C99B83]/75">
                         Archived build

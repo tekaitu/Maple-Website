@@ -12,7 +12,7 @@ const trimEnv = (value: unknown): string | null => {
 
 const DEFAULT_GITHUB_REPO = 'https://github.com/tekaitu/Cirrus-Client';
 const DEFAULT_GITHUB_RELEASES = 'https://github.com/tekaitu/Cirrus-Client/releases';
-const DEFAULT_DISCORD_INVITE = 'https://discord.gg/nhw9QDgasy';
+const DEFAULT_DISCORD_INVITE = 'https://discord.gg/ZqUFRT67NS';
 
 export const siteConfig = {
   brand: {

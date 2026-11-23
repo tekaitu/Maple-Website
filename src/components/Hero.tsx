@@ -1,10 +1,12 @@
 import {useEffect, useState} from 'react';
 import {ExternalLinkType} from '../config/site';
-import {downloadLatestWindowsRelease, fetchCirrusGitHubData} from '../lib/github';
+import {fetchCirrusGitHubData} from '../lib/github';
 import {ActionLink} from './ActionLink';
 import {CirrusModMenu} from './CirrusModMenu';
 import {DiscordIcon, GitHubIcon, WindowsIcon} from './Icons';
 import {Reveal} from './Reveal';
+
+const BETA_DOWNLOAD_NOTICE = 'You can download our client once we enter the beta phase.';
 
 interface HeroProps {
   onExternalAction: (type: ExternalLinkType) => void;
@@ -12,7 +14,6 @@ interface HeroProps {
 
 export function Hero({onExternalAction}: HeroProps) {
   const [latestTag, setLatestTag] = useState<string | null>(null);
-  const [isDownloading, setIsDownloading] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -25,16 +26,6 @@ export function Hero({onExternalAction}: HeroProps) {
       });
     return () => controller.abort();
   }, []);
-
-  const handleDirectDownload = async () => {
-    if (isDownloading) return;
-    setIsDownloading(true);
-    try {
-      await downloadLatestWindowsRelease();
-    } finally {
-      window.setTimeout(() => setIsDownloading(false), 900);
-    }
-  };
 
   return (
     <section id="home" className="relative overflow-hidden pt-16 pb-16 sm:pt-24 sm:pb-24">
@@ -57,21 +48,30 @@ export function Hero({onExternalAction}: HeroProps) {
             </p>
 
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
-              <button
-                type="button"
-                onClick={() => void handleDirectDownload()}
-                disabled={isDownloading}
-                className="inline-flex whitespace-nowrap shrink-0 cursor-pointer items-center gap-2.5 rounded-xl bg-[#E25303] px-6 py-3.5 text-sm font-semibold text-white shadow-[0_10px_28px_rgba(226,83,3,0.36),inset_0_1px_0_rgba(255,255,255,0.22)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#C74602] disabled:cursor-wait disabled:opacity-85 dark:bg-white dark:text-black dark:shadow-[0_10px_28px_rgba(255,255,255,0.16)] dark:hover:bg-neutral-200"
+              <span
+                title={BETA_DOWNLOAD_NOTICE}
+                className="group/dl relative inline-flex cursor-not-allowed"
               >
-                <WindowsIcon className="h-4 w-4 shrink-0" />
-                <span>
-                  {isDownloading
-                    ? 'Downloading...'
-                    : latestTag
+                <button
+                  type="button"
+                  disabled
+                  aria-disabled="true"
+                  className="pointer-events-none inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#E25303] px-6 py-3.5 text-sm font-semibold text-white opacity-60 shadow-[0_10px_28px_rgba(226,83,3,0.28)] dark:bg-white dark:text-black dark:shadow-[0_10px_28px_rgba(255,255,255,0.12)]"
+                >
+                  <WindowsIcon className="h-4 w-4 shrink-0" />
+                  <span>
+                    {latestTag
                       ? `Download for Windows (${latestTag})`
                       : 'Download for Windows'}
+                  </span>
+                </button>
+                <span
+                  role="tooltip"
+                  className="pointer-events-none invisible absolute bottom-full left-1/2 z-50 mb-2.5 w-64 -translate-x-1/2 rounded-xl border border-[#E25303]/20 bg-white px-3.5 py-2 text-center text-xs font-medium leading-snug text-slate-800 opacity-0 shadow-xl transition-all duration-150 group-hover/dl:visible group-hover/dl:opacity-100 dark:border-white/[0.16] dark:bg-[#220B02] dark:text-[#FCEFE8]"
+                >
+                  {BETA_DOWNLOAD_NOTICE}
                 </span>
-              </button>
+              </span>
 
               <ActionLink
                 linkType="discord"

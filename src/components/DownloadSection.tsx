@@ -1,11 +1,13 @@
 import {useEffect, useState} from 'react';
 import {CheckCircle2, Clock} from 'lucide-react';
 import {ExternalLinkType} from '../config/site';
-import {downloadLatestWindowsRelease, fetchCirrusGitHubData} from '../lib/github';
+import {fetchCirrusGitHubData} from '../lib/github';
 import {ActionLink} from './ActionLink';
 import {WindowsIcon, LinuxIcon, DiscordIcon} from './Icons';
 import {TiltCard} from './TiltCard';
 import {Reveal} from './Reveal';
+
+const BETA_DOWNLOAD_NOTICE = 'You can download our client once we enter the beta phase.';
 
 interface DownloadSectionProps {
   onExternalAction: (type: ExternalLinkType) => void;
@@ -14,7 +16,6 @@ interface DownloadSectionProps {
 export function DownloadSection({onExternalAction}: DownloadSectionProps) {
   const [latestReleaseTag, setLatestReleaseTag] = useState<string | null>(null);
   const [assetName, setAssetName] = useState<string | null>(null);
-  const [isDownloading, setIsDownloading] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -28,16 +29,6 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
       });
     return () => controller.abort();
   }, []);
-
-  const handleDirectDownload = async () => {
-    if (isDownloading) return;
-    setIsDownloading(true);
-    try {
-      await downloadLatestWindowsRelease();
-    } finally {
-      window.setTimeout(() => setIsDownloading(false), 900);
-    }
-  };
 
   return (
     <section id="download" className="py-20 sm:py-24">
@@ -93,17 +84,26 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
                 </div>
 
                 <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-slate-900/[0.08] pt-6 dark:border-white/[0.1]">
-                  <button
-                    type="button"
-                    onClick={() => void handleDirectDownload()}
-                    disabled={isDownloading}
-                    className="inline-flex whitespace-nowrap shrink-0 cursor-pointer items-center gap-2.5 rounded-xl bg-[#E25303] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_22px_rgba(226,83,3,0.34),inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-[#C74602] active:translate-y-px disabled:cursor-wait disabled:opacity-85 dark:bg-white dark:text-black dark:shadow-[0_8px_22px_rgba(255,255,255,0.16)] dark:hover:bg-neutral-200"
+                  <span
+                    title={BETA_DOWNLOAD_NOTICE}
+                    className="group/dl relative inline-flex cursor-not-allowed"
                   >
-                    <WindowsIcon className="h-4 w-4 shrink-0" />
-                    <span>
-                      {isDownloading ? 'Starting Download...' : 'Download for Windows'}
+                    <button
+                      type="button"
+                      disabled
+                      aria-disabled="true"
+                      className="pointer-events-none inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#E25303] px-5 py-2.5 text-sm font-semibold text-white opacity-60 shadow-[0_8px_22px_rgba(226,83,3,0.28)] dark:bg-white dark:text-black dark:shadow-[0_8px_22px_rgba(255,255,255,0.12)]"
+                    >
+                      <WindowsIcon className="h-4 w-4 shrink-0" />
+                      <span>Download for Windows</span>
+                    </button>
+                    <span
+                      role="tooltip"
+                      className="pointer-events-none invisible absolute bottom-full left-1/2 z-50 mb-2.5 w-64 -translate-x-1/2 rounded-xl border border-[#E25303]/20 bg-white px-3.5 py-2 text-center text-xs font-medium leading-snug text-slate-800 opacity-0 shadow-xl transition-all duration-150 group-hover/dl:visible group-hover/dl:opacity-100 dark:border-white/[0.16] dark:bg-[#220B02] dark:text-[#FCEFE8]"
+                    >
+                      {BETA_DOWNLOAD_NOTICE}
                     </span>
-                  </button>
+                  </span>
 
                   {assetName && (
                     <span className="font-mono text-xs text-slate-500 dark:text-[#C99B83]">
