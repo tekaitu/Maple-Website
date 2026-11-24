@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import minecraftSkinHandler from './api/minecraft-skin';
 
-const DISCORD_VERIFICATION_CONTENT = 'dh=3ae76a2c2ac82fc23d037f6517594685282dce06';
+const DISCORD_VERIFICATION_CONTENT = 'dh=9dc6d0cd77a0ba36c47fbdc48430e43b1f023e72';
 
 function localApiMiddleware(): Plugin {
   return {
