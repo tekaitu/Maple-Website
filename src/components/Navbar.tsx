@@ -11,7 +11,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import {useEffect, useRef, useState} from 'react';
+import {MouseEvent as ReactMouseEvent, useEffect, useRef, useState} from 'react';
 import {ExternalLinkType, siteConfig} from '../config/site';
 import {ActionLink} from './ActionLink';
 import {MapleLogo} from './CirrusLogo';
@@ -40,6 +40,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [announcementOpen, setAnnouncementOpen] = useState(false);
   const [hasReadAnnouncement, setHasReadAnnouncement] = useState(false);
+  const [activeHref, setActiveHref] = useState<string>('#home');
   const notificationRef = useRef<HTMLDivElement | null>(null);
 
   const nowMs = Date.now();
@@ -74,6 +75,72 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
     };
   }, [announcementOpen]);
 
+  useEffect(() => {
+    const sectionIds = ['home', ...navLinks.map((link) => link.href.slice(1))];
+
+    const updateActiveSection = () => {
+      const headerHeight = notificationRef.current?.offsetHeight ?? 64;
+      const probeY = window.scrollY + headerHeight + 80;
+      let currentHref = '#home';
+
+      for (const id of sectionIds) {
+        const el = document.getElementById(id);
+        if (!el) continue;
+        const top = el.getBoundingClientRect().top + window.scrollY;
+        if (probeY >= top) {
+          currentHref = `#${id}`;
+        }
+      }
+
+      setActiveHref(currentHref);
+    };
+
+    updateActiveSection();
+    window.addEventListener('scroll', updateActiveSection, {passive: true});
+    return () => window.removeEventListener('scroll', updateActiveSection);
+  }, []);
+
+  const handleNavClick = (
+    event: ReactMouseEvent<HTMLAnchorElement>,
+    href: string
+  ) => {
+    if (!href.startsWith('#')) return;
+    const targetId = href.slice(1);
+    const targetElement = document.getElementById(targetId);
+    if (!targetElement) return;
+
+    event.preventDefault();
+    setMobileOpen(false);
+    setAnnouncementOpen(false);
+    setActiveHref(href);
+
+    const prefersReducedMotion = window.matchMedia(
+      '(prefers-reduced-motion: reduce)'
+    ).matches;
+    const headerHeight = notificationRef.current?.offsetHeight ?? 64;
+    const targetTop =
+      href === '#home'
+        ? 0
+        : Math.max(
+            0,
+            targetElement.getBoundingClientRect().top +
+              window.scrollY -
+              headerHeight -
+              8
+          );
+
+    window.scrollTo({
+      top: targetTop,
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+    });
+
+    try {
+      window.history.pushState(null, '', href);
+    } catch {
+      // Ignore history errors in restricted embedded contexts
+    }
+  };
+
   const toggleAnnouncement = () => {
     setAnnouncementOpen((prev) => {
       const next = !prev;
@@ -90,6 +157,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
       >
         <a
           href="#home"
+          onClick={(event) => handleNavClick(event, '#home')}
           className="flex shrink-0 items-center gap-2.5 text-slate-950 dark:text-white"
         >
           <MapleLogo size="lg" />
@@ -98,14 +166,21 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
           </span>
         </a>
 
-        <nav className="hidden items-center gap-5 lg:flex">
+        <nav className="hidden items-center gap-5 lg:flex" aria-label="Main navigation">
           {navLinks.map((link) => {
             const Icon = link.icon;
+            const isActive = activeHref === link.href;
             return (
               <a
                 key={link.href}
                 href={link.href}
-                className="inline-flex whitespace-nowrap shrink-0 items-center gap-1.5 text-sm font-medium text-slate-700 transition-colors hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:text-white"
+                onClick={(event) => handleNavClick(event, link.href)}
+                aria-current={isActive ? 'location' : undefined}
+                className={`inline-flex whitespace-nowrap shrink-0 items-center gap-1.5 text-sm font-medium transition-colors ${
+                  isActive
+                    ? 'text-[#E25303] dark:text-white'
+                    : 'text-slate-700 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:text-white'
+                }`}
               >
                 <Icon className="h-3.5 w-3.5 opacity-75" aria-hidden="true" />
                 <span>{link.label}</span>
@@ -290,15 +365,21 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
 
       {mobileOpen && (
         <div className="border-t border-slate-900/[0.08] bg-[#FFF5EE] px-4 py-4 dark:border-white/[0.12] dark:bg-[#2E1001] md:hidden">
-          <nav className="flex flex-col gap-1.5">
+          <nav className="flex flex-col gap-1.5" aria-label="Mobile navigation">
             {navLinks.map((link) => {
               const Icon = link.icon;
+              const isActive = activeHref === link.href;
               return (
                 <a
                   key={link.href}
                   href={link.href}
-                  onClick={() => setMobileOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-white/80 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-[#431802] dark:hover:text-white"
+                  onClick={(event) => handleNavClick(event, link.href)}
+                  aria-current={isActive ? 'location' : undefined}
+                  className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                    isActive
+                      ? 'bg-white/90 text-[#E25303] dark:bg-[#431802] dark:text-white'
+                      : 'text-slate-700 hover:bg-white/80 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-[#431802] dark:hover:text-white'
+                  }`}
                 >
                   <Icon className="h-4 w-4 opacity-75" aria-hidden="true" />
                   <span>{link.label}</span>

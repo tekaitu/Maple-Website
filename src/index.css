@@ -12,6 +12,8 @@
   html {
     background-color: #fff3ec;
     color: #0f172a;
+    scroll-behavior: smooth;
+    scroll-padding-top: 4.5rem;
   }
 
   html.dark {
@@ -21,6 +23,12 @@
 
   body {
     overflow-x: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
   }
 }
 
