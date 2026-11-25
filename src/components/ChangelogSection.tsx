@@ -1,6 +1,12 @@
 import {useCallback, useEffect, useState} from 'react';
 import {motion, useReducedMotion} from 'motion/react';
-import {Download, RefreshCw, GitCommitHorizontal, AlertCircle} from 'lucide-react';
+import {
+  Bug,
+  Download,
+  RefreshCw,
+  GitCommitHorizontal,
+  AlertCircle,
+} from 'lucide-react';
 import {ExternalLinkType, getGitHubRepoSlug} from '../config/site';
 import {
   fetchCirrusGitHubData,
@@ -11,10 +17,12 @@ import {ActionLink} from './ActionLink';
 import {DiscordIcon} from './Icons';
 import {Reveal} from './Reveal';
 
-const BETA_DOWNLOAD_NOTICE = 'You can download our client once we enter the beta phase.';
+const BETA_DOWNLOAD_NOTICE =
+  'Beta Tester access required — apply in Discord #support to unlock downloads.';
 
 interface ChangelogSectionProps {
   onExternalAction: (type: ExternalLinkType) => void;
+  onApplyBeta: () => void;
 }
 
 interface ProgressItem {
@@ -92,7 +100,10 @@ const extractHighlights = (markdown: string | null): string[] => {
   return lines.length > 0 ? lines.slice(0, 4) : ['Windows build available for direct download.'];
 };
 
-export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
+export function ChangelogSection({
+  onExternalAction,
+  onApplyBeta,
+}: ChangelogSectionProps) {
   const repoSlug = getGitHubRepoSlug();
   const [releases, setReleases] = useState<GitHubRelease[]>([]);
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>(
@@ -276,28 +287,38 @@ export function ChangelogSection({onExternalAction}: ChangelogSectionProps) {
                     </ul>
                   </div>
 
-                  <div className="mt-6 flex items-center justify-between border-t border-slate-900/[0.07] pt-4 dark:border-white/[0.1]">
+                  <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/[0.07] pt-4 dark:border-white/[0.1]">
                     {windowsAsset ? (
-                      <span
-                        title={BETA_DOWNLOAD_NOTICE}
-                        className="group/dl relative inline-flex cursor-not-allowed"
-                      >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          title={BETA_DOWNLOAD_NOTICE}
+                          className="group/dl relative inline-flex cursor-not-allowed"
+                        >
+                          <button
+                            type="button"
+                            disabled
+                            aria-disabled="true"
+                            className="pointer-events-none inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3 py-1.5 text-xs font-semibold text-white opacity-60 dark:bg-white dark:text-black"
+                          >
+                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Download {release.tag_name}</span>
+                          </button>
+                          <span
+                            role="tooltip"
+                            className="pointer-events-none invisible absolute bottom-full left-0 z-50 mb-2 w-60 rounded-xl border border-[#E25303]/20 bg-white px-3 py-2 text-xs font-medium leading-snug text-slate-800 opacity-0 shadow-xl transition-all duration-150 group-hover/dl:visible group-hover/dl:opacity-100 dark:border-white/[0.16] dark:bg-[#220B02] dark:text-[#FCEFE8]"
+                          >
+                            {BETA_DOWNLOAD_NOTICE}
+                          </span>
+                        </span>
                         <button
                           type="button"
-                          disabled
-                          aria-disabled="true"
-                          className="pointer-events-none inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3 py-1.5 text-xs font-semibold text-white opacity-60 dark:bg-white dark:text-black"
+                          onClick={onApplyBeta}
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-600 hover:text-white dark:border-emerald-400/35 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-500 dark:hover:text-slate-950"
                         >
-                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Download {release.tag_name}</span>
+                          <Bug className="h-3 w-3" aria-hidden="true" />
+                          <span>Apply for Beta</span>
                         </button>
-                        <span
-                          role="tooltip"
-                          className="pointer-events-none invisible absolute bottom-full left-0 z-50 mb-2 w-60 rounded-xl border border-[#E25303]/20 bg-white px-3 py-2 text-xs font-medium leading-snug text-slate-800 opacity-0 shadow-xl transition-all duration-150 group-hover/dl:visible group-hover/dl:opacity-100 dark:border-white/[0.16] dark:bg-[#220B02] dark:text-[#FCEFE8]"
-                        >
-                          {BETA_DOWNLOAD_NOTICE}
-                        </span>
-                      </span>
+                      </div>
                     ) : (
                       <span className="text-xs font-medium text-slate-400 dark:text-[#C99B83]/75">
                         Archived build

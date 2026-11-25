@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react';
+import {Bug} from 'lucide-react';
 import {ExternalLinkType} from '../config/site';
 import {fetchCirrusGitHubData} from '../lib/github';
 import {ActionLink} from './ActionLink';
@@ -6,13 +7,15 @@ import {CirrusModMenu} from './CirrusModMenu';
 import {DiscordIcon, GitHubIcon, WindowsIcon} from './Icons';
 import {Reveal} from './Reveal';
 
-const BETA_DOWNLOAD_NOTICE = 'You can download our client once we enter the beta phase.';
+const BETA_DOWNLOAD_NOTICE =
+  'Beta Tester access required — apply in Discord #support to unlock downloads.';
 
 interface HeroProps {
   onExternalAction: (type: ExternalLinkType) => void;
+  onApplyBeta: () => void;
 }
 
-export function Hero({onExternalAction}: HeroProps) {
+export function Hero({onExternalAction, onApplyBeta}: HeroProps) {
   const [latestTag, setLatestTag] = useState<string | null>(null);
 
   useEffect(() => {
@@ -72,6 +75,15 @@ export function Hero({onExternalAction}: HeroProps) {
                   {BETA_DOWNLOAD_NOTICE}
                 </span>
               </span>
+
+              <button
+                type="button"
+                onClick={onApplyBeta}
+                className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-50 px-5 py-3.5 text-sm font-semibold text-emerald-700 shadow-[0_6px_18px_rgba(16,185,129,0.16)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-emerald-600 hover:text-white dark:border-emerald-400/35 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-500 dark:hover:text-slate-950"
+              >
+                <Bug className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Apply for Beta Tester</span>
+              </button>
 
               <ActionLink
                 linkType="discord"

@@ -1,4 +1,6 @@
+import {MouseEvent as ReactMouseEvent} from 'react';
 import {ExternalLinkType, siteConfig} from '../config/site';
+import {smoothScrollToHash} from '../lib/smoothScroll';
 import {ActionLink} from './ActionLink';
 import {MapleLogo} from './CirrusLogo';
 
@@ -6,7 +8,26 @@ interface FooterProps {
   onExternalAction: (type: ExternalLinkType) => void;
 }
 
+const footerSectionLinks = [
+  {label: 'Mods', href: '#mods'},
+  {label: 'Performance', href: '#performance'},
+  {label: 'Reviews', href: '#reviews'},
+  {label: 'Launcher', href: '#launcher'},
+  {label: 'Download', href: '#download'},
+  {label: 'FAQ', href: '#faq'},
+  {label: 'Team', href: '#team'},
+];
+
 export function Footer({onExternalAction}: FooterProps) {
+  const handleAnchorClick = (
+    event: ReactMouseEvent<HTMLAnchorElement>,
+    href: string
+  ) => {
+    if (smoothScrollToHash(href, 72)) {
+      event.preventDefault();
+    }
+  };
+
   return (
     <footer className="border-t border-[#E25303]/[0.12] bg-white/45 py-12 backdrop-blur-xs dark:border-white/[0.12] dark:bg-[#220B01]/80">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
@@ -24,39 +45,16 @@ export function Footer({onExternalAction}: FooterProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-6 text-xs font-semibold text-slate-600 dark:text-[#F4D9CA]">
-            <a href="#mods" className="transition-colors hover:text-[#E25303] dark:hover:text-white">
-              Mods
-            </a>
-            <a
-              href="#performance"
-              className="transition-colors hover:text-[#E25303] dark:hover:text-white"
-            >
-              Performance
-            </a>
-            <a
-              href="#reviews"
-              className="transition-colors hover:text-[#E25303] dark:hover:text-white"
-            >
-              Reviews
-            </a>
-            <a
-              href="#launcher"
-              className="transition-colors hover:text-[#E25303] dark:hover:text-white"
-            >
-              Launcher
-            </a>
-            <a
-              href="#download"
-              className="transition-colors hover:text-[#E25303] dark:hover:text-white"
-            >
-              Download
-            </a>
-            <a href="#faq" className="transition-colors hover:text-[#E25303] dark:hover:text-white">
-              FAQ
-            </a>
-            <a href="#team" className="transition-colors hover:text-[#E25303] dark:hover:text-white">
-              Team
-            </a>
+            {footerSectionLinks.map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                onClick={(event) => handleAnchorClick(event, link.href)}
+                className="transition-colors hover:text-[#E25303] dark:hover:text-white"
+              >
+                {link.label}
+              </a>
+            ))}
             <ActionLink
               linkType="discord"
               onMissingLink={onExternalAction}

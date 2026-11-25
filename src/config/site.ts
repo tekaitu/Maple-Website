@@ -13,6 +13,9 @@ const trimEnv = (value: unknown): string | null => {
 const DEFAULT_GITHUB_REPO = 'https://github.com/tekaitu/Cirrus-Client';
 const DEFAULT_GITHUB_RELEASES = 'https://github.com/tekaitu/Cirrus-Client/releases';
 const DEFAULT_DISCORD_INVITE = 'https://discord.gg/ZqUFRT67NS';
+const DISCORD_GUILD_ID = '1569124808476856412';
+const DISCORD_SUPPORT_CHANNEL_ID = '1573081972761432205';
+const DISCORD_SUPPORT_CHANNEL_URL = `https://discord.com/channels/${DISCORD_GUILD_ID}/${DISCORD_SUPPORT_CHANNEL_ID}`;
 
 export const siteConfig = {
   brand: {
@@ -36,7 +39,9 @@ export const siteConfig = {
     githubReleases: trimEnv(import.meta.env.VITE_GITHUB_RELEASES_URL) ?? DEFAULT_GITHUB_RELEASES,
     githubRepo: trimEnv(import.meta.env.VITE_GITHUB_REPO_URL) ?? DEFAULT_GITHUB_REPO,
     discord: trimEnv(import.meta.env.VITE_DISCORD_INVITE_URL) ?? DEFAULT_DISCORD_INVITE,
-    discordGuildId: '1569124808476856412',
+    discordGuildId: DISCORD_GUILD_ID,
+    discordSupportChannelId: DISCORD_SUPPORT_CHANNEL_ID,
+    discordSupportChannel: DISCORD_SUPPORT_CHANNEL_URL,
   },
   envVarNames: {
     windowsDownload: 'VITE_WINDOWS_DOWNLOAD_URL',

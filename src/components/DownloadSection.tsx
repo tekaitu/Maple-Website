@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {CheckCircle2, Clock} from 'lucide-react';
+import {Bug, Clock} from 'lucide-react';
 import {ExternalLinkType} from '../config/site';
 import {fetchCirrusGitHubData} from '../lib/github';
 import {ActionLink} from './ActionLink';
@@ -7,13 +7,18 @@ import {WindowsIcon, LinuxIcon, DiscordIcon} from './Icons';
 import {TiltCard} from './TiltCard';
 import {Reveal} from './Reveal';
 
-const BETA_DOWNLOAD_NOTICE = 'You can download our client once we enter the beta phase.';
+const BETA_DOWNLOAD_NOTICE =
+  'Beta Tester access required — apply in Discord #support to unlock downloads.';
 
 interface DownloadSectionProps {
   onExternalAction: (type: ExternalLinkType) => void;
+  onApplyBeta: () => void;
 }
 
-export function DownloadSection({onExternalAction}: DownloadSectionProps) {
+export function DownloadSection({
+  onExternalAction,
+  onApplyBeta,
+}: DownloadSectionProps) {
   const [latestReleaseTag, setLatestReleaseTag] = useState<string | null>(null);
   const [assetName, setAssetName] = useState<string | null>(null);
 
@@ -71,39 +76,53 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
                       </div>
                     </div>
 
-                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#E25303]/30 bg-[#FFF1E8] px-2.5 py-1 text-xs font-semibold tracking-wide text-[#E25303] dark:border-[#E25303]/45 dark:bg-[#381402] dark:text-[#FF9E66]">
-                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>AVAILABLE</span>
+                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-emerald-500/35 bg-emerald-50 px-2.5 py-1 text-xs font-semibold tracking-wide text-emerald-700 dark:border-emerald-400/35 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      <Bug className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>BETA ACCESS</span>
                     </span>
                   </div>
 
                   <p className="mt-5 text-sm leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
-                    Download the latest stable Windows installer directly. Includes the Maple Client
-                    launcher and automatic update support.
+                    Windows builds are currently open to approved Beta Testers. Apply in our Discord{' '}
+                    <strong className="font-semibold text-slate-900 dark:text-white">
+                      #support
+                    </strong>{' '}
+                    channel by opening a ticket to unlock your installer download.
                   </p>
                 </div>
 
                 <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-slate-900/[0.08] pt-6 dark:border-white/[0.1]">
-                  <span
-                    title={BETA_DOWNLOAD_NOTICE}
-                    className="group/dl relative inline-flex cursor-not-allowed"
-                  >
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span
+                      title={BETA_DOWNLOAD_NOTICE}
+                      className="group/dl relative inline-flex cursor-not-allowed"
+                    >
+                      <button
+                        type="button"
+                        disabled
+                        aria-disabled="true"
+                        className="pointer-events-none inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#E25303] px-5 py-2.5 text-sm font-semibold text-white opacity-60 shadow-[0_8px_22px_rgba(226,83,3,0.28)] dark:bg-white dark:text-black dark:shadow-[0_8px_22px_rgba(255,255,255,0.12)]"
+                      >
+                        <WindowsIcon className="h-4 w-4 shrink-0" />
+                        <span>Download for Windows</span>
+                      </button>
+                      <span
+                        role="tooltip"
+                        className="pointer-events-none invisible absolute bottom-full left-1/2 z-50 mb-2.5 w-64 -translate-x-1/2 rounded-xl border border-[#E25303]/20 bg-white px-3.5 py-2 text-center text-xs font-medium leading-snug text-slate-800 opacity-0 shadow-xl transition-all duration-150 group-hover/dl:visible group-hover/dl:opacity-100 dark:border-white/[0.16] dark:bg-[#220B02] dark:text-[#FCEFE8]"
+                      >
+                        {BETA_DOWNLOAD_NOTICE}
+                      </span>
+                    </span>
+
                     <button
                       type="button"
-                      disabled
-                      aria-disabled="true"
-                      className="pointer-events-none inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#E25303] px-5 py-2.5 text-sm font-semibold text-white opacity-60 shadow-[0_8px_22px_rgba(226,83,3,0.28)] dark:bg-white dark:text-black dark:shadow-[0_8px_22px_rgba(255,255,255,0.12)]"
+                      onClick={onApplyBeta}
+                      className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-700 transition-all duration-150 hover:bg-emerald-600 hover:text-white active:translate-y-px dark:border-emerald-400/35 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-500 dark:hover:text-slate-950"
                     >
-                      <WindowsIcon className="h-4 w-4 shrink-0" />
-                      <span>Download for Windows</span>
+                      <Bug className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>Apply for Beta Tester</span>
                     </button>
-                    <span
-                      role="tooltip"
-                      className="pointer-events-none invisible absolute bottom-full left-1/2 z-50 mb-2.5 w-64 -translate-x-1/2 rounded-xl border border-[#E25303]/20 bg-white px-3.5 py-2 text-center text-xs font-medium leading-snug text-slate-800 opacity-0 shadow-xl transition-all duration-150 group-hover/dl:visible group-hover/dl:opacity-100 dark:border-white/[0.16] dark:bg-[#220B02] dark:text-[#FCEFE8]"
-                    >
-                      {BETA_DOWNLOAD_NOTICE}
-                    </span>
-                  </span>
+                  </div>
 
                   {assetName && (
                     <span className="font-mono text-xs text-slate-500 dark:text-[#C99B83]">

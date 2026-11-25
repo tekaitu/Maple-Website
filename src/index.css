@@ -60,11 +60,6 @@
   will-change: transform;
 }
 
-.cirrus-marquee-group:hover .cirrus-marquee-track-rtl,
-.cirrus-marquee-group:hover .cirrus-marquee-track-ltr {
-  animation-play-state: paused;
-}
-
 @keyframes cirrus-review-flow {
   0% {
     transform: translate3d(0, 0, 0);

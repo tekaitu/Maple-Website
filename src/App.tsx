@@ -1,7 +1,8 @@
 import {useEffect, useState} from 'react';
 import {ExternalLinkType} from './config/site';
+import {initSmoothWheelScrolling} from './lib/smoothScroll';
 import {ActionNoticeModal} from './components/ActionNoticeModal';
-import {AlphaNotice} from './components/AlphaNotice';
+import {BetaApplicationModal} from './components/BetaApplicationModal';
 import {ChangelogSection} from './components/ChangelogSection';
 import {CommunityStats} from './components/CommunityStats';
 import {DiscordSection} from './components/DiscordSection';
@@ -21,22 +22,30 @@ import {TeamSection} from './components/TeamSection';
 
 export function App() {
   const [activeModalLink, setActiveModalLink] = useState<ExternalLinkType | null>(null);
+  const [betaModalOpen, setBetaModalOpen] = useState(false);
   const [isDark, setIsDark] = useState(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
   }, [isDark]);
 
+  useEffect(() => {
+    return initSmoothWheelScrolling();
+  }, []);
+
+  const openBetaModal = () => setBetaModalOpen(true);
+
   return (
     <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,#FFF8F3_0%,#FFE6D8_45%,#FFF2EA_100%)] text-slate-900 transition-colors duration-200 dark:bg-[radial-gradient(ellipse_at_top,#8A3202_0%,#592001_48%,#331100_100%)] dark:text-white">
       <ScrollProgressBar />
       <Navbar
         onExternalAction={setActiveModalLink}
+        onApplyBeta={openBetaModal}
         isDark={isDark}
         onToggleTheme={() => setIsDark((prev) => !prev)}
       />
       <main>
-        <Hero onExternalAction={setActiveModalLink} />
+        <Hero onExternalAction={setActiveModalLink} onApplyBeta={openBetaModal} />
         <ModsMarqueeSection />
         <PerformanceSection />
         <ReviewsSection />
@@ -44,14 +53,23 @@ export function App() {
         <Features />
         <Showcase />
         <CommunityStats />
-        <DownloadSection onExternalAction={setActiveModalLink} />
+        <DownloadSection
+          onExternalAction={setActiveModalLink}
+          onApplyBeta={openBetaModal}
+        />
         <DiscordSection onExternalAction={setActiveModalLink} />
         <TeamSection />
-        <ChangelogSection onExternalAction={setActiveModalLink} />
+        <ChangelogSection
+          onExternalAction={setActiveModalLink}
+          onApplyBeta={openBetaModal}
+        />
         <FaqSection />
       </main>
       <Footer onExternalAction={setActiveModalLink} />
-      <AlphaNotice />
+      <BetaApplicationModal
+        isOpen={betaModalOpen}
+        onClose={() => setBetaModalOpen(false)}
+      />
       <ActionNoticeModal
         activeLinkType={activeModalLink}
         onClose={() => setActiveModalLink(null)}
