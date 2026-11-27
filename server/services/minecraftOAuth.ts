@@ -1,0 +1,319 @@
+import type {ServerConfig} from '../config/env.ts';
+
+export interface MicrosoftIdentityTokenResult {
+  microsoftSubject: string;
+  microsoftLabel: string;
+  accessToken: string;
+}
+
+export interface VerifiedMinecraftProfile {
+  minecraftUuid: string;
+  username: string;
+  skinUrl: string;
+  skinVariant: 'classic' | 'slim';
+}
+
+export interface VerifiedMinecraftIdentity {
+  microsoftSubject: string;
+  minecraftUuid: string;
+  username: string;
+  skinUrl: string;
+  skinVariant: 'classic' | 'slim';
+}
+
+export type MinecraftVerificationOutcome =
+  | {ok: true; profile: VerifiedMinecraftProfile}
+  | {ok: false; reason: string};
+
+export interface MicrosoftAuthOutcome {
+  microsoftSubject: string;
+  microsoftLabel: string;
+  minecraft: MinecraftVerificationOutcome;
+}
+
+interface MsTokenResponse {
+  access_token?: string;
+  id_token?: string;
+  error?: string;
+  error_description?: string;
+}
+
+interface XboxAuthResponse {
+  Token?: string;
+  DisplayClaims?: {
+    xui?: {uhs?: string}[];
+  };
+  XErr?: number;
+}
+
+interface MinecraftAuthResponse {
+  access_token?: string;
+}
+
+interface MinecraftSkinItem {
+  state?: string;
+  url?: string;
+  variant?: string;
+}
+
+interface MinecraftProfileResponse {
+  id?: string;
+  name?: string;
+  skins?: MinecraftSkinItem[];
+  error?: string;
+  errorMessage?: string;
+}
+
+function decodeJwtClaims(idToken: string | undefined): {sub: string | null; label: string | null} {
+  if (!idToken) return {sub: null, label: null};
+  const parts = idToken.split('.');
+  if (parts.length < 2) return {sub: null, label: null};
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as {
+      oid?: string;
+      sub?: string;
+      preferred_username?: string;
+      email?: string;
+      name?: string;
+    };
+    return {
+      sub: payload.sub ?? payload.oid ?? null,
+      label: payload.preferred_username ?? payload.email ?? payload.name ?? null,
+    };
+  } catch {
+    return {sub: null, label: null};
+  }
+}
+
+function formatXboxError(xerr: number | undefined): string {
+  switch (xerr) {
+    case 2148916233:
+      return 'This Microsoft account does not have an Xbox Live profile yet. Sign in to xbox.com once to create one.';
+    case 2148916235:
+      return 'Xbox Live is unavailable in your account region.';
+    case 2148916236:
+    case 2148916237:
+      return 'Adult verification is required on this Xbox account before signing into Minecraft Services.';
+    case 2148916238:
+      return 'This is a child Microsoft account and must be added to a Microsoft Family group by an adult.';
+    default:
+      return xerr ? `Xbox Live authorization failed (code ${xerr}).` : 'Xbox Live authorization failed.';
+  }
+}
+
+export function buildMicrosoftAuthorizeUrl(
+  config: ServerConfig,
+  params: {state: string; codeChallenge: string; redirectUri: string},
+): string {
+  if (!config.microsoft.clientId) {
+    throw new Error('Microsoft OAuth is not configured.');
+  }
+
+  const tenant = encodeURIComponent(config.microsoft.tenantId || 'consumers');
+  const url = new URL(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/authorize`);
+  url.searchParams.set('client_id', config.microsoft.clientId);
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('redirect_uri', params.redirectUri);
+  url.searchParams.set('response_mode', 'query');
+  url.searchParams.set('scope', 'XboxLive.signin openid offline_access');
+  url.searchParams.set('state', params.state);
+  url.searchParams.set('code_challenge', params.codeChallenge);
+  url.searchParams.set('code_challenge_method', 'S256');
+  url.searchParams.set('prompt', 'select_account');
+  return url.toString();
+}
+
+export async function exchangeMicrosoftCodeForToken(
+  config: ServerConfig,
+  params: {code: string; codeVerifier: string; redirectUri: string},
+): Promise<MicrosoftIdentityTokenResult> {
+  if (!config.microsoft.clientId || !config.microsoft.clientSecret) {
+    throw new Error('Microsoft OAuth credentials are not configured on this server.');
+  }
+
+  const tenant = encodeURIComponent(config.microsoft.tenantId || 'consumers');
+  const tokenBody = new URLSearchParams({
+    client_id: config.microsoft.clientId,
+    client_secret: config.microsoft.clientSecret,
+    grant_type: 'authorization_code',
+    code: params.code,
+    redirect_uri: params.redirectUri,
+    code_verifier: params.codeVerifier,
+  });
+
+  const msRes = await fetch(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: tokenBody.toString(),
+    signal: AbortSignal.timeout(10000),
+  });
+
+  const msData = (await msRes.json().catch(() => ({}))) as MsTokenResponse;
+  if (!msRes.ok || !msData.access_token) {
+    throw new Error(msData.error_description || msData.error || 'Microsoft token exchange failed.');
+  }
+
+  const claims = decodeJwtClaims(msData.id_token);
+  if (!claims.sub) {
+    throw new Error('Microsoft identity subject missing from OAuth token response.');
+  }
+
+  return {
+    microsoftSubject: claims.sub,
+    microsoftLabel: claims.label ?? 'Microsoft Account',
+    accessToken: msData.access_token,
+  };
+}
+
+export async function verifyMinecraftJavaOwnership(
+  microsoftAccessToken: string,
+): Promise<MinecraftVerificationOutcome> {
+  // 1. Xbox Live user authentication
+  const xblRes = await fetch('https://user.auth.xboxlive.com/user/authenticate', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      Properties: {
+        AuthMethod: 'RPS',
+        SiteName: 'user.auth.xboxlive.com',
+        RpsTicket: `d=${microsoftAccessToken}`,
+      },
+      RelyingParty: 'http://auth.xboxlive.com',
+      TokenType: 'JWT',
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
+
+  const xblData = (await xblRes.json().catch(() => ({}))) as XboxAuthResponse;
+  const xblToken = xblData.Token;
+  const xblUhs = xblData.DisplayClaims?.xui?.[0]?.uhs;
+  if (!xblRes.ok || !xblToken || !xblUhs) {
+    return {
+      ok: false,
+      reason: 'Xbox Live authentication failed for this Microsoft account.',
+    };
+  }
+
+  // 2. XSTS token for Minecraft Services
+  const xstsRes = await fetch('https://xsts.auth.xboxlive.com/xsts/authorize', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      Properties: {
+        SandboxId: 'RETAIL',
+        UserTokens: [xblToken],
+      },
+      RelyingParty: 'rp://api.minecraftservices.com/',
+      TokenType: 'JWT',
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
+
+  const xstsData = (await xstsRes.json().catch(() => ({}))) as XboxAuthResponse;
+  if (!xstsRes.ok || !xstsData.Token) {
+    return {
+      ok: false,
+      reason: formatXboxError(xstsData.XErr),
+    };
+  }
+
+  const xstsUhs = xstsData.DisplayClaims?.xui?.[0]?.uhs ?? xblUhs;
+
+  // 3. Authenticate with Minecraft Services (requires Mojang Xbox Title approval)
+  const mcAuthRes = await fetch('https://api.minecraftservices.com/authentication/login_with_xbox', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      identityToken: `XBL3.0 x=${xstsUhs};${xstsData.Token}`,
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
+
+  const mcAuthData = (await mcAuthRes.json().catch(() => ({}))) as MinecraftAuthResponse;
+  if (!mcAuthRes.ok || !mcAuthData.access_token) {
+    return {
+      ok: false,
+      reason:
+        'Minecraft Services authentication unavailable. Verify Mojang API / Xbox Title approval (aka.ms/mce-review) for this Microsoft application.',
+    };
+  }
+
+  // 4. Verify live Minecraft: Java Edition profile ownership
+  const profileRes = await fetch('https://api.minecraftservices.com/minecraft/profile', {
+    headers: {
+      Authorization: `Bearer ${mcAuthData.access_token}`,
+    },
+    signal: AbortSignal.timeout(10000),
+  });
+
+  if (profileRes.status === 404) {
+    return {
+      ok: false,
+      reason:
+        'This Microsoft account does not own Minecraft: Java Edition (no Mojang Java profile found).',
+    };
+  }
+
+  const profileData = (await profileRes.json().catch(() => ({}))) as MinecraftProfileResponse;
+  if (!profileRes.ok || !profileData.id || !profileData.name) {
+    return {
+      ok: false,
+      reason:
+        profileData.errorMessage || 'Could not verify Minecraft: Java Edition profile ownership.',
+    };
+  }
+
+  const activeSkin =
+    profileData.skins?.find((s) => s.state === 'ACTIVE') ?? profileData.skins?.[0];
+  const skinVariant = activeSkin?.variant?.toLowerCase() === 'slim' ? 'slim' : 'classic';
+  const skinUrl = `https://mc-heads.net/avatar/${encodeURIComponent(profileData.id)}/96`;
+
+  return {
+    ok: true,
+    profile: {
+      minecraftUuid: profileData.id,
+      username: profileData.name,
+      skinUrl,
+      skinVariant,
+    },
+  };
+}
+
+export async function authenticateMicrosoftAndCheckMinecraft(
+  config: ServerConfig,
+  params: {code: string; codeVerifier: string; redirectUri: string},
+): Promise<MicrosoftAuthOutcome> {
+  const msIdentity = await exchangeMicrosoftCodeForToken(config, params);
+  const minecraft = await verifyMinecraftJavaOwnership(msIdentity.accessToken);
+  return {
+    microsoftSubject: msIdentity.microsoftSubject,
+    microsoftLabel: msIdentity.microsoftLabel,
+    minecraft,
+  };
+}
+
+export async function verifyMicrosoftAndMinecraftJava(
+  config: ServerConfig,
+  params: {code: string; codeVerifier: string; redirectUri: string},
+): Promise<VerifiedMinecraftIdentity> {
+  const outcome = await authenticateMicrosoftAndCheckMinecraft(config, params);
+  if (!outcome.minecraft.ok) {
+    throw new Error(outcome.minecraft.reason);
+  }
+  return {
+    microsoftSubject: outcome.microsoftSubject,
+    minecraftUuid: outcome.minecraft.profile.minecraftUuid,
+    username: outcome.minecraft.profile.username,
+    skinUrl: outcome.minecraft.profile.skinUrl,
+    skinVariant: outcome.minecraft.profile.skinVariant,
+  };
+}

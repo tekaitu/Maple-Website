@@ -80,22 +80,22 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
             </p>
 
             <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="cirrus-float-soft cirrus-float-delay-1 rounded-xl border border-[#E25303]/12 bg-white/85 p-4 shadow-xs dark:border-white/[0.14] dark:bg-[#220B02]/92">
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#E8C5B3]">
+              <div className="cirrus-float-soft cirrus-float-delay-1 rounded-xl border border-[#E25303]/15 bg-white/90 p-4 shadow-xs dark:border-white/[0.12] dark:bg-[#2E1001]/90">
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#C99B83]">
                   <span>Server</span>
-                  <MessageSquare className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FF9E66]" aria-hidden="true" />
+                  <MessageSquare className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
                 </div>
-                <p className="mt-2 truncate font-display text-base font-bold text-slate-900 dark:text-white">
+                <p className="mt-2 truncate font-display text-base font-bold text-slate-950 dark:text-white">
                   {widgetData?.name ?? 'Maple Client'}
                 </p>
               </div>
 
-              <div className="cirrus-float-soft cirrus-float-delay-2 rounded-xl border border-[#E25303]/12 bg-white/85 p-4 shadow-xs dark:border-white/[0.14] dark:bg-[#220B02]/92">
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#E8C5B3]">
+              <div className="cirrus-float-soft cirrus-float-delay-2 rounded-xl border border-[#E25303]/15 bg-white/90 p-4 shadow-xs dark:border-white/[0.12] dark:bg-[#2E1001]/90">
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#C99B83]">
                   <span>Online Now</span>
-                  <Users className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FF9E66]" aria-hidden="true" />
+                  <Users className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
                 </div>
-                <p className="mt-2 font-display text-base font-bold tabular-nums text-slate-900 dark:text-white">
+                <p className="mt-2 font-display text-base font-bold tabular-nums text-slate-950 dark:text-white">
                   {widgetData ? widgetData.presence_count.toLocaleString() : 'Live Widget'}
                 </p>
               </div>
@@ -107,17 +107,17 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                   href={inviteUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#E25303] px-5 py-3 text-sm font-semibold text-white shadow-[0_10px_24px_rgba(226,83,3,0.34),inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-[#C74602] active:translate-y-px dark:border dark:border-white/25"
+                  className="inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#E25303] px-5 py-3 text-sm font-semibold text-white shadow-[0_10px_24px_rgba(226,83,3,0.28),inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-[#C74602] active:translate-y-px"
                 >
                   <DiscordIcon className="h-4 w-4 shrink-0" />
                   <span>Join Discord Server</span>
-                  <ExternalLink className="h-3.5 w-3.5 text-orange-100" aria-hidden="true" />
+                  <ExternalLink className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />
                 </a>
               ) : (
                 <ActionLink
                   linkType="discord"
                   onMissingLink={onExternalAction}
-                  className="inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#E25303] px-5 py-3 text-sm font-semibold text-white shadow-[0_10px_24px_rgba(226,83,3,0.34),inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-[#C74602] active:translate-y-px dark:border dark:border-white/25"
+                  className="inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#E25303] px-5 py-3 text-sm font-semibold text-white shadow-[0_10px_24px_rgba(226,83,3,0.28),inset_0_1px_0_rgba(255,255,255,0.2)] transition-all duration-150 hover:bg-[#C74602] active:translate-y-px"
                 >
                   <DiscordIcon className="h-4 w-4 shrink-0" />
                   <span>Join Discord Server</span>
@@ -131,11 +131,11 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
               <motion.div
                 whileHover={shouldReduceMotion ? undefined : {y: -3}}
                 transition={{duration: 0.2, ease: [0.16, 1, 0.3, 1]}}
-                className="w-full overflow-hidden rounded-2xl border border-slate-900/12 bg-[#161924] text-white shadow-[0_20px_48px_rgba(15,23,42,0.24)] dark:border-white/12 dark:shadow-[0_20px_48px_rgba(0,0,0,0.5)]"
+                className="w-full overflow-hidden rounded-2xl border border-[#E25303]/15 bg-[#0F131D] text-white shadow-[0_20px_48px_rgba(15,23,42,0.18)] dark:border-white/[0.12] dark:shadow-[0_20px_48px_rgba(0,0,0,0.45)]"
               >
-              <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-[#1E2230] px-4 py-3">
+              <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-[#141926] px-4 py-3">
                 <div className="flex items-center gap-2.5">
-                  <div className="flex h-7 w-7 items-center justify-center rounded bg-[#E25303]/20 text-[#E25303]">
+                  <div className="flex h-7 w-7 items-center justify-center rounded bg-[#E25303]/15 text-[#FF8A47]">
                     <DiscordIcon className="h-4 w-4" />
                   </div>
                   <div className="min-w-0">
@@ -153,7 +153,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                 <div
                   role="tablist"
                   aria-label="Discord widget view mode"
-                  className="flex items-center gap-1 rounded bg-[#11131B] p-0.5"
+                  className="flex items-center gap-1 rounded bg-[#0D1017] p-0.5"
                 >
                   <button
                     type="button"
@@ -185,7 +185,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
               </div>
 
               {viewMode === 'embed' ? (
-                <div className="flex justify-center bg-[#161924] p-3">
+                <div className="flex justify-center bg-[#0F131D] p-3">
                   <iframe
                     title="Maple Client Discord Widget"
                     src={`https://discord.com/widget?id=${guildId}&theme=dark`}
@@ -196,7 +196,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                   />
                 </div>
               ) : (
-                <div className="flex h-[524px] flex-col justify-between bg-[#161924] p-4">
+                <div className="flex h-[524px] flex-col justify-between bg-[#0F131D] p-4">
                   <div className="space-y-4 overflow-y-auto pr-1">
                     {widgetData ? (
                       <>
@@ -209,10 +209,10 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                               {widgetData.channels.slice(0, 4).map((channel) => (
                                 <li
                                   key={channel.id}
-                                  className="flex items-center gap-2 rounded bg-[#1E2230] px-2.5 py-1.5 text-xs text-white"
+                                  className="flex items-center gap-2 rounded bg-[#161B28] px-2.5 py-1.5 text-xs text-white"
                                 >
                                   <Hash
-                                    className="h-3.5 w-3.5 shrink-0 text-[#E25303]"
+                                    className="h-3.5 w-3.5 shrink-0 text-[#FF8A47]"
                                     aria-hidden="true"
                                   />
                                   <span className="truncate">{channel.name}</span>
@@ -230,7 +230,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                             {widgetData.members.slice(0, 10).map((member) => (
                               <li
                                 key={member.id}
-                                className="flex items-center justify-between gap-2 rounded border border-white/[0.04] bg-[#1E2230] px-2.5 py-1.5"
+                                className="flex items-center justify-between gap-2 rounded border border-white/[0.04] bg-[#161B28] px-2.5 py-1.5"
                               >
                                 <div className="flex min-w-0 items-center gap-2">
                                   <img
@@ -244,7 +244,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                                       {member.username}
                                     </div>
                                     {member.game?.name && (
-                                      <div className="truncate text-[10px] text-[#E25303]">
+                                      <div className="truncate text-[10px] text-[#FF8A47]">
                                         Playing {member.game.name}
                                       </div>
                                     )}
@@ -260,7 +260,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                       </>
                     ) : (
                       <div className="flex h-[420px] flex-col items-center justify-center text-center">
-                        <DiscordIcon className="h-8 w-8 text-[#E25303]" />
+                        <DiscordIcon className="h-8 w-8 text-[#FF8A47]" />
                         <p className="mt-3 text-sm font-semibold text-white">
                           Live Roster Unavailable
                         </p>

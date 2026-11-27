@@ -38,12 +38,12 @@ export function ScrollProgressBar() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed top-0 right-0 left-0 z-50 h-[2px] bg-white/[0.06]"
+      className="pointer-events-none fixed top-0 right-0 left-0 z-[60] h-[2px] bg-white/[0.06]"
     >
       <div
         ref={barRef}
         style={{transform: 'scaleX(0)'}}
-        className="h-full w-full origin-left bg-[#E25303] will-change-transform"
+        className="h-full w-full origin-left bg-[#E25303] will-change-transform dark:bg-[#FF8A47]"
       />
     </div>
   );

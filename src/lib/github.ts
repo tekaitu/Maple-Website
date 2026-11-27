@@ -1,4 +1,4 @@
-import {getGitHubRepoSlug} from '../config/site';
+import {getGitHubRepoSlug, siteConfig} from '../config/site';
 
 export interface GitHubReleaseAsset {
   id: number;
@@ -39,10 +39,6 @@ export interface CirrusGitHubData {
   latestWindowsDownloadUrl: string | null;
   latestWindowsAssetName: string | null;
 }
-
-const FALLBACK_DIRECT_ASSET_URL =
-  'https://github.com/tekaitu/Cirrus-Client/releases/download/v0.3.1/CirrusClient-windows-exe.zip';
-const FALLBACK_DIRECT_ASSET_NAME = 'CirrusClient-windows-exe.zip';
 
 let cachedPromise: Promise<CirrusGitHubData> | null = null;
 
@@ -158,20 +154,15 @@ export async function downloadLatestWindowsRelease(): Promise<{
   tag: string | null;
   fileName: string;
 }> {
-  try {
-    const data = await fetchCirrusGitHubData();
-    const downloadUrl = data.latestWindowsDownloadUrl ?? FALLBACK_DIRECT_ASSET_URL;
-    const fileName = data.latestWindowsAssetName ?? FALLBACK_DIRECT_ASSET_NAME;
-    triggerDirectFileDownload(downloadUrl, fileName);
-    return {
-      tag: data.latestRelease?.tag_name ?? null,
-      fileName,
-    };
-  } catch {
-    triggerDirectFileDownload(FALLBACK_DIRECT_ASSET_URL, FALLBACK_DIRECT_ASSET_NAME);
-    return {
-      tag: null,
-      fileName: FALLBACK_DIRECT_ASSET_NAME,
-    };
+  const data = await fetchCirrusGitHubData().catch(() => null);
+  const downloadUrl = data?.latestWindowsDownloadUrl ?? siteConfig.links.windowsDownload;
+  if (!downloadUrl) {
+    throw new Error('Maple Windows release URL is not configured.');
   }
+  const fileName = data?.latestWindowsAssetName ?? 'MapleClient-windows-installer';
+  triggerDirectFileDownload(downloadUrl, fileName);
+  return {
+    tag: data?.latestRelease?.tag_name ?? null,
+    fileName,
+  };
 }

@@ -10,8 +10,6 @@ const trimEnv = (value: unknown): string | null => {
   return trimmed.length > 0 ? trimmed : null;
 };
 
-const DEFAULT_GITHUB_REPO = 'https://github.com/tekaitu/Cirrus-Client';
-const DEFAULT_GITHUB_RELEASES = 'https://github.com/tekaitu/Cirrus-Client/releases';
 const DEFAULT_DISCORD_INVITE = 'https://discord.gg/ZqUFRT67NS';
 const DISCORD_GUILD_ID = '1569124808476856412';
 const DISCORD_SUPPORT_CHANNEL_ID = '1573081972761432205';
@@ -35,9 +33,9 @@ export const siteConfig = {
     reviewLowRam: '/assets/aistudio/image_8135b0ad.png',
   },
   links: {
-    windowsDownload: trimEnv(import.meta.env.VITE_WINDOWS_DOWNLOAD_URL) ?? DEFAULT_GITHUB_RELEASES,
-    githubReleases: trimEnv(import.meta.env.VITE_GITHUB_RELEASES_URL) ?? DEFAULT_GITHUB_RELEASES,
-    githubRepo: trimEnv(import.meta.env.VITE_GITHUB_REPO_URL) ?? DEFAULT_GITHUB_REPO,
+    windowsDownload: trimEnv(import.meta.env.VITE_WINDOWS_DOWNLOAD_URL),
+    githubReleases: trimEnv(import.meta.env.VITE_GITHUB_RELEASES_URL),
+    githubRepo: trimEnv(import.meta.env.VITE_GITHUB_REPO_URL),
     discord: trimEnv(import.meta.env.VITE_DISCORD_INVITE_URL) ?? DEFAULT_DISCORD_INVITE,
     discordGuildId: DISCORD_GUILD_ID,
     discordSupportChannelId: DISCORD_SUPPORT_CHANNEL_ID,

@@ -96,14 +96,14 @@ function MinecraftFaceAvatar({member}: {member: TeamMember}) {
 
   if (fallbackStep >= 2) {
     return (
-      <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-xl bg-[#FFF1E8] font-display text-sm font-extrabold text-[#E25303] dark:bg-[#381402] dark:text-[#FF9E66]">
+      <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-xl bg-[#FFF3EC] font-display text-sm font-extrabold text-[#E25303] dark:bg-[#3E1603] dark:text-[#FFB58A]">
         {member.name.slice(0, 2).toUpperCase()}
       </div>
     );
   }
 
   return (
-    <div className="h-13 w-13 shrink-0 overflow-hidden rounded-xl bg-[#FFF1E8] dark:bg-[#331507]">
+    <div className="h-13 w-13 shrink-0 overflow-hidden rounded-xl border border-slate-900/10 bg-[#FFF3EC] dark:border-white/[0.12] dark:bg-[#3E1603]">
       <img
         src={faceSrc}
         alt={`${member.name} Minecraft skin face`}

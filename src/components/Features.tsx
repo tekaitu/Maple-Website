@@ -19,7 +19,7 @@ export function Features() {
   return (
     <section
       id="features"
-      className="border-y border-[#E25303]/[0.08] bg-white/40 py-20 backdrop-blur-xs sm:py-24 dark:border-white/[0.12] dark:bg-[#1E0A01]/35"
+      className="border-y border-[#E25303]/12 bg-white/60 py-20 backdrop-blur-xs sm:py-24 dark:border-white/[0.08] dark:bg-[#190801]/50"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <Reveal>
@@ -58,27 +58,27 @@ export function Features() {
                     ease: [0.16, 1, 0.3, 1],
                   }}
                   whileHover={shouldReduceMotion ? undefined : {y: -3}}
-                  className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/12 bg-white/85 p-6 shadow-[0_12px_30px_rgba(226,83,3,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 dark:border-white/[0.14] dark:bg-[#220B02]/92 dark:shadow-[0_12px_30px_rgba(0,0,0,0.4)]"
+                  className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/15 bg-white/90 p-6 shadow-[0_12px_30px_rgba(15,23,42,0.05)] transition-colors duration-150 hover:border-[#E25303]/45 dark:border-white/[0.12] dark:bg-[#2E1001]/90 dark:shadow-[0_12px_30px_rgba(0,0,0,0.4)]"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-4">
-                      <span className="font-mono text-xs font-semibold text-[#E25303] dark:text-[#FF9E66]">
+                      <span className="font-mono text-xs font-semibold text-[#E25303] dark:text-[#FFB58A]">
                         {feature.index}
                       </span>
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E25303]/15 bg-[#FFF1E8] text-[#E25303] dark:border-[#E25303]/30 dark:bg-[#381402] dark:text-[#FF9E66]">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E25303]/15 bg-[#FFF3EC] text-[#E25303] dark:border-white/[0.12] dark:bg-[#3E1603] dark:text-[#FFB58A]">
                         <Icon className="h-4 w-4" aria-hidden="true" />
                       </div>
                     </div>
 
-                    <h3 className="mt-5 font-display text-lg font-bold text-slate-900 dark:text-white">
+                    <h3 className="mt-5 font-display text-lg font-bold text-slate-950 dark:text-white">
                       {feature.title}
                     </h3>
-                    <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+                    <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
                       {feature.description}
                     </p>
                   </div>
 
-                  <p className="mt-5 border-t border-slate-900/[0.07] pt-4 text-xs text-slate-500 dark:border-white/[0.1] dark:text-[#C99B83]">
+                  <p className="mt-5 border-t border-slate-900/[0.06] pt-4 text-xs text-slate-500 dark:border-white/[0.08] dark:text-[#C99B83]">
                     {feature.detail}
                   </p>
                 </motion.article>

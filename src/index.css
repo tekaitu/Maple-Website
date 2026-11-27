@@ -17,12 +17,12 @@
   }
 
   html.dark {
-    background-color: #331100;
-    color: #ffffff;
+    background-color: #220b02;
+    color: #f8fafc;
   }
 
   body {
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 }
 
@@ -144,4 +144,3 @@
     justify-content: center;
   }
 }
-

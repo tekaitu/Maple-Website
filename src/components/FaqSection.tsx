@@ -87,14 +87,14 @@ export function FaqSection() {
                 }}
                 placeholder="Search questions by keyword (e.g. versions, Windows, launcher, Discord)..."
                 aria-label="Search frequently asked questions"
-                className="w-full rounded-xl border border-[#E25303]/15 bg-white/85 py-3 pr-10 pl-11 text-sm text-slate-900 shadow-[0_6px_18px_rgba(226,83,3,0.05)] backdrop-blur-sm transition-all outline-none placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white focus:ring-2 focus:ring-[#E25303]/15 dark:border-white/[0.14] dark:bg-[#220B02]/92 dark:text-white dark:shadow-none dark:placeholder:text-[#C99B83]/75 dark:focus:border-[#FF9E66] dark:focus:bg-[#2A0E03] dark:focus:ring-[#FF9E66]/20 [&::-webkit-search-cancel-button]:appearance-none"
+                className="w-full rounded-xl border border-slate-900/10 bg-white/90 py-3 pr-10 pl-11 text-sm text-slate-900 shadow-[0_6px_18px_rgba(15,23,42,0.04)] backdrop-blur-sm transition-all outline-none placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white focus:ring-2 focus:ring-[#E25303]/15 dark:border-white/[0.12] dark:bg-[#2E1001]/90 dark:text-white dark:shadow-none dark:placeholder:text-[#C99B83]/70 dark:focus:border-[#FFB58A] dark:focus:bg-[#381402] dark:focus:ring-[#FFB58A]/20 [&::-webkit-search-cancel-button]:appearance-none"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={clearSearch}
                   aria-label="Clear FAQ search"
-                  className="absolute top-1/2 right-2.5 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-900/[0.06] hover:text-slate-700 dark:text-[#C99B83] dark:hover:bg-white/[0.1] dark:hover:text-white"
+                  className="absolute top-1/2 right-2.5 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-900/10 hover:text-slate-700 dark:text-[#C99B83] dark:hover:bg-white/[0.1] dark:hover:text-white"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -102,7 +102,7 @@ export function FaqSection() {
             </div>
 
             {normalizedQuery && (
-              <p className="mt-2.5 text-xs font-medium text-slate-500 dark:text-[#E8C5B3]">
+              <p className="mt-2.5 text-xs font-medium text-slate-500 dark:text-[#C99B83]">
                 Showing {filteredFaqs.length} of {FAQS.length}{' '}
                 {filteredFaqs.length === 1 ? 'question' : 'questions'}
               </p>
@@ -112,7 +112,7 @@ export function FaqSection() {
 
         <Reveal delay={0.08}>
           {filteredFaqs.length > 0 ? (
-            <div className="cirrus-float-soft cirrus-float-delay-1 mt-6 divide-y divide-slate-900/[0.08] overflow-hidden rounded-2xl border border-[#E25303]/12 bg-white/85 shadow-[0_12px_32px_rgba(226,83,3,0.06)] dark:divide-white/[0.1] dark:border-white/[0.14] dark:bg-[#220B02]/92">
+            <div className="cirrus-float-soft cirrus-float-delay-1 mt-6 divide-y divide-slate-900/[0.08] overflow-hidden rounded-2xl border border-[#E25303]/15 bg-white/90 shadow-[0_12px_32px_rgba(15,23,42,0.05)] dark:divide-white/[0.08] dark:border-white/[0.12] dark:bg-[#2E1001]/90">
               {filteredFaqs.map((item) => {
                 const isOpen = openId === item.id;
                 const buttonId = `faq-btn-${item.id}`;
@@ -129,12 +129,12 @@ export function FaqSection() {
                         onClick={() => toggleItem(item.id)}
                         className="flex w-full items-center justify-between gap-4 px-6 py-5 text-left transition-colors duration-150 hover:bg-slate-900/[0.02] dark:hover:bg-white/[0.02]"
                       >
-                        <span className="font-display text-base font-bold text-slate-900 dark:text-white">
+                        <span className="font-display text-base font-bold text-slate-950 dark:text-white">
                           {item.question}
                         </span>
                         <ChevronDown
-                          className={`h-4 w-4 shrink-0 text-slate-500 transition-transform duration-200 dark:text-[#C99B83] ${
-                            isOpen ? 'rotate-180 text-[#E25303] dark:text-[#FF9E66]' : ''
+                          className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 dark:text-[#C99B83] ${
+                            isOpen ? 'rotate-180 text-[#E25303] dark:text-[#FFB58A]' : ''
                           }`}
                           aria-hidden="true"
                         />
@@ -155,7 +155,7 @@ export function FaqSection() {
                           transition={{duration: 0.2, ease: [0.16, 1, 0.3, 1]}}
                           className="overflow-hidden"
                         >
-                          <div className="px-6 pb-5 text-sm leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+                          <div className="px-6 pb-5 text-sm leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
                             {item.answer}
                           </div>
                         </motion.div>
@@ -166,11 +166,11 @@ export function FaqSection() {
               })}
             </div>
           ) : (
-            <div className="mt-6 rounded-2xl border border-[#E25303]/12 bg-white/85 px-6 py-10 text-center shadow-[0_12px_32px_rgba(226,83,3,0.06)] dark:border-white/[0.14] dark:bg-[#220B02]/92">
-              <p className="font-display text-base font-bold text-slate-900 dark:text-white">
+            <div className="mt-6 rounded-2xl border border-[#E25303]/15 bg-white/90 px-6 py-10 text-center shadow-[0_12px_32px_rgba(15,23,42,0.05)] dark:border-white/[0.12] dark:bg-[#2E1001]/90">
+              <p className="font-display text-base font-bold text-slate-950 dark:text-white">
                 No matching questions found
               </p>
-              <p className="mt-1.5 text-sm text-slate-600 dark:text-[#E8C5B3]">
+              <p className="mt-1.5 text-sm text-slate-600 dark:text-[#F4D9CA]">
                 Try a different keyword or clear the search filter to browse all questions.
               </p>
               <button

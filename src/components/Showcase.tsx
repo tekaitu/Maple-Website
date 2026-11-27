@@ -21,8 +21,8 @@ export function Showcase() {
         </Reveal>
 
         <Reveal delay={0.08} className="mt-10">
-          <div className="cirrus-float cirrus-float-delay-2 overflow-hidden rounded-2xl border border-[#E25303]/15 bg-[#0B0F1A] p-1.5 shadow-[0_24px_70px_rgba(226,83,3,0.14)] dark:border-white/[0.14] dark:bg-[#220B02] dark:shadow-[0_24px_70px_rgba(0,0,0,0.45)]">
-            <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-[#0B0F1A]">
+          <div className="cirrus-float cirrus-float-delay-2 overflow-hidden rounded-2xl border border-[#E25303]/15 bg-[#0F131D] p-1.5 shadow-[0_24px_70px_rgba(15,23,42,0.16)] dark:border-white/[0.12] dark:bg-[#2E1001] dark:shadow-[0_24px_70px_rgba(0,0,0,0.45)]">
+            <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-[#0D1017]">
               <img
                 key="maple-redesigned-showcase"
                 src={siteConfig.assets.showcaseScreenshot}

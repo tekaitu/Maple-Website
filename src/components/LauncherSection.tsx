@@ -54,9 +54,9 @@ export function LauncherSection() {
           {/* Left Flank Preview */}
           <div
             aria-hidden="true"
-            className="cirrus-float-soft cirrus-float-delay-1 hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-slate-900/10 bg-white/85 p-3 text-slate-900 opacity-90 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/15 dark:bg-[#220B02]/92 dark:text-white dark:shadow-2xl"
+            className="cirrus-float-soft cirrus-float-delay-1 hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-[#E25303]/15 bg-white/90 p-3 text-slate-900 opacity-95 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/[0.1] dark:bg-[#2E1001]/90 dark:text-white dark:shadow-2xl"
           >
-            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-[#C99B83]">
               <span>Compact Layout</span>
               <span>0.3.1</span>
             </div>
@@ -74,15 +74,15 @@ export function LauncherSection() {
                 draggable={false}
               />
             </div>
-            <p className="mt-2.5 text-[11px] leading-snug text-slate-600 dark:text-slate-400">
+            <p className="mt-2.5 text-[11px] leading-snug text-slate-600 dark:text-[#C99B83]">
               Clean icon navigation built for smaller screens and fast switching.
             </p>
           </div>
 
           {/* Main Centered Dark Launcher Window */}
-          <div className="cirrus-float cirrus-float-delay-2 w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-900/15 bg-[#12151E] text-white shadow-[0_32px_90px_rgba(15,23,42,0.35)] dark:border-white/[0.12] dark:shadow-[0_32px_90px_rgba(0,0,0,0.75)]">
+          <div className="cirrus-float cirrus-float-delay-2 w-full max-w-4xl overflow-hidden rounded-2xl border border-[#E25303]/15 bg-[#0F131D] text-white shadow-[0_32px_90px_rgba(15,23,42,0.38)] dark:border-white/[0.14] dark:shadow-[0_32px_90px_rgba(0,0,0,0.75)]">
             {/* Launcher Top Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] bg-[#161924] px-5 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] bg-[#141926] px-5 py-3.5">
               <div className="flex items-center gap-2.5">
                 <MapleLogo size="sm" />
                 <span className="font-display text-sm font-extrabold tracking-wider text-white uppercase">
@@ -130,7 +130,7 @@ export function LauncherSection() {
                     alt="Maple Client launcher active Minecraft profile"
                     className="h-full w-full object-cover object-center"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#12151E] via-[#12151E]/45 to-[#12151E]/25" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#0F131D] via-[#0F131D]/40 to-[#0F131D]/20" />
 
                   <div className="absolute inset-x-0 bottom-6 px-6 sm:px-8">
                     <div className="font-display text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
@@ -170,14 +170,14 @@ export function LauncherSection() {
                 </div>
 
                 {/* Bottom Quick Profile Strip matching screenshot 4 */}
-                <div className="grid grid-cols-1 gap-3 bg-[#12151E] px-6 pb-6 sm:grid-cols-3 sm:px-8">
+                <div className="grid grid-cols-1 gap-3 bg-[#0F131D] px-6 pb-6 sm:grid-cols-3 sm:px-8">
                   {LAUNCHER_MOD_TILES.map((tile) => (
                     <div
                       key={tile.name}
-                      className="rounded-xl border border-white/[0.08] bg-[#191E2B] p-3.5 transition-colors hover:border-[#E25303]/50"
+                      className="rounded-xl border border-white/[0.08] bg-[#161B28] p-3.5 transition-colors hover:border-[#E25303]/45"
                     >
                       <div className="flex items-center gap-2 text-xs font-bold text-white">
-                        <Sparkles className="h-3.5 w-3.5 text-[#E25303]" aria-hidden="true" />
+                        <Sparkles className="h-3.5 w-3.5 text-[#FF8A47]" aria-hidden="true" />
                         <span>{tile.name}</span>
                       </div>
                       <p className="mt-1 text-[11px] text-slate-400">{tile.meta}</p>
@@ -191,12 +191,12 @@ export function LauncherSection() {
                   <h3 className="font-display text-lg font-bold text-white">
                     Installed Fabric Profiles
                   </h3>
-                  <span className="text-xs text-[#E25303]">Auto-updates included</span>
+                  <span className="text-xs text-[#FF8A47]">Auto-updates included</span>
                 </div>
                 {LAUNCHER_VERSIONS.map((item) => (
                   <div
                     key={item.version}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#191E2B] px-4 py-3.5"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#161B28] px-4 py-3.5"
                   >
                     <div>
                       <div className="font-display text-sm font-bold text-white">
@@ -221,7 +221,7 @@ export function LauncherSection() {
                 {LAUNCHER_MOD_TILES.map((pack) => (
                   <div
                     key={pack.name}
-                    className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#191E2B] p-4"
+                    className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#161B28] p-4"
                   >
                     <div>
                       <div className="font-display text-sm font-bold text-white">{pack.name}</div>
@@ -240,19 +240,19 @@ export function LauncherSection() {
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-4 p-6 sm:grid-cols-3 sm:p-8">
-                <div className="rounded-xl border border-white/[0.08] bg-[#191E2B] p-4">
+                <div className="rounded-xl border border-white/[0.08] bg-[#161B28] p-4">
                   <div className="text-xs text-slate-400">Average Launch Time</div>
                   <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-white">
                     3.2s
                   </div>
                 </div>
-                <div className="rounded-xl border border-white/[0.08] bg-[#191E2B] p-4">
+                <div className="rounded-xl border border-white/[0.08] bg-[#161B28] p-4">
                   <div className="text-xs text-slate-400">Peak Benchmark</div>
-                  <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#E25303]">
+                  <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#FF8A47]">
                     910 FPS
                   </div>
                 </div>
-                <div className="rounded-xl border border-white/[0.08] bg-[#191E2B] p-4">
+                <div className="rounded-xl border border-white/[0.08] bg-[#161B28] p-4">
                   <div className="text-xs text-slate-400">Memory Footprint</div>
                   <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-white">
                     1.1 GB RAM
@@ -265,9 +265,9 @@ export function LauncherSection() {
           {/* Right Flank Preview */}
           <div
             aria-hidden="true"
-            className="cirrus-float-soft cirrus-float-delay-3 hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-slate-900/10 bg-white/85 p-3 text-slate-900 opacity-90 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/15 dark:bg-[#220B02]/92 dark:text-white dark:shadow-2xl"
+            className="cirrus-float-soft cirrus-float-delay-3 hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-[#E25303]/15 bg-white/90 p-3 text-slate-900 opacity-95 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/[0.1] dark:bg-[#2E1001]/90 dark:text-white dark:shadow-2xl"
           >
-            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-[#C99B83]">
               <span>Light &amp; Dark Themes</span>
               <span>0.3.1</span>
             </div>
@@ -285,7 +285,7 @@ export function LauncherSection() {
                 draggable={false}
               />
             </div>
-            <p className="mt-2.5 text-[11px] leading-snug text-slate-600 dark:text-slate-400">
+            <p className="mt-2.5 text-[11px] leading-snug text-slate-600 dark:text-[#C99B83]">
               Instant light and dark launcher themes with unified profile cards.
             </p>
           </div>

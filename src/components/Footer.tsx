@@ -1,6 +1,6 @@
 import {MouseEvent as ReactMouseEvent} from 'react';
 import {ExternalLinkType, siteConfig} from '../config/site';
-import {smoothScrollToHash} from '../lib/smoothScroll';
+import {usePlatform} from '../context/PlatformContext';
 import {ActionLink} from './ActionLink';
 import {MapleLogo} from './CirrusLogo';
 
@@ -8,28 +8,16 @@ interface FooterProps {
   onExternalAction: (type: ExternalLinkType) => void;
 }
 
-const footerSectionLinks = [
-  {label: 'Mods', href: '#mods'},
-  {label: 'Performance', href: '#performance'},
-  {label: 'Reviews', href: '#reviews'},
-  {label: 'Launcher', href: '#launcher'},
-  {label: 'Download', href: '#download'},
-  {label: 'FAQ', href: '#faq'},
-  {label: 'Team', href: '#team'},
-];
-
 export function Footer({onExternalAction}: FooterProps) {
-  const handleAnchorClick = (
-    event: ReactMouseEvent<HTMLAnchorElement>,
-    href: string
-  ) => {
-    if (smoothScrollToHash(href, 72)) {
-      event.preventDefault();
-    }
+  const {navigate} = usePlatform();
+
+  const handleAnchor = (event: ReactMouseEvent<HTMLAnchorElement>, hash: string) => {
+    event.preventDefault();
+    navigate('home', 'overview', hash);
   };
 
   return (
-    <footer className="border-t border-[#E25303]/[0.12] bg-white/45 py-12 backdrop-blur-xs dark:border-white/[0.12] dark:bg-[#220B01]/80">
+    <footer className="border-t border-[#E25303]/12 bg-white/75 py-12 backdrop-blur-xs dark:border-white/[0.08] dark:bg-[#190801]/80">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col items-start justify-between gap-8 sm:flex-row sm:items-center">
           <div className="flex items-center gap-3">
@@ -38,23 +26,47 @@ export function Footer({onExternalAction}: FooterProps) {
               <span className="block font-display text-sm font-bold text-slate-950 dark:text-white">
                 {siteConfig.brand.name}
               </span>
-              <span className="block text-xs text-slate-600 dark:text-[#F4D9CA]">
-                Built for performance and cleaner Minecraft customization.
+              <span className="block text-xs text-slate-600 dark:text-[#E8C5B3]">
+                Open-source performance client &amp; Maple Account platform.
               </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-6 text-xs font-semibold text-slate-600 dark:text-[#F4D9CA]">
-            {footerSectionLinks.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                onClick={(event) => handleAnchorClick(event, link.href)}
-                className="transition-colors hover:text-[#E25303] dark:hover:text-white"
-              >
-                {link.label}
-              </a>
-            ))}
+          <div className="flex flex-wrap items-center gap-5 text-xs font-semibold text-slate-600 dark:text-[#E8C5B3]">
+            <a
+              href="/#features"
+              onClick={(e) => handleAnchor(e, '#features')}
+              className="transition-colors hover:text-[#E25303] dark:hover:text-white"
+            >
+              Features
+            </a>
+            <a
+              href="/#download"
+              onClick={(e) => handleAnchor(e, '#download')}
+              className="transition-colors hover:text-[#E25303] dark:hover:text-white"
+            >
+              Download
+            </a>
+            <a
+              href="/shards"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('shards');
+              }}
+              className="transition-colors hover:text-[#E25303] dark:hover:text-white"
+            >
+              Maple Shards
+            </a>
+            <a
+              href="/account"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('account');
+              }}
+              className="transition-colors hover:text-[#E25303] dark:hover:text-white"
+            >
+              Account
+            </a>
             <ActionLink
               linkType="discord"
               onMissingLink={onExternalAction}
@@ -65,9 +77,14 @@ export function Footer({onExternalAction}: FooterProps) {
           </div>
         </div>
 
-        <div className="mt-8 border-t border-slate-900/[0.07] pt-6 text-xs text-slate-500 dark:border-white/[0.1] dark:text-[#F4D9CA]/80">
-          Not an official Minecraft product. Not approved by or associated with Mojang or
-          Microsoft.
+        <div className="mt-8 flex flex-col justify-between gap-2 border-t border-slate-900/[0.06] pt-6 text-xs text-slate-500 sm:flex-row dark:border-white/[0.08] dark:text-[#C99B83]">
+          <span>
+            Not an official Minecraft product. Not approved by or associated with Mojang or
+            Microsoft.
+          </span>
+          <span>
+            Maple Shards is an internal platform virtual currency, not a cryptocurrency.
+          </span>
         </div>
       </div>
     </footer>

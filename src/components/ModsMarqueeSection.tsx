@@ -118,11 +118,11 @@ function MarqueeCard({mod, index}: {mod: MarqueeMod; index: number}) {
   const delayClass = FLOAT_DELAYS[index % FLOAT_DELAYS.length];
   return (
     <div className={`cirrus-float-soft ${delayClass} shrink-0 pr-4`}>
-      <div className="relative flex w-56 flex-col overflow-hidden rounded-2xl border border-[#E25303]/14 bg-white/85 shadow-[0_12px_30px_rgba(226,83,3,0.09)] backdrop-blur-md transition-transform duration-200 hover:-translate-y-1 sm:w-64 dark:border-white/[0.14] dark:bg-[#220B02]/92 dark:shadow-[0_12px_30px_rgba(0,0,0,0.45)]">
+      <div className="relative flex w-56 flex-col overflow-hidden rounded-2xl border border-[#E25303]/15 bg-white/90 shadow-[0_12px_30px_rgba(15,23,42,0.06)] backdrop-blur-md transition-transform duration-200 hover:-translate-y-1 sm:w-64 dark:border-white/[0.12] dark:bg-[#2E1001]/90 dark:shadow-[0_12px_30px_rgba(0,0,0,0.45)]">
         <span
           aria-hidden="true"
           className={`absolute top-3 right-3 h-2 w-2 rounded-full ${
-            mod.bundled ? 'bg-[#E25303]' : 'bg-slate-300 dark:bg-[#7A503B]'
+            mod.bundled ? 'bg-[#E25303] dark:bg-[#FF8A47]' : 'bg-slate-300 dark:bg-white/25'
           }`}
         />
         <div className="flex h-24 items-center justify-center p-4">
@@ -137,8 +137,8 @@ function MarqueeCard({mod, index}: {mod: MarqueeMod; index: number}) {
         <div
           className={`flex min-h-[42px] items-center justify-center px-3 py-2 text-center text-xs font-semibold ${
             mod.bundled
-              ? 'bg-[#E25303] text-white'
-              : 'bg-[#FDE7D9]/85 text-slate-800 dark:bg-white/[0.06] dark:text-[#E2E8F0]'
+              ? 'bg-[#E25303] text-white dark:bg-[#E25303] dark:text-white'
+              : 'bg-[#FFF3EC] text-slate-800 dark:bg-[#3E1603] dark:text-[#F4D9CA]'
           }`}
         >
           <span className="line-clamp-2 leading-tight">{mod.name}</span>

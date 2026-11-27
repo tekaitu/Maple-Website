@@ -1,28 +1,19 @@
 import {useEffect, useState} from 'react';
-import {ExternalLinkType} from './config/site';
-import {initSmoothWheelScrolling} from './lib/smoothScroll';
 import {ActionNoticeModal} from './components/ActionNoticeModal';
-import {BetaApplicationModal} from './components/BetaApplicationModal';
-import {ChangelogSection} from './components/ChangelogSection';
-import {CommunityStats} from './components/CommunityStats';
-import {DiscordSection} from './components/DiscordSection';
-import {DownloadSection} from './components/DownloadSection';
-import {FaqSection} from './components/FaqSection';
-import {Features} from './components/Features';
+import {BackendActionModal} from './components/BackendActionModal';
 import {Footer} from './components/Footer';
-import {Hero} from './components/Hero';
-import {LauncherSection} from './components/LauncherSection';
-import {ModsMarqueeSection} from './components/ModsMarqueeSection';
 import {Navbar} from './components/Navbar';
-import {PerformanceSection} from './components/PerformanceSection';
-import {ReviewsSection} from './components/ReviewsSection';
 import {ScrollProgressBar} from './components/ScrollProgressBar';
-import {Showcase} from './components/Showcase';
-import {TeamSection} from './components/TeamSection';
+import {ExternalLinkType} from './config/site';
+import {PlatformProvider, usePlatform} from './context/PlatformContext';
+import {initSmoothWheelScrolling} from './lib/smoothScroll';
+import {AccountPage} from './pages/AccountPage';
+import {HomePage} from './pages/HomePage';
+import {ShardsPage} from './pages/ShardsPage';
 
-export function App() {
+function PlatformShell() {
+  const {route} = usePlatform();
   const [activeModalLink, setActiveModalLink] = useState<ExternalLinkType | null>(null);
-  const [betaModalOpen, setBetaModalOpen] = useState(false);
   const [isDark, setIsDark] = useState(false);
 
   useEffect(() => {
@@ -33,48 +24,36 @@ export function App() {
     return initSmoothWheelScrolling();
   }, []);
 
-  const openBetaModal = () => setBetaModalOpen(true);
-
   return (
-    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,#FFF8F3_0%,#FFE6D8_45%,#FFF2EA_100%)] text-slate-900 transition-colors duration-200 dark:bg-[radial-gradient(ellipse_at_top,#8A3202_0%,#592001_48%,#331100_100%)] dark:text-white">
+    <div className="flex min-h-screen flex-col bg-[radial-gradient(ellipse_at_top,#FFFFFF_0%,#FFF3EC_55%,#FFE6D8_100%)] text-slate-900 transition-colors duration-200 dark:bg-[radial-gradient(ellipse_at_top,#3E1603_0%,#2A0E01_52%,#220B02_100%)] dark:text-white">
       <ScrollProgressBar />
       <Navbar
         onExternalAction={setActiveModalLink}
-        onApplyBeta={openBetaModal}
         isDark={isDark}
         onToggleTheme={() => setIsDark((prev) => !prev)}
       />
-      <main>
-        <Hero onExternalAction={setActiveModalLink} onApplyBeta={openBetaModal} />
-        <ModsMarqueeSection />
-        <PerformanceSection />
-        <ReviewsSection />
-        <LauncherSection />
-        <Features />
-        <Showcase />
-        <CommunityStats />
-        <DownloadSection
-          onExternalAction={setActiveModalLink}
-          onApplyBeta={openBetaModal}
-        />
-        <DiscordSection onExternalAction={setActiveModalLink} />
-        <TeamSection />
-        <ChangelogSection
-          onExternalAction={setActiveModalLink}
-          onApplyBeta={openBetaModal}
-        />
-        <FaqSection />
+
+      <main className="flex-1 pt-16">
+        {route.page === 'home' && <HomePage onExternalAction={setActiveModalLink} />}
+        {route.page === 'shards' && <ShardsPage />}
+        {route.page === 'account' && <AccountPage />}
       </main>
+
       <Footer onExternalAction={setActiveModalLink} />
-      <BetaApplicationModal
-        isOpen={betaModalOpen}
-        onClose={() => setBetaModalOpen(false)}
-      />
+      <BackendActionModal />
       <ActionNoticeModal
         activeLinkType={activeModalLink}
         onClose={() => setActiveModalLink(null)}
       />
     </div>
+  );
+}
+
+export function App() {
+  return (
+    <PlatformProvider>
+      <PlatformShell />
+    </PlatformProvider>
   );
 }
 

@@ -12,13 +12,9 @@ const BETA_DOWNLOAD_NOTICE =
 
 interface DownloadSectionProps {
   onExternalAction: (type: ExternalLinkType) => void;
-  onApplyBeta: () => void;
 }
 
-export function DownloadSection({
-  onExternalAction,
-  onApplyBeta,
-}: DownloadSectionProps) {
+export function DownloadSection({onExternalAction}: DownloadSectionProps) {
   const [latestReleaseTag, setLatestReleaseTag] = useState<string | null>(null);
   const [assetName, setAssetName] = useState<string | null>(null);
 
@@ -58,31 +54,31 @@ export function DownloadSection({
           <Reveal delay={0.05}>
             <div className="cirrus-float-soft cirrus-float-delay-1 h-full">
               <TiltCard>
-              <div className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/15 bg-white/88 p-6 shadow-[0_14px_36px_rgba(226,83,3,0.1)] transition-colors duration-150 hover:border-[#E25303]/50 sm:p-8 dark:border-white/[0.14] dark:bg-[#220B02]/92 dark:shadow-[0_14px_36px_rgba(0,0,0,0.45)]">
+              <div className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/18 bg-white/92 p-6 shadow-[0_14px_36px_rgba(15,23,42,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 sm:p-8 dark:border-white/[0.12] dark:bg-[#2E1001]/90 dark:shadow-[0_14px_36px_rgba(0,0,0,0.45)]">
                 <div>
                   <div className="flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E25303]/25 bg-[#FFF1E8] text-[#E25303] dark:border-[#E25303]/40 dark:bg-[#381402] dark:text-[#FF9E66]">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E25303]/20 bg-[#FFF3EC] text-[#E25303] dark:border-white/15 dark:bg-[#3E1603] dark:text-[#FFB58A]">
                         <WindowsIcon className="h-5 w-5" />
                       </div>
                       <div>
-                        <h3 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+                        <h3 className="font-display text-xl font-bold text-slate-950 dark:text-white">
                           Windows
                         </h3>
-                        <p className="text-xs text-slate-500 dark:text-[#E8C5B3]">
+                        <p className="text-xs text-slate-500 dark:text-[#C99B83]">
                           Windows 10 / 11 (64-bit)
                           {latestReleaseTag ? ` · ${latestReleaseTag}` : ''}
                         </p>
                       </div>
                     </div>
 
-                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-emerald-500/35 bg-emerald-50 px-2.5 py-1 text-xs font-semibold tracking-wide text-emerald-700 dark:border-emerald-400/35 dark:bg-emerald-950/60 dark:text-emerald-300">
+                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-red-500/30 bg-red-50 px-2.5 py-1 text-xs font-semibold tracking-wide text-red-700 dark:border-red-400/35 dark:bg-red-950/50 dark:text-red-300">
                       <Bug className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>BETA ACCESS</span>
                     </span>
                   </div>
 
-                  <p className="mt-5 text-sm leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+                  <p className="mt-5 text-sm leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
                     Windows builds are currently open to approved Beta Testers. Apply in our Discord{' '}
                     <strong className="font-semibold text-slate-900 dark:text-white">
                       #support
@@ -91,38 +87,27 @@ export function DownloadSection({
                   </p>
                 </div>
 
-                <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-slate-900/[0.08] pt-6 dark:border-white/[0.1]">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <span
-                      title={BETA_DOWNLOAD_NOTICE}
-                      className="group/dl relative inline-flex cursor-not-allowed"
-                    >
-                      <button
-                        type="button"
-                        disabled
-                        aria-disabled="true"
-                        className="pointer-events-none inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#E25303] px-5 py-2.5 text-sm font-semibold text-white opacity-60 shadow-[0_8px_22px_rgba(226,83,3,0.28)] dark:bg-white dark:text-black dark:shadow-[0_8px_22px_rgba(255,255,255,0.12)]"
-                      >
-                        <WindowsIcon className="h-4 w-4 shrink-0" />
-                        <span>Download for Windows</span>
-                      </button>
-                      <span
-                        role="tooltip"
-                        className="pointer-events-none invisible absolute bottom-full left-1/2 z-50 mb-2.5 w-64 -translate-x-1/2 rounded-xl border border-[#E25303]/20 bg-white px-3.5 py-2 text-center text-xs font-medium leading-snug text-slate-800 opacity-0 shadow-xl transition-all duration-150 group-hover/dl:visible group-hover/dl:opacity-100 dark:border-white/[0.16] dark:bg-[#220B02] dark:text-[#FCEFE8]"
-                      >
-                        {BETA_DOWNLOAD_NOTICE}
-                      </span>
-                    </span>
-
+                <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-slate-900/[0.06] pt-6 dark:border-white/[0.08]">
+                  <span
+                    title={BETA_DOWNLOAD_NOTICE}
+                    className="group/dl relative inline-flex cursor-not-allowed"
+                  >
                     <button
                       type="button"
-                      onClick={onApplyBeta}
-                      className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-700 transition-all duration-150 hover:bg-emerald-600 hover:text-white active:translate-y-px dark:border-emerald-400/35 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-500 dark:hover:text-slate-950"
+                      disabled
+                      aria-disabled="true"
+                      className="pointer-events-none inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#E25303] px-5 py-2.5 text-sm font-semibold text-white opacity-60 shadow-[0_8px_22px_rgba(226,83,3,0.28)] dark:bg-white dark:text-black dark:shadow-[0_8px_22px_rgba(255,255,255,0.12)]"
                     >
-                      <Bug className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>Apply for Beta Tester</span>
+                      <WindowsIcon className="h-4 w-4 shrink-0" />
+                      <span>Download for Windows</span>
                     </button>
-                  </div>
+                    <span
+                      role="tooltip"
+                      className="pointer-events-none invisible absolute bottom-full left-1/2 z-50 mb-2.5 w-64 -translate-x-1/2 rounded-xl border border-slate-900/10 bg-slate-950 px-3.5 py-2 text-center text-xs font-medium leading-snug text-white opacity-0 shadow-xl transition-all duration-150 group-hover/dl:visible group-hover/dl:opacity-100 dark:border-white/15 dark:bg-[#1E0A02]"
+                    >
+                      {BETA_DOWNLOAD_NOTICE}
+                    </span>
+                  </span>
 
                   {assetName && (
                     <span className="font-mono text-xs text-slate-500 dark:text-[#C99B83]">
@@ -139,41 +124,41 @@ export function DownloadSection({
           <Reveal delay={0.1}>
             <div className="cirrus-float-soft cirrus-float-delay-3 h-full">
               <TiltCard>
-              <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-900/[0.08] bg-white/80 p-6 shadow-[0_12px_32px_rgba(15,23,42,0.05)] transition-colors duration-150 hover:border-[#E25303]/35 sm:p-8 dark:border-white/[0.14] dark:bg-[#220B02]/92 dark:shadow-[0_12px_32px_rgba(0,0,0,0.4)]">
+              <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/85 p-6 shadow-[0_12px_32px_rgba(15,23,42,0.05)] transition-colors duration-150 hover:border-[#E25303]/35 sm:p-8 dark:border-white/[0.1] dark:bg-[#2E1001]/85 dark:shadow-[0_12px_32px_rgba(0,0,0,0.4)]">
                 <div>
                   <div className="flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-900/[0.08] bg-slate-100 text-slate-600 dark:border-white/12 dark:bg-[#381402] dark:text-[#E8C5B3]">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-900/10 bg-slate-100 text-slate-600 dark:border-white/[0.12] dark:bg-[#3E1603] dark:text-[#E8C5B3]">
                         <LinuxIcon className="h-5 w-5" />
                       </div>
                       <div>
-                        <h3 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+                        <h3 className="font-display text-xl font-bold text-slate-950 dark:text-white">
                           Linux
                         </h3>
-                        <p className="text-xs text-slate-500 dark:text-[#E8C5B3]">
+                        <p className="text-xs text-slate-500 dark:text-[#C99B83]">
                           x86_64 Desktop Distributions
                         </p>
                       </div>
                     </div>
 
-                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-slate-900/[0.08] bg-slate-100 px-2.5 py-1 text-xs font-semibold tracking-wide text-slate-600 dark:border-white/12 dark:bg-[#381402] dark:text-[#E8C5B3]">
+                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-slate-900/10 bg-slate-100 px-2.5 py-1 text-xs font-semibold tracking-wide text-slate-600 dark:border-white/[0.12] dark:bg-[#3E1603] dark:text-[#F4D9CA]">
                       <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>COMING SOON</span>
                     </span>
                   </div>
 
-                  <p className="mt-5 text-sm leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+                  <p className="mt-5 text-sm leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
                     Native Linux support is still in development. A Linux build is not yet
                     available for download and will be unlocked here once testing is complete.
                   </p>
                 </div>
 
-                <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-slate-900/[0.08] pt-6 dark:border-white/[0.1]">
+                <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-slate-900/[0.06] pt-6 dark:border-white/[0.08]">
                   <button
                     type="button"
                     disabled
                     aria-disabled="true"
-                    className="inline-flex whitespace-nowrap shrink-0 cursor-not-allowed items-center gap-2.5 rounded-xl border border-slate-900/[0.07] bg-slate-100 px-5 py-2.5 text-sm font-semibold text-slate-400 dark:border-white/[0.08] dark:bg-[#331507]/70 dark:text-[#E8C5B3]/55"
+                    className="inline-flex whitespace-nowrap shrink-0 cursor-not-allowed items-center gap-2.5 rounded-xl border border-slate-900/10 bg-slate-100 px-5 py-2.5 text-sm font-semibold text-slate-400 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-[#C99B83]/60"
                   >
                     <LinuxIcon className="h-4 w-4 shrink-0" />
                     <span>Linux Build Unavailable</span>
@@ -182,7 +167,7 @@ export function DownloadSection({
                   <ActionLink
                     linkType="discord"
                     onMissingLink={onExternalAction}
-                    className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-xl border border-slate-900/[0.1] bg-white px-4 py-2.5 text-sm font-semibold text-[#E25303] transition-all duration-150 hover:border-[#E25303]/45 hover:bg-[#FFF1E8] active:translate-y-px dark:border-white/15 dark:bg-[#381402] dark:text-[#FF9E66] dark:hover:text-white"
+                    className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2.5 text-sm font-semibold text-[#E25303] transition-all duration-150 hover:border-[#E25303]/45 hover:bg-[#FFF3EC] active:translate-y-px dark:border-white/15 dark:bg-[#381402] dark:text-[#FFB58A] dark:hover:text-white"
                   >
                     <DiscordIcon className="h-4 w-4 shrink-0" />
                     <span>Follow progress on Discord</span>
