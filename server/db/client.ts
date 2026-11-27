@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
-import type {SQLInputValue} from 'node:sqlite';
+import type {DatabaseSync, SQLInputValue} from 'node:sqlite';
 import {Pool} from 'pg';
 import type {PoolClient} from 'pg';
 import type {ServerConfig} from '../config/env.ts';
@@ -38,13 +37,14 @@ function convertPostgresPlaceholdersToSqlite(
   return {sql: convertedSql, params: expanded};
 }
 
-function createSqliteExecutor(db: DatabaseSync): SqlExecutor {
+function createSqliteExecutor(getDb: () => Promise<DatabaseSync>): SqlExecutor {
   return {
     dialect: 'sqlite',
     async queryAll<T extends Record<string, unknown>>(
       sql: string,
       params: SqlParam[] = [],
     ): Promise<T[]> {
+      const db = await getDb();
       const prepared = convertPostgresPlaceholdersToSqlite(sql, params);
       const stmt = db.prepare(prepared.sql);
       return stmt.all(...prepared.params) as T[];
@@ -53,12 +53,14 @@ function createSqliteExecutor(db: DatabaseSync): SqlExecutor {
       sql: string,
       params: SqlParam[] = [],
     ): Promise<T | null> {
+      const db = await getDb();
       const prepared = convertPostgresPlaceholdersToSqlite(sql, params);
       const stmt = db.prepare(prepared.sql);
       const row = stmt.get(...prepared.params) as T | undefined;
       return row ?? null;
     },
     async execute(sql: string, params: SqlParam[] = []): Promise<{rowCount: number}> {
+      const db = await getDb();
       const prepared = convertPostgresPlaceholdersToSqlite(sql, params);
       const stmt = db.prepare(prepared.sql);
       const result = stmt.run(...prepared.params);
@@ -126,18 +128,29 @@ export function createDatabase(config: ServerConfig): MapleDatabase {
     };
   }
 
-  if (config.sqlitePath !== ':memory:') {
-    fs.mkdirSync(path.dirname(config.sqlitePath), {recursive: true});
-  }
-  const sqlite = new DatabaseSync(config.sqlitePath);
-  sqlite.exec('PRAGMA journal_mode = WAL;');
-  sqlite.exec('PRAGMA foreign_keys = ON;');
-  sqlite.exec('PRAGMA busy_timeout = 5000;');
+  let sqlitePromise: Promise<DatabaseSync> | null = null;
+  const getSqlite = () => {
+    if (!sqlitePromise) {
+      sqlitePromise = (async () => {
+        const {DatabaseSync} = await import('node:sqlite');
+        if (config.sqlitePath !== ':memory:') {
+          fs.mkdirSync(path.dirname(config.sqlitePath), {recursive: true});
+        }
+        const sqlite = new DatabaseSync(config.sqlitePath);
+        sqlite.exec('PRAGMA journal_mode = WAL;');
+        sqlite.exec('PRAGMA foreign_keys = ON;');
+        sqlite.exec('PRAGMA busy_timeout = 5000;');
+        return sqlite;
+      })();
+    }
+    return sqlitePromise;
+  };
 
-  const rootExec = createSqliteExecutor(sqlite);
+  const rootExec = createSqliteExecutor(getSqlite);
   return {
     ...rootExec,
     async transaction<T>(fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
+      const sqlite = await getSqlite();
       sqlite.exec('BEGIN IMMEDIATE');
       try {
         const result = await fn(rootExec);
@@ -149,7 +162,10 @@ export function createDatabase(config: ServerConfig): MapleDatabase {
       }
     },
     async close(): Promise<void> {
-      sqlite.close();
+      if (sqlitePromise) {
+        const sqlite = await sqlitePromise;
+        sqlite.close();
+      }
     },
   };
 }

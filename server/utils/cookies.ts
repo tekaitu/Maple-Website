@@ -109,6 +109,7 @@ function isOriginAllowed(originOrReferer: string, req: Request, config: ServerCo
     if (
       parsed.hostname === 'mapleclient.net' ||
       parsed.hostname.endsWith('.mapleclient.net') ||
+      parsed.hostname.endsWith('.vercel.app') ||
       parsed.hostname.endsWith('.run.app') ||
       parsed.hostname === 'localhost' ||
       parsed.hostname === '127.0.0.1'

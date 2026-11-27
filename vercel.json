@@ -20,7 +20,19 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|\\.well-known/).*)",
+      "source": "/api/(.*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/auth-response",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/auth-response/",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/((?!api/|\\.well-known/|auth-response).*)",
       "destination": "/index.html"
     }
   ]

@@ -113,6 +113,7 @@ function isAllowedOAuthOrigin(origin: string): boolean {
     return (
       host === 'mapleclient.net' ||
       host.endsWith('.mapleclient.net') ||
+      host.endsWith('.vercel.app') ||
       host.endsWith('.run.app') ||
       host === 'localhost' ||
       host === '127.0.0.1'
@@ -228,15 +229,34 @@ export function PlatformProvider({children}: {children: ReactNode}) {
 
   const startOAuthFlow = useCallback(
     async (provider: 'discord' | 'microsoft', mode: 'login' | 'link'): Promise<AuthResult> => {
-      const startRes = await apiRequest<{
-        configured?: boolean;
-        authorizationUrl?: string;
-        redirectUri?: string;
-        requiredEnv?: string[];
-      }>(`/api/v1/oauth/${provider}/start`, {
-        method: 'POST',
-        body: JSON.stringify({mode}),
-      });
+      let startRes: {
+        status: number;
+        ok: boolean;
+        data: {
+          configured?: boolean;
+          authorizationUrl?: string;
+          redirectUri?: string;
+          requiredEnv?: string[];
+          error?: string;
+        };
+      };
+
+      try {
+        startRes = await apiRequest<{
+          configured?: boolean;
+          authorizationUrl?: string;
+          redirectUri?: string;
+          requiredEnv?: string[];
+        }>(`/api/v1/oauth/${provider}/start`, {
+          method: 'POST',
+          body: JSON.stringify({mode}),
+        });
+      } catch {
+        return {
+          ok: false,
+          error: 'Could not reach the Maple authentication server. Please try again.',
+        };
+      }
 
       if (!startRes.ok || !startRes.data.authorizationUrl) {
         if (startRes.status === 503 && startRes.data.configured === false) {
@@ -250,7 +270,12 @@ export function PlatformProvider({children}: {children: ReactNode}) {
             },
           };
         }
-        return {ok: false, error: startRes.data.error ?? 'Could not start OAuth authorization.'};
+        return {
+          ok: false,
+          error:
+            startRes.data.error ??
+            `Could not start OAuth authorization (HTTP ${startRes.status}).`,
+        };
       }
 
       const authUrl = startRes.data.authorizationUrl;

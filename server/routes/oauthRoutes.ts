@@ -130,7 +130,15 @@ function resolveCallbackUrl(req: Request, config: ServerConfig, configuredUri: s
       req.headers['x-forwarded-proto'].split(',')[0].trim() === 'https')
       ? 'https'
       : 'http';
-  if (host.includes('localhost') || host.includes('127.0.0.1') || host.endsWith('.run.app')) {
+  const hostname = host.split(':')[0].toLowerCase();
+  if (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname.endsWith('.run.app') ||
+    hostname.endsWith('.vercel.app') ||
+    hostname === 'mapleclient.net' ||
+    hostname === 'www.mapleclient.net'
+  ) {
     return `${proto}://${host}${pathSuffix}`;
   }
   return configuredUri || `${config.appUrl}${pathSuffix}`;

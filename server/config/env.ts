@@ -78,7 +78,10 @@ export function loadServerConfig(): ServerConfig {
   const isProduction = nodeEnv === 'production';
   const port = Number.parseInt(process.env.PORT ?? '3000', 10) || 3000;
 
-  const rawAppUrl = cleanEnv(process.env.APP_URL) ?? `http://localhost:${port}`;
+  const vercelHost = cleanEnv(process.env.VERCEL_URL);
+  const rawAppUrl =
+    cleanEnv(process.env.APP_URL) ??
+    (vercelHost ? `https://${vercelHost}` : `http://localhost:${port}`);
   const appUrl = rawAppUrl.replace(/\/+$/, '');
 
   const configuredSessionSecret = cleanEnv(process.env.SESSION_SECRET);
@@ -101,7 +104,10 @@ export function loadServerConfig(): ServerConfig {
   const databaseUrl = cleanEnv(process.env.DATABASE_URL);
   const databaseSsl = cleanEnv(process.env.DATABASE_SSL) !== 'false';
   const sqlitePath =
-    cleanEnv(process.env.MAPLE_DB_PATH) ?? path.resolve(process.cwd(), 'data', 'maple.sqlite');
+    cleanEnv(process.env.MAPLE_DB_PATH) ??
+    (process.env.VERCEL
+      ? '/tmp/maple.sqlite'
+      : path.resolve(process.cwd(), 'data', 'maple.sqlite'));
 
   const discordClientId = cleanEnv(process.env.DISCORD_CLIENT_ID);
   const discordClientSecret = cleanEnv(process.env.DISCORD_CLIENT_SECRET);

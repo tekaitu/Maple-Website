@@ -17,5 +17,5 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["src", "server", "server.ts"]
+  "include": ["src", "server", "api", "server.ts"]
 }

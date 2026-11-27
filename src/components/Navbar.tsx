@@ -149,7 +149,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
     <header
       className={`fixed z-50 transition-all duration-200 ${
         isScrolled
-          ? 'top-3 left-1/2 w-fit max-w-[calc(100vw-1.25rem)] -translate-x-1/2 rounded-2xl border border-slate-900/12 bg-white/95 shadow-[0_14px_38px_rgba(15,23,42,0.14)] backdrop-blur-xl dark:border-white/[0.14] dark:bg-[#170802]/95 dark:shadow-[0_16px_44px_rgba(0,0,0,0.68)]'
+          ? 'top-3 left-1/2 w-fit max-w-[calc(100vw-1.25rem)] -translate-x-1/2 rounded-full border border-white/65 bg-white/55 shadow-[0_12px_36px_rgba(15,23,42,0.14),inset_0_1px_0_rgba(255,255,255,0.85)] ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 dark:border-white/[0.16] dark:bg-[#190802]/58 dark:ring-white/[0.06] dark:shadow-[0_16px_44px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.16)]'
           : 'top-0 right-0 left-0 border-b border-[#E25303]/12 bg-[#FFF3EC]/85 backdrop-blur-md dark:border-white/[0.1] dark:bg-[#220B02]/88'
       }`}
     >
@@ -167,7 +167,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
           aria-label={siteConfig.brand.name}
           className={`flex shrink-0 items-center text-slate-950 dark:text-white ${
             isScrolled
-              ? 'h-8 w-8 justify-center rounded-full border border-[#E25303]/20 bg-[#FFF3EC] transition-transform hover:scale-105 dark:border-white/15 dark:bg-white/10'
+              ? 'h-8 w-8 justify-center rounded-full border border-white/70 bg-white/65 shadow-xs transition-transform hover:scale-105 dark:border-white/18 dark:bg-white/[0.1]'
               : 'gap-2.5'
           }`}
         >
@@ -182,11 +182,11 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
         {isScrolled && (
           <span
             aria-hidden="true"
-            className="hidden h-5 w-px shrink-0 bg-slate-900/10 md:block dark:bg-white/12"
+            className="hidden h-5 w-px shrink-0 bg-slate-900/12 md:block dark:bg-white/16"
           />
         )}
 
-        {/* Top selecting bar: full text at top, minimizes smoothly into compact dock icons on scroll */}
+        {/* Top selecting bar: full text at top, minimizes smoothly into compact glass dock icons on scroll */}
         <nav
           className={`hidden items-center md:flex ${
             isScrolled ? 'gap-1' : 'gap-5 lg:gap-7'
@@ -204,7 +204,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 title={item.label}
                 className={`group relative shrink-0 transition-colors duration-150 ${
                   isScrolled
-                    ? 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-900/6 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-white/10 dark:hover:text-[#FFB58A]'
+                    ? 'inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-white/[0.12] dark:hover:text-[#FFB58A]'
                     : 'whitespace-nowrap text-sm font-medium text-slate-700 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:text-white'
                 }`}
               >
@@ -213,7 +213,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                     <Icon className="h-4 w-4" aria-hidden="true" />
                     <span
                       role="tooltip"
-                      className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-md border border-slate-900/10 bg-white px-2 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-md transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+                      className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#1D0902]/88 dark:text-white"
                     >
                       {item.label}
                     </span>
@@ -233,10 +233,10 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             title="Maple Shards"
             className={`group relative shrink-0 transition-colors duration-150 ${
               isScrolled
-                ? `inline-flex h-8 w-8 items-center justify-center rounded-lg ${
+                ? `inline-flex h-8 w-8 items-center justify-center rounded-full ${
                     route.page === 'shards'
-                      ? 'bg-[#E25303]/12 dark:bg-[#FF8A47]/15'
-                      : 'hover:bg-slate-900/6 dark:hover:bg-white/10'
+                      ? 'bg-[#E25303]/16 dark:bg-[#FF8A47]/20'
+                      : 'hover:bg-white/65 dark:hover:bg-white/[0.12]'
                   }`
                 : `inline-flex items-center gap-2 whitespace-nowrap text-sm ${
                     route.page === 'shards'
@@ -249,7 +249,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             {isScrolled ? (
               <span
                 role="tooltip"
-                className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-md border border-slate-900/10 bg-white px-2 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-md transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+                className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#1D0902]/88 dark:text-white"
               >
                 Maple Shards
               </span>
@@ -262,11 +262,11 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
         {isScrolled && (
           <span
             aria-hidden="true"
-            className="hidden h-5 w-px shrink-0 bg-slate-900/10 md:block dark:bg-white/12"
+            className="hidden h-5 w-px shrink-0 bg-slate-900/12 md:block dark:bg-white/16"
           />
         )}
 
-        {/* Side Utilities: Bell, Theme, Discord (top), and Compact Account Chip (minimized) / Profile Icon (top) */}
+        {/* Side Utilities: Bell, Theme, Discord (top), and Frosted Glass Account Chip (minimized) / Profile Icon (top) */}
         <div className="hidden items-center gap-1.5 md:flex">
           <button
             type="button"
@@ -274,17 +274,17 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             aria-expanded={announcementOpen}
             aria-label="Open announcements"
             title="Announcements"
-            className={`relative inline-flex shrink-0 items-center justify-center rounded-lg border transition-colors ${
+            className={`relative inline-flex shrink-0 items-center justify-center border transition-colors ${
               isScrolled
-                ? 'h-8 w-8 border-slate-900/10 bg-slate-50/90 text-slate-700 hover:bg-white hover:text-[#E25303] dark:border-white/14 dark:bg-white/[0.06] dark:text-[#F4D9CA] dark:hover:bg-white/[0.12] dark:hover:text-white'
-                : 'h-9 w-9 border-slate-900/10 bg-white/85 text-slate-700 shadow-xs hover:bg-white hover:text-[#E25303] dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA] dark:hover:bg-[#421702] dark:hover:text-white'
+                ? 'h-8 w-8 rounded-full border-white/65 bg-white/50 text-slate-700 hover:bg-white/80 hover:text-[#E25303] dark:border-white/15 dark:bg-white/[0.08] dark:text-[#F4D9CA] dark:hover:bg-white/[0.16] dark:hover:text-white'
+                : 'h-9 w-9 rounded-lg border-slate-900/10 bg-white/85 text-slate-700 shadow-xs hover:bg-white hover:text-[#E25303] dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA] dark:hover:bg-[#421702] dark:hover:text-white'
             }`}
           >
             <Bell className="h-4 w-4" />
             {hasAnyActiveAnnouncement && !hasReadAnnouncement && (
               <span
                 aria-hidden="true"
-                className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#170802]"
+                className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#190802]"
               />
             )}
           </button>
@@ -294,10 +294,10 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             onClick={onToggleTheme}
             aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
             title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            className={`inline-flex shrink-0 items-center justify-center rounded-lg border transition-colors ${
+            className={`inline-flex shrink-0 items-center justify-center border transition-colors ${
               isScrolled
-                ? 'h-8 w-8 border-slate-900/10 bg-slate-50/90 text-slate-700 hover:bg-white hover:text-[#E25303] dark:border-white/14 dark:bg-white/[0.06] dark:text-[#F4D9CA] dark:hover:bg-white/[0.12] dark:hover:text-white'
-                : 'h-9 w-9 border-slate-900/10 bg-white/85 text-slate-700 shadow-xs hover:bg-white hover:text-[#E25303] dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA] dark:hover:bg-[#421702] dark:hover:text-white'
+                ? 'h-8 w-8 rounded-full border-white/65 bg-white/50 text-slate-700 hover:bg-white/80 hover:text-[#E25303] dark:border-white/15 dark:bg-white/[0.08] dark:text-[#F4D9CA] dark:hover:bg-white/[0.16] dark:hover:text-white'
+                : 'h-9 w-9 rounded-lg border-slate-900/10 bg-white/85 text-slate-700 shadow-xs hover:bg-white hover:text-[#E25303] dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA] dark:hover:bg-[#421702] dark:hover:text-white'
             }`}
           >
             {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -324,14 +324,14 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 ? `${account.linkedMinecraft?.currentUsername ?? `@${account.handle}`} · ${account.shardsBalance.toLocaleString()} Shards`
                 : 'Sign in with Microsoft'
             }
-            className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg border transition-colors ${
+            className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden border transition-colors ${
               isScrolled
-                ? `h-8 gap-1.5 px-2 text-xs font-semibold ${
+                ? `h-8 gap-1.5 rounded-full px-2.5 text-xs font-semibold ${
                     route.page === 'account'
-                      ? 'border-[#E25303]/60 bg-[#FFF3EC] text-[#E25303] dark:border-[#FFB58A]/50 dark:bg-[#381402] dark:text-white'
-                      : 'border-slate-900/12 bg-slate-50/90 text-slate-900 hover:border-[#E25303]/40 hover:bg-white dark:border-white/14 dark:bg-white/[0.06] dark:text-white dark:hover:border-[#FFB58A]/45 dark:hover:bg-white/[0.12]'
+                      ? 'border-[#E25303]/55 bg-[#FFF3EC]/85 text-[#E25303] dark:border-[#FFB58A]/50 dark:bg-white/[0.16] dark:text-white'
+                      : 'border-white/65 bg-white/55 text-slate-900 hover:border-[#E25303]/45 hover:bg-white/85 dark:border-white/16 dark:bg-white/[0.08] dark:text-white dark:hover:border-[#FFB58A]/45 dark:hover:bg-white/[0.16]'
                   }`
-                : `h-9 w-9 shadow-xs ${
+                : `h-9 w-9 rounded-lg shadow-xs ${
                     route.page === 'account'
                       ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
                       : 'border-slate-900/10 bg-white/85 text-slate-700 hover:bg-white hover:text-[#E25303] dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA] dark:hover:bg-[#421702] dark:hover:text-white'
@@ -344,15 +344,15 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   <img
                     src={account.linkedMinecraft.skinPreviewUrl}
                     alt={account.linkedMinecraft.currentUsername}
-                    className="h-5 w-5 shrink-0 rounded-[5px] object-cover [image-rendering:pixelated]"
+                    className="h-5 w-5 shrink-0 rounded-full object-cover [image-rendering:pixelated]"
                   />
                 ) : (
-                  <span className="relative flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] bg-slate-200/80 text-slate-700 dark:bg-white/12 dark:text-white">
+                  <span className="relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-900/10 text-slate-700 dark:bg-white/14 dark:text-white">
                     <User className="h-3.5 w-3.5" aria-hidden="true" />
                     {account && (
                       <span
                         aria-hidden="true"
-                        className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-1 ring-white dark:ring-[#170802]"
+                        className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-1 ring-white dark:ring-[#190802]"
                       />
                     )}
                   </span>
@@ -397,7 +397,11 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             onClick={toggleAnnouncement}
             aria-expanded={announcementOpen}
             aria-label="Open announcements"
-            className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-900/10 bg-white/85 text-slate-700 dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA]"
+            className={`relative inline-flex h-8 w-8 items-center justify-center border ${
+              isScrolled
+                ? 'rounded-full border-white/65 bg-white/50 text-slate-700 dark:border-white/15 dark:bg-white/[0.08] dark:text-[#F4D9CA]'
+                : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-700 dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA]'
+            }`}
           >
             <Bell className="h-4 w-4" />
             {hasAnyActiveAnnouncement && !hasReadAnnouncement && (
@@ -412,7 +416,11 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             type="button"
             onClick={onToggleTheme}
             aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-900/10 bg-white/85 text-slate-700 dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA]"
+            className={`inline-flex h-8 w-8 items-center justify-center border ${
+              isScrolled
+                ? 'rounded-full border-white/65 bg-white/50 text-slate-700 dark:border-white/15 dark:bg-white/[0.08] dark:text-[#F4D9CA]'
+                : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-700 dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA]'
+            }`}
           >
             {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
@@ -424,14 +432,18 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               navigate('account');
             }}
             aria-label={account ? `Account (${account.handle})` : 'Sign in with Microsoft'}
-            className="relative inline-flex h-8 items-center justify-center gap-1.5 overflow-hidden rounded-lg border border-slate-900/10 bg-white/85 px-2 text-xs font-semibold text-slate-800 dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA]"
+            className={`relative inline-flex h-8 items-center justify-center gap-1.5 overflow-hidden border px-2 text-xs font-semibold ${
+              isScrolled
+                ? 'rounded-full border-white/65 bg-white/55 text-slate-900 dark:border-white/16 dark:bg-white/[0.08] dark:text-white'
+                : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-800 dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA]'
+            }`}
           >
             {account?.linkedMinecraft?.skinPreviewUrl ? (
               <>
                 <img
                   src={account.linkedMinecraft.skinPreviewUrl}
                   alt={account.linkedMinecraft.currentUsername}
-                  className="h-5 w-5 rounded-[5px] object-cover [image-rendering:pixelated]"
+                  className="h-5 w-5 rounded-full object-cover [image-rendering:pixelated]"
                 />
                 <span className="max-w-[72px] truncate whitespace-nowrap">
                   {account.linkedMinecraft.currentUsername}
@@ -454,7 +466,11 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             type="button"
             aria-label="Toggle navigation menu"
             onClick={() => setMobileOpen((prev) => !prev)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-900/10 bg-white/85 text-slate-700 hover:text-slate-950 dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA] dark:hover:text-white"
+            className={`inline-flex h-8 w-8 items-center justify-center border ${
+              isScrolled
+                ? 'rounded-full border-white/65 bg-white/50 text-slate-700 hover:text-slate-950 dark:border-white/15 dark:bg-white/[0.08] dark:text-[#F4D9CA] dark:hover:text-white'
+                : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-700 hover:text-slate-950 dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA] dark:hover:text-white'
+            }`}
           >
             {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
@@ -465,10 +481,10 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
           <div
             role="dialog"
             aria-label="Announcements"
-            className={`absolute top-[calc(100%+0.625rem)] z-50 rounded-2xl border border-red-500/25 bg-white/97 p-4 text-slate-900 shadow-[0_22px_56px_rgba(15,23,42,0.18)] backdrop-blur-xl dark:border-red-400/25 dark:bg-[#2E1001]/97 dark:text-white dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)] ${
+            className={`absolute top-[calc(100%+0.625rem)] z-50 rounded-2xl border p-4 text-slate-900 backdrop-blur-2xl backdrop-saturate-150 dark:text-white ${
               isScrolled
-                ? 'left-1/2 w-[min(24rem,calc(100vw-1.5rem))] -translate-x-1/2 sm:left-auto sm:right-0 sm:w-[400px] sm:translate-x-0'
-                : 'right-4 left-4 sm:left-auto sm:w-[420px]'
+                ? 'left-1/2 w-[min(24rem,calc(100vw-1.5rem))] -translate-x-1/2 border-white/60 bg-white/82 shadow-[0_22px_56px_rgba(15,23,42,0.2)] sm:left-auto sm:right-0 sm:w-[400px] sm:translate-x-0 dark:border-white/16 dark:bg-[#1A0902]/84 dark:shadow-[0_24px_60px_rgba(0,0,0,0.72)]'
+                : 'right-4 left-4 border-red-500/25 bg-white/97 shadow-[0_22px_56px_rgba(15,23,42,0.18)] sm:left-auto sm:w-[420px] dark:border-red-400/25 dark:bg-[#2E1001]/97 dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)]'
             }`}
           >
             <div className="flex items-center justify-between gap-3 border-b border-slate-900/[0.08] pb-2.5 dark:border-white/[0.1]">
@@ -582,7 +598,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
         <div
           className={`px-4 py-4 md:hidden ${
             isScrolled
-              ? 'mt-2 rounded-2xl border border-slate-900/12 bg-white/97 shadow-2xl dark:border-white/14 dark:bg-[#170802]/97'
+              ? 'mt-2 rounded-2xl border border-white/60 bg-white/82 shadow-2xl backdrop-blur-2xl backdrop-saturate-150 dark:border-white/16 dark:bg-[#1A0902]/86'
               : 'border-t border-[#E25303]/12 bg-[#FFF3EC] dark:border-white/[0.08] dark:bg-[#220B02]'
           }`}
         >
