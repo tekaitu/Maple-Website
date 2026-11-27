@@ -1,8 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "buildCommand": "vite build",
+  "buildCommand": "vite build && node scripts/build-vercel-api.mjs",
   "outputDirectory": "dist",
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "api/_server.cjs"
+    }
+  },
   "headers": [
     {
       "source": "/.well-known/discord",

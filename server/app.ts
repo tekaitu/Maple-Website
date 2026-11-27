@@ -1,0 +1,77 @@
+import cookieParser from 'cookie-parser';
+import express from 'express';
+import type {Express} from 'express';
+import minecraftSkinHandler from '../api/minecraft-skin.ts';
+import {loadServerConfig} from './config/env.ts';
+import type {ServerConfig} from './config/env.ts';
+import {createDatabase} from './db/client.ts';
+import type {MapleDatabase} from './db/client.ts';
+import {runMigrations} from './db/migrations.ts';
+import {registerAuthAndAccountRoutes} from './routes/authRoutes.ts';
+import type {MailerHooks} from './routes/authRoutes.ts';
+import {registerOAuthRoutes} from './routes/oauthRoutes.ts';
+import type {OAuthProviderOverrides} from './routes/oauthRoutes.ts';
+import {createCsrfMiddleware} from './utils/cookies.ts';
+
+const DISCORD_VERIFICATION_CONTENT = 'dh=9dc6d0cd77a0ba36c47fbdc48430e43b1f023e72';
+
+export interface CreateMapleApiOptions {
+  config?: ServerConfig;
+  db?: MapleDatabase;
+  mailerHooks?: MailerHooks;
+  oauthOverrides?: OAuthProviderOverrides;
+}
+
+export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Promise<{
+  app: Express;
+  config: ServerConfig;
+  db: MapleDatabase;
+}> {
+  const config = options.config ?? loadServerConfig();
+
+  const db = options.db ?? createDatabase(config);
+  const applied = await runMigrations(db);
+  if (applied.length > 0) {
+    console.info(`[Maple DB] Applied migrations: ${applied.join(', ')}`);
+  }
+
+  const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use(express.json({limit: '64kb'}));
+  app.use(cookieParser());
+
+  app.get('/.well-known/discord', (_req, res) => {
+    res.status(200).type('text/plain; charset=utf-8').send(DISCORD_VERIFICATION_CONTENT);
+  });
+
+  app.get('/api/minecraft-skin', (req, res) => {
+    void minecraftSkinHandler(req, res);
+  });
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      dbDialect: db.dialect,
+      discordOAuthConfigured: config.discord.configured,
+      microsoftOAuthConfigured: config.microsoft.configured,
+      emailDeliveryConfigured: config.email.configured,
+    });
+  });
+
+  const csrfMiddleware = createCsrfMiddleware(config);
+  registerAuthAndAccountRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
+    mailerHooks: options.mailerHooks,
+  });
+  registerOAuthRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
+    overrides: options.oauthOverrides,
+  });
+
+  return {app, config, db};
+}
