@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import type {IncomingMessage, ServerResponse} from 'node:http';
 import type {Express} from 'express';
 import {createMapleApiApp} from './app.ts';

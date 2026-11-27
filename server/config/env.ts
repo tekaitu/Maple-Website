@@ -118,7 +118,7 @@ export function loadServerConfig(): ServerConfig {
   const msClientSecret = cleanEnv(process.env.MICROSOFT_CLIENT_SECRET);
   const msRedirectUri =
     cleanEnv(process.env.MICROSOFT_REDIRECT_URI) ?? `${appUrl}/api/auth/microsoft/callback`;
-  const msTenantId = cleanEnv(process.env.MICROSOFT_TENANT_ID) ?? 'consumers';
+  const msTenantId = cleanEnv(process.env.MICROSOFT_TENANT_ID) ?? 'common';
 
   const smtpHost = cleanEnv(process.env.SMTP_HOST);
   const defaultSmtpPort = smtpHost === 'mail.privateemail.com' ? 465 : 587;

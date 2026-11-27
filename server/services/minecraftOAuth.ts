@@ -109,7 +109,7 @@ export function buildMicrosoftAuthorizeUrl(
     throw new Error('Microsoft OAuth is not configured.');
   }
 
-  const tenant = encodeURIComponent(config.microsoft.tenantId || 'consumers');
+  const tenant = encodeURIComponent(config.microsoft.tenantId || 'common');
   const url = new URL(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/authorize`);
   url.searchParams.set('client_id', config.microsoft.clientId);
   url.searchParams.set('response_type', 'code');
@@ -131,7 +131,7 @@ export async function exchangeMicrosoftCodeForToken(
     throw new Error('Microsoft OAuth credentials are not configured on this server.');
   }
 
-  const tenant = encodeURIComponent(config.microsoft.tenantId || 'consumers');
+  const tenant = encodeURIComponent(config.microsoft.tenantId || 'common');
   const tokenBody = new URLSearchParams({
     client_id: config.microsoft.clientId,
     client_secret: config.microsoft.clientSecret,
