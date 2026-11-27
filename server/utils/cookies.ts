@@ -4,18 +4,35 @@ import type {ServerConfig} from '../config/env.ts';
 export const SESSION_COOKIE_NAME = 'maple_session';
 export const OAUTH_BIND_COOKIE_NAME = 'maple_oauth_bind';
 
+function getRequestHostname(req: Request): string {
+  const forwardedHost = req.headers['x-forwarded-host'];
+  const rawHost =
+    typeof forwardedHost === 'string' && forwardedHost.trim()
+      ? forwardedHost.split(',')[0].trim()
+      : req.headers.host ?? '';
+  return rawHost.split(':')[0].trim().toLowerCase();
+}
+
+function getCookieDomain(req: Request): string | undefined {
+  const hostname = getRequestHostname(req);
+  if (hostname === 'mapleclient.net' || hostname.endsWith('.mapleclient.net')) {
+    return 'mapleclient.net';
+  }
+  return undefined;
+}
+
+function isEmbeddedRequest(req: Request): boolean {
+  return req.headers['x-maple-embedded'] === '1';
+}
+
 export function isHttpsContext(req: Request, config: ServerConfig): boolean {
   if (req.secure) return true;
   const forwardedProto = req.headers['x-forwarded-proto'];
   if (typeof forwardedProto === 'string' && forwardedProto.split(',')[0].trim() === 'https') {
     return true;
   }
-  const host = req.headers.host ?? '';
-  const isLocalPlainHost =
-    host.startsWith('localhost:') ||
-    host === 'localhost' ||
-    host.startsWith('127.0.0.1:') ||
-    host === '127.0.0.1';
+  const hostname = getRequestHostname(req);
+  const isLocalPlainHost = hostname === 'localhost' || hostname === '127.0.0.1';
   if (isLocalPlainHost) return false;
   return config.appUrl.startsWith('https://');
 }
@@ -28,6 +45,7 @@ function serializeCookie(
     secure: boolean;
     sameSite: 'None' | 'Lax';
     partitioned?: boolean;
+    domain?: string;
     maxAgeSeconds?: number;
     expiresDate?: Date;
     path?: string;
@@ -35,8 +53,11 @@ function serializeCookie(
 ): string {
   const parts = [`${name}=${encodeURIComponent(value)}`];
   parts.push(`Path=${options.path ?? '/'}`);
+  if (options.domain) parts.push(`Domain=${options.domain}`);
   if (options.httpOnly) parts.push('HttpOnly');
-  if (options.maxAgeSeconds !== undefined) parts.push(`Max-Age=${Math.max(0, Math.floor(options.maxAgeSeconds))}`);
+  if (options.maxAgeSeconds !== undefined) {
+    parts.push(`Max-Age=${Math.max(0, Math.floor(options.maxAgeSeconds))}`);
+  }
   if (options.expiresDate) parts.push(`Expires=${options.expiresDate.toUTCString()}`);
   parts.push(`SameSite=${options.sameSite}`);
   if (options.secure) parts.push('Secure');
@@ -66,11 +87,32 @@ export function setAuthCookie(
   maxAgeSeconds: number,
 ): void {
   const https = isHttpsContext(req, config);
+  const domain = getCookieDomain(req);
+  const embedded = isEmbeddedRequest(req);
+
+  if (domain) {
+    appendSetCookie(
+      res,
+      serializeCookie(name, '', {
+        httpOnly: true,
+        secure: https,
+        sameSite: 'Lax',
+        maxAgeSeconds: 0,
+        expiresDate: new Date(0),
+        path: '/',
+      }),
+    );
+  }
+
+  const useCrossSiteNone = embedded && https;
+  const usePartitioned = useCrossSiteNone && name === SESSION_COOKIE_NAME;
+
   const header = serializeCookie(name, value, {
     httpOnly: true,
     secure: https,
-    sameSite: https ? 'None' : 'Lax',
-    partitioned: https,
+    sameSite: useCrossSiteNone ? 'None' : 'Lax',
+    partitioned: usePartitioned,
+    domain,
     maxAgeSeconds,
     path: '/',
   });
@@ -84,16 +126,51 @@ export function clearAuthCookie(
   name: string,
 ): void {
   const https = isHttpsContext(req, config);
-  const header = serializeCookie(name, '', {
-    httpOnly: true,
-    secure: https,
-    sameSite: https ? 'None' : 'Lax',
-    partitioned: https,
-    maxAgeSeconds: 0,
-    expiresDate: new Date(0),
-    path: '/',
-  });
-  appendSetCookie(res, header);
+  const domain = getCookieDomain(req);
+  const embedded = isEmbeddedRequest(req);
+
+  appendSetCookie(
+    res,
+    serializeCookie(name, '', {
+      httpOnly: true,
+      secure: https,
+      sameSite: 'Lax',
+      maxAgeSeconds: 0,
+      expiresDate: new Date(0),
+      path: '/',
+    }),
+  );
+
+  if (domain) {
+    appendSetCookie(
+      res,
+      serializeCookie(name, '', {
+        httpOnly: true,
+        secure: https,
+        sameSite: 'Lax',
+        domain,
+        maxAgeSeconds: 0,
+        expiresDate: new Date(0),
+        path: '/',
+      }),
+    );
+  }
+
+  if (embedded && https) {
+    appendSetCookie(
+      res,
+      serializeCookie(name, '', {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'None',
+        partitioned: name === SESSION_COOKIE_NAME,
+        domain,
+        maxAgeSeconds: 0,
+        expiresDate: new Date(0),
+        path: '/',
+      }),
+    );
+  }
 }
 
 function isOriginAllowed(originOrReferer: string, req: Request, config: ServerConfig): boolean {

@@ -93,6 +93,13 @@ async function apiRequest<T>(
 ): Promise<{status: number; ok: boolean; data: T & {error?: string}}> {
   const headers = new Headers(options.headers);
   headers.set('X-Requested-With', 'maple-web');
+  try {
+    if (window.self !== window.top) {
+      headers.set('X-Maple-Embedded', '1');
+    }
+  } catch {
+    headers.set('X-Maple-Embedded', '1');
+  }
   if (options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
@@ -279,6 +286,25 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       }
 
       const authUrl = startRes.data.authorizationUrl;
+      try {
+        const redirectParam = new URL(authUrl).searchParams.get('redirect_uri');
+        if (redirectParam) {
+          const cbHost = new URL(redirectParam).hostname.toLowerCase();
+          const curHost = window.location.hostname.toLowerCase();
+          const bothMaple =
+            (cbHost === 'mapleclient.net' || cbHost.endsWith('.mapleclient.net')) &&
+            (curHost === 'mapleclient.net' || curHost.endsWith('.mapleclient.net'));
+          if (!bothMaple && cbHost !== curHost && curHost.endsWith('.vercel.app')) {
+            return {
+              ok: false,
+              error: `Sign in from ${new URL(redirectParam).origin} instead of this preview URL so your browser cookie matches the OAuth callback.`,
+            };
+          }
+        }
+      } catch {
+        // Ignore URL parsing issues and proceed with popup
+      }
+
       const popup = window.open(
         authUrl,
         `maple_${provider}_oauth`,
