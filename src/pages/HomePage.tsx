@@ -10,6 +10,7 @@ import {ModsMarqueeSection} from '../components/ModsMarqueeSection';
 import {PerformanceSection} from '../components/PerformanceSection';
 import {ReviewsSection} from '../components/ReviewsSection';
 import {Showcase} from '../components/Showcase';
+import {StorePreviewSection} from '../components/StorePreviewSection';
 import {TeamSection} from '../components/TeamSection';
 
 interface HomePageProps {
@@ -28,6 +29,7 @@ export function HomePage({onExternalAction}: HomePageProps) {
       <Showcase />
       <CommunityStats />
       <DownloadSection onExternalAction={onExternalAction} />
+      <StorePreviewSection />
       <DiscordSection onExternalAction={onExternalAction} />
       <TeamSection />
       <FaqSection />

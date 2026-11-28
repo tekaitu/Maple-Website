@@ -1,0 +1,380 @@
+import {
+  ArrowLeft,
+  Clock,
+  Feather,
+  HelpCircle,
+  Lock,
+  Shield,
+  ShoppingBag,
+  Sparkles,
+  Wallet,
+} from 'lucide-react';
+import {ComponentType, useState} from 'react';
+import {ActionLink} from '../components/ActionLink';
+import {DiscordIcon} from '../components/Icons';
+import {MapleShardIcon} from '../components/MapleShardIcon';
+import {ExternalLinkType} from '../config/site';
+import {usePlatform} from '../context/PlatformContext';
+import {MAPLE_SHARDS_BUNDLES} from '../data/platformCatalog';
+
+interface StorePageProps {
+  onExternalAction: (type: ExternalLinkType) => void;
+}
+
+type StoreCategory = 'all' | 'cloaks' | 'wings' | 'nametags' | 'shards';
+
+interface CosmeticPreviewItem {
+  id: string;
+  name: string;
+  category: Exclude<StoreCategory, 'all' | 'shards'>;
+  categoryLabel: string;
+  description: string;
+  compatibility: string;
+  icon: ComponentType<{className?: string}>;
+}
+
+const COSMETIC_PREVIEWS: CosmeticPreviewItem[] = [
+  {
+    id: 'autumn-cloak',
+    name: 'Maple Autumn Cloak',
+    category: 'cloaks',
+    categoryLabel: 'Cloaks & Capes',
+    description:
+      'Signature woven maple orange gradient cape with smooth elytra support and low-draw particle rendering.',
+    compatibility: 'All Java Versions 1.8.9 – 1.21.4+',
+    icon: Shield,
+  },
+  {
+    id: 'obsidian-cloak',
+    name: 'Espresso Shadow Cloak',
+    category: 'cloaks',
+    categoryLabel: 'Cloaks & Capes',
+    description:
+      'Deep roasted slate fabric with subtle warm edge trim tuned for clean competitive PvP visibility.',
+    compatibility: 'All Java Versions 1.8.9 – 1.21.4+',
+    icon: Shield,
+  },
+  {
+    id: 'emberlight-wings',
+    name: 'Emberlight Wings',
+    category: 'wings',
+    categoryLabel: 'Wings & Auras',
+    description:
+      'Articulated 3D maple-leaf wings with responsive sprint fold animations and zero FPS overhead.',
+    compatibility: 'Maple Client Renderer v2',
+    icon: Feather,
+  },
+  {
+    id: 'aurora-halo',
+    name: 'Solaris Ring Aura',
+    category: 'wings',
+    categoryLabel: 'Wings & Auras',
+    description:
+      'Minimal warm orbit ring visible to all Maple Client players in lobbies and multiplayer worlds.',
+    compatibility: 'Maple Client Renderer v2',
+    icon: Sparkles,
+  },
+  {
+    id: 'founder-crest',
+    name: 'Maple Crown Nametag',
+    category: 'nametags',
+    categoryLabel: 'Nametags & Emotes',
+    description:
+      'Custom golden-amber nametag badge rendered cleanly beside your IGN for linked Maple Accounts.',
+    compatibility: 'Synced to Maple Account',
+    icon: Sparkles,
+  },
+  {
+    id: 'wave-emote',
+    name: 'Maple Leaf Wave Emote',
+    category: 'nametags',
+    categoryLabel: 'Nametags & Emotes',
+    description:
+      'In-game keybound emote wheel animation visible to nearby players running Maple Client.',
+    compatibility: 'Synced to Maple Account',
+    icon: Sparkles,
+  },
+];
+
+const CATEGORY_TABS: {id: StoreCategory; label: string}[] = [
+  {id: 'all', label: 'All Previews'},
+  {id: 'cloaks', label: 'Cloaks & Capes'},
+  {id: 'wings', label: 'Wings & Auras'},
+  {id: 'nametags', label: 'Nametags & Emotes'},
+  {id: 'shards', label: 'Shards Bundles'},
+];
+
+export function StorePage({onExternalAction}: StorePageProps) {
+  const {account, navigate, openShardsModal} = usePlatform();
+  const [activeCategory, setActiveCategory] = useState<StoreCategory>('all');
+
+  const visibleCosmetics =
+    activeCategory === 'shards'
+      ? []
+      : activeCategory === 'all'
+        ? COSMETIC_PREVIEWS
+        : COSMETIC_PREVIEWS.filter((item) => item.category === activeCategory);
+
+  const showBundles = activeCategory === 'all' || activeCategory === 'shards';
+
+  return (
+    <section className="py-12 sm:py-16">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        {/* Header / Coming Soon Banner */}
+        <div className="border-b border-slate-900/10 pb-8 dark:border-white/10">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <button
+              type="button"
+              onClick={() => navigate('home')}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 transition-colors hover:text-[#E25303] dark:text-[#E8C5B3] dark:hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Back to Home</span>
+            </button>
+
+            <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-[#C99B83]">
+              <span>Store Status: Coming Soon</span>
+              <span aria-hidden="true">·</span>
+              <span>Checkout Not Active Yet</span>
+            </div>
+          </div>
+
+          <div className="mt-6 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+            <div className="max-w-2xl">
+              <p className="inline-flex items-center gap-2 text-xs font-bold tracking-wider text-[#E25303] uppercase dark:text-[#FFB58A]">
+                <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Maple Store · Coming Soon</span>
+              </p>
+              <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-slate-950 text-balance sm:text-4xl dark:text-white">
+                Maple Client Store is launching soon.
+              </h1>
+              <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base dark:text-[#F4D9CA]">
+                Preview upcoming Maple Client cosmetics, animated cloaks, wings, and Maple Shards
+                bundles. Direct checkout is paused until public store launch—Beta Testers and
+                Discord community members will receive first access announcements.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={openShardsModal}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2.5 text-xs font-semibold text-slate-900 shadow-xs transition-colors hover:border-[#E25303]/45 hover:bg-[#FFF3EC] dark:border-white/15 dark:bg-[#381402] dark:text-white dark:hover:bg-[#491B03]"
+              >
+                <MapleShardIcon className="h-4 w-4" />
+                <span>How Shards Work</span>
+              </button>
+
+              <ActionLink
+                linkType="discord"
+                onMissingLink={onExternalAction}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
+              >
+                <DiscordIcon className="h-4 w-4" />
+                <span>Get Launch Alerts in Discord</span>
+              </ActionLink>
+            </div>
+          </div>
+        </div>
+
+        {/* Account Balance Bar */}
+        <div className="mt-8 flex flex-col justify-between gap-4 rounded-2xl border border-[#E25303]/22 bg-white/90 p-5 shadow-xs sm:flex-row sm:items-center dark:border-white/[0.12] dark:bg-[#2E1001]/88">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#E25303]/20 bg-[#FFF3EC] dark:border-white/12 dark:bg-[#3E1603]">
+              <MapleShardIcon className="h-7 w-7" />
+            </div>
+            <div>
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-[#E25303] dark:text-[#FFB58A]">
+                <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{account ? `@${account.handle} Wallet` : 'Maple Shards Wallet'}</span>
+              </p>
+              {account ? (
+                <p className="mt-0.5 font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+                  {account.shardsBalance.toLocaleString()} Shards
+                </p>
+              ) : (
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-[#E8C5B3]">
+                  Sign in to your Maple Account to view your Shards balance and prepare for store
+                  launch.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => navigate('account', account ? 'wallet' : 'overview')}
+              className="rounded-xl border border-slate-900/12 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-900 transition-colors hover:border-[#E25303]/45 hover:bg-[#FFF3EC] dark:border-white/15 dark:bg-[#190801] dark:text-white dark:hover:bg-[#381402]"
+            >
+              {account ? 'Open Account Wallet' : 'Sign In to Account'}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('support')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:text-[#E25303] dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA] dark:hover:text-white"
+            >
+              <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Store Questions</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Interactive Category Tabs */}
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
+          <div
+            role="tablist"
+            aria-label="Store preview categories"
+            className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-900/10 bg-white/80 p-1 dark:border-white/12 dark:bg-[#190801]"
+          >
+            {CATEGORY_TABS.map((tab) => {
+              const active = activeCategory === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  role="tab"
+                  type="button"
+                  aria-selected={active}
+                  onClick={() => setActiveCategory(tab.id)}
+                  className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-[#E25303] text-white shadow-xs dark:bg-white dark:text-black'
+                      : 'text-slate-600 hover:text-slate-950 dark:text-[#E8C5B3] dark:hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <p className="text-xs text-slate-500 dark:text-[#C99B83]">
+            Preview catalog · Final pricing &amp; gifting unlock at launch
+          </p>
+        </div>
+
+        {/* Cosmetics Preview Grid */}
+        {visibleCosmetics.length > 0 && (
+          <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {visibleCosmetics.map((item) => {
+              const Icon = item.icon;
+              return (
+                <article
+                  key={item.id}
+                  className="flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/92 p-6 shadow-xs transition-colors hover:border-[#E25303]/40 dark:border-white/[0.12] dark:bg-[#2E1001]/88"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E25303]/20 bg-[#FFF3EC] text-[#E25303] dark:border-white/12 dark:bg-[#3E1603] dark:text-[#FFB58A]">
+                        <Icon className="h-5 w-5" aria-hidden="true" />
+                      </div>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-[#C99B83]">
+                        <Clock className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
+                        <span>Coming Soon</span>
+                      </span>
+                    </div>
+
+                    <p className="mt-4 text-xs font-medium text-[#E25303] dark:text-[#FFB58A]">
+                      {item.categoryLabel}
+                    </p>
+                    <h2 className="mt-1 font-display text-lg font-bold text-slate-950 dark:text-white">
+                      {item.name}
+                    </h2>
+                    <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+                      {item.description}
+                    </p>
+                  </div>
+
+                  <div className="mt-6 flex items-center justify-between gap-3 border-t border-slate-900/[0.06] pt-4 dark:border-white/[0.08]">
+                    <span className="text-xs text-slate-500 dark:text-[#C99B83]">
+                      {item.compatibility}
+                    </span>
+                    <button
+                      type="button"
+                      disabled
+                      aria-disabled="true"
+                      className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-slate-900/10 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-400 dark:border-white/10 dark:bg-white/[0.05] dark:text-[#C99B83]/70"
+                    >
+                      <Lock className="h-3 w-3" aria-hidden="true" />
+                      <span>Coming Soon</span>
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Maple Shards Bundles Preview */}
+        {showBundles && (
+          <div className="mt-10">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/10 pb-3 dark:border-white/10">
+              <div>
+                <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
+                  Maple Shards Tiers
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-[#E8C5B3]">
+                  Internal platform currency tiers · Online purchase unlocks with store launch
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={openShardsModal}
+                className="text-xs font-semibold text-[#E25303] hover:text-[#C74602] dark:text-[#FFB58A] dark:hover:text-white"
+              >
+                How to earn Shards now →
+              </button>
+            </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {MAPLE_SHARDS_BUNDLES.map((bundle) => (
+                <div
+                  key={bundle.id}
+                  className="flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/92 p-5 shadow-xs dark:border-white/[0.12] dark:bg-[#2E1001]/88"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <MapleShardIcon className="h-6 w-6 shrink-0" />
+                        <span className="font-display text-base font-bold text-slate-950 dark:text-white">
+                          {bundle.name}
+                        </span>
+                      </div>
+                      <span className="text-xs font-medium text-slate-500 dark:text-[#C99B83]">
+                        {bundle.isFeatured ? 'Popular Tier · Soon' : 'Coming Soon'}
+                      </span>
+                    </div>
+
+                    <p className="mt-3 font-mono text-2xl font-extrabold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
+                      {bundle.totalShards.toLocaleString()} Shards
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500 dark:text-[#C99B83]">
+                      {bundle.bonusShards > 0
+                        ? `${bundle.baseShards.toLocaleString()} base + ${bundle.bonusShards.toLocaleString()} bonus`
+                        : `${bundle.baseShards.toLocaleString()} base Shards`}
+                    </p>
+                    <p className="mt-2.5 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+                      {bundle.description}
+                    </p>
+                  </div>
+
+                  <div className="mt-5 border-t border-slate-900/[0.06] pt-3.5 dark:border-white/[0.08]">
+                    <button
+                      type="button"
+                      disabled
+                      aria-disabled="true"
+                      className="inline-flex w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-xl border border-slate-900/10 bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-400 dark:border-white/10 dark:bg-white/[0.05] dark:text-[#C99B83]/70"
+                    >
+                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Checkout Opening Soon</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

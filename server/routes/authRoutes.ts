@@ -308,21 +308,46 @@ export function registerAuthAndAccountRoutes(
     authRateLimit,
     async (req: Request, res: Response) => {
       try {
+        if (!config.email.configured && !deps.mailerHooks?.sendPasswordReset && !config.email.allowDevPreview) {
+          res.status(503).json({
+            error:
+              'Email delivery is not configured on the server yet (missing SMTP_PASS or RESEND_API_KEY).',
+          });
+          return;
+        }
+
         const body = (req.body ?? {}) as {email?: unknown};
         const rawEmail = typeof body.email === 'string' ? body.email : '';
         const resetReq = await createPasswordResetRequest(db, rawEmail);
         if (resetReq.found) {
-          await sendResetMail(config, {
-            to: resetReq.email,
-            handle: resetReq.handle,
-            token: resetReq.token,
-            baseUrl: resolveRequestBaseUrl(req, config),
-          }).catch((err) => console.warn('[Maple Auth] Password reset email failed:', err));
+          try {
+            const mailRes = await sendResetMail(config, {
+              to: resetReq.email,
+              handle: resetReq.handle,
+              token: resetReq.token,
+              baseUrl: resolveRequestBaseUrl(req, config),
+            });
+            if (!mailRes.sent && !mailRes.devPreviewUrl) {
+              res.status(503).json({
+                error:
+                  'Email delivery is not ready on this server. Verify SMTP_HOST, SMTP_USER, SMTP_PASS, and EMAIL_FROM.',
+              });
+              return;
+            }
+          } catch (mailErr) {
+            const errMsg = mailErr instanceof Error ? mailErr.message : 'SMTP error';
+            console.error('[Maple Auth] Password reset email delivery failed:', errMsg);
+            res.status(502).json({
+              error:
+                'Unable to send the password reset email through the mail server. Check SMTP credentials and domain SPF/DKIM settings.',
+            });
+            return;
+          }
         }
         res.json({
           ok: true,
           message:
-            'If an email-backed Maple Account matches that address, a password reset link has been sent.',
+            'If an email-backed Maple Account matches that address, a password reset link has been sent (check Inbox and Spam).',
         });
       } catch (error) {
         console.error('Forgot password error:', error);

@@ -55,6 +55,16 @@ export function Footer({onExternalAction}: FooterProps) {
               Maple Shards
             </button>
             <a
+              href="/store"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('store');
+              }}
+              className="transition-colors hover:text-[#E25303] dark:hover:text-white"
+            >
+              Store
+            </a>
+            <a
               href="/support"
               onClick={(e) => {
                 e.preventDefault();

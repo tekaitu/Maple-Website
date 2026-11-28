@@ -1,4 +1,4 @@
-export type PageRoute = 'home' | 'account' | 'support' | 'staff';
+export type PageRoute = 'home' | 'store' | 'account' | 'support' | 'staff';
 
 export type AccountSubPage = 'overview' | 'wallet' | 'minecraft' | 'discord' | 'security';
 
@@ -33,6 +33,10 @@ export function parseLocation(
   }
 
   const root = segments[0].toLowerCase();
+  if (root === 'store' || root === 'shop') {
+    return {page: 'store', accountTab: 'overview', hash};
+  }
+
   if (root === 'support') {
     return {page: 'support', accountTab: 'overview', hash};
   }
@@ -52,6 +56,7 @@ export function parseLocation(
 
 export function buildPath(page: PageRoute, accountTab: AccountSubPage = 'overview'): string {
   if (page === 'home') return '/';
+  if (page === 'store') return '/store';
   if (page === 'support') return '/support';
   if (page === 'staff') return '/staff';
   return accountTab === 'overview' ? '/account' : `/account/${accountTab}`;

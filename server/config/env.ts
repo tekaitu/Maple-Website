@@ -134,14 +134,21 @@ export function loadServerConfig(): ServerConfig {
   const smtpSecure = rawSmtpSecure ? rawSmtpSecure === 'true' : smtpPort === 465;
   const smtpUser = cleanEnv(process.env.SMTP_USER);
   const smtpPass = cleanEnv(process.env.SMTP_PASS);
-  const emailFrom = cleanEnv(process.env.EMAIL_FROM) ?? 'Maple <support@mapleclient.net>';
+  const defaultFromAddress =
+    smtpUser && smtpUser.includes('@') ? `Maple <${smtpUser}>` : 'Maple <support@mapleclient.net>';
+  const emailFrom = cleanEnv(process.env.EMAIL_FROM) ?? defaultFromAddress;
   const supportInbox = cleanEnv(process.env.SUPPORT_INBOX_EMAIL) ?? smtpUser ?? 'support@mapleclient.net';
 
   // Never use RESEND_API_KEY when SMTP is configured.
   const resendApiKey = smtpHost ? null : cleanEnv(process.env.RESEND_API_KEY);
 
   const smtpConfigured = Boolean(
-    smtpHost && (smtpHost === 'mail.privateemail.com' ? smtpUser && smtpPass : true),
+    smtpHost &&
+      (smtpHost === 'mail.privateemail.com'
+        ? smtpUser && smtpPass
+        : smtpUser
+          ? Boolean(smtpPass)
+          : true),
   );
   const emailProvider: 'smtp' | 'resend' | 'unconfigured' = smtpHost
     ? smtpConfigured

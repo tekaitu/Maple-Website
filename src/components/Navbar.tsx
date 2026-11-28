@@ -10,6 +10,7 @@ import {
   Moon,
   Rocket,
   Shield,
+  ShoppingBag,
   SlidersHorizontal,
   Sun,
   User,
@@ -257,6 +258,41 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               <span>Maple Shards</span>
             )}
           </button>
+
+          <a
+            href="/store"
+            onClick={(event) => handleRouteClick(event, 'store')}
+            aria-current={route.page === 'store' ? 'page' : undefined}
+            aria-label="Store (Coming Soon)"
+            title="Store (Coming Soon)"
+            className={`group relative shrink-0 transition-colors duration-150 ${
+              isScrolled
+                ? `inline-flex h-8 w-8 items-center justify-center rounded-full ${
+                    route.page === 'store'
+                      ? 'bg-[#E25303]/16 text-[#E25303] dark:bg-[#FF8A47]/20 dark:text-[#FFB58A]'
+                      : 'text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-white/[0.12] dark:hover:text-[#FFB58A]'
+                  }`
+                : `whitespace-nowrap text-sm ${
+                    route.page === 'store'
+                      ? 'font-semibold text-[#E25303] dark:text-[#FFB58A]'
+                      : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:text-white'
+                  }`
+            }`}
+          >
+            {isScrolled ? (
+              <>
+                <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+                <span
+                  role="tooltip"
+                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#1D0902]/88 dark:text-white"
+                >
+                  Store · Soon
+                </span>
+              </>
+            ) : (
+              <span>Store</span>
+            )}
+          </a>
 
           <a
             href="/support"
@@ -701,6 +737,20 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               <MapleShardIcon className="h-6 w-6" />
               <span>Maple Shards</span>
             </button>
+
+            <a
+              href="/store"
+              onClick={(event) => handleRouteClick(event, 'store')}
+              className="flex items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-[#381402] dark:hover:text-white"
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <ShoppingBag className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
+                <span>Store</span>
+              </span>
+              <span className="text-xs font-medium text-slate-400 dark:text-[#C99B83]">
+                Coming Soon
+              </span>
+            </a>
 
             <a
               href="/support"

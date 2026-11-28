@@ -999,4 +999,96 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       await opsDb.close();
     }
   });
+
+  await t.test('20. Forgot-password surfaces 503 when unconfigured, 502 on SMTP failure, and aligns EMAIL_FROM with SMTP_USER', async () => {
+    const prevEnv = {...process.env};
+    let missingPassCfg: ServerConfig;
+    try {
+      process.env = {
+        ...prevEnv,
+        NODE_ENV: 'production',
+        SESSION_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef',
+        SMTP_HOST: 'mail.privateemail.com',
+        SMTP_PORT: '465',
+        SMTP_SECURE: 'true',
+        SMTP_USER: 'noreply@mapleclient.net',
+        SMTP_PASS: '',
+      };
+      delete process.env.EMAIL_FROM;
+      missingPassCfg = loadServerConfig();
+    } finally {
+      process.env = prevEnv;
+    }
+    assert.equal(missingPassCfg.email.configured, false);
+    assert.equal(missingPassCfg.email.from, 'Maple <noreply@mapleclient.net>');
+
+    const unconfiguredCfg = buildTestConfig({
+      email: {
+        ...buildTestConfig().email,
+        configured: false,
+        allowDevPreview: false,
+      },
+    });
+    const unconfDb = createDatabase(unconfiguredCfg);
+    await runMigrations(unconfDb);
+    const unconfApp = await createMapleApp({
+      config: unconfiguredCfg,
+      db: unconfDb,
+      skipFrontend: true,
+    });
+    const unconfSrv = await new Promise<ReturnType<typeof unconfApp.app.listen>>((resolve) => {
+      const s = unconfApp.app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const u = `http://127.0.0.1:${(unconfSrv.address() as AddressInfo).port}`;
+      const r = await apiFetch(u, new CookieJar(), '/api/v1/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({email: 'someone@gmail.com'}),
+      });
+      assert.equal(r.status, 503);
+      assert.match(String(r.json.error), /not configured/i);
+    } finally {
+      await new Promise<void>((resolve) => unconfSrv.close(() => resolve()));
+      await unconfDb.close();
+    }
+
+    const failingCfg = buildTestConfig();
+    const failDb = createDatabase(failingCfg);
+    await runMigrations(failDb);
+    const failApp = await createMapleApp({
+      config: failingCfg,
+      db: failDb,
+      skipFrontend: true,
+      mailerHooks: {
+        sendPasswordReset: async () => {
+          throw new Error('553 Sender address rejected');
+        },
+      },
+    });
+    const failSrv = await new Promise<ReturnType<typeof failApp.app.listen>>((resolve) => {
+      const s = failApp.app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const u = `http://127.0.0.1:${(failSrv.address() as AddressInfo).port}`;
+      const regJar = new CookieJar();
+      const reg = await apiFetch(u, regJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: 'gmailplayer@gmail.com',
+          password: 'PlayerPass!23',
+        }),
+      });
+      assert.equal(reg.status, 201);
+
+      const resetFail = await apiFetch(u, regJar, '/api/v1/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({email: 'gmailplayer@gmail.com'}),
+      });
+      assert.equal(resetFail.status, 502);
+      assert.match(String(resetFail.json.error), /Unable to send the password reset email/i);
+    } finally {
+      await new Promise<void>((resolve) => failSrv.close(() => resolve()));
+      await failDb.close();
+    }
+  });
 });

@@ -643,9 +643,14 @@ export function AccountPage() {
                     required
                     value={forgotEmail}
                     onChange={(e) => setForgotEmail(e.target.value)}
-                    placeholder="player@example.com"
+                    placeholder="player@gmail.com"
                     className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
                   />
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500 dark:text-[#C99B83]">
+                    Works for accounts registered with Email &amp; Password (or Microsoft accounts
+                    that added an email password in Security Settings). Check your Gmail Spam folder
+                    if not in Primary.
+                  </p>
                 </div>
                 <div className="flex gap-2">
                   <button
