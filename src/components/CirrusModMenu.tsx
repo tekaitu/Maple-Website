@@ -101,43 +101,18 @@ export function CirrusModMenu() {
               </span>
             </div>
             <span className="text-[11px] font-medium text-slate-300/85">
-              v0.3.1 · All Minecraft Versions
+              v0.4.0 · All Minecraft Versions
             </span>
           </div>
 
-          {/* Crisp Maple Client Interior Screen Image (adapts to Light/Dark mode & viewport) */}
-          <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#0D1017]">
-            {/* Light mode previews */}
-            <div className="h-full w-full dark:hidden">
-              <img
-                src={siteConfig.assets.clientUiLightWide}
-                alt="Maple Client 0.3.1 light interface showing 1.21.11 Fabric, 1.20.6 Vanilla, and navigation tabs"
-                className="hidden h-full w-full object-cover object-center select-none md:block"
-                draggable={false}
-              />
-              <img
-                src={siteConfig.assets.clientUiLightCompact}
-                alt="Maple Client 0.3.1 light interface with compact navigation bar"
-                className="block h-full w-full object-cover object-center select-none md:hidden"
-                draggable={false}
-              />
-            </div>
-
-            {/* Dark mode previews */}
-            <div className="hidden h-full w-full dark:block">
-              <img
-                src={siteConfig.assets.clientUiDarkWide}
-                alt="Maple Client 0.3.1 dark interface showing 1.21.11 Fabric, 1.20.6 Vanilla, and navigation tabs"
-                className="hidden h-full w-full object-cover object-center select-none md:block"
-                draggable={false}
-              />
-              <img
-                src={siteConfig.assets.clientUiDarkCompact}
-                alt="Maple Client 0.3.1 dark interface with compact navigation bar"
-                className="block h-full w-full object-cover object-center select-none md:hidden"
-                draggable={false}
-              />
-            </div>
+          {/* Crisp Maple Client Interior Screen Image */}
+          <div className="relative aspect-[1439/850] w-full overflow-hidden bg-[#0D1017]">
+            <img
+              src={siteConfig.assets.heroClientScreenshot}
+              alt="Maple Client 0.4.0 interface showing 1.19 Fabric setup, Your world, your way., and recently played 1.21.11 Fabric"
+              className="block h-full w-full object-cover object-center select-none"
+              draggable={false}
+            />
 
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0D1017]/20 via-transparent to-transparent" />
           </div>

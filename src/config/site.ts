@@ -23,6 +23,7 @@ export const siteConfig = {
   assets: {
     logoMark: '/assets/aistudio/image_2026-11-23_185242642-removebg-preview_0f413fb0.webp',
     heroBackdrop: '/assets/aistudio/2026-09-11_09.32.41_9d95d84b.webp',
+    heroClientScreenshot: '/assets/aistudio/image_ce167d97.png',
     clientUiScreenshot: '/assets/aistudio/light-1600x900-home_4eff5773.png',
     clientUiLightWide: '/assets/aistudio/light-1600x900-home_4eff5773.png',
     clientUiLightCompact: '/assets/aistudio/light-1366x768-home_f30ee180.png',
