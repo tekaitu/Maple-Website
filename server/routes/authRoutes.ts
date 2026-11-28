@@ -1,17 +1,32 @@
+import crypto from 'node:crypto';
 import type {Express, NextFunction, Request, Response} from 'express';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
 import {
+  changeOrSetEmailPassword,
+  createPasswordResetRequest,
+  createSession,
+  issueEmailVerification,
+  loginWithEmail,
+  registerWithEmail,
+  resetPasswordWithToken,
   resolveSession,
   revokeAllUserSessions,
   revokeSessionByToken,
+  SESSION_TTL_SECONDS,
   unlinkDiscordIdentity,
   unlinkMinecraftIdentity,
   updateHandle,
+  verifyEmailToken,
 } from '../services/accountRepo.ts';
 import type {AccountView} from '../services/accountRepo.ts';
-import type {sendPasswordResetEmail, sendVerificationEmail} from '../services/mailer.ts';
-import {clearAuthCookie, SESSION_COOKIE_NAME} from '../utils/cookies.ts';
+import {sendPasswordResetEmail, sendVerificationEmail} from '../services/mailer.ts';
+import {
+  createDiscordLinkCode,
+  listOwnPaymentRecords,
+  verifyDiscordBotLinkCode,
+} from '../services/staffRepo.ts';
+import {clearAuthCookie, SESSION_COOKIE_NAME, setAuthCookie} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
 
 export interface MailerHooks {
@@ -27,6 +42,43 @@ export interface AuthedRequest extends Request {
   };
 }
 
+function getClientMeta(req: Request): {userAgent: string; ipAddress: string} {
+  const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
+  const fwd = req.headers['x-forwarded-for'];
+  const ip =
+    typeof fwd === 'string'
+      ? fwd.split(',')[0].trim()
+      : req.socket.remoteAddress ?? '';
+  return {userAgent: ua, ipAddress: ip};
+}
+
+function resolveRequestBaseUrl(req: Request, config: ServerConfig): string {
+  const host = req.headers.host;
+  if (!host) return config.appUrl;
+  const proto =
+    req.secure ||
+    (typeof req.headers['x-forwarded-proto'] === 'string' &&
+      req.headers['x-forwarded-proto'].split(',')[0].trim() === 'https')
+      ? 'https'
+      : 'http';
+  return `${proto}://${host}`;
+}
+
+export function createRequireSessionMiddleware(db: MapleDatabase) {
+  return async (req: AuthedRequest, res: Response, next: NextFunction): Promise<void> => {
+    const rawToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    const session = await resolveSession(db, rawToken);
+    if (!session) {
+      res
+        .status(401)
+        .json({error: 'Authentication required. Please sign in to your Maple Account.'});
+      return;
+    }
+    req.mapleSession = session;
+    next();
+  };
+}
+
 export function registerAuthAndAccountRoutes(
   app: Express,
   deps: {
@@ -37,6 +89,8 @@ export function registerAuthAndAccountRoutes(
   },
 ): void {
   const {config, db, csrfMiddleware} = deps;
+  const sendVerifyMail = deps.mailerHooks?.sendVerification ?? sendVerificationEmail;
+  const sendResetMail = deps.mailerHooks?.sendPasswordReset ?? sendPasswordResetEmail;
 
   const authRateLimit = createRateLimiter({
     windowMs: 60 * 1000,
@@ -44,20 +98,7 @@ export function registerAuthAndAccountRoutes(
     keyPrefix: 'maple-auth',
   });
 
-  const requireSession = async (
-    req: AuthedRequest,
-    res: Response,
-    next: NextFunction,
-  ): Promise<void> => {
-    const rawToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-    const session = await resolveSession(db, rawToken);
-    if (!session) {
-      res.status(401).json({error: 'Authentication required. Please sign in to your Maple Account.'});
-      return;
-    }
-    req.mapleSession = session;
-    next();
-  };
+  const requireSession = createRequireSessionMiddleware(db);
 
   app.get('/api/v1/auth/me', async (req: Request, res: Response) => {
     try {
@@ -67,8 +108,22 @@ export function registerAuthAndAccountRoutes(
         clearAuthCookie(req, res, config, SESSION_COOKIE_NAME);
       }
 
+      const payments = session ? await listOwnPaymentRecords(db, session.userId) : [];
+
       res.json({
         account: session?.account ?? null,
+        transactions: payments.map((p) => ({
+          id: p.id,
+          type:
+            p.provider === 'staff_adjustment' || p.provider === 'manual_grant'
+              ? ('reward_grant' as const)
+              : ('shards_bundle_purchase' as const),
+          amountShards: p.shardsAmount,
+          status: p.status === 'disputed' ? ('pending' as const) : p.status,
+          description: `${p.bundleName}${p.notes ? ` · ${p.notes}` : ''}`,
+          referenceId: p.providerTxId ?? p.id,
+          createdAtIso: p.createdAtIso,
+        })),
         capabilities: {
           discordOAuthConfigured: config.discord.configured,
           discordRedirectUri: config.discord.redirectUri,
@@ -83,16 +138,86 @@ export function registerAuthAndAccountRoutes(
     }
   });
 
-  const disabledEmailAuthResponse = (_req: Request, res: Response) => {
-    res.status(403).json({
-      error:
-        'Maple Accounts use Microsoft sign-in only. Account creation and email/password login are disabled.',
-    });
-  };
+  app.post(
+    '/api/v1/auth/register',
+    csrfMiddleware,
+    authRateLimit,
+    async (req: Request, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {
+          handle?: unknown;
+          email?: unknown;
+          password?: unknown;
+        };
+        const result = await registerWithEmail(db, {
+          handle: typeof body.handle === 'string' ? body.handle : undefined,
+          email: typeof body.email === 'string' ? body.email : '',
+          password: typeof body.password === 'string' ? body.password : '',
+          staffEmails: config.staff.emails,
+        });
 
-  app.post('/api/v1/auth/register', csrfMiddleware, authRateLimit, disabledEmailAuthResponse);
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
 
-  app.post('/api/v1/auth/login', csrfMiddleware, authRateLimit, disabledEmailAuthResponse);
+        const session = await createSession(db, result.account.id, getClientMeta(req));
+        setAuthCookie(req, res, config, SESSION_COOKIE_NAME, session.token, SESSION_TTL_SECONDS);
+
+        let emailSent = false;
+        try {
+          const mailRes = await sendVerifyMail(config, {
+            to: result.account.email ?? '',
+            handle: result.account.handle,
+            token: result.verificationToken,
+            baseUrl: resolveRequestBaseUrl(req, config),
+          });
+          emailSent = mailRes.sent;
+        } catch (err) {
+          console.warn('[Maple Auth] Verification email failed:', err);
+        }
+
+        res.status(201).json({
+          account: result.account,
+          emailSent,
+          message: emailSent
+            ? 'Maple Account created. Check your inbox to verify your email address.'
+            : 'Maple Account created and signed in.',
+        });
+      } catch (error) {
+        console.error('Registration error:', error);
+        res.status(500).json({error: 'Unable to create Maple Account.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/auth/login',
+    csrfMiddleware,
+    authRateLimit,
+    async (req: Request, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {email?: unknown; password?: unknown};
+        const result = await loginWithEmail(db, {
+          email: typeof body.email === 'string' ? body.email : '',
+          password: typeof body.password === 'string' ? body.password : '',
+          staffEmails: config.staff.emails,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+
+        const session = await createSession(db, result.account.id, getClientMeta(req));
+        setAuthCookie(req, res, config, SESSION_COOKIE_NAME, session.token, SESSION_TTL_SECONDS);
+
+        res.json({account: result.account});
+      } catch (error) {
+        console.error('Login error:', error);
+        res.status(500).json({error: 'Unable to sign in.'});
+      }
+    },
+  );
 
   app.post('/api/v1/auth/logout', csrfMiddleware, async (req: Request, res: Response) => {
     try {
@@ -124,18 +249,113 @@ export function registerAuthAndAccountRoutes(
     },
   );
 
-  app.post('/api/v1/auth/verify-email', csrfMiddleware, authRateLimit, disabledEmailAuthResponse);
+  app.post(
+    '/api/v1/auth/verify-email',
+    csrfMiddleware,
+    authRateLimit,
+    async (req: Request, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {token?: unknown};
+        const token = typeof body.token === 'string' ? body.token : '';
+        const result = await verifyEmailToken(db, token);
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({account: result.account, message: 'Your email address is now verified.'});
+      } catch (error) {
+        console.error('Verify email error:', error);
+        res.status(500).json({error: 'Unable to verify email.'});
+      }
+    },
+  );
 
   app.post(
     '/api/v1/auth/resend-verification',
     csrfMiddleware,
     authRateLimit,
-    disabledEmailAuthResponse,
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const issued = await issueEmailVerification(db, req.mapleSession!.userId);
+        if (!issued.ok) {
+          res.status(issued.status).json({error: issued.error});
+          return;
+        }
+        const mailRes = await sendVerifyMail(config, {
+          to: issued.email,
+          handle: issued.handle,
+          token: issued.token,
+          baseUrl: resolveRequestBaseUrl(req, config),
+        });
+        res.json({
+          ok: true,
+          emailSent: mailRes.sent,
+          message: mailRes.sent
+            ? `Verification link sent to ${issued.email}.`
+            : 'Email transport is not configured yet on this server.',
+        });
+      } catch (error) {
+        console.error('Resend verification error:', error);
+        res.status(500).json({error: 'Unable to resend verification email.'});
+      }
+    },
   );
 
-  app.post('/api/v1/auth/forgot-password', csrfMiddleware, authRateLimit, disabledEmailAuthResponse);
+  app.post(
+    '/api/v1/auth/forgot-password',
+    csrfMiddleware,
+    authRateLimit,
+    async (req: Request, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {email?: unknown};
+        const rawEmail = typeof body.email === 'string' ? body.email : '';
+        const resetReq = await createPasswordResetRequest(db, rawEmail);
+        if (resetReq.found) {
+          await sendResetMail(config, {
+            to: resetReq.email,
+            handle: resetReq.handle,
+            token: resetReq.token,
+            baseUrl: resolveRequestBaseUrl(req, config),
+          }).catch((err) => console.warn('[Maple Auth] Password reset email failed:', err));
+        }
+        res.json({
+          ok: true,
+          message:
+            'If an email-backed Maple Account matches that address, a password reset link has been sent.',
+        });
+      } catch (error) {
+        console.error('Forgot password error:', error);
+        res.status(500).json({error: 'Unable to process password reset request.'});
+      }
+    },
+  );
 
-  app.post('/api/v1/auth/reset-password', csrfMiddleware, authRateLimit, disabledEmailAuthResponse);
+  app.post(
+    '/api/v1/auth/reset-password',
+    csrfMiddleware,
+    authRateLimit,
+    async (req: Request, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {token?: unknown; newPassword?: unknown};
+        const result = await resetPasswordWithToken(db, {
+          token: typeof body.token === 'string' ? body.token : '',
+          newPassword: typeof body.newPassword === 'string' ? body.newPassword : '',
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({
+          ok: true,
+          message: 'Password updated. Please sign in with your new password.',
+        });
+      } catch (error) {
+        console.error('Reset password error:', error);
+        res.status(500).json({error: 'Unable to reset password.'});
+      }
+    },
+  );
 
   app.patch(
     '/api/v1/account/handle',
@@ -158,7 +378,107 @@ export function registerAuthAndAccountRoutes(
     },
   );
 
-  app.post('/api/v1/account/password', csrfMiddleware, requireSession, disabledEmailAuthResponse);
+  app.post(
+    '/api/v1/account/password',
+    csrfMiddleware,
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {
+          currentPassword?: unknown;
+          newPassword?: unknown;
+          email?: unknown;
+        };
+        const result = await changeOrSetEmailPassword(db, {
+          userId: req.mapleSession!.userId,
+          currentPassword:
+            typeof body.currentPassword === 'string' ? body.currentPassword : undefined,
+          newPassword: typeof body.newPassword === 'string' ? body.newPassword : '',
+          emailForOAuthOnlyAccount: typeof body.email === 'string' ? body.email : undefined,
+          currentSessionId: req.mapleSession!.sessionId,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({
+          account: result.account,
+          message: 'Password settings updated.',
+        });
+      } catch (error) {
+        console.error('Account password update error:', error);
+        res.status(500).json({error: 'Unable to update account password.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/discord/link-code',
+    csrfMiddleware,
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const created = await createDiscordLinkCode(db, req.mapleSession!.userId);
+        res.json(created);
+      } catch (error) {
+        console.error('Discord link code generation error:', error);
+        res.status(500).json({error: 'Unable to generate Discord link code.'});
+      }
+    },
+  );
+
+  app.post('/api/v1/discord/bot/verify-link', async (req: Request, res: Response) => {
+    try {
+      if (!config.discord.botSecret) {
+        res.status(503).json({
+          error: 'DISCORD_BOT_SECRET is not configured on the Maple web server.',
+        });
+        return;
+      }
+      const authHeader = req.headers.authorization ?? '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const expectedBuf = Buffer.from(config.discord.botSecret, 'utf8');
+      const providedBuf = Buffer.from(token, 'utf8');
+      if (
+        !token ||
+        expectedBuf.length !== providedBuf.length ||
+        !crypto.timingSafeEqual(expectedBuf, providedBuf)
+      ) {
+        res.status(401).json({error: 'Invalid Discord bot secret.'});
+        return;
+      }
+
+      const body = (req.body ?? {}) as {
+        code?: unknown;
+        discordUserId?: unknown;
+        username?: unknown;
+        globalName?: unknown;
+        avatarUrl?: unknown;
+        guildMemberVerified?: unknown;
+      };
+      if (typeof body.code !== 'string' || typeof body.discordUserId !== 'string' || typeof body.username !== 'string') {
+        res.status(400).json({error: 'code, discordUserId, and username are required.'});
+        return;
+      }
+
+      const result = await verifyDiscordBotLinkCode(db, {
+        code: body.code,
+        discordUserId: body.discordUserId.trim(),
+        username: body.username.trim(),
+        globalName: typeof body.globalName === 'string' ? body.globalName : undefined,
+        avatarUrl: typeof body.avatarUrl === 'string' ? body.avatarUrl : null,
+        guildMemberVerified: typeof body.guildMemberVerified === 'boolean' ? body.guildMemberVerified : true,
+      });
+      if (!result.ok) {
+        res.status(result.status).json({error: result.error});
+        return;
+      }
+      res.json(result);
+    } catch (error) {
+      console.error('Discord bot verify-link error:', error);
+      res.status(500).json({error: 'Unable to verify Discord link code.'});
+    }
+  });
 
   app.delete(
     '/api/v1/account/links/discord',

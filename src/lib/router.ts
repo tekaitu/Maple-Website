@@ -1,4 +1,4 @@
-export type PageRoute = 'home' | 'shards' | 'account';
+export type PageRoute = 'home' | 'account' | 'support' | 'staff';
 
 export type AccountSubPage = 'overview' | 'wallet' | 'minecraft' | 'discord' | 'security';
 
@@ -16,6 +16,11 @@ const VALID_ACCOUNT_TABS: AccountSubPage[] = [
   'security',
 ];
 
+export function isShardsLegacyPath(pathname = window.location.pathname): boolean {
+  const cleanPath = pathname.replace(/\/+$/, '').toLowerCase();
+  return cleanPath === '/shards' || cleanPath === '/canopy';
+}
+
 export function parseLocation(
   pathname = window.location.pathname,
   hash = window.location.hash,
@@ -28,8 +33,12 @@ export function parseLocation(
   }
 
   const root = segments[0].toLowerCase();
-  if (root === 'shards' || root === 'canopy') {
-    return {page: 'shards', accountTab: 'overview', hash};
+  if (root === 'support') {
+    return {page: 'support', accountTab: 'overview', hash};
+  }
+
+  if (root === 'staff' || root === 'admin') {
+    return {page: 'staff', accountTab: 'overview', hash};
   }
 
   if (root === 'account') {
@@ -43,8 +52,7 @@ export function parseLocation(
 
 export function buildPath(page: PageRoute, accountTab: AccountSubPage = 'overview'): string {
   if (page === 'home') return '/';
-  if (page === 'account') {
-    return accountTab === 'overview' ? '/account' : `/account/${accountTab}`;
-  }
-  return '/shards';
+  if (page === 'support') return '/support';
+  if (page === 'staff') return '/staff';
+  return accountTab === 'overview' ? '/account' : `/account/${accountTab}`;
 }

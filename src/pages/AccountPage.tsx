@@ -1,12 +1,16 @@
-import {FormEvent, useState} from 'react';
+import {FormEvent, useEffect, useState} from 'react';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   Coins,
+  Copy,
   Gamepad2,
   KeyRound,
   LayoutDashboard,
+  Lock,
   LogOut,
+  Mail,
   Search,
   Shield,
   ShieldCheck,
@@ -32,22 +36,77 @@ interface MojangLookupResult {
   skinUrl: string;
 }
 
+function hasSpecialChar(value: string): boolean {
+  return /[^A-Za-z0-9\s]/.test(value);
+}
+
+function PasswordPolicyChecklist({password}: {password: string}) {
+  const lengthOk = password.length >= 8 && password.length <= 128;
+  const specialOk = hasSpecialChar(password);
+
+  return (
+    <div className="mt-2 space-y-1 text-[11px]">
+      <p
+        className={`flex items-center gap-1.5 font-medium ${
+          lengthOk
+            ? 'text-emerald-700 dark:text-emerald-300'
+            : 'text-slate-500 dark:text-[#C99B83]'
+        }`}
+      >
+        <Check className={`h-3 w-3 ${lengthOk ? 'opacity-100' : 'opacity-35'}`} />
+        <span>8–128 characters</span>
+      </p>
+      <p
+        className={`flex items-center gap-1.5 font-medium ${
+          specialOk
+            ? 'text-emerald-700 dark:text-emerald-300'
+            : 'text-slate-500 dark:text-[#C99B83]'
+        }`}
+      >
+        <Check className={`h-3 w-3 ${specialOk ? 'opacity-100' : 'opacity-35'}`} />
+        <span>At least one special character (e.g. ! @ # $ % ^ &amp; *)</span>
+      </p>
+    </div>
+  );
+}
+
 export function AccountPage() {
   const {
     route,
     navigate,
+    openShardsModal,
     account,
     isLoadingAuth,
     capabilities,
     hasLegacyLocalAccounts,
     dismissLegacyNotice,
     transactions,
+    loginWithEmail,
+    registerWithEmail,
+    verifyEmail,
+    resendVerification,
+    requestPasswordReset,
+    resetPassword,
+    setOrChangePassword,
     signOut,
     signOutOtherSessions,
     updateAccountHandle,
     startOAuthFlow,
     unlinkDiscord,
+    unlinkMinecraft,
+    createDiscordLinkCode,
   } = usePlatform();
+
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [regHandle, setRegHandle] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [submittingAuth, setSubmittingAuth] = useState(false);
 
   const [authError, setAuthError] = useState<string | null>(null);
   const [oauthSetupAlert, setOauthSetupAlert] = useState<AuthResult['unconfiguredOAuth'] | null>(
@@ -60,6 +119,17 @@ export function AccountPage() {
     null,
   );
 
+  const [curPasswordInput, setCurPasswordInput] = useState('');
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [linkEmailInput, setLinkEmailInput] = useState('');
+  const [passwordFeedback, setPasswordFeedback] = useState<{ok: boolean; text: string} | null>(
+    null,
+  );
+
+  const [discordCode, setDiscordCode] = useState<{code: string; expiresAtIso: string} | null>(null);
+  const [discordCodeBusy, setDiscordCodeBusy] = useState(false);
+  const [discordCodeCopied, setDiscordCodeCopied] = useState(false);
+
   const [statusBanner, setStatusBanner] = useState<{ok: boolean; text: string} | null>(null);
   const [linkFeedback, setLinkFeedback] = useState<{ok: boolean; text: string} | null>(null);
   const [isBusyOAuth, setIsBusyOAuth] = useState<'discord' | 'microsoft' | null>(null);
@@ -68,6 +138,34 @@ export function AccountPage() {
   const [mcLookupResult, setMcLookupResult] = useState<MojangLookupResult | null>(null);
   const [mcLookupError, setMcLookupError] = useState<string | null>(null);
   const [mcLookupLoading, setMcLookupLoading] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const vToken = params.get('verify_token');
+    const rToken = params.get('reset_token');
+
+    if (vToken) {
+      params.delete('verify_token');
+      const nextUrl =
+        window.location.pathname + (params.toString() ? `?${params.toString()}` : '');
+      window.history.replaceState(null, '', nextUrl);
+      void verifyEmail(vToken).then((res) => {
+        setStatusBanner({
+          ok: res.ok,
+          text: res.ok
+            ? (res.message ?? 'Your email address is verified.')
+            : (res.error ?? 'Invalid verification token.'),
+        });
+      });
+    } else if (rToken) {
+      params.delete('reset_token');
+      const nextUrl =
+        window.location.pathname + (params.toString() ? `?${params.toString()}` : '');
+      window.history.replaceState(null, '', nextUrl);
+      setResetToken(rToken);
+      setAuthMode('reset');
+    }
+  }, [verifyEmail]);
 
   const handleOAuthTrigger = async (
     provider: 'discord' | 'microsoft',
@@ -102,6 +200,95 @@ export function AccountPage() {
     }
   };
 
+  const handleLoginSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setAuthError(null);
+    setStatusBanner(null);
+    setSubmittingAuth(true);
+    try {
+      const res = await loginWithEmail(loginEmail, loginPassword);
+      if (!res.ok) {
+        setAuthError(res.error ?? 'Invalid email or password.');
+        return;
+      }
+      setLoginPassword('');
+    } finally {
+      setSubmittingAuth(false);
+    }
+  };
+
+  const handleRegisterSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setAuthError(null);
+    setStatusBanner(null);
+    if (regPassword.length < 8 || !hasSpecialChar(regPassword)) {
+      setAuthError('Password must be 8–128 characters and include at least one special character.');
+      return;
+    }
+    setSubmittingAuth(true);
+    try {
+      const res = await registerWithEmail({
+        handle: regHandle.trim() || undefined,
+        email: regEmail,
+        password: regPassword,
+      });
+      if (!res.ok) {
+        setAuthError(res.error ?? 'Could not create account.');
+        return;
+      }
+      setRegPassword('');
+      if (res.message) {
+        setStatusBanner({ok: true, text: res.message});
+      }
+    } finally {
+      setSubmittingAuth(false);
+    }
+  };
+
+  const handleForgotSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setAuthError(null);
+    setStatusBanner(null);
+    setSubmittingAuth(true);
+    try {
+      const res = await requestPasswordReset(forgotEmail);
+      if (!res.ok) {
+        setAuthError(res.error ?? 'Could not send reset email.');
+        return;
+      }
+      setStatusBanner({
+        ok: true,
+        text: res.message ?? 'Password reset link sent if your account exists.',
+      });
+      setAuthMode('login');
+    } finally {
+      setSubmittingAuth(false);
+    }
+  };
+
+  const handleResetSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setAuthError(null);
+    if (resetNewPassword.length < 8 || !hasSpecialChar(resetNewPassword)) {
+      setAuthError('Password must be 8–128 characters and include at least one special character.');
+      return;
+    }
+    setSubmittingAuth(true);
+    try {
+      const res = await resetPassword(resetToken, resetNewPassword);
+      if (!res.ok) {
+        setAuthError(res.error ?? 'Could not reset password.');
+        return;
+      }
+      setResetToken('');
+      setResetNewPassword('');
+      setAuthMode('login');
+      setStatusBanner({ok: true, text: res.message ?? 'Password updated. Sign in below.'});
+    } finally {
+      setSubmittingAuth(false);
+    }
+  };
+
   const handleUpdateHandle = async (event: FormEvent) => {
     event.preventDefault();
     setHandleFeedback(null);
@@ -111,6 +298,48 @@ export function AccountPage() {
     } else {
       setHandleFeedback({ok: true, text: 'Maple handle updated.'});
       setEditHandle('');
+    }
+  };
+
+  const handlePasswordChangeSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setPasswordFeedback(null);
+    if (newPasswordInput.length < 8 || !hasSpecialChar(newPasswordInput)) {
+      setPasswordFeedback({
+        ok: false,
+        text: 'Password must be 8–128 characters and include at least one special character.',
+      });
+      return;
+    }
+    const hasEmailAuth = account?.authProviders.some((p) => p.provider === 'email');
+    const res = await setOrChangePassword({
+      currentPassword: hasEmailAuth ? curPasswordInput : undefined,
+      newPassword: newPasswordInput,
+      email: hasEmailAuth ? undefined : linkEmailInput,
+    });
+    if (!res.ok) {
+      setPasswordFeedback({ok: false, text: res.error ?? 'Could not update password.'});
+      return;
+    }
+    setCurPasswordInput('');
+    setNewPasswordInput('');
+    setLinkEmailInput('');
+    setPasswordFeedback({ok: true, text: res.message ?? 'Password saved.'});
+  };
+
+  const handleGenerateDiscordCode = async () => {
+    setDiscordCodeBusy(true);
+    setLinkFeedback(null);
+    setDiscordCodeCopied(false);
+    try {
+      const res = await createDiscordLinkCode();
+      if (!res.ok) {
+        setLinkFeedback({ok: false, text: res.error});
+        return;
+      }
+      setDiscordCode(res.result);
+    } finally {
+      setDiscordCodeBusy(false);
     }
   };
 
@@ -168,11 +397,17 @@ export function AccountPage() {
               <span>Maple Account</span>
             </p>
             <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl dark:text-white">
-              Sign in with Microsoft
+              {authMode === 'register'
+                ? 'Create your Maple Account'
+                : authMode === 'forgot'
+                  ? 'Reset your password'
+                  : authMode === 'reset'
+                    ? 'Choose a new password'
+                    : 'Sign in to Maple'}
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
-              Sign in with your Microsoft account to access Maple, display your Minecraft head as
-              your profile, and link your Discord account.
+              Sign in quickly with your email and password or Microsoft account, then link your
+              Discord profile.
             </p>
           </div>
 
@@ -182,10 +417,10 @@ export function AccountPage() {
                 <div className="flex items-start gap-2.5">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" />
                   <div>
-                    <p className="font-bold">Microsoft sign-in required</p>
+                    <p className="font-bold">Account session update</p>
                     <p className="mt-1">
-                      Previous browser-only accounts are not carried over. Sign in with Microsoft
-                      below to load your verified Maple profile and link your Discord account.
+                      Previous browser-only drafts are not carried over. Sign in with Email or
+                      Microsoft below.
                     </p>
                   </div>
                 </div>
@@ -213,6 +448,39 @@ export function AccountPage() {
           )}
 
           <div className="mt-8 rounded-2xl border border-slate-900/10 bg-white/95 p-6 shadow-sm dark:border-white/[0.12] dark:bg-[#2E1001]/90">
+            {authMode !== 'reset' && (
+              <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl border border-slate-900/10 bg-slate-100 p-1 dark:border-white/10 dark:bg-[#190801]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthError(null);
+                    setAuthMode('login');
+                  }}
+                  className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+                    authMode === 'login' || authMode === 'forgot'
+                      ? 'bg-white text-slate-950 shadow-xs dark:bg-[#381402] dark:text-white'
+                      : 'text-slate-600 hover:text-slate-950 dark:text-[#C99B83] dark:hover:text-white'
+                  }`}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthError(null);
+                    setAuthMode('register');
+                  }}
+                  className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+                    authMode === 'register'
+                      ? 'bg-white text-slate-950 shadow-xs dark:bg-[#381402] dark:text-white'
+                      : 'text-slate-600 hover:text-slate-950 dark:text-[#C99B83] dark:hover:text-white'
+                  }`}
+                >
+                  Create Account
+                </button>
+              </div>
+            )}
+
             {authError && (
               <div
                 role="alert"
@@ -234,11 +502,211 @@ export function AccountPage() {
               </div>
             )}
 
+            {authMode === 'login' && (
+              <form onSubmit={(e) => void handleLoginSubmit(e)} className="space-y-3.5">
+                <div>
+                  <label
+                    htmlFor="login-email"
+                    className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                  >
+                    Email Address
+                  </label>
+                  <input
+                    id="login-email"
+                    type="email"
+                    required
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                    placeholder="player@example.com"
+                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="login-password"
+                      className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                    >
+                      Password
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthError(null);
+                        setForgotEmail(loginEmail);
+                        setAuthMode('forgot');
+                      }}
+                      className="text-[11px] font-semibold text-[#E25303] hover:underline dark:text-[#FFB58A]"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                  <input
+                    id="login-password"
+                    type="password"
+                    required
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submittingAuth}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60 dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
+                >
+                  <Mail className="h-4 w-4 shrink-0" />
+                  <span>{submittingAuth ? 'Signing in...' : 'Sign In with Email'}</span>
+                </button>
+              </form>
+            )}
+
+            {authMode === 'register' && (
+              <form onSubmit={(e) => void handleRegisterSubmit(e)} className="space-y-3.5">
+                <div>
+                  <label
+                    htmlFor="register-email"
+                    className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                  >
+                    Email Address
+                  </label>
+                  <input
+                    id="register-email"
+                    type="email"
+                    required
+                    value={regEmail}
+                    onChange={(e) => setRegEmail(e.target.value)}
+                    placeholder="player@example.com"
+                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="register-handle"
+                    className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                  >
+                    Maple Handle <span className="font-normal opacity-75">(optional)</span>
+                  </label>
+                  <input
+                    id="register-handle"
+                    type="text"
+                    value={regHandle}
+                    onChange={(e) => setRegHandle(e.target.value)}
+                    placeholder="Auto-generated if left blank"
+                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="register-password"
+                    className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                  >
+                    Password
+                  </label>
+                  <input
+                    id="register-password"
+                    type="password"
+                    required
+                    value={regPassword}
+                    onChange={(e) => setRegPassword(e.target.value)}
+                    placeholder="At least 8 characters + 1 special symbol"
+                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                  />
+                  <PasswordPolicyChecklist password={regPassword} />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submittingAuth}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60 dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
+                >
+                  <Mail className="h-4 w-4 shrink-0" />
+                  <span>{submittingAuth ? 'Creating Account...' : 'Create Maple Account'}</span>
+                </button>
+              </form>
+            )}
+
+            {authMode === 'forgot' && (
+              <form onSubmit={(e) => void handleForgotSubmit(e)} className="space-y-3.5">
+                <div>
+                  <label
+                    htmlFor="forgot-email"
+                    className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                  >
+                    Account Email Address
+                  </label>
+                  <input
+                    id="forgot-email"
+                    type="email"
+                    required
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    placeholder="player@example.com"
+                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAuthMode('login')}
+                    className="rounded-xl border border-slate-900/12 px-4 py-2.5 text-xs font-semibold text-slate-700 dark:border-white/15 dark:text-[#F4D9CA]"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submittingAuth}
+                    className="flex-1 rounded-xl bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#C74602] disabled:opacity-60 dark:bg-white dark:text-black"
+                  >
+                    {submittingAuth ? 'Sending...' : 'Send Reset Link'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {authMode === 'reset' && (
+              <form onSubmit={(e) => void handleResetSubmit(e)} className="space-y-3.5">
+                <div>
+                  <label
+                    htmlFor="reset-password"
+                    className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                  >
+                    New Password
+                  </label>
+                  <input
+                    id="reset-password"
+                    type="password"
+                    required
+                    value={resetNewPassword}
+                    onChange={(e) => setResetNewPassword(e.target.value)}
+                    placeholder="At least 8 characters + 1 special symbol"
+                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                  />
+                  <PasswordPolicyChecklist password={resetNewPassword} />
+                </div>
+                <button
+                  type="submit"
+                  disabled={submittingAuth}
+                  className="w-full rounded-xl bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#C74602] disabled:opacity-60 dark:bg-white dark:text-black"
+                >
+                  {submittingAuth ? 'Updating...' : 'Reset Password'}
+                </button>
+              </form>
+            )}
+
+            <div className="my-5 flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-[#C99B83]">
+              <span className="h-px flex-1 bg-slate-900/10 dark:bg-white/10" />
+              <span>or</span>
+              <span className="h-px flex-1 bg-slate-900/10 dark:bg-white/10" />
+            </div>
+
             <button
               type="button"
               disabled={isBusyOAuth !== null}
               onClick={() => void handleOAuthTrigger('microsoft', 'login')}
-              className="inline-flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-900/10 bg-slate-950 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-60 dark:border-white/15 dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
+              className="inline-flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-900/10 bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-60 dark:border-white/15 dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
             >
               <MicrosoftIcon className="h-4 w-4 shrink-0" />
               <span>
@@ -248,19 +716,16 @@ export function AccountPage() {
               </span>
             </button>
 
-            <div className="mt-5 space-y-2 border-t border-slate-900/10 pt-4 text-xs leading-relaxed text-slate-600 dark:border-white/10 dark:text-[#E8C5B3]">
-              <p>
-                Manual account creation is disabled. Signing in with Microsoft links your Minecraft
-                Java head as your Maple profile avatar when verified.
-              </p>
-              <p>
-                After signing in with Microsoft, open the{' '}
-                <strong className="font-semibold text-slate-950 dark:text-white">
-                  Discord Connection
-                </strong>{' '}
-                tab to link your Discord account.
-              </p>
-            </div>
+            <p className="mt-4 text-center text-xs leading-relaxed text-slate-500 dark:text-[#C99B83]">
+              Need help accessing your account?{' '}
+              <button
+                type="button"
+                onClick={() => navigate('support')}
+                className="font-semibold text-[#E25303] hover:underline dark:text-[#FFB58A]"
+              >
+                Contact Maple Support
+              </button>
+            </p>
           </div>
         </div>
       </section>
@@ -268,6 +733,9 @@ export function AccountPage() {
   }
 
   const activeTab = route.accountTab;
+  const hasEmailAuth = account.authProviders.some((p) => p.provider === 'email');
+  const isStaff =
+    account.role === 'admin' || account.role === 'staff' || account.role === 'moderator';
 
   return (
     <section className="py-10 sm:py-14">
@@ -284,7 +752,32 @@ export function AccountPage() {
           </div>
         )}
 
-        {/* Signed-In Player Header with Minecraft Head Profile */}
+        {account.email && !account.emailVerified && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-400/25 dark:bg-amber-950/35 dark:text-amber-100">
+            <span>
+              Your email <strong className="font-semibold">{account.email}</strong> is not verified
+              yet.
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                void resendVerification().then((res) =>
+                  setStatusBanner({
+                    ok: res.ok,
+                    text: res.ok
+                      ? (res.message ?? 'Verification email sent.')
+                      : (res.error ?? 'Unable to send verification email.'),
+                  }),
+                )
+              }
+              className="rounded-lg border border-amber-600/30 bg-white px-3 py-1 font-semibold text-amber-900 hover:bg-amber-100 dark:bg-[#2E1001] dark:text-amber-100"
+            >
+              Resend Verification Email
+            </button>
+          </div>
+        )}
+
+        {/* Signed-In Player Header */}
         <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-900/10 bg-white/95 p-5 shadow-xs sm:flex-row sm:items-center dark:border-white/[0.12] dark:bg-[#2E1001]/90">
           <div className="flex items-center gap-3.5">
             {account.linkedMinecraft ? (
@@ -301,7 +794,9 @@ export function AccountPage() {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-display text-xl font-extrabold text-slate-950 dark:text-white">
-                  {account.linkedMinecraft ? account.linkedMinecraft.currentUsername : `@${account.handle}`}
+                  {account.linkedMinecraft
+                    ? account.linkedMinecraft.currentUsername
+                    : `@${account.handle}`}
                 </h1>
                 {account.linkedMinecraft && (
                   <span className="font-mono text-xs font-medium text-slate-500 dark:text-[#C99B83]">
@@ -310,24 +805,40 @@ export function AccountPage() {
                 )}
               </div>
               <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-[#C99B83]">
-                <span>Microsoft Maple Account</span>
+                <span>{account.email ?? 'Microsoft Maple Account'}</span>
                 <span>·</span>
-                <MapleShardIcon className="h-5 w-5" />
-                <span className="font-mono font-semibold tabular-nums text-slate-950 dark:text-white">
-                  {account.shardsBalance.toLocaleString()} Shards
-                </span>
+                <button
+                  type="button"
+                  onClick={openShardsModal}
+                  className="inline-flex items-center gap-1 font-mono font-semibold tabular-nums text-slate-950 hover:text-[#E25303] dark:text-white dark:hover:text-[#FFB58A]"
+                >
+                  <MapleShardIcon className="h-4 w-4" />
+                  <span>{account.shardsBalance.toLocaleString()} Shards</span>
+                </button>
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void signOut()}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-900/12 bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA] dark:hover:bg-[#491B03]"
-          >
-            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Sign Out</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {isStaff && (
+              <button
+                type="button"
+                onClick={() => navigate('staff')}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black"
+              >
+                <Shield className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Staff Dashboard</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-900/12 bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA] dark:hover:bg-[#491B03]"
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Sign Out</span>
+            </button>
+          </div>
         </div>
 
         {/* Account Navigation + Subpages */}
@@ -396,9 +907,13 @@ export function AccountPage() {
                           <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                         </>
                       ) : (
-                        <span className="text-sm font-bold text-slate-950 dark:text-white">
-                          Not Verified
-                        </span>
+                        <button
+                          type="button"
+                          onClick={() => navigate('account', 'minecraft')}
+                          className="text-xs font-semibold text-[#E25303] hover:underline dark:text-[#FFB58A]"
+                        >
+                          Connect Minecraft via Microsoft
+                        </button>
                       )}
                     </div>
                   </div>
@@ -458,17 +973,15 @@ export function AccountPage() {
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-slate-500 dark:text-[#C99B83]">Sign-In Method</dt>
-                      <dd className="mt-1 font-semibold text-slate-950 dark:text-white">
-                        Microsoft OAuth
+                      <dt className="text-slate-500 dark:text-[#C99B83]">Sign-In Methods</dt>
+                      <dd className="mt-1 font-semibold capitalize text-slate-950 dark:text-white">
+                        {account.authProviders.map((p) => p.provider).join(', ') || 'Maple Auth'}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-slate-500 dark:text-[#C99B83]">Minecraft Profile</dt>
-                      <dd className="mt-1 text-slate-950 dark:text-white">
-                        {account.linkedMinecraft
-                          ? `${account.linkedMinecraft.currentUsername} (Head active as profile)`
-                          : 'Minecraft Java ownership not verified yet'}
+                      <dt className="text-slate-500 dark:text-[#C99B83]">Role &amp; Access</dt>
+                      <dd className="mt-1 font-mono uppercase text-slate-950 dark:text-white">
+                        {account.role} {account.betaAccess ? '· BETA' : ''}
                       </dd>
                     </div>
                   </dl>
@@ -494,10 +1007,10 @@ export function AccountPage() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => navigate('shards')}
+                    onClick={openShardsModal}
                     className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
                   >
-                    Open Maple Shards
+                    How to Get Shards
                   </button>
                 </div>
 
@@ -505,10 +1018,33 @@ export function AccountPage() {
                   <h3 className="text-sm font-bold text-slate-950 dark:text-white">
                     Recent Transactions
                   </h3>
-                  {transactions.length === 0 && (
+                  {transactions.length === 0 ? (
                     <p className="mt-2 text-xs text-slate-500 dark:text-[#C99B83]">
                       No Maple Shards transactions recorded yet.
                     </p>
+                  ) : (
+                    <div className="mt-3 divide-y divide-slate-900/10 rounded-xl border border-slate-900/10 dark:divide-white/10 dark:border-white/10">
+                      {transactions.map((tx) => (
+                        <div
+                          key={tx.id}
+                          className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
+                        >
+                          <div>
+                            <p className="font-semibold text-slate-950 dark:text-white">
+                              {tx.description}
+                            </p>
+                            <p className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+                              {tx.referenceId} · {new Date(tx.createdAtIso).toLocaleDateString()} ·{' '}
+                              {tx.status.toUpperCase()}
+                            </p>
+                          </div>
+                          <span className="font-mono font-bold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
+                            {tx.amountShards >= 0 ? '+' : ''}
+                            {tx.amountShards.toLocaleString()} Shards
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
               </div>
@@ -527,7 +1063,7 @@ export function AccountPage() {
                     </p>
                   </div>
 
-                  {!account.linkedMinecraft && (
+                  {!account.linkedMinecraft ? (
                     <button
                       type="button"
                       disabled={isBusyOAuth !== null}
@@ -538,9 +1074,29 @@ export function AccountPage() {
                       <span>
                         {isBusyOAuth === 'microsoft'
                           ? 'Verifying...'
-                          : 'Re-check Minecraft Java'}
+                          : 'Connect Microsoft / Minecraft'}
                       </span>
                     </button>
+                  ) : (
+                    hasEmailAuth && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void unlinkMinecraft().then((res) =>
+                            setLinkFeedback({
+                              ok: res.ok,
+                              text: res.ok
+                                ? (res.message ?? 'Minecraft disconnected.')
+                                : (res.error ?? 'Failed to disconnect Minecraft.'),
+                            }),
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300"
+                      >
+                        <Unlink className="h-3.5 w-3.5" />
+                        <span>Disconnect Microsoft</span>
+                      </button>
+                    )
                   )}
                 </div>
 
@@ -562,7 +1118,6 @@ export function AccountPage() {
                     <ul className="mt-2 space-y-1 font-mono text-[11px]">
                       <li>• Env vars: {oauthSetupAlert.requiredEnv.join(', ')}</li>
                       <li>• Callback URI: {oauthSetupAlert.redirectUri}</li>
-                      <li>• Mojang Xbox Title approval required via aka.ms/mce-review</li>
                     </ul>
                   </div>
                 )}
@@ -587,10 +1142,6 @@ export function AccountPage() {
                           UUID: {account.linkedMinecraft.minecraftUuid} · Model:{' '}
                           {account.linkedMinecraft.skinVariant}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#C99B83]">
-                          Verified via Microsoft on{' '}
-                          {new Date(account.linkedMinecraft.verifiedAtIso).toLocaleDateString()}
-                        </p>
                       </div>
                     </div>
                   </div>
@@ -600,9 +1151,7 @@ export function AccountPage() {
                       Status: Minecraft Java Not Verified
                     </p>
                     <p className="mt-1 text-slate-600 dark:text-[#E8C5B3]">
-                      {capabilities.microsoftOAuthConfigured
-                        ? 'Your Microsoft account is signed in, but live Minecraft: Java Edition ownership was not verified yet (either no Java license on this Microsoft account or Mojang Xbox Title approval is pending).'
-                        : `Pending server environment configuration (MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET) and Mojang API approval (aka.ms/mce-review). Callback URI: ${capabilities.microsoftRedirectUri}`}
+                      Click Connect Microsoft / Minecraft above to verify Java Edition ownership.
                     </p>
                   </div>
                 )}
@@ -611,11 +1160,6 @@ export function AccountPage() {
                   <p className="text-xs font-bold text-slate-950 dark:text-white">
                     Public Mojang Profile Preview (Read-Only)
                   </p>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-[#C99B83]">
-                    Preview any Minecraft Java UUID &amp; head. Public lookup does not verify
-                    account ownership or link an account.
-                  </p>
-
                   <form onSubmit={handleMinecraftLookup} className="mt-3 flex gap-2">
                     <input
                       type="text"
@@ -633,11 +1177,9 @@ export function AccountPage() {
                       <span>{mcLookupLoading ? 'Looking up...' : 'Lookup'}</span>
                     </button>
                   </form>
-
                   {mcLookupError && (
                     <p className="mt-2 text-xs text-red-600 dark:text-red-400">{mcLookupError}</p>
                   )}
-
                   {mcLookupResult && (
                     <div className="mt-3 flex items-center gap-3 rounded-lg border border-slate-900/10 bg-white p-3 dark:border-white/10 dark:bg-[#220B02]">
                       <img
@@ -656,31 +1198,19 @@ export function AccountPage() {
                     </div>
                   )}
                 </div>
-
-                <div className="rounded-xl border border-amber-500/25 bg-amber-50 p-4 text-xs leading-relaxed text-amber-900 dark:border-amber-400/20 dark:bg-amber-950/35 dark:text-amber-200">
-                  <p className="flex items-center gap-1.5 font-bold">
-                    <AlertTriangle className="h-4 w-4 shrink-0" />
-                    <span>Verification Policy</span>
-                  </p>
-                  <p className="mt-1">
-                    Signing in with Microsoft alone does not prove Minecraft ownership. Maple marks
-                    Minecraft Verified and displays your Minecraft head only after verifying a live
-                    Mojang Java Edition profile.
-                  </p>
-                </div>
               </div>
             )}
 
             {activeTab === 'discord' && (
-              <div className="space-y-4 rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#2E1001]/90">
+              <div className="space-y-5 rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#2E1001]/90">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
                     <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
                       Discord Connection
                     </h2>
                     <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
-                      Link your Discord account via official OAuth (`identify` scope). Each Discord
-                      account can link to only one Maple Account.
+                      Link your Discord account automatically via official OAuth or using a
+                      one-time Discord Bot verification code.
                     </p>
                   </div>
 
@@ -693,7 +1223,7 @@ export function AccountPage() {
                     >
                       <DiscordIcon className="h-4 w-4" />
                       <span>
-                        {isBusyOAuth === 'discord' ? 'Connecting...' : 'Connect Discord'}
+                        {isBusyOAuth === 'discord' ? 'Connecting...' : 'Connect with Discord OAuth'}
                       </span>
                     </button>
                   ) : (
@@ -758,11 +1288,8 @@ export function AccountPage() {
                           <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                         </p>
                         <p className="mt-0.5 font-mono text-[11px] text-slate-600 dark:text-[#E8C5B3]">
-                          Discord ID: {account.linkedDiscord.discordUserId}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#C99B83]">
-                          Connected on{' '}
-                          {new Date(account.linkedDiscord.linkedAtIso).toLocaleDateString()}
+                          Discord ID: {account.linkedDiscord.discordUserId} · Guild Verified:{' '}
+                          {account.linkedDiscord.guildMemberVerified ? 'Yes' : 'OAuth Linked'}
                         </p>
                       </div>
                     </div>
@@ -774,21 +1301,58 @@ export function AccountPage() {
                     </p>
                     <p className="mt-1">
                       {capabilities.discordOAuthConfigured
-                        ? 'Discord OAuth is active on this server. Click Connect Discord above to link your Discord identity.'
-                        : `Pending server environment configuration (DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET). Callback URI: ${capabilities.discordRedirectUri}`}
+                        ? 'Click Connect with Discord OAuth above or generate a Discord Bot link code below.'
+                        : 'Use a one-time Discord Bot link code below, or ask an administrator to enable Discord OAuth.'}
                     </p>
                   </div>
                 )}
 
-                <div className="rounded-xl border border-slate-900/10 bg-slate-50 p-4 text-xs text-slate-600 dark:border-white/10 dark:bg-[#160701] dark:text-[#E8C5B3]">
-                  <p className="font-bold text-slate-950 dark:text-white">
-                    Identity Linking vs. Guild Roles
-                  </p>
-                  <p className="mt-1 leading-relaxed">
-                    Discord OAuth verifies your Discord user identity only. Guild membership and
-                    server roles on the Maple Discord server will be checked separately by the
-                    dedicated Maple Discord Platform Bot.
-                  </p>
+                {/* Ready Discord Bot Verification Code Generator */}
+                <div className="rounded-xl border border-[#5865F2]/25 bg-[#5865F2]/[0.05] p-4 dark:border-[#5865F2]/35 dark:bg-[#160701]">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-bold text-slate-950 dark:text-white">
+                        Discord Bot Link Code (Server Sync)
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-600 dark:text-[#E8C5B3]">
+                        Generate a 10-minute code and run{' '}
+                        <code className="font-mono font-semibold">/link &lt;code&gt;</code> with the
+                        Maple Discord Bot to sync your guild roles.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={discordCodeBusy}
+                      onClick={() => void handleGenerateDiscordCode()}
+                      className="rounded-xl border border-[#5865F2]/40 bg-white px-3.5 py-2 text-xs font-semibold text-[#4752C4] hover:bg-[#5865F2] hover:text-white dark:bg-[#2E1001] dark:text-white"
+                    >
+                      {discordCodeBusy ? 'Generating...' : 'Generate Link Code'}
+                    </button>
+                  </div>
+
+                  {discordCode && (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-900/10 bg-white px-3.5 py-2.5 dark:border-white/15 dark:bg-[#220B02]">
+                      <div>
+                        <p className="font-mono text-base font-extrabold tracking-wider text-[#E25303] dark:text-[#FFB58A]">
+                          {discordCode.code}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
+                          Expires at {new Date(discordCode.expiresAtIso).toLocaleTimeString()}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(`/link ${discordCode.code}`);
+                          setDiscordCodeCopied(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-white"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        <span>{discordCodeCopied ? 'Copied /link command' : 'Copy /link command'}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -836,6 +1400,65 @@ export function AccountPage() {
                   )}
                 </form>
 
+                <form
+                  onSubmit={(e) => void handlePasswordChangeSubmit(e)}
+                  className="space-y-3 border-t border-slate-900/10 pt-5 dark:border-white/10"
+                >
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-slate-950 dark:text-white">
+                    <Lock className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FFB58A]" />
+                    <span>{hasEmailAuth ? 'Change Account Password' : 'Add Email & Password Login'}</span>
+                  </p>
+
+                  {!hasEmailAuth && (
+                    <input
+                      type="email"
+                      required
+                      value={linkEmailInput}
+                      onChange={(e) => setLinkEmailInput(e.target.value)}
+                      placeholder="Email address to attach"
+                      className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    />
+                  )}
+                  {hasEmailAuth && (
+                    <input
+                      type="password"
+                      required
+                      value={curPasswordInput}
+                      onChange={(e) => setCurPasswordInput(e.target.value)}
+                      placeholder="Current password"
+                      className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    />
+                  )}
+                  <div>
+                    <input
+                      type="password"
+                      required
+                      value={newPasswordInput}
+                      onChange={(e) => setNewPasswordInput(e.target.value)}
+                      placeholder="New password (8+ chars + special character)"
+                      className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    />
+                    <PasswordPolicyChecklist password={newPasswordInput} />
+                  </div>
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-white dark:text-black"
+                  >
+                    {hasEmailAuth ? 'Update Password' : 'Save Email & Password'}
+                  </button>
+                  {passwordFeedback && (
+                    <p
+                      className={`text-xs ${
+                        passwordFeedback.ok
+                          ? 'text-emerald-700 dark:text-emerald-300'
+                          : 'text-red-600 dark:text-red-400'
+                      }`}
+                    >
+                      {passwordFeedback.text}
+                    </p>
+                  )}
+                </form>
+
                 <div className="border-t border-slate-900/10 pt-4 text-xs text-slate-600 dark:border-white/10 dark:text-[#E8C5B3]">
                   <p className="font-bold text-slate-950 dark:text-white">
                     Active Sign-In Methods
@@ -852,7 +1475,7 @@ export function AccountPage() {
                     ))}
                   </ul>
 
-                  <div className="mt-4">
+                  <div className="mt-4 flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() =>
@@ -868,6 +1491,14 @@ export function AccountPage() {
                       className="rounded-xl border border-slate-900/12 bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-200 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA]"
                     >
                       Sign Out All Other Sessions
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => navigate('staff')}
+                      className="rounded-xl border border-slate-900/12 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:bg-[#220B02] dark:text-white"
+                    >
+                      Open Staff Portal
                     </button>
                   </div>
 

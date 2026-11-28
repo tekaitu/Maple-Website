@@ -9,7 +9,7 @@ interface FooterProps {
 }
 
 export function Footer({onExternalAction}: FooterProps) {
-  const {navigate} = usePlatform();
+  const {navigate, openShardsModal} = usePlatform();
 
   const handleAnchor = (event: ReactMouseEvent<HTMLAnchorElement>, hash: string) => {
     event.preventDefault();
@@ -47,15 +47,22 @@ export function Footer({onExternalAction}: FooterProps) {
             >
               Download
             </a>
-            <a
-              href="/shards"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate('shards');
-              }}
+            <button
+              type="button"
+              onClick={openShardsModal}
               className="transition-colors hover:text-[#E25303] dark:hover:text-white"
             >
               Maple Shards
+            </button>
+            <a
+              href="/support"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('support');
+              }}
+              className="transition-colors hover:text-[#E25303] dark:hover:text-white"
+            >
+              Support
             </a>
             <a
               href="/account"
@@ -66,6 +73,16 @@ export function Footer({onExternalAction}: FooterProps) {
               className="transition-colors hover:text-[#E25303] dark:hover:text-white"
             >
               Account
+            </a>
+            <a
+              href="/staff"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('staff');
+              }}
+              className="transition-colors hover:text-[#E25303] dark:hover:text-white"
+            >
+              Staff
             </a>
             <ActionLink
               linkType="discord"

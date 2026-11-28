@@ -8,12 +8,14 @@ import type {ServerConfig} from './server/config/env.ts';
 import type {MapleDatabase} from './server/db/client.ts';
 import type {MailerHooks} from './server/routes/authRoutes.ts';
 import type {OAuthProviderOverrides} from './server/routes/oauthRoutes.ts';
+import type {SupportMailerHooks} from './server/routes/staffAndSupportRoutes.ts';
 
 export interface CreateMapleAppOptions {
   config?: ServerConfig;
   db?: MapleDatabase;
   skipFrontend?: boolean;
   mailerHooks?: MailerHooks;
+  supportMailerHooks?: SupportMailerHooks;
   oauthOverrides?: OAuthProviderOverrides;
 }
 
@@ -26,6 +28,7 @@ export async function createMapleApp(options: CreateMapleAppOptions = {}): Promi
     config: options.config,
     db: options.db,
     mailerHooks: options.mailerHooks,
+    supportMailerHooks: options.supportMailerHooks,
     oauthOverrides: options.oauthOverrides,
   });
 

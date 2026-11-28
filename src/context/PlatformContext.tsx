@@ -10,16 +10,19 @@ import {
 import {
   AccountSubPage,
   buildPath,
+  isShardsLegacyPath,
   PageRoute,
   parseLocation,
   ParsedRoute,
 } from '../lib/router';
 import {smoothScrollToHash, smoothScrollToY} from '../lib/smoothScroll';
 import {
+  DiscordLinkCodeResult,
   GiftRecord,
   MapleAccount,
   PlatformCapabilities,
   ShardsTransaction,
+  SupportTicketRecord,
 } from '../types/platform';
 
 export interface BackendActionNotice {
@@ -42,9 +45,20 @@ export interface AuthResult {
   };
 }
 
+export interface SupportSubmitResult {
+  ok: boolean;
+  error?: string;
+  message?: string;
+  ticket?: SupportTicketRecord;
+  emailDelivered?: boolean;
+}
+
 interface PlatformContextValue {
   route: ParsedRoute;
   navigate: (page: PageRoute, accountTab?: AccountSubPage, hash?: string) => void;
+  shardsModalOpen: boolean;
+  openShardsModal: () => void;
+  closeShardsModal: () => void;
   account: MapleAccount | null;
   isLoadingAuth: boolean;
   capabilities: PlatformCapabilities;
@@ -53,11 +67,37 @@ interface PlatformContextValue {
   transactions: ShardsTransaction[];
   gifts: GiftRecord[];
   refreshSession: () => Promise<void>;
+  loginWithEmail: (email: string, password: string) => Promise<AuthResult>;
+  registerWithEmail: (input: {
+    handle?: string;
+    email: string;
+    password: string;
+  }) => Promise<AuthResult>;
+  verifyEmail: (token: string) => Promise<AuthResult>;
+  resendVerification: () => Promise<AuthResult>;
+  requestPasswordReset: (email: string) => Promise<AuthResult>;
+  resetPassword: (token: string, newPassword: string) => Promise<AuthResult>;
+  setOrChangePassword: (input: {
+    currentPassword?: string;
+    newPassword: string;
+    email?: string;
+  }) => Promise<AuthResult>;
   signOut: () => Promise<void>;
   signOutOtherSessions: () => Promise<AuthResult>;
   updateAccountHandle: (nextHandle: string) => Promise<AuthResult>;
   startOAuthFlow: (provider: 'discord' | 'microsoft', mode: 'login' | 'link') => Promise<AuthResult>;
   unlinkDiscord: () => Promise<AuthResult>;
+  unlinkMinecraft: () => Promise<AuthResult>;
+  createDiscordLinkCode: () => Promise<
+    {ok: true; result: DiscordLinkCodeResult} | {ok: false; error: string}
+  >;
+  submitSupportTicket: (input: {
+    senderName: string;
+    senderEmail: string;
+    category: string;
+    subject: string;
+    message: string;
+  }) => Promise<SupportSubmitResult>;
   backendNotice: BackendActionNotice | null;
   triggerBackendNotice: (notice: BackendActionNotice) => void;
   closeBackendNotice: () => void;
@@ -87,7 +127,7 @@ function detectLegacyLocalAccounts(): boolean {
   }
 }
 
-async function apiRequest<T>(
+export async function mapleApiRequest<T>(
   url: string,
   options: RequestInit = {},
 ): Promise<{status: number; ok: boolean; data: T & {error?: string}}> {
@@ -132,7 +172,9 @@ function isAllowedOAuthOrigin(origin: string): boolean {
 
 export function PlatformProvider({children}: {children: ReactNode}) {
   const [route, setRoute] = useState<ParsedRoute>(() => parseLocation());
+  const [shardsModalOpen, setShardsModalOpen] = useState<boolean>(() => isShardsLegacyPath());
   const [account, setAccount] = useState<MapleAccount | null>(null);
+  const [transactions, setTransactions] = useState<ShardsTransaction[]>([]);
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
   const [capabilities, setCapabilities] = useState<PlatformCapabilities>(DEFAULT_CAPABILITIES);
   const [hasLegacyLocalAccounts, setHasLegacyLocalAccounts] = useState<boolean>(() =>
@@ -140,14 +182,19 @@ export function PlatformProvider({children}: {children: ReactNode}) {
   );
   const [backendNotice, setBackendNotice] = useState<BackendActionNotice | null>(null);
 
+  const openShardsModal = useCallback(() => setShardsModalOpen(true), []);
+  const closeShardsModal = useCallback(() => setShardsModalOpen(false), []);
+
   const refreshSession = useCallback(async () => {
     try {
-      const res = await apiRequest<{
+      const res = await mapleApiRequest<{
         account: MapleAccount | null;
+        transactions?: ShardsTransaction[];
         capabilities?: PlatformCapabilities;
       }>('/api/v1/auth/me');
       if (res.ok) {
         setAccount(res.data.account ?? null);
+        setTransactions(Array.isArray(res.data.transactions) ? res.data.transactions : []);
         if (res.data.capabilities) {
           setCapabilities(res.data.capabilities);
         }
@@ -166,6 +213,9 @@ export function PlatformProvider({children}: {children: ReactNode}) {
   useEffect(() => {
     const onPopState = () => {
       setRoute(parseLocation());
+      if (isShardsLegacyPath()) {
+        setShardsModalOpen(true);
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -207,13 +257,144 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     [],
   );
 
+  const loginWithEmail = useCallback(
+    async (email: string, password: string): Promise<AuthResult> => {
+      const res = await mapleApiRequest<{account: MapleAccount}>('/api/v1/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({email, password}),
+      });
+      if (!res.ok) {
+        return {ok: false, error: res.data.error ?? 'Could not sign in.'};
+      }
+      setAccount(res.data.account);
+      void refreshSession();
+      return {ok: true, message: `Signed in as @${res.data.account.handle}.`};
+    },
+    [refreshSession],
+  );
+
+  const registerWithEmail = useCallback(
+    async (input: {handle?: string; email: string; password: string}): Promise<AuthResult> => {
+      const res = await mapleApiRequest<{
+        account: MapleAccount;
+        emailSent?: boolean;
+        message?: string;
+      }>('/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+      if (!res.ok) {
+        return {ok: false, error: res.data.error ?? 'Could not create Maple Account.'};
+      }
+      setAccount(res.data.account);
+      return {
+        ok: true,
+        emailSent: res.data.emailSent,
+        message: res.data.message ?? 'Maple Account created.',
+      };
+    },
+    [],
+  );
+
+  const verifyEmail = useCallback(async (token: string): Promise<AuthResult> => {
+    const res = await mapleApiRequest<{account: MapleAccount; message?: string}>(
+      '/api/v1/auth/verify-email',
+      {
+        method: 'POST',
+        body: JSON.stringify({token}),
+      },
+    );
+    if (!res.ok) {
+      return {ok: false, error: res.data.error ?? 'Could not verify email address.'};
+    }
+    setAccount(res.data.account);
+    return {ok: true, message: res.data.message ?? 'Email address verified.'};
+  }, []);
+
+  const resendVerification = useCallback(async (): Promise<AuthResult> => {
+    const res = await mapleApiRequest<{ok: boolean; emailSent?: boolean; message?: string}>(
+      '/api/v1/auth/resend-verification',
+      {method: 'POST'},
+    );
+    if (!res.ok) {
+      return {ok: false, error: res.data.error ?? 'Could not send verification email.'};
+    }
+    return {
+      ok: true,
+      emailSent: res.data.emailSent,
+      message: res.data.message ?? 'Verification email sent.',
+    };
+  }, []);
+
+  const requestPasswordReset = useCallback(async (email: string): Promise<AuthResult> => {
+    const res = await mapleApiRequest<{ok: boolean; message?: string}>(
+      '/api/v1/auth/forgot-password',
+      {
+        method: 'POST',
+        body: JSON.stringify({email}),
+      },
+    );
+    if (!res.ok) {
+      return {ok: false, error: res.data.error ?? 'Could not request password reset.'};
+    }
+    return {
+      ok: true,
+      message:
+        res.data.message ??
+        'If an email-backed account matches that address, reset instructions were sent.',
+    };
+  }, []);
+
+  const resetPassword = useCallback(
+    async (token: string, newPassword: string): Promise<AuthResult> => {
+      const res = await mapleApiRequest<{ok: boolean; message?: string}>(
+        '/api/v1/auth/reset-password',
+        {
+          method: 'POST',
+          body: JSON.stringify({token, newPassword}),
+        },
+      );
+      if (!res.ok) {
+        return {ok: false, error: res.data.error ?? 'Could not reset password.'};
+      }
+      return {
+        ok: true,
+        message: res.data.message ?? 'Password reset complete. Sign in below.',
+      };
+    },
+    [],
+  );
+
+  const setOrChangePassword = useCallback(
+    async (input: {
+      currentPassword?: string;
+      newPassword: string;
+      email?: string;
+    }): Promise<AuthResult> => {
+      const res = await mapleApiRequest<{account: MapleAccount; message?: string}>(
+        '/api/v1/account/password',
+        {
+          method: 'POST',
+          body: JSON.stringify(input),
+        },
+      );
+      if (!res.ok) {
+        return {ok: false, error: res.data.error ?? 'Could not update password.'};
+      }
+      setAccount(res.data.account);
+      return {ok: true, message: res.data.message ?? 'Password updated.'};
+    },
+    [],
+  );
+
   const signOut = useCallback(async () => {
-    await apiRequest<{ok: boolean}>('/api/v1/auth/logout', {method: 'POST'}).catch(() => null);
+    await mapleApiRequest<{ok: boolean}>('/api/v1/auth/logout', {method: 'POST'}).catch(() => null);
     setAccount(null);
+    setTransactions([]);
   }, []);
 
   const signOutOtherSessions = useCallback(async (): Promise<AuthResult> => {
-    const res = await apiRequest<{ok: boolean; message?: string}>('/api/v1/auth/logout-all', {
+    const res = await mapleApiRequest<{ok: boolean; message?: string}>('/api/v1/auth/logout-all', {
       method: 'POST',
     });
     if (!res.ok) {
@@ -223,7 +404,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
   }, []);
 
   const updateAccountHandle = useCallback(async (nextHandle: string): Promise<AuthResult> => {
-    const res = await apiRequest<{account: MapleAccount}>('/api/v1/account/handle', {
+    const res = await mapleApiRequest<{account: MapleAccount}>('/api/v1/account/handle', {
       method: 'PATCH',
       body: JSON.stringify({handle: nextHandle}),
     });
@@ -249,7 +430,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       };
 
       try {
-        startRes = await apiRequest<{
+        startRes = await mapleApiRequest<{
           configured?: boolean;
           authorizationUrl?: string;
           redirectUri?: string;
@@ -384,7 +565,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
   );
 
   const unlinkDiscord = useCallback(async (): Promise<AuthResult> => {
-    const res = await apiRequest<{account: MapleAccount}>('/api/v1/account/links/discord', {
+    const res = await mapleApiRequest<{account: MapleAccount}>('/api/v1/account/links/discord', {
       method: 'DELETE',
     });
     if (!res.ok) {
@@ -394,13 +575,68 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     return {ok: true, message: 'Discord account disconnected.'};
   }, []);
 
-  const transactions = useMemo<ShardsTransaction[]>(() => [], []);
+  const unlinkMinecraft = useCallback(async (): Promise<AuthResult> => {
+    const res = await mapleApiRequest<{account: MapleAccount}>('/api/v1/account/links/minecraft', {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      return {ok: false, error: res.data.error ?? 'Could not unlink Minecraft account.'};
+    }
+    setAccount(res.data.account);
+    return {ok: true, message: 'Microsoft / Minecraft identity disconnected.'};
+  }, []);
+
+  const createDiscordLinkCode = useCallback(async () => {
+    const res = await mapleApiRequest<DiscordLinkCodeResult>('/api/v1/discord/link-code', {
+      method: 'POST',
+    });
+    if (!res.ok || !res.data.code) {
+      return {
+        ok: false as const,
+        error: res.data.error ?? 'Unable to create Discord verification code.',
+      };
+    }
+    return {ok: true as const, result: res.data};
+  }, []);
+
+  const submitSupportTicket = useCallback(
+    async (input: {
+      senderName: string;
+      senderEmail: string;
+      category: string;
+      subject: string;
+      message: string;
+    }): Promise<SupportSubmitResult> => {
+      const res = await mapleApiRequest<{
+        ticket?: SupportTicketRecord;
+        emailDelivered?: boolean;
+        message?: string;
+      }>('/api/v1/support/tickets', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+      if (!res.ok) {
+        return {ok: false, error: res.data.error ?? 'Unable to submit support request.'};
+      }
+      return {
+        ok: true,
+        ticket: res.data.ticket,
+        emailDelivered: res.data.emailDelivered,
+        message: res.data.message ?? 'Support request submitted.',
+      };
+    },
+    [],
+  );
+
   const gifts = useMemo<GiftRecord[]>(() => [], []);
 
   const value = useMemo<PlatformContextValue>(
     () => ({
       route,
       navigate,
+      shardsModalOpen,
+      openShardsModal,
+      closeShardsModal,
       account,
       isLoadingAuth,
       capabilities,
@@ -409,11 +645,21 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       transactions,
       gifts,
       refreshSession,
+      loginWithEmail,
+      registerWithEmail,
+      verifyEmail,
+      resendVerification,
+      requestPasswordReset,
+      resetPassword,
+      setOrChangePassword,
       signOut,
       signOutOtherSessions,
       updateAccountHandle,
       startOAuthFlow,
       unlinkDiscord,
+      unlinkMinecraft,
+      createDiscordLinkCode,
+      submitSupportTicket,
       backendNotice,
       triggerBackendNotice: setBackendNotice,
       closeBackendNotice: () => setBackendNotice(null),
@@ -421,6 +667,9 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     [
       route,
       navigate,
+      shardsModalOpen,
+      openShardsModal,
+      closeShardsModal,
       account,
       isLoadingAuth,
       capabilities,
@@ -429,11 +678,21 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       transactions,
       gifts,
       refreshSession,
+      loginWithEmail,
+      registerWithEmail,
+      verifyEmail,
+      resendVerification,
+      requestPasswordReset,
+      resetPassword,
+      setOrChangePassword,
       signOut,
       signOutOtherSessions,
       updateAccountHandle,
       startOAuthFlow,
       unlinkDiscord,
+      unlinkMinecraft,
+      createDiscordLinkCode,
+      submitSupportTicket,
       backendNotice,
     ],
   );

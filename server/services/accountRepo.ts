@@ -10,11 +10,17 @@ import {
   verifyPassword,
 } from '../utils/crypto.ts';
 
+export type MapleUserRole = 'player' | 'moderator' | 'staff' | 'admin';
+export type MapleAccountStatus = 'active' | 'suspended' | 'banned';
+
 export interface AccountView {
   id: string;
   handle: string;
   email: string | null;
   emailVerified: boolean;
+  role: MapleUserRole;
+  accountStatus: MapleAccountStatus;
+  betaAccess: boolean;
   createdAtIso: string;
   authProviders: {
     provider: 'email' | 'discord' | 'microsoft';
@@ -49,6 +55,9 @@ interface UserRow extends Record<string, unknown> {
   primary_email: string | null;
   primary_email_lower: string | null;
   email_verified: number | boolean;
+  role: string;
+  account_status: string;
+  beta_access: number | boolean;
   shards_balance: number;
   pending_shards_balance: number;
   created_at: string;
@@ -73,6 +82,7 @@ interface DiscordLinkRow extends Record<string, unknown> {
   username: string;
   global_name: string;
   avatar_url: string | null;
+  guild_member_verified: number | boolean;
   linked_at: string;
 }
 
@@ -124,8 +134,35 @@ export function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254;
 }
 
+export function validatePasswordPolicy(password: string): {ok: true} | {ok: false; error: string} {
+  if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+    return {ok: false, error: 'Password must be between 8 and 128 characters.'};
+  }
+  if (!/[^A-Za-z0-9\s]/.test(password)) {
+    return {
+      ok: false,
+      error: 'Password must include at least one special character (e.g. !@#$%^&*).',
+    };
+  }
+  return {ok: true};
+}
+
 function toBool(value: unknown): boolean {
   return value === true || value === 1 || value === '1';
+}
+
+function normalizeRole(raw: unknown): MapleUserRole {
+  if (raw === 'admin' || raw === 'staff' || raw === 'moderator') return raw;
+  return 'player';
+}
+
+function normalizeStatus(raw: unknown): MapleAccountStatus {
+  if (raw === 'suspended' || raw === 'banned') return raw;
+  return 'active';
+}
+
+export function isStaffRole(role: MapleUserRole): boolean {
+  return role === 'admin' || role === 'staff' || role === 'moderator';
 }
 
 export async function getAccountViewByUserId(
@@ -134,7 +171,7 @@ export async function getAccountViewByUserId(
 ): Promise<AccountView | null> {
   const user = await exec.queryOne<UserRow>(
     `SELECT id, handle, handle_lower, primary_email, primary_email_lower, email_verified,
-            shards_balance, pending_shards_balance, created_at, updated_at
+            role, account_status, beta_access, shards_balance, pending_shards_balance, created_at, updated_at
      FROM maple_users
      WHERE id = $1`,
     [userId],
@@ -150,7 +187,7 @@ export async function getAccountViewByUserId(
   );
 
   const discordLink = await exec.queryOne<DiscordLinkRow>(
-    `SELECT id, user_id, discord_user_id, username, global_name, avatar_url, linked_at
+    `SELECT id, user_id, discord_user_id, username, global_name, avatar_url, guild_member_verified, linked_at
      FROM linked_discord_identities
      WHERE user_id = $1`,
     [userId],
@@ -169,6 +206,9 @@ export async function getAccountViewByUserId(
     handle: user.handle,
     email: user.primary_email,
     emailVerified: toBool(user.email_verified),
+    role: normalizeRole(user.role),
+    accountStatus: normalizeStatus(user.account_status),
+    betaAccess: toBool(user.beta_access),
     createdAtIso: user.created_at,
     authProviders: authIdentities.map((row) => ({
       provider: row.provider,
@@ -183,7 +223,7 @@ export async function getAccountViewByUserId(
           globalName: discordLink.global_name,
           avatarUrl: discordLink.avatar_url,
           linkedAtIso: discordLink.linked_at,
-          guildMemberVerified: false, // Role & guild checks belong strictly to the Maple Discord Platform Bot.
+          guildMemberVerified: toBool(discordLink.guild_member_verified),
         }
       : null,
     linkedMinecraft: minecraftLink
@@ -249,7 +289,7 @@ export async function resolveSession(
   }
 
   const account = await getAccountViewByUserId(db, session.user_id);
-  if (!account) return null;
+  if (!account || account.accountStatus !== 'active') return null;
 
   await db.execute(`UPDATE sessions SET last_seen_at = $1 WHERE id = $2`, [
     new Date().toISOString(),
@@ -288,35 +328,41 @@ export async function revokeAllUserSessions(
 
 export async function registerWithEmail(
   db: MapleDatabase,
-  input: {handle: string; email: string; password: string},
+  input: {handle?: string; email: string; password: string; staffEmails?: string[]},
 ): Promise<
   | {ok: true; account: AccountView; verificationToken: string}
   | {ok: false; status: number; error: string}
 > {
-  const handle = normalizeHandle(input.handle);
   const email = input.email.trim();
   const emailLower = email.toLowerCase();
 
-  if (!isValidHandle(handle)) {
-    return {
-      ok: false,
-      status: 400,
-      error: 'Handle must be 3–24 characters using letters, numbers, underscores, hyphens, or periods.',
-    };
-  }
   if (!isValidEmail(emailLower)) {
     return {ok: false, status: 400, error: 'Please enter a valid email address.'};
   }
-  if (input.password.length < 8 || input.password.length > 128) {
-    return {ok: false, status: 400, error: 'Password must be between 8 and 128 characters.'};
+  const passwordCheck = validatePasswordPolicy(input.password);
+  if (!passwordCheck.ok) {
+    return {ok: false, status: 400, error: passwordCheck.error};
   }
 
-  const passwordHash = await hashPassword(input.password);
-  const verificationToken = generateRandomToken(32);
-  const verificationHash = sha256Hex(verificationToken);
-  const now = new Date();
-  const nowIso = now.toISOString();
-  const verifyExpiresIso = new Date(now.getTime() + EMAIL_VERIFY_TTL_MS).toISOString();
+  let handle = normalizeHandle(input.handle ?? '');
+  if (handle) {
+    if (!isValidHandle(handle)) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Handle must be 3–24 characters using letters, numbers, underscores, hyphens, or periods.',
+      };
+    }
+    const existingHandle = await db.queryOne<{id: string}>(
+      `SELECT id FROM maple_users WHERE handle_lower = $1`,
+      [handle.toLowerCase()],
+    );
+    if (existingHandle) {
+      return {ok: false, status: 409, error: 'That Maple handle is already taken.'};
+    }
+  } else {
+    handle = await generateUniqueHandleFromSeed(db, emailLower.split('@')[0] || 'MaplePlayer');
+  }
 
   const existingEmail = await db.queryOne<{id: string}>(
     `SELECT id FROM maple_users WHERE primary_email_lower = $1`,
@@ -326,20 +372,21 @@ export async function registerWithEmail(
     return {ok: false, status: 409, error: 'An account with this email address already exists.'};
   }
 
-  const existingHandle = await db.queryOne<{id: string}>(
-    `SELECT id FROM maple_users WHERE handle_lower = $1`,
-    [handle.toLowerCase()],
-  );
-  if (existingHandle) {
-    return {ok: false, status: 409, error: 'That Maple handle is already taken.'};
-  }
+  const passwordHash = await hashPassword(input.password);
+  const verificationToken = generateRandomToken(32);
+  const verificationHash = sha256Hex(verificationToken);
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const verifyExpiresIso = new Date(now.getTime() + EMAIL_VERIFY_TTL_MS).toISOString();
+  const initialRole: MapleUserRole =
+    input.staffEmails && input.staffEmails.includes(emailLower) ? 'admin' : 'player';
 
   const userId = generateUserId();
   await db.transaction(async (tx) => {
     await tx.execute(
-      `INSERT INTO maple_users (id, handle, handle_lower, primary_email, primary_email_lower, email_verified, shards_balance, pending_shards_balance, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, 0, 0, 0, $6, $7)`,
-      [userId, handle, handle.toLowerCase(), email, emailLower, nowIso, nowIso],
+      `INSERT INTO maple_users (id, handle, handle_lower, primary_email, primary_email_lower, email_verified, role, account_status, beta_access, shards_balance, pending_shards_balance, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, 0, $6, 'active', 0, 0, 0, $7, $8)`,
+      [userId, handle, handle.toLowerCase(), email, emailLower, initialRole, nowIso, nowIso],
     );
 
     await tx.execute(
@@ -364,7 +411,7 @@ export async function registerWithEmail(
 
 export async function loginWithEmail(
   db: MapleDatabase,
-  input: {email: string; password: string},
+  input: {email: string; password: string; staffEmails?: string[]},
 ): Promise<{ok: true; account: AccountView} | {ok: false; status: number; error: string}> {
   const emailLower = input.email.trim().toLowerCase();
   if (!isValidEmail(emailLower) || !input.password) {
@@ -387,9 +434,23 @@ export async function loginWithEmail(
     return {ok: false, status: 401, error: 'Invalid email or password.'};
   }
 
+  if (input.staffEmails && input.staffEmails.includes(emailLower)) {
+    await db.execute(
+      `UPDATE maple_users SET role = 'admin', updated_at = $1 WHERE id = $2 AND role = 'player'`,
+      [new Date().toISOString(), identity.user_id],
+    );
+  }
+
   const account = await getAccountViewByUserId(db, identity.user_id);
   if (!account) {
     return {ok: false, status: 401, error: 'Invalid email or password.'};
+  }
+  if (account.accountStatus !== 'active') {
+    return {
+      ok: false,
+      status: 403,
+      error: `This Maple Account is ${account.accountStatus}. Contact Maple support for assistance.`,
+    };
   }
   return {ok: true, account};
 }
@@ -526,8 +587,9 @@ export async function resetPasswordWithToken(
   if (!input.token || input.token.length < 16) {
     return {ok: false, status: 400, error: 'Invalid password reset token.'};
   }
-  if (input.newPassword.length < 8 || input.newPassword.length > 128) {
-    return {ok: false, status: 400, error: 'New password must be between 8 and 128 characters.'};
+  const passwordCheck = validatePasswordPolicy(input.newPassword);
+  if (!passwordCheck.ok) {
+    return {ok: false, status: 400, error: passwordCheck.error};
   }
 
   const tokenHash = sha256Hex(input.token.trim());
@@ -581,8 +643,9 @@ export async function changeOrSetEmailPassword(
     currentSessionId?: string;
   },
 ): Promise<{ok: true; account: AccountView} | {ok: false; status: number; error: string}> {
-  if (input.newPassword.length < 8 || input.newPassword.length > 128) {
-    return {ok: false, status: 400, error: 'New password must be between 8 and 128 characters.'};
+  const passwordCheck = validatePasswordPolicy(input.newPassword);
+  if (!passwordCheck.ok) {
+    return {ok: false, status: 400, error: passwordCheck.error};
   }
 
   const emailIdentity = await db.queryOne<AuthIdentityRow>(
@@ -837,12 +900,12 @@ export async function linkOrSignInWithDiscord(
     return {
       ok: false,
       status: 403,
-      error: 'Direct Discord sign-in is disabled. Sign in with Microsoft first, then link your Discord account.',
+      error: 'Direct Discord sign-in is disabled. Sign in to your Maple Account first, then link your Discord account.',
     };
   }
 
   if (!params.sessionUserId) {
-    return {ok: false, status: 401, error: 'Sign in with Microsoft before linking Discord.'};
+    return {ok: false, status: 401, error: 'Sign in to your Maple Account before linking Discord.'};
   }
   if (existingOwnerId && existingOwnerId !== params.sessionUserId) {
     return {
@@ -1179,12 +1242,29 @@ export async function unlinkDiscordIdentity(
 }
 
 export async function unlinkMinecraftIdentity(
-  _db: MapleDatabase,
-  _userId: string,
+  db: MapleDatabase,
+  userId: string,
 ): Promise<{ok: true; account: AccountView} | {ok: false; status: number; error: string}> {
-  return {
-    ok: false,
-    status: 400,
-    error: 'Microsoft sign-in is required for your Maple Account and cannot be disconnected.',
-  };
+  const emailAuth = await db.queryOne<{id: string}>(
+    `SELECT id FROM auth_identities WHERE user_id = $1 AND provider = 'email'`,
+    [userId],
+  );
+  if (!emailAuth) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Add an email and password before disconnecting Microsoft so you do not lose access to your Maple Account.',
+    };
+  }
+
+  await db.transaction(async (tx) => {
+    await tx.execute(`DELETE FROM linked_minecraft_identities WHERE user_id = $1`, [userId]);
+    await tx.execute(`DELETE FROM auth_identities WHERE user_id = $1 AND provider = 'microsoft'`, [
+      userId,
+    ]);
+  });
+
+  const account = await getAccountViewByUserId(db, userId);
+  if (!account) return {ok: false, status: 404, error: 'Maple Account not found.'};
+  return {ok: true, account};
 }

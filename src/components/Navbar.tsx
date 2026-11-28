@@ -5,9 +5,11 @@ import {
   Download,
   ExternalLink,
   HelpCircle,
+  LifeBuoy,
   Menu,
   Moon,
   Rocket,
+  Shield,
   SlidersHorizontal,
   Sun,
   User,
@@ -51,7 +53,10 @@ const REBRAND_ANNOUNCEMENT_EXPIRES_AT = Date.parse('2026-11-29T23:59:59-08:00');
 const BETA_ANNOUNCEMENT_EXPIRES_AT = Date.parse('2026-12-26T23:59:59-08:00');
 
 export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
-  const {route, navigate, account} = usePlatform();
+  const {route, navigate, account, openShardsModal} = usePlatform();
+  const isStaff =
+    account !== null &&
+    (account.role === 'admin' || account.role === 'staff' || account.role === 'moderator');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [announcementOpen, setAnnouncementOpen] = useState(false);
   const [hasReadAnnouncement, setHasReadAnnouncement] = useState(false);
@@ -225,24 +230,19 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             );
           })}
 
-          <a
-            href="/shards"
-            onClick={(event) => handleRouteClick(event, 'shards')}
-            aria-current={route.page === 'shards' ? 'page' : undefined}
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              setAnnouncementOpen(false);
+              openShardsModal();
+            }}
             aria-label="Maple Shards"
             title="Maple Shards"
             className={`group relative shrink-0 transition-colors duration-150 ${
               isScrolled
-                ? `inline-flex h-8 w-8 items-center justify-center rounded-full ${
-                    route.page === 'shards'
-                      ? 'bg-[#E25303]/16 dark:bg-[#FF8A47]/20'
-                      : 'hover:bg-white/65 dark:hover:bg-white/[0.12]'
-                  }`
-                : `inline-flex items-center gap-2 whitespace-nowrap text-sm ${
-                    route.page === 'shards'
-                      ? 'font-semibold text-[#E25303] dark:text-[#FFB58A]'
-                      : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:text-white'
-                  }`
+                ? 'inline-flex h-8 w-8 items-center justify-center rounded-full hover:bg-white/65 dark:hover:bg-white/[0.12]'
+                : 'inline-flex items-center gap-2 whitespace-nowrap text-sm font-medium text-slate-700 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:text-white'
             }`}
           >
             <MapleShardIcon className="h-6 w-6" />
@@ -256,7 +256,79 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             ) : (
               <span>Maple Shards</span>
             )}
+          </button>
+
+          <a
+            href="/support"
+            onClick={(event) => handleRouteClick(event, 'support')}
+            aria-current={route.page === 'support' ? 'page' : undefined}
+            aria-label="Support"
+            title="Support"
+            className={`group relative shrink-0 transition-colors duration-150 ${
+              isScrolled
+                ? `inline-flex h-8 w-8 items-center justify-center rounded-full ${
+                    route.page === 'support'
+                      ? 'bg-[#E25303]/16 text-[#E25303] dark:bg-[#FF8A47]/20 dark:text-[#FFB58A]'
+                      : 'text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-white/[0.12] dark:hover:text-[#FFB58A]'
+                  }`
+                : `whitespace-nowrap text-sm ${
+                    route.page === 'support'
+                      ? 'font-semibold text-[#E25303] dark:text-[#FFB58A]'
+                      : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:text-white'
+                  }`
+            }`}
+          >
+            {isScrolled ? (
+              <>
+                <LifeBuoy className="h-4 w-4" aria-hidden="true" />
+                <span
+                  role="tooltip"
+                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#1D0902]/88 dark:text-white"
+                >
+                  Support
+                </span>
+              </>
+            ) : (
+              <span>Support</span>
+            )}
           </a>
+
+          {isStaff && (
+            <a
+              href="/staff"
+              onClick={(event) => handleRouteClick(event, 'staff')}
+              aria-current={route.page === 'staff' ? 'page' : undefined}
+              aria-label="Staff Dashboard"
+              title="Staff Dashboard"
+              className={`group relative shrink-0 transition-colors duration-150 ${
+                isScrolled
+                  ? `inline-flex h-8 w-8 items-center justify-center rounded-full ${
+                      route.page === 'staff'
+                        ? 'bg-[#E25303]/16 text-[#E25303] dark:bg-[#FF8A47]/20 dark:text-[#FFB58A]'
+                        : 'text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-white/[0.12] dark:hover:text-[#FFB58A]'
+                    }`
+                  : `whitespace-nowrap text-sm ${
+                      route.page === 'staff'
+                        ? 'font-semibold text-[#E25303] dark:text-[#FFB58A]'
+                        : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:text-white'
+                    }`
+              }`}
+            >
+              {isScrolled ? (
+                <>
+                  <Shield className="h-4 w-4" aria-hidden="true" />
+                  <span
+                    role="tooltip"
+                    className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#1D0902]/88 dark:text-white"
+                  >
+                    Staff
+                  </span>
+                </>
+              ) : (
+                <span>Staff</span>
+              )}
+            </a>
+          )}
         </nav>
 
         {isScrolled && (
@@ -618,14 +690,37 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               );
             })}
 
-            <a
-              href="/shards"
-              onClick={(event) => handleRouteClick(event, 'shards')}
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-semibold text-[#E25303] transition-colors hover:bg-white/80 dark:text-[#FFB58A] dark:hover:bg-[#381402]"
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                openShardsModal();
+              }}
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-[#E25303] transition-colors hover:bg-white/80 dark:text-[#FFB58A] dark:hover:bg-[#381402]"
             >
               <MapleShardIcon className="h-6 w-6" />
               <span>Maple Shards</span>
+            </button>
+
+            <a
+              href="/support"
+              onClick={(event) => handleRouteClick(event, 'support')}
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-[#381402] dark:hover:text-white"
+            >
+              <LifeBuoy className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
+              <span>Support</span>
             </a>
+
+            {isStaff && (
+              <a
+                href="/staff"
+                onClick={(event) => handleRouteClick(event, 'staff')}
+                className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-[#381402] dark:hover:text-white"
+              >
+                <Shield className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
+                <span>Staff Dashboard</span>
+              </a>
+            )}
 
             <button
               type="button"

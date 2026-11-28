@@ -11,6 +11,8 @@ import {registerAuthAndAccountRoutes} from './routes/authRoutes.ts';
 import type {MailerHooks} from './routes/authRoutes.ts';
 import {registerOAuthRoutes} from './routes/oauthRoutes.ts';
 import type {OAuthProviderOverrides} from './routes/oauthRoutes.ts';
+import {registerStaffAndSupportRoutes} from './routes/staffAndSupportRoutes.ts';
+import type {SupportMailerHooks} from './routes/staffAndSupportRoutes.ts';
 import {createCsrfMiddleware} from './utils/cookies.ts';
 
 const DISCORD_VERIFICATION_CONTENT = 'dh=9dc6d0cd77a0ba36c47fbdc48430e43b1f023e72';
@@ -19,6 +21,7 @@ export interface CreateMapleApiOptions {
   config?: ServerConfig;
   db?: MapleDatabase;
   mailerHooks?: MailerHooks;
+  supportMailerHooks?: SupportMailerHooks;
   oauthOverrides?: OAuthProviderOverrides;
 }
 
@@ -71,6 +74,12 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     db,
     csrfMiddleware,
     overrides: options.oauthOverrides,
+  });
+  registerStaffAndSupportRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
+    supportMailerHooks: options.supportMailerHooks,
   });
 
   return {app, config, db};

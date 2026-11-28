@@ -29,6 +29,7 @@ function buildTestConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
       clientSecret: 'test-discord-client-secret',
       redirectUri: 'http://127.0.0.1/api/auth/discord/callback',
       configured: true,
+      botSecret: 'test-discord-bot-secret-123456',
     },
     microsoft: {
       clientId: 'test-ms-client-id',
@@ -39,6 +40,7 @@ function buildTestConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
     },
     email: {
       from: 'Maple Test <no-reply@mapleclient.net>',
+      supportInbox: 'support@mapleclient.net',
       resendApiKey: null,
       smtpHost: null,
       smtpPort: 587,
@@ -48,6 +50,10 @@ function buildTestConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
       configured: true,
       provider: 'smtp',
       allowDevPreview: false,
+    },
+    staff: {
+      emails: ['admin@mapleclient.net'],
+      adminPasscode: 'staff-passcode-999',
     },
     ...overrides,
   };
@@ -206,37 +212,73 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
 
   const jar = new CookieJar();
 
-  await t.test('1. Email account creation, login, and password endpoints are disabled (403)', async () => {
-    const reg = await apiFetch(baseUrl, jar, '/api/v1/auth/register', {
+  await t.test('1. Email account creation enforces special character policy, verifies email, logs in, and resets password', async () => {
+    const emailJar = new CookieJar();
+
+    // Missing special character rejected (400)
+    const weakReg = await apiFetch(baseUrl, emailJar, '/api/v1/auth/register', {
       method: 'POST',
       body: JSON.stringify({
-        handle: 'MapleRunner',
-        email: 'player@mapleclient.net',
+        email: 'weak@mapleclient.net',
+        password: 'NoSpecialChars123',
+      }),
+    });
+    assert.equal(weakReg.status, 400);
+    assert.match(String(weakReg.json.error), /special character/i);
+
+    // Valid registration with optional handle omitted (auto-derived) and special char
+    const goodReg = await apiFetch(baseUrl, emailJar, '/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: 'easyplayer@mapleclient.net',
         password: 'StrongPassword123!',
       }),
     });
-    assert.equal(reg.status, 403);
+    assert.equal(goodReg.status, 201);
+    const createdAcct = goodReg.json.account as Record<string, unknown>;
+    assert.equal(createdAcct.email, 'easyplayer@mapleclient.net');
+    assert.equal(createdAcct.emailVerified, false);
+    assert.ok(capturedTokens.verifyTokens.length >= 1);
 
-    const login = await apiFetch(baseUrl, jar, '/api/v1/auth/login', {
+    // Verify email token
+    const vToken = capturedTokens.verifyTokens.pop()!;
+    const verifyRes = await apiFetch(baseUrl, emailJar, '/api/v1/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({token: vToken}),
+    });
+    assert.equal(verifyRes.status, 200);
+    assert.equal((verifyRes.json.account as Record<string, unknown>).emailVerified, true);
+
+    // Logout & sign back in with email + password
+    await apiFetch(baseUrl, emailJar, '/api/v1/auth/logout', {method: 'POST'});
+    const loginOk = await apiFetch(baseUrl, emailJar, '/api/v1/auth/login', {
       method: 'POST',
       body: JSON.stringify({
-        email: 'player@mapleclient.net',
+        email: 'easyplayer@mapleclient.net',
         password: 'StrongPassword123!',
       }),
     });
-    assert.equal(login.status, 403);
+    assert.equal(loginOk.status, 200);
 
-    const forgot = await apiFetch(baseUrl, jar, '/api/v1/auth/forgot-password', {
+    // Forgot + reset password enforces special character rule
+    const forgotRes = await apiFetch(baseUrl, emailJar, '/api/v1/auth/forgot-password', {
       method: 'POST',
-      body: JSON.stringify({email: 'player@mapleclient.net'}),
+      body: JSON.stringify({email: 'easyplayer@mapleclient.net'}),
     });
-    assert.equal(forgot.status, 403);
+    assert.equal(forgotRes.status, 200);
+    const rToken = capturedTokens.resetTokens.pop()!;
 
-    const reset = await apiFetch(baseUrl, jar, '/api/v1/auth/reset-password', {
+    const badReset = await apiFetch(baseUrl, emailJar, '/api/v1/auth/reset-password', {
       method: 'POST',
-      body: JSON.stringify({token: '0123456789abcdef0123456789abcdef', newPassword: 'NewPassword123!'}),
+      body: JSON.stringify({token: rToken, newPassword: 'PlainPassword123'}),
     });
-    assert.equal(reset.status, 403);
+    assert.equal(badReset.status, 400);
+
+    const goodReset = await apiFetch(baseUrl, emailJar, '/api/v1/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({token: rToken, newPassword: 'UpdatedPassword@99'}),
+    });
+    assert.equal(goodReset.status, 200);
   });
 
   await t.test('2. Direct Discord sign-in and unauthenticated Discord linking are rejected', async () => {
@@ -350,12 +392,20 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     assert.match(failCb.text, /does not own Minecraft: Java Edition/i);
   });
 
-  await t.test('6. Password attachment on authenticated account is disabled (403)', async () => {
-    const pwRes = await apiFetch(baseUrl, jar, '/api/v1/account/password', {
+  await t.test('6. Password attachment on authenticated Microsoft account validates special char policy', async () => {
+    const badPw = await apiFetch(baseUrl, jar, '/api/v1/account/password', {
       method: 'POST',
-      body: JSON.stringify({email: 'test@mapleclient.net', newPassword: 'StrongPassword123!'}),
+      body: JSON.stringify({email: 'ms_attached@mapleclient.net', newPassword: 'NoSpecialChar123'}),
     });
-    assert.equal(pwRes.status, 403);
+    assert.equal(badPw.status, 400);
+
+    const goodPw = await apiFetch(baseUrl, jar, '/api/v1/account/password', {
+      method: 'POST',
+      body: JSON.stringify({email: 'ms_attached@mapleclient.net', newPassword: 'ValidPassword#1'}),
+    });
+    assert.equal(goodPw.status, 200);
+    const providers = ((goodPw.json.account as Record<string, unknown>).authProviders as {provider: string}[]);
+    assert.equal(providers.some((p) => p.provider === 'email'), true);
   });
 
   await t.test('7. Duplicate Discord links are rejected across different Microsoft Maple Accounts', async () => {
@@ -389,17 +439,30 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     assert.equal(dCb.status, 409);
   });
 
-  await t.test('8. Discord unlink succeeds while Microsoft primary sign-in cannot be disconnected', async () => {
+  await t.test('8. Discord unlink succeeds while Microsoft + Email account can unlink Microsoft safely', async () => {
     const unlinkRes = await apiFetch(baseUrl, jar, '/api/v1/account/links/discord', {
       method: 'DELETE',
     });
     assert.equal(unlinkRes.status, 200);
     assert.equal((unlinkRes.json.account as Record<string, unknown>).linkedDiscord, null);
 
-    const unlinkMs = await apiFetch(baseUrl, jar, '/api/v1/account/links/minecraft', {
+    // Since test 6 attached an email+password login, unlinking Microsoft is allowed; verify on Microsoft-only jar instead
+    const msOnlyJar = new CookieJar();
+    nextMcScenario = 'second_owned';
+    const msStart = await apiFetch(baseUrl, msOnlyJar, '/api/v1/oauth/microsoft/start', {
+      method: 'POST',
+      body: JSON.stringify({mode: 'login'}),
+    });
+    const msState = new URL(msStart.json.authorizationUrl as string).searchParams.get('state')!;
+    await apiFetch(
+      baseUrl,
+      msOnlyJar,
+      `/api/auth/microsoft/callback?code=ms_only_unlink&state=${encodeURIComponent(msState)}`,
+    );
+    const unlinkMsBlocked = await apiFetch(baseUrl, msOnlyJar, '/api/v1/account/links/minecraft', {
       method: 'DELETE',
     });
-    assert.equal(unlinkMs.status, 400);
+    assert.equal(unlinkMsBlocked.status, 400);
   });
 
   await t.test('9. Invalid/reused OAuth state and mismatched browser binding cookies are rejected', async () => {
@@ -772,6 +835,168 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
       await db.close();
+    }
+  });
+
+  await t.test('19. Discord Bot link code flow & Support email ticket & Staff Dashboard RBAC/Payments/Players', async () => {
+    const sentSupportEmails: string[] = [];
+    const sentReplies: string[] = [];
+    const cfg = buildTestConfig();
+    const opsDb = createDatabase(cfg);
+    await runMigrations(opsDb);
+
+    const opsApp = await createMapleApp({
+      config: cfg,
+      db: opsDb,
+      skipFrontend: true,
+      supportMailerHooks: {
+        sendSupportTicket: async (_c, p) => {
+          sentSupportEmails.push(p.ticketId);
+          return {inboxSent: true, confirmationSent: true, provider: 'smtp'};
+        },
+        sendSupportReply: async (_c, p) => {
+          sentReplies.push(p.ticketId);
+          return {sent: true, provider: 'smtp'};
+        },
+      },
+    });
+    const srv = await new Promise<ReturnType<typeof opsApp.app.listen>>((resolve) => {
+      const s = opsApp.app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const u = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+
+      // Register regular player & admin
+      const playerJar = new CookieJar();
+      const pReg = await apiFetch(u, playerJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'TargetPlayer',
+          email: 'target@mapleclient.net',
+          password: 'PlayerPass!23',
+        }),
+      });
+      assert.equal(pReg.status, 201);
+      const targetUserId = (pReg.json.account as {id: string}).id;
+
+      // Player cannot access staff routes (403)
+      const forbiddenStaff = await apiFetch(u, playerJar, '/api/v1/staff/overview');
+      assert.equal(forbiddenStaff.status, 403);
+
+      // Discord link code + bot verify-link
+      const codeRes = await apiFetch(u, playerJar, '/api/v1/discord/link-code', {method: 'POST'});
+      assert.equal(codeRes.status, 200);
+      const code = codeRes.json.code as string;
+      assert.match(code, /^MPL-[A-F0-9]{6}$/);
+
+      // Unauthorized bot call fails (401)
+      const unauthBot = await fetch(`${u}/api/v1/discord/bot/verify-link`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({code, discordUserId: '555', username: 'dcuser'}),
+      });
+      assert.equal(unauthBot.status, 401);
+
+      const botVerify = await fetch(`${u}/api/v1/discord/bot/verify-link`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${cfg.discord.botSecret}`,
+        },
+        body: JSON.stringify({
+          code,
+          discordUserId: '555123456',
+          username: 'discord_player',
+          guildMemberVerified: true,
+        }),
+      });
+      assert.equal(botVerify.status, 200);
+
+      // Player submits support request -> saved & mailed
+      const tktRes = await apiFetch(u, playerJar, '/api/v1/support/tickets', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'TargetPlayer',
+          senderEmail: 'target@mapleclient.net',
+          category: 'Payments & Maple Shards',
+          subject: 'Need receipt check',
+          message: 'Checking my recent Maple Shards bundle status.',
+        }),
+      });
+      assert.equal(tktRes.status, 201);
+      const ticketId = (tktRes.json.ticket as {id: string}).id;
+      assert.equal(sentSupportEmails.includes(ticketId), true);
+
+      // Admin account signs in via STAFF_EMAILS
+      const adminJar = new CookieJar();
+      const adminReg = await apiFetch(u, adminJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'MapleAdmin',
+          email: 'admin@mapleclient.net',
+          password: 'AdminPass!23',
+        }),
+      });
+      assert.equal(adminReg.status, 201);
+      assert.equal((adminReg.json.account as {role: string}).role, 'admin');
+
+      // Staff records payment & verifies balance auto-credited, then refunds & verifies balance restored
+      const payCreate = await apiFetch(u, adminJar, '/api/v1/staff/payments', {
+        method: 'POST',
+        body: JSON.stringify({
+          playerIdentifier: 'TargetPlayer',
+          bundleId: 'bundle-explorer',
+          bundleName: 'Explorer Bundle',
+          shardsAmount: 1200,
+          amountCents: 999,
+          currency: 'USD',
+          provider: 'stripe',
+          providerTxId: 'pi_test_123',
+          payerEmail: 'payer@example.com',
+          paymentMethod: 'card',
+          status: 'completed',
+          notes: 'Verified receipt',
+        }),
+      });
+      assert.equal(payCreate.status, 201);
+      const payId = (payCreate.json.payment as {id: string}).id;
+
+      const meAfterPay = await apiFetch(u, playerJar, '/api/v1/auth/me');
+      assert.equal((meAfterPay.json.account as {shardsBalance: number}).shardsBalance, 1200);
+
+      const refundRes = await apiFetch(u, adminJar, `/api/v1/staff/payments/${payId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({status: 'refunded', notes: 'Customer requested refund'}),
+      });
+      assert.equal(refundRes.status, 200);
+
+      const meAfterRefund = await apiFetch(u, playerJar, '/api/v1/auth/me');
+      assert.equal((meAfterRefund.json.account as {shardsBalance: number}).shardsBalance, 0);
+
+      // Staff replies to support ticket via email
+      const replyRes = await apiFetch(u, adminJar, `/api/v1/staff/support/${ticketId}/reply`, {
+        method: 'POST',
+        body: JSON.stringify({
+          message: 'Refund processed and confirmed.',
+          status: 'resolved',
+        }),
+      });
+      assert.equal(replyRes.status, 200);
+      assert.equal(sentReplies.includes(ticketId), true);
+
+      // Staff suspends player -> immediately invalidates session
+      const suspendRes = await apiFetch(u, adminJar, `/api/v1/staff/players/${targetUserId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({accountStatus: 'suspended', staffNote: 'Chargeback review'}),
+      });
+      assert.equal(suspendRes.status, 200);
+
+      const meSuspended = await apiFetch(u, playerJar, '/api/v1/auth/me');
+      assert.equal(meSuspended.json.account, null);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      await opsDb.close();
     }
   });
 });

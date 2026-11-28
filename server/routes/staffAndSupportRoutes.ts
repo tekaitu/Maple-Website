@@ -1,0 +1,607 @@
+import type {Express, NextFunction, Request, Response} from 'express';
+import type {ServerConfig} from '../config/env.ts';
+import type {MapleDatabase} from '../db/client.ts';
+import {
+  isStaffRole,
+  isValidEmail,
+  resolveSession,
+  type MapleAccountStatus,
+  type MapleUserRole,
+} from '../services/accountRepo.ts';
+import {sendSupportReplyEmail, sendSupportTicketEmail} from '../services/mailer.ts';
+import {
+  claimStaffAccess,
+  createPaymentRecordByStaff,
+  createSupportTicketRecord,
+  getPaymentDetailForStaff,
+  getPlayerDetailForStaff,
+  getStaffBootstrapStatus,
+  getStaffOverview,
+  getSupportTicketById,
+  listPaymentsForStaff,
+  listPlayersForStaff,
+  listSupportTicketsForStaff,
+  listSupportTicketsForUser,
+  markSupportTicketDelivered,
+  revokePlayerSessionsByStaff,
+  updatePaymentStatusByStaff,
+  updatePlayerByStaff,
+  updateSupportTicketByStaff,
+  type PaymentStatus,
+  type SupportTicketStatus,
+} from '../services/staffRepo.ts';
+import {SESSION_COOKIE_NAME} from '../utils/cookies.ts';
+import {createRateLimiter} from '../utils/rateLimit.ts';
+import {createRequireSessionMiddleware, type AuthedRequest} from './authRoutes.ts';
+
+export interface SupportMailerHooks {
+  sendSupportTicket?: typeof sendSupportTicketEmail;
+  sendSupportReply?: typeof sendSupportReplyEmail;
+}
+
+function resolveBaseUrl(req: Request, config: ServerConfig): string {
+  const host = req.headers.host;
+  if (!host) return config.appUrl;
+  const proto =
+    req.secure ||
+    (typeof req.headers['x-forwarded-proto'] === 'string' &&
+      req.headers['x-forwarded-proto'].split(',')[0].trim() === 'https')
+      ? 'https'
+      : 'http';
+  return `${proto}://${host}`;
+}
+
+function paramStr(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0] ?? '';
+  return value ?? '';
+}
+
+export function registerStaffAndSupportRoutes(
+  app: Express,
+  deps: {
+    config: ServerConfig;
+    db: MapleDatabase;
+    csrfMiddleware: (req: Request, res: Response, next: NextFunction) => void;
+    supportMailerHooks?: SupportMailerHooks;
+  },
+): void {
+  const {config, db, csrfMiddleware} = deps;
+  const sendTicketEmail = deps.supportMailerHooks?.sendSupportTicket ?? sendSupportTicketEmail;
+  const sendReplyEmail = deps.supportMailerHooks?.sendSupportReply ?? sendSupportReplyEmail;
+
+  const requireSession = createRequireSessionMiddleware(db);
+
+  const requireStaff = (req: AuthedRequest, res: Response, next: NextFunction): void => {
+    const account = req.mapleSession?.account;
+    if (!account || !isStaffRole(account.role)) {
+      res.status(403).json({error: 'Staff permissions are required for this action.'});
+      return;
+    }
+    next();
+  };
+
+  const supportRateLimit = createRateLimiter({
+    windowMs: 60 * 1000,
+    maxRequests: 6,
+    keyPrefix: 'maple-support',
+  });
+
+  // Public + authenticated Support submission
+  app.post(
+    '/api/v1/support/tickets',
+    csrfMiddleware,
+    supportRateLimit,
+    async (req: Request, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {
+          senderName?: unknown;
+          senderEmail?: unknown;
+          category?: unknown;
+          subject?: unknown;
+          message?: unknown;
+        };
+
+        const rawToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+        const session = await resolveSession(db, rawToken);
+
+        const senderName =
+          typeof body.senderName === 'string' && body.senderName.trim()
+            ? body.senderName.trim()
+            : session?.account.handle ?? '';
+        const senderEmail =
+          typeof body.senderEmail === 'string' && body.senderEmail.trim()
+            ? body.senderEmail.trim()
+            : session?.account.email ?? '';
+        const category = typeof body.category === 'string' ? body.category.trim() : 'General Support';
+        const subject = typeof body.subject === 'string' ? body.subject.trim() : '';
+        const message = typeof body.message === 'string' ? body.message.trim() : '';
+
+        if (senderName.length < 2 || senderName.length > 80) {
+          res.status(400).json({error: 'Enter your name or Maple handle (2–80 characters).'});
+          return;
+        }
+        if (!isValidEmail(senderEmail.toLowerCase())) {
+          res.status(400).json({error: 'Enter a valid email address so support can reply.'});
+          return;
+        }
+        if (subject.length < 4 || subject.length > 140) {
+          res.status(400).json({error: 'Subject must be between 4 and 140 characters.'});
+          return;
+        }
+        if (message.length < 10 || message.length > 4000) {
+          res.status(400).json({error: 'Describe your issue (10–4000 characters).'});
+          return;
+        }
+
+        const ticket = await createSupportTicketRecord(db, {
+          userId: session?.userId ?? null,
+          senderName,
+          senderEmail,
+          category: category || 'General Support',
+          subject,
+          message,
+          emailDelivered: false,
+        });
+
+        let emailDelivered = false;
+        try {
+          const mailResult = await sendTicketEmail(config, {
+            ticketId: ticket.id,
+            senderName,
+            senderEmail,
+            category: ticket.category,
+            subject: ticket.subject,
+            message: ticket.message,
+            accountHandle: session?.account.handle ?? null,
+            baseUrl: resolveBaseUrl(req, config),
+          });
+          emailDelivered = mailResult.inboxSent;
+          if (emailDelivered) {
+            await markSupportTicketDelivered(db, ticket.id, true);
+          }
+        } catch (err) {
+          console.warn('[Maple Support] Failed to dispatch ticket email:', err);
+        }
+
+        res.status(201).json({
+          ticket: {...ticket, emailDelivered},
+          emailDelivered,
+          supportInbox: config.email.supportInbox,
+          message: emailDelivered
+            ? `Support request ${ticket.id} sent to Maple Support (${config.email.supportInbox}).`
+            : `Support request ${ticket.id} saved to our staff queue.`,
+        });
+      } catch (error) {
+        console.error('Support ticket create error:', error);
+        res.status(500).json({error: 'Unable to submit support request.'});
+      }
+    },
+  );
+
+  app.get('/api/v1/support/tickets/mine', requireSession, async (req: AuthedRequest, res: Response) => {
+    try {
+      const tickets = await listSupportTicketsForUser(db, req.mapleSession!.userId);
+      res.json({tickets});
+    } catch (error) {
+      console.error('Support user tickets error:', error);
+      res.status(500).json({error: 'Unable to load your support tickets.'});
+    }
+  });
+
+  // Staff access status & claim
+  app.get('/api/v1/staff/status', requireSession, async (req: AuthedRequest, res: Response) => {
+    try {
+      const bootstrap = await getStaffBootstrapStatus(db, config);
+      res.json({
+        isStaff: isStaffRole(req.mapleSession!.account.role),
+        role: req.mapleSession!.account.role,
+        ...bootstrap,
+      });
+    } catch (error) {
+      console.error('Staff status error:', error);
+      res.status(500).json({error: 'Unable to check staff access status.'});
+    }
+  });
+
+  app.post(
+    '/api/v1/staff/claim',
+    csrfMiddleware,
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {passcode?: unknown};
+        const result = await claimStaffAccess(db, config, {
+          userId: req.mapleSession!.userId,
+          passcode: typeof body.passcode === 'string' ? body.passcode : undefined,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({account: result.account});
+      } catch (error) {
+        console.error('Staff claim error:', error);
+        res.status(500).json({error: 'Unable to verify staff authorization.'});
+      }
+    },
+  );
+
+  // Staff Overview
+  app.get(
+    '/api/v1/staff/overview',
+    requireSession,
+    requireStaff,
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        const stats = await getStaffOverview(db);
+        res.json({stats});
+      } catch (error) {
+        console.error('Staff overview error:', error);
+        res.status(500).json({error: 'Unable to load staff overview.'});
+      }
+    },
+  );
+
+  // Staff Player Management
+  app.get(
+    '/api/v1/staff/players',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const players = await listPlayersForStaff(db, {
+          search: typeof req.query.search === 'string' ? req.query.search : undefined,
+          role: typeof req.query.role === 'string' ? req.query.role : undefined,
+          status: typeof req.query.status === 'string' ? req.query.status : undefined,
+        });
+        res.json({players});
+      } catch (error) {
+        console.error('Staff list players error:', error);
+        res.status(500).json({error: 'Unable to load players.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/staff/players/:userId',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const player = await getPlayerDetailForStaff(db, paramStr(req.params.userId));
+        if (!player) {
+          res.status(404).json({error: 'Player not found.'});
+          return;
+        }
+        res.json({player});
+      } catch (error) {
+        console.error('Staff player detail error:', error);
+        res.status(500).json({error: 'Unable to load player details.'});
+      }
+    },
+  );
+
+  app.patch(
+    '/api/v1/staff/players/:userId',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {
+          role?: unknown;
+          accountStatus?: unknown;
+          betaAccess?: unknown;
+          staffNote?: unknown;
+          shardsDelta?: unknown;
+          shardsReason?: unknown;
+        };
+
+        const allowedRoles: MapleUserRole[] = ['player', 'moderator', 'staff', 'admin'];
+        const allowedStatuses: MapleAccountStatus[] = ['active', 'suspended', 'banned'];
+
+        const role =
+          typeof body.role === 'string' && allowedRoles.includes(body.role as MapleUserRole)
+            ? (body.role as MapleUserRole)
+            : undefined;
+        const accountStatus =
+          typeof body.accountStatus === 'string' &&
+          allowedStatuses.includes(body.accountStatus as MapleAccountStatus)
+            ? (body.accountStatus as MapleAccountStatus)
+            : undefined;
+
+        const result = await updatePlayerByStaff(db, {
+          actorUserId: req.mapleSession!.userId,
+          actorRole: req.mapleSession!.account.role,
+          targetUserId: paramStr(req.params.userId),
+          role,
+          accountStatus,
+          betaAccess: typeof body.betaAccess === 'boolean' ? body.betaAccess : undefined,
+          staffNote:
+            body.staffNote === null || typeof body.staffNote === 'string'
+              ? body.staffNote
+              : undefined,
+          shardsDelta: typeof body.shardsDelta === 'number' ? body.shardsDelta : undefined,
+          shardsReason: typeof body.shardsReason === 'string' ? body.shardsReason : undefined,
+        });
+
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({player: result.player});
+      } catch (error) {
+        console.error('Staff update player error:', error);
+        res.status(500).json({error: 'Unable to update player account.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/players/:userId/revoke-sessions',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const result = await revokePlayerSessionsByStaff(db, paramStr(req.params.userId));
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({ok: true, message: 'All active sessions revoked for this player.'});
+      } catch (error) {
+        console.error('Staff revoke sessions error:', error);
+        res.status(500).json({error: 'Unable to revoke player sessions.'});
+      }
+    },
+  );
+
+  // Staff Payment Management
+  app.get(
+    '/api/v1/staff/payments',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const payments = await listPaymentsForStaff(db, {
+          search: typeof req.query.search === 'string' ? req.query.search : undefined,
+          status: typeof req.query.status === 'string' ? req.query.status : undefined,
+        });
+        res.json({payments});
+      } catch (error) {
+        console.error('Staff list payments error:', error);
+        res.status(500).json({error: 'Unable to load payment records.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/staff/payments/:paymentId',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const payment = await getPaymentDetailForStaff(db, paramStr(req.params.paymentId));
+        if (!payment) {
+          res.status(404).json({error: 'Payment record not found.'});
+          return;
+        }
+        res.json({payment});
+      } catch (error) {
+        console.error('Staff payment detail error:', error);
+        res.status(500).json({error: 'Unable to load payment details.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/payments',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {
+          playerIdentifier?: unknown;
+          bundleId?: unknown;
+          bundleName?: unknown;
+          shardsAmount?: unknown;
+          amountCents?: unknown;
+          currency?: unknown;
+          provider?: unknown;
+          providerTxId?: unknown;
+          payerEmail?: unknown;
+          paymentMethod?: unknown;
+          status?: unknown;
+          notes?: unknown;
+        };
+
+        const allowedStatuses: PaymentStatus[] = [
+          'pending',
+          'completed',
+          'refunded',
+          'disputed',
+          'failed',
+        ];
+        const status: PaymentStatus =
+          typeof body.status === 'string' && allowedStatuses.includes(body.status as PaymentStatus)
+            ? (body.status as PaymentStatus)
+            : 'completed';
+
+        const result = await createPaymentRecordByStaff(db, {
+          actorUserId: req.mapleSession!.userId,
+          playerIdentifier: typeof body.playerIdentifier === 'string' ? body.playerIdentifier : '',
+          bundleId: typeof body.bundleId === 'string' ? body.bundleId : 'custom-bundle',
+          bundleName: typeof body.bundleName === 'string' ? body.bundleName : 'Maple Shards Bundle',
+          shardsAmount: Number(body.shardsAmount ?? 0),
+          amountCents: Number(body.amountCents ?? 0),
+          currency: typeof body.currency === 'string' ? body.currency : 'USD',
+          provider: typeof body.provider === 'string' ? body.provider : 'manual',
+          providerTxId: typeof body.providerTxId === 'string' ? body.providerTxId : undefined,
+          payerEmail: typeof body.payerEmail === 'string' ? body.payerEmail : undefined,
+          paymentMethod: typeof body.paymentMethod === 'string' ? body.paymentMethod : undefined,
+          status,
+          notes: typeof body.notes === 'string' ? body.notes : undefined,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.status(201).json({payment: result.payment});
+      } catch (error) {
+        console.error('Staff create payment error:', error);
+        res.status(500).json({error: 'Unable to record payment.'});
+      }
+    },
+  );
+
+  app.patch(
+    '/api/v1/staff/payments/:paymentId',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {status?: unknown; notes?: unknown};
+        const allowedStatuses: PaymentStatus[] = [
+          'pending',
+          'completed',
+          'refunded',
+          'disputed',
+          'failed',
+        ];
+        if (typeof body.status !== 'string' || !allowedStatuses.includes(body.status as PaymentStatus)) {
+          res.status(400).json({error: 'Invalid payment status.'});
+          return;
+        }
+        const result = await updatePaymentStatusByStaff(db, {
+          actorUserId: req.mapleSession!.userId,
+          paymentId: paramStr(req.params.paymentId),
+          status: body.status as PaymentStatus,
+          notes: typeof body.notes === 'string' ? body.notes : undefined,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({payment: result.payment});
+      } catch (error) {
+        console.error('Staff payment status update error:', error);
+        res.status(500).json({error: 'Unable to update payment.'});
+      }
+    },
+  );
+
+  // Staff Support Ticket Queue + Email Reply
+  app.get(
+    '/api/v1/staff/support',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const tickets = await listSupportTicketsForStaff(db, {
+          status: typeof req.query.status === 'string' ? req.query.status : undefined,
+          search: typeof req.query.search === 'string' ? req.query.search : undefined,
+        });
+        res.json({tickets});
+      } catch (error) {
+        console.error('Staff support list error:', error);
+        res.status(500).json({error: 'Unable to load support queue.'});
+      }
+    },
+  );
+
+  app.patch(
+    '/api/v1/staff/support/:ticketId',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {status?: unknown; staffReplyNote?: unknown};
+        const allowedStatuses: SupportTicketStatus[] = ['open', 'in_progress', 'resolved', 'closed'];
+        const status =
+          typeof body.status === 'string' &&
+          allowedStatuses.includes(body.status as SupportTicketStatus)
+            ? (body.status as SupportTicketStatus)
+            : undefined;
+        const result = await updateSupportTicketByStaff(db, {
+          ticketId: paramStr(req.params.ticketId),
+          status,
+          staffReplyNote:
+            body.staffReplyNote === null || typeof body.staffReplyNote === 'string'
+              ? body.staffReplyNote
+              : undefined,
+          assignedStaffId: req.mapleSession!.userId,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({ticket: result.ticket});
+      } catch (error) {
+        console.error('Staff support update error:', error);
+        res.status(500).json({error: 'Unable to update support ticket.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/support/:ticketId/reply',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {message?: unknown; status?: unknown};
+        const replyMessage = typeof body.message === 'string' ? body.message.trim() : '';
+        if (replyMessage.length < 2 || replyMessage.length > 3000) {
+          res.status(400).json({error: 'Reply message must be between 2 and 3000 characters.'});
+          return;
+        }
+
+        const ticket = await getSupportTicketById(db, paramStr(req.params.ticketId));
+        if (!ticket) {
+          res.status(404).json({error: 'Support ticket not found.'});
+          return;
+        }
+
+        const mailResult = await sendReplyEmail(config, {
+          ticketId: ticket.id,
+          toEmail: ticket.senderEmail,
+          recipientName: ticket.senderName,
+          subject: ticket.subject,
+          replyMessage,
+          staffHandle: req.mapleSession!.account.handle,
+          baseUrl: resolveBaseUrl(req, config),
+        });
+
+        const allowedStatuses: SupportTicketStatus[] = ['open', 'in_progress', 'resolved', 'closed'];
+        const nextStatus: SupportTicketStatus =
+          typeof body.status === 'string' &&
+          allowedStatuses.includes(body.status as SupportTicketStatus)
+            ? (body.status as SupportTicketStatus)
+            : 'in_progress';
+
+        const updated = await updateSupportTicketByStaff(db, {
+          ticketId: ticket.id,
+          status: nextStatus,
+          staffReplyNote: replyMessage,
+          assignedStaffId: req.mapleSession!.userId,
+        });
+
+        res.json({
+          ticket: updated.ok ? updated.ticket : ticket,
+          emailSent: mailResult.sent,
+          message: mailResult.sent
+            ? `Reply sent via email to ${ticket.senderEmail}.`
+            : 'Reply saved to ticket (email transport unconfigured on server).',
+        });
+      } catch (error) {
+        console.error('Staff support reply error:', error);
+        res.status(500).json({error: 'Unable to send support reply.'});
+      }
+    },
+  );
+}

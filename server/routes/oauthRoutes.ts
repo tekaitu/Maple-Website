@@ -188,7 +188,7 @@ export function registerOAuthRoutes(
       if (body.mode !== 'link') {
         res.status(403).json({
           error:
-            'Direct Discord sign-in is disabled. Sign in with Microsoft first, then link your Discord account.',
+            'Direct Discord sign-in is disabled. Sign in to your Maple Account first, then link your Discord account.',
         });
         return;
       }
@@ -200,7 +200,7 @@ export function registerOAuthRoutes(
         req.cookies?.[SESSION_COOKIE_NAME] as string | undefined,
       );
       if (!session) {
-        res.status(401).json({error: 'Sign in with Microsoft before connecting Discord.'});
+        res.status(401).json({error: 'Sign in to your Maple Account before connecting Discord.'});
         return;
       }
 

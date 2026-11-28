@@ -16,6 +16,7 @@ export interface ServerConfig {
     clientSecret: string | null;
     redirectUri: string;
     configured: boolean;
+    botSecret: string | null;
   };
   microsoft: {
     clientId: string | null;
@@ -26,6 +27,7 @@ export interface ServerConfig {
   };
   email: {
     from: string;
+    supportInbox: string;
     resendApiKey: string | null;
     smtpHost: string | null;
     smtpPort: number;
@@ -35,6 +37,10 @@ export interface ServerConfig {
     configured: boolean;
     provider: 'smtp' | 'resend' | 'unconfigured';
     allowDevPreview: boolean;
+  };
+  staff: {
+    emails: string[];
+    adminPasscode: string | null;
   };
 }
 
@@ -113,6 +119,7 @@ export function loadServerConfig(): ServerConfig {
   const discordClientSecret = cleanEnv(process.env.DISCORD_CLIENT_SECRET);
   const discordRedirectUri =
     cleanEnv(process.env.DISCORD_REDIRECT_URI) ?? `${appUrl}/api/auth/discord/callback`;
+  const discordBotSecret = cleanEnv(process.env.DISCORD_BOT_SECRET);
 
   const msClientId = cleanEnv(process.env.MICROSOFT_CLIENT_ID);
   const msClientSecret = cleanEnv(process.env.MICROSOFT_CLIENT_SECRET);
@@ -128,6 +135,7 @@ export function loadServerConfig(): ServerConfig {
   const smtpUser = cleanEnv(process.env.SMTP_USER);
   const smtpPass = cleanEnv(process.env.SMTP_PASS);
   const emailFrom = cleanEnv(process.env.EMAIL_FROM) ?? 'Maple <support@mapleclient.net>';
+  const supportInbox = cleanEnv(process.env.SUPPORT_INBOX_EMAIL) ?? smtpUser ?? 'support@mapleclient.net';
 
   // Never use RESEND_API_KEY when SMTP is configured.
   const resendApiKey = smtpHost ? null : cleanEnv(process.env.RESEND_API_KEY);
@@ -142,6 +150,13 @@ export function loadServerConfig(): ServerConfig {
     : resendApiKey
       ? 'resend'
       : 'unconfigured';
+
+  const rawStaffEmails = cleanEnv(process.env.STAFF_EMAILS) ?? '';
+  const staffEmails = rawStaffEmails
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  const adminPasscode = cleanEnv(process.env.ADMIN_STAFF_PASSCODE);
 
   return {
     port,
@@ -158,6 +173,7 @@ export function loadServerConfig(): ServerConfig {
       clientSecret: discordClientSecret,
       redirectUri: discordRedirectUri,
       configured: Boolean(discordClientId && discordClientSecret),
+      botSecret: discordBotSecret,
     },
     microsoft: {
       clientId: msClientId,
@@ -168,6 +184,7 @@ export function loadServerConfig(): ServerConfig {
     },
     email: {
       from: emailFrom,
+      supportInbox,
       resendApiKey,
       smtpHost,
       smtpPort,
@@ -177,6 +194,10 @@ export function loadServerConfig(): ServerConfig {
       configured: emailProvider !== 'unconfigured',
       provider: emailProvider,
       allowDevPreview: !isProduction && cleanEnv(process.env.ALLOW_DEV_EMAIL_PREVIEW) !== 'false',
+    },
+    staff: {
+      emails: staffEmails,
+      adminPasscode,
     },
   };
 }

@@ -1,0 +1,1369 @@
+import {FormEvent, useCallback, useEffect, useState} from 'react';
+import {
+  CheckCircle2,
+  Coins,
+  CreditCard,
+  Inbox,
+  KeyRound,
+  Lock,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Shield,
+  Users,
+} from 'lucide-react';
+import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
+import {MAPLE_SHARDS_BUNDLES} from '../data/platformCatalog';
+import type {
+  MapleAccountStatus,
+  MapleUserRole,
+  PaymentStatus,
+  StaffOverviewStats,
+  StaffPaymentRecord,
+  StaffPlayerDetail,
+  StaffPlayerSummary,
+  SupportTicketRecord,
+  SupportTicketStatus,
+} from '../types/platform';
+
+type StaffSection = 'payments' | 'players' | 'support';
+
+function formatMoney(cents: number, currency: string): string {
+  const amount = cents / 100;
+  return `${currency} ${amount.toFixed(2)}`;
+}
+
+export function StaffPage() {
+  const {account, isLoadingAuth, navigate, refreshSession} = usePlatform();
+
+  const [section, setSection] = useState<StaffSection>('payments');
+  const [staffStatus, setStaffStatus] = useState<{
+    isStaff: boolean;
+    hasExistingStaff: boolean;
+    passcodeConfigured: boolean;
+  } | null>(null);
+  const [claimPasscode, setClaimPasscode] = useState('');
+  const [claimFeedback, setClaimFeedback] = useState<{ok: boolean; text: string} | null>(null);
+  const [claiming, setClaiming] = useState(false);
+
+  const [overview, setOverview] = useState<StaffOverviewStats | null>(null);
+
+  // Payments state
+  const [payments, setPayments] = useState<StaffPaymentRecord[]>([]);
+  const [paymentSearch, setPaymentSearch] = useState('');
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState<string>('all');
+  const [selectedPayment, setSelectedPayment] = useState<StaffPaymentRecord | null>(null);
+  const [paymentNoteDraft, setPaymentNoteDraft] = useState('');
+  const [showNewPaymentForm, setShowNewPaymentForm] = useState(false);
+  const [newPayIdent, setNewPayIdent] = useState('');
+  const [newPayBundleId, setNewPayBundleId] = useState(MAPLE_SHARDS_BUNDLES[0].id);
+  const [newPayShards, setNewPayShards] = useState(String(MAPLE_SHARDS_BUNDLES[0].totalShards));
+  const [newPayAmountUsd, setNewPayAmountUsd] = useState('4.99');
+  const [newPayProvider, setNewPayProvider] = useState('stripe');
+  const [newPayTxId, setNewPayTxId] = useState('');
+  const [newPayPayerEmail, setNewPayPayerEmail] = useState('');
+  const [newPayMethod, setNewPayMethod] = useState('card');
+  const [newPayStatus, setNewPayStatus] = useState<PaymentStatus>('completed');
+  const [newPayNotes, setNewPayNotes] = useState('');
+
+  // Players state
+  const [players, setPlayers] = useState<StaffPlayerSummary[]>([]);
+  const [playerSearch, setPlayerSearch] = useState('');
+  const [playerStatusFilter, setPlayerStatusFilter] = useState<string>('all');
+  const [selectedPlayer, setSelectedPlayer] = useState<StaffPlayerDetail | null>(null);
+  const [playerNoteDraft, setPlayerNoteDraft] = useState('');
+  const [shardsDeltaInput, setShardsDeltaInput] = useState('');
+  const [shardsReasonInput, setShardsReasonInput] = useState('');
+
+  // Support state
+  const [tickets, setTickets] = useState<SupportTicketRecord[]>([]);
+  const [ticketSearch, setTicketSearch] = useState('');
+  const [ticketStatusFilter, setTicketStatusFilter] = useState<string>('all');
+  const [selectedTicket, setSelectedTicket] = useState<SupportTicketRecord | null>(null);
+  const [replyMessageDraft, setReplyMessageDraft] = useState('');
+  const [replyNextStatus, setReplyNextStatus] = useState<SupportTicketStatus>('in_progress');
+
+  const [actionFeedback, setActionFeedback] = useState<{ok: boolean; text: string} | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const isStaff =
+    account !== null &&
+    (account.role === 'admin' || account.role === 'staff' || account.role === 'moderator');
+
+  const loadStaffStatus = useCallback(async () => {
+    if (!account) return;
+    const res = await mapleApiRequest<{
+      isStaff: boolean;
+      hasExistingStaff: boolean;
+      passcodeConfigured: boolean;
+    }>('/api/v1/staff/status');
+    if (res.ok) {
+      setStaffStatus(res.data);
+    }
+  }, [account]);
+
+  const loadOverview = useCallback(async () => {
+    const res = await mapleApiRequest<{stats: StaffOverviewStats}>('/api/v1/staff/overview');
+    if (res.ok) setOverview(res.data.stats);
+  }, []);
+
+  const loadPayments = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (paymentSearch.trim()) params.set('search', paymentSearch.trim());
+    if (paymentStatusFilter !== 'all') params.set('status', paymentStatusFilter);
+    const res = await mapleApiRequest<{payments: StaffPaymentRecord[]}>(
+      `/api/v1/staff/payments?${params.toString()}`,
+    );
+    if (res.ok) {
+      setPayments(res.data.payments);
+      if (selectedPayment) {
+        const refreshed = res.data.payments.find((p) => p.id === selectedPayment.id);
+        if (refreshed) {
+          setSelectedPayment(refreshed);
+          setPaymentNoteDraft(refreshed.notes ?? '');
+        }
+      }
+    }
+  }, [paymentSearch, paymentStatusFilter, selectedPayment]);
+
+  const loadPlayers = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (playerSearch.trim()) params.set('search', playerSearch.trim());
+    if (playerStatusFilter !== 'all') params.set('status', playerStatusFilter);
+    const res = await mapleApiRequest<{players: StaffPlayerSummary[]}>(
+      `/api/v1/staff/players?${params.toString()}`,
+    );
+    if (res.ok) {
+      setPlayers(res.data.players);
+    }
+  }, [playerSearch, playerStatusFilter]);
+
+  const loadTickets = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (ticketSearch.trim()) params.set('search', ticketSearch.trim());
+    if (ticketStatusFilter !== 'all') params.set('status', ticketStatusFilter);
+    const res = await mapleApiRequest<{tickets: SupportTicketRecord[]}>(
+      `/api/v1/staff/support?${params.toString()}`,
+    );
+    if (res.ok) {
+      setTickets(res.data.tickets);
+      if (selectedTicket) {
+        const refreshed = res.data.tickets.find((t) => t.id === selectedTicket.id);
+        if (refreshed) setSelectedTicket(refreshed);
+      }
+    }
+  }, [ticketSearch, ticketStatusFilter, selectedTicket]);
+
+  const loadAllStaffData = useCallback(async () => {
+    if (!isStaff) return;
+    await Promise.all([loadOverview(), loadPayments(), loadPlayers(), loadTickets()]);
+  }, [isStaff, loadOverview, loadPayments, loadPlayers, loadTickets]);
+
+  useEffect(() => {
+    void loadStaffStatus();
+  }, [loadStaffStatus]);
+
+  useEffect(() => {
+    if (isStaff) {
+      void loadAllStaffData();
+    }
+  }, [isStaff]);
+
+  const openPlayerDetail = async (userId: string) => {
+    const res = await mapleApiRequest<{player: StaffPlayerDetail}>(
+      `/api/v1/staff/players/${encodeURIComponent(userId)}`,
+    );
+    if (res.ok) {
+      setSelectedPlayer(res.data.player);
+      setPlayerNoteDraft(res.data.player.staffNote ?? '');
+      setShardsDeltaInput('');
+      setShardsReasonInput('');
+    }
+  };
+
+  const handleClaimStaff = async (event: FormEvent) => {
+    event.preventDefault();
+    setClaimFeedback(null);
+    setClaiming(true);
+    try {
+      const res = await mapleApiRequest<{account: unknown}>('/api/v1/staff/claim', {
+        method: 'POST',
+        body: JSON.stringify({passcode: claimPasscode}),
+      });
+      if (!res.ok) {
+        setClaimFeedback({ok: false, text: res.data.error ?? 'Staff authorization failed.'});
+        return;
+      }
+      await refreshSession();
+      await loadStaffStatus();
+    } finally {
+      setClaiming(false);
+    }
+  };
+
+  const handleUpdatePaymentStatus = async (paymentId: string, status: PaymentStatus) => {
+    setBusy(true);
+    setActionFeedback(null);
+    try {
+      const res = await mapleApiRequest<{payment: StaffPaymentRecord}>(
+        `/api/v1/staff/payments/${encodeURIComponent(paymentId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({status, notes: paymentNoteDraft}),
+        },
+      );
+      if (!res.ok) {
+        setActionFeedback({ok: false, text: res.data.error ?? 'Failed to update payment.'});
+        return;
+      }
+      setSelectedPayment(res.data.payment);
+      setActionFeedback({ok: true, text: `Payment ${paymentId} updated to ${status}.`});
+      await Promise.all([loadPayments(), loadOverview(), loadPlayers()]);
+      await refreshSession();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreatePayment = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setActionFeedback(null);
+    try {
+      const bundle = MAPLE_SHARDS_BUNDLES.find((b) => b.id === newPayBundleId);
+      const amountCents = Math.round((Number.parseFloat(newPayAmountUsd) || 0) * 100);
+      const res = await mapleApiRequest<{payment: StaffPaymentRecord}>('/api/v1/staff/payments', {
+        method: 'POST',
+        body: JSON.stringify({
+          playerIdentifier: newPayIdent,
+          bundleId: bundle?.id ?? 'custom-bundle',
+          bundleName: bundle?.name ? `${bundle.name} Bundle` : 'Custom Shards Bundle',
+          shardsAmount: Number.parseInt(newPayShards, 10) || 0,
+          amountCents,
+          currency: 'USD',
+          provider: newPayProvider,
+          providerTxId: newPayTxId || undefined,
+          payerEmail: newPayPayerEmail || undefined,
+          paymentMethod: newPayMethod || undefined,
+          status: newPayStatus,
+          notes: newPayNotes || undefined,
+        }),
+      });
+      if (!res.ok) {
+        setActionFeedback({ok: false, text: res.data.error ?? 'Could not create payment record.'});
+        return;
+      }
+      setShowNewPaymentForm(false);
+      setNewPayIdent('');
+      setNewPayTxId('');
+      setNewPayPayerEmail('');
+      setNewPayNotes('');
+      setSelectedPayment(res.data.payment);
+      setPaymentNoteDraft(res.data.payment.notes ?? '');
+      setActionFeedback({ok: true, text: `Recorded payment ${res.data.payment.id}.`});
+      await Promise.all([loadPayments(), loadOverview(), loadPlayers()]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUpdatePlayer = async (patch: {
+    role?: MapleUserRole;
+    accountStatus?: MapleAccountStatus;
+    betaAccess?: boolean;
+    staffNote?: string | null;
+    shardsDelta?: number;
+    shardsReason?: string;
+  }) => {
+    if (!selectedPlayer) return;
+    setBusy(true);
+    setActionFeedback(null);
+    try {
+      const res = await mapleApiRequest<{player: StaffPlayerDetail}>(
+        `/api/v1/staff/players/${encodeURIComponent(selectedPlayer.id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(patch),
+        },
+      );
+      if (!res.ok) {
+        setActionFeedback({ok: false, text: res.data.error ?? 'Player update failed.'});
+        return;
+      }
+      setSelectedPlayer(res.data.player);
+      setPlayerNoteDraft(res.data.player.staffNote ?? '');
+      setActionFeedback({ok: true, text: `Updated @${res.data.player.handle}.`});
+      await Promise.all([loadPlayers(), loadPayments(), loadOverview()]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevokePlayerSessions = async () => {
+    if (!selectedPlayer) return;
+    setBusy(true);
+    setActionFeedback(null);
+    try {
+      const res = await mapleApiRequest<{ok: boolean; message?: string}>(
+        `/api/v1/staff/players/${encodeURIComponent(selectedPlayer.id)}/revoke-sessions`,
+        {method: 'POST'},
+      );
+      if (!res.ok) {
+        setActionFeedback({ok: false, text: res.data.error ?? 'Could not revoke sessions.'});
+        return;
+      }
+      setActionFeedback({ok: true, text: res.data.message ?? 'Sessions revoked.'});
+      await openPlayerDetail(selectedPlayer.id);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUpdateTicketStatus = async (ticketId: string, status: SupportTicketStatus) => {
+    setBusy(true);
+    setActionFeedback(null);
+    try {
+      const res = await mapleApiRequest<{ticket: SupportTicketRecord}>(
+        `/api/v1/staff/support/${encodeURIComponent(ticketId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({status}),
+        },
+      );
+      if (!res.ok) {
+        setActionFeedback({ok: false, text: res.data.error ?? 'Failed to update ticket.'});
+        return;
+      }
+      setSelectedTicket(res.data.ticket);
+      setActionFeedback({ok: true, text: `Ticket ${ticketId} marked ${status}.`});
+      await Promise.all([loadTickets(), loadOverview()]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSendTicketReply = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selectedTicket) return;
+    setBusy(true);
+    setActionFeedback(null);
+    try {
+      const res = await mapleApiRequest<{
+        ticket: SupportTicketRecord;
+        emailSent: boolean;
+        message?: string;
+      }>(`/api/v1/staff/support/${encodeURIComponent(selectedTicket.id)}/reply`, {
+        method: 'POST',
+        body: JSON.stringify({
+          message: replyMessageDraft,
+          status: replyNextStatus,
+        }),
+      });
+      if (!res.ok) {
+        setActionFeedback({ok: false, text: res.data.error ?? 'Could not send reply.'});
+        return;
+      }
+      setSelectedTicket(res.data.ticket);
+      setReplyMessageDraft('');
+      setActionFeedback({ok: true, text: res.data.message ?? 'Reply sent.'});
+      await Promise.all([loadTickets(), loadOverview()]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (isLoadingAuth) {
+    return (
+      <section className="py-16">
+        <div className="mx-auto max-w-4xl px-4 text-center text-sm text-slate-600 dark:text-[#E8C5B3]">
+          Checking staff credentials...
+        </div>
+      </section>
+    );
+  }
+
+  if (!account) {
+    return (
+      <section className="py-16">
+        <div className="mx-auto max-w-md rounded-2xl border border-slate-900/10 bg-white/95 p-6 text-center shadow-sm dark:border-white/15 dark:bg-[#2E1001]/90">
+          <Lock className="mx-auto h-7 w-7 text-[#E25303] dark:text-[#FFB58A]" />
+          <h1 className="mt-3 font-display text-xl font-extrabold text-slate-950 dark:text-white">
+            Maple Staff Operations
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+            Sign in with an authorized staff account to manage payments, players, and email support
+            tickets.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('account')}
+            className="mt-5 rounded-xl bg-[#E25303] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-white dark:text-black"
+          >
+            Sign In to Maple Account
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (!isStaff) {
+    return (
+      <section className="py-16">
+        <div className="mx-auto max-w-md rounded-2xl border border-slate-900/10 bg-white/95 p-6 shadow-sm dark:border-white/15 dark:bg-[#2E1001]/90">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#E25303] dark:text-[#FFB58A]">
+            <Shield className="h-4 w-4" />
+            <span>Staff Authorization</span>
+          </div>
+          <h1 className="mt-2 font-display text-xl font-extrabold text-slate-950 dark:text-white">
+            Staff Dashboard Access Required
+          </h1>
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+            Signed in as <strong className="font-mono">@{account.handle}</strong> (role:{' '}
+            <span className="font-mono">{account.role}</span>).
+            {staffStatus && !staffStatus.hasExistingStaff && !staffStatus.passcodeConfigured
+              ? ' No staff administrators have been configured yet — claim initial admin access below.'
+              : ' Enter your staff authorization passcode or contact an existing admin.'}
+          </p>
+
+          {claimFeedback && (
+            <div
+              className={`mt-4 rounded-xl border p-3 text-xs ${
+                claimFeedback.ok
+                  ? 'border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+                  : 'border-red-500/30 bg-red-50 text-red-700 dark:bg-red-950/45 dark:text-red-300'
+              }`}
+            >
+              {claimFeedback.text}
+            </div>
+          )}
+
+          <form onSubmit={(e) => void handleClaimStaff(e)} className="mt-4 space-y-3">
+            {(!staffStatus || staffStatus.passcodeConfigured || staffStatus.hasExistingStaff) && (
+              <div>
+                <label
+                  htmlFor="staff-passcode"
+                  className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                >
+                  Admin Staff Passcode
+                </label>
+                <input
+                  id="staff-passcode"
+                  type="password"
+                  value={claimPasscode}
+                  onChange={(e) => setClaimPasscode(e.target.value)}
+                  placeholder="Enter ADMIN_STAFF_PASSCODE"
+                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                />
+              </div>
+            )}
+            <button
+              type="submit"
+              disabled={claiming}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#E25303] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-60 dark:bg-white dark:text-black"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>
+                {claiming
+                  ? 'Authorizing...'
+                  : staffStatus && !staffStatus.hasExistingStaff && !staffStatus.passcodeConfigured
+                    ? 'Claim Initial Admin Role'
+                    : 'Verify Staff Access'}
+              </span>
+            </button>
+          </form>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="py-8 sm:py-10">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        {/* Top Ops Header */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-900/10 pb-5 dark:border-white/10">
+          <div>
+            <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#E25303] dark:text-[#FFB58A]">
+              <Shield className="h-3.5 w-3.5" />
+              <span>Maple Operations · @{account.handle} · {account.role.toUpperCase()}</span>
+            </p>
+            <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+              Staff Dashboard
+            </h1>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void loadAllStaffData()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-[#F4D9CA]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Refresh Data</span>
+          </button>
+        </div>
+
+        {/* KPI Overview Strip */}
+        {overview && (
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#2E1001]/90">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
+                Completed Revenue
+              </p>
+              <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+                {formatMoney(overview.completedRevenueCents, 'USD')}
+              </p>
+              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+                {overview.completedPaymentsCount} completed · {overview.pendingPaymentsCount} pending
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#2E1001]/90">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
+                Players
+              </p>
+              <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+                {overview.totalPlayers.toLocaleString()}
+              </p>
+              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+                {overview.betaTesters} beta · {overview.suspendedPlayers + overview.bannedPlayers} restricted
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#2E1001]/90">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
+                Shards in Circulation
+              </p>
+              <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
+                {overview.totalShardsIssued.toLocaleString()}
+              </p>
+              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+                {overview.discordLinkedCount} Discord · {overview.minecraftLinkedCount} Minecraft
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#2E1001]/90">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
+                Support Queue
+              </p>
+              <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+                {overview.openTicketsCount} open
+              </p>
+              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+                {overview.inProgressTicketsCount} in progress
+              </p>
+            </div>
+          </div>
+        )}
+
+        {actionFeedback && (
+          <div
+            className={`mt-4 rounded-xl border px-4 py-3 text-xs font-medium ${
+              actionFeedback.ok
+                ? 'border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+                : 'border-red-500/30 bg-red-50 text-red-700 dark:bg-red-950/45 dark:text-red-300'
+            }`}
+          >
+            {actionFeedback.text}
+          </div>
+        )}
+
+        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Sidebar Navigation */}
+          <aside className="lg:col-span-2">
+            <nav className="flex flex-row gap-1 overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 p-1.5 lg:flex-col dark:border-white/12 dark:bg-[#2E1001]/90">
+              {[
+                {id: 'payments' as const, label: 'Payments', icon: CreditCard},
+                {id: 'players' as const, label: 'Players', icon: Users},
+                {id: 'support' as const, label: 'Support Inbox', icon: Inbox},
+              ].map((item) => {
+                const Icon = item.icon;
+                const active = section === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSection(item.id)}
+                    className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors ${
+                      active
+                        ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
+                        : 'text-slate-700 hover:bg-slate-100 dark:text-[#F4D9CA] dark:hover:bg-[#381402]'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+
+          {/* Main Workspace */}
+          <div className="lg:col-span-10">
+            {section === 'payments' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-1 flex-wrap items-center gap-2">
+                    <div className="relative min-w-[220px] flex-1 max-w-xs">
+                      <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
+                      <input
+                        type="text"
+                        value={paymentSearch}
+                        onChange={(e) => setPaymentSearch(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') void loadPayments();
+                        }}
+                        placeholder="Search handle, tx ID, email..."
+                        className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      />
+                    </div>
+                    <select
+                      value={paymentStatusFilter}
+                      onChange={(e) => setPaymentStatusFilter(e.target.value)}
+                      className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    >
+                      <option value="all">All statuses</option>
+                      <option value="pending">Pending</option>
+                      <option value="completed">Completed</option>
+                      <option value="refunded">Refunded</option>
+                      <option value="disputed">Disputed</option>
+                      <option value="failed">Failed</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => void loadPayments()}
+                      className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+                    >
+                      Filter
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPaymentForm((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-white dark:text-black"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Record Payment / Grant</span>
+                  </button>
+                </div>
+
+                {showNewPaymentForm && (
+                  <form
+                    onSubmit={(e) => void handleCreatePayment(e)}
+                    className="grid grid-cols-1 gap-3 rounded-xl border border-[#E25303]/25 bg-white p-4 sm:grid-cols-3 dark:border-white/15 dark:bg-[#2E1001]"
+                  >
+                    <input
+                      required
+                      value={newPayIdent}
+                      onChange={(e) => setNewPayIdent(e.target.value)}
+                      placeholder="Player @handle or email"
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    />
+                    <select
+                      value={newPayBundleId}
+                      onChange={(e) => {
+                        setNewPayBundleId(e.target.value);
+                        const b = MAPLE_SHARDS_BUNDLES.find((x) => x.id === e.target.value);
+                        if (b) setNewPayShards(String(b.totalShards));
+                      }}
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    >
+                      {MAPLE_SHARDS_BUNDLES.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name} ({b.totalShards} Shards)
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      required
+                      value={newPayShards}
+                      onChange={(e) => setNewPayShards(e.target.value)}
+                      placeholder="Shards amount"
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    />
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={newPayAmountUsd}
+                      onChange={(e) => setNewPayAmountUsd(e.target.value)}
+                      placeholder="Amount USD (e.g. 9.99)"
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    />
+                    <input
+                      value={newPayProvider}
+                      onChange={(e) => setNewPayProvider(e.target.value)}
+                      placeholder="Provider (stripe/paypal/manual)"
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    />
+                    <input
+                      value={newPayTxId}
+                      onChange={(e) => setNewPayTxId(e.target.value)}
+                      placeholder="External Tx ID"
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    />
+                    <input
+                      value={newPayPayerEmail}
+                      onChange={(e) => setNewPayPayerEmail(e.target.value)}
+                      placeholder="Payer checkout email"
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    />
+                    <input
+                      value={newPayMethod}
+                      onChange={(e) => setNewPayMethod(e.target.value)}
+                      placeholder="Payment method (card/paypal)"
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    />
+                    <select
+                      value={newPayStatus}
+                      onChange={(e) => setNewPayStatus(e.target.value as PaymentStatus)}
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    >
+                      <option value="completed">completed (credits Shards)</option>
+                      <option value="pending">pending</option>
+                      <option value="disputed">disputed</option>
+                      <option value="failed">failed</option>
+                    </select>
+                    <input
+                      value={newPayNotes}
+                      onChange={(e) => setNewPayNotes(e.target.value)}
+                      placeholder="Internal staff notes"
+                      className="sm:col-span-2 rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="rounded-lg bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-white dark:text-black"
+                    >
+                      Save Payment Record
+                    </button>
+                  </form>
+                )}
+
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+                  <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 xl:col-span-7 dark:border-white/12 dark:bg-[#2E1001]/90">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#C99B83]">
+                        <tr>
+                          <th className="px-3.5 py-2.5">Payment</th>
+                          <th className="px-3.5 py-2.5">Player</th>
+                          <th className="px-3.5 py-2.5 text-right">Shards</th>
+                          <th className="px-3.5 py-2.5 text-right">Amount</th>
+                          <th className="px-3.5 py-2.5">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-900/10 dark:divide-white/10">
+                        {payments.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="px-4 py-8 text-center text-slate-500 dark:text-[#C99B83]">
+                              No payment records match your filter.
+                            </td>
+                          </tr>
+                        ) : (
+                          payments.map((p) => {
+                            const selected = selectedPayment?.id === p.id;
+                            return (
+                              <tr
+                                key={p.id}
+                                onClick={() => {
+                                  setSelectedPayment(p);
+                                  setPaymentNoteDraft(p.notes ?? '');
+                                }}
+                                className={`cursor-pointer transition-colors ${
+                                  selected
+                                    ? 'bg-[#FFF3EC] dark:bg-[#3E1603]'
+                                    : 'hover:bg-slate-50 dark:hover:bg-[#381402]/60'
+                                }`}
+                              >
+                                <td className="px-3.5 py-2.5">
+                                  <p className="font-mono font-semibold text-slate-950 dark:text-white">
+                                    {p.id}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
+                                    {p.provider} · {new Date(p.createdAtIso).toLocaleDateString()}
+                                  </p>
+                                </td>
+                                <td className="px-3.5 py-2.5">
+                                  <p className="font-semibold text-slate-950 dark:text-white">
+                                    @{p.playerHandle}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
+                                    {p.bundleName}
+                                  </p>
+                                </td>
+                                <td className="px-3.5 py-2.5 text-right font-mono font-bold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
+                                  {p.shardsAmount.toLocaleString()}
+                                </td>
+                                <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-slate-950 dark:text-white">
+                                  {formatMoney(p.amountCents, p.currency)}
+                                </td>
+                                <td className="px-3.5 py-2.5 font-mono text-[11px] font-semibold uppercase text-slate-700 dark:text-[#F4D9CA]">
+                                  {p.status}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Payment Detail Inspector */}
+                  <div className="rounded-xl border border-slate-900/10 bg-white/95 p-5 xl:col-span-5 dark:border-white/12 dark:bg-[#2E1001]/90">
+                    {!selectedPayment ? (
+                      <p className="text-xs text-slate-500 dark:text-[#C99B83]">
+                        Select a payment record to view full details, external transaction IDs, payer
+                        email, and manage refund/completion status.
+                      </p>
+                    ) : (
+                      <div className="space-y-4">
+                        <div className="border-b border-slate-900/10 pb-3 dark:border-white/10">
+                          <p className="font-mono text-xs font-bold text-[#E25303] dark:text-[#FFB58A]">
+                            {selectedPayment.id}
+                          </p>
+                          <h2 className="mt-0.5 font-display text-lg font-bold text-slate-950 dark:text-white">
+                            {selectedPayment.bundleName}
+                          </h2>
+                        </div>
+
+                        <dl className="grid grid-cols-2 gap-3 text-xs">
+                          <div>
+                            <dt className="text-slate-500 dark:text-[#C99B83]">Player Handle</dt>
+                            <dd className="font-semibold text-slate-950 dark:text-white">
+                              @{selectedPayment.playerHandle}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-slate-500 dark:text-[#C99B83]">Player User ID</dt>
+                            <dd className="font-mono text-[11px] text-slate-800 dark:text-[#F4D9CA]">
+                              {selectedPayment.userId ?? '—'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-slate-500 dark:text-[#C99B83]">Player Email</dt>
+                            <dd className="break-all text-slate-800 dark:text-[#F4D9CA]">
+                              {selectedPayment.playerEmail ?? '—'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-slate-500 dark:text-[#C99B83]">Payer Email</dt>
+                            <dd className="break-all text-slate-800 dark:text-[#F4D9CA]">
+                              {selectedPayment.payerEmail ?? '—'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-slate-500 dark:text-[#C99B83]">Amount</dt>
+                            <dd className="font-mono font-bold tabular-nums text-slate-950 dark:text-white">
+                              {formatMoney(selectedPayment.amountCents, selectedPayment.currency)}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-slate-500 dark:text-[#C99B83]">Shards Allocation</dt>
+                            <dd className="font-mono font-bold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
+                              {selectedPayment.shardsAmount.toLocaleString()} (
+                              {selectedPayment.shardsCredited ? 'credited' : 'not credited'})
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-slate-500 dark:text-[#C99B83]">Provider / Method</dt>
+                            <dd className="text-slate-800 dark:text-[#F4D9CA]">
+                              {selectedPayment.provider} / {selectedPayment.paymentMethod ?? '—'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-slate-500 dark:text-[#C99B83]">External Tx ID</dt>
+                            <dd className="font-mono text-[11px] break-all text-slate-800 dark:text-[#F4D9CA]">
+                              {selectedPayment.providerTxId ?? '—'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-slate-500 dark:text-[#C99B83]">Reviewed By</dt>
+                            <dd className="font-mono text-[11px] text-slate-800 dark:text-[#F4D9CA]">
+                              {selectedPayment.reviewedByUserId ?? '—'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-slate-500 dark:text-[#C99B83]">Created</dt>
+                            <dd className="font-mono text-[11px] text-slate-800 dark:text-[#F4D9CA]">
+                              {new Date(selectedPayment.createdAtIso).toLocaleString()}
+                            </dd>
+                          </div>
+                        </dl>
+
+                        <div>
+                          <label
+                            htmlFor="payment-notes-edit"
+                            className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                          >
+                            Internal Staff Notes
+                          </label>
+                          <textarea
+                            id="payment-notes-edit"
+                            rows={2}
+                            value={paymentNoteDraft}
+                            onChange={(e) => setPaymentNoteDraft(e.target.value)}
+                            className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {(
+                            ['pending', 'completed', 'refunded', 'disputed', 'failed'] as PaymentStatus[]
+                          ).map((st) => (
+                            <button
+                              key={st}
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleUpdatePaymentStatus(selectedPayment.id, st)}
+                              className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold uppercase transition-colors ${
+                                selectedPayment.status === st
+                                  ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
+                                  : 'border border-slate-900/12 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA]'
+                              }`}
+                            >
+                              {st}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {section === 'players' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative min-w-[220px] flex-1 max-w-xs">
+                    <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={playerSearch}
+                      onChange={(e) => setPlayerSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void loadPlayers();
+                      }}
+                      placeholder="Search handle, email, Discord, MC..."
+                      className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    />
+                  </div>
+                  <select
+                    value={playerStatusFilter}
+                    onChange={(e) => setPlayerStatusFilter(e.target.value)}
+                    className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                  >
+                    <option value="all">All statuses</option>
+                    <option value="active">Active</option>
+                    <option value="suspended">Suspended</option>
+                    <option value="banned">Banned</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => void loadPlayers()}
+                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+                  >
+                    Filter
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+                  <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 xl:col-span-7 dark:border-white/12 dark:bg-[#2E1001]/90">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#C99B83]">
+                        <tr>
+                          <th className="px-3.5 py-2.5">Player</th>
+                          <th className="px-3.5 py-2.5">Links</th>
+                          <th className="px-3.5 py-2.5 text-right">Shards</th>
+                          <th className="px-3.5 py-2.5">Role / Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-900/10 dark:divide-white/10">
+                        {players.map((pl) => (
+                          <tr
+                            key={pl.id}
+                            onClick={() => void openPlayerDetail(pl.id)}
+                            className={`cursor-pointer transition-colors ${
+                              selectedPlayer?.id === pl.id
+                                ? 'bg-[#FFF3EC] dark:bg-[#3E1603]'
+                                : 'hover:bg-slate-50 dark:hover:bg-[#381402]/60'
+                            }`}
+                          >
+                            <td className="px-3.5 py-2.5">
+                              <p className="font-semibold text-slate-950 dark:text-white">
+                                @{pl.handle}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
+                                {pl.email ?? 'Microsoft OAuth'}
+                              </p>
+                            </td>
+                            <td className="px-3.5 py-2.5 text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+                              <p>MC: {pl.minecraftUsername ?? '—'}</p>
+                              <p>DC: {pl.discordUsername ? `@${pl.discordUsername}` : '—'}</p>
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right font-mono font-bold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
+                              {pl.shardsBalance.toLocaleString()}
+                            </td>
+                            <td className="px-3.5 py-2.5 font-mono text-[11px] uppercase text-slate-700 dark:text-[#F4D9CA]">
+                              {pl.role} · {pl.accountStatus}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Player Detail Inspector */}
+                  <div className="rounded-xl border border-slate-900/10 bg-white/95 p-5 xl:col-span-5 dark:border-white/12 dark:bg-[#2E1001]/90">
+                    {!selectedPlayer ? (
+                      <p className="text-xs text-slate-500 dark:text-[#C99B83]">
+                        Select a player to view linked Discord/Minecraft profiles, moderate status,
+                        toggle beta access, adjust Shards, or revoke sessions.
+                      </p>
+                    ) : (
+                      <div className="space-y-4">
+                        <div className="flex items-start justify-between gap-2 border-b border-slate-900/10 pb-3 dark:border-white/10">
+                          <div>
+                            <h2 className="font-display text-lg font-bold text-slate-950 dark:text-white">
+                              @{selectedPlayer.handle}
+                            </h2>
+                            <p className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+                              {selectedPlayer.id} · {selectedPlayer.activeSessionsCount} active sessions
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleRevokePlayerSessions()}
+                            className="rounded-lg border border-red-500/30 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300"
+                          >
+                            Revoke Sessions
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(['active', 'suspended', 'banned'] as MapleAccountStatus[]).map((st) => (
+                            <button
+                              key={st}
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleUpdatePlayer({accountStatus: st})}
+                              className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold uppercase ${
+                                selectedPlayer.accountStatus === st
+                                  ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
+                                  : 'border border-slate-900/12 bg-slate-100 text-slate-700 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA]'
+                              }`}
+                            >
+                              {st}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-900/10 bg-slate-50 p-3 text-xs dark:border-white/10 dark:bg-[#160701]">
+                          <div>
+                            <p className="font-bold text-slate-950 dark:text-white">Beta Access</p>
+                            <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
+                              {selectedPlayer.betaAccess ? 'Authorized Beta Tester' : 'Standard Player'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void handleUpdatePlayer({betaAccess: !selectedPlayer.betaAccess})
+                            }
+                            className="rounded-lg border border-slate-900/15 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+                          >
+                            {selectedPlayer.betaAccess ? 'Revoke Beta' : 'Grant Beta'}
+                          </button>
+                        </div>
+
+                        {account.role === 'admin' && (
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]">
+                              Staff Role
+                            </label>
+                            <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+                              {(['player', 'moderator', 'staff', 'admin'] as MapleUserRole[]).map(
+                                (r) => (
+                                  <button
+                                    key={r}
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleUpdatePlayer({role: r})}
+                                    className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold uppercase ${
+                                      selectedPlayer.role === r
+                                        ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
+                                        : 'border border-slate-900/12 bg-slate-100 text-slate-700 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA]'
+                                    }`}
+                                  >
+                                    {r}
+                                  </button>
+                                ),
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="rounded-lg border border-slate-900/10 bg-slate-50 p-3 text-xs dark:border-white/10 dark:bg-[#160701]">
+                          <p className="flex items-center gap-1.5 font-bold text-slate-950 dark:text-white">
+                            <Coins className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FFB58A]" />
+                            <span>
+                              Adjust Shards (Current: {selectedPlayer.shardsBalance.toLocaleString()})
+                            </span>
+                          </p>
+                          <div className="mt-2 flex flex-col gap-2">
+                            <input
+                              type="number"
+                              value={shardsDeltaInput}
+                              onChange={(e) => setShardsDeltaInput(e.target.value)}
+                              placeholder="Delta (e.g. 500 or -250)"
+                              className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#220B02] dark:text-white"
+                            />
+                            <input
+                              type="text"
+                              value={shardsReasonInput}
+                              onChange={(e) => setShardsReasonInput(e.target.value)}
+                              placeholder="Reason logged to payment ledger"
+                              className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-950 dark:border-white/15 dark:bg-[#220B02] dark:text-white"
+                            />
+                            <button
+                              type="button"
+                              disabled={busy || !shardsDeltaInput}
+                              onClick={() =>
+                                void handleUpdatePlayer({
+                                  shardsDelta: Number.parseInt(shardsDeltaInput, 10) || 0,
+                                  shardsReason: shardsReasonInput,
+                                })
+                              }
+                              className="rounded-lg bg-[#E25303] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-black"
+                            >
+                              Apply Balance Change
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="player-staff-note"
+                            className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                          >
+                            Internal Moderation Note
+                          </label>
+                          <div className="mt-1 flex gap-2">
+                            <input
+                              id="player-staff-note"
+                              value={playerNoteDraft}
+                              onChange={(e) => setPlayerNoteDraft(e.target.value)}
+                              placeholder="Internal staff note..."
+                              className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                            />
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleUpdatePlayer({staffNote: playerNoteDraft})}
+                              className="shrink-0 rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 dark:border-white/15 dark:bg-[#381402] dark:text-white"
+                            >
+                              Save Note
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {section === 'support' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative min-w-[220px] flex-1 max-w-xs">
+                    <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={ticketSearch}
+                      onChange={(e) => setTicketSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void loadTickets();
+                      }}
+                      placeholder="Search ticket ID, email, subject..."
+                      className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    />
+                  </div>
+                  <select
+                    value={ticketStatusFilter}
+                    onChange={(e) => setTicketStatusFilter(e.target.value)}
+                    className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                  >
+                    <option value="all">All tickets</option>
+                    <option value="open">Open</option>
+                    <option value="in_progress">In Progress</option>
+                    <option value="resolved">Resolved</option>
+                    <option value="closed">Closed</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => void loadTickets()}
+                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+                  >
+                    Filter
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+                  <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 xl:col-span-6 dark:border-white/12 dark:bg-[#2E1001]/90">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#C99B83]">
+                        <tr>
+                          <th className="px-3.5 py-2.5">Ticket</th>
+                          <th className="px-3.5 py-2.5">Requester</th>
+                          <th className="px-3.5 py-2.5">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-900/10 dark:divide-white/10">
+                        {tickets.length === 0 ? (
+                          <tr>
+                            <td colSpan={3} className="px-4 py-8 text-center text-slate-500 dark:text-[#C99B83]">
+                              No support tickets found.
+                            </td>
+                          </tr>
+                        ) : (
+                          tickets.map((t) => (
+                            <tr
+                              key={t.id}
+                              onClick={() => {
+                                setSelectedTicket(t);
+                                setReplyNextStatus(t.status);
+                              }}
+                              className={`cursor-pointer transition-colors ${
+                                selectedTicket?.id === t.id
+                                  ? 'bg-[#FFF3EC] dark:bg-[#3E1603]'
+                                  : 'hover:bg-slate-50 dark:hover:bg-[#381402]/60'
+                              }`}
+                            >
+                              <td className="px-3.5 py-2.5">
+                                <p className="font-mono font-bold text-[#E25303] dark:text-[#FFB58A]">
+                                  {t.id}
+                                </p>
+                                <p className="font-semibold text-slate-950 dark:text-white">
+                                  {t.subject}
+                                </p>
+                              </td>
+                              <td className="px-3.5 py-2.5">
+                                <p className="text-slate-800 dark:text-[#F4D9CA]">{t.senderName}</p>
+                                <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
+                                  {t.senderEmail}
+                                </p>
+                              </td>
+                              <td className="px-3.5 py-2.5 font-mono text-[11px] font-semibold uppercase text-slate-700 dark:text-[#F4D9CA]">
+                                {t.status}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Ticket Detail + SMTP Email Reply */}
+                  <div className="rounded-xl border border-slate-900/10 bg-white/95 p-5 xl:col-span-6 dark:border-white/12 dark:bg-[#2E1001]/90">
+                    {!selectedTicket ? (
+                      <p className="text-xs text-slate-500 dark:text-[#C99B83]">
+                        Select a support ticket to inspect the full message, update status, or send
+                        an official Maple Support email reply.
+                      </p>
+                    ) : (
+                      <div className="space-y-4">
+                        <div className="border-b border-slate-900/10 pb-3 dark:border-white/10">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-bold text-[#E25303] dark:text-[#FFB58A]">
+                              {selectedTicket.id} · {selectedTicket.category}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-[#C99B83]">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              {selectedTicket.emailDelivered ? 'Inbox delivered' : 'Queued'}
+                            </span>
+                          </div>
+                          <h2 className="mt-1 font-display text-base font-bold text-slate-950 dark:text-white">
+                            {selectedTicket.subject}
+                          </h2>
+                          <p className="mt-0.5 text-xs text-slate-600 dark:text-[#E8C5B3]">
+                            From: {selectedTicket.senderName} ({selectedTicket.senderEmail})
+                          </p>
+                        </div>
+
+                        <div className="rounded-lg border border-slate-900/10 bg-slate-50 p-3 text-xs leading-relaxed whitespace-pre-wrap text-slate-800 dark:border-white/10 dark:bg-[#160701] dark:text-[#F4D9CA]">
+                          {selectedTicket.message}
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {(
+                            ['open', 'in_progress', 'resolved', 'closed'] as SupportTicketStatus[]
+                          ).map((st) => (
+                            <button
+                              key={st}
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleUpdateTicketStatus(selectedTicket.id, st)}
+                              className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold uppercase ${
+                                selectedTicket.status === st
+                                  ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
+                                  : 'border border-slate-900/12 bg-slate-100 text-slate-700 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA]'
+                              }`}
+                            >
+                              {st.replace('_', ' ')}
+                            </button>
+                          ))}
+                        </div>
+
+                        <form onSubmit={(e) => void handleSendTicketReply(e)} className="space-y-3 border-t border-slate-900/10 pt-3 dark:border-white/10">
+                          <label
+                            htmlFor="staff-ticket-reply"
+                            className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                          >
+                            Reply via Email to {selectedTicket.senderEmail}
+                          </label>
+                          <textarea
+                            id="staff-ticket-reply"
+                            rows={3}
+                            required
+                            value={replyMessageDraft}
+                            onChange={(e) => setReplyMessageDraft(e.target.value)}
+                            placeholder="Write your official response..."
+                            className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                          />
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <select
+                              value={replyNextStatus}
+                              onChange={(e) =>
+                                setReplyNextStatus(e.target.value as SupportTicketStatus)
+                              }
+                              className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                            >
+                              <option value="in_progress">Mark In Progress</option>
+                              <option value="resolved">Mark Resolved</option>
+                              <option value="closed">Mark Closed</option>
+                            </select>
+                            <button
+                              type="submit"
+                              disabled={busy || !replyMessageDraft.trim()}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-50 dark:bg-white dark:text-black"
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              <span>Send Email Reply</span>
+                            </button>
+                          </div>
+                        </form>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

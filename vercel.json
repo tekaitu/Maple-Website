@@ -37,7 +37,7 @@
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api/|\\.well-known/|auth-response).*)",
+      "source": "/((?!api/|\\.well-known/|auth-response|sitemap\\.xml|robots\\.txt).*)",
       "destination": "/index.html"
     }
   ]

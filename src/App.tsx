@@ -4,12 +4,14 @@ import {BackendActionModal} from './components/BackendActionModal';
 import {Footer} from './components/Footer';
 import {Navbar} from './components/Navbar';
 import {ScrollProgressBar} from './components/ScrollProgressBar';
+import {ShardsModal} from './components/ShardsModal';
 import {ExternalLinkType} from './config/site';
 import {PlatformProvider, usePlatform} from './context/PlatformContext';
 import {initSmoothWheelScrolling} from './lib/smoothScroll';
 import {AccountPage} from './pages/AccountPage';
 import {HomePage} from './pages/HomePage';
-import {ShardsPage} from './pages/ShardsPage';
+import {StaffPage} from './pages/StaffPage';
+import {SupportPage} from './pages/SupportPage';
 
 function PlatformShell() {
   const {route} = usePlatform();
@@ -35,11 +37,13 @@ function PlatformShell() {
 
       <main className="flex-1 pt-16">
         {route.page === 'home' && <HomePage onExternalAction={setActiveModalLink} />}
-        {route.page === 'shards' && <ShardsPage />}
         {route.page === 'account' && <AccountPage />}
+        {route.page === 'support' && <SupportPage />}
+        {route.page === 'staff' && <StaffPage />}
       </main>
 
       <Footer onExternalAction={setActiveModalLink} />
+      <ShardsModal />
       <BackendActionModal />
       <ActionNoticeModal
         activeLinkType={activeModalLink}

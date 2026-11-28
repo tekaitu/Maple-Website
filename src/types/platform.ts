@@ -66,11 +66,17 @@ export interface LinkedMinecraftIdentity {
   ownershipVerifiedViaMicrosoft: boolean;
 }
 
+export type MapleUserRole = 'player' | 'moderator' | 'staff' | 'admin';
+export type MapleAccountStatus = 'active' | 'suspended' | 'banned';
+
 export interface MapleAccount {
   id: string;
   handle: string;
   email: string | null;
   emailVerified: boolean;
+  role: MapleUserRole;
+  accountStatus: MapleAccountStatus;
+  betaAccess: boolean;
   createdAtIso: string;
   authProviders: AuthProviderRecord[];
   linkedDiscord: LinkedDiscordIdentity | null;
@@ -85,4 +91,94 @@ export interface PlatformCapabilities {
   microsoftOAuthConfigured: boolean;
   microsoftRedirectUri: string;
   emailDeliveryConfigured: boolean;
+}
+
+export type PaymentStatus = 'pending' | 'completed' | 'refunded' | 'disputed' | 'failed';
+export type SupportTicketStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+
+export interface SupportTicketRecord {
+  id: string;
+  userId: string | null;
+  senderName: string;
+  senderEmail: string;
+  category: string;
+  subject: string;
+  message: string;
+  status: SupportTicketStatus;
+  emailDelivered: boolean;
+  assignedStaffId: string | null;
+  staffReplyNote: string | null;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+export interface StaffPaymentRecord {
+  id: string;
+  userId: string | null;
+  playerHandle: string;
+  playerEmail: string | null;
+  bundleId: string;
+  bundleName: string;
+  shardsAmount: number;
+  amountCents: number;
+  currency: string;
+  provider: string;
+  providerTxId: string | null;
+  payerEmail: string | null;
+  paymentMethod: string | null;
+  status: PaymentStatus;
+  shardsCredited: boolean;
+  notes: string | null;
+  reviewedByUserId: string | null;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+export interface StaffPlayerSummary {
+  id: string;
+  handle: string;
+  email: string | null;
+  emailVerified: boolean;
+  role: MapleUserRole;
+  accountStatus: MapleAccountStatus;
+  betaAccess: boolean;
+  shardsBalance: number;
+  pendingShardsBalance: number;
+  createdAtIso: string;
+  updatedAtIso: string;
+  discordUsername: string | null;
+  discordUserId: string | null;
+  guildMemberVerified: boolean;
+  minecraftUsername: string | null;
+  minecraftUuid: string | null;
+  activeSessionsCount: number;
+}
+
+export interface StaffPlayerDetail extends StaffPlayerSummary {
+  staffNote: string | null;
+  authProviders: {provider: string; label: string; verified: boolean; addedAtIso: string}[];
+  recentPayments: StaffPaymentRecord[];
+  supportTickets: SupportTicketRecord[];
+}
+
+export interface StaffOverviewStats {
+  totalPlayers: number;
+  activePlayers: number;
+  suspendedPlayers: number;
+  bannedPlayers: number;
+  betaTesters: number;
+  discordLinkedCount: number;
+  minecraftLinkedCount: number;
+  totalPaymentsCount: number;
+  completedPaymentsCount: number;
+  pendingPaymentsCount: number;
+  completedRevenueCents: number;
+  totalShardsIssued: number;
+  openTicketsCount: number;
+  inProgressTicketsCount: number;
+}
+
+export interface DiscordLinkCodeResult {
+  code: string;
+  expiresAtIso: string;
 }
