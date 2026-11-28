@@ -14,7 +14,11 @@ import {
   Users,
 } from 'lucide-react';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
-import {MAPLE_SHARDS_BUNDLES} from '../data/platformCatalog';
+import {
+  calculateDiscountedUsd,
+  getActiveShardsDiscount,
+  MAPLE_SHARDS_BUNDLES,
+} from '../data/platformCatalog';
 import type {
   MapleAccountStatus,
   MapleUserRole,
@@ -57,9 +61,15 @@ export function StaffPage() {
   const [paymentNoteDraft, setPaymentNoteDraft] = useState('');
   const [showNewPaymentForm, setShowNewPaymentForm] = useState(false);
   const [newPayIdent, setNewPayIdent] = useState('');
+  const activeShardsDiscount = getActiveShardsDiscount();
   const [newPayBundleId, setNewPayBundleId] = useState(MAPLE_SHARDS_BUNDLES[0].id);
   const [newPayShards, setNewPayShards] = useState(String(MAPLE_SHARDS_BUNDLES[0].totalShards));
-  const [newPayAmountUsd, setNewPayAmountUsd] = useState('4.99');
+  const [newPayAmountUsd, setNewPayAmountUsd] = useState(
+    calculateDiscountedUsd(
+      MAPLE_SHARDS_BUNDLES[0].basePriceUsd,
+      activeShardsDiscount.activePercent,
+    ).toFixed(2),
+  );
   const [newPayProvider, setNewPayProvider] = useState('stripe');
   const [newPayTxId, setNewPayTxId] = useState('');
   const [newPayPayerEmail, setNewPayPayerEmail] = useState('');
@@ -664,15 +674,29 @@ export function StaffPage() {
                       onChange={(e) => {
                         setNewPayBundleId(e.target.value);
                         const b = MAPLE_SHARDS_BUNDLES.find((x) => x.id === e.target.value);
-                        if (b) setNewPayShards(String(b.totalShards));
+                        if (b) {
+                          setNewPayShards(String(b.totalShards));
+                          setNewPayAmountUsd(
+                            calculateDiscountedUsd(
+                              b.basePriceUsd,
+                              activeShardsDiscount.activePercent,
+                            ).toFixed(2),
+                          );
+                        }
                       }}
                       className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
                     >
-                      {MAPLE_SHARDS_BUNDLES.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.name} ({b.totalShards} Shards)
-                        </option>
-                      ))}
+                      {MAPLE_SHARDS_BUNDLES.map((b) => {
+                        const discounted = calculateDiscountedUsd(
+                          b.basePriceUsd,
+                          activeShardsDiscount.activePercent,
+                        );
+                        return (
+                          <option key={b.id} value={b.id}>
+                            {b.name} (${discounted.toFixed(2)} · -{activeShardsDiscount.activePercent}%)
+                          </option>
+                        );
+                      })}
                     </select>
                     <input
                       type="number"

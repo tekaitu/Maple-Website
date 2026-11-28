@@ -26,6 +26,7 @@ import {
 import {ExternalLinkType, siteConfig} from '../config/site';
 import {usePlatform} from '../context/PlatformContext';
 import {PageRoute} from '../lib/router';
+import {AccountAvatar} from './AccountAvatar';
 import {ActionLink} from './ActionLink';
 import {MapleLogo} from './CirrusLogo';
 import {DiscordIcon} from './Icons';
@@ -448,23 +449,14 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
           >
             {isScrolled ? (
               <>
-                {account?.linkedMinecraft?.skinPreviewUrl ? (
-                  <img
-                    src={account.linkedMinecraft.skinPreviewUrl}
-                    alt={account.linkedMinecraft.currentUsername}
-                    className="h-5 w-5 shrink-0 rounded-full object-cover [image-rendering:pixelated]"
-                  />
-                ) : (
-                  <span className="relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-900/10 text-slate-700 dark:bg-white/14 dark:text-white">
-                    <User className="h-3.5 w-3.5" aria-hidden="true" />
-                    {account && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-1 ring-white dark:ring-[#190802]"
-                      />
-                    )}
-                  </span>
-                )}
+                <AccountAvatar
+                  account={account}
+                  sizeClassName="h-5 w-5"
+                  roundedClassName="rounded-full"
+                  textSizeClassName="text-[10px]"
+                  className={account ? '' : 'bg-slate-900/10 text-slate-700 dark:bg-white/14 dark:text-white'}
+                  showOnlineDot={Boolean(account)}
+                />
                 <img
                   src={siteConfig.assets.logoMark}
                   alt=""
@@ -474,26 +466,21 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 />
                 <span className="max-w-[92px] truncate whitespace-nowrap">
                   {account
-                    ? account.linkedMinecraft?.currentUsername ?? account.handle
+                    ? account.linkedMinecraft?.currentUsername ??
+                      account.linkedDiscord?.globalName ??
+                      account.handle
                     : 'Sign in'}
                 </span>
               </>
-            ) : account?.linkedMinecraft?.skinPreviewUrl ? (
-              <img
-                src={account.linkedMinecraft.skinPreviewUrl}
-                alt={account.linkedMinecraft.currentUsername}
-                className="h-full w-full object-cover [image-rendering:pixelated]"
+            ) : account ? (
+              <AccountAvatar
+                account={account}
+                sizeClassName="h-full w-full"
+                roundedClassName="rounded-none"
+                textSizeClassName="text-sm"
               />
             ) : (
-              <>
-                <User className="h-4 w-4" aria-hidden="true" />
-                {account && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#331100]"
-                  />
-                )}
-              </>
+              <User className="h-4 w-4" aria-hidden="true" />
             )}
           </button>
         </div>
@@ -546,27 +533,22 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-800 dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA]'
             }`}
           >
-            {account?.linkedMinecraft?.skinPreviewUrl ? (
+            {account ? (
               <>
-                <img
-                  src={account.linkedMinecraft.skinPreviewUrl}
-                  alt={account.linkedMinecraft.currentUsername}
-                  className="h-5 w-5 rounded-full object-cover [image-rendering:pixelated]"
+                <AccountAvatar
+                  account={account}
+                  sizeClassName="h-5 w-5"
+                  roundedClassName="rounded-full"
+                  textSizeClassName="text-[10px]"
                 />
                 <span className="max-w-[72px] truncate whitespace-nowrap">
-                  {account.linkedMinecraft.currentUsername}
+                  {account.linkedMinecraft?.currentUsername ??
+                    account.linkedDiscord?.username ??
+                    account.handle}
                 </span>
               </>
             ) : (
-              <>
-                <User className="h-4 w-4" />
-                {account && (
-                  <span
-                    aria-hidden="true"
-                    className="h-2 w-2 rounded-full bg-emerald-500"
-                  />
-                )}
-              </>
+              <User className="h-4 w-4" />
             )}
           </button>
 
@@ -780,18 +762,21 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               }}
               className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
             >
-              {account?.linkedMinecraft?.skinPreviewUrl ? (
-                <img
-                  src={account.linkedMinecraft.skinPreviewUrl}
-                  alt={account.linkedMinecraft.currentUsername}
-                  className="h-5 w-5 rounded [image-rendering:pixelated]"
+              {account ? (
+                <AccountAvatar
+                  account={account}
+                  sizeClassName="h-5 w-5"
+                  roundedClassName="rounded"
+                  textSizeClassName="text-[10px]"
                 />
               ) : (
                 <User className="h-4 w-4" aria-hidden="true" />
               )}
               <span>
                 {account
-                  ? account.linkedMinecraft?.currentUsername ?? `@${account.handle}`
+                  ? account.linkedMinecraft?.currentUsername ??
+                    account.linkedDiscord?.globalName ??
+                    `@${account.handle}`
                   : 'Sign in with Microsoft'}
               </span>
             </button>

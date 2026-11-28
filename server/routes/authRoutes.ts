@@ -126,8 +126,10 @@ export function registerAuthAndAccountRoutes(
         })),
         capabilities: {
           discordOAuthConfigured: config.discord.configured,
+          discordAutoJoinConfigured: config.discord.guildJoinConfigured,
           discordRedirectUri: config.discord.redirectUri,
           microsoftOAuthConfigured: config.microsoft.configured,
+          microsoftSecretFormatWarning: config.microsoft.secretFormatLooksLikeId,
           microsoftRedirectUri: config.microsoft.redirectUri,
           emailDeliveryConfigured: config.email.configured,
         },
@@ -311,7 +313,7 @@ export function registerAuthAndAccountRoutes(
         if (!config.email.configured && !deps.mailerHooks?.sendPasswordReset && !config.email.allowDevPreview) {
           res.status(503).json({
             error:
-              'Email delivery is not configured on the server yet (missing SMTP_PASS or RESEND_API_KEY).',
+              'Email delivery is not configured on the server yet (missing SMTP_HOST, SMTP_USER, or SMTP_PASS).',
           });
           return;
         }

@@ -57,7 +57,9 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
       ok: true,
       dbDialect: db.dialect,
       discordOAuthConfigured: config.discord.configured,
+      discordAutoJoinConfigured: config.discord.guildJoinConfigured,
       microsoftOAuthConfigured: config.microsoft.configured,
+      microsoftSecretFormatWarning: config.microsoft.secretFormatLooksLikeId,
       emailDeliveryConfigured: config.email.configured,
     });
   });

@@ -108,8 +108,10 @@ const LEGACY_ACTIVE_KEY = 'maple_active_account_id_v2';
 
 const DEFAULT_CAPABILITIES: PlatformCapabilities = {
   discordOAuthConfigured: false,
+  discordAutoJoinConfigured: false,
   discordRedirectUri: '/api/auth/discord/callback',
   microsoftOAuthConfigured: false,
+  microsoftSecretFormatWarning: false,
   microsoftRedirectUri: '/api/auth/microsoft/callback',
   emailDeliveryConfigured: false,
 };

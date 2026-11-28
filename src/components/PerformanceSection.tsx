@@ -216,7 +216,7 @@ function BenchmarkCard({rig, idx}: {rig: RigBenchmark; idx: number}) {
           ease: [0.16, 1, 0.3, 1],
         }}
         whileHover={{y: -4}}
-        className="h-full rounded-2xl border border-[#E25303]/15 bg-white/90 p-5 shadow-[0_14px_34px_rgba(15,23,42,0.06)] backdrop-blur-md transition-colors hover:border-[#E25303]/45 dark:border-white/[0.12] dark:bg-[#2E1001]/90 dark:shadow-[0_14px_34px_rgba(0,0,0,0.45)]"
+        className="h-full rounded-2xl border border-[#E25303]/15 bg-white/90 p-5 shadow-[0_14px_34px_rgba(15,23,42,0.06)] backdrop-blur-md transition-colors hover:border-[#E25303]/45 dark:border-[#FF8A47]/22 dark:bg-gradient-to-br dark:from-[#291307]/95 dark:to-[#180A05]/95 dark:shadow-[0_14px_34px_rgba(0,0,0,0.48)] dark:hover:border-amber-400/45"
       >
       <div className="flex items-center justify-between gap-2">
         <span className="font-display text-sm font-bold text-slate-950 dark:text-white">
@@ -225,7 +225,7 @@ function BenchmarkCard({rig, idx}: {rig: RigBenchmark; idx: number}) {
             · vs {rig.otherName}
           </span>
         </span>
-        <span className="text-[11px] font-semibold text-[#E25303] dark:text-[#FFB58A]">
+        <span className="text-[11px] font-semibold text-[#E25303] dark:text-emerald-300">
           +{Math.round(((rig.cirrusFps - rig.otherFps) / rig.otherFps) * 100)}% more FPS
         </span>
       </div>
@@ -239,10 +239,10 @@ function BenchmarkCard({rig, idx}: {rig: RigBenchmark; idx: number}) {
               initial={{width: 0}}
               animate={inView ? {width: `${cirrusPct}%`} : {width: 0}}
               transition={{duration: 1.4, ease: [0.16, 1, 0.3, 1]}}
-              className="h-full rounded-full bg-[#E25303] dark:bg-[#FF8A47]"
+              className="h-full rounded-full bg-[#E25303] dark:bg-gradient-to-r dark:from-[#FF7A2F] dark:to-amber-400"
             />
           </div>
-          <span className="w-16 text-right font-mono text-xs font-semibold tabular-nums text-slate-950 dark:text-white">
+          <span className="w-16 text-right font-mono text-xs font-semibold tabular-nums text-slate-950 dark:text-amber-200">
             <AnimatedFpsNumber value={rig.cirrusFps} active={inView} durationMs={1400} />
           </span>
         </div>
@@ -255,10 +255,10 @@ function BenchmarkCard({rig, idx}: {rig: RigBenchmark; idx: number}) {
               initial={{width: 0}}
               animate={inView ? {width: `${otherPct}%`} : {width: 0}}
               transition={{duration: 1.4, delay: 0.08, ease: [0.16, 1, 0.3, 1]}}
-              className="h-full rounded-full bg-slate-400 dark:bg-white/30"
+              className="h-full rounded-full bg-slate-400 dark:bg-[#9C6B53]/55"
             />
           </div>
-          <span className="w-16 text-right font-mono text-xs font-medium tabular-nums text-slate-600 dark:text-[#F4D9CA]">
+          <span className="w-16 text-right font-mono text-xs font-medium tabular-nums text-slate-600 dark:text-[#E8C5B3]">
             <AnimatedFpsNumber value={rig.otherFps} active={inView} durationMs={1400} />
           </span>
         </div>
@@ -266,11 +266,11 @@ function BenchmarkCard({rig, idx}: {rig: RigBenchmark; idx: number}) {
 
       <div className="mt-5 space-y-1.5 border-t border-slate-900/[0.06] pt-3.5 text-xs text-slate-600 dark:border-white/[0.08] dark:text-[#F4D9CA]">
         <div className="flex items-center gap-2">
-          <Cpu className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-[#C99B83]" aria-hidden="true" />
+          <Cpu className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-amber-300" aria-hidden="true" />
           <span className="truncate">{rig.cpu}</span>
         </div>
         <div className="flex items-center gap-2">
-          <Monitor className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-[#C99B83]" aria-hidden="true" />
+          <Monitor className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-[#FFB58A]" aria-hidden="true" />
           <span className="truncate">{rig.gpu}</span>
         </div>
       </div>

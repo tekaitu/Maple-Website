@@ -131,10 +131,12 @@ export async function exchangeMicrosoftCodeForToken(
     throw new Error('Microsoft OAuth credentials are not configured on this server.');
   }
 
+  const clientId = config.microsoft.clientId.trim();
+  const clientSecret = config.microsoft.clientSecret.trim();
   const tenant = encodeURIComponent(config.microsoft.tenantId || 'common');
   const tokenBody = new URLSearchParams({
-    client_id: config.microsoft.clientId,
-    client_secret: config.microsoft.clientSecret,
+    client_id: clientId,
+    client_secret: clientSecret,
     grant_type: 'authorization_code',
     code: params.code,
     redirect_uri: params.redirectUri,
@@ -150,7 +152,19 @@ export async function exchangeMicrosoftCodeForToken(
 
   const msData = (await msRes.json().catch(() => ({}))) as MsTokenResponse;
   if (!msRes.ok || !msData.access_token) {
-    throw new Error(msData.error_description || msData.error || 'Microsoft token exchange failed.');
+    const rawDesc = msData.error_description || msData.error || '';
+    if (
+      rawDesc.includes('AADSTS7000215') ||
+      (msData.error === 'invalid_client' && rawDesc.toLowerCase().includes('client secret'))
+    ) {
+      const hint = config.microsoft.secretFormatLooksLikeId
+        ? 'The configured MICROSOFT_CLIENT_SECRET matches a GUID Secret ID format rather than a Client Secret Value.'
+        : 'Verify MICROSOFT_CLIENT_SECRET holds the unexpired Client Secret Value (not Secret ID) matching this Entra application.';
+      throw new Error(
+        `Microsoft OAuth rejected the configured client secret (AADSTS7000215) for client ${clientId}. ${hint}`,
+      );
+    }
+    throw new Error(rawDesc || 'Microsoft token exchange failed.');
   }
 
   const claims = decodeJwtClaims(msData.id_token);

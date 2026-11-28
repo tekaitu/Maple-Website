@@ -165,6 +165,16 @@ const MIGRATIONS: MigrationDefinition[] = [
       `CREATE INDEX IF NOT EXISTS idx_discord_link_codes_user_id ON discord_link_codes(user_id)`,
     ],
   },
+  {
+    version: '0003',
+    name: 'discord_guild_join_tracking',
+    statements: () => [
+      `ALTER TABLE linked_discord_identities ADD COLUMN guilds_join_authorized INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE linked_discord_identities ADD COLUMN guild_join_status TEXT NOT NULL DEFAULT 'authorization_required'`,
+      `ALTER TABLE linked_discord_identities ADD COLUMN guild_join_error TEXT`,
+      `ALTER TABLE linked_discord_identities ADD COLUMN guild_join_updated_at TEXT`,
+    ],
+  },
 ];
 
 async function ensureMigrationsTable(db: SqlExecutor): Promise<void> {

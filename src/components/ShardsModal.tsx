@@ -1,8 +1,14 @@
-import {Award, Gift, HelpCircle, Sparkles, Trophy, Wallet, X} from 'lucide-react';
+import {Award, Gift, HelpCircle, Sparkles, Tag, Trophy, Wallet, X} from 'lucide-react';
 import {useEffect} from 'react';
 import {MapleShardIcon} from './MapleShardIcon';
 import {usePlatform} from '../context/PlatformContext';
-import {MAPLE_SHARDS_BUNDLES} from '../data/platformCatalog';
+import {
+  calculateDiscountedUsd,
+  formatUsdPrice,
+  getActiveShardsDiscount,
+  MAPLE_SHARDS_BUNDLES,
+  SHARDS_DISCOUNT_SCHEDULE,
+} from '../data/platformCatalog';
 
 const HOW_TO_GET_SHARDS = [
   {
@@ -24,6 +30,7 @@ const HOW_TO_GET_SHARDS = [
 
 export function ShardsModal() {
   const {shardsModalOpen, closeShardsModal, account, navigate} = usePlatform();
+  const discountState = getActiveShardsDiscount();
 
   useEffect(() => {
     if (!shardsModalOpen) return;
@@ -45,7 +52,7 @@ export function ShardsModal() {
       onClick={closeShardsModal}
     >
       <div
-        className="relative max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#E25303]/25 bg-white p-6 text-slate-900 shadow-2xl dark:border-white/15 dark:bg-[#220B02] dark:text-white"
+        className="relative max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#E25303]/25 bg-white p-6 text-slate-900 shadow-2xl dark:border-amber-400/20 dark:bg-gradient-to-br dark:from-[#261004] dark:to-[#180A03] dark:text-white"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 border-b border-slate-900/10 pb-4 dark:border-white/10">
@@ -75,9 +82,9 @@ export function ShardsModal() {
         </div>
 
         {/* Account Balance Card */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E25303]/25 bg-[#FFF3EC] p-4 dark:border-[#FF8A47]/25 dark:bg-[#381402]">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E25303]/25 bg-[#FFF3EC] p-4 dark:border-amber-400/25 dark:bg-gradient-to-r dark:from-[#3B1704] dark:to-[#291103]">
           <div>
-            <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#E25303] dark:text-[#FFB58A]">
+            <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#E25303] dark:text-amber-300">
               <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{account ? `@${account.handle} Balance` : 'Maple Shards Wallet'}</span>
             </span>
@@ -98,7 +105,7 @@ export function ShardsModal() {
               closeShardsModal();
               navigate('account', account ? 'wallet' : 'overview');
             }}
-            className="rounded-lg bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
+            className="rounded-lg bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-amber-300 dark:text-[#1D0902] dark:hover:bg-amber-200"
           >
             {account ? 'Open Wallet' : 'Sign In'}
           </button>
@@ -107,7 +114,7 @@ export function ShardsModal() {
         {/* How to Get Maple Shards */}
         <div className="mt-5">
           <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#C99B83]">
-            <Sparkles className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
+            <Sparkles className="h-3.5 w-3.5 text-[#E25303] dark:text-amber-300" aria-hidden="true" />
             <span>How to Get Maple Shards</span>
           </h3>
           <div className="mt-2.5 grid grid-cols-1 gap-2.5">
@@ -116,9 +123,9 @@ export function ShardsModal() {
               return (
                 <div
                   key={item.title}
-                  className="flex items-start gap-3 rounded-xl border border-slate-900/10 bg-slate-50/80 p-3 dark:border-white/10 dark:bg-[#190801]"
+                  className="flex items-start gap-3 rounded-xl border border-slate-900/10 bg-slate-50/80 p-3 dark:border-orange-300/15 dark:bg-[#190801]/80"
                 >
-                  <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#E25303]/12 text-[#E25303] dark:bg-[#FF8A47]/15 dark:text-[#FFB58A]">
+                  <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#E25303]/12 text-[#E25303] dark:bg-amber-500/15 dark:text-amber-300">
                     <Icon className="h-4 w-4" aria-hidden="true" />
                   </div>
                   <div>
@@ -133,30 +140,71 @@ export function ShardsModal() {
           </div>
         </div>
 
-        {/* Bundle Allocations Overview */}
+        {/* Staged Launch Discount Schedule + Bundle Prices */}
         <div className="mt-5">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#C99B83]">
-            Standard Bundle Tiers
-          </h3>
-          <div className="mt-2 divide-y divide-slate-900/10 rounded-xl border border-slate-900/10 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-[#190801]">
-            {MAPLE_SHARDS_BUNDLES.map((bundle) => (
-              <div
-                key={bundle.id}
-                className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
-              >
-                <div>
-                  <span className="font-bold text-slate-950 dark:text-white">{bundle.name}</span>
-                  <span className="ml-2 text-slate-500 dark:text-[#C99B83]">
-                    {bundle.bonusShards > 0
-                      ? `${bundle.baseShards.toLocaleString()} + ${bundle.bonusShards.toLocaleString()} bonus`
-                      : `${bundle.baseShards.toLocaleString()} base`}
-                  </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#C99B83]">
+              <Tag className="h-3.5 w-3.5 text-[#E25303] dark:text-amber-300" aria-hidden="true" />
+              <span>Bundle Pricing · Launch Discount</span>
+            </h3>
+            <span className="rounded-md bg-[#E25303]/12 px-2 py-0.5 text-[11px] font-bold text-[#E25303] dark:bg-amber-400/20 dark:text-amber-200">
+              {discountState.activePercent}% OFF Active Now
+            </span>
+          </div>
+
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            {SHARDS_DISCOUNT_SCHEDULE.map((phase) => {
+              const isCurrent = phase.id === discountState.activePhase.id;
+              return (
+                <div
+                  key={phase.id}
+                  className={`rounded-xl border px-2.5 py-2 text-center text-[11px] ${
+                    isCurrent
+                      ? 'border-[#E25303]/45 bg-[#FFF3EC] text-slate-950 dark:border-amber-400/45 dark:bg-amber-500/15 dark:text-white'
+                      : 'border-slate-900/10 bg-slate-50 text-slate-500 dark:border-white/10 dark:bg-[#190801]/70 dark:text-[#C99B83]'
+                  }`}
+                >
+                  <p className="font-bold text-[#E25303] dark:text-amber-300">
+                    {phase.percent}% OFF
+                  </p>
+                  <p className="mt-0.5 font-medium">{phase.windowLabel}</p>
                 </div>
-                <span className="font-mono font-bold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
-                  {bundle.totalShards.toLocaleString()} Shards
-                </span>
-              </div>
-            ))}
+              );
+            })}
+          </div>
+
+          <div className="mt-2.5 divide-y divide-slate-900/10 rounded-xl border border-slate-900/10 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-[#190801]">
+            {MAPLE_SHARDS_BUNDLES.map((bundle) => {
+              const discountedUsd = calculateDiscountedUsd(
+                bundle.basePriceUsd,
+                discountState.activePercent,
+              );
+              return (
+                <div
+                  key={bundle.id}
+                  className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                >
+                  <div>
+                    <span className="font-bold text-slate-950 dark:text-white">
+                      {bundle.totalShards.toLocaleString()} Shards
+                    </span>
+                    {bundle.isFeatured && (
+                      <span className="ml-2 text-[11px] font-semibold text-[#E25303] dark:text-amber-300">
+                        · Popular
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 font-mono tabular-nums">
+                    <span className="text-[11px] text-slate-400 line-through dark:text-[#C99B83]/70">
+                      {formatUsdPrice(bundle.basePriceUsd)}
+                    </span>
+                    <span className="font-extrabold text-[#E25303] dark:text-amber-300">
+                      {formatUsdPrice(discountedUsd)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 

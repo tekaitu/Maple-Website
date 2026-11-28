@@ -9,9 +9,23 @@ import {loadServerConfig} from '../server/config/env.ts';
 import type {ServerConfig} from '../server/config/env.ts';
 import {createDatabase} from '../server/db/client.ts';
 import {runMigrations} from '../server/db/migrations.ts';
+import {
+  buildDiscordAuthorizeUrl,
+  joinMapleDiscordGuild,
+} from '../server/services/discordOAuth.ts';
 import {sendVerificationEmail} from '../server/services/mailer.ts';
-import {verifyMicrosoftAndMinecraftJava} from '../server/services/minecraftOAuth.ts';
+import {
+  exchangeMicrosoftCodeForToken,
+  verifyMicrosoftAndMinecraftJava,
+} from '../server/services/minecraftOAuth.ts';
 import {sha256Hex} from '../server/utils/crypto.ts';
+import {
+  calculateDiscountedUsd,
+  getActiveShardsDiscount,
+  MAPLE_SHARDS_BUNDLES,
+  SHARDS_DISCOUNT_LAUNCH_AT_MS,
+} from '../src/data/platformCatalog.ts';
+import {resolveAccountAvatar} from '../src/lib/avatar.ts';
 
 function buildTestConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
   return {
@@ -30,18 +44,21 @@ function buildTestConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
       redirectUri: 'http://127.0.0.1/api/auth/discord/callback',
       configured: true,
       botSecret: 'test-discord-bot-secret-123456',
+      botToken: 'test-discord-bot-token',
+      guildId: '1569124808476856412',
+      guildJoinConfigured: true,
     },
     microsoft: {
-      clientId: 'test-ms-client-id',
-      clientSecret: 'test-ms-client-secret',
+      clientId: 'eacfd73b-93b5-4f1c-81ec-889620103c1f',
+      clientSecret: 'test~ms.secret_value_placeholder',
       redirectUri: 'http://127.0.0.1/api/auth/microsoft/callback',
-      tenantId: 'consumers',
+      tenantId: 'common',
       configured: true,
+      secretFormatLooksLikeId: false,
     },
     email: {
       from: 'Maple Test <no-reply@mapleclient.net>',
       supportInbox: 'support@mapleclient.net',
-      resendApiKey: null,
       smtpHost: null,
       smtpPort: 587,
       smtpSecure: false,
@@ -354,7 +371,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     });
     assert.equal(startRes.status, 200);
     const authUrl = new URL(startRes.json.authorizationUrl as string);
-    assert.equal(authUrl.searchParams.get('scope'), 'identify');
+    assert.equal(authUrl.searchParams.get('scope'), 'identify guilds.join');
     assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
     const state = authUrl.searchParams.get('state')!;
     assert.ok(state.length >= 20);
@@ -373,6 +390,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     assert.equal(linkedDiscord.discordUserId, '900000000000000001');
     assert.equal(linkedDiscord.username, 'MapleTester');
     assert.equal(linkedDiscord.guildMemberVerified, false);
+    assert.equal(linkedDiscord.guildJoinStatus, 'authorization_required');
   });
 
   await t.test('5. Unowned Microsoft link verification rejects cleanly without faking Minecraft', async () => {
@@ -623,23 +641,27 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     }
   });
 
-  await t.test('15. Namecheap SMTP config ignores RESEND_API_KEY and requires SMTP_PASS', async () => {
+  await t.test('15. SMTP-only email config (Private Email & Gmail SMTP) ignores Resend and requires SMTP_PASS', async () => {
     const prevEnv = {...process.env};
     try {
       process.env.NODE_ENV = 'test';
+      delete process.env.EMAIL_FROM;
+      delete process.env.SMTP_HOST;
+      process.env.RESEND_API_KEY = 're_should_be_completely_ignored';
+      const noSmtpCfg = loadServerConfig();
+      assert.equal(noSmtpCfg.email.provider, 'unconfigured');
+      assert.equal(noSmtpCfg.email.configured, false);
+
       process.env.SMTP_HOST = 'mail.privateemail.com';
       process.env.SMTP_PORT = '465';
       process.env.SMTP_SECURE = 'true';
       process.env.SMTP_USER = 'support@mapleclient.net';
-      process.env.RESEND_API_KEY = 're_should_be_ignored';
       delete process.env.SMTP_PASS;
 
       const missingPassCfg = loadServerConfig();
-      assert.equal(missingPassCfg.email.resendApiKey, null);
       assert.equal(missingPassCfg.email.provider, 'unconfigured');
       assert.equal(missingPassCfg.email.configured, false);
 
-      // Should not fall back to Resend when SMTP_HOST is configured
       const mailNoPass = await sendVerificationEmail(missingPassCfg, {
         to: 'player@mapleclient.net',
         handle: 'MapleRunner',
@@ -653,10 +675,23 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       const readyCfg = loadServerConfig();
       assert.equal(readyCfg.email.provider, 'smtp');
       assert.equal(readyCfg.email.configured, true);
-      assert.equal(readyCfg.email.resendApiKey, null);
       assert.equal(readyCfg.email.smtpPort, 465);
       assert.equal(readyCfg.email.smtpSecure, true);
       assert.equal(readyCfg.email.from, 'Maple <support@mapleclient.net>');
+
+      // Gmail SMTP also works cleanly and requires password
+      process.env.SMTP_HOST = 'smtp.gmail.com';
+      process.env.SMTP_PORT = '587';
+      process.env.SMTP_SECURE = 'false';
+      process.env.SMTP_USER = 'team@gmail.com';
+      delete process.env.SMTP_PASS;
+      assert.equal(loadServerConfig().email.configured, false);
+
+      process.env.SMTP_PASS = 'gmail-app-password-check';
+      const gmailReadyCfg = loadServerConfig();
+      assert.equal(gmailReadyCfg.email.provider, 'smtp');
+      assert.equal(gmailReadyCfg.email.configured, true);
+      assert.equal(gmailReadyCfg.email.from, 'Maple <team@gmail.com>');
     } finally {
       process.env = prevEnv;
     }
@@ -787,10 +822,11 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     const msAuthRespCfg = buildTestConfig({
       microsoft: {
         clientId: 'test-ms-client',
-        clientSecret: 'test-ms-secret',
+        clientSecret: 'test~ms.secret',
         redirectUri: 'https://mapleclient.net/auth-response',
         tenantId: 'consumers',
         configured: true,
+        secretFormatLooksLikeId: false,
       },
     });
     const db = createDatabase(msAuthRespCfg);
@@ -1091,4 +1127,356 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       await failDb.close();
     }
   });
+
+  await t.test('21. Discord OAuth guilds.join adds user cleanly (201), detects existing member (204), handles errors/expired tokens, and supports reauthorization without exposing tokens', async () => {
+    const cfg = buildTestConfig();
+    const authUrl = new URL(
+      buildDiscordAuthorizeUrl(cfg, {
+        state: 'state_join_123',
+        codeChallenge: 'challenge_join_123',
+        redirectUri: cfg.discord.redirectUri,
+      }),
+    );
+    assert.equal(authUrl.searchParams.get('scope'), 'identify guilds.join');
+
+    // Missing guilds.join scope should NOT call Discord PUT and requires explicit authorization
+    const missingScope = await joinMapleDiscordGuild(cfg, {
+      discordUserId: '777000111',
+      accessToken: 'secret_user_oauth_token_xyz',
+      grantedScopes: ['identify'],
+    });
+    assert.equal(missingScope.status, 'authorization_required');
+    assert.equal(missingScope.guildsJoinAuthorized, false);
+    assert.equal(missingScope.guildMemberVerified, false);
+
+    const originalFetch = globalThis.fetch;
+    try {
+      // 201 Created -> Joined successfully (only access_token sent so Membership Screening is respected)
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        assert.equal(url, 'https://discord.com/api/v10/guilds/1569124808476856412/members/777000111');
+        assert.equal(init?.method, 'PUT');
+        const headers = init?.headers as Record<string, string>;
+        assert.equal(headers.Authorization, 'Bot test-discord-bot-token');
+        const parsedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        assert.deepEqual(parsedBody, {access_token: 'secret_user_oauth_token_xyz'});
+        return new Response(JSON.stringify({user: {id: '777000111'}}), {status: 201});
+      }) as typeof fetch;
+
+      const joined = await joinMapleDiscordGuild(cfg, {
+        discordUserId: '777000111',
+        accessToken: 'secret_user_oauth_token_xyz',
+        grantedScopes: ['identify', 'guilds.join'],
+      });
+      assert.equal(joined.status, 'joined');
+      assert.equal(joined.guildsJoinAuthorized, true);
+      assert.equal(joined.guildMemberVerified, true);
+
+      // 204 No Content -> Already a member
+      globalThis.fetch = (async () => new Response(null, {status: 204})) as typeof fetch;
+      const already = await joinMapleDiscordGuild(cfg, {
+        discordUserId: '777000111',
+        accessToken: 'secret_user_oauth_token_xyz',
+        grantedScopes: ['identify', 'guilds.join'],
+      });
+      assert.equal(already.status, 'already_member');
+      assert.equal(already.guildMemberVerified, true);
+
+      // 403 Missing CREATE_INSTANT_INVITE -> failed, never marks joined
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({code: 50013, message: 'Missing Permissions'}), {
+          status: 403,
+        })) as typeof fetch;
+      const permFail = await joinMapleDiscordGuild(cfg, {
+        discordUserId: '777000111',
+        accessToken: 'secret_user_oauth_token_xyz',
+        grantedScopes: ['identify', 'guilds.join'],
+      });
+      assert.equal(permFail.status, 'failed');
+      assert.equal(permFail.guildMemberVerified, false);
+
+      // 401 code 50025 Expired/invalid OAuth token -> authorization_required
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({code: 50025, message: 'Invalid OAuth2 access token'}), {
+          status: 401,
+        })) as typeof fetch;
+      const expiredTok = await joinMapleDiscordGuild(cfg, {
+        discordUserId: '777000111',
+        accessToken: 'expired_user_token',
+        grantedScopes: ['identify', 'guilds.join'],
+      });
+      assert.equal(expiredTok.status, 'authorization_required');
+      assert.equal(expiredTok.guildsJoinAuthorized, false);
+      assert.equal(expiredTok.guildMemberVerified, false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+
+    // End-to-end callback + reauthorization of previously linked user without token leaks
+    const joinDb = createDatabase(cfg);
+    await runMigrations(joinDb);
+    let phase: 'legacy_no_scope' | 'fail_api' | 'reauth_join' = 'legacy_no_scope';
+    const joinApp = await createMapleApp({
+      config: cfg,
+      db: joinDb,
+      skipFrontend: true,
+      oauthOverrides: {
+        exchangeDiscord: async () => ({
+          discordUserId: '888000222',
+          username: 'LegacyMember',
+          globalName: 'Legacy Member',
+          avatarUrl: 'https://cdn.discordapp.com/embed/avatars/3.png',
+          accessToken: phase === 'legacy_no_scope' ? undefined : 'super_secret_discord_access_token_never_expose',
+          grantedScopes: phase === 'legacy_no_scope' ? ['identify'] : ['identify', 'guilds.join'],
+        }),
+        joinDiscordGuild: async (_c, p) => {
+          if (phase === 'fail_api') {
+            return {
+              status: 'failed',
+              guildsJoinAuthorized: true,
+              guildMemberVerified: false,
+              notice: 'Join failed.',
+              error: 'Discord rate limit reached.',
+            };
+          }
+          if (!p.accessToken || !p.grantedScopes?.includes('guilds.join')) {
+            return {
+              status: 'authorization_required',
+              guildsJoinAuthorized: false,
+              guildMemberVerified: false,
+              notice: 'Authorization required.',
+              error: null,
+            };
+          }
+          return {
+            status: 'joined',
+            guildsJoinAuthorized: true,
+            guildMemberVerified: true,
+            notice: 'Joined server.',
+            error: null,
+          };
+        },
+      },
+    });
+    const joinSrv = await new Promise<ReturnType<typeof joinApp.app.listen>>((resolve) => {
+      const s = joinApp.app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const u = `http://127.0.0.1:${(joinSrv.address() as AddressInfo).port}`;
+      const pJar = new CookieJar();
+      const reg = await apiFetch(u, pJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'DiscordAutoUser',
+          email: 'discordauto@mapleclient.net',
+          password: 'AutoJoinPass!1',
+        }),
+      });
+      assert.equal(reg.status, 201);
+
+      // 1. Legacy link without guilds.join -> authorization_required
+      const s1 = await apiFetch(u, pJar, '/api/v1/oauth/discord/start', {
+        method: 'POST',
+        body: JSON.stringify({mode: 'link'}),
+      });
+      const st1 = new URL(s1.json.authorizationUrl as string).searchParams.get('state')!;
+      const cb1 = await apiFetch(u, pJar, `/api/auth/discord/callback?code=c1&state=${encodeURIComponent(st1)}`);
+      assert.equal(cb1.status, 200);
+      const me1 = await apiFetch(u, pJar, '/api/v1/auth/me');
+      const d1 = (me1.json.account as {linkedDiscord: Record<string, unknown>}).linkedDiscord;
+      assert.equal(d1.guildJoinStatus, 'authorization_required');
+      assert.equal(d1.guildMemberVerified, false);
+
+      // 2. Failed join -> failed (never falsely marked joined)
+      phase = 'fail_api';
+      const s2 = await apiFetch(u, pJar, '/api/v1/oauth/discord/start', {
+        method: 'POST',
+        body: JSON.stringify({mode: 'link'}),
+      });
+      const st2 = new URL(s2.json.authorizationUrl as string).searchParams.get('state')!;
+      await apiFetch(u, pJar, `/api/auth/discord/callback?code=c2&state=${encodeURIComponent(st2)}`);
+      const me2 = await apiFetch(u, pJar, '/api/v1/auth/me');
+      const d2 = (me2.json.account as {linkedDiscord: Record<string, unknown>}).linkedDiscord;
+      assert.equal(d2.guildJoinStatus, 'failed');
+      assert.equal(d2.guildMemberVerified, false);
+
+      // 3. Reauthorize & succeed -> joined & verify tokens never appear in API payload
+      phase = 'reauth_join';
+      const s3 = await apiFetch(u, pJar, '/api/v1/oauth/discord/start', {
+        method: 'POST',
+        body: JSON.stringify({mode: 'link'}),
+      });
+      const st3 = new URL(s3.json.authorizationUrl as string).searchParams.get('state')!;
+      const cb3 = await apiFetch(u, pJar, `/api/auth/discord/callback?code=c3&state=${encodeURIComponent(st3)}`);
+      assert.equal(cb3.status, 200);
+      assert.equal(cb3.text.includes('super_secret_discord_access_token_never_expose'), false);
+      assert.equal(cb3.text.includes('test-discord-bot-token'), false);
+
+      const me3 = await apiFetch(u, pJar, '/api/v1/auth/me');
+      const d3 = (me3.json.account as {linkedDiscord: Record<string, unknown>}).linkedDiscord;
+      assert.equal(d3.guildJoinStatus, 'joined');
+      assert.equal(d3.guildsJoinAuthorized, true);
+      assert.equal(d3.guildMemberVerified, true);
+      assert.equal(me3.text.includes('super_secret_discord_access_token_never_expose'), false);
+      assert.equal(me3.text.includes('test-discord-bot-token'), false);
+    } finally {
+      await new Promise<void>((resolve) => joinSrv.close(() => resolve()));
+      await joinDb.close();
+    }
+  });
+
+  await t.test('22. Microsoft OAuth trims env quotes/whitespace, flags Secret ID GUID format, and diagnoses AADSTS7000215 without leaking secrets', async () => {
+    const prevEnv = {...process.env};
+    let uuidCfg: ServerConfig;
+    let valueCfg: ServerConfig;
+    try {
+      process.env = {
+        ...prevEnv,
+        NODE_ENV: 'test',
+        MICROSOFT_CLIENT_ID: '  "eacfd73b-93b5-4f1c-81ec-889620103c1f"  ',
+        MICROSOFT_CLIENT_SECRET: '  "12345678-1234-1234-1234-1234567890ab"  ',
+        MICROSOFT_TENANT_ID: 'common',
+      };
+      uuidCfg = loadServerConfig();
+      assert.equal(uuidCfg.microsoft.clientId, 'eacfd73b-93b5-4f1c-81ec-889620103c1f');
+      assert.equal(uuidCfg.microsoft.clientSecret, '12345678-1234-1234-1234-1234567890ab');
+      assert.equal(uuidCfg.microsoft.secretFormatLooksLikeId, true);
+
+      process.env.MICROSOFT_CLIENT_SECRET = '  vAlId~EnTrA.Secret_Value_9988  ';
+      valueCfg = loadServerConfig();
+      assert.equal(valueCfg.microsoft.clientSecret, 'vAlId~EnTrA.Secret_Value_9988');
+      assert.equal(valueCfg.microsoft.secretFormatLooksLikeId, false);
+    } finally {
+      process.env = prevEnv;
+    }
+
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            error: 'invalid_client',
+            error_description:
+              'AADSTS7000215: Invalid client secret provided. Ensure the secret being sent in the request is the client secret value, not the client secret ID.',
+          }),
+          {status: 401, headers: {'Content-Type': 'application/json'}},
+        )) as typeof fetch;
+
+      await assert.rejects(
+        () =>
+          exchangeMicrosoftCodeForToken(uuidCfg, {
+            code: 'auth_code_123',
+            codeVerifier: 'verifier_123',
+            redirectUri: uuidCfg.microsoft.redirectUri,
+          }),
+        (err: Error) => {
+          assert.match(err.message, /AADSTS7000215/);
+          assert.match(err.message, /eacfd73b-93b5-4f1c-81ec-889620103c1f/);
+          assert.match(err.message, /Client Secret Value/i);
+          assert.equal(err.message.includes('12345678-1234-1234-1234-1234567890ab'), false);
+          return true;
+        },
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await t.test('23. Avatar priority (Minecraft head > Discord PFP > Email initial) & Maple Shards pricing/discount plan', () => {
+    // Unlinked Gmail account -> uppercase first letter of Gmail
+    const gmailOnly = resolveAccountAvatar({
+      email: 'zack.maple@gmail.com',
+      handle: 'MapleUser',
+      linkedDiscord: null,
+      linkedMinecraft: null,
+    });
+    assert.equal(gmailOnly.kind, 'initial');
+    assert.equal(gmailOnly.initial, 'Z');
+
+    // Linked Discord without Minecraft -> Discord PFP
+    const withDiscord = resolveAccountAvatar({
+      email: 'zack.maple@gmail.com',
+      handle: 'MapleUser',
+      linkedDiscord: {
+        discordUserId: '112233',
+        username: 'zackmc',
+        globalName: 'Zack',
+        avatarUrl: 'https://cdn.discordapp.com/avatars/112233/abc.png',
+        linkedAtIso: new Date().toISOString(),
+        guildMemberVerified: true,
+        guildsJoinAuthorized: true,
+        guildJoinStatus: 'joined',
+        guildJoinError: null,
+        guildJoinUpdatedAtIso: null,
+      },
+      linkedMinecraft: null,
+    });
+    assert.equal(withDiscord.kind, 'discord');
+    assert.equal(withDiscord.src, 'https://cdn.discordapp.com/avatars/112233/abc.png');
+
+    // Linked both Discord & Minecraft -> Minecraft head has top priority
+    const withMinecraft = resolveAccountAvatar({
+      email: 'zack.maple@gmail.com',
+      handle: 'MapleUser',
+      linkedDiscord: {
+        discordUserId: '112233',
+        username: 'zackmc',
+        globalName: 'Zack',
+        avatarUrl: 'https://cdn.discordapp.com/avatars/112233/abc.png',
+        linkedAtIso: new Date().toISOString(),
+        guildMemberVerified: true,
+        guildsJoinAuthorized: true,
+        guildJoinStatus: 'joined',
+        guildJoinError: null,
+        guildJoinUpdatedAtIso: null,
+      },
+      linkedMinecraft: {
+        minecraftUuid: '8667ba71b85a4004af54457a9734eed7',
+        currentUsername: 'MapleHero',
+        skinPreviewUrl: 'https://mc-heads.net/avatar/8667ba71b85a4004af54457a9734eed7/96',
+        skinVariant: 'classic',
+        verifiedAtIso: new Date().toISOString(),
+        ownershipVerifiedViaMicrosoft: true,
+      },
+    });
+    assert.equal(withMinecraft.kind, 'minecraft');
+    assert.equal(
+      withMinecraft.src,
+      'https://mc-heads.net/avatar/8667ba71b85a4004af54457a9734eed7/96',
+    );
+    assert.equal(
+      withMinecraft.fallbackDiscordSrc,
+      'https://cdn.discordapp.com/avatars/112233/abc.png',
+    );
+
+    // Exact 4 Shards Tiers & Prices
+    assert.deepEqual(
+      MAPLE_SHARDS_BUNDLES.map((b) => [b.totalShards, b.basePriceUsd]),
+      [
+        [1200, 7.0],
+        [3000, 17.5],
+        [6000, 34.0],
+        [12000, 65.5],
+      ],
+    );
+
+    // Discount schedule: 40% at launch -> 30% after 3 days -> 20% after 6 days
+    const day0 = getActiveShardsDiscount(SHARDS_DISCOUNT_LAUNCH_AT_MS + 1000);
+    assert.equal(day0.activePercent, 40);
+    assert.equal(calculateDiscountedUsd(7.0, day0.activePercent), 4.2);
+    assert.equal(calculateDiscountedUsd(17.5, day0.activePercent), 10.5);
+    assert.equal(calculateDiscountedUsd(34.0, day0.activePercent), 20.4);
+    assert.equal(calculateDiscountedUsd(65.5, day0.activePercent), 39.3);
+
+    const day3 = getActiveShardsDiscount(SHARDS_DISCOUNT_LAUNCH_AT_MS + 3 * 86_400_000);
+    assert.equal(day3.activePercent, 30);
+    assert.equal(calculateDiscountedUsd(7.0, day3.activePercent), 4.9);
+    assert.equal(calculateDiscountedUsd(17.5, day3.activePercent), 12.25);
+
+    const day6 = getActiveShardsDiscount(SHARDS_DISCOUNT_LAUNCH_AT_MS + 6 * 86_400_000);
+    assert.equal(day6.activePercent, 20);
+    assert.equal(calculateDiscountedUsd(7.0, day6.activePercent), 5.6);
+    assert.equal(calculateDiscountedUsd(65.5, day6.activePercent), 52.4);
+  });
 });
+

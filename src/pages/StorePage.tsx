@@ -15,7 +15,13 @@ import {DiscordIcon} from '../components/Icons';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {ExternalLinkType} from '../config/site';
 import {usePlatform} from '../context/PlatformContext';
-import {MAPLE_SHARDS_BUNDLES} from '../data/platformCatalog';
+import {
+  calculateDiscountedUsd,
+  formatUsdPrice,
+  getActiveShardsDiscount,
+  MAPLE_SHARDS_BUNDLES,
+  SHARDS_DISCOUNT_SCHEDULE,
+} from '../data/platformCatalog';
 
 interface StorePageProps {
   onExternalAction: (type: ExternalLinkType) => void;
@@ -107,6 +113,7 @@ const CATEGORY_TABS: {id: StoreCategory; label: string}[] = [
 export function StorePage({onExternalAction}: StorePageProps) {
   const {account, navigate, openShardsModal} = usePlatform();
   const [activeCategory, setActiveCategory] = useState<StoreCategory>('all');
+  const discountState = getActiveShardsDiscount();
 
   const visibleCosmetics =
     activeCategory === 'shards'
@@ -258,14 +265,32 @@ export function StorePage({onExternalAction}: StorePageProps) {
           <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {visibleCosmetics.map((item) => {
               const Icon = item.icon;
+              const darkAccent =
+                item.category === 'wings'
+                  ? {
+                      card: 'dark:border-rose-400/22 dark:bg-gradient-to-br dark:from-[#2B1012]/95 dark:to-[#180A05]/95 dark:hover:border-rose-400/42',
+                      icon: 'dark:border-rose-400/28 dark:bg-rose-500/15 dark:text-rose-200',
+                      cat: 'dark:text-rose-300',
+                    }
+                  : item.category === 'nametags'
+                    ? {
+                        card: 'dark:border-amber-400/22 dark:bg-gradient-to-br dark:from-[#2A1906]/95 dark:to-[#180A05]/95 dark:hover:border-amber-400/42',
+                        icon: 'dark:border-amber-400/28 dark:bg-amber-500/15 dark:text-amber-300',
+                        cat: 'dark:text-amber-300',
+                      }
+                    : {
+                        card: 'dark:border-[#FF8A47]/22 dark:bg-gradient-to-br dark:from-[#2C1306]/95 dark:to-[#180A05]/95 dark:hover:border-[#FF8A47]/42',
+                        icon: 'dark:border-[#FF8A47]/28 dark:bg-[#E25303]/20 dark:text-[#FFB58A]',
+                        cat: 'dark:text-[#FFB58A]',
+                      };
               return (
                 <article
                   key={item.id}
-                  className="flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/92 p-6 shadow-xs transition-colors hover:border-[#E25303]/40 dark:border-white/[0.12] dark:bg-[#2E1001]/88"
+                  className={`flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/92 p-6 shadow-xs transition-colors hover:border-[#E25303]/40 ${darkAccent.card}`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E25303]/20 bg-[#FFF3EC] text-[#E25303] dark:border-white/12 dark:bg-[#3E1603] dark:text-[#FFB58A]">
+                      <div className={`flex h-10 w-10 items-center justify-center rounded-xl border border-[#E25303]/20 bg-[#FFF3EC] text-[#E25303] ${darkAccent.icon}`}>
                         <Icon className="h-5 w-5" aria-hidden="true" />
                       </div>
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-[#C99B83]">
@@ -274,7 +299,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
                       </span>
                     </div>
 
-                    <p className="mt-4 text-xs font-medium text-[#E25303] dark:text-[#FFB58A]">
+                    <p className={`mt-4 text-xs font-medium text-[#E25303] ${darkAccent.cat}`}>
                       {item.categoryLabel}
                     </p>
                     <h2 className="mt-1 font-display text-lg font-bold text-slate-950 dark:text-white">
@@ -314,63 +339,110 @@ export function StorePage({onExternalAction}: StorePageProps) {
                   Maple Shards Tiers
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-[#E8C5B3]">
-                  Internal platform currency tiers · Online purchase unlocks with store launch
+                  Launch discount schedule: starts at {discountState.activePercent}% OFF · Drops to
+                  30% after 3 days and 20% after 6 days
                 </p>
               </div>
               <button
                 type="button"
                 onClick={openShardsModal}
-                className="text-xs font-semibold text-[#E25303] hover:text-[#C74602] dark:text-[#FFB58A] dark:hover:text-white"
+                className="text-xs font-semibold text-[#E25303] hover:text-[#C74602] dark:text-amber-300 dark:hover:text-white"
               >
                 How to earn Shards now →
               </button>
             </div>
 
-            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {MAPLE_SHARDS_BUNDLES.map((bundle) => (
-                <div
-                  key={bundle.id}
-                  className="flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/92 p-5 shadow-xs dark:border-white/[0.12] dark:bg-[#2E1001]/88"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <MapleShardIcon className="h-6 w-6 shrink-0" />
-                        <span className="font-display text-base font-bold text-slate-950 dark:text-white">
-                          {bundle.name}
+            {/* Staged Launch Discount Timeline */}
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {SHARDS_DISCOUNT_SCHEDULE.map((phase) => {
+                const isCurrent = phase.id === discountState.activePhase.id;
+                return (
+                  <div
+                    key={phase.id}
+                    className={`flex items-center justify-between rounded-xl border px-4 py-3 text-xs ${
+                      isCurrent
+                        ? 'border-[#E25303]/45 bg-[#FFF3EC] text-slate-950 shadow-xs dark:border-amber-400/45 dark:bg-gradient-to-r dark:from-[#381805] dark:to-[#281104] dark:text-white'
+                        : 'border-slate-900/10 bg-white/80 text-slate-600 dark:border-white/10 dark:bg-[#1E0C04]/80 dark:text-[#C99B83]'
+                    }`}
+                  >
+                    <div>
+                      <p className="font-bold text-slate-950 dark:text-white">{phase.label}</p>
+                      <p className="mt-0.5 text-[11px]">{phase.windowLabel}</p>
+                    </div>
+                    <span
+                      className={`rounded-md px-2.5 py-1 font-mono text-xs font-extrabold ${
+                        isCurrent
+                          ? 'bg-[#E25303] text-white dark:bg-amber-300 dark:text-[#1D0902]'
+                          : 'bg-slate-900/6 text-slate-700 dark:bg-white/10 dark:text-[#F4D9CA]'
+                      }`}
+                    >
+                      -{phase.percent}% OFF
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {MAPLE_SHARDS_BUNDLES.map((bundle) => {
+                const discountedUsd = calculateDiscountedUsd(
+                  bundle.basePriceUsd,
+                  discountState.activePercent,
+                );
+                return (
+                  <div
+                    key={bundle.id}
+                    className={`flex flex-col justify-between rounded-2xl border bg-white/92 p-5 shadow-xs ${
+                      bundle.isFeatured
+                        ? 'border-[#E25303]/35 dark:border-amber-400/40 dark:bg-gradient-to-br dark:from-[#351A06]/95 dark:to-[#1C0B04]/95'
+                        : 'border-slate-900/10 dark:border-orange-400/22 dark:bg-gradient-to-br dark:from-[#261208]/95 dark:to-[#170A04]/95'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <MapleShardIcon className="h-6 w-6 shrink-0" />
+                          <span className="font-display text-sm font-bold text-slate-950 dark:text-white">
+                            {bundle.name}
+                          </span>
+                        </div>
+                        <span className="rounded bg-[#E25303]/12 px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#E25303] dark:bg-amber-400/20 dark:text-amber-300">
+                          -{discountState.activePercent}%
                         </span>
                       </div>
-                      <span className="text-xs font-medium text-slate-500 dark:text-[#C99B83]">
-                        {bundle.isFeatured ? 'Popular Tier · Soon' : 'Coming Soon'}
-                      </span>
+
+                      <p className="mt-3 font-mono text-2xl font-extrabold tabular-nums text-[#E25303] dark:text-amber-300">
+                        {bundle.totalShards.toLocaleString()} Shards
+                      </p>
+
+                      <div className="mt-1.5 flex items-baseline gap-2 font-mono tabular-nums">
+                        <span className="text-lg font-extrabold text-slate-950 dark:text-white">
+                          {formatUsdPrice(discountedUsd)}
+                        </span>
+                        <span className="text-xs text-slate-400 line-through dark:text-[#C99B83]/75">
+                          {formatUsdPrice(bundle.basePriceUsd)}
+                        </span>
+                      </div>
+
+                      <p className="mt-2.5 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+                        {bundle.description}
+                      </p>
                     </div>
 
-                    <p className="mt-3 font-mono text-2xl font-extrabold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
-                      {bundle.totalShards.toLocaleString()} Shards
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500 dark:text-[#C99B83]">
-                      {bundle.bonusShards > 0
-                        ? `${bundle.baseShards.toLocaleString()} base + ${bundle.bonusShards.toLocaleString()} bonus`
-                        : `${bundle.baseShards.toLocaleString()} base Shards`}
-                    </p>
-                    <p className="mt-2.5 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
-                      {bundle.description}
-                    </p>
+                    <div className="mt-5 border-t border-slate-900/[0.06] pt-3.5 dark:border-white/[0.08]">
+                      <button
+                        type="button"
+                        disabled
+                        aria-disabled="true"
+                        className="inline-flex w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-xl border border-slate-900/10 bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-400 dark:border-white/10 dark:bg-white/[0.05] dark:text-[#C99B83]/70"
+                      >
+                        <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Coming Soon</span>
+                      </button>
+                    </div>
                   </div>
-
-                  <div className="mt-5 border-t border-slate-900/[0.06] pt-3.5 dark:border-white/[0.08]">
-                    <button
-                      type="button"
-                      disabled
-                      aria-disabled="true"
-                      className="inline-flex w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-xl border border-slate-900/10 bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-400 dark:border-white/10 dark:bg-white/[0.05] dark:text-[#C99B83]/70"
-                    >
-                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Checkout Opening Soon</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

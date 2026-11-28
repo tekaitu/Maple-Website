@@ -81,12 +81,29 @@ export function StorePreviewSection() {
         <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
           {PREVIEW_CATALOG.map((item, idx) => {
             const Icon = item.icon;
+            const darkStyles = [
+              {
+                card: 'dark:border-[#FF8A47]/25 dark:bg-gradient-to-br dark:from-[#2C1306]/95 dark:to-[#180A05]/95 dark:hover:border-[#FF8A47]/45',
+                icon: 'dark:border-[#FF8A47]/30 dark:bg-[#E25303]/20 dark:text-[#FFB58A]',
+                cat: 'dark:text-[#FFB58A]',
+              },
+              {
+                card: 'dark:border-amber-400/25 dark:bg-gradient-to-br dark:from-[#2B1907]/95 dark:to-[#180A05]/95 dark:hover:border-amber-400/45',
+                icon: 'dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-300',
+                cat: 'dark:text-amber-300',
+              },
+              {
+                card: 'dark:border-rose-400/25 dark:bg-gradient-to-br dark:from-[#2B1012]/95 dark:to-[#180A05]/95 dark:hover:border-rose-400/45',
+                icon: 'dark:border-rose-400/30 dark:bg-rose-500/15 dark:text-rose-200',
+                cat: 'dark:text-rose-300',
+              },
+            ][idx % 3];
             return (
               <Reveal key={item.id} delay={0.05 * (idx + 1)}>
-                <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/90 p-6 shadow-xs transition-colors hover:border-[#E25303]/40 dark:border-white/[0.12] dark:bg-[#2E1001]/85">
+                <div className={`flex h-full flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/90 p-6 shadow-xs transition-colors hover:border-[#E25303]/40 ${darkStyles.card}`}>
                   <div>
                     <div className="flex items-center justify-between gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E25303]/20 bg-[#FFF3EC] text-[#E25303] dark:border-white/12 dark:bg-[#3E1603] dark:text-[#FFB58A]">
+                      <div className={`flex h-10 w-10 items-center justify-center rounded-xl border border-[#E25303]/20 bg-[#FFF3EC] text-[#E25303] ${darkStyles.icon}`}>
                         <Icon className="h-5 w-5" aria-hidden="true" />
                       </div>
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-[#C99B83]">
@@ -95,7 +112,7 @@ export function StorePreviewSection() {
                       </span>
                     </div>
 
-                    <p className="mt-4 text-xs font-medium text-[#E25303] dark:text-[#FFB58A]">
+                    <p className={`mt-4 text-xs font-medium text-[#E25303] ${darkStyles.cat}`}>
                       {item.category}
                     </p>
                     <h3 className="mt-1 font-display text-lg font-bold text-slate-950 dark:text-white">

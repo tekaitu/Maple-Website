@@ -84,6 +84,29 @@ export function CommunityStats() {
     },
   ];
 
+  const statDarkAccents: Record<string, {card: string; icon: string; value: string}> = {
+    downloads: {
+      card: 'dark:border-[#FF8A47]/25 dark:bg-gradient-to-br dark:from-[#2C1306]/95 dark:to-[#180A05]/95 dark:hover:border-[#FF8A47]/45',
+      icon: 'dark:border-[#FF8A47]/30 dark:bg-[#E25303]/20 dark:text-[#FFB58A]',
+      value: 'dark:text-[#FFE3D1]',
+    },
+    stars: {
+      card: 'dark:border-amber-400/25 dark:bg-gradient-to-br dark:from-[#2A1906]/95 dark:to-[#180A05]/95 dark:hover:border-amber-400/45',
+      icon: 'dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-300',
+      value: 'dark:text-amber-100',
+    },
+    releases: {
+      card: 'dark:border-orange-300/25 dark:bg-gradient-to-br dark:from-[#27140A]/95 dark:to-[#180A05]/95 dark:hover:border-orange-300/45',
+      icon: 'dark:border-orange-300/30 dark:bg-orange-500/15 dark:text-orange-200',
+      value: 'dark:text-orange-100',
+    },
+    'total-mods': {
+      card: 'dark:border-rose-400/25 dark:bg-gradient-to-br dark:from-[#2A1013]/95 dark:to-[#180A05]/95 dark:hover:border-rose-400/45',
+      icon: 'dark:border-rose-400/30 dark:bg-rose-500/15 dark:text-rose-200',
+      value: 'dark:text-rose-100',
+    },
+  };
+
   return (
     <section
       id="community-stats"
@@ -109,7 +132,7 @@ export function CommunityStats() {
                 type="button"
                 onClick={() => void loadStats(true)}
                 disabled={status === 'loading'}
-                className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-lg border border-slate-900/12 bg-white/90 px-3.5 py-2 text-xs font-semibold text-slate-700 transition-all duration-150 hover:bg-white hover:text-[#E25303] active:translate-y-px disabled:cursor-wait disabled:opacity-60 dark:border-white/15 dark:bg-[#2E1001]/80 dark:text-[#F4D9CA] dark:hover:bg-[#3E1603] dark:hover:text-white"
+                className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-lg border border-slate-900/12 bg-white/90 px-3.5 py-2 text-xs font-semibold text-slate-700 transition-all duration-150 hover:bg-white hover:text-[#E25303] active:translate-y-px disabled:cursor-wait disabled:opacity-60 dark:border-amber-400/25 dark:bg-[#2E1306]/90 dark:text-[#FFD7BE] dark:hover:border-amber-400/45 dark:hover:text-white"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${status === 'loading' ? 'animate-spin' : ''}`}
@@ -125,6 +148,7 @@ export function CommunityStats() {
           {cards.map((stat, idx) => {
             const Icon = stat.icon;
             const delayClass = `cirrus-float-delay-${(idx % 4) + 1}`;
+            const accent = statDarkAccents[stat.id] ?? statDarkAccents.downloads;
             return (
               <div key={stat.id} className={`cirrus-float-soft ${delayClass} h-full`}>
                 <motion.article
@@ -137,19 +161,19 @@ export function CommunityStats() {
                     ease: [0.16, 1, 0.3, 1],
                   }}
                   whileHover={shouldReduceMotion ? undefined : {y: -3}}
-                  className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/15 bg-white/90 p-6 shadow-[0_12px_30px_rgba(15,23,42,0.05)] transition-colors duration-150 hover:border-[#E25303]/45 dark:border-white/[0.12] dark:bg-[#2E1001]/90 dark:shadow-[0_12px_30px_rgba(0,0,0,0.4)]"
+                  className={`flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/15 bg-white/90 p-6 shadow-[0_12px_30px_rgba(15,23,42,0.05)] transition-colors duration-150 hover:border-[#E25303]/45 dark:shadow-[0_12px_30px_rgba(0,0,0,0.45)] ${accent.card}`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-sm font-medium text-slate-600 dark:text-[#F4D9CA]">
                         {stat.label}
                       </span>
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E25303]/15 bg-[#FFF3EC] text-[#E25303] dark:border-white/[0.12] dark:bg-[#3E1603] dark:text-[#FFB58A]">
+                      <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E25303]/15 bg-[#FFF3EC] text-[#E25303] ${accent.icon}`}>
                         <Icon className="h-4 w-4" aria-hidden="true" />
                       </div>
                     </div>
 
-                    <div className="mt-5 font-display text-3xl font-bold tracking-tight tabular-nums text-slate-950 sm:text-4xl dark:text-white">
+                    <div className={`mt-5 font-display text-3xl font-bold tracking-tight tabular-nums text-slate-950 sm:text-4xl ${accent.value}`}>
                       {stat.value}
                     </div>
                   </div>

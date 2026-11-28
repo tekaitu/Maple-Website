@@ -3,7 +3,7 @@ import type {ServerConfig} from '../config/env.ts';
 
 export interface EmailSendResult {
   sent: boolean;
-  provider: 'smtp' | 'resend' | 'unconfigured';
+  provider: 'smtp' | 'unconfigured';
   devPreviewUrl?: string;
 }
 
@@ -27,11 +27,16 @@ async function deliverEmail(
     replyTo?: string;
   },
 ): Promise<EmailSendResult> {
-  // Always prefer SMTP when configured and never fall back to RESEND_API_KEY when SMTP_HOST is set.
+  // Deliver exclusively via configured SMTP server (Private Email, Gmail SMTP, or custom SMTP).
   if (config.email.smtpHost) {
-    if (config.email.smtpHost === 'mail.privateemail.com' && (!config.email.smtpUser || !config.email.smtpPass)) {
+    const requiresSmtpAuth =
+      config.email.smtpHost === 'mail.privateemail.com' ||
+      config.email.smtpHost === 'smtp.gmail.com' ||
+      Boolean(config.email.smtpUser);
+
+    if (requiresSmtpAuth && (!config.email.smtpUser || !config.email.smtpPass)) {
       console.warn(
-        '[Maple Mailer] SMTP_HOST is set to mail.privateemail.com, but SMTP_USER or SMTP_PASS is missing.',
+        `[Maple Mailer] SMTP_HOST is set to ${config.email.smtpHost}, but SMTP_USER or SMTP_PASS is missing.`,
       );
       return {
         sent: false,
@@ -62,29 +67,6 @@ async function deliverEmail(
       html: params.html,
     });
     return {sent: true, provider: 'smtp'};
-  }
-
-  if (config.email.resendApiKey) {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${config.email.resendApiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: config.email.from,
-        to: [params.to],
-        subject: params.subject,
-        html: params.html,
-        text: params.text,
-      }),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => '');
-      throw new Error(`Email provider rejected delivery (${res.status}): ${errBody}`);
-    }
-    return {sent: true, provider: 'resend'};
   }
 
   if (config.email.allowDevPreview) {
@@ -340,7 +322,7 @@ export async function sendSupportTicketEmail(
     accountHandle?: string | null;
     baseUrl: string;
   },
-): Promise<{inboxSent: boolean; confirmationSent: boolean; provider: 'smtp' | 'resend' | 'unconfigured'}> {
+): Promise<{inboxSent: boolean; confirmationSent: boolean; provider: 'smtp' | 'unconfigured'}> {
   const safeName = escapeHtml(params.senderName);
   const safeEmail = escapeHtml(params.senderEmail);
   const safeCat = escapeHtml(params.category);

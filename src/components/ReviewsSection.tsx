@@ -67,16 +67,16 @@ function ReviewCard({review, index}: {review: ReviewItem; index: number}) {
 
   return (
     <div className={`cirrus-float-soft ${delayClass} shrink-0 pr-4`}>
-      <article className="flex h-full w-[258px] flex-col justify-between rounded-2xl border border-[#E25303]/15 bg-white/92 p-3.5 shadow-[0_12px_28px_rgba(15,23,42,0.06)] backdrop-blur-md transition-transform duration-200 hover:-translate-y-1 sm:w-[276px] dark:border-white/[0.12] dark:bg-[#2E1001]/90 dark:shadow-[0_12px_28px_rgba(0,0,0,0.42)]">
+      <article className="flex h-full w-[258px] flex-col justify-between rounded-2xl border border-[#E25303]/15 bg-white/92 p-3.5 shadow-[0_12px_28px_rgba(15,23,42,0.06)] backdrop-blur-md transition-transform duration-200 hover:-translate-y-1 sm:w-[276px] dark:border-[#5865F2]/28 dark:bg-gradient-to-br dark:from-[#181B2E]/95 dark:to-[#1E1008]/95 dark:shadow-[0_12px_28px_rgba(0,0,0,0.45)]">
         <div>
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
               {avatarFailed ? (
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E25303]/12 text-[11px] font-bold text-[#E25303] dark:bg-[#E25303]/20 dark:text-[#FFB58A]">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E25303]/12 text-[11px] font-bold text-[#E25303] dark:bg-[#5865F2]/25 dark:text-indigo-200">
                   {review.avatarInitials}
                 </div>
               ) : (
-                <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full ring-1 ring-slate-900/10 dark:ring-white/15">
+                <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full ring-1 ring-slate-900/10 dark:ring-[#5865F2]/40">
                   <img
                     src={review.avatarSrc}
                     alt={`${review.author} Discord avatar`}
@@ -95,12 +95,12 @@ function ReviewCard({review, index}: {review: ReviewItem; index: number}) {
                     {review.author}
                   </span>
                   {review.tag ? (
-                    <span className="shrink-0 text-[10px] font-semibold tracking-wide text-slate-500 dark:text-[#C99B83]">
+                    <span className="shrink-0 text-[10px] font-semibold tracking-wide text-slate-500 dark:text-indigo-300">
                       {review.tag}
                     </span>
                   ) : null}
                 </div>
-                <p className="text-[11px] tabular-nums text-slate-500 dark:text-[#C99B83]">
+                <p className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
                   Discord · {review.timestamp}
                 </p>
               </div>
@@ -108,7 +108,7 @@ function ReviewCard({review, index}: {review: ReviewItem; index: number}) {
 
             <DiscordIcon
               aria-hidden="true"
-              className="h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-[#FFB58A]"
+              className="h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-[#7289DA]"
             />
           </div>
 
@@ -136,7 +136,7 @@ function ReviewCard({review, index}: {review: ReviewItem; index: number}) {
         </div>
 
         <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-900/[0.06] pt-2 text-[11px] dark:border-white/[0.08]">
-          <span className="font-semibold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
+          <span className="font-semibold tabular-nums text-[#E25303] dark:text-amber-300">
             {review.highlight}
           </span>
           {review.reactionCount ? (
@@ -145,7 +145,7 @@ function ReviewCard({review, index}: {review: ReviewItem; index: number}) {
               <span>{review.reactionCount}</span>
             </span>
           ) : (
-            <span className="text-slate-400 dark:text-[#C99B83]">Verified player</span>
+            <span className="text-slate-400 dark:text-emerald-300/80">Verified player</span>
           )}
         </div>
       </article>

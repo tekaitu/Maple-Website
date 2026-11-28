@@ -11,12 +11,14 @@ import {
   Lock,
   LogOut,
   Mail,
+  RefreshCw,
   Search,
   Shield,
   ShieldCheck,
   Unlink,
-  User,
+  UserPlus,
 } from 'lucide-react';
+import {AccountAvatar} from '../components/AccountAvatar';
 import {DiscordIcon, MicrosoftIcon} from '../components/Icons';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {AuthResult, usePlatform} from '../context/PlatformContext';
@@ -785,17 +787,13 @@ export function AccountPage() {
         {/* Signed-In Player Header */}
         <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-900/10 bg-white/95 p-5 shadow-xs sm:flex-row sm:items-center dark:border-white/[0.12] dark:bg-[#2E1001]/90">
           <div className="flex items-center gap-3.5">
-            {account.linkedMinecraft ? (
-              <img
-                src={account.linkedMinecraft.skinPreviewUrl}
-                alt={account.linkedMinecraft.currentUsername}
-                className="h-14 w-14 rounded-xl border border-slate-900/15 bg-slate-100 object-cover [image-rendering:pixelated]"
-              />
-            ) : (
-              <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-[#FFF3EC] text-[#E25303] dark:bg-[#381402] dark:text-[#FFB58A]">
-                <User className="h-6 w-6" aria-hidden="true" />
-              </div>
-            )}
+            <AccountAvatar
+              account={account}
+              sizeClassName="h-14 w-14"
+              roundedClassName="rounded-xl"
+              textSizeClassName="text-xl"
+              className="border border-[#E25303]/25 dark:border-white/15"
+            />
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-display text-xl font-extrabold text-slate-950 dark:text-white">
@@ -884,18 +882,18 @@ export function AccountPage() {
             {activeTab === 'overview' && (
               <div className="space-y-6">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <div className="rounded-2xl border border-[#E25303]/25 bg-white/95 p-5 dark:border-[#FF8A47]/25 dark:bg-[#2E1001]/90">
-                    <p className="text-xs font-medium text-slate-500 dark:text-[#C99B83]">
+                  <div className="rounded-2xl border border-[#E25303]/25 bg-white/95 p-5 dark:border-amber-400/25 dark:bg-gradient-to-br dark:from-[#2C1404]/95 dark:to-[#1D0D04]/95">
+                    <p className="text-xs font-medium text-slate-500 dark:text-amber-300/85">
                       Maple Shards
                     </p>
-                    <div className="mt-2 flex items-center gap-2.5 font-mono text-2xl font-extrabold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
+                    <div className="mt-2 flex items-center gap-2.5 font-mono text-2xl font-extrabold tabular-nums text-[#E25303] dark:text-amber-300">
                       <MapleShardIcon className="h-8 w-8" />
                       <span>{account.shardsBalance.toLocaleString()}</span>
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-5 dark:border-white/[0.12] dark:bg-[#2E1001]/90">
-                    <p className="text-xs font-medium text-slate-500 dark:text-[#C99B83]">
+                  <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-5 dark:border-emerald-400/25 dark:bg-gradient-to-br dark:from-[#0C241B]/90 dark:to-[#121614]/95">
+                    <p className="text-xs font-medium text-slate-500 dark:text-emerald-300/85">
                       Minecraft Java
                     </p>
                     <div className="mt-2 flex items-center gap-2">
@@ -915,7 +913,7 @@ export function AccountPage() {
                         <button
                           type="button"
                           onClick={() => navigate('account', 'minecraft')}
-                          className="text-xs font-semibold text-[#E25303] hover:underline dark:text-[#FFB58A]"
+                          className="text-xs font-semibold text-[#E25303] hover:underline dark:text-emerald-300"
                         >
                           Connect Minecraft via Microsoft
                         </button>
@@ -923,8 +921,8 @@ export function AccountPage() {
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-5 dark:border-white/[0.12] dark:bg-[#2E1001]/90">
-                    <p className="text-xs font-medium text-slate-500 dark:text-[#C99B83]">
+                  <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-5 dark:border-[#5865F2]/35 dark:bg-gradient-to-br dark:from-[#171B36]/95 dark:to-[#131424]/95">
+                    <p className="text-xs font-medium text-slate-500 dark:text-indigo-300/90">
                       Discord Account
                     </p>
                     <div className="mt-2 flex items-center justify-between gap-2">
@@ -1064,7 +1062,8 @@ export function AccountPage() {
                     </h2>
                     <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
                       Verified automatically through Microsoft OAuth → Xbox Live → XSTS → Minecraft
-                      Services. Your Minecraft head is used as your Maple profile avatar.
+                      Services. Your Minecraft head takes top priority as your Maple profile avatar
+                      (over Discord &amp; your email initial).
                     </p>
                   </div>
 
@@ -1207,15 +1206,17 @@ export function AccountPage() {
             )}
 
             {activeTab === 'discord' && (
-              <div className="space-y-5 rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#2E1001]/90">
+              <div className="space-y-5 rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-[#5865F2]/25 dark:bg-gradient-to-br dark:from-[#1B1325]/92 dark:via-[#221007]/95 dark:to-[#180A04]/95">
                 <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
+                  <div className="max-w-xl">
                     <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
                       Discord Connection
                     </h2>
                     <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
-                      Link your Discord account automatically via official OAuth or using a
-                      one-time Discord Bot verification code.
+                      Linking your Discord account requests <code className="font-mono font-semibold">identify</code>{' '}
+                      and <code className="font-mono font-semibold">guilds.join</code> permissions so Maple
+                      Client can link your profile and automatically add you to the official Maple
+                      Discord server (respecting Discord Membership Screening).
                     </p>
                   </div>
 
@@ -1228,7 +1229,9 @@ export function AccountPage() {
                     >
                       <DiscordIcon className="h-4 w-4" />
                       <span>
-                        {isBusyOAuth === 'discord' ? 'Connecting...' : 'Connect with Discord OAuth'}
+                        {isBusyOAuth === 'discord'
+                          ? 'Connecting...'
+                          : 'Link Discord & Join Server'}
                       </span>
                     </button>
                   ) : (
@@ -1244,7 +1247,7 @@ export function AccountPage() {
                           }),
                         )
                       }
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-300"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300"
                     >
                       <Unlink className="h-3.5 w-3.5" />
                       <span>Disconnect Discord</span>
@@ -1256,7 +1259,7 @@ export function AccountPage() {
                   <div
                     className={`rounded-xl border p-3.5 text-xs font-medium ${
                       linkFeedback.ok
-                        ? 'border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-950/40 dark:text-emerald-200'
+                        ? 'border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:border-emerald-500/35 dark:bg-emerald-950/45 dark:text-emerald-200'
                         : 'border-red-500/30 bg-red-50 text-red-700 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300'
                     }`}
                   >
@@ -1265,7 +1268,7 @@ export function AccountPage() {
                 )}
 
                 {oauthSetupAlert?.provider === 'discord' && (
-                  <div className="rounded-xl border border-amber-500/30 bg-amber-50 p-4 text-xs text-amber-900 dark:border-amber-400/25 dark:bg-amber-950/40 dark:text-amber-100">
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-50 p-4 text-xs text-amber-900 dark:border-amber-400/30 dark:bg-amber-950/45 dark:text-amber-100">
                     <p className="font-bold">Discord OAuth setup checklist:</p>
                     <ul className="mt-2 space-y-1 font-mono text-[11px]">
                       <li>• Env vars: {oauthSetupAlert.requiredEnv.join(', ')}</li>
@@ -1275,45 +1278,150 @@ export function AccountPage() {
                 )}
 
                 {account.linkedDiscord ? (
-                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-500/25 bg-emerald-50/80 p-4 dark:border-emerald-500/25 dark:bg-emerald-950/30">
-                    <div className="flex items-center gap-3.5">
-                      {account.linkedDiscord.avatarUrl && (
-                        <img
-                          src={account.linkedDiscord.avatarUrl}
-                          alt={account.linkedDiscord.username}
-                          className="h-12 w-12 rounded-full border border-[#5865F2]/30 object-cover"
-                        />
-                      )}
-                      <div>
-                        <p className="flex items-center gap-1.5 text-sm font-bold text-slate-950 dark:text-white">
-                          <span>{account.linkedDiscord.globalName}</span>
-                          <span className="text-xs font-normal text-slate-500 dark:text-[#C99B83]">
-                            (@{account.linkedDiscord.username})
-                          </span>
-                          <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                        </p>
-                        <p className="mt-0.5 font-mono text-[11px] text-slate-600 dark:text-[#E8C5B3]">
-                          Discord ID: {account.linkedDiscord.discordUserId} · Guild Verified:{' '}
-                          {account.linkedDiscord.guildMemberVerified ? 'Yes' : 'OAuth Linked'}
-                        </p>
+                  <div className="space-y-3">
+                    {/* Linked Account Status */}
+                    <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-500/25 bg-emerald-50/80 p-4 dark:border-emerald-400/30 dark:bg-emerald-950/35">
+                      <div className="flex items-center gap-3.5">
+                        {account.linkedDiscord.avatarUrl && (
+                          <img
+                            src={account.linkedDiscord.avatarUrl}
+                            alt={account.linkedDiscord.username}
+                            className="h-12 w-12 rounded-full border border-[#5865F2]/40 object-cover"
+                          />
+                        )}
+                        <div>
+                          <p className="text-[11px] font-semibold tracking-wide text-emerald-700 uppercase dark:text-emerald-300">
+                            Linked Account Status: Connected
+                          </p>
+                          <p className="mt-0.5 flex items-center gap-1.5 text-sm font-bold text-slate-950 dark:text-white">
+                            <span>{account.linkedDiscord.globalName}</span>
+                            <span className="text-xs font-normal text-slate-500 dark:text-[#C99B83]">
+                              (@{account.linkedDiscord.username})
+                            </span>
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                          </p>
+                          <p className="mt-0.5 font-mono text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+                            Discord ID: {account.linkedDiscord.discordUserId}
+                          </p>
+                        </div>
                       </div>
                     </div>
+
+                    {/* Separate Official Maple Discord Server Joining Status */}
+                    {(() => {
+                      const joinStatus = account.linkedDiscord.guildJoinStatus;
+                      if (joinStatus === 'joined') {
+                        return (
+                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-50/70 p-4 dark:border-emerald-400/30 dark:bg-[#0D271E]/85">
+                            <div>
+                              <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                                <span>Server Status: Joined successfully.</span>
+                              </p>
+                              <p className="mt-1 text-xs text-emerald-900/80 dark:text-emerald-100/80">
+                                Your Discord account was added to the official Maple Discord server.
+                                Complete Membership Screening rules inside Discord if prompted.
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      }
+                      if (joinStatus === 'already_member') {
+                        return (
+                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#5865F2]/30 bg-[#5865F2]/[0.06] p-4 dark:border-[#5865F2]/35 dark:bg-[#171B36]/90">
+                            <div>
+                              <p className="flex items-center gap-1.5 text-xs font-bold text-[#4752C4] dark:text-indigo-200">
+                                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                                <span>Server Status: Already a member.</span>
+                              </p>
+                              <p className="mt-1 text-xs text-slate-700 dark:text-indigo-100/80">
+                                Your linked Discord account is already inside the official Maple
+                                Discord server.
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      }
+                      if (joinStatus === 'failed') {
+                        return (
+                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-50/80 p-4 dark:border-rose-400/35 dark:bg-[#2E1016]/90">
+                            <div className="max-w-lg">
+                              <p className="flex items-center gap-1.5 text-xs font-bold text-rose-800 dark:text-rose-300">
+                                <AlertTriangle className="h-4 w-4 shrink-0" />
+                                <span>Server Status: Join failed — retry available.</span>
+                              </p>
+                              <p className="mt-1 text-xs text-rose-900/85 dark:text-rose-100/85">
+                                {account.linkedDiscord.guildJoinError ||
+                                  'Your Discord profile is linked, but automatic server joining did not complete.'}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={isBusyOAuth !== null}
+                              onClick={() => void handleOAuthTrigger('discord', 'link')}
+                              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-rose-700 disabled:opacity-60 dark:bg-rose-500 dark:hover:bg-rose-400"
+                            >
+                              <RefreshCw className="h-3.5 w-3.5" />
+                              <span>{isBusyOAuth === 'discord' ? 'Retrying...' : 'Retry Join'}</span>
+                            </button>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-50/80 p-4 dark:border-amber-400/30 dark:bg-[#2A1A07]/90">
+                          <div className="max-w-lg">
+                            <p className="flex items-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-300">
+                              <UserPlus className="h-4 w-4 shrink-0" />
+                              <span>Server Status: Authorization required.</span>
+                            </p>
+                            <p className="mt-1 text-xs text-amber-900/85 dark:text-amber-100/85">
+                              Your Discord account was linked without{' '}
+                              <code className="font-mono font-semibold">guilds.join</code> consent.
+                              Authorize the additional permission to automatically join the official
+                              Maple Discord server.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isBusyOAuth !== null}
+                            onClick={() => void handleOAuthTrigger('discord', 'link')}
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#5865F2] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#4752C4] disabled:opacity-60"
+                          >
+                            <DiscordIcon className="h-3.5 w-3.5" />
+                            <span>
+                              {isBusyOAuth === 'discord'
+                                ? 'Authorizing...'
+                                : 'Authorize & Join Server'}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-slate-900/10 bg-slate-50 p-4 text-xs text-slate-600 dark:border-white/10 dark:bg-[#160701] dark:text-[#E8C5B3]">
-                    <p className="font-bold text-slate-950 dark:text-white">
-                      Status: Not Connected
-                    </p>
-                    <p className="mt-1">
-                      {capabilities.discordOAuthConfigured
-                        ? 'Click Connect with Discord OAuth above or generate a Discord Bot link code below.'
-                        : 'Use a one-time Discord Bot link code below, or ask an administrator to enable Discord OAuth.'}
-                    </p>
+                  <div className="space-y-3">
+                    <div className="rounded-xl border border-slate-900/10 bg-slate-50 p-4 text-xs text-slate-600 dark:border-[#5865F2]/25 dark:bg-[#14172B]/90 dark:text-[#E8C5B3]">
+                      <p className="font-bold text-slate-950 dark:text-white">
+                        Linked Account Status: Not Connected
+                      </p>
+                      <p className="mt-1">
+                        {capabilities.discordOAuthConfigured
+                          ? 'Click Link Discord & Join Server above to connect your Discord identity and grant guilds.join consent.'
+                          : 'Use a one-time Discord Bot link code below, or ask an administrator to enable Discord OAuth.'}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-amber-500/25 bg-amber-50/70 p-4 text-xs text-amber-900 dark:border-amber-400/25 dark:bg-[#2A1A07]/80 dark:text-amber-200">
+                      <p className="font-bold">Server Status: Authorization required.</p>
+                      <p className="mt-1 opacity-90">
+                        You will be asked to consent to both profile identification and joining the
+                        official Maple Discord server on Discord&apos;s authorization screen.
+                      </p>
+                    </div>
                   </div>
                 )}
 
                 {/* Ready Discord Bot Verification Code Generator */}
-                <div className="rounded-xl border border-[#5865F2]/25 bg-[#5865F2]/[0.05] p-4 dark:border-[#5865F2]/35 dark:bg-[#160701]">
+                <div className="rounded-xl border border-[#5865F2]/25 bg-[#5865F2]/[0.05] p-4 dark:border-[#5865F2]/35 dark:bg-[#13172C]/90">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <p className="text-xs font-bold text-slate-950 dark:text-white">

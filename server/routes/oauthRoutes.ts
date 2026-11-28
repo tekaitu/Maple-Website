@@ -10,12 +10,14 @@ import {
   resolveSession,
   SESSION_TTL_SECONDS,
   signInWithMicrosoftIdentityOnly,
+  updateDiscordGuildJoinOutcome,
 } from '../services/accountRepo.ts';
 import {
   buildDiscordAuthorizeUrl,
   exchangeDiscordCodeForIdentity,
+  joinMapleDiscordGuild,
 } from '../services/discordOAuth.ts';
-import type {DiscordUserProfile} from '../services/discordOAuth.ts';
+import type {DiscordGuildJoinOutcome, DiscordUserProfile} from '../services/discordOAuth.ts';
 import {
   authenticateMicrosoftAndCheckMinecraft,
   buildMicrosoftAuthorizeUrl,
@@ -37,6 +39,10 @@ export interface OAuthProviderOverrides {
     config: ServerConfig,
     params: {code: string; codeVerifier: string; redirectUri: string},
   ) => Promise<DiscordUserProfile>;
+  joinDiscordGuild?: (
+    config: ServerConfig,
+    params: {discordUserId: string; accessToken?: string; grantedScopes?: string[]},
+  ) => Promise<DiscordGuildJoinOutcome>;
   exchangeMicrosoft?: (
     config: ServerConfig,
     params: {code: string; codeVerifier: string; redirectUri: string},
@@ -155,6 +161,7 @@ export function registerOAuthRoutes(
 ): void {
   const {config, db, csrfMiddleware} = deps;
   const exchangeDiscord = deps.overrides?.exchangeDiscord ?? exchangeDiscordCodeForIdentity;
+  const joinGuild = deps.overrides?.joinDiscordGuild ?? joinMapleDiscordGuild;
 
   const resolveMicrosoftOutcome = async (
     cfg: ServerConfig,
@@ -347,10 +354,31 @@ export function registerOAuthRoutes(
           return;
         }
 
+        const joinOutcome = await joinGuild(config, {
+          discordUserId: discordUser.discordUserId,
+          accessToken: discordUser.accessToken,
+          grantedScopes: discordUser.grantedScopes,
+        });
+
+        await updateDiscordGuildJoinOutcome(db, {
+          userId: linked.userId,
+          guildsJoinAuthorized: joinOutcome.guildsJoinAuthorized,
+          guildMemberVerified: joinOutcome.guildMemberVerified,
+          guildJoinStatus: joinOutcome.status,
+          guildJoinError: joinOutcome.error,
+        });
+
         res
           .status(200)
           .type('html')
-          .send(renderPopupResultHtml({ok: true, provider: 'discord', mode: 'link'}));
+          .send(
+            renderPopupResultHtml({
+              ok: true,
+              provider: 'discord',
+              mode: 'link',
+              notice: joinOutcome.notice,
+            }),
+          );
       } catch (error) {
         console.error('Discord OAuth callback error:', error);
         const message =

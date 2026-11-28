@@ -4,6 +4,7 @@ export interface ShardsBundle {
   baseShards: number;
   bonusShards: number;
   totalShards: number;
+  basePriceUsd: number;
   description: string;
   pricingStatus: 'configurable_pending_provider';
   isFeatured?: boolean;
@@ -48,6 +49,12 @@ export interface AuthProviderRecord {
   addedAtIso: string;
 }
 
+export type DiscordGuildJoinStatus =
+  | 'joined'
+  | 'already_member'
+  | 'authorization_required'
+  | 'failed';
+
 export interface LinkedDiscordIdentity {
   discordUserId: string;
   username: string;
@@ -55,6 +62,10 @@ export interface LinkedDiscordIdentity {
   avatarUrl: string | null;
   linkedAtIso: string;
   guildMemberVerified: boolean;
+  guildsJoinAuthorized: boolean;
+  guildJoinStatus: DiscordGuildJoinStatus;
+  guildJoinError: string | null;
+  guildJoinUpdatedAtIso: string | null;
 }
 
 export interface LinkedMinecraftIdentity {
@@ -87,8 +98,10 @@ export interface MapleAccount {
 
 export interface PlatformCapabilities {
   discordOAuthConfigured: boolean;
+  discordAutoJoinConfigured?: boolean;
   discordRedirectUri: string;
   microsoftOAuthConfigured: boolean;
+  microsoftSecretFormatWarning?: boolean;
   microsoftRedirectUri: string;
   emailDeliveryConfigured: boolean;
 }

@@ -13,6 +13,12 @@ import {
 export type MapleUserRole = 'player' | 'moderator' | 'staff' | 'admin';
 export type MapleAccountStatus = 'active' | 'suspended' | 'banned';
 
+export type DiscordGuildJoinStatus =
+  | 'joined'
+  | 'already_member'
+  | 'authorization_required'
+  | 'failed';
+
 export interface AccountView {
   id: string;
   handle: string;
@@ -35,6 +41,10 @@ export interface AccountView {
     avatarUrl: string | null;
     linkedAtIso: string;
     guildMemberVerified: boolean;
+    guildsJoinAuthorized: boolean;
+    guildJoinStatus: DiscordGuildJoinStatus;
+    guildJoinError: string | null;
+    guildJoinUpdatedAtIso: string | null;
   } | null;
   linkedMinecraft: {
     minecraftUuid: string;
@@ -83,6 +93,10 @@ interface DiscordLinkRow extends Record<string, unknown> {
   global_name: string;
   avatar_url: string | null;
   guild_member_verified: number | boolean;
+  guilds_join_authorized: number | boolean;
+  guild_join_status: string | null;
+  guild_join_error: string | null;
+  guild_join_updated_at: string | null;
   linked_at: string;
 }
 
@@ -165,6 +179,18 @@ export function isStaffRole(role: MapleUserRole): boolean {
   return role === 'admin' || role === 'staff' || role === 'moderator';
 }
 
+function normalizeGuildJoinStatus(raw: unknown, guildVerified: boolean): DiscordGuildJoinStatus {
+  if (
+    raw === 'joined' ||
+    raw === 'already_member' ||
+    raw === 'authorization_required' ||
+    raw === 'failed'
+  ) {
+    return raw;
+  }
+  return guildVerified ? 'already_member' : 'authorization_required';
+}
+
 export async function getAccountViewByUserId(
   exec: SqlExecutor,
   userId: string,
@@ -187,7 +213,9 @@ export async function getAccountViewByUserId(
   );
 
   const discordLink = await exec.queryOne<DiscordLinkRow>(
-    `SELECT id, user_id, discord_user_id, username, global_name, avatar_url, guild_member_verified, linked_at
+    `SELECT id, user_id, discord_user_id, username, global_name, avatar_url,
+            guild_member_verified, guilds_join_authorized, guild_join_status,
+            guild_join_error, guild_join_updated_at, linked_at
      FROM linked_discord_identities
      WHERE user_id = $1`,
     [userId],
@@ -200,6 +228,8 @@ export async function getAccountViewByUserId(
      WHERE user_id = $1`,
     [userId],
   );
+
+  const discordGuildVerified = discordLink ? toBool(discordLink.guild_member_verified) : false;
 
   return {
     id: user.id,
@@ -223,7 +253,14 @@ export async function getAccountViewByUserId(
           globalName: discordLink.global_name,
           avatarUrl: discordLink.avatar_url,
           linkedAtIso: discordLink.linked_at,
-          guildMemberVerified: toBool(discordLink.guild_member_verified),
+          guildMemberVerified: discordGuildVerified,
+          guildsJoinAuthorized: toBool(discordLink.guilds_join_authorized),
+          guildJoinStatus: normalizeGuildJoinStatus(
+            discordLink.guild_join_status,
+            discordGuildVerified,
+          ),
+          guildJoinError: discordLink.guild_join_error ?? null,
+          guildJoinUpdatedAtIso: discordLink.guild_join_updated_at ?? null,
         }
       : null,
     linkedMinecraft: minecraftLink
@@ -881,6 +918,10 @@ export async function linkOrSignInWithDiscord(
     username: string;
     globalName: string;
     avatarUrl: string | null;
+    guildsJoinAuthorized?: boolean;
+    guildJoinStatus?: DiscordGuildJoinStatus;
+    guildJoinError?: string | null;
+    guildMemberVerified?: boolean;
   },
 ): Promise<{ok: true; userId: string; account: AccountView} | {ok: false; status: number; error: string}> {
   const existingLink = await db.queryOne<DiscordLinkRow>(
@@ -916,7 +957,8 @@ export async function linkOrSignInWithDiscord(
   }
 
   const userDiscord = await db.queryOne<DiscordLinkRow>(
-    `SELECT id, discord_user_id FROM linked_discord_identities WHERE user_id = $1`,
+    `SELECT id, discord_user_id, guild_member_verified, guilds_join_authorized, guild_join_status
+     FROM linked_discord_identities WHERE user_id = $1`,
     [params.sessionUserId],
   );
   if (userDiscord && userDiscord.discord_user_id !== params.discordUserId) {
@@ -927,18 +969,68 @@ export async function linkOrSignInWithDiscord(
     };
   }
 
+  const guildsJoinAuthorized =
+    params.guildsJoinAuthorized !== undefined
+      ? params.guildsJoinAuthorized
+        ? 1
+        : 0
+      : userDiscord
+        ? toBool(userDiscord.guilds_join_authorized)
+          ? 1
+          : 0
+        : 0;
+  const guildMemberVerified =
+    params.guildMemberVerified !== undefined
+      ? params.guildMemberVerified
+        ? 1
+        : 0
+      : userDiscord
+        ? toBool(userDiscord.guild_member_verified)
+          ? 1
+          : 0
+        : 0;
+  const guildJoinStatus =
+    params.guildJoinStatus ??
+    (userDiscord
+      ? normalizeGuildJoinStatus(userDiscord.guild_join_status, guildMemberVerified === 1)
+      : 'authorization_required');
+  const guildJoinError = params.guildJoinError !== undefined ? params.guildJoinError : null;
+
   await db.transaction(async (tx) => {
     if (userDiscord) {
       await tx.execute(
         `UPDATE linked_discord_identities
-         SET username = $1, global_name = $2, avatar_url = $3, updated_at = $4
-         WHERE user_id = $5`,
-        [params.username, params.globalName, params.avatarUrl, nowIso, params.sessionUserId],
+         SET username = $1,
+             global_name = $2,
+             avatar_url = $3,
+             guild_member_verified = $4,
+             guilds_join_authorized = $5,
+             guild_join_status = $6,
+             guild_join_error = $7,
+             guild_join_updated_at = $8,
+             updated_at = $9
+         WHERE user_id = $10`,
+        [
+          params.username,
+          params.globalName,
+          params.avatarUrl,
+          guildMemberVerified,
+          guildsJoinAuthorized,
+          guildJoinStatus,
+          guildJoinError,
+          nowIso,
+          nowIso,
+          params.sessionUserId,
+        ],
       );
     } else {
       await tx.execute(
-        `INSERT INTO linked_discord_identities (id, user_id, discord_user_id, username, global_name, avatar_url, linked_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        `INSERT INTO linked_discord_identities (
+           id, user_id, discord_user_id, username, global_name, avatar_url,
+           guild_member_verified, guilds_join_authorized, guild_join_status,
+           guild_join_error, guild_join_updated_at, linked_at, updated_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
         [
           `dsc_${crypto.randomUUID().replace(/-/g, '')}`,
           params.sessionUserId,
@@ -946,6 +1038,11 @@ export async function linkOrSignInWithDiscord(
           params.username,
           params.globalName,
           params.avatarUrl,
+          guildMemberVerified,
+          guildsJoinAuthorized,
+          guildJoinStatus,
+          guildJoinError,
+          nowIso,
           nowIso,
           nowIso,
         ],
@@ -956,6 +1053,38 @@ export async function linkOrSignInWithDiscord(
   const account = await getAccountViewByUserId(db, params.sessionUserId);
   if (!account) return {ok: false, status: 404, error: 'Maple Account not found.'};
   return {ok: true, userId: params.sessionUserId, account};
+}
+
+export async function updateDiscordGuildJoinOutcome(
+  db: MapleDatabase,
+  params: {
+    userId: string;
+    guildsJoinAuthorized: boolean;
+    guildMemberVerified: boolean;
+    guildJoinStatus: DiscordGuildJoinStatus;
+    guildJoinError: string | null;
+  },
+): Promise<void> {
+  const nowIso = new Date().toISOString();
+  await db.execute(
+    `UPDATE linked_discord_identities
+     SET guild_member_verified = $1,
+         guilds_join_authorized = $2,
+         guild_join_status = $3,
+         guild_join_error = $4,
+         guild_join_updated_at = $5,
+         updated_at = $6
+     WHERE user_id = $7`,
+    [
+      params.guildMemberVerified ? 1 : 0,
+      params.guildsJoinAuthorized ? 1 : 0,
+      params.guildJoinStatus,
+      params.guildJoinError,
+      nowIso,
+      nowIso,
+      params.userId,
+    ],
+  );
 }
 
 export async function linkOrSignInWithMicrosoftAndMinecraft(

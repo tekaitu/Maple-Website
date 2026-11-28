@@ -54,11 +54,11 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
           <Reveal delay={0.05}>
             <div className="cirrus-float-soft cirrus-float-delay-1 h-full">
               <TiltCard>
-              <div className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/18 bg-white/92 p-6 shadow-[0_14px_36px_rgba(15,23,42,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 sm:p-8 dark:border-white/[0.12] dark:bg-[#2E1001]/90 dark:shadow-[0_14px_36px_rgba(0,0,0,0.45)]">
+              <div className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/18 bg-white/92 p-6 shadow-[0_14px_36px_rgba(15,23,42,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 sm:p-8 dark:border-[#FF8A47]/28 dark:bg-gradient-to-br dark:from-[#2C1306]/95 dark:to-[#180A05]/95 dark:shadow-[0_14px_36px_rgba(0,0,0,0.48)] dark:hover:border-[#FF8A47]/48">
                 <div>
                   <div className="flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E25303]/20 bg-[#FFF3EC] text-[#E25303] dark:border-white/15 dark:bg-[#3E1603] dark:text-[#FFB58A]">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E25303]/20 bg-[#FFF3EC] text-[#E25303] dark:border-[#FF8A47]/30 dark:bg-[#E25303]/20 dark:text-[#FFB58A]">
                         <WindowsIcon className="h-5 w-5" />
                       </div>
                       <div>
@@ -124,24 +124,24 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
           <Reveal delay={0.1}>
             <div className="cirrus-float-soft cirrus-float-delay-3 h-full">
               <TiltCard>
-              <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/85 p-6 shadow-[0_12px_32px_rgba(15,23,42,0.05)] transition-colors duration-150 hover:border-[#E25303]/35 sm:p-8 dark:border-white/[0.1] dark:bg-[#2E1001]/85 dark:shadow-[0_12px_32px_rgba(0,0,0,0.4)]">
+              <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/85 p-6 shadow-[0_12px_32px_rgba(15,23,42,0.05)] transition-colors duration-150 hover:border-[#E25303]/35 sm:p-8 dark:border-amber-400/22 dark:bg-gradient-to-br dark:from-[#2A1906]/92 dark:to-[#180A05]/95 dark:shadow-[0_12px_32px_rgba(0,0,0,0.45)] dark:hover:border-amber-400/42">
                 <div>
                   <div className="flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-900/10 bg-slate-100 text-slate-600 dark:border-white/[0.12] dark:bg-[#3E1603] dark:text-[#E8C5B3]">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-900/10 bg-slate-100 text-slate-600 dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-300">
                         <LinuxIcon className="h-5 w-5" />
                       </div>
                       <div>
                         <h3 className="font-display text-xl font-bold text-slate-950 dark:text-white">
                           Linux
                         </h3>
-                        <p className="text-xs text-slate-500 dark:text-[#C99B83]">
+                        <p className="text-xs text-slate-500 dark:text-amber-200/75">
                           x86_64 Desktop Distributions
                         </p>
                       </div>
                     </div>
 
-                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-slate-900/10 bg-slate-100 px-2.5 py-1 text-xs font-semibold tracking-wide text-slate-600 dark:border-white/[0.12] dark:bg-[#3E1603] dark:text-[#F4D9CA]">
+                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-slate-900/10 bg-slate-100 px-2.5 py-1 text-xs font-semibold tracking-wide text-slate-600 dark:border-amber-400/30 dark:bg-amber-950/60 dark:text-amber-200">
                       <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>COMING SOON</span>
                     </span>

@@ -13,6 +13,42 @@ const FEATURE_ICONS: Record<string, ComponentType<{className?: string}>> = {
   updates: RefreshCw,
 };
 
+const FEATURE_DARK_ACCENTS: Record<
+  string,
+  {card: string; indexText: string; iconBox: string}
+> = {
+  performance: {
+    card: 'dark:border-[#FF8A47]/25 dark:bg-gradient-to-br dark:from-[#2C1306]/92 dark:to-[#180A05]/95 dark:hover:border-[#FF8A47]/45',
+    indexText: 'dark:text-[#FFB58A]',
+    iconBox: 'dark:border-[#FF8A47]/28 dark:bg-[#E25303]/18 dark:text-[#FFB58A]',
+  },
+  hud: {
+    card: 'dark:border-amber-400/22 dark:bg-gradient-to-br dark:from-[#2A1906]/92 dark:to-[#180A05]/95 dark:hover:border-amber-400/45',
+    indexText: 'dark:text-amber-300',
+    iconBox: 'dark:border-amber-400/28 dark:bg-amber-500/15 dark:text-amber-300',
+  },
+  'mod-menu': {
+    card: 'dark:border-orange-300/22 dark:bg-gradient-to-br dark:from-[#27150A]/92 dark:to-[#180A05]/95 dark:hover:border-orange-300/45',
+    indexText: 'dark:text-orange-300',
+    iconBox: 'dark:border-orange-300/28 dark:bg-orange-500/15 dark:text-orange-200',
+  },
+  configs: {
+    card: 'dark:border-yellow-400/20 dark:bg-gradient-to-br dark:from-[#261B07]/92 dark:to-[#180A05]/95 dark:hover:border-yellow-400/40',
+    indexText: 'dark:text-amber-200',
+    iconBox: 'dark:border-yellow-400/25 dark:bg-yellow-500/15 dark:text-amber-200',
+  },
+  interface: {
+    card: 'dark:border-rose-400/22 dark:bg-gradient-to-br dark:from-[#2A1013]/92 dark:to-[#180A05]/95 dark:hover:border-rose-400/45',
+    indexText: 'dark:text-rose-300',
+    iconBox: 'dark:border-rose-400/28 dark:bg-rose-500/15 dark:text-rose-200',
+  },
+  updates: {
+    card: 'dark:border-[#FDBA74]/22 dark:bg-gradient-to-br dark:from-[#2B1408]/92 dark:to-[#180A05]/95 dark:hover:border-[#FDBA74]/45',
+    indexText: 'dark:text-[#FDBA74]',
+    iconBox: 'dark:border-[#FDBA74]/28 dark:bg-orange-400/15 dark:text-[#FDBA74]',
+  },
+};
+
 export function Features() {
   const shouldReduceMotion = useReducedMotion();
 
@@ -41,6 +77,7 @@ export function Features() {
           {FEATURES.map((feature, idx) => {
             const Icon = FEATURE_ICONS[feature.id] ?? Gauge;
             const delayClass = `cirrus-float-delay-${(idx % 5) + 1}`;
+            const darkAccent = FEATURE_DARK_ACCENTS[feature.id] ?? FEATURE_DARK_ACCENTS.performance;
             return (
               <div
                 key={feature.id}
@@ -58,14 +95,14 @@ export function Features() {
                     ease: [0.16, 1, 0.3, 1],
                   }}
                   whileHover={shouldReduceMotion ? undefined : {y: -3}}
-                  className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/15 bg-white/90 p-6 shadow-[0_12px_30px_rgba(15,23,42,0.05)] transition-colors duration-150 hover:border-[#E25303]/45 dark:border-white/[0.12] dark:bg-[#2E1001]/90 dark:shadow-[0_12px_30px_rgba(0,0,0,0.4)]"
+                  className={`flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/15 bg-white/90 p-6 shadow-[0_12px_30px_rgba(15,23,42,0.05)] transition-colors duration-150 hover:border-[#E25303]/45 dark:shadow-[0_12px_30px_rgba(0,0,0,0.45)] ${darkAccent.card}`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-4">
-                      <span className="font-mono text-xs font-semibold text-[#E25303] dark:text-[#FFB58A]">
+                      <span className={`font-mono text-xs font-semibold text-[#E25303] ${darkAccent.indexText}`}>
                         {feature.index}
                       </span>
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E25303]/15 bg-[#FFF3EC] text-[#E25303] dark:border-white/[0.12] dark:bg-[#3E1603] dark:text-[#FFB58A]">
+                      <div className={`flex h-9 w-9 items-center justify-center rounded-lg border border-[#E25303]/15 bg-[#FFF3EC] text-[#E25303] ${darkAccent.iconBox}`}>
                         <Icon className="h-4 w-4" aria-hidden="true" />
                       </div>
                     </div>

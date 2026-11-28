@@ -17,6 +17,9 @@ export interface ServerConfig {
     redirectUri: string;
     configured: boolean;
     botSecret: string | null;
+    botToken: string | null;
+    guildId: string;
+    guildJoinConfigured: boolean;
   };
   microsoft: {
     clientId: string | null;
@@ -24,18 +27,18 @@ export interface ServerConfig {
     redirectUri: string;
     tenantId: string;
     configured: boolean;
+    secretFormatLooksLikeId: boolean;
   };
   email: {
     from: string;
     supportInbox: string;
-    resendApiKey: string | null;
     smtpHost: string | null;
     smtpPort: number;
     smtpSecure: boolean;
     smtpUser: string | null;
     smtpPass: string | null;
     configured: boolean;
-    provider: 'smtp' | 'resend' | 'unconfigured';
+    provider: 'smtp' | 'unconfigured';
     allowDevPreview: boolean;
   };
   staff: {
@@ -45,6 +48,8 @@ export interface ServerConfig {
 }
 
 let devEphemeralSecret: string | null = null;
+const DEFAULT_MAPLE_DISCORD_GUILD_ID = '1569124808476856412';
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const INSECURE_SECRET_VALUES = new Set([
   'my_session_secret',
@@ -60,7 +65,14 @@ const INSECURE_SECRET_VALUES = new Set([
 
 function cleanEnv(value: string | undefined): string | null {
   if (!value) return null;
-  const trimmed = value.trim();
+  let trimmed = value.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
   if (!trimmed || trimmed === 'MY_APP_URL') return null;
   return trimmed;
 }
@@ -70,6 +82,11 @@ function isInsecureSecret(secret: string): boolean {
   if (INSECURE_SECRET_VALUES.has(secret.toLowerCase())) return true;
   if (/^(.)\1+$/.test(secret)) return true;
   return false;
+}
+
+function looksLikeMicrosoftSecretId(secret: string | null): boolean {
+  if (!secret) return false;
+  return UUID_PATTERN.test(secret);
 }
 
 function getDevEphemeralSecret(): string {
@@ -120,12 +137,15 @@ export function loadServerConfig(): ServerConfig {
   const discordRedirectUri =
     cleanEnv(process.env.DISCORD_REDIRECT_URI) ?? `${appUrl}/api/auth/discord/callback`;
   const discordBotSecret = cleanEnv(process.env.DISCORD_BOT_SECRET);
+  const discordBotToken = cleanEnv(process.env.DISCORD_BOT_TOKEN);
+  const discordGuildId = cleanEnv(process.env.DISCORD_GUILD_ID) ?? DEFAULT_MAPLE_DISCORD_GUILD_ID;
 
   const msClientId = cleanEnv(process.env.MICROSOFT_CLIENT_ID);
   const msClientSecret = cleanEnv(process.env.MICROSOFT_CLIENT_SECRET);
   const msRedirectUri =
     cleanEnv(process.env.MICROSOFT_REDIRECT_URI) ?? `${appUrl}/api/auth/microsoft/callback`;
   const msTenantId = cleanEnv(process.env.MICROSOFT_TENANT_ID) ?? 'common';
+  const msSecretLooksLikeId = looksLikeMicrosoftSecretId(msClientSecret);
 
   const smtpHost = cleanEnv(process.env.SMTP_HOST);
   const defaultSmtpPort = smtpHost === 'mail.privateemail.com' ? 465 : 587;
@@ -139,24 +159,14 @@ export function loadServerConfig(): ServerConfig {
   const emailFrom = cleanEnv(process.env.EMAIL_FROM) ?? defaultFromAddress;
   const supportInbox = cleanEnv(process.env.SUPPORT_INBOX_EMAIL) ?? smtpUser ?? 'support@mapleclient.net';
 
-  // Never use RESEND_API_KEY when SMTP is configured.
-  const resendApiKey = smtpHost ? null : cleanEnv(process.env.RESEND_API_KEY);
-
+  const requiresSmtpAuth =
+    smtpHost === 'mail.privateemail.com' ||
+    smtpHost === 'smtp.gmail.com' ||
+    Boolean(smtpUser);
   const smtpConfigured = Boolean(
-    smtpHost &&
-      (smtpHost === 'mail.privateemail.com'
-        ? smtpUser && smtpPass
-        : smtpUser
-          ? Boolean(smtpPass)
-          : true),
+    smtpHost && (requiresSmtpAuth ? Boolean(smtpUser && smtpPass) : true),
   );
-  const emailProvider: 'smtp' | 'resend' | 'unconfigured' = smtpHost
-    ? smtpConfigured
-      ? 'smtp'
-      : 'unconfigured'
-    : resendApiKey
-      ? 'resend'
-      : 'unconfigured';
+  const emailProvider: 'smtp' | 'unconfigured' = smtpConfigured ? 'smtp' : 'unconfigured';
 
   const rawStaffEmails = cleanEnv(process.env.STAFF_EMAILS) ?? '';
   const staffEmails = rawStaffEmails
@@ -181,6 +191,11 @@ export function loadServerConfig(): ServerConfig {
       redirectUri: discordRedirectUri,
       configured: Boolean(discordClientId && discordClientSecret),
       botSecret: discordBotSecret,
+      botToken: discordBotToken,
+      guildId: discordGuildId,
+      guildJoinConfigured: Boolean(
+        discordClientId && discordClientSecret && discordBotToken && discordGuildId,
+      ),
     },
     microsoft: {
       clientId: msClientId,
@@ -188,11 +203,11 @@ export function loadServerConfig(): ServerConfig {
       redirectUri: msRedirectUri,
       tenantId: msTenantId,
       configured: Boolean(msClientId && msClientSecret),
+      secretFormatLooksLikeId: msSecretLooksLikeId,
     },
     email: {
       from: emailFrom,
       supportInbox,
-      resendApiKey,
       smtpHost,
       smtpPort,
       smtpSecure,

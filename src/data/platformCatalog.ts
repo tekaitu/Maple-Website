@@ -1,59 +1,144 @@
-import {ShardsBundle} from '../types/platform';
+import type {ShardsBundle} from '../types/platform';
+
+export interface ShardsDiscountPhase {
+  id: 'launch-40' | 'mid-30' | 'late-20';
+  label: string;
+  windowLabel: string;
+  percent: 40 | 30 | 20;
+  startsAfterDays: number;
+  endsAfterDays: number | null;
+}
 
 /**
- * Proposed Maple Shards bundle allocations.
- * Maple Shards is an internal platform virtual currency (not a cryptocurrency).
- * Real-money pricing, regional rates, bonuses, and payment providers remain server-configurable.
+ * Staged Maple Shards Launch Discount Plan:
+ * - Starts at 40% OFF (Days 0-3)
+ * - Drops to 30% OFF after 3 days (Days 3-6)
+ * - Drops to 20% OFF after 6 days (Day 6+)
+ */
+export const SHARDS_DISCOUNT_LAUNCH_AT_MS = Date.UTC(2026, 10, 28, 0, 0, 0);
+
+export const SHARDS_DISCOUNT_SCHEDULE: ShardsDiscountPhase[] = [
+  {
+    id: 'launch-40',
+    label: 'Launch Flash Sale',
+    windowLabel: 'Now – Day 3',
+    percent: 40,
+    startsAfterDays: 0,
+    endsAfterDays: 3,
+  },
+  {
+    id: 'mid-30',
+    label: 'Early Bird Window',
+    windowLabel: 'After 3 Days',
+    percent: 30,
+    startsAfterDays: 3,
+    endsAfterDays: 6,
+  },
+  {
+    id: 'late-20',
+    label: 'Extended Launch Rate',
+    windowLabel: 'After 6 Days',
+    percent: 20,
+    startsAfterDays: 6,
+    endsAfterDays: null,
+  },
+];
+
+export interface ActiveShardsDiscountState {
+  activePercent: 40 | 30 | 20;
+  activePhase: ShardsDiscountPhase;
+  nextPhase: ShardsDiscountPhase | null;
+  daysUntilNextStep: number | null;
+  elapsedDays: number;
+}
+
+export function getActiveShardsDiscount(
+  nowInput: Date | number = Date.now(),
+): ActiveShardsDiscountState {
+  const nowMs = typeof nowInput === 'number' ? nowInput : nowInput.getTime();
+  const elapsedDays = Math.max(0, (nowMs - SHARDS_DISCOUNT_LAUNCH_AT_MS) / 86_400_000);
+
+  if (elapsedDays < 3) {
+    return {
+      activePercent: 40,
+      activePhase: SHARDS_DISCOUNT_SCHEDULE[0],
+      nextPhase: SHARDS_DISCOUNT_SCHEDULE[1],
+      daysUntilNextStep: Math.max(1, Math.ceil(3 - elapsedDays)),
+      elapsedDays,
+    };
+  }
+
+  if (elapsedDays < 6) {
+    return {
+      activePercent: 30,
+      activePhase: SHARDS_DISCOUNT_SCHEDULE[1],
+      nextPhase: SHARDS_DISCOUNT_SCHEDULE[2],
+      daysUntilNextStep: Math.max(1, Math.ceil(6 - elapsedDays)),
+      elapsedDays,
+    };
+  }
+
+  return {
+    activePercent: 20,
+    activePhase: SHARDS_DISCOUNT_SCHEDULE[2],
+    nextPhase: null,
+    daysUntilNextStep: null,
+    elapsedDays,
+  };
+}
+
+export function calculateDiscountedUsd(basePriceUsd: number, discountPercent: number): number {
+  const factor = (100 - discountPercent) / 100;
+  return Math.round(basePriceUsd * factor * 100) / 100;
+}
+
+export function formatUsdPrice(amountUsd: number): string {
+  return `$${amountUsd.toFixed(2)}`;
+}
+
+/**
+ * Official Maple Shards Currency Tiers (USD base pricing).
  */
 export const MAPLE_SHARDS_BUNDLES: ShardsBundle[] = [
   {
-    id: 'bundle-starter',
-    name: 'Starter',
-    baseShards: 500,
+    id: 'bundle-1200',
+    name: '1,200 Shards Pack',
+    baseShards: 1200,
     bonusShards: 0,
-    totalShards: 500,
-    description: 'Entry Maple Shards bundle for player rewards or gifting a friend.',
-    pricingStatus: 'configurable_pending_provider',
-    isFeatured: false,
-  },
-  {
-    id: 'bundle-explorer',
-    name: 'Explorer',
-    baseShards: 1100,
-    bonusShards: 100,
     totalShards: 1200,
-    description: 'Mid-tier Maple Shards bundle including +100 bonus Shards.',
+    basePriceUsd: 7.0,
+    description: 'Entry Maple Shards pack for cloaks, badges, and starter cosmetics.',
     pricingStatus: 'configurable_pending_provider',
-    isFeatured: true,
   },
   {
-    id: 'bundle-adventurer',
-    name: 'Adventurer',
-    baseShards: 2500,
-    bonusShards: 300,
-    totalShards: 2800,
-    description: 'Popular allocation with +300 bonus Maple Shards included.',
+    id: 'bundle-3000',
+    name: '3,000 Shards Pack',
+    baseShards: 3000,
+    bonusShards: 0,
+    totalShards: 3000,
+    basePriceUsd: 17.5,
+    description: 'Balanced pack for animated capes, wings, and custom nametags.',
     pricingStatus: 'configurable_pending_provider',
-    isFeatured: true,
   },
   {
-    id: 'bundle-champion',
-    name: 'Champion',
-    baseShards: 5200,
-    bonusShards: 800,
+    id: 'bundle-6000',
+    name: '6,000 Shards Pack',
+    baseShards: 6000,
+    bonusShards: 0,
     totalShards: 6000,
-    description: 'Expanded Maple Shards pack with +800 bonus Shards included.',
-    pricingStatus: 'configurable_pending_provider',
-    isFeatured: false,
-  },
-  {
-    id: 'bundle-legendary',
-    name: 'Legendary',
-    baseShards: 11000,
-    bonusShards: 2000,
-    totalShards: 13000,
-    description: 'Maximum Maple Shards tier with +2,000 configurable bonus Shards.',
+    basePriceUsd: 34.0,
+    description: 'Most popular tier built for full cosmetic sets and seasonal drops.',
     pricingStatus: 'configurable_pending_provider',
     isFeatured: true,
+  },
+  {
+    id: 'bundle-12000',
+    name: '12,000 Shards Pack',
+    baseShards: 12000,
+    bonusShards: 0,
+    totalShards: 12000,
+    basePriceUsd: 65.5,
+    description: 'Maximum value tier for collectors, gifting, and upcoming store launches.',
+    pricingStatus: 'configurable_pending_provider',
   },
 ];

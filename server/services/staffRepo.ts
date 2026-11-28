@@ -1063,25 +1063,29 @@ export async function verifyDiscordBotLinkCode(
       `SELECT id FROM linked_discord_identities WHERE user_id = $1`,
       [row.user_id],
     );
+    const botJoinStatus = guildVerified === 1 ? 'already_member' : 'authorization_required';
     if (existingForUser) {
       await tx.execute(
         `UPDATE linked_discord_identities
-         SET discord_user_id = $1, username = $2, global_name = $3, avatar_url = $4, guild_member_verified = $5, updated_at = $6
-         WHERE user_id = $7`,
+         SET discord_user_id = $1, username = $2, global_name = $3, avatar_url = $4,
+             guild_member_verified = $5, guild_join_status = $6, guild_join_updated_at = $7, updated_at = $8
+         WHERE user_id = $9`,
         [
           params.discordUserId,
           params.username,
           params.globalName?.trim() || params.username,
           params.avatarUrl ?? null,
           guildVerified,
+          botJoinStatus,
+          nowIso,
           nowIso,
           row.user_id,
         ],
       );
     } else {
       await tx.execute(
-        `INSERT INTO linked_discord_identities (id, user_id, discord_user_id, username, global_name, avatar_url, guild_member_verified, linked_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        `INSERT INTO linked_discord_identities (id, user_id, discord_user_id, username, global_name, avatar_url, guild_member_verified, guild_join_status, guild_join_updated_at, linked_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [
           `dsc_${crypto.randomUUID().replace(/-/g, '')}`,
           row.user_id,
@@ -1090,6 +1094,8 @@ export async function verifyDiscordBotLinkCode(
           params.globalName?.trim() || params.username,
           params.avatarUrl ?? null,
           guildVerified,
+          botJoinStatus,
+          nowIso,
           nowIso,
           nowIso,
         ],
