@@ -21,6 +21,7 @@ import {
   DiscordLinkCodeResult,
   GiftRecord,
   MapleAccount,
+  MaplePlusPlanId,
   PlatformCapabilities,
   ShardsTransaction,
   SupportTicketRecord,
@@ -60,6 +61,10 @@ interface PlatformContextValue {
   shardsModalOpen: boolean;
   openShardsModal: () => void;
   closeShardsModal: () => void;
+  maplePlusModalOpen: boolean;
+  openMaplePlusModal: () => void;
+  closeMaplePlusModal: () => void;
+  subscribeToMaplePlus: (planId: MaplePlusPlanId) => Promise<AuthResult>;
   account: MapleAccount | null;
   isLoadingAuth: boolean;
   capabilities: PlatformCapabilities;
@@ -181,6 +186,7 @@ function isAllowedOAuthOrigin(origin: string): boolean {
 export function PlatformProvider({children}: {children: ReactNode}) {
   const [route, setRoute] = useState<ParsedRoute>(() => parseLocation());
   const [shardsModalOpen, setShardsModalOpen] = useState<boolean>(() => isShardsLegacyPath());
+  const [maplePlusModalOpen, setMaplePlusModalOpen] = useState<boolean>(false);
   const [account, setAccount] = useState<MapleAccount | null>(null);
   const [transactions, setTransactions] = useState<ShardsTransaction[]>([]);
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
@@ -192,6 +198,8 @@ export function PlatformProvider({children}: {children: ReactNode}) {
 
   const openShardsModal = useCallback(() => setShardsModalOpen(true), []);
   const closeShardsModal = useCallback(() => setShardsModalOpen(false), []);
+  const openMaplePlusModal = useCallback(() => setMaplePlusModalOpen(true), []);
+  const closeMaplePlusModal = useCallback(() => setMaplePlusModalOpen(false), []);
 
   const refreshSession = useCallback(async () => {
     try {
@@ -665,6 +673,25 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     [],
   );
 
+  const subscribeToMaplePlus = useCallback(
+    async (planId: MaplePlusPlanId): Promise<AuthResult> => {
+      const res = await mapleApiRequest<{account: MapleAccount; message?: string}>(
+        '/api/v1/maple-plus/subscribe',
+        {
+          method: 'POST',
+          body: JSON.stringify({planId}),
+        },
+      );
+      if (!res.ok) {
+        return {ok: false, error: res.data.error ?? 'Could not activate Maple+ subscription.'};
+      }
+      setAccount(res.data.account);
+      void refreshSession();
+      return {ok: true, message: res.data.message ?? 'Maple+ subscription activated.'};
+    },
+    [refreshSession],
+  );
+
   const gifts = useMemo<GiftRecord[]>(() => [], []);
 
   const value = useMemo<PlatformContextValue>(
@@ -674,6 +701,10 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       shardsModalOpen,
       openShardsModal,
       closeShardsModal,
+      maplePlusModalOpen,
+      openMaplePlusModal,
+      closeMaplePlusModal,
+      subscribeToMaplePlus,
       account,
       isLoadingAuth,
       capabilities,
@@ -709,6 +740,10 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       shardsModalOpen,
       openShardsModal,
       closeShardsModal,
+      maplePlusModalOpen,
+      openMaplePlusModal,
+      closeMaplePlusModal,
+      subscribeToMaplePlus,
       account,
       isLoadingAuth,
       capabilities,

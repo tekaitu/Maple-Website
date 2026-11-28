@@ -22,6 +22,7 @@ export const siteConfig = {
   },
   assets: {
     logoMark: '/assets/aistudio/image_2026-11-23_185242642-removebg-preview_0f413fb0.webp',
+    maplePlusIcon: '/assets/aistudio/image_592b277a.png',
     heroBackdrop: '/assets/aistudio/2026-09-11_09.32.41_9d95d84b.webp',
     heroClientScreenshot: '/assets/aistudio/image_ce167d97.png',
     clientUiScreenshot: '/assets/aistudio/light-1600x900-home_4eff5773.png',

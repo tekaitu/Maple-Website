@@ -19,12 +19,12 @@ const HOW_TO_GET_SHARDS = [
   {
     icon: Gift,
     title: 'Official Bundles & Gift Codes',
-    body: 'Receive Shards via verified staff-issued grants, supporter bundles, or creator gift drops.',
+    body: "Receive Maple Leaf's via verified staff-issued grants, supporter bundles, or creator gift drops.",
   },
   {
     icon: Award,
     title: 'Beta Testing & Bug Bounties',
-    body: 'Approved Beta Testers who submit verified bug reports earn bonus Maple Shards rewards.',
+    body: "Approved Beta Testers who submit verified bug reports earn bonus Maple Leaf's rewards.",
   },
 ];
 
@@ -63,7 +63,7 @@ export function ShardsModal() {
                 id="shards-modal-title"
                 className="font-display text-lg font-extrabold tracking-tight text-slate-950 dark:text-white"
               >
-                Maple Shards
+                Maple Leaf&apos;s
               </h2>
               <p className="text-xs text-slate-600 dark:text-[#E8C5B3]">
                 Internal platform virtual currency · Not a cryptocurrency
@@ -74,7 +74,7 @@ export function ShardsModal() {
           <button
             type="button"
             onClick={closeShardsModal}
-            aria-label="Close Maple Shards window"
+            aria-label="Close Maple Leaf's window"
             className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-900/10 hover:text-slate-900 dark:text-[#C99B83] dark:hover:bg-white/10 dark:hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -86,15 +86,19 @@ export function ShardsModal() {
           <div>
             <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#E25303] dark:text-amber-300">
               <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{account ? `@${account.handle} Balance` : 'Maple Shards Wallet'}</span>
+              <span>
+                {account
+                  ? `${account.linkedMinecraft?.currentUsername ?? `@${account.handle}`} Balance`
+                  : "Maple Leaf's Wallet"}
+              </span>
             </span>
             {account ? (
               <p className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
-                {account.shardsBalance.toLocaleString()} Shards
+                {account.shardsBalance.toLocaleString()} Maple Leaf&apos;s
               </p>
             ) : (
               <p className="mt-1 text-xs font-medium text-slate-700 dark:text-[#F4D9CA]">
-                Sign in with Email or Microsoft to track your live Shards balance.
+                Sign in with Email or Microsoft to track your live Maple Leaf&apos;s balance.
               </p>
             )}
           </div>
@@ -111,11 +115,11 @@ export function ShardsModal() {
           </button>
         </div>
 
-        {/* How to Get Maple Shards */}
+        {/* How to Get Maple Leaf's */}
         <div className="mt-5">
           <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#C99B83]">
             <Sparkles className="h-3.5 w-3.5 text-[#E25303] dark:text-amber-300" aria-hidden="true" />
-            <span>How to Get Maple Shards</span>
+            <span>How to Get Maple Leaf&apos;s</span>
           </h3>
           <div className="mt-2.5 grid grid-cols-1 gap-2.5">
             {HOW_TO_GET_SHARDS.map((item) => {
@@ -186,7 +190,7 @@ export function ShardsModal() {
                 >
                   <div>
                     <span className="font-bold text-slate-950 dark:text-white">
-                      {bundle.totalShards.toLocaleString()} Shards
+                      {bundle.totalShards.toLocaleString()} Maple Leaf&apos;s
                     </span>
                     {bundle.isFeatured && (
                       <span className="ml-2 text-[11px] font-semibold text-[#E25303] dark:text-amber-300">
@@ -222,7 +226,7 @@ export function ShardsModal() {
             className="inline-flex items-center gap-1.5 font-semibold text-slate-600 transition-colors hover:text-[#E25303] dark:text-[#E8C5B3] dark:hover:text-white"
           >
             <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Need help with a Shards bundle? Contact Support</span>
+            <span>Need help with a Maple Leaf&apos;s bundle? Contact Support</span>
           </button>
 
           <button

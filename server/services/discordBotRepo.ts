@@ -29,6 +29,7 @@ type SnapshotQueryRow = {
   role: string;
   account_status: string;
   beta_access: number | boolean;
+  maple_plus_expires_at: string | null;
   shards_balance: number;
   pending_shards_balance: number;
   user_created_at: string;
@@ -76,6 +77,8 @@ export interface DiscordLinkedAccountSnapshot {
   role: 'player' | 'moderator' | 'staff' | 'admin';
   accountStatus: 'active' | 'suspended' | 'banned';
   betaAccess: boolean;
+  maplePlusActive: boolean;
+  maplePlusExpiresAtIso: string | null;
   shardsBalance: number;
   pendingShardsBalance: number;
   userCreatedAtIso: string;
@@ -472,6 +475,7 @@ export async function getDiscordLinkedAccountSnapshot(
        u.role AS role,
        u.account_status AS account_status,
        u.beta_access AS beta_access,
+       u.maple_plus_expires_at AS maple_plus_expires_at,
        u.shards_balance AS shards_balance,
        u.pending_shards_balance AS pending_shards_balance,
        u.created_at AS user_created_at,
@@ -496,6 +500,10 @@ export async function getDiscordLinkedAccountSnapshot(
   if (!row) return null;
 
   const guildMemberVerified = toBool(row.guild_member_verified);
+  const maplePlusExpiresAtIso = row.maple_plus_expires_at ?? null;
+  const maplePlusActive = Boolean(
+    maplePlusExpiresAtIso && Date.parse(maplePlusExpiresAtIso) > Date.now(),
+  );
   return {
     userId: row.user_id,
     handle: row.handle,
@@ -503,6 +511,8 @@ export async function getDiscordLinkedAccountSnapshot(
     role: normalizeRole(row.role),
     accountStatus: normalizeStatus(row.account_status),
     betaAccess: toBool(row.beta_access),
+    maplePlusActive,
+    maplePlusExpiresAtIso,
     shardsBalance: Number(row.shards_balance ?? 0),
     pendingShardsBalance: Number(row.pending_shards_balance ?? 0),
     userCreatedAtIso: row.user_created_at,
@@ -577,7 +587,7 @@ export async function getDiscordLinkedRewardsSnapshot(
       title: 'Minecraft Java Linked Perk',
       status: account.minecraftVerified ? 'unlocked' : 'pending_link',
       detail: account.minecraftVerified
-        ? `Verified IGN: ${account.minecraftUsername} — eligible for in-client Shards & cosmetics sync.`
+        ? `Verified IGN: ${account.minecraftUsername} — eligible for in-client Maple Leaf's & cosmetics sync.`
         : 'Link your Microsoft / Minecraft Java account on mapleclient.net/account/minecraft to qualify.',
     },
     {
@@ -591,7 +601,7 @@ export async function getDiscordLinkedRewardsSnapshot(
       title: 'Email Security Verification',
       status: account.emailVerified ? 'unlocked' : 'pending_link',
       detail: account.emailVerified
-        ? 'Verified Maple email — eligible for official event & Shards notifications.'
+        ? "Verified Maple email — eligible for official event & Maple Leaf's notifications."
         : 'Verify your email in your Maple Account dashboard to receive reward alerts.',
     },
   ];

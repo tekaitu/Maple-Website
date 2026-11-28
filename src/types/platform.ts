@@ -79,6 +79,27 @@ export interface LinkedMinecraftIdentity {
 
 export type MapleUserRole = 'player' | 'moderator' | 'staff' | 'admin';
 export type MapleAccountStatus = 'active' | 'suspended' | 'banned';
+export type MaplePlusPlanId = '1m' | '6m' | '12m';
+
+export interface MaplePlusPlan {
+  id: MaplePlusPlanId;
+  label: string;
+  months: number;
+  monthlyPriceUsd: number;
+  totalPriceUsd: number;
+  discountBadge?: string;
+  popular?: boolean;
+}
+
+export interface PanelAccessEmailRecord {
+  email: string;
+  role: MapleUserRole;
+  grantedByHandle: string | null;
+  createdAtIso: string;
+  linkedUserId: string | null;
+  linkedHandle: string | null;
+  linkedMinecraftUsername: string | null;
+}
 
 export interface MapleAccount {
   id: string;
@@ -88,6 +109,9 @@ export interface MapleAccount {
   role: MapleUserRole;
   accountStatus: MapleAccountStatus;
   betaAccess: boolean;
+  maplePlusActive: boolean;
+  maplePlusPlanId: MaplePlusPlanId | null;
+  maplePlusExpiresAtIso: string | null;
   createdAtIso: string;
   authProviders: AuthProviderRecord[];
   linkedDiscord: LinkedDiscordIdentity | null;
@@ -156,6 +180,9 @@ export interface StaffPlayerSummary {
   role: MapleUserRole;
   accountStatus: MapleAccountStatus;
   betaAccess: boolean;
+  maplePlusActive: boolean;
+  maplePlusPlanId: MaplePlusPlanId | null;
+  maplePlusExpiresAtIso: string | null;
   shardsBalance: number;
   pendingShardsBalance: number;
   createdAtIso: string;
@@ -196,6 +223,7 @@ export interface StaffOverviewStats {
   suspendedPlayers: number;
   bannedPlayers: number;
   betaTesters: number;
+  maplePlusSubscribersCount: number;
   discordLinkedCount: number;
   minecraftLinkedCount: number;
   totalPaymentsCount: number;

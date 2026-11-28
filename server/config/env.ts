@@ -22,6 +22,7 @@ export interface ServerConfig {
     guildId: string;
     discordLinkedRoleId: string | null;
     minecraftLinkedRoleId: string | null;
+    maplePlusRoleId: string | null;
     guildJoinConfigured: boolean;
     botInteractionsConfigured: boolean;
   };
@@ -149,6 +150,7 @@ export function loadServerConfig(): ServerConfig {
   const minecraftLinkedRoleId =
     cleanEnv(process.env.DISCORD_MINECRAFT_LINKED_ROLE_ID) ??
     cleanEnv(process.env.MINECRAFT_LINKED_ROLE_ID);
+  const maplePlusRoleId = cleanEnv(process.env.DISCORD_MAPLE_PLUS_ROLE_ID);
 
   const msClientId = cleanEnv(process.env.MICROSOFT_CLIENT_ID);
   const msClientSecret = cleanEnv(process.env.MICROSOFT_CLIENT_SECRET);
@@ -206,6 +208,7 @@ export function loadServerConfig(): ServerConfig {
       guildId: discordGuildId,
       discordLinkedRoleId,
       minecraftLinkedRoleId,
+      maplePlusRoleId,
       guildJoinConfigured: Boolean(
         discordClientId && discordClientSecret && discordBotToken && discordGuildId,
       ),

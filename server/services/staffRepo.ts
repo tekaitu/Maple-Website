@@ -3,8 +3,13 @@ import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
 import {
   getAccountViewByUserId,
+  isMaplePlusActive,
   isStaffRole,
+  isValidEmail,
+  MAPLE_PLUS_PLAN_CONFIG,
+  normalizeMaplePlusPlanId,
   type MapleAccountStatus,
+  type MaplePlusPlanId,
   type MapleUserRole,
 } from './accountRepo.ts';
 
@@ -26,6 +31,7 @@ export interface StaffOverviewStats {
   totalShardsIssued: number;
   openTicketsCount: number;
   inProgressTicketsCount: number;
+  maplePlusSubscribersCount: number;
 }
 
 export interface StaffPlayerSummary {
@@ -36,6 +42,9 @@ export interface StaffPlayerSummary {
   role: MapleUserRole;
   accountStatus: MapleAccountStatus;
   betaAccess: boolean;
+  maplePlusActive: boolean;
+  maplePlusPlanId: MaplePlusPlanId | null;
+  maplePlusExpiresAtIso: string | null;
   shardsBalance: number;
   pendingShardsBalance: number;
   createdAtIso: string;
@@ -288,6 +297,11 @@ export async function getStaffOverview(db: MapleDatabase): Promise<StaffOverview
      FROM support_tickets`,
   );
 
+  const maplePlusCount = await db.queryOne<{cnt: number | string}>(
+    `SELECT COUNT(*) AS cnt FROM maple_users WHERE maple_plus_expires_at IS NOT NULL AND maple_plus_expires_at > $1`,
+    [new Date().toISOString()],
+  );
+
   return {
     totalPlayers: Number(userCounts?.total_players ?? 0),
     activePlayers: Number(userCounts?.active_players ?? 0),
@@ -303,6 +317,7 @@ export async function getStaffOverview(db: MapleDatabase): Promise<StaffOverview
     totalShardsIssued: Number(userCounts?.total_shards ?? 0),
     openTicketsCount: Number(ticketAgg?.open_count ?? 0),
     inProgressTicketsCount: Number(ticketAgg?.in_progress_count ?? 0),
+    maplePlusSubscribersCount: Number(maplePlusCount?.cnt ?? 0),
   };
 }
 
@@ -314,6 +329,8 @@ interface PlayerSummaryRow extends Record<string, unknown> {
   role: string;
   account_status: string;
   beta_access: number | boolean;
+  maple_plus_plan_id: string | null;
+  maple_plus_expires_at: string | null;
   shards_balance: number;
   pending_shards_balance: number;
   created_at: string;
@@ -328,6 +345,7 @@ interface PlayerSummaryRow extends Record<string, unknown> {
 }
 
 function mapPlayerSummary(row: PlayerSummaryRow): StaffPlayerSummary {
+  const maplePlusActive = isMaplePlusActive(row.maple_plus_expires_at);
   return {
     id: row.id,
     handle: row.handle,
@@ -336,6 +354,9 @@ function mapPlayerSummary(row: PlayerSummaryRow): StaffPlayerSummary {
     role: normalizeRole(row.role),
     accountStatus: normalizeAccountStatus(row.account_status),
     betaAccess: toBool(row.beta_access),
+    maplePlusActive,
+    maplePlusPlanId: maplePlusActive ? normalizeMaplePlusPlanId(row.maple_plus_plan_id) : null,
+    maplePlusExpiresAtIso: maplePlusActive ? row.maple_plus_expires_at : null,
     shardsBalance: Number(row.shards_balance ?? 0),
     pendingShardsBalance: Number(row.pending_shards_balance ?? 0),
     createdAtIso: row.created_at,
@@ -357,7 +378,8 @@ export async function listPlayersForStaff(
   const rows = await db.queryAll<PlayerSummaryRow>(
     `SELECT
        u.id, u.handle, u.primary_email, u.email_verified, u.role, u.account_status,
-       u.beta_access, u.shards_balance, u.pending_shards_balance, u.created_at, u.updated_at, u.staff_note,
+       u.beta_access, u.maple_plus_plan_id, u.maple_plus_expires_at,
+       u.shards_balance, u.pending_shards_balance, u.created_at, u.updated_at, u.staff_note,
        d.username AS discord_username, d.discord_user_id, d.guild_member_verified,
        m.current_username AS minecraft_username, m.minecraft_uuid,
        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > $1) AS active_sessions_count
@@ -397,7 +419,8 @@ export async function getPlayerDetailForStaff(
   const row = await db.queryOne<PlayerSummaryRow>(
     `SELECT
        u.id, u.handle, u.primary_email, u.email_verified, u.role, u.account_status,
-       u.beta_access, u.shards_balance, u.pending_shards_balance, u.created_at, u.updated_at, u.staff_note,
+       u.beta_access, u.maple_plus_plan_id, u.maple_plus_expires_at,
+       u.shards_balance, u.pending_shards_balance, u.created_at, u.updated_at, u.staff_note,
        d.username AS discord_username, d.discord_user_id, d.guild_member_verified,
        m.current_username AS minecraft_username, m.minecraft_uuid,
        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > $1) AS active_sessions_count
@@ -459,6 +482,7 @@ export async function updatePlayerByStaff(
     role?: MapleUserRole;
     accountStatus?: MapleAccountStatus;
     betaAccess?: boolean;
+    maplePlusAction?: 'grant_1m' | 'grant_6m' | 'grant_12m' | 'revoke';
     staffNote?: string | null;
     shardsDelta?: number;
     shardsReason?: string;
@@ -471,10 +495,13 @@ export async function updatePlayerByStaff(
     role: string;
     account_status: string;
     beta_access: number | boolean;
+    maple_plus_plan_id: string | null;
+    maple_plus_expires_at: string | null;
     shards_balance: number;
     staff_note: string | null;
   }>(
-    `SELECT id, handle, primary_email, role, account_status, beta_access, shards_balance, staff_note
+    `SELECT id, handle, primary_email, role, account_status, beta_access,
+            maple_plus_plan_id, maple_plus_expires_at, shards_balance, staff_note
      FROM maple_users WHERE id = $1`,
     [params.targetUserId],
   );
@@ -503,7 +530,7 @@ export async function updatePlayerByStaff(
     ? Math.trunc(params.shardsDelta)
     : 0;
   if (Math.abs(delta) > 1_000_000) {
-    return {ok: false, status: 400, error: 'Shards adjustment cannot exceed 1,000,000 per action.'};
+    return {ok: false, status: 400, error: "Maple Leaf's adjustment cannot exceed 1,000,000 per action."};
   }
 
   const nextRole = params.role ?? normalizeRole(target.role);
@@ -514,14 +541,44 @@ export async function updatePlayerByStaff(
       ? (params.staffNote ? params.staffNote.trim().slice(0, 1000) : null)
       : target.staff_note;
   const nextBalance = Math.max(0, Number(target.shards_balance ?? 0) + delta);
-  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  let nextMaplePlusPlanId = target.maple_plus_plan_id;
+  let nextMaplePlusExpiresAt = target.maple_plus_expires_at;
+  if (params.maplePlusAction === 'revoke') {
+    nextMaplePlusPlanId = null;
+    nextMaplePlusExpiresAt = null;
+  } else if (
+    params.maplePlusAction === 'grant_1m' ||
+    params.maplePlusAction === 'grant_6m' ||
+    params.maplePlusAction === 'grant_12m'
+  ) {
+    const planKey = params.maplePlusAction.replace('grant_', '') as MaplePlusPlanId;
+    const plan = MAPLE_PLUS_PLAN_CONFIG[planKey];
+    const currentExpiryMs = target.maple_plus_expires_at ? Date.parse(target.maple_plus_expires_at) : 0;
+    const baseMs = Number.isFinite(currentExpiryMs) && currentExpiryMs > nowMs ? currentExpiryMs : nowMs;
+    nextMaplePlusPlanId = plan.id;
+    nextMaplePlusExpiresAt = new Date(baseMs + plan.durationDays * 86_400_000).toISOString();
+  }
 
   await db.transaction(async (tx) => {
     await tx.execute(
       `UPDATE maple_users
-       SET role = $1, account_status = $2, beta_access = $3, staff_note = $4, shards_balance = $5, updated_at = $6
-       WHERE id = $7`,
-      [nextRole, nextStatus, nextBeta, nextNote, nextBalance, nowIso, target.id],
+       SET role = $1, account_status = $2, beta_access = $3, staff_note = $4,
+           shards_balance = $5, maple_plus_plan_id = $6, maple_plus_expires_at = $7, updated_at = $8
+       WHERE id = $9`,
+      [
+        nextRole,
+        nextStatus,
+        nextBeta,
+        nextNote,
+        nextBalance,
+        nextMaplePlusPlanId,
+        nextMaplePlusExpiresAt,
+        nowIso,
+        target.id,
+      ],
     );
 
     if (nextStatus !== 'active') {
@@ -546,7 +603,7 @@ export async function updatePlayerByStaff(
           target.handle,
           target.primary_email,
           delta >= 0 ? 'staff-grant' : 'staff-deduct',
-          delta >= 0 ? 'Staff Shards Grant' : 'Staff Shards Adjustment',
+          delta >= 0 ? "Staff Maple Leaf's Grant" : "Staff Maple Leaf's Adjustment",
           delta,
           (params.shardsReason ?? '').trim().slice(0, 300) || 'Manual staff balance adjustment',
           params.actorUserId,
@@ -697,7 +754,7 @@ export async function clearPlayerShardsByStaff(
 
   const detail = await getPlayerDetailForStaff(db, txResult.targetId);
   if (!detail) {
-    return {ok: false, status: 404, error: 'Player not found after clearing Shards balance.'};
+    return {ok: false, status: 404, error: "Player not found after clearing Maple Leaf's balance."};
   }
 
   return {ok: true, player: detail, auditLog: txResult.auditLog};
@@ -857,7 +914,7 @@ export async function createPaymentRecordByStaff(
   const shardsAmount = Math.trunc(params.shardsAmount);
   const amountCents = Math.max(0, Math.trunc(params.amountCents));
   if (!Number.isFinite(shardsAmount) || shardsAmount === 0) {
-    return {ok: false, status: 400, error: 'Shards amount must be a non-zero integer.'};
+    return {ok: false, status: 400, error: "Maple Leaf's amount must be a non-zero integer."};
   }
 
   const nowIso = new Date().toISOString();
@@ -878,7 +935,7 @@ export async function createPaymentRecordByStaff(
         user.handle,
         user.primary_email,
         params.bundleId.trim().slice(0, 64) || 'custom-bundle',
-        params.bundleName.trim().slice(0, 80) || 'Maple Shards Bundle',
+        params.bundleName.trim().slice(0, 80) || "Maple Leaf's Bundle",
         shardsAmount,
         amountCents,
         (params.currency || 'USD').trim().toUpperCase().slice(0, 8),
@@ -1369,4 +1426,149 @@ export async function saveStaffAccessibilityPreferences(
     updatedAtIso: nowIso,
   };
 }
+
+export interface PanelAccessEmailRecord {
+  email: string;
+  role: MapleUserRole;
+  grantedByHandle: string | null;
+  createdAtIso: string;
+  linkedUserId: string | null;
+  linkedHandle: string | null;
+  linkedMinecraftUsername: string | null;
+}
+
+export async function listPanelAccessEmails(db: MapleDatabase): Promise<PanelAccessEmailRecord[]> {
+  const rows = await db.queryAll<{
+    email_lower: string;
+    role: string;
+    granted_by_handle: string | null;
+    created_at: string;
+    linked_user_id: string | null;
+    linked_handle: string | null;
+    linked_minecraft_username: string | null;
+  }>(
+    `SELECT p.email_lower, p.role, p.granted_by_handle, p.created_at,
+            u.id AS linked_user_id, u.handle AS linked_handle,
+            m.current_username AS linked_minecraft_username
+     FROM panel_access_emails p
+     LEFT JOIN maple_users u ON u.primary_email_lower = p.email_lower
+     LEFT JOIN linked_minecraft_identities m ON m.user_id = u.id
+     ORDER BY p.created_at DESC`,
+  );
+
+  return rows.map((row) => ({
+    email: row.email_lower,
+    role: normalizeRole(row.role),
+    grantedByHandle: row.granted_by_handle ?? null,
+    createdAtIso: row.created_at,
+    linkedUserId: row.linked_user_id ?? null,
+    linkedHandle: row.linked_handle ?? null,
+    linkedMinecraftUsername: row.linked_minecraft_username ?? null,
+  }));
+}
+
+export async function grantPanelAccessByEmail(
+  db: MapleDatabase,
+  config: ServerConfig,
+  params: {
+    actorUserId: string;
+    actorHandle: string;
+    actorRole: MapleUserRole;
+    email: string;
+    role: 'moderator' | 'staff' | 'admin';
+  },
+): Promise<{ok: true; entries: PanelAccessEmailRecord[]} | {ok: false; status: number; error: string}> {
+  if (!isStaffRole(params.actorRole)) {
+    return {ok: false, status: 403, error: 'Panel permissions are required.'};
+  }
+  const emailLower = params.email.trim().toLowerCase();
+  if (!isValidEmail(emailLower)) {
+    return {ok: false, status: 400, error: 'Enter a valid email address.'};
+  }
+  if (params.role === 'admin' && params.actorRole !== 'admin') {
+    return {ok: false, status: 403, error: 'Only admins can grant admin Panel access.'};
+  }
+  if (config.staff.emails.includes(emailLower) && params.role !== 'admin') {
+    return {ok: false, status: 400, error: 'This root admin email is managed via server configuration.'};
+  }
+
+  const nowIso = new Date().toISOString();
+  await db.transaction(async (tx) => {
+    await tx.execute(
+      `INSERT INTO panel_access_emails (email_lower, role, granted_by_user_id, granted_by_handle, created_at)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (email_lower) DO UPDATE SET
+         role = EXCLUDED.role,
+         granted_by_user_id = EXCLUDED.granted_by_user_id,
+         granted_by_handle = EXCLUDED.granted_by_handle,
+         created_at = EXCLUDED.created_at`,
+      [emailLower, params.role, params.actorUserId, params.actorHandle, nowIso],
+    );
+
+    await tx.execute(
+      `UPDATE maple_users
+       SET role = $1, updated_at = $2
+       WHERE primary_email_lower = $3`,
+      [params.role, nowIso, emailLower],
+    );
+  });
+
+  const entries = await listPanelAccessEmails(db);
+  return {ok: true, entries};
+}
+
+export async function revokePanelAccessByEmail(
+  db: MapleDatabase,
+  config: ServerConfig,
+  params: {
+    actorUserId: string;
+    actorRole: MapleUserRole;
+    email: string;
+  },
+): Promise<{ok: true; entries: PanelAccessEmailRecord[]} | {ok: false; status: number; error: string}> {
+  if (!isStaffRole(params.actorRole)) {
+    return {ok: false, status: 403, error: 'Panel permissions are required.'};
+  }
+  const emailLower = params.email.trim().toLowerCase();
+  if (!isValidEmail(emailLower)) {
+    return {ok: false, status: 400, error: 'Enter a valid email address.'};
+  }
+  if (config.staff.emails.includes(emailLower)) {
+    return {ok: false, status: 400, error: 'Root server administrator emails cannot be revoked here.'};
+  }
+
+  const targetUser = await db.queryOne<{id: string; role: string}>(
+    `SELECT id, role FROM maple_users WHERE primary_email_lower = $1`,
+    [emailLower],
+  );
+  if (targetUser && targetUser.id === params.actorUserId) {
+    return {ok: false, status: 400, error: 'You cannot revoke your own Panel access.'};
+  }
+  if (targetUser && normalizeRole(targetUser.role) === 'admin' && params.actorRole !== 'admin') {
+    return {ok: false, status: 403, error: 'Only admins can revoke admin Panel access.'};
+  }
+
+  const existingGrant = await db.queryOne<{role: string}>(
+    `SELECT role FROM panel_access_emails WHERE email_lower = $1`,
+    [emailLower],
+  );
+  if (existingGrant && normalizeRole(existingGrant.role) === 'admin' && params.actorRole !== 'admin') {
+    return {ok: false, status: 403, error: 'Only admins can revoke admin Panel access.'};
+  }
+
+  const nowIso = new Date().toISOString();
+  await db.transaction(async (tx) => {
+    await tx.execute(`DELETE FROM panel_access_emails WHERE email_lower = $1`, [emailLower]);
+    if (targetUser) {
+      await tx.execute(
+        `UPDATE maple_users SET role = 'player', updated_at = $1 WHERE id = $2`,
+        [nowIso, targetUser.id],
+      );
+    }
+  });
+
+  const entries = await listPanelAccessEmails(db);
+  return {ok: true, entries};
+}
+
 

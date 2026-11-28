@@ -14,6 +14,7 @@ import {
   revokeAllUserSessions,
   revokeSessionByToken,
   SESSION_TTL_SECONDS,
+  subscribeMaplePlus,
   unlinkDiscordIdentity,
   unlinkMinecraftIdentity,
   updateHandle,
@@ -533,6 +534,7 @@ export function registerAuthAndAccountRoutes(
             discordUserId: existingDiscord.discord_user_id,
             removeDiscordLinked: true,
             removeMinecraftLinked: true,
+            removeMaplePlus: true,
             fetchImpl: discordFetch,
           }).catch(() => null);
         }
@@ -571,6 +573,37 @@ export function registerAuthAndAccountRoutes(
       } catch (error) {
         console.error('Minecraft unlink error:', error);
         res.status(500).json({error: 'Unable to disconnect Microsoft / Minecraft account.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/maple-plus/subscribe',
+    csrfMiddleware,
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {planId?: unknown};
+        const rawPlanId = typeof body.planId === 'string' ? body.planId : '';
+        const result = await subscribeMaplePlus(db, req.mapleSession!.userId, rawPlanId);
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+
+        if (result.account.linkedDiscord) {
+          await syncMapleDiscordRoles(db, config, req.mapleSession!.userId, {
+            fetchImpl: discordFetch,
+          }).catch(() => null);
+        }
+
+        res.json({
+          account: result.account,
+          message: `Maple+ (${result.planLabel}) is now active on your account.`,
+        });
+      } catch (error) {
+        console.error('Maple+ subscribe error:', error);
+        res.status(500).json({error: 'Unable to activate Maple+ subscription.'});
       }
     },
   );

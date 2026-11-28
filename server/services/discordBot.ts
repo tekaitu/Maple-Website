@@ -63,7 +63,7 @@ export const DISCORD_SLASH_COMMANDS: DiscordSlashCommandDefinition[] = [
   {
     name: 'rewards',
     type: 1,
-    description: 'View your verified Maple Shards balance, grants, and eligible account rewards.',
+    description: "View your verified Maple Leaf's balance, grants, and eligible account rewards.",
   },
   {
     name: 'verify',
@@ -353,6 +353,7 @@ export async function handleDiscordInteraction(deps: {
         discordUserId: invoker.discordUserId,
         removeDiscordLinked: true,
         removeMinecraftLinked: true,
+        removeMaplePlus: true,
         fetchImpl,
       }).catch(() => null);
 
@@ -491,13 +492,18 @@ export async function handleDiscordInteraction(deps: {
     }
 
     return ephemeralMessage({
-      title: `Maple Profile · @${snapshot.handle}`,
+      title: `Maple Profile · ${snapshot.minecraftUsername ? `${snapshot.minecraftUsername} (@${snapshot.handle})` : `@${snapshot.handle}`}`,
       color: MAPLE_BRAND_COLOR,
       thumbnail: {url: invoker.avatarUrl},
       fields: [
         {
-          name: 'Maple Shards',
-          value: `${snapshot.shardsBalance.toLocaleString()} Shards`,
+          name: "Maple Leaf's",
+          value: `${snapshot.shardsBalance.toLocaleString()} Maple Leaf's`,
+          inline: true,
+        },
+        {
+          name: 'Maple+ Status',
+          value: snapshot.maplePlusActive ? 'Active' : 'Standard',
           inline: true,
         },
         {
@@ -539,7 +545,7 @@ export async function handleDiscordInteraction(deps: {
       return ephemeralMessage({
         title: 'Link Required to View Rewards',
         description:
-          'Run `/link` to connect your Discord account to your Maple Account so Maple Client can check your verified Shards balance and eligible rewards.',
+          "Run `/link` to connect your Discord account to your Maple Account so Maple Client can check your verified Maple Leaf's balance and eligible rewards.",
         color: MAPLE_WARNING_COLOR,
         footer: buildMapleFooter(),
       });
@@ -559,21 +565,21 @@ export async function handleDiscordInteraction(deps: {
         ? rewards.recentCredits
             .map(
               (c) =>
-                `• **${c.bundleName}** (+${c.shardsAmount.toLocaleString()} Shards · ${
+                `• **${c.bundleName}** (+${c.shardsAmount.toLocaleString()} Maple Leaf's · ${
                   c.shardsCredited ? 'Credited' : 'Pending'
                 })`,
             )
             .join('\n')
-        : 'No Shards grants or bundle credits recorded yet.';
+        : "No Maple Leaf's grants or bundle credits recorded yet.";
 
     return ephemeralMessage({
-      title: `Maple Rewards & Shards · @${rewards.account.handle}`,
+      title: `Maple Rewards & Maple Leaf's · @${rewards.account.handle}`,
       description: `All balances and reward eligibilities below are verified directly from your Maple Account database record.`,
       color: MAPLE_BRAND_COLOR,
       fields: [
         {
           name: 'Verified Balance',
-          value: `**${rewards.account.shardsBalance.toLocaleString()}** Shards` +
+          value: `**${rewards.account.shardsBalance.toLocaleString()}** Maple Leaf's` +
             (rewards.account.pendingShardsBalance > 0
               ? ` (${rewards.account.pendingShardsBalance.toLocaleString()} pending)`
               : ''),

@@ -5,18 +5,19 @@ import {
   ClipboardList,
   Coins,
   CreditCard,
+  Crown,
   Inbox,
-  KeyRound,
-  Lock,
   Plus,
   RefreshCw,
   Search,
   Send,
   Shield,
   Trash2,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
+import {MaplePlusBadge} from '../components/MaplePlusBadge';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {
   calculateDiscountedUsd,
@@ -27,6 +28,7 @@ import type {
   AdminAuditLogRecord,
   MapleAccountStatus,
   MapleUserRole,
+  PanelAccessEmailRecord,
   PaymentStatus,
   StaffOverviewStats,
   StaffPaymentRecord,
@@ -36,7 +38,7 @@ import type {
   SupportTicketStatus,
 } from '../types/platform';
 
-type StaffSection = 'payments' | 'players' | 'support' | 'audit';
+type StaffSection = 'payments' | 'players' | 'support' | 'audit' | 'access';
 
 function formatMoney(cents: number, currency: string): string {
   const amount = cents / 100;
@@ -47,14 +49,10 @@ export function StaffPage() {
   const {account, isLoadingAuth, navigate, refreshSession} = usePlatform();
 
   const [section, setSection] = useState<StaffSection>('payments');
-  const [staffStatus, setStaffStatus] = useState<{
-    isStaff: boolean;
-    hasExistingStaff: boolean;
-    passcodeConfigured: boolean;
-  } | null>(null);
-  const [claimPasscode, setClaimPasscode] = useState('');
-  const [claimFeedback, setClaimFeedback] = useState<{ok: boolean; text: string} | null>(null);
-  const [claiming, setClaiming] = useState(false);
+  const [panelAccessEntries, setPanelAccessEntries] = useState<PanelAccessEmailRecord[]>([]);
+  const [rootAccessEmails, setRootAccessEmails] = useState<string[]>([]);
+  const [accessEmailInput, setAccessEmailInput] = useState('');
+  const [accessRoleInput, setAccessRoleInput] = useState<'moderator' | 'staff' | 'admin'>('staff');
 
   const [overview, setOverview] = useState<StaffOverviewStats | null>(null);
 
@@ -114,17 +112,16 @@ export function StaffPage() {
     account !== null &&
     (account.role === 'admin' || account.role === 'staff' || account.role === 'moderator');
 
-  const loadStaffStatus = useCallback(async () => {
-    if (!account) return;
+  const loadPanelAccess = useCallback(async () => {
     const res = await mapleApiRequest<{
-      isStaff: boolean;
-      hasExistingStaff: boolean;
-      passcodeConfigured: boolean;
-    }>('/api/v1/staff/status');
+      entries: PanelAccessEmailRecord[];
+      rootEmails: string[];
+    }>('/api/v1/staff/panel-access');
     if (res.ok) {
-      setStaffStatus(res.data);
+      setPanelAccessEntries(res.data.entries);
+      setRootAccessEmails(res.data.rootEmails ?? []);
     }
-  }, [account]);
+  }, []);
 
   const loadOverview = useCallback(async () => {
     const res = await mapleApiRequest<{stats: StaffOverviewStats}>('/api/v1/staff/overview');
@@ -197,12 +194,9 @@ export function StaffPage() {
       loadPlayers(),
       loadTickets(),
       loadAuditLogs(),
+      loadPanelAccess(),
     ]);
-  }, [isStaff, loadOverview, loadPayments, loadPlayers, loadTickets, loadAuditLogs]);
-
-  useEffect(() => {
-    void loadStaffStatus();
-  }, [loadStaffStatus]);
+  }, [isStaff, loadOverview, loadPayments, loadPlayers, loadTickets, loadAuditLogs, loadPanelAccess]);
 
   useEffect(() => {
     if (isStaff) {
@@ -235,23 +229,59 @@ export function StaffPage() {
     }
   };
 
-  const handleClaimStaff = async (event: FormEvent) => {
+  const handleGrantPanelAccess = async (event: FormEvent) => {
     event.preventDefault();
-    setClaimFeedback(null);
-    setClaiming(true);
+    if (!accessEmailInput.trim()) return;
+    setBusy(true);
+    setActionFeedback(null);
     try {
-      const res = await mapleApiRequest<{account: unknown}>('/api/v1/staff/claim', {
-        method: 'POST',
-        body: JSON.stringify({passcode: claimPasscode}),
-      });
+      const res = await mapleApiRequest<{entries: PanelAccessEmailRecord[]}>(
+        '/api/v1/staff/panel-access',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            email: accessEmailInput.trim(),
+            role: accessRoleInput,
+          }),
+        },
+      );
       if (!res.ok) {
-        setClaimFeedback({ok: false, text: res.data.error ?? 'Staff authorization failed.'});
+        setActionFeedback({ok: false, text: res.data.error ?? 'Could not grant panel access.'});
         return;
       }
-      await refreshSession();
-      await loadStaffStatus();
+      setPanelAccessEntries(res.data.entries);
+      const grantedEmail = accessEmailInput.trim();
+      setAccessEmailInput('');
+      setActionFeedback({
+        ok: true,
+        text: `Granted Panel (${accessRoleInput}) access to ${grantedEmail}.`,
+      });
+      await loadPlayers();
     } finally {
-      setClaiming(false);
+      setBusy(false);
+    }
+  };
+
+  const handleRevokePanelAccess = async (email: string) => {
+    setBusy(true);
+    setActionFeedback(null);
+    try {
+      const res = await mapleApiRequest<{entries: PanelAccessEmailRecord[]}>(
+        '/api/v1/staff/panel-access',
+        {
+          method: 'DELETE',
+          body: JSON.stringify({email}),
+        },
+      );
+      if (!res.ok) {
+        setActionFeedback({ok: false, text: res.data.error ?? 'Could not revoke panel access.'});
+        return;
+      }
+      setPanelAccessEntries(res.data.entries);
+      setActionFeedback({ok: true, text: `Revoked Panel access for ${email}.`});
+      await loadPlayers();
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -291,7 +321,7 @@ export function StaffPage() {
         body: JSON.stringify({
           playerIdentifier: newPayIdent,
           bundleId: bundle?.id ?? 'custom-bundle',
-          bundleName: bundle?.name ? `${bundle.name} Bundle` : 'Custom Shards Bundle',
+          bundleName: bundle?.name ? `${bundle.name} Bundle` : "Custom Maple Leaf's Bundle",
           shardsAmount: Number.parseInt(newPayShards, 10) || 0,
           amountCents,
           currency: 'USD',
@@ -328,6 +358,7 @@ export function StaffPage() {
     staffNote?: string | null;
     shardsDelta?: number;
     shardsReason?: string;
+    maplePlusAction?: 'grant_1m' | 'grant_6m' | 'grant_12m' | 'revoke';
   }) => {
     if (!selectedPlayer) return;
     setBusy(true);
@@ -348,6 +379,9 @@ export function StaffPage() {
       setPlayerNoteDraft(res.data.player.staffNote ?? '');
       setActionFeedback({ok: true, text: `Updated @${res.data.player.handle}.`});
       await Promise.all([loadPlayers(), loadPayments(), loadOverview()]);
+      if (selectedPlayer.id === account?.id) {
+        await refreshSession();
+      }
     } finally {
       setBusy(false);
     }
@@ -391,7 +425,7 @@ export function StaffPage() {
       if (!res.ok) {
         setActionFeedback({
           ok: false,
-          text: res.data.error ?? 'Could not clear Maple Shards balance.',
+          text: res.data.error ?? "Could not clear Maple Leaf's balance.",
         });
         return;
       }
@@ -410,7 +444,7 @@ export function StaffPage() {
         ok: true,
         text:
           res.data.message ??
-          `Cleared Maple Shards balance for @${res.data.player.handle} (now 0 Shards).`,
+          `Cleared Maple Leaf's balance for @${res.data.player.handle} (now 0 Maple Leaf's).`,
       });
       await Promise.all([loadOverview(), loadPlayers(), loadAuditLogs()]);
       await refreshSession();
@@ -476,101 +510,32 @@ export function StaffPage() {
     return (
       <section className="py-16">
         <div className="mx-auto max-w-4xl px-4 text-center text-sm text-slate-600 dark:text-[#E8C5B3]">
-          Checking staff credentials...
+          Loading...
         </div>
       </section>
     );
   }
 
-  if (!account) {
+  if (!account || !isStaff) {
     return (
-      <section className="py-16">
-        <div className="mx-auto max-w-md rounded-2xl border border-slate-900/10 bg-white/95 p-6 text-center shadow-sm dark:border-white/15 dark:bg-[#2E1001]/90">
-          <Lock className="mx-auto h-7 w-7 text-[#E25303] dark:text-[#FFB58A]" />
-          <h1 className="mt-3 font-display text-xl font-extrabold text-slate-950 dark:text-white">
-            Maple Panel
+      <section className="py-20 sm:py-28">
+        <div className="mx-auto max-w-md px-4 text-center">
+          <p className="font-mono text-5xl font-extrabold text-[#E25303] dark:text-[#FFB58A]">
+            404
+          </p>
+          <h1 className="mt-3 font-display text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+            Page not found
           </h1>
-          <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
-            Sign in with an authorized staff account to manage payments, players, and email support
-            tickets.
+          <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+            The page you are looking for does not exist or may have been moved.
           </p>
           <button
             type="button"
-            onClick={() => navigate('account')}
-            className="mt-5 rounded-xl bg-[#E25303] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-white dark:text-black"
+            onClick={() => navigate('home')}
+            className="mt-6 rounded-xl bg-[#E25303] px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
           >
-            Sign In to Maple Account
+            Back to Home
           </button>
-        </div>
-      </section>
-    );
-  }
-
-  if (!isStaff) {
-    return (
-      <section className="py-16">
-        <div className="mx-auto max-w-md rounded-2xl border border-slate-900/10 bg-white/95 p-6 shadow-sm dark:border-white/15 dark:bg-[#2E1001]/90">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#E25303] dark:text-[#FFB58A]">
-            <Shield className="h-4 w-4" />
-            <span>Staff Authorization</span>
-          </div>
-          <h1 className="mt-2 font-display text-xl font-extrabold text-slate-950 dark:text-white">
-            Panel Access Required
-          </h1>
-          <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
-            Signed in as <strong className="font-mono">@{account.handle}</strong> (role:{' '}
-            <span className="font-mono">{account.role}</span>).
-            {staffStatus && !staffStatus.hasExistingStaff && !staffStatus.passcodeConfigured
-              ? ' No staff administrators have been configured yet — claim initial admin access below.'
-              : ' Enter your staff authorization passcode or contact an existing admin.'}
-          </p>
-
-          {claimFeedback && (
-            <div
-              className={`mt-4 rounded-xl border p-3 text-xs ${
-                claimFeedback.ok
-                  ? 'border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
-                  : 'border-red-500/30 bg-red-50 text-red-700 dark:bg-red-950/45 dark:text-red-300'
-              }`}
-            >
-              {claimFeedback.text}
-            </div>
-          )}
-
-          <form onSubmit={(e) => void handleClaimStaff(e)} className="mt-4 space-y-3">
-            {(!staffStatus || staffStatus.passcodeConfigured || staffStatus.hasExistingStaff) && (
-              <div>
-                <label
-                  htmlFor="staff-passcode"
-                  className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
-                >
-                  Admin Staff Passcode
-                </label>
-                <input
-                  id="staff-passcode"
-                  type="password"
-                  value={claimPasscode}
-                  onChange={(e) => setClaimPasscode(e.target.value)}
-                  placeholder="Enter ADMIN_STAFF_PASSCODE"
-                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
-                />
-              </div>
-            )}
-            <button
-              type="submit"
-              disabled={claiming}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#E25303] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-60 dark:bg-white dark:text-black"
-            >
-              <KeyRound className="h-3.5 w-3.5" />
-              <span>
-                {claiming
-                  ? 'Authorizing...'
-                  : staffStatus && !staffStatus.hasExistingStaff && !staffStatus.passcodeConfigured
-                    ? 'Claim Initial Admin Role'
-                    : 'Verify Staff Access'}
-              </span>
-            </button>
-          </form>
         </div>
       </section>
     );
@@ -624,13 +589,13 @@ export function StaffPage() {
                 {overview.totalPlayers.toLocaleString()}
               </p>
               <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
-                {overview.betaTesters} beta · {overview.suspendedPlayers + overview.bannedPlayers} restricted
+                {overview.betaTesters} beta · {overview.maplePlusSubscribersCount} Maple+ · {overview.suspendedPlayers + overview.bannedPlayers} restricted
               </p>
             </div>
 
             <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#2E1001]/90">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
-                Shards in Circulation
+                Maple Leaf&apos;s in Circulation
               </p>
               <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
                 {overview.totalShardsIssued.toLocaleString()}
@@ -675,6 +640,7 @@ export function StaffPage() {
                 {id: 'players' as const, label: 'Players', icon: Users},
                 {id: 'support' as const, label: 'Support Inbox', icon: Inbox},
                 {id: 'audit' as const, label: 'Audit Logs', icon: ClipboardList},
+                {id: 'access' as const, label: 'Panel Access', icon: UserPlus},
               ].map((item) => {
                 const Icon = item.icon;
                 const active = section === item.id;
@@ -793,7 +759,7 @@ export function StaffPage() {
                       required
                       value={newPayShards}
                       onChange={(e) => setNewPayShards(e.target.value)}
-                      placeholder="Shards amount"
+                      placeholder="Maple Leaf's amount"
                       className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
                     />
                     <input
@@ -833,7 +799,7 @@ export function StaffPage() {
                       onChange={(e) => setNewPayStatus(e.target.value as PaymentStatus)}
                       className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
                     >
-                      <option value="completed">completed (credits Shards)</option>
+                      <option value="completed">completed (credits Maple Leaf&apos;s)</option>
                       <option value="pending">pending</option>
                       <option value="disputed">disputed</option>
                       <option value="failed">failed</option>
@@ -861,7 +827,7 @@ export function StaffPage() {
                         <tr>
                           <th className="px-3.5 py-2.5">Payment</th>
                           <th className="px-3.5 py-2.5">Player</th>
-                          <th className="px-3.5 py-2.5 text-right">Shards</th>
+                          <th className="px-3.5 py-2.5 text-right">Maple Leaf&apos;s</th>
                           <th className="px-3.5 py-2.5 text-right">Amount</th>
                           <th className="px-3.5 py-2.5">Status</th>
                         </tr>
@@ -972,7 +938,7 @@ export function StaffPage() {
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-slate-500 dark:text-[#C99B83]">Shards Allocation</dt>
+                            <dt className="text-slate-500 dark:text-[#C99B83]">Maple Leaf&apos;s Allocation</dt>
                             <dd className="font-mono font-bold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
                               {selectedPayment.shardsAmount.toLocaleString()} (
                               {selectedPayment.shardsCredited ? 'credited' : 'not credited'})
@@ -1088,7 +1054,7 @@ export function StaffPage() {
                         <tr>
                           <th className="px-3.5 py-2.5">Player</th>
                           <th className="px-3.5 py-2.5">Links</th>
-                          <th className="px-3.5 py-2.5 text-right">Shards</th>
+                          <th className="px-3.5 py-2.5 text-right">Maple Leaf&apos;s</th>
                           <th className="px-3.5 py-2.5">Role / Status</th>
                         </tr>
                       </thead>
@@ -1104,10 +1070,12 @@ export function StaffPage() {
                             }`}
                           >
                             <td className="px-3.5 py-2.5">
-                              <p className="font-semibold text-slate-950 dark:text-white">
-                                @{pl.handle}
+                              <p className="inline-flex items-center gap-1.5 font-semibold text-slate-950 dark:text-white">
+                                <span>{pl.minecraftUsername ?? `@${pl.handle}`}</span>
+                                {pl.maplePlusActive && <MaplePlusBadge sizeClassName="h-4 w-4" />}
                               </p>
                               <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
+                                {pl.minecraftUsername ? `@${pl.handle} · ` : ''}
                                 {pl.email ?? 'Microsoft OAuth'}
                               </p>
                             </td>
@@ -1132,17 +1100,24 @@ export function StaffPage() {
                     {!selectedPlayer ? (
                       <p className="text-xs text-slate-500 dark:text-[#C99B83]">
                         Select a player to view linked Discord/Minecraft profiles, moderate status,
-                        toggle beta access, adjust Shards, or revoke sessions.
+                        toggle beta access, manage Maple+, adjust Maple Leaf&apos;s, or revoke
+                        sessions.
                       </p>
                     ) : (
                       <div className="space-y-4">
                         <div className="flex items-start justify-between gap-2 border-b border-slate-900/10 pb-3 dark:border-white/10">
                           <div>
-                            <h2 className="font-display text-lg font-bold text-slate-950 dark:text-white">
-                              @{selectedPlayer.handle}
+                            <h2 className="flex items-center gap-1.5 font-display text-lg font-bold text-slate-950 dark:text-white">
+                              <span>
+                                {selectedPlayer.minecraftUsername ?? `@${selectedPlayer.handle}`}
+                              </span>
+                              {selectedPlayer.maplePlusActive && (
+                                <MaplePlusBadge sizeClassName="h-5 w-5" />
+                              )}
                             </h2>
                             <p className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
-                              {selectedPlayer.id} · {selectedPlayer.activeSessionsCount} active sessions
+                              @{selectedPlayer.handle} · {selectedPlayer.id} ·{' '}
+                              {selectedPlayer.activeSessionsCount} active sessions
                             </p>
                           </div>
                           <button
@@ -1219,11 +1194,63 @@ export function StaffPage() {
                           </div>
                         )}
 
+                        <div className="rounded-lg border border-amber-500/25 bg-amber-50/70 p-3 text-xs dark:border-amber-400/25 dark:bg-[#251203]">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <p className="flex items-center gap-1.5 font-bold text-slate-950 dark:text-white">
+                                <Crown className="h-3.5 w-3.5 text-amber-600 dark:text-amber-300" />
+                                <span>Maple+ Membership</span>
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+                                {selectedPlayer.maplePlusActive && selectedPlayer.maplePlusExpiresAtIso
+                                  ? `Active (${selectedPlayer.maplePlusPlanId?.toUpperCase() ?? 'PLUS'}) until ${new Date(selectedPlayer.maplePlusExpiresAtIso).toLocaleDateString()}`
+                                  : 'Not subscribed'}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="mt-2.5 flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleUpdatePlayer({maplePlusAction: 'grant_1m'})}
+                              className="rounded-lg border border-amber-600/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-400/30 dark:bg-[#381402] dark:text-amber-200"
+                            >
+                              Grant 1M
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleUpdatePlayer({maplePlusAction: 'grant_6m'})}
+                              className="rounded-lg border border-amber-600/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-400/30 dark:bg-[#381402] dark:text-amber-200"
+                            >
+                              Grant 6M
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleUpdatePlayer({maplePlusAction: 'grant_12m'})}
+                              className="rounded-lg border border-amber-600/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-400/30 dark:bg-[#381402] dark:text-amber-200"
+                            >
+                              Grant 12M
+                            </button>
+                            {selectedPlayer.maplePlusActive && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleUpdatePlayer({maplePlusAction: 'revoke'})}
+                                className="rounded-lg border border-red-500/30 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 dark:bg-red-950/40 dark:text-red-300"
+                              >
+                                Revoke
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
                         <div className="rounded-lg border border-slate-900/10 bg-slate-50 p-3 text-xs dark:border-white/10 dark:bg-[#160701]">
                           <p className="flex items-center gap-1.5 font-bold text-slate-950 dark:text-white">
                             <Coins className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FFB58A]" />
                             <span>
-                              Adjust Shards (Current: {selectedPlayer.shardsBalance.toLocaleString()})
+                              Adjust Maple Leaf&apos;s (Current: {selectedPlayer.shardsBalance.toLocaleString()})
                             </span>
                           </p>
                           <div className="mt-2 flex flex-col gap-2">
@@ -1265,7 +1292,7 @@ export function StaffPage() {
                                 <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
                                   Current balance:{' '}
                                   <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
-                                    {selectedPlayer.shardsBalance.toLocaleString()} Shards
+                                    {selectedPlayer.shardsBalance.toLocaleString()} Maple Leaf&apos;s
                                   </span>
                                 </p>
                               </div>
@@ -1280,7 +1307,7 @@ export function StaffPage() {
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/35 bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-400"
                               >
                                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Clear All Maple Shards</span>
+                                <span>Clear All Maple Leaf&apos;s</span>
                               </button>
                             </div>
                           </div>
@@ -1325,7 +1352,7 @@ export function StaffPage() {
                                 >
                                   <div className="flex items-center justify-between gap-2 font-mono">
                                     <span className="font-semibold text-red-700 dark:text-red-300">
-                                      -{log.amountRemoved.toLocaleString()} Shards ({log.previousBalance.toLocaleString()} → {log.newBalance.toLocaleString()})
+                                      -{log.amountRemoved.toLocaleString()} Maple Leaf&apos;s ({log.previousBalance.toLocaleString()} → {log.newBalance.toLocaleString()})
                                     </span>
                                     <span className="text-slate-500 dark:text-[#C99B83]">
                                       by @{log.actorHandle}
@@ -1618,6 +1645,132 @@ export function StaffPage() {
                 </div>
               </div>
             )}
+            {section === 'access' && (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-slate-900/10 bg-white/95 p-5 dark:border-white/12 dark:bg-[#2E1001]/90">
+                  <h2 className="font-display text-base font-bold text-slate-950 dark:text-white">
+                    Grant Panel Access by Email
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+                    Panel access is hidden from ordinary players and granted exclusively to emails
+                    added here. Existing accounts with that email receive immediate access; new
+                    registrations receive it automatically.
+                  </p>
+                  <form
+                    onSubmit={(e) => void handleGrantPanelAccess(e)}
+                    className="mt-4 flex flex-wrap items-center gap-2.5"
+                  >
+                    <input
+                      type="email"
+                      required
+                      value={accessEmailInput}
+                      onChange={(e) => setAccessEmailInput(e.target.value)}
+                      placeholder="member@example.com"
+                      className="min-w-[240px] flex-1 rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    />
+                    <select
+                      value={accessRoleInput}
+                      onChange={(e) =>
+                        setAccessRoleInput(e.target.value as 'moderator' | 'staff' | 'admin')
+                      }
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    >
+                      <option value="moderator">Moderator</option>
+                      <option value="staff">Staff</option>
+                      {account.role === 'admin' && <option value="admin">Admin</option>}
+                    </select>
+                    <button
+                      type="submit"
+                      disabled={busy || !accessEmailInput.trim()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-50 dark:bg-white dark:text-black"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Grant Access</span>
+                    </button>
+                  </form>
+                </div>
+
+                {rootAccessEmails.length > 0 && (
+                  <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 text-xs dark:border-white/12 dark:bg-[#2E1001]/90">
+                    <p className="font-bold text-slate-950 dark:text-white">
+                      Root Admin Emails (Configured)
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {rootAccessEmails.map((em) => (
+                        <span
+                          key={em}
+                          className="rounded-lg border border-slate-900/10 bg-slate-50 px-2.5 py-1 font-mono text-[11px] text-slate-700 dark:border-white/10 dark:bg-[#160701] dark:text-[#F4D9CA]"
+                        >
+                          {em}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 dark:border-white/12 dark:bg-[#2E1001]/90">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#C99B83]">
+                      <tr>
+                        <th className="px-3.5 py-2.5">Email</th>
+                        <th className="px-3.5 py-2.5">Account</th>
+                        <th className="px-3.5 py-2.5">Role</th>
+                        <th className="px-3.5 py-2.5">Granted By</th>
+                        <th className="px-3.5 py-2.5 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-900/10 dark:divide-white/10">
+                      {panelAccessEntries.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={5}
+                            className="px-4 py-8 text-center text-slate-500 dark:text-[#C99B83]"
+                          >
+                            No additional emails have been granted Panel access yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        panelAccessEntries.map((entry) => {
+                          const cannotRevoke =
+                            entry.email.toLowerCase() === account.email?.toLowerCase() ||
+                            (entry.role === 'admin' && account.role !== 'admin');
+                          return (
+                            <tr
+                              key={entry.email}
+                              className="hover:bg-slate-50 dark:hover:bg-[#381402]/50"
+                            >
+                              <td className="px-3.5 py-2.5 font-mono text-slate-950 dark:text-white">
+                                {entry.email}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-slate-600 dark:text-[#E8C5B3]">
+                                {entry.linkedHandle ? `@${entry.linkedHandle}` : 'Pending signup'}
+                              </td>
+                              <td className="px-3.5 py-2.5 font-mono text-[11px] font-semibold uppercase text-[#E25303] dark:text-[#FFB58A]">
+                                {entry.role}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-slate-600 dark:text-[#E8C5B3]">
+                                @{entry.grantedByHandle} ·{' '}
+                                {new Date(entry.createdAtIso).toLocaleDateString()}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right">
+                                <button
+                                  type="button"
+                                  disabled={busy || cannotRevoke}
+                                  onClick={() => void handleRevokePanelAccess(entry.email)}
+                                  className="rounded-lg border border-red-500/30 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100 disabled:opacity-40 dark:bg-red-950/40 dark:text-red-300"
+                                >
+                                  Revoke
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -1649,7 +1802,7 @@ export function StaffPage() {
                     id="clear-shards-dialog-title"
                     className="font-display text-base font-extrabold text-slate-950 dark:text-white"
                   >
-                    Clear All Maple Shards
+                    Clear All Maple Leaf&apos;s
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-[#C99B83]">
                     Target account: <strong className="font-mono">@{selectedPlayer.handle}</strong>
@@ -1674,17 +1827,17 @@ export function StaffPage() {
               <div className="flex items-center justify-between">
                 <span className="text-slate-600 dark:text-[#E8C5B3]">Current Balance</span>
                 <span className="font-mono font-extrabold tabular-nums text-slate-950 dark:text-white">
-                  {selectedPlayer.shardsBalance.toLocaleString()} Shards
+                  {selectedPlayer.shardsBalance.toLocaleString()} Maple Leaf&apos;s
                 </span>
               </div>
               <div className="mt-1.5 flex items-center justify-between">
                 <span className="text-slate-600 dark:text-[#E8C5B3]">Balance After Clearing</span>
                 <span className="font-mono font-extrabold tabular-nums text-red-700 dark:text-red-300">
-                  0 Shards
+                  0 Maple Leaf&apos;s
                 </span>
               </div>
               <p className="mt-2.5 text-[11px] leading-relaxed text-red-800 dark:text-red-200">
-                This permanently removes all Maple Shards from @{selectedPlayer.handle}&apos;s
+                This permanently removes all Maple Leaf&apos;s from @{selectedPlayer.handle}&apos;s
                 balance and records an immutable entry in the staff audit log.
               </p>
             </div>
@@ -1727,7 +1880,7 @@ export function StaffPage() {
                   className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-400"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{busy ? 'Clearing...' : 'Confirm Clear All Maple Shards'}</span>
+                  <span>{busy ? 'Clearing...' : "Confirm Clear All Maple Leaf's"}</span>
                 </button>
               </div>
             </form>

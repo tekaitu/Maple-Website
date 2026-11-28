@@ -1764,7 +1764,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       });
       assert.equal(grantRes.status, 201);
 
-      // 6. /profile returns verified handle & Shards balance without leaking email/secrets
+      // 6. /profile returns verified handle & Maple Leaf's balance without leaking email/secrets
       const profileRes = await postInteraction(u, {
         type: 2,
         guild_id: botCfg.discord.guildId,
@@ -1773,11 +1773,11 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       });
       assert.equal(profileRes.status, 200);
       assert.match(profileRes.text, /@SlashPlayer/);
-      assert.match(profileRes.text, /3,000 Shards/);
+      assert.match(profileRes.text, /3,000 Maple Leaf's/);
       assert.equal(profileRes.text.includes('slash@mapleclient.net'), false);
       assert.equal(profileRes.text.includes('test-discord-bot-token'), false);
 
-      // 7. /rewards reads real backend Shards & payment records, ignoring tampered options
+      // 7. /rewards reads real backend Maple Leaf's & payment records, ignoring tampered options
       const rewardsRes = await postInteraction(u, {
         type: 2,
         guild_id: botCfg.discord.guildId,
@@ -1788,7 +1788,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         } as unknown as Record<string, unknown>,
       });
       assert.equal(rewardsRes.status, 200);
-      assert.match(rewardsRes.text, /\*\*3,000\*\* Shards/);
+      assert.match(rewardsRes.text, /\*\*3,000\*\* Maple Leaf's/);
       assert.match(rewardsRes.text, /Builder Pack/);
       assert.equal(rewardsRes.text.includes('999999'), false);
 
@@ -2142,7 +2142,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     const adminEmail = 'admin@mapleclient.net';
     const adminPass = 'AdminPass!123';
 
-    // Register & login as staff email + claim staff access -> verify 0 Shards granted on any login/claim
+    // Register & login as configured root staff email -> auto-granted admin with 0 Maple Leaf's
     const adminReg = await apiFetch(baseUrl, adminJar, '/api/v1/auth/register', {
       method: 'POST',
       body: JSON.stringify({
@@ -2152,15 +2152,20 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       }),
     });
     assert.equal(adminReg.status, 201);
+    assert.equal((adminReg.json.account as {role: string}).role, 'admin');
     assert.equal((adminReg.json.account as {shardsBalance: number}).shardsBalance, 0);
 
+    // Public staff passcode claim endpoint is disabled and returns 404
     const adminClaim = await apiFetch(baseUrl, adminJar, '/api/v1/staff/claim', {
       method: 'POST',
       body: JSON.stringify({passcode: 'staff-passcode-999'}),
     });
-    assert.equal(adminClaim.status, 200);
-    assert.equal((adminClaim.json.account as {role: string}).role, 'admin');
-    assert.equal((adminClaim.json.account as {shardsBalance: number}).shardsBalance, 0);
+    assert.equal(adminClaim.status, 404);
+
+    // Staff status returns 200 for authorized admin
+    const adminStatus = await apiFetch(baseUrl, adminJar, '/api/v1/staff/status');
+    assert.equal(adminStatus.status, 200);
+    assert.equal((adminStatus.json as {isStaff: boolean}).isStaff, true);
 
     await apiFetch(baseUrl, adminJar, '/api/v1/auth/logout', {method: 'POST'});
     const adminRelogin = await apiFetch(baseUrl, adminJar, '/api/v1/auth/login', {
@@ -2477,6 +2482,218 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       assert.equal(resetPrefs.reducedMotion, false);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      await db.close();
+    }
+  });
+
+  await t.test('29. Maple+ subscriptions (pricing/extension/admin) & hidden Panel email-only access control', async () => {
+    const cfg = buildTestConfig({
+      staff: {
+        emails: ['rootowner@mapleclient.net'],
+        adminPasscode: 'staff-passcode-999',
+      },
+    });
+    const db = createDatabase(cfg);
+    await runMigrations(db);
+    const created = await createMapleApp({
+      config: cfg,
+      db,
+      skipFrontend: true,
+    });
+    const srv = await new Promise<ReturnType<typeof created.app.listen>>((resolve) => {
+      const s = created.app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+
+    try {
+      // 1. Register root owner & ordinary player
+      const rootJar = new CookieJar();
+      const rootReg = await apiFetch(url, rootJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'RootOwner',
+          email: 'rootowner@mapleclient.net',
+          password: 'RootPassword!1',
+        }),
+      });
+      assert.equal(rootReg.status, 201);
+      assert.equal((rootReg.json.account as {role: string}).role, 'admin');
+
+      const playerJar = new CookieJar();
+      const playerReg = await apiFetch(url, playerJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'NormalPlayer',
+          email: 'normalplayer@mapleclient.net',
+          password: 'PlayerPassword!1',
+        }),
+      });
+      assert.equal(playerReg.status, 201);
+      assert.equal((playerReg.json.account as {role: string}).role, 'player');
+      const playerUserId = (playerReg.json.account as {id: string}).id;
+
+      // 2. Guest & normal player see 404 on /staff/status and /staff/claim, and 401/403 on /panel-access
+      const guestStatus = await fetch(`${url}/api/v1/staff/status`);
+      assert.equal(guestStatus.status, 404);
+      const guestClaim = await fetch(`${url}/api/v1/staff/claim`, {method: 'POST'});
+      assert.equal(guestClaim.status, 404);
+      const guestPanelAccess = await fetch(`${url}/api/v1/staff/panel-access`);
+      assert.equal(guestPanelAccess.status, 401);
+
+      const playerStatus = await apiFetch(url, playerJar, '/api/v1/staff/status');
+      assert.equal(playerStatus.status, 404);
+      const playerClaim = await apiFetch(url, playerJar, '/api/v1/staff/claim', {
+        method: 'POST',
+        body: JSON.stringify({passcode: 'anything'}),
+      });
+      assert.equal(playerClaim.status, 404);
+      const playerPanelAccess = await apiFetch(url, playerJar, '/api/v1/staff/panel-access');
+      assert.equal(playerPanelAccess.status, 403);
+
+      // 3. Grant Panel access by email to an already-registered player (promotes immediately)
+      const grantExisting = await apiFetch(url, rootJar, '/api/v1/staff/panel-access', {
+        method: 'POST',
+        body: JSON.stringify({email: 'NormalPlayer@mapleclient.net', role: 'staff'}),
+      });
+      assert.equal(grantExisting.status, 201);
+
+      const promotedMe = await apiFetch(url, playerJar, '/api/v1/auth/me');
+      assert.equal(promotedMe.status, 200);
+      assert.equal((promotedMe.json.account as {role: string}).role, 'staff');
+
+      // Promoted staff can list panel access, but cannot grant/revoke admin role
+      const staffList = await apiFetch(url, playerJar, '/api/v1/staff/panel-access');
+      assert.equal(staffList.status, 200);
+      const staffGrantAdmin = await apiFetch(url, playerJar, '/api/v1/staff/panel-access', {
+        method: 'POST',
+        body: JSON.stringify({email: 'someoneelse@mapleclient.net', role: 'admin'}),
+      });
+      assert.equal(staffGrantAdmin.status, 403);
+
+      // 4. Grant Panel access by email before user registers -> auto-promoted on signup
+      const grantFuture = await apiFetch(url, rootJar, '/api/v1/staff/panel-access', {
+        method: 'POST',
+        body: JSON.stringify({email: 'futuremod@mapleclient.net', role: 'moderator'}),
+      });
+      assert.equal(grantFuture.status, 201);
+
+      const futureModJar = new CookieJar();
+      const futureReg = await apiFetch(url, futureModJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'FutureMod',
+          email: 'futuremod@mapleclient.net',
+          password: 'FuturePassword!1',
+        }),
+      });
+      assert.equal(futureReg.status, 201);
+      assert.equal((futureReg.json.account as {role: string}).role, 'moderator');
+
+      // 5. Revoke Panel access -> demotes existing user back to player
+      const revokeRes = await apiFetch(url, rootJar, '/api/v1/staff/panel-access', {
+        method: 'DELETE',
+        body: JSON.stringify({email: 'normalplayer@mapleclient.net'}),
+      });
+      assert.equal(revokeRes.status, 200);
+
+      const demotedMe = await apiFetch(url, playerJar, '/api/v1/auth/me');
+      assert.equal((demotedMe.json.account as {role: string}).role, 'player');
+      const demotedAccess = await apiFetch(url, playerJar, '/api/v1/staff/panel-access');
+      assert.equal(demotedAccess.status, 403);
+
+      // 6. Maple+ Subscriptions: guest denied (401), invalid plan rejected (400), authoritative prices
+      const guestSub = await fetch(`${url}/api/v1/maple-plus/subscribe`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'maple-web',
+        },
+        body: JSON.stringify({planId: '1m'}),
+      });
+      assert.equal(guestSub.status, 401);
+
+      const invalidPlan = await apiFetch(url, playerJar, '/api/v1/maple-plus/subscribe', {
+        method: 'POST',
+        body: JSON.stringify({planId: '99m'}),
+      });
+      assert.equal(invalidPlan.status, 400);
+
+      const sub1m = await apiFetch(url, playerJar, '/api/v1/maple-plus/subscribe', {
+        method: 'POST',
+        body: JSON.stringify({planId: '1m'}),
+      });
+      assert.equal(sub1m.status, 200);
+      const acct1m = sub1m.json.account as {
+        maplePlusActive: boolean;
+        maplePlusPlanId: string | null;
+        maplePlusExpiresAtIso: string | null;
+      };
+      assert.equal(acct1m.maplePlusActive, true);
+      assert.equal(acct1m.maplePlusPlanId, '1m');
+      assert.ok(acct1m.maplePlusExpiresAtIso);
+      const exp1m = Date.parse(acct1m.maplePlusExpiresAtIso!);
+
+      const sub6m = await apiFetch(url, playerJar, '/api/v1/maple-plus/subscribe', {
+        method: 'POST',
+        body: JSON.stringify({planId: '6m'}),
+      });
+      assert.equal(sub6m.status, 200);
+      const acct6m = sub6m.json.account as typeof acct1m;
+      assert.equal(acct6m.maplePlusPlanId, '6m');
+      assert.ok(Date.parse(acct6m.maplePlusExpiresAtIso!) > exp1m);
+
+      const sub12m = await apiFetch(url, playerJar, '/api/v1/maple-plus/subscribe', {
+        method: 'POST',
+        body: JSON.stringify({planId: '12m'}),
+      });
+      assert.equal(sub12m.status, 200);
+      assert.equal((sub12m.json.account as typeof acct1m).maplePlusPlanId, '12m');
+
+      const paymentsRes = await apiFetch(url, rootJar, '/api/v1/staff/payments');
+      assert.equal(paymentsRes.status, 200);
+      const recordedPrices = (
+        paymentsRes.json.payments as {bundleId: string; amountCents: number; shardsAmount: number}[]
+      )
+        .filter((p) => p.bundleId.startsWith('maple-plus-'))
+        .map((p) => [p.bundleId, p.amountCents, p.shardsAmount]);
+      assert.deepEqual(recordedPrices.sort(), [
+        ['maple-plus-12m', 4788, 0],
+        ['maple-plus-1m', 599, 0],
+        ['maple-plus-6m', 3234, 0],
+      ]);
+
+      // 7. Admin can revoke & grant Maple+ on a player directly from Panel
+      const staffRevokePlus = await apiFetch(
+        url,
+        rootJar,
+        `/api/v1/staff/players/${playerUserId}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({maplePlusAction: 'revoke'}),
+        },
+      );
+      assert.equal(staffRevokePlus.status, 200);
+      assert.equal(
+        (staffRevokePlus.json.player as {maplePlusActive: boolean}).maplePlusActive,
+        false,
+      );
+
+      const staffGrantPlus = await apiFetch(
+        url,
+        rootJar,
+        `/api/v1/staff/players/${playerUserId}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({maplePlusAction: 'grant_12m'}),
+        },
+      );
+      assert.equal(staffGrantPlus.status, 200);
+      assert.equal(
+        (staffGrantPlus.json.player as {maplePlusActive: boolean}).maplePlusActive,
+        true,
+      );
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
       await db.close();
     }
   });

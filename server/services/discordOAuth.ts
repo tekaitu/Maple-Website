@@ -13,6 +13,7 @@ export type DiscordRoleSyncOutcome = {
   attempted: boolean;
   discordLinkedAssigned: boolean;
   minecraftLinkedAssigned: boolean;
+  maplePlusAssigned: boolean;
   errors: string[];
 };
 
@@ -61,9 +62,15 @@ interface DiscordGuildRoleSummary {
 
 const DISCORD_LINKED_ROLE_NAME = 'discord linked';
 const MINECRAFT_LINKED_ROLE_NAME = 'minecraft linked';
+const MAPLE_PLUS_ROLE_NAME = 'maple+';
 const roleLookupCache = new Map<
   string,
-  {discordLinkedRoleId: string | null; minecraftLinkedRoleId: string | null; expiresAt: number}
+  {
+    discordLinkedRoleId: string | null;
+    minecraftLinkedRoleId: string | null;
+    maplePlusRoleId: string | null;
+    expiresAt: number;
+  }
 >();
 
 function toBoolFlag(val: unknown): boolean {
@@ -336,16 +343,21 @@ export async function joinMapleDiscordGuild(
 export async function resolveMapleDiscordRoleIds(
   config: ServerConfig,
   fetchImpl: typeof fetch = fetch,
-): Promise<{discordLinkedRoleId: string | null; minecraftLinkedRoleId: string | null}> {
+): Promise<{
+  discordLinkedRoleId: string | null;
+  minecraftLinkedRoleId: string | null;
+  maplePlusRoleId: string | null;
+}> {
   let discordLinkedRoleId = config.discord.discordLinkedRoleId;
   let minecraftLinkedRoleId = config.discord.minecraftLinkedRoleId;
+  let maplePlusRoleId = config.discord.maplePlusRoleId;
 
-  if (discordLinkedRoleId && minecraftLinkedRoleId) {
-    return {discordLinkedRoleId, minecraftLinkedRoleId};
+  if (discordLinkedRoleId && minecraftLinkedRoleId && maplePlusRoleId) {
+    return {discordLinkedRoleId, minecraftLinkedRoleId, maplePlusRoleId};
   }
 
   if (!config.discord.botToken || !config.discord.guildId) {
-    return {discordLinkedRoleId, minecraftLinkedRoleId};
+    return {discordLinkedRoleId, minecraftLinkedRoleId, maplePlusRoleId};
   }
 
   const cacheKey = `${config.discord.guildId}:${config.discord.clientId ?? 'default'}`;
@@ -355,6 +367,7 @@ export async function resolveMapleDiscordRoleIds(
     return {
       discordLinkedRoleId: discordLinkedRoleId ?? cached.discordLinkedRoleId,
       minecraftLinkedRoleId: minecraftLinkedRoleId ?? cached.minecraftLinkedRoleId,
+      maplePlusRoleId: maplePlusRoleId ?? cached.maplePlusRoleId,
     };
   }
 
@@ -371,16 +384,17 @@ export async function resolveMapleDiscordRoleIds(
     });
 
     if (!res.ok) {
-      return {discordLinkedRoleId, minecraftLinkedRoleId};
+      return {discordLinkedRoleId, minecraftLinkedRoleId, maplePlusRoleId};
     }
 
     const roles = (await res.json().catch(() => null)) as unknown;
     if (!Array.isArray(roles)) {
-      return {discordLinkedRoleId, minecraftLinkedRoleId};
+      return {discordLinkedRoleId, minecraftLinkedRoleId, maplePlusRoleId};
     }
 
     let discoveredDiscordRoleId: string | null = null;
     let discoveredMinecraftRoleId: string | null = null;
+    let discoveredMaplePlusRoleId: string | null = null;
 
     for (const item of roles) {
       const role = item as DiscordGuildRoleSummary;
@@ -390,6 +404,8 @@ export async function resolveMapleDiscordRoleIds(
         discoveredDiscordRoleId = role.id;
       } else if (lower === MINECRAFT_LINKED_ROLE_NAME && !discoveredMinecraftRoleId) {
         discoveredMinecraftRoleId = role.id;
+      } else if (lower === MAPLE_PLUS_ROLE_NAME && !discoveredMaplePlusRoleId) {
+        discoveredMaplePlusRoleId = role.id;
       }
     }
 
@@ -397,6 +413,7 @@ export async function resolveMapleDiscordRoleIds(
       roleLookupCache.set(cacheKey, {
         discordLinkedRoleId: discoveredDiscordRoleId,
         minecraftLinkedRoleId: discoveredMinecraftRoleId,
+        maplePlusRoleId: discoveredMaplePlusRoleId,
         expiresAt: Date.now() + 5 * 60 * 1000,
       });
     }
@@ -404,9 +421,10 @@ export async function resolveMapleDiscordRoleIds(
     return {
       discordLinkedRoleId: discordLinkedRoleId ?? discoveredDiscordRoleId,
       minecraftLinkedRoleId: minecraftLinkedRoleId ?? discoveredMinecraftRoleId,
+      maplePlusRoleId: maplePlusRoleId ?? discoveredMaplePlusRoleId,
     };
   } catch {
-    return {discordLinkedRoleId, minecraftLinkedRoleId};
+    return {discordLinkedRoleId, minecraftLinkedRoleId, maplePlusRoleId};
   }
 }
 
@@ -468,6 +486,7 @@ export async function removeMapleDiscordRoles(
     discordUserId: string;
     removeDiscordLinked: boolean;
     removeMinecraftLinked: boolean;
+    removeMaplePlus?: boolean;
     fetchImpl?: typeof fetch;
   },
 ): Promise<{errors: string[]}> {
@@ -505,6 +524,19 @@ export async function removeMapleDiscordRoles(
     if (!res.ok) errors.push(res.reason);
   }
 
+  if (params.removeMaplePlus && roleIds.maplePlusRoleId) {
+    const res = await setDiscordGuildMemberRole(
+      config,
+      {
+        discordUserId: params.discordUserId,
+        roleId: roleIds.maplePlusRoleId,
+        action: 'remove',
+      },
+      fetchImpl,
+    );
+    if (!res.ok) errors.push(res.reason);
+  }
+
   return {errors};
 }
 
@@ -519,6 +551,7 @@ export async function syncMapleDiscordRoles(
     attempted: false,
     discordLinkedAssigned: false,
     minecraftLinkedAssigned: false,
+    maplePlusAssigned: false,
     errors: [],
   };
 
@@ -565,8 +598,18 @@ export async function syncMapleDiscordRoles(
   );
   const minecraftOwnershipVerified = Boolean(mcLink && toBoolFlag(mcLink.ownership_verified));
 
+  const userRow = await db.queryOne<{maple_plus_expires_at: string | null}>(
+    `SELECT maple_plus_expires_at FROM maple_users WHERE id = $1`,
+    [userId],
+  );
+  const maplePlusActive = Boolean(
+    userRow?.maple_plus_expires_at && Date.parse(userRow.maple_plus_expires_at) > Date.now(),
+  );
+
   const roleIds = await resolveMapleDiscordRoleIds(config, fetchImpl);
-  outcome.attempted = Boolean(roleIds.discordLinkedRoleId || roleIds.minecraftLinkedRoleId);
+  outcome.attempted = Boolean(
+    roleIds.discordLinkedRoleId || roleIds.minecraftLinkedRoleId || roleIds.maplePlusRoleId,
+  );
 
   if (roleIds.discordLinkedRoleId) {
     const res = await setDiscordGuildMemberRole(
@@ -607,6 +650,38 @@ export async function syncMapleDiscordRoles(
         {
           discordUserId: discordLink.discord_user_id,
           roleId: roleIds.minecraftLinkedRoleId,
+          action: 'remove',
+        },
+        fetchImpl,
+      );
+      if (!res.ok) {
+        outcome.errors.push(res.reason);
+      }
+    }
+  }
+
+  if (roleIds.maplePlusRoleId) {
+    if (maplePlusActive) {
+      const res = await setDiscordGuildMemberRole(
+        config,
+        {
+          discordUserId: discordLink.discord_user_id,
+          roleId: roleIds.maplePlusRoleId,
+          action: 'add',
+        },
+        fetchImpl,
+      );
+      if (res.ok) {
+        outcome.maplePlusAssigned = true;
+      } else {
+        outcome.errors.push(res.reason);
+      }
+    } else {
+      const res = await setDiscordGuildMemberRole(
+        config,
+        {
+          discordUserId: discordLink.discord_user_id,
+          roleId: roleIds.maplePlusRoleId,
           action: 'remove',
         },
         fetchImpl,

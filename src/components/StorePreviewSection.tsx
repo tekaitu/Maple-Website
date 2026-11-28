@@ -41,11 +41,11 @@ export function StorePreviewSection() {
                 <span>Maple Store · Coming Soon</span>
               </p>
               <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 text-balance sm:text-4xl dark:text-white">
-                Cosmetics &amp; Shards Store opening soon.
+                Cosmetics &amp; Maple Leaf&apos;s Store opening soon.
               </h2>
               <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
                 We are finishing in-game cosmetic previews, verified Minecraft Java gifting, and
-                Maple Shards bundle checkout. Browse the upcoming collection at{' '}
+                Maple Leaf&apos;s bundle checkout. Browse the upcoming collection at{' '}
                 <span className="font-mono font-semibold text-slate-900 dark:text-white">
                   /store
                 </span>
@@ -60,7 +60,7 @@ export function StorePreviewSection() {
                 className="inline-flex items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-xs transition-colors hover:border-[#E25303]/45 hover:bg-[#FFF3EC] dark:border-white/15 dark:bg-[#381402] dark:text-white dark:hover:bg-[#491B03]"
               >
                 <MapleShardIcon className="h-5 w-5" />
-                <span>About Maple Shards</span>
+                <span>About Maple Leaf&apos;s</span>
               </button>
 
               <a
@@ -125,7 +125,7 @@ export function StorePreviewSection() {
 
                   <div className="mt-6 flex items-center justify-between border-t border-slate-900/[0.06] pt-4 text-xs dark:border-white/[0.08]">
                     <span className="text-slate-500 dark:text-[#C99B83]">
-                      Synced via Maple Shards
+                      Synced via Maple Leaf&apos;s
                     </span>
                     <button
                       type="button"

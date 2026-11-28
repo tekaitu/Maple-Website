@@ -15,11 +15,13 @@ import {
   Search,
   Shield,
   ShieldCheck,
+  Sparkles,
   Unlink,
   UserPlus,
 } from 'lucide-react';
 import {AccountAvatar} from '../components/AccountAvatar';
 import {DiscordIcon, MicrosoftIcon} from '../components/Icons';
+import {MaplePlusBadge} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {AuthResult, usePlatform} from '../context/PlatformContext';
 import {AccountSubPage} from '../lib/router';
@@ -27,7 +29,7 @@ import {DiscordBotLinkSessionInfo} from '../types/platform';
 
 const ACCOUNT_TABS: {id: AccountSubPage; label: string; icon: typeof LayoutDashboard}[] = [
   {id: 'overview', label: 'Overview', icon: LayoutDashboard},
-  {id: 'wallet', label: 'Maple Shards', icon: Coins},
+  {id: 'wallet', label: "Maple Leaf's", icon: Coins},
   {id: 'minecraft', label: 'Minecraft Connection', icon: Gamepad2},
   {id: 'discord', label: 'Discord Connection', icon: ShieldCheck},
   {id: 'security', label: 'Security & Settings', icon: Shield},
@@ -78,6 +80,7 @@ export function AccountPage() {
     route,
     navigate,
     openShardsModal,
+    openMaplePlusModal,
     account,
     isLoadingAuth,
     capabilities,
@@ -106,9 +109,11 @@ export function AccountPage() {
     const params = new URLSearchParams(window.location.search);
     return params.get('mode') === 'register' ? 'register' : 'login';
   });
-  const [pendingReturnTo, setPendingReturnTo] = useState<'/support' | null>(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('returnTo') === '/support' ? '/support' : null;
+  const [pendingReturnTo, setPendingReturnTo] = useState<'/support' | 'maple-plus' | null>(() => {
+    const returnTo = new URLSearchParams(window.location.search).get('returnTo');
+    if (returnTo === '/support') return '/support';
+    if (returnTo === 'maple-plus') return 'maple-plus';
+    return null;
   });
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -193,8 +198,11 @@ export function AccountPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('returnTo') === '/support') {
+    const returnTo = params.get('returnTo');
+    if (returnTo === '/support') {
       setPendingReturnTo('/support');
+    } else if (returnTo === 'maple-plus') {
+      setPendingReturnTo('maple-plus');
     }
     if (params.get('mode') === 'register') {
       setAuthMode('register');
@@ -205,8 +213,18 @@ export function AccountPage() {
     if (!isLoadingAuth && account && pendingReturnTo === '/support') {
       setPendingReturnTo(null);
       navigate('support');
+    } else if (!isLoadingAuth && account && pendingReturnTo === 'maple-plus') {
+      setPendingReturnTo(null);
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('returnTo')) {
+        params.delete('returnTo');
+        const nextUrl =
+          window.location.pathname + (params.toString() ? `?${params.toString()}` : '');
+        window.history.replaceState(null, '', nextUrl);
+      }
+      openMaplePlusModal();
     }
-  }, [isLoadingAuth, account, pendingReturnTo, navigate]);
+  }, [isLoadingAuth, account, pendingReturnTo, navigate, openMaplePlusModal]);
 
   useEffect(() => {
     if (!pendingBotLinkToken) {
@@ -1013,6 +1031,7 @@ export function AccountPage() {
                     ? account.linkedMinecraft.currentUsername
                     : `@${account.handle}`}
                 </h1>
+                {account.maplePlusActive && <MaplePlusBadge sizeClassName="h-5 w-5" />}
                 {account.linkedMinecraft && (
                   <span className="font-mono text-xs font-medium text-slate-500 dark:text-[#C99B83]">
                     @{account.handle}
@@ -1028,13 +1047,25 @@ export function AccountPage() {
                   className="inline-flex items-center gap-1 font-mono font-semibold tabular-nums text-slate-950 hover:text-[#E25303] dark:text-white dark:hover:text-[#FFB58A]"
                 >
                   <MapleShardIcon className="h-4 w-4" />
-                  <span>{account.shardsBalance.toLocaleString()} Shards</span>
+                  <span>{account.shardsBalance.toLocaleString()} Maple Leaf&apos;s</span>
                 </button>
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={openMaplePlusModal}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
+                account.maplePlusActive
+                  ? 'border-amber-500/35 bg-amber-500/15 text-amber-800 hover:bg-amber-500/25 dark:border-amber-400/35 dark:bg-amber-400/15 dark:text-amber-300 dark:hover:bg-amber-400/25'
+                  : 'border-[#E25303]/30 bg-[#FFF3EC] text-[#E25303] hover:bg-[#FFE6D8] dark:border-amber-400/30 dark:bg-[#381402] dark:text-amber-300 dark:hover:bg-[#491B03]'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{account.maplePlusActive ? 'Maple+' : 'Subscribe'}</span>
+            </button>
             {isStaff && (
               <button
                 type="button"
@@ -1096,7 +1127,7 @@ export function AccountPage() {
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <div className="rounded-2xl border border-[#E25303]/25 bg-white/95 p-5 dark:border-amber-400/25 dark:bg-gradient-to-br dark:from-[#2C1404]/95 dark:to-[#1D0D04]/95">
                     <p className="text-xs font-medium text-slate-500 dark:text-amber-300/85">
-                      Maple Shards
+                      Maple Leaf&apos;s
                     </p>
                     <div className="mt-2 flex items-center gap-2.5 font-mono text-2xl font-extrabold tabular-nums text-[#E25303] dark:text-amber-300">
                       <MapleShardIcon className="h-8 w-8" />
@@ -1207,7 +1238,7 @@ export function AccountPage() {
             {activeTab === 'wallet' && (
               <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#2E1001]/90">
                 <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
-                  Maple Shards Wallet
+                  Maple Leaf&apos;s Wallet
                 </h2>
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#E25303]/25 bg-[#FFF3EC] p-5 dark:border-[#FF8A47]/25 dark:bg-[#381402]">
                   <div>
@@ -1217,7 +1248,7 @@ export function AccountPage() {
                     <div className="mt-1.5 flex items-center gap-3 font-mono text-3xl font-extrabold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
                       <MapleShardIcon className="h-9 w-9" />
                       <span>{account.shardsBalance.toLocaleString()}</span>
-                      <span className="text-base font-bold">Shards</span>
+                      <span className="text-base font-bold">Maple Leaf&apos;s</span>
                     </div>
                   </div>
                   <button
@@ -1225,7 +1256,32 @@ export function AccountPage() {
                     onClick={openShardsModal}
                     className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
                   >
-                    How to Get Shards
+                    How to Get Maple Leaf&apos;s
+                  </button>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-amber-50/70 p-4 dark:border-amber-400/25 dark:bg-[#2A1404]">
+                  <div className="flex items-center gap-3">
+                    <MaplePlusBadge sizeClassName="h-7 w-7" />
+                    <div>
+                      <p className="text-xs font-bold text-slate-950 dark:text-white">
+                        {account.maplePlusActive
+                          ? `Maple+ Active (${account.maplePlusPlanId?.toUpperCase() ?? 'PLUS'})`
+                          : 'Maple+ Membership'}
+                      </p>
+                      <p className="text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+                        {account.maplePlusActive && account.maplePlusExpiresAtIso
+                          ? `Active until ${new Date(account.maplePlusExpiresAtIso).toLocaleDateString()}`
+                          : 'Unlock your Special Icon, Store Discount, Weekly Emotes, Discord Rank, Cosmetics & Early Access.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openMaplePlusModal}
+                    className="rounded-lg bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-amber-400 dark:text-[#1D0B02] dark:hover:bg-amber-300"
+                  >
+                    {account.maplePlusActive ? 'Extend Maple+' : 'Subscribe to Maple+'}
                   </button>
                 </div>
 
@@ -1235,7 +1291,7 @@ export function AccountPage() {
                   </h3>
                   {transactions.length === 0 ? (
                     <p className="mt-2 text-xs text-slate-500 dark:text-[#C99B83]">
-                      No Maple Shards transactions recorded yet.
+                      No Maple Leaf&apos;s transactions recorded yet.
                     </p>
                   ) : (
                     <div className="mt-3 divide-y divide-slate-900/10 rounded-xl border border-slate-900/10 dark:divide-white/10 dark:border-white/10">
@@ -1255,7 +1311,7 @@ export function AccountPage() {
                           </div>
                           <span className="font-mono font-bold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
                             {tx.amountShards >= 0 ? '+' : ''}
-                            {tx.amountShards.toLocaleString()} Shards
+                            {tx.amountShards.toLocaleString()} Maple Leaf&apos;s
                           </span>
                         </div>
                       ))}
@@ -1818,13 +1874,15 @@ export function AccountPage() {
                       Sign Out All Other Sessions
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => navigate('staff')}
-                      className="rounded-xl border border-slate-900/12 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:bg-[#220B02] dark:text-white"
-                    >
-                      Open Panel
-                    </button>
+                    {isStaff && (
+                      <button
+                        type="button"
+                        onClick={() => navigate('staff')}
+                        className="rounded-xl border border-slate-900/12 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:bg-[#220B02] dark:text-white"
+                      >
+                        Open Panel
+                      </button>
+                    )}
                   </div>
 
                   {securityFeedback && (

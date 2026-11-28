@@ -4,12 +4,13 @@ import type {MapleDatabase} from '../db/client.ts';
 import {
   isStaffRole,
   isValidEmail,
+  resolveSession,
   type MapleAccountStatus,
   type MapleUserRole,
 } from '../services/accountRepo.ts';
+import {syncMapleDiscordRoles} from '../services/discordOAuth.ts';
 import {sendSupportReplyEmail, sendSupportTicketEmail} from '../services/mailer.ts';
 import {
-  claimStaffAccess,
   clearPlayerShardsByStaff,
   createPaymentRecordByStaff,
   createSupportTicketRecord,
@@ -19,12 +20,15 @@ import {
   getStaffBootstrapStatus,
   getStaffOverview,
   getSupportTicketById,
+  grantPanelAccessByEmail,
   listAdminAuditLogsForStaff,
+  listPanelAccessEmails,
   listPaymentsForStaff,
   listPlayersForStaff,
   listSupportTicketsForStaff,
   listSupportTicketsForUser,
   markSupportTicketDelivered,
+  revokePanelAccessByEmail,
   revokePlayerSessionsByStaff,
   saveStaffAccessibilityPreferences,
   updatePaymentStatusByStaff,
@@ -33,6 +37,7 @@ import {
   type PaymentStatus,
   type SupportTicketStatus,
 } from '../services/staffRepo.ts';
+import {SESSION_COOKIE_NAME} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
 import {createRequireSessionMiddleware, type AuthedRequest} from './authRoutes.ts';
 
@@ -190,43 +195,30 @@ export function registerStaffAndSupportRoutes(
     }
   });
 
-  // Staff access status & claim
-  app.get('/api/v1/staff/status', requireSession, async (req: AuthedRequest, res: Response) => {
+  // Staff access endpoints are invisible to guests and non-staff users
+  app.get('/api/v1/staff/status', async (req: Request, res: Response) => {
     try {
+      const rawToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+      const session = await resolveSession(db, rawToken);
+      if (!session || !isStaffRole(session.account.role)) {
+        res.status(404).json({error: 'Not found.'});
+        return;
+      }
       const bootstrap = await getStaffBootstrapStatus(db, config);
       res.json({
-        isStaff: isStaffRole(req.mapleSession!.account.role),
-        role: req.mapleSession!.account.role,
+        isStaff: true,
+        role: session.account.role,
         ...bootstrap,
       });
     } catch (error) {
       console.error('Staff status error:', error);
-      res.status(500).json({error: 'Unable to check staff access status.'});
+      res.status(500).json({error: 'Unable to check panel status.'});
     }
   });
 
-  app.post(
-    '/api/v1/staff/claim',
-    csrfMiddleware,
-    requireSession,
-    async (req: AuthedRequest, res: Response) => {
-      try {
-        const body = (req.body ?? {}) as {passcode?: unknown};
-        const result = await claimStaffAccess(db, config, {
-          userId: req.mapleSession!.userId,
-          passcode: typeof body.passcode === 'string' ? body.passcode : undefined,
-        });
-        if (!result.ok) {
-          res.status(result.status).json({error: result.error});
-          return;
-        }
-        res.json({account: result.account});
-      } catch (error) {
-        console.error('Staff claim error:', error);
-        res.status(500).json({error: 'Unable to verify staff authorization.'});
-      }
-    },
-  );
+  app.post('/api/v1/staff/claim', (_req: Request, res: Response) => {
+    res.status(404).json({error: 'Not found.'});
+  });
 
   // Staff Overview
   app.get(
@@ -336,6 +328,7 @@ export function registerStaffAndSupportRoutes(
           role?: unknown;
           accountStatus?: unknown;
           betaAccess?: unknown;
+          maplePlusAction?: unknown;
           staffNote?: unknown;
           shardsDelta?: unknown;
           shardsReason?: unknown;
@@ -343,6 +336,7 @@ export function registerStaffAndSupportRoutes(
 
         const allowedRoles: MapleUserRole[] = ['player', 'moderator', 'staff', 'admin'];
         const allowedStatuses: MapleAccountStatus[] = ['active', 'suspended', 'banned'];
+        const allowedMaplePlusActions = ['grant_1m', 'grant_6m', 'grant_12m', 'revoke'] as const;
 
         const role =
           typeof body.role === 'string' && allowedRoles.includes(body.role as MapleUserRole)
@@ -353,6 +347,13 @@ export function registerStaffAndSupportRoutes(
           allowedStatuses.includes(body.accountStatus as MapleAccountStatus)
             ? (body.accountStatus as MapleAccountStatus)
             : undefined;
+        const maplePlusAction =
+          typeof body.maplePlusAction === 'string' &&
+          allowedMaplePlusActions.includes(
+            body.maplePlusAction as (typeof allowedMaplePlusActions)[number],
+          )
+            ? (body.maplePlusAction as (typeof allowedMaplePlusActions)[number])
+            : undefined;
 
         const result = await updatePlayerByStaff(db, {
           actorUserId: req.mapleSession!.userId,
@@ -361,6 +362,7 @@ export function registerStaffAndSupportRoutes(
           role,
           accountStatus,
           betaAccess: typeof body.betaAccess === 'boolean' ? body.betaAccess : undefined,
+          maplePlusAction,
           staffNote:
             body.staffNote === null || typeof body.staffNote === 'string'
               ? body.staffNote
@@ -373,6 +375,11 @@ export function registerStaffAndSupportRoutes(
           res.status(result.status).json({error: result.error});
           return;
         }
+
+        if (maplePlusAction && result.player.discordUserId) {
+          await syncMapleDiscordRoles(db, config, result.player.id).catch(() => null);
+        }
+
         res.json({player: result.player});
       } catch (error) {
         console.error('Staff update player error:', error);
@@ -405,11 +412,11 @@ export function registerStaffAndSupportRoutes(
           ok: true,
           player: result.player,
           auditLog: result.auditLog,
-          message: `Cleared ${result.auditLog.amountRemoved.toLocaleString()} Shards from @${result.auditLog.targetHandle}.`,
+          message: `Cleared ${result.auditLog.amountRemoved.toLocaleString()} Maple Leaf's from @${result.auditLog.targetHandle}.`,
         });
       } catch (error) {
         console.error('Staff clear shards error:', error);
-        res.status(500).json({error: 'Unable to clear player Maple Shards balance.'});
+        res.status(500).json({error: "Unable to clear player Maple Leaf's balance."});
       }
     },
   );
@@ -448,6 +455,88 @@ export function registerStaffAndSupportRoutes(
       } catch (error) {
         console.error('Staff audit logs error:', error);
         res.status(500).json({error: 'Unable to load admin audit logs.'});
+      }
+    },
+  );
+
+  // Panel Email Access Management
+  app.get(
+    '/api/v1/staff/panel-access',
+    requireSession,
+    requireStaff,
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        const entries = await listPanelAccessEmails(db);
+        res.json({entries, rootEmails: config.staff.emails});
+      } catch (error) {
+        console.error('Panel access list error:', error);
+        res.status(500).json({error: 'Unable to load panel access list.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/panel-access',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {email?: unknown; role?: unknown};
+        const email = typeof body.email === 'string' ? body.email : '';
+        const allowedGrantRoles = ['moderator', 'staff', 'admin'] as const;
+        const role =
+          typeof body.role === 'string' &&
+          allowedGrantRoles.includes(body.role as (typeof allowedGrantRoles)[number])
+            ? (body.role as (typeof allowedGrantRoles)[number])
+            : 'staff';
+
+        const result = await grantPanelAccessByEmail(db, config, {
+          actorUserId: req.mapleSession!.userId,
+          actorHandle: req.mapleSession!.account.handle,
+          actorRole: req.mapleSession!.account.role,
+          email,
+          role,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.status(201).json({entries: result.entries});
+      } catch (error) {
+        console.error('Panel access grant error:', error);
+        res.status(500).json({error: 'Unable to grant panel access.'});
+      }
+    },
+  );
+
+  app.delete(
+    '/api/v1/staff/panel-access',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {email?: unknown};
+        const email =
+          typeof body.email === 'string'
+            ? body.email
+            : typeof req.query.email === 'string'
+              ? req.query.email
+              : '';
+        const result = await revokePanelAccessByEmail(db, config, {
+          actorUserId: req.mapleSession!.userId,
+          actorRole: req.mapleSession!.account.role,
+          email,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({entries: result.entries});
+      } catch (error) {
+        console.error('Panel access revoke error:', error);
+        res.status(500).json({error: 'Unable to revoke panel access.'});
       }
     },
   );
@@ -528,7 +617,7 @@ export function registerStaffAndSupportRoutes(
           actorUserId: req.mapleSession!.userId,
           playerIdentifier: typeof body.playerIdentifier === 'string' ? body.playerIdentifier : '',
           bundleId: typeof body.bundleId === 'string' ? body.bundleId : 'custom-bundle',
-          bundleName: typeof body.bundleName === 'string' ? body.bundleName : 'Maple Shards Bundle',
+          bundleName: typeof body.bundleName === 'string' ? body.bundleName : "Maple Leaf's Bundle",
           shardsAmount: Number(body.shardsAmount ?? 0),
           amountCents: Number(body.amountCents ?? 0),
           currency: typeof body.currency === 'string' ? body.currency : 'USD',

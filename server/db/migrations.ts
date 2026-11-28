@@ -232,6 +232,21 @@ const MIGRATIONS: MigrationDefinition[] = [
       )`,
     ],
   },
+  {
+    version: '0007',
+    name: 'maple_plus_and_panel_email_access',
+    statements: () => [
+      `ALTER TABLE maple_users ADD COLUMN maple_plus_plan_id TEXT`,
+      `ALTER TABLE maple_users ADD COLUMN maple_plus_expires_at TEXT`,
+      `CREATE TABLE IF NOT EXISTS panel_access_emails (
+        email_lower TEXT PRIMARY KEY,
+        role TEXT NOT NULL DEFAULT 'staff' CHECK (role IN ('moderator', 'staff', 'admin')),
+        granted_by_user_id TEXT,
+        granted_by_handle TEXT,
+        created_at TEXT NOT NULL
+      )`,
+    ],
+  },
 ];
 
 async function ensureMigrationsTable(db: SqlExecutor): Promise<void> {

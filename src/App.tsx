@@ -4,6 +4,7 @@ import {AccessibilityWidget} from './components/AccessibilityWidget';
 import {ActionNoticeModal} from './components/ActionNoticeModal';
 import {BackendActionModal} from './components/BackendActionModal';
 import {Footer} from './components/Footer';
+import {MaplePlusModal} from './components/MaplePlusModal';
 import {Navbar} from './components/Navbar';
 import {ScrollProgressBar} from './components/ScrollProgressBar';
 import {ShardsModal} from './components/ShardsModal';
@@ -18,10 +19,14 @@ import {StorePage} from './pages/StorePage';
 import {SupportPage} from './pages/SupportPage';
 
 function PlatformShell() {
-  const {route} = usePlatform();
+  const {route, account} = usePlatform();
   const {settings} = useAccessibility();
   const [activeModalLink, setActiveModalLink] = useState<ExternalLinkType | null>(null);
   const [isDark, setIsDark] = useState(false);
+
+  const isStaff =
+    account !== null &&
+    (account.role === 'admin' || account.role === 'staff' || account.role === 'moderator');
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
@@ -56,11 +61,17 @@ function PlatformShell() {
         canonicalPath: '/account',
         robots: 'index, follow',
       },
-      staff: {
-        title: 'Panel — Maple Client',
-        canonicalPath: '/staff',
-        robots: 'noindex, nofollow',
-      },
+      staff: isStaff
+        ? {
+            title: 'Panel — Maple Client',
+            canonicalPath: '/staff',
+            robots: 'noindex, nofollow',
+          }
+        : {
+            title: 'Page Not Found — Maple Client',
+            canonicalPath: '/',
+            robots: 'noindex, nofollow',
+          },
     };
     const meta = pageMeta[route.page];
     document.title = meta.title;
@@ -73,7 +84,7 @@ function PlatformShell() {
     if (robotsEl) {
       robotsEl.content = meta.robots;
     }
-  }, [route.page]);
+  }, [route.page, isStaff]);
 
   return (
     <MotionConfig reducedMotion={settings.reducedMotion ? 'always' : 'user'}>
@@ -98,6 +109,7 @@ function PlatformShell() {
 
         <Footer onExternalAction={setActiveModalLink} />
         <ShardsModal />
+        <MaplePlusModal />
         <BackendActionModal />
         <ActionNoticeModal
           activeLinkType={activeModalLink}

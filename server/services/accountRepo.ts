@@ -12,6 +12,44 @@ import {
 
 export type MapleUserRole = 'player' | 'moderator' | 'staff' | 'admin';
 export type MapleAccountStatus = 'active' | 'suspended' | 'banned';
+export type MaplePlusPlanId = '1m' | '6m' | '12m';
+
+export const MAPLE_PLUS_PLAN_CONFIG: Record<
+  MaplePlusPlanId,
+  {
+    id: MaplePlusPlanId;
+    label: string;
+    months: number;
+    durationDays: number;
+    totalPriceCents: number;
+    bundleName: string;
+  }
+> = {
+  '1m': {
+    id: '1m',
+    label: '1 Month',
+    months: 1,
+    durationDays: 30,
+    totalPriceCents: 599,
+    bundleName: 'Maple+ (1 Month)',
+  },
+  '6m': {
+    id: '6m',
+    label: '6 Months',
+    months: 6,
+    durationDays: 180,
+    totalPriceCents: 3234,
+    bundleName: 'Maple+ (6 Months)',
+  },
+  '12m': {
+    id: '12m',
+    label: '12 Months',
+    months: 12,
+    durationDays: 365,
+    totalPriceCents: 4788,
+    bundleName: 'Maple+ (12 Months)',
+  },
+};
 
 export type DiscordGuildJoinStatus =
   | 'joined'
@@ -27,6 +65,9 @@ export interface AccountView {
   role: MapleUserRole;
   accountStatus: MapleAccountStatus;
   betaAccess: boolean;
+  maplePlusActive: boolean;
+  maplePlusPlanId: MaplePlusPlanId | null;
+  maplePlusExpiresAtIso: string | null;
   createdAtIso: string;
   authProviders: {
     provider: 'email' | 'discord' | 'microsoft';
@@ -68,6 +109,8 @@ interface UserRow extends Record<string, unknown> {
   role: string;
   account_status: string;
   beta_access: number | boolean;
+  maple_plus_plan_id: string | null;
+  maple_plus_expires_at: string | null;
   shards_balance: number;
   pending_shards_balance: number;
   created_at: string;
@@ -191,13 +234,42 @@ function normalizeGuildJoinStatus(raw: unknown, guildVerified: boolean): Discord
   return guildVerified ? 'already_member' : 'authorization_required';
 }
 
+export function normalizeMaplePlusPlanId(raw: unknown): MaplePlusPlanId | null {
+  if (raw === '1m' || raw === '6m' || raw === '12m') return raw;
+  return null;
+}
+
+export function isMaplePlusActive(expiresAtIso: string | null | undefined): boolean {
+  if (!expiresAtIso) return false;
+  const parsed = Date.parse(expiresAtIso);
+  return Number.isFinite(parsed) && parsed > Date.now();
+}
+
+export async function resolveEmailGrantedRole(
+  exec: SqlExecutor,
+  emailLower: string,
+  staffEmails?: string[],
+): Promise<MapleUserRole | null> {
+  if (staffEmails && staffEmails.includes(emailLower)) {
+    return 'admin';
+  }
+  const grantRow = await exec.queryOne<{role: string}>(
+    `SELECT role FROM panel_access_emails WHERE email_lower = $1`,
+    [emailLower],
+  );
+  if (!grantRow) return null;
+  const normalized = normalizeRole(grantRow.role);
+  return isStaffRole(normalized) ? normalized : null;
+}
+
 export async function getAccountViewByUserId(
   exec: SqlExecutor,
   userId: string,
 ): Promise<AccountView | null> {
   const user = await exec.queryOne<UserRow>(
     `SELECT id, handle, handle_lower, primary_email, primary_email_lower, email_verified,
-            role, account_status, beta_access, shards_balance, pending_shards_balance, created_at, updated_at
+            role, account_status, beta_access, maple_plus_plan_id, maple_plus_expires_at,
+            shards_balance, pending_shards_balance, created_at, updated_at
      FROM maple_users
      WHERE id = $1`,
     [userId],
@@ -230,6 +302,8 @@ export async function getAccountViewByUserId(
   );
 
   const discordGuildVerified = discordLink ? toBool(discordLink.guild_member_verified) : false;
+  const maplePlusActive = isMaplePlusActive(user.maple_plus_expires_at);
+  const maplePlusPlanId = maplePlusActive ? normalizeMaplePlusPlanId(user.maple_plus_plan_id) : null;
 
   return {
     id: user.id,
@@ -239,6 +313,9 @@ export async function getAccountViewByUserId(
     role: normalizeRole(user.role),
     accountStatus: normalizeStatus(user.account_status),
     betaAccess: toBool(user.beta_access),
+    maplePlusActive,
+    maplePlusPlanId,
+    maplePlusExpiresAtIso: maplePlusActive ? user.maple_plus_expires_at : null,
     createdAtIso: user.created_at,
     authProviders: authIdentities.map((row) => ({
       provider: row.provider,
@@ -415,8 +492,8 @@ export async function registerWithEmail(
   const now = new Date();
   const nowIso = now.toISOString();
   const verifyExpiresIso = new Date(now.getTime() + EMAIL_VERIFY_TTL_MS).toISOString();
-  const initialRole: MapleUserRole =
-    input.staffEmails && input.staffEmails.includes(emailLower) ? 'admin' : 'player';
+  const grantedRole = await resolveEmailGrantedRole(db, emailLower, input.staffEmails);
+  const initialRole: MapleUserRole = grantedRole ?? 'player';
 
   const userId = generateUserId();
   await db.transaction(async (tx) => {
@@ -471,10 +548,11 @@ export async function loginWithEmail(
     return {ok: false, status: 401, error: 'Invalid email or password.'};
   }
 
-  if (input.staffEmails && input.staffEmails.includes(emailLower)) {
+  const grantedRole = await resolveEmailGrantedRole(db, emailLower, input.staffEmails);
+  if (grantedRole) {
     await db.execute(
-      `UPDATE maple_users SET role = 'admin', updated_at = $1 WHERE id = $2 AND role = 'player'`,
-      [new Date().toISOString(), identity.user_id],
+      `UPDATE maple_users SET role = $1, updated_at = $2 WHERE id = $3 AND role = 'player'`,
+      [grantedRole, new Date().toISOString(), identity.user_id],
     );
   }
 
@@ -730,10 +808,17 @@ export async function changeOrSetEmailPassword(
       return {ok: false, status: 409, error: 'That email address is already linked to another Maple Account.'};
     }
     const nextHash = await hashPassword(input.newPassword);
+    const grantedRole = await resolveEmailGrantedRole(db, emailLower);
     await db.transaction(async (tx) => {
       await tx.execute(
-        `UPDATE maple_users SET primary_email = $1, primary_email_lower = $2, email_verified = 0, updated_at = $3 WHERE id = $4`,
-        [email, emailLower, nowIso, input.userId],
+        `UPDATE maple_users
+         SET primary_email = $1,
+             primary_email_lower = $2,
+             email_verified = 0,
+             role = CASE WHEN $3 IS NOT NULL AND role = 'player' THEN $3 ELSE role END,
+             updated_at = $4
+         WHERE id = $5`,
+        [email, emailLower, grantedRole, nowIso, input.userId],
       );
       await tx.execute(
         `INSERT INTO auth_identities (id, user_id, provider, provider_subject, provider_label, password_hash, verified, created_at, updated_at)
@@ -1424,3 +1509,82 @@ export async function revokeMinecraftVerification(
   }
   return updated;
 }
+
+export async function subscribeMaplePlus(
+  db: MapleDatabase,
+  userId: string,
+  rawPlanId: string,
+): Promise<{ok: true; account: AccountView; planLabel: string} | {ok: false; status: number; error: string}> {
+  const planId = normalizeMaplePlusPlanId(rawPlanId);
+  if (!planId) {
+    return {ok: false, status: 400, error: 'Select a valid Maple+ subscription plan (1m, 6m, or 12m).'};
+  }
+  const plan = MAPLE_PLUS_PLAN_CONFIG[planId];
+
+  const txResult = await db.transaction(async (tx) => {
+    const user = await tx.queryOne<{
+      id: string;
+      handle: string;
+      primary_email: string | null;
+      account_status: string;
+      maple_plus_expires_at: string | null;
+    }>(
+      `SELECT id, handle, primary_email, account_status, maple_plus_expires_at
+       FROM maple_users
+       WHERE id = $1`,
+      [userId],
+    );
+    if (!user || user.account_status !== 'active') {
+      return {ok: false as const, status: 404, error: 'Active Maple Account not found.'};
+    }
+
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const currentExpiryMs = user.maple_plus_expires_at ? Date.parse(user.maple_plus_expires_at) : 0;
+    const baseMs = Number.isFinite(currentExpiryMs) && currentExpiryMs > nowMs ? currentExpiryMs : nowMs;
+    const nextExpiryIso = new Date(baseMs + plan.durationDays * 86_400_000).toISOString();
+
+    await tx.execute(
+      `UPDATE maple_users
+       SET maple_plus_plan_id = $1, maple_plus_expires_at = $2, updated_at = $3
+       WHERE id = $4`,
+      [plan.id, nextExpiryIso, nowIso, user.id],
+    );
+
+    const paymentId = `pay_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    await tx.execute(
+      `INSERT INTO payment_records (
+         id, user_id, player_handle, player_email, bundle_id, bundle_name,
+         shards_amount, amount_cents, currency, provider, provider_tx_id,
+         payer_email, payment_method, status, shards_credited, notes,
+         reviewed_by_user_id, created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, 0, $7, 'USD', 'maple_plus_subscription', NULL, $8, 'subscription', 'completed', 0, $9, NULL, $10, $11)`,
+      [
+        paymentId,
+        user.id,
+        user.handle,
+        user.primary_email,
+        `maple-plus-${plan.id}`,
+        plan.bundleName,
+        plan.totalPriceCents,
+        user.primary_email,
+        `Active until ${nextExpiryIso.slice(0, 10)}`,
+        nowIso,
+        nowIso,
+      ],
+    );
+
+    return {ok: true as const};
+  });
+
+  if (!txResult.ok) {
+    return txResult;
+  }
+
+  const account = await getAccountViewByUserId(db, userId);
+  if (!account) {
+    return {ok: false, status: 404, error: 'Maple Account not found after updating subscription.'};
+  }
+  return {ok: true, account, planLabel: plan.label};
+}
+

@@ -6,7 +6,7 @@ import type {SupportTicketRecord} from '../types/platform';
 const SUPPORT_CATEGORIES = [
   'Account & Login',
   'Discord Linking',
-  'Payments & Maple Shards',
+  "Payments & Maple Leaf's",
   'Beta Tester Application',
   'Launcher & Client Bug',
   'Other',
@@ -159,7 +159,7 @@ export function SupportPage() {
             Contact Maple Support.
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
-            Submit a support ticket directly by email. Requests are logged to the Maple Panel queue
+            Submit a support ticket directly by email. Requests are logged to the Maple Support queue
             and delivered to <span className="font-mono font-semibold">support@mapleclient.net</span>{' '}
             with direct reply-to your address.
           </p>

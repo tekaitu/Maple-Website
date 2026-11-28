@@ -12,6 +12,7 @@ import {
 import {ComponentType, useState} from 'react';
 import {ActionLink} from '../components/ActionLink';
 import {DiscordIcon} from '../components/Icons';
+import {MaplePlusBadge} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {ExternalLinkType} from '../config/site';
 import {usePlatform} from '../context/PlatformContext';
@@ -107,11 +108,11 @@ const CATEGORY_TABS: {id: StoreCategory; label: string}[] = [
   {id: 'cloaks', label: 'Cloaks & Capes'},
   {id: 'wings', label: 'Wings & Auras'},
   {id: 'nametags', label: 'Nametags & Emotes'},
-  {id: 'shards', label: 'Shards Bundles'},
+  {id: 'shards', label: "Maple Leaf's Bundles"},
 ];
 
 export function StorePage({onExternalAction}: StorePageProps) {
-  const {account, navigate, openShardsModal} = usePlatform();
+  const {account, navigate, openShardsModal, openMaplePlusModal} = usePlatform();
   const [activeCategory, setActiveCategory] = useState<StoreCategory>('all');
   const discountState = getActiveShardsDiscount();
 
@@ -156,20 +157,29 @@ export function StorePage({onExternalAction}: StorePageProps) {
                 Maple Client Store is launching soon.
               </h1>
               <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base dark:text-[#F4D9CA]">
-                Preview upcoming Maple Client cosmetics, animated cloaks, wings, and Maple Shards
-                bundles. Direct checkout is paused until public store launch—Beta Testers and
-                Discord community members will receive first access announcements.
+                Preview upcoming Maple Client cosmetics, animated cloaks, wings, and Maple
+                Leaf&apos;s bundles. Direct checkout is paused until public store launch—Beta
+                Testers and Discord community members will receive first access announcements.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
+                onClick={openMaplePlusModal}
+                className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/12 px-4 py-2.5 text-xs font-bold text-amber-800 shadow-xs transition-colors hover:bg-amber-500/20 dark:border-amber-400/40 dark:bg-amber-500/18 dark:text-amber-200 dark:hover:bg-amber-500/28"
+              >
+                <MaplePlusBadge sizeClassName="h-4 w-4" />
+                <span>{account?.maplePlusActive ? 'Maple+ Active' : 'Subscribe to Maple+'}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={openShardsModal}
                 className="inline-flex items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2.5 text-xs font-semibold text-slate-900 shadow-xs transition-colors hover:border-[#E25303]/45 hover:bg-[#FFF3EC] dark:border-white/15 dark:bg-[#381402] dark:text-white dark:hover:bg-[#491B03]"
               >
                 <MapleShardIcon className="h-4 w-4" />
-                <span>How Shards Work</span>
+                <span>How Maple Leaf&apos;s Work</span>
               </button>
 
               <ActionLink
@@ -193,16 +203,21 @@ export function StorePage({onExternalAction}: StorePageProps) {
             <div>
               <p className="flex items-center gap-1.5 text-xs font-semibold text-[#E25303] dark:text-[#FFB58A]">
                 <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{account ? `@${account.handle} Wallet` : 'Maple Shards Wallet'}</span>
+                <span>
+                  {account
+                    ? `${account.linkedMinecraft?.currentUsername ?? `@${account.handle}`} Wallet`
+                    : "Maple Leaf's Wallet"}
+                </span>
+                {account?.maplePlusActive && <MaplePlusBadge sizeClassName="h-3.5 w-3.5" />}
               </p>
               {account ? (
                 <p className="mt-0.5 font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white">
-                  {account.shardsBalance.toLocaleString()} Shards
+                  {account.shardsBalance.toLocaleString()} Maple Leaf&apos;s
                 </p>
               ) : (
                 <p className="mt-0.5 text-xs text-slate-600 dark:text-[#E8C5B3]">
-                  Sign in to your Maple Account to view your Shards balance and prepare for store
-                  launch.
+                  Sign in to your Maple Account to view your Maple Leaf&apos;s balance and prepare
+                  for store launch.
                 </p>
               )}
             </div>
@@ -336,13 +351,13 @@ export function StorePage({onExternalAction}: StorePageProps) {
           </div>
         )}
 
-        {/* Maple Shards Bundles Preview */}
+        {/* Maple Leaf's Bundles Preview */}
         {showBundles && (
           <div className="mt-10">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/10 pb-3 dark:border-white/10">
               <div>
                 <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
-                  Maple Shards Tiers
+                  Maple Leaf&apos;s Tiers
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-[#E8C5B3]">
                   Launch discount schedule: starts at {discountState.activePercent}% OFF · Drops to
@@ -354,7 +369,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
                 onClick={openShardsModal}
                 className="text-xs font-semibold text-[#E25303] hover:text-[#C74602] dark:text-amber-300 dark:hover:text-white"
               >
-                How to earn Shards now →
+                How to earn Maple Leaf&apos;s now →
               </button>
             </div>
 
@@ -418,7 +433,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
                       </div>
 
                       <p className="mt-3 font-mono text-2xl font-extrabold tabular-nums text-[#E25303] dark:text-amber-300">
-                        {bundle.totalShards.toLocaleString()} Shards
+                        {bundle.totalShards.toLocaleString()} Maple Leaf&apos;s
                       </p>
 
                       <div className="mt-1.5 flex items-baseline gap-2 font-mono tabular-nums">

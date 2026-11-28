@@ -30,6 +30,7 @@ import {AccountAvatar} from './AccountAvatar';
 import {ActionLink} from './ActionLink';
 import {MapleLogo} from './CirrusLogo';
 import {DiscordIcon} from './Icons';
+import {MaplePlusBadge} from './MaplePlusBadge';
 import {MapleShardIcon} from './MapleShardIcon';
 
 interface NavbarProps {
@@ -55,10 +56,15 @@ const REBRAND_ANNOUNCEMENT_EXPIRES_AT = Date.parse('2026-11-29T23:59:59-08:00');
 const BETA_ANNOUNCEMENT_EXPIRES_AT = Date.parse('2026-12-26T23:59:59-08:00');
 
 export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
-  const {route, navigate, account, openShardsModal} = usePlatform();
+  const {route, navigate, account, openShardsModal, openMaplePlusModal} = usePlatform();
   const isStaff =
     account !== null &&
     (account.role === 'admin' || account.role === 'staff' || account.role === 'moderator');
+  const displayUsername = account
+    ? account.linkedMinecraft?.currentUsername ??
+      account.linkedDiscord?.globalName ??
+      account.handle
+    : null;
   const [mobileOpen, setMobileOpen] = useState(false);
   const [announcementOpen, setAnnouncementOpen] = useState(false);
   const [hasReadAnnouncement, setHasReadAnnouncement] = useState(false);
@@ -243,8 +249,8 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               setAnnouncementOpen(false);
               openShardsModal();
             }}
-            aria-label="Maple Shards"
-            title="Maple Shards"
+            aria-label="Maple Leaf's"
+            title="Maple Leaf's"
             className={`group relative shrink-0 transition-colors duration-150 ${
               isScrolled
                 ? 'inline-flex h-8 w-8 items-center justify-center rounded-full hover:bg-white/65 dark:hover:bg-white/[0.12]'
@@ -257,10 +263,10 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 role="tooltip"
                 className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#1D0902]/88 dark:text-white"
               >
-                Maple Shards
+                Maple Leaf&apos;s
               </span>
             ) : (
-              <span>Maple Shards</span>
+              <span>Maple Leaf&apos;s</span>
             )}
           </button>
 
@@ -430,11 +436,34 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
 
           <button
             type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              setAnnouncementOpen(false);
+              openMaplePlusModal();
+            }}
+            aria-label={account?.maplePlusActive ? 'Maple+ Subscription' : 'Subscribe to Maple+'}
+            title={account?.maplePlusActive ? 'Manage Maple+ Subscription' : 'Subscribe to Maple+'}
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border font-bold transition-all ${
+              isScrolled
+                ? 'h-8 px-2.5 text-xs'
+                : 'h-9 px-3 text-xs shadow-xs'
+            } ${
+              account?.maplePlusActive
+                ? 'border-amber-500/45 bg-amber-500/15 text-amber-800 hover:bg-amber-500/25 dark:border-amber-400/45 dark:bg-amber-500/20 dark:text-amber-300 dark:hover:bg-amber-500/30'
+                : 'border-[#E25303]/30 bg-[#FFF0E6] text-[#E25303] hover:border-[#E25303]/60 hover:bg-[#FFE3D1] dark:border-[#FF8A47]/35 dark:bg-[#3A1705]/90 dark:text-[#FFB58A] dark:hover:bg-[#4B1E07]'
+            }`}
+          >
+            <MaplePlusBadge sizeClassName="h-3.5 w-3.5" />
+            <span>{account?.maplePlusActive ? 'Maple+' : 'Subscribe'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => navigate('account')}
-            aria-label={account ? `Account (${account.handle})` : 'Sign in with Microsoft'}
+            aria-label={account ? `Account (${displayUsername})` : 'Sign in with Microsoft'}
             title={
               account
-                ? `${account.linkedMinecraft?.currentUsername ?? `@${account.handle}`} · ${account.shardsBalance.toLocaleString()} Shards`
+                ? `${displayUsername} · ${account.shardsBalance.toLocaleString()} Maple Leaf's`
                 : 'Sign in with Microsoft'
             }
             className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden border transition-colors ${
@@ -444,11 +473,17 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                       ? 'border-[#E25303]/55 bg-[#FFF3EC]/85 text-[#E25303] dark:border-[#FFB58A]/50 dark:bg-white/[0.16] dark:text-white'
                       : 'border-white/65 bg-white/55 text-slate-900 hover:border-[#E25303]/45 hover:bg-white/85 dark:border-white/16 dark:bg-white/[0.08] dark:text-white dark:hover:border-[#FFB58A]/45 dark:hover:bg-white/[0.16]'
                   }`
-                : `h-9 w-9 rounded-lg shadow-xs ${
-                    route.page === 'account'
-                      ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
-                      : 'border-slate-900/10 bg-white/85 text-slate-700 hover:bg-white hover:text-[#E25303] dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA] dark:hover:bg-[#421702] dark:hover:text-white'
-                  }`
+                : account
+                  ? `h-9 gap-2 rounded-lg px-2.5 text-xs font-semibold shadow-xs ${
+                      route.page === 'account'
+                        ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
+                        : 'border-slate-900/10 bg-white/85 text-slate-900 hover:bg-white hover:text-[#E25303] dark:border-white/12 dark:bg-[#331100]/80 dark:text-white dark:hover:bg-[#421702]'
+                    }`
+                  : `h-9 w-9 rounded-lg shadow-xs ${
+                      route.page === 'account'
+                        ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
+                        : 'border-slate-900/10 bg-white/85 text-slate-700 hover:bg-white hover:text-[#E25303] dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA] dark:hover:bg-[#421702] dark:hover:text-white'
+                    }`
             }`}
           >
             {isScrolled ? (
@@ -468,21 +503,24 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   className="h-3.5 w-3.5 shrink-0 scale-[1.4] object-contain select-none"
                   draggable={false}
                 />
-                <span className="max-w-[92px] truncate whitespace-nowrap">
-                  {account
-                    ? account.linkedMinecraft?.currentUsername ??
-                      account.linkedDiscord?.globalName ??
-                      account.handle
-                    : 'Sign in'}
+                <span className="max-w-[96px] truncate whitespace-nowrap">
+                  {displayUsername ?? 'Sign in'}
                 </span>
+                {account?.maplePlusActive && <MaplePlusBadge sizeClassName="h-3.5 w-3.5" />}
               </>
             ) : account ? (
-              <AccountAvatar
-                account={account}
-                sizeClassName="h-full w-full"
-                roundedClassName="rounded-none"
-                textSizeClassName="text-sm"
-              />
+              <>
+                <AccountAvatar
+                  account={account}
+                  sizeClassName="h-6 w-6"
+                  roundedClassName="rounded-md"
+                  textSizeClassName="text-xs"
+                />
+                <span className="max-w-[112px] truncate whitespace-nowrap">
+                  {displayUsername}
+                </span>
+                {account.maplePlusActive && <MaplePlusBadge sizeClassName="h-3.5 w-3.5" />}
+              </>
             ) : (
               <User className="h-4 w-4" aria-hidden="true" />
             )}
@@ -528,9 +566,26 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             type="button"
             onClick={() => {
               setMobileOpen(false);
+              openMaplePlusModal();
+            }}
+            aria-label={account?.maplePlusActive ? 'Maple+ Subscription' : 'Subscribe to Maple+'}
+            className={`inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-[11px] font-bold ${
+              account?.maplePlusActive
+                ? 'border-amber-500/45 bg-amber-500/15 text-amber-800 dark:border-amber-400/45 dark:bg-amber-500/20 dark:text-amber-300'
+                : 'border-[#E25303]/30 bg-[#FFF0E6] text-[#E25303] dark:border-[#FF8A47]/35 dark:bg-[#3A1705]/90 dark:text-[#FFB58A]'
+            }`}
+          >
+            <MaplePlusBadge sizeClassName="h-3.5 w-3.5" />
+            <span className="hidden xs:inline">{account?.maplePlusActive ? 'Maple+' : 'Subscribe'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
               navigate('account');
             }}
-            aria-label={account ? `Account (${account.handle})` : 'Sign in with Microsoft'}
+            aria-label={account ? `Account (${displayUsername})` : 'Sign in with Microsoft'}
             className={`relative inline-flex h-8 items-center justify-center gap-1.5 overflow-hidden border px-2 text-xs font-semibold ${
               isScrolled
                 ? 'rounded-full border-white/65 bg-white/55 text-slate-900 dark:border-white/16 dark:bg-white/[0.08] dark:text-white'
@@ -546,10 +601,9 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   textSizeClassName="text-[10px]"
                 />
                 <span className="max-w-[72px] truncate whitespace-nowrap">
-                  {account.linkedMinecraft?.currentUsername ??
-                    account.linkedDiscord?.username ??
-                    account.handle}
+                  {displayUsername}
                 </span>
+                {account.maplePlusActive && <MaplePlusBadge sizeClassName="h-3.5 w-3.5" />}
               </>
             ) : (
               <User className="h-4 w-4" />
@@ -721,7 +775,19 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-[#E25303] transition-colors hover:bg-white/80 dark:text-[#FFB58A] dark:hover:bg-[#381402]"
             >
               <MapleShardIcon className="h-6 w-6" />
-              <span>Maple Shards</span>
+              <span>Maple Leaf&apos;s</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                openMaplePlusModal();
+              }}
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-amber-700 transition-colors hover:bg-white/80 dark:text-amber-300 dark:hover:bg-[#381402]"
+            >
+              <MaplePlusBadge sizeClassName="h-5 w-5" />
+              <span>{account?.maplePlusActive ? 'Maple+ (Active)' : 'Subscribe to Maple+'}</span>
             </button>
 
             <a
@@ -777,12 +843,9 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 <User className="h-4 w-4" aria-hidden="true" />
               )}
               <span>
-                {account
-                  ? account.linkedMinecraft?.currentUsername ??
-                    account.linkedDiscord?.globalName ??
-                    `@${account.handle}`
-                  : 'Sign in with Microsoft'}
+                {displayUsername ?? 'Sign in with Microsoft'}
               </span>
+              {account?.maplePlusActive && <MaplePlusBadge sizeClassName="h-4 w-4" />}
             </button>
           </nav>
         </div>

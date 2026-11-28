@@ -14,6 +14,9 @@ export function Footer({onExternalAction}: FooterProps) {
   const {account, navigate, openShardsModal} = usePlatform();
   const {canUseAccessibility, activeCount, isPanelOpen, togglePanel, triggerRef} =
     useAccessibility();
+  const isStaff =
+    account !== null &&
+    (account.role === 'admin' || account.role === 'staff' || account.role === 'moderator');
 
   const handleAnchor = (event: ReactMouseEvent<HTMLAnchorElement>, hash: string) => {
     event.preventDefault();
@@ -56,7 +59,7 @@ export function Footer({onExternalAction}: FooterProps) {
               onClick={openShardsModal}
               className="transition-colors hover:text-[#E25303] dark:hover:text-white"
             >
-              Maple Shards
+              Maple Leaf&apos;s
             </button>
             <a
               href="/store"
@@ -92,16 +95,18 @@ export function Footer({onExternalAction}: FooterProps) {
             >
               Account
             </a>
-            <a
-              href="/staff"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate('staff');
-              }}
-              className="transition-colors hover:text-[#E25303] dark:hover:text-white"
-            >
-              Panel
-            </a>
+            {isStaff && (
+              <a
+                href="/staff"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('staff');
+                }}
+                className="transition-colors hover:text-[#E25303] dark:hover:text-white"
+              >
+                Panel
+              </a>
+            )}
             <ActionLink
               linkType="discord"
               onMissingLink={onExternalAction}
@@ -119,7 +124,7 @@ export function Footer({onExternalAction}: FooterProps) {
               Microsoft.
             </span>
             <span>
-              Maple Shards is an internal platform virtual currency, not a cryptocurrency.
+              Maple Leaf&apos;s is an internal platform virtual currency, not a cryptocurrency.
             </span>
           </div>
 
