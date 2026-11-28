@@ -590,6 +590,18 @@ export function AccountPage() {
             </div>
           )}
 
+          {pendingReturnTo === '/store' && (
+            <div className="mt-6 rounded-2xl border border-[#E25303]/25 bg-[#FFF3EC] p-4 text-xs text-slate-800 dark:border-[#FFB58A]/25 dark:bg-[#381402]/80 dark:text-[#F4D9CA]">
+              <p className="font-bold text-[#E25303] dark:text-[#FFB58A]">
+                Sign in to buy Maple Leaf&apos;s
+              </p>
+              <p className="mt-1 leading-relaxed">
+                You must be signed in to your Maple Account before starting Tebex checkout. Sign in
+                or create an account below to return to the Store.
+              </p>
+            </div>
+          )}
+
           {statusBanner && (
             <div
               className={`mt-6 rounded-2xl border p-4 text-xs font-medium ${

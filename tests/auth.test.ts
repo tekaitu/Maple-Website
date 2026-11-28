@@ -3296,6 +3296,196 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       await db.close();
     }
   });
+
+  await t.test('31. All four Maple Shards Buy Now bundles enforce auth, map Vercel env package IDs, return Tebex URLs, and deliver only on webhook', async () => {
+    const savedEnv = {
+      TEBEX_PUBLIC_TOKEN: process.env.TEBEX_PUBLIC_TOKEN,
+      TEBEX_PRIVATE_KEY: process.env.TEBEX_PRIVATE_KEY,
+      TEBEX_WEBHOOK_SECRET: process.env.TEBEX_WEBHOOK_SECRET,
+      TEBEX_PACKAGE_BUNDLE_1200: process.env.TEBEX_PACKAGE_BUNDLE_1200,
+      TEBEX_PACKAGE_BUNDLE_3000: process.env.TEBEX_PACKAGE_BUNDLE_3000,
+      TEBEX_PACKAGE_BUNDLE_6000: process.env.TEBEX_PACKAGE_BUNDLE_6000,
+      TEBEX_PACKAGE_BUNDLE_12000: process.env.TEBEX_PACKAGE_BUNDLE_12000,
+    };
+
+    const webhookSecret = 'whsec_shards_all_four_secret_1234567890';
+    process.env.TEBEX_PUBLIC_TOKEN = 'spk3-shards-all-4';
+    process.env.TEBEX_PRIVATE_KEY = 'priv_shards_all_4';
+    process.env.TEBEX_WEBHOOK_SECRET = webhookSecret;
+    process.env.TEBEX_PACKAGE_BUNDLE_1200 = 'pkg_1200';
+    process.env.TEBEX_PACKAGE_BUNDLE_3000 = 'pkg_3000';
+    process.env.TEBEX_PACKAGE_BUNDLE_6000 = 'pkg_6000';
+    process.env.TEBEX_PACKAGE_BUNDLE_12000 = 'pkg_12000';
+
+    const loaded = loadServerConfig();
+    assert.equal(loaded.tebex.configured, true);
+    assert.equal(loaded.tebex.packageMappings['bundle-1200'], 'pkg_1200');
+    assert.equal(loaded.tebex.packageMappings['bundle-3000'], 'pkg_3000');
+    assert.equal(loaded.tebex.packageMappings['bundle-6000'], 'pkg_6000');
+    assert.equal(loaded.tebex.packageMappings['bundle-12000'], 'pkg_12000');
+
+    const cfg = buildTestConfig({
+      tebex: loaded.tebex,
+    });
+    const db = createDatabase(cfg);
+    await runMigrations(db);
+
+    let seq = 0;
+    const basketPackageAdds: {ident: string; packageId: string; custom: Record<string, unknown>}[] = [];
+    let lastCustom: Record<string, unknown> = {};
+
+    const mockTebexFetch: typeof fetch = async (input, init) => {
+      const urlStr = typeof input === 'string' ? input : input.toString();
+      const parsedBody = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      if (urlStr.endsWith(`/accounts/${loaded.tebex.publicToken}/baskets`)) {
+        seq += 1;
+        lastCustom = (parsedBody.custom as Record<string, unknown>) ?? {};
+        const ident = `bsk_all4_${seq}`;
+        return new Response(
+          JSON.stringify({
+            data: {ident, links: {checkout: `https://checkout.tebex.io/checkout/${ident}`}},
+          }),
+          {status: 200, headers: {'Content-Type': 'application/json'}},
+        );
+      }
+      if (urlStr.includes('/baskets/') && urlStr.endsWith('/packages')) {
+        const identMatch = urlStr.match(/\/baskets\/([^/]+)\/packages$/);
+        const ident = identMatch?.[1] ?? `bsk_all4_${seq}`;
+        basketPackageAdds.push({
+          ident,
+          packageId: String(parsedBody.package_id ?? ''),
+          custom: lastCustom,
+        });
+        return new Response(
+          JSON.stringify({
+            data: {ident, links: {checkout: `https://checkout.tebex.io/checkout/${ident}`}},
+          }),
+          {status: 200, headers: {'Content-Type': 'application/json'}},
+        );
+      }
+      return new Response(JSON.stringify({detail: 'Not found'}), {status: 404});
+    };
+
+    const {app} = await createMapleApp({
+      config: cfg,
+      db,
+      skipFrontend: true,
+      tebexFetch: mockTebexFetch,
+    });
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr = srv.address() as AddressInfo;
+    const url = `http://127.0.0.1:${addr.port}`;
+
+    try {
+      const expectedBundles = [
+        {id: 'bundle-1200', pkg: 'pkg_1200', shards: 1200, price: 7.0},
+        {id: 'bundle-3000', pkg: 'pkg_3000', shards: 3000, price: 17.5},
+        {id: 'bundle-6000', pkg: 'pkg_6000', shards: 6000, price: 34.0},
+        {id: 'bundle-12000', pkg: 'pkg_12000', shards: 12000, price: 65.5},
+      ];
+
+      // 1. Unauthenticated requests must be rejected for all 4 Shards bundles
+      for (const item of expectedBundles) {
+        const unauthRes = await fetch(`${url}/api/v1/store/checkout`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', 'X-Requested-With': 'maple-web'},
+          body: JSON.stringify({productId: item.id}),
+        });
+        assert.equal(unauthRes.status, 401);
+      }
+
+      // 2. Register and authenticate buyer
+      const buyerJar = new CookieJar();
+      const regRes = await apiFetch(url, buyerJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'ShardsBuyer4',
+          email: 'shards4@mapleclient.net',
+          password: 'Password!123',
+        }),
+      });
+      assert.equal(regRes.status, 201);
+
+      // 3. Each bundle creates a real Tebex checkout URL with the exact mapped package ID and grants 0 shards pre-webhook
+      let expectedTotalShards = 0;
+      for (let i = 0; i < expectedBundles.length; i += 1) {
+        const item = expectedBundles[i];
+        const checkoutRes = await apiFetch(url, buyerJar, '/api/v1/store/checkout', {
+          method: 'POST',
+          body: JSON.stringify({productId: item.id}),
+        });
+        assert.equal(checkoutRes.status, 201);
+        assert.equal(checkoutRes.json.productId, item.id);
+        const expectedBasket = `bsk_all4_${i + 1}`;
+        assert.equal(checkoutRes.json.basketIdent, expectedBasket);
+        assert.equal(
+          checkoutRes.json.checkoutUrl,
+          `https://checkout.tebex.io/checkout/${expectedBasket}`,
+        );
+        assert.equal(basketPackageAdds[i].packageId, item.pkg);
+
+        // Must NOT grant shards before signed Tebex webhook arrives
+        const meBefore = await apiFetch(url, buyerJar, '/api/v1/auth/me');
+        assert.equal(
+          (meBefore.json.account as {shardsBalance: number}).shardsBalance,
+          expectedTotalShards,
+        );
+
+        // Send genuine signed payment.completed webhook -> delivers exact bundle shards
+        const payload = JSON.stringify({
+          id: `wh_all4_${i + 1}`,
+          type: 'payment.completed',
+          subject: {
+            transaction_id: `tbx_tx_all4_${i + 1}`,
+            basket_ident: expectedBasket,
+            price: {amount: item.price, currency: 'USD'},
+            products: [{id: item.pkg}],
+            custom: basketPackageAdds[i].custom,
+          },
+        });
+        const sig = computeTebexWebhookSignature(payload, webhookSecret);
+        const whRes = await fetch(`${url}/api/webhooks/tebex`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', 'X-Signature': sig},
+          body: payload,
+        });
+        assert.equal(whRes.status, 200);
+        expectedTotalShards += item.shards;
+
+        const meAfter = await apiFetch(url, buyerJar, '/api/v1/auth/me');
+        assert.equal(
+          (meAfter.json.account as {shardsBalance: number}).shardsBalance,
+          expectedTotalShards,
+        );
+      }
+
+      assert.equal(expectedTotalShards, 22200);
+
+      // 4. Verify Store frontend modules preserve prices and include Buy Now buttons wired to startStoreCheckout
+      const storePageSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/pages/StorePage.tsx'),
+        'utf8',
+      );
+      const shardsModalSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/ShardsModal.tsx'),
+        'utf8',
+      );
+      assert.ok(storePageSrc.includes('Buy Now'));
+      assert.ok(storePageSrc.includes('startStoreCheckout'));
+      assert.ok(storePageSrc.includes('window.location.assign(res.checkoutUrl)'));
+      assert.ok(shardsModalSrc.includes('Buy Now'));
+      assert.ok(shardsModalSrc.includes('startStoreCheckout'));
+    } finally {
+      for (const [k, v] of Object.entries(savedEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      await db.close();
+    }
+  });
 });
 
 

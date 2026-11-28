@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Feather,
   HelpCircle,
+  Loader2,
   Lock,
   RefreshCw,
   Shield,
@@ -119,6 +120,7 @@ const CATEGORY_TABS: {id: StoreCategory; label: string}[] = [
 export function StorePage({onExternalAction}: StorePageProps) {
   const {
     account,
+    isLoadingAuth,
     capabilities,
     navigate,
     openShardsModal,
@@ -130,6 +132,15 @@ export function StorePage({onExternalAction}: StorePageProps) {
   const [activeCategory, setActiveCategory] = useState<StoreCategory>('all');
   const [busyBundleId, setBusyBundleId] = useState<string | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [checkoutSuccess, setCheckoutSuccess] = useState<{
+    bundleId: string;
+    bundleName: string;
+    checkoutUrl: string;
+  } | null>(null);
+  const [catalogOverride, setCatalogOverride] = useState<{
+    tebexCheckoutConfigured: boolean;
+    productAvailability: Record<string, boolean>;
+  } | null>(null);
   const [returnBanner, setReturnBanner] = useState<{
     mode: 'returned' | 'cancelled';
     sessionId: string | null;
@@ -138,6 +149,32 @@ export function StorePage({onExternalAction}: StorePageProps) {
     error: string | null;
   } | null>(null);
   const discountState = getActiveShardsDiscount();
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/v1/store/catalog', {credentials: 'include'})
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            tebexCheckoutConfigured?: boolean;
+            productAvailability?: Record<string, boolean>;
+          } | null,
+        ) => {
+          if (!active || !data) return;
+          if (typeof data.tebexCheckoutConfigured === 'boolean') {
+            setCatalogOverride({
+              tebexCheckoutConfigured: data.tebexCheckoutConfigured,
+              productAvailability: data.productAvailability ?? {},
+            });
+          }
+        },
+      )
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const checkSessionStatus = useCallback(
     async (sessionId: string, mode: 'returned' | 'cancelled') => {
@@ -223,11 +260,14 @@ export function StorePage({onExternalAction}: StorePageProps) {
 
   const handleBundleCheckout = async (bundleId: string) => {
     setCheckoutError(null);
+    setCheckoutSuccess(null);
+
     if (!account) {
       navigate('account', 'overview', '', '?returnTo=/store');
       return;
     }
 
+    const bundle = MAPLE_SHARDS_BUNDLES.find((b) => b.id === bundleId);
     setBusyBundleId(bundleId);
     const res = await startStoreCheckout(bundleId);
     setBusyBundleId(null);
@@ -236,17 +276,27 @@ export function StorePage({onExternalAction}: StorePageProps) {
       setCheckoutError(res.error ?? 'Unable to create Tebex checkout basket.');
       return;
     }
+
+    setCheckoutSuccess({
+      bundleId,
+      bundleName: bundle?.name ?? bundleId,
+      checkoutUrl: res.checkoutUrl,
+    });
     window.location.assign(res.checkoutUrl);
   };
 
+  const tebexConfigured =
+    catalogOverride?.tebexCheckoutConfigured ?? capabilities.tebexCheckoutConfigured;
+  const effectiveAvailability =
+    catalogOverride?.productAvailability ?? capabilities.tebexProductAvailability;
+
   const anyBundleCheckoutReady = Boolean(
-    capabilities.tebexCheckoutConfigured &&
-      MAPLE_SHARDS_BUNDLES.some((b) => capabilities.tebexProductAvailability?.[b.id]),
+    tebexConfigured && MAPLE_SHARDS_BUNDLES.some((b) => effectiveAvailability?.[b.id]),
   );
   const anyMaplePlusCheckoutReady = Boolean(
-    capabilities.tebexCheckoutConfigured &&
+    tebexConfigured &&
       ['maple-plus-3m', 'maple-plus-6m', 'maple-plus-12m'].some(
-        (id) => capabilities.tebexProductAvailability?.[id],
+        (id) => effectiveAvailability?.[id],
       ),
   );
   const storeCheckoutLive = anyBundleCheckoutReady || anyMaplePlusCheckoutReady;
@@ -403,12 +453,42 @@ export function StorePage({onExternalAction}: StorePageProps) {
           </div>
         )}
 
+        {checkoutSuccess && (
+          <div
+            role="status"
+            className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900 dark:border-emerald-400/35 dark:bg-emerald-950/45 dark:text-emerald-200"
+          >
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" />
+              <span>
+                Checkout created for <strong>{checkoutSuccess.bundleName}</strong>. Redirecting to
+                Tebex checkout…
+              </span>
+            </div>
+            <a
+              href={checkoutSuccess.checkoutUrl}
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-600/30 bg-white px-3 py-1 font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-400/30 dark:bg-[#190801] dark:text-emerald-200"
+            >
+              <span>Continue to Tebex</span>
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
+        )}
+
         {checkoutError && (
           <div
             role="alert"
-            className="mt-6 rounded-2xl border border-red-500/30 bg-red-50 px-4 py-3 text-xs font-medium text-red-700 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300"
+            className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-500/30 bg-red-50 px-4 py-3 text-xs font-medium text-red-700 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300"
           >
-            {checkoutError}
+            <span>{checkoutError}</span>
+            <button
+              type="button"
+              onClick={() => setCheckoutError(null)}
+              className="rounded-lg border border-current/25 px-2.5 py-1 text-[11px] font-semibold opacity-80 hover:opacity-100"
+            >
+              Dismiss
+            </button>
           </div>
         )}
 
@@ -629,13 +709,13 @@ export function StorePage({onExternalAction}: StorePageProps) {
                   discountState.activePercent,
                 );
                 const checkoutEnabled = Boolean(
-                  capabilities.tebexCheckoutConfigured &&
-                    capabilities.tebexProductAvailability?.[bundle.id],
+                  tebexConfigured && effectiveAvailability?.[bundle.id],
                 );
                 const isBusy = busyBundleId === bundle.id;
                 return (
                   <div
                     key={bundle.id}
+                    data-product-id={bundle.id}
                     className={`flex flex-col justify-between rounded-2xl border bg-white/92 p-5 shadow-xs ${
                       bundle.isFeatured
                         ? 'border-[#E25303]/35 dark:border-amber-400/40 dark:bg-gradient-to-br dark:from-[#351A06]/95 dark:to-[#1C0B04]/95'
@@ -674,33 +754,27 @@ export function StorePage({onExternalAction}: StorePageProps) {
                     </div>
 
                     <div className="mt-5 border-t border-slate-900/[0.06] pt-3.5 dark:border-white/[0.08]">
-                      {!checkoutEnabled ? (
-                        <button
-                          type="button"
-                          disabled
-                          aria-disabled="true"
-                          className="inline-flex w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-xl border border-slate-900/10 bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-400 dark:border-white/10 dark:bg-white/[0.05] dark:text-[#C99B83]/70"
-                        >
-                          <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Unavailable — Not Configured</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isBusy || busyBundleId !== null}
-                          onClick={() => void handleBundleCheckout(bundle.id)}
-                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#E25303] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-amber-400 dark:text-[#1D0902] dark:hover:bg-amber-300"
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>
-                            {isBusy
-                              ? 'Opening Tebex…'
-                              : !account
-                                ? 'Sign In to Purchase'
-                                : 'Purchase via Tebex'}
-                          </span>
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        aria-busy={isBusy}
+                        disabled={isLoadingAuth || busyBundleId !== null}
+                        onClick={() => void handleBundleCheckout(bundle.id)}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#E25303] px-3 py-2.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#C74602] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-amber-400 dark:text-[#1D0902] dark:hover:bg-amber-300"
+                      >
+                        {isBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        <span>{isBusy ? 'Creating Checkout…' : 'Buy Now'}</span>
+                      </button>
+                      <p className="mt-2 text-center text-[11px] text-slate-500 dark:text-[#C99B83]">
+                        {!account
+                          ? 'Sign in required at checkout'
+                          : checkoutEnabled
+                            ? 'Delivered after Tebex confirmation'
+                            : 'Pending Tebex configuration on server'}
+                      </p>
                     </div>
                   </div>
                 );

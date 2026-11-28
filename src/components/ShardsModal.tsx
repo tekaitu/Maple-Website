@@ -1,5 +1,18 @@
-import {Award, Gift, HelpCircle, Sparkles, Tag, Trophy, Wallet, X} from 'lucide-react';
-import {useEffect} from 'react';
+import {
+  Award,
+  CheckCircle2,
+  ExternalLink,
+  Gift,
+  HelpCircle,
+  Loader2,
+  ShoppingBag,
+  Sparkles,
+  Tag,
+  Trophy,
+  Wallet,
+  X,
+} from 'lucide-react';
+import {useEffect, useState} from 'react';
 import {MapleShardIcon} from './MapleShardIcon';
 import {usePlatform} from '../context/PlatformContext';
 import {
@@ -29,11 +42,27 @@ const HOW_TO_GET_SHARDS = [
 ];
 
 export function ShardsModal() {
-  const {shardsModalOpen, closeShardsModal, account, navigate} = usePlatform();
+  const {
+    shardsModalOpen,
+    closeShardsModal,
+    account,
+    isLoadingAuth,
+    navigate,
+    startStoreCheckout,
+  } = usePlatform();
   const discountState = getActiveShardsDiscount();
+  const [busyBundleId, setBusyBundleId] = useState<string | null>(null);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [checkoutSuccess, setCheckoutSuccess] = useState<{
+    bundleName: string;
+    checkoutUrl: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!shardsModalOpen) return;
+    setBusyBundleId(null);
+    setCheckoutError(null);
+    setCheckoutSuccess(null);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') closeShardsModal();
     };
@@ -42,6 +71,32 @@ export function ShardsModal() {
   }, [shardsModalOpen, closeShardsModal]);
 
   if (!shardsModalOpen) return null;
+
+  const handleBundleCheckout = async (bundleId: string) => {
+    setCheckoutError(null);
+    setCheckoutSuccess(null);
+    if (!account) {
+      closeShardsModal();
+      navigate('account', 'overview', '', '?returnTo=/store');
+      return;
+    }
+
+    const bundle = MAPLE_SHARDS_BUNDLES.find((b) => b.id === bundleId);
+    setBusyBundleId(bundleId);
+    const res = await startStoreCheckout(bundleId);
+    setBusyBundleId(null);
+
+    if (!res.ok || !res.checkoutUrl) {
+      setCheckoutError(res.error ?? 'Unable to create Tebex checkout basket.');
+      return;
+    }
+
+    setCheckoutSuccess({
+      bundleName: bundle?.name ?? bundleId,
+      checkoutUrl: res.checkoutUrl,
+    });
+    window.location.assign(res.checkoutUrl);
+  };
 
   return (
     <div
@@ -177,16 +232,47 @@ export function ShardsModal() {
             })}
           </div>
 
+          {checkoutSuccess && (
+            <div
+              role="status"
+              className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900 dark:border-emerald-400/35 dark:bg-emerald-950/45 dark:text-emerald-200"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span>Redirecting to Tebex for {checkoutSuccess.bundleName}…</span>
+              </span>
+              <a
+                href={checkoutSuccess.checkoutUrl}
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-bold underline"
+              >
+                <span>Open Checkout</span>
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+          )}
+
+          {checkoutError && (
+            <div
+              role="alert"
+              className="mt-2.5 rounded-xl border border-red-500/30 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300"
+            >
+              {checkoutError}
+            </div>
+          )}
+
           <div className="mt-2.5 divide-y divide-slate-900/10 rounded-xl border border-slate-900/10 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-[#190801]">
             {MAPLE_SHARDS_BUNDLES.map((bundle) => {
               const discountedUsd = calculateDiscountedUsd(
                 bundle.basePriceUsd,
                 discountState.activePercent,
               );
+              const isBusy = busyBundleId === bundle.id;
               return (
                 <div
                   key={bundle.id}
-                  className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                  data-product-id={bundle.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
                 >
                   <div>
                     <span className="font-bold text-slate-950 dark:text-white">
@@ -198,13 +284,29 @@ export function ShardsModal() {
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 font-mono tabular-nums">
-                    <span className="text-[11px] text-slate-400 line-through dark:text-[#C99B83]/70">
-                      {formatUsdPrice(bundle.basePriceUsd)}
-                    </span>
-                    <span className="font-extrabold text-[#E25303] dark:text-amber-300">
-                      {formatUsdPrice(discountedUsd)}
-                    </span>
+                  <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2 font-mono tabular-nums">
+                      <span className="text-[11px] text-slate-400 line-through dark:text-[#C99B83]/70">
+                        {formatUsdPrice(bundle.basePriceUsd)}
+                      </span>
+                      <span className="font-extrabold text-[#E25303] dark:text-amber-300">
+                        {formatUsdPrice(discountedUsd)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      aria-busy={isBusy}
+                      disabled={isLoadingAuth || busyBundleId !== null}
+                      onClick={() => void handleBundleCheckout(bundle.id)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#E25303] px-2.5 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-[#C74602] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-amber-400 dark:text-[#1D0902] dark:hover:bg-amber-300"
+                    >
+                      {isBusy ? (
+                        <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <ShoppingBag className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      <span>{isBusy ? 'Opening…' : 'Buy Now'}</span>
+                    </button>
                   </div>
                 </div>
               );

@@ -268,10 +268,30 @@ export function loadServerConfig(): ServerConfig {
     }
   }
 
-  registerPkgMapping('bundle-1200', process.env.TEBEX_PACKAGE_BUNDLE_1200);
-  registerPkgMapping('bundle-3000', process.env.TEBEX_PACKAGE_BUNDLE_3000);
-  registerPkgMapping('bundle-6000', process.env.TEBEX_PACKAGE_BUNDLE_6000);
-  registerPkgMapping('bundle-12000', process.env.TEBEX_PACKAGE_BUNDLE_12000);
+  registerPkgMapping(
+    'bundle-1200',
+    process.env.TEBEX_PACKAGE_BUNDLE_1200 ||
+      process.env.TEBEX_PACKAGE_SHARDS_1200 ||
+      process.env.TEBEX_PACKAGE_1200,
+  );
+  registerPkgMapping(
+    'bundle-3000',
+    process.env.TEBEX_PACKAGE_BUNDLE_3000 ||
+      process.env.TEBEX_PACKAGE_SHARDS_3000 ||
+      process.env.TEBEX_PACKAGE_3000,
+  );
+  registerPkgMapping(
+    'bundle-6000',
+    process.env.TEBEX_PACKAGE_BUNDLE_6000 ||
+      process.env.TEBEX_PACKAGE_SHARDS_6000 ||
+      process.env.TEBEX_PACKAGE_6000,
+  );
+  registerPkgMapping(
+    'bundle-12000',
+    process.env.TEBEX_PACKAGE_BUNDLE_12000 ||
+      process.env.TEBEX_PACKAGE_SHARDS_12000 ||
+      process.env.TEBEX_PACKAGE_12000,
+  );
   registerPkgMapping('maple-plus-3m', process.env.TEBEX_PACKAGE_MAPLE_PLUS_3M);
   registerPkgMapping('maple-plus-6m', process.env.TEBEX_PACKAGE_MAPLE_PLUS_6M);
   registerPkgMapping('maple-plus-12m', process.env.TEBEX_PACKAGE_MAPLE_PLUS_12M);
