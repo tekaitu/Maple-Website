@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import type {AddressInfo} from 'node:net';
 import os from 'node:os';
@@ -9,6 +10,10 @@ import {loadServerConfig} from '../server/config/env.ts';
 import type {ServerConfig} from '../server/config/env.ts';
 import {createDatabase} from '../server/db/client.ts';
 import {runMigrations} from '../server/db/migrations.ts';
+import {
+  DISCORD_SLASH_COMMANDS,
+  registerDiscordSlashCommands,
+} from '../server/services/discordBot.ts';
 import {
   buildDiscordAuthorizeUrl,
   joinMapleDiscordGuild,
@@ -41,12 +46,14 @@ function buildTestConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
     discord: {
       clientId: 'test-discord-client-id',
       clientSecret: 'test-discord-client-secret',
+      publicKey: null,
       redirectUri: 'http://127.0.0.1/api/auth/discord/callback',
       configured: true,
       botSecret: 'test-discord-bot-secret-123456',
       botToken: 'test-discord-bot-token',
       guildId: '1569124808476856412',
       guildJoinConfigured: true,
+      botInteractionsConfigured: false,
     },
     microsoft: {
       clientId: 'eacfd73b-93b5-4f1c-81ec-889620103c1f',
@@ -1478,5 +1485,404 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     assert.equal(calculateDiscountedUsd(7.0, day6.activePercent), 5.6);
     assert.equal(calculateDiscountedUsd(65.5, day6.activePercent), 52.4);
   });
+
+  await t.test('24. Discord slash commands (/link, /unlink, /profile, /rewards, /verify) with Ed25519 verification, single-use linking sessions, takeover prevention, and command registration', async () => {
+    const {publicKey, privateKey} = crypto.generateKeyPairSync('ed25519');
+    const spkiDer = publicKey.export({format: 'der', type: 'spki'}) as Buffer;
+    const rawPublicKeyHex = spkiDer.subarray(spkiDer.length - 32).toString('hex');
+
+    const signInteraction = (bodyObj: Record<string, unknown>, timestampOverride?: string) => {
+      const rawBody = JSON.stringify(bodyObj);
+      const timestamp = timestampOverride ?? String(Math.floor(Date.now() / 1000));
+      const signature = crypto
+        .sign(null, Buffer.from(`${timestamp}${rawBody}`, 'utf8'), privateKey)
+        .toString('hex');
+      return {rawBody, timestamp, signature};
+    };
+
+    const botCfg = buildTestConfig({
+      discord: {
+        clientId: '1499999999999999999',
+        clientSecret: 'test-discord-client-secret',
+        publicKey: rawPublicKeyHex,
+        redirectUri: 'http://127.0.0.1/api/auth/discord/callback',
+        configured: true,
+        botSecret: 'test-discord-bot-secret-123456',
+        botToken: 'test-discord-bot-token',
+        guildId: '1569124808476856412',
+        guildJoinConfigured: true,
+        botInteractionsConfigured: true,
+      },
+    });
+    const botDb = createDatabase(botCfg);
+    await runMigrations(botDb);
+
+    let capturedVerifyToken = '';
+    const botApp = await createMapleApp({
+      config: botCfg,
+      db: botDb,
+      skipFrontend: true,
+      mailerHooks: {
+        sendVerification: async (_c, p) => {
+          if (!capturedVerifyToken) {
+            capturedVerifyToken = p.token;
+          }
+          return {sent: true, provider: 'smtp'};
+        },
+      },
+      discordFetch: (async () => new Response(JSON.stringify({user: {id: '900100200300400500'}}), {status: 200})) as typeof fetch,
+    });
+
+    const srv = await new Promise<ReturnType<typeof botApp.app.listen>>((resolve) => {
+      const s = botApp.app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    const postInteraction = async (
+      url: string,
+      payload: Record<string, unknown>,
+      overrideHeaders?: {signature?: string; timestamp?: string; rawBody?: string},
+    ) => {
+      const signed = signInteraction(payload, overrideHeaders?.timestamp);
+      const res = await fetch(`${url}/api/discord/interactions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Signature-Ed25519': overrideHeaders?.signature ?? signed.signature,
+          'X-Signature-Timestamp': overrideHeaders?.timestamp ?? signed.timestamp,
+        },
+        body: overrideHeaders?.rawBody ?? signed.rawBody,
+      });
+      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      return {status: res.status, json, text: JSON.stringify(json)};
+    };
+
+    try {
+      const u = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+
+      // 1. Signature security checks: invalid signature, tampered body, and stale timestamp rejected (401)
+      const invalidSig = await postInteraction(
+        u,
+        {type: 1},
+        {signature: '00'.repeat(64)},
+      );
+      assert.equal(invalidSig.status, 401);
+
+      const signedPing = signInteraction({type: 1});
+      const tamperedRes = await fetch(`${u}/api/discord/interactions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Signature-Ed25519': signedPing.signature,
+          'X-Signature-Timestamp': signedPing.timestamp,
+        },
+        body: '{"type":2}',
+      });
+      assert.equal(tamperedRes.status, 401);
+
+      const staleTs = String(Math.floor(Date.now() / 1000) - 900);
+      const staleRes = await postInteraction(u, {type: 1}, {timestamp: staleTs});
+      assert.equal(staleRes.status, 401);
+
+      // 2. Valid PING returns PONG { type: 1 }
+      const pongRes = await postInteraction(u, {type: 1});
+      assert.equal(pongRes.status, 200);
+      assert.equal(pongRes.json.type, 1);
+
+      const discordInvoker = {
+        id: '900100200300400500',
+        username: 'maple_hero',
+        global_name: 'Maple Hero',
+        avatar: null,
+      };
+      const otherDiscordUser = {
+        id: '900100200300400999',
+        username: 'attacker_user',
+        global_name: 'Attacker',
+        avatar: null,
+      };
+
+      // 3. /verify and /profile before linking -> clear ephemeral not-linked responses
+      const preVerify = await postInteraction(u, {
+        type: 2,
+        guild_id: botCfg.discord.guildId,
+        member: {user: discordInvoker},
+        data: {name: 'verify'},
+      });
+      assert.equal(preVerify.status, 200);
+      const preVerifyData = preVerify.json.data as {flags: number; embeds: {title: string}[]};
+      assert.equal(preVerifyData.flags, 64);
+      assert.match(preVerifyData.embeds[0].title, /Not Linked/i);
+
+      // 4. /link generates ephemeral response with single-use button URL bound to discordInvoker.id
+      const linkCmdRes = await postInteraction(u, {
+        type: 2,
+        guild_id: botCfg.discord.guildId,
+        member: {user: discordInvoker},
+        data: {name: 'link'},
+      });
+      assert.equal(linkCmdRes.status, 200);
+      const linkData = linkCmdRes.json.data as {
+        flags: number;
+        embeds: {title: string; description: string}[];
+        components: {type: number; components: {type: number; style: number; label: string; url: string}[]}[];
+      };
+      assert.equal(linkData.flags, 64);
+      assert.match(linkData.embeds[0].title, /Link Your Maple Client Account/i);
+      const linkButton = linkData.components[0].components[0];
+      assert.equal(linkButton.style, 5);
+      assert.equal(linkButton.label, 'Link Maple Account');
+      const buttonUrl = new URL(linkButton.url);
+      assert.equal(buttonUrl.pathname, '/account/discord');
+      const sessionToken = buttonUrl.searchParams.get('discord_link_session')!;
+      assert.ok(sessionToken && sessionToken.length >= 32);
+
+      // 5. Completing /link requires authenticated Maple session & CSRF header
+      const unauthComplete = await fetch(`${u}/api/v1/discord/link-session/complete`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'maple-web',
+        },
+        body: JSON.stringify({token: sessionToken}),
+      });
+      assert.equal(unauthComplete.status, 401);
+
+      const csrfMissingComplete = await fetch(`${u}/api/v1/discord/link-session/complete`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({token: sessionToken}),
+      });
+      assert.equal(csrfMissingComplete.status, 403);
+
+      // Register player + verify email
+      const playerJar = new CookieJar();
+      const regRes = await apiFetch(u, playerJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'SlashPlayer',
+          email: 'slash@mapleclient.net',
+          password: 'SlashPassword!1',
+        }),
+      });
+      assert.equal(regRes.status, 201);
+      const playerId = (regRes.json.account as {id: string}).id;
+
+      // Inspect preview safely before confirming
+      const inspectRes = await apiFetch(
+        u,
+        playerJar,
+        `/api/v1/discord/link-session?token=${encodeURIComponent(sessionToken)}`,
+      );
+      assert.equal(inspectRes.status, 200);
+      assert.equal(
+        (inspectRes.json.session as {discordUsername: string}).discordUsername,
+        'maple_hero',
+      );
+
+      // Complete link cleanly
+      const completeRes = await apiFetch(u, playerJar, '/api/v1/discord/link-session/complete', {
+        method: 'POST',
+        body: JSON.stringify({token: sessionToken}),
+      });
+      assert.equal(completeRes.status, 200);
+      const completedAccount = completeRes.json.account as {
+        linkedDiscord: {discordUserId: string; username: string; guildMemberVerified: boolean};
+      };
+      assert.equal(completedAccount.linkedDiscord.discordUserId, discordInvoker.id);
+      assert.equal(completedAccount.linkedDiscord.username, 'maple_hero');
+      assert.equal(completedAccount.linkedDiscord.guildMemberVerified, true);
+
+      // Single-use token replay fails (410 Gone)
+      const replayRes = await apiFetch(u, playerJar, '/api/v1/discord/link-session/complete', {
+        method: 'POST',
+        body: JSON.stringify({token: sessionToken}),
+      });
+      assert.equal(replayRes.status, 410);
+
+      // Another Maple account generating/using another user's Discord cannot steal link (409)
+      const linkCmd2 = await postInteraction(u, {
+        type: 2,
+        guild_id: botCfg.discord.guildId,
+        member: {user: discordInvoker},
+        data: {name: 'link'},
+      });
+      const url2 = new URL(
+        (
+          linkCmd2.json.data as {
+            components: {components: {url: string}[]}[];
+          }
+        ).components[0].components[0].url,
+      );
+      const secondToken = url2.searchParams.get('discord_link_session')!;
+
+      const secondJar = new CookieJar();
+      await apiFetch(u, secondJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'OtherPlayer',
+          email: 'other@mapleclient.net',
+          password: 'OtherPassword!1',
+        }),
+      });
+      const takeoverAttempt = await apiFetch(u, secondJar, '/api/v1/discord/link-session/complete', {
+        method: 'POST',
+        body: JSON.stringify({token: secondToken}),
+      });
+      assert.equal(takeoverAttempt.status, 409);
+
+      // Verify player email & grant verified Shards credit via admin API so /profile, /rewards, /verify reflect real DB state
+      assert.ok(capturedVerifyToken);
+      const verEmailRes = await apiFetch(u, playerJar, '/api/v1/auth/verify-email', {
+        method: 'POST',
+        body: JSON.stringify({token: capturedVerifyToken}),
+      });
+      assert.equal(verEmailRes.status, 200);
+
+      const adminJar = new CookieJar();
+      await apiFetch(u, adminJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'BotAdmin',
+          email: 'admin@mapleclient.net',
+          password: 'AdminPassword!1',
+        }),
+      });
+      const grantRes = await apiFetch(u, adminJar, '/api/v1/staff/payments', {
+        method: 'POST',
+        body: JSON.stringify({
+          playerIdentifier: 'SlashPlayer',
+          bundleId: 'shards-3000',
+          bundleName: 'Builder Pack (3,000 Shards)',
+          shardsAmount: 3000,
+          amountCents: 1050,
+          currency: 'USD',
+          provider: 'manual_grant',
+          status: 'completed',
+          notes: 'Beta Tester Grant',
+        }),
+      });
+      assert.equal(grantRes.status, 201);
+
+      // 6. /profile returns verified handle & Shards balance without leaking email/secrets
+      const profileRes = await postInteraction(u, {
+        type: 2,
+        guild_id: botCfg.discord.guildId,
+        member: {user: discordInvoker},
+        data: {name: 'profile'},
+      });
+      assert.equal(profileRes.status, 200);
+      assert.match(profileRes.text, /@SlashPlayer/);
+      assert.match(profileRes.text, /3,000 Shards/);
+      assert.equal(profileRes.text.includes('slash@mapleclient.net'), false);
+      assert.equal(profileRes.text.includes('test-discord-bot-token'), false);
+
+      // 7. /rewards reads real backend Shards & payment records, ignoring tampered options
+      const rewardsRes = await postInteraction(u, {
+        type: 2,
+        guild_id: botCfg.discord.guildId,
+        member: {user: discordInvoker},
+        data: {
+          name: 'rewards',
+          options: [{name: 'claim', value: 999999}],
+        } as unknown as Record<string, unknown>,
+      });
+      assert.equal(rewardsRes.status, 200);
+      assert.match(rewardsRes.text, /\*\*3,000\*\* Shards/);
+      assert.match(rewardsRes.text, /Builder Pack/);
+      assert.equal(rewardsRes.text.includes('999999'), false);
+
+      // 8. /verify shows actual backend verification statuses
+      const verifyRes = await postInteraction(u, {
+        type: 2,
+        guild_id: botCfg.discord.guildId,
+        member: {user: discordInvoker},
+        data: {name: 'verify'},
+      });
+      assert.equal(verifyRes.status, 200);
+      assert.match(verifyRes.text, /Linked to \*\*@SlashPlayer\*\*/);
+      assert.match(verifyRes.text, /Verified Member/);
+
+      // 9. /unlink requires confirmation & blocks another Discord user from confirming unlink
+      const unlinkPrompt = await postInteraction(u, {
+        type: 2,
+        guild_id: botCfg.discord.guildId,
+        member: {user: discordInvoker},
+        data: {name: 'unlink'},
+      });
+      assert.equal(unlinkPrompt.status, 200);
+      const unlinkPromptData = unlinkPrompt.json.data as {
+        flags: number;
+        components: {components: {custom_id: string}[]}[];
+      };
+      assert.equal(unlinkPromptData.flags, 64);
+      const confirmCustomId = unlinkPromptData.components[0].components[0].custom_id;
+      assert.equal(confirmCustomId, `maple_unlink_confirm:${discordInvoker.id}:${playerId}`);
+
+      // Another Discord user attempts to trigger confirm button -> rejected & link preserved
+      const hijackedConfirm = await postInteraction(u, {
+        type: 3,
+        guild_id: botCfg.discord.guildId,
+        member: {user: otherDiscordUser},
+        data: {custom_id: confirmCustomId, component_type: 2},
+      });
+      assert.equal(hijackedConfirm.status, 200);
+      assert.match(hijackedConfirm.text, /Permission Denied|only unlink your own/i);
+
+      const stillLinkedMe = await apiFetch(u, playerJar, '/api/v1/auth/me');
+      assert.notEqual((stillLinkedMe.json.account as {linkedDiscord: unknown}).linkedDiscord, null);
+
+      // Genuine invoking user confirms unlink -> disconnected
+      const ownerConfirm = await postInteraction(u, {
+        type: 3,
+        guild_id: botCfg.discord.guildId,
+        member: {user: discordInvoker},
+        data: {custom_id: confirmCustomId, component_type: 2},
+      });
+      assert.equal(ownerConfirm.status, 200);
+      assert.equal(ownerConfirm.json.type, 7);
+      assert.match(ownerConfirm.text, /Discord Account Unlinked/i);
+
+      const unlinkedMe = await apiFetch(u, playerJar, '/api/v1/auth/me');
+      assert.equal((unlinkedMe.json.account as {linkedDiscord: unknown}).linkedDiscord, null);
+
+      const postVerify = await postInteraction(u, {
+        type: 2,
+        guild_id: botCfg.discord.guildId,
+        member: {user: discordInvoker},
+        data: {name: 'verify'},
+      });
+      assert.match(postVerify.text, /Not Linked/i);
+
+      // 10. Command registration posts all 5 slash commands cleanly
+      let registeredUrl = '';
+      let registeredAuth = '';
+      let registeredNames: string[] = [];
+      const regCmdResult = await registerDiscordSlashCommands(botCfg, {
+        scope: 'guild',
+        fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
+          registeredUrl = String(input);
+          registeredAuth = (init?.headers as Record<string, string>).Authorization;
+          const body = JSON.parse(String(init?.body ?? '[]')) as {name: string}[];
+          registeredNames = body.map((c) => c.name);
+          return new Response(JSON.stringify(body), {status: 200});
+        }) as typeof fetch,
+      });
+      assert.equal(regCmdResult.ok, true);
+      assert.equal(
+        registeredUrl,
+        `https://discord.com/api/v10/applications/${botCfg.discord.clientId}/guilds/${botCfg.discord.guildId}/commands`,
+      );
+      assert.equal(registeredAuth, `Bot ${botCfg.discord.botToken}`);
+      assert.deepEqual(
+        registeredNames,
+        DISCORD_SLASH_COMMANDS.map((c) => c.name),
+      );
+      assert.deepEqual(registeredNames, ['link', 'unlink', 'profile', 'rewards', 'verify']);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      await botDb.close();
+    }
+  });
 });
+
 

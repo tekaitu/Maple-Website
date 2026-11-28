@@ -175,6 +175,28 @@ const MIGRATIONS: MigrationDefinition[] = [
       `ALTER TABLE linked_discord_identities ADD COLUMN guild_join_updated_at TEXT`,
     ],
   },
+  {
+    version: '0004',
+    name: 'discord_bot_link_sessions',
+    statements: () => [
+      `CREATE TABLE IF NOT EXISTS discord_bot_link_sessions (
+        id TEXT PRIMARY KEY,
+        token_hash TEXT NOT NULL UNIQUE,
+        discord_user_id TEXT NOT NULL,
+        discord_username TEXT NOT NULL,
+        discord_global_name TEXT NOT NULL,
+        discord_avatar_url TEXT,
+        guild_id TEXT,
+        guild_member_verified INTEGER NOT NULL DEFAULT 0,
+        expires_at TEXT NOT NULL,
+        consumed_at TEXT,
+        consumed_by_user_id TEXT REFERENCES maple_users(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_discord_bot_link_sessions_discord_id ON discord_bot_link_sessions(discord_user_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_discord_bot_link_sessions_expires_at ON discord_bot_link_sessions(expires_at)`,
+    ],
+  },
 ];
 
 async function ensureMigrationsTable(db: SqlExecutor): Promise<void> {

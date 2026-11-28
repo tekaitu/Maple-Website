@@ -9,6 +9,8 @@ import type {MapleDatabase} from './db/client.ts';
 import {runMigrations} from './db/migrations.ts';
 import {registerAuthAndAccountRoutes} from './routes/authRoutes.ts';
 import type {MailerHooks} from './routes/authRoutes.ts';
+import {registerDiscordBotRoutes} from './routes/discordBotRoutes.ts';
+import type {RawBodyRequest} from './routes/discordBotRoutes.ts';
 import {registerOAuthRoutes} from './routes/oauthRoutes.ts';
 import type {OAuthProviderOverrides} from './routes/oauthRoutes.ts';
 import {registerStaffAndSupportRoutes} from './routes/staffAndSupportRoutes.ts';
@@ -23,6 +25,7 @@ export interface CreateMapleApiOptions {
   mailerHooks?: MailerHooks;
   supportMailerHooks?: SupportMailerHooks;
   oauthOverrides?: OAuthProviderOverrides;
+  discordFetch?: typeof fetch;
 }
 
 export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Promise<{
@@ -41,7 +44,14 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use(express.json({limit: '64kb'}));
+  app.use(
+    express.json({
+      limit: '64kb',
+      verify: (req, _res, buf) => {
+        (req as unknown as RawBodyRequest).rawBody = buf.toString('utf8');
+      },
+    }),
+  );
   app.use(cookieParser());
 
   app.get('/.well-known/discord', (_req, res) => {
@@ -58,6 +68,7 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
       dbDialect: db.dialect,
       discordOAuthConfigured: config.discord.configured,
       discordAutoJoinConfigured: config.discord.guildJoinConfigured,
+      discordBotInteractionsConfigured: config.discord.botInteractionsConfigured,
       microsoftOAuthConfigured: config.microsoft.configured,
       microsoftSecretFormatWarning: config.microsoft.secretFormatLooksLikeId,
       emailDeliveryConfigured: config.email.configured,
@@ -76,6 +87,12 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     db,
     csrfMiddleware,
     overrides: options.oauthOverrides,
+  });
+  registerDiscordBotRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
+    fetchImpl: options.discordFetch,
   });
   registerStaffAndSupportRoutes(app, {
     config,

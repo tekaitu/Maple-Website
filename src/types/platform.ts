@@ -99,6 +99,7 @@ export interface MapleAccount {
 export interface PlatformCapabilities {
   discordOAuthConfigured: boolean;
   discordAutoJoinConfigured?: boolean;
+  discordBotInteractionsConfigured?: boolean;
   discordRedirectUri: string;
   microsoftOAuthConfigured: boolean;
   microsoftSecretFormatWarning?: boolean;
@@ -194,4 +195,16 @@ export interface StaffOverviewStats {
 export interface DiscordLinkCodeResult {
   code: string;
   expiresAtIso: string;
+}
+
+export interface DiscordBotLinkSessionInfo {
+  discordUserId: string;
+  discordUsername: string;
+  discordGlobalName: string;
+  discordAvatarUrl: string | null;
+  guildMemberVerified: boolean;
+  expiresAtIso: string;
+  alreadyLinkedToCurrentUser: boolean;
+  alreadyLinkedToAnotherAccount: boolean;
+  currentAccountHasDifferentDiscord: boolean;
 }

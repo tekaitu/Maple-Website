@@ -1,5 +1,11 @@
 import {createRequire} from 'node:module';
 
+export const config = {
+  api: {
+    bodyParser: false,
+  },
+};
+
 const require = createRequire(import.meta.url);
 let cachedHandler = null;
 

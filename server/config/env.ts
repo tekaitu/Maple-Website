@@ -14,12 +14,14 @@ export interface ServerConfig {
   discord: {
     clientId: string | null;
     clientSecret: string | null;
+    publicKey: string | null;
     redirectUri: string;
     configured: boolean;
     botSecret: string | null;
     botToken: string | null;
     guildId: string;
     guildJoinConfigured: boolean;
+    botInteractionsConfigured: boolean;
   };
   microsoft: {
     clientId: string | null;
@@ -132,8 +134,10 @@ export function loadServerConfig(): ServerConfig {
       ? '/tmp/maple.sqlite'
       : path.resolve(process.cwd(), 'data', 'maple.sqlite'));
 
-  const discordClientId = cleanEnv(process.env.DISCORD_CLIENT_ID);
+  const discordClientId =
+    cleanEnv(process.env.DISCORD_CLIENT_ID) ?? cleanEnv(process.env.DISCORD_APPLICATION_ID);
   const discordClientSecret = cleanEnv(process.env.DISCORD_CLIENT_SECRET);
+  const discordPublicKey = cleanEnv(process.env.DISCORD_PUBLIC_KEY);
   const discordRedirectUri =
     cleanEnv(process.env.DISCORD_REDIRECT_URI) ?? `${appUrl}/api/auth/discord/callback`;
   const discordBotSecret = cleanEnv(process.env.DISCORD_BOT_SECRET);
@@ -188,6 +192,7 @@ export function loadServerConfig(): ServerConfig {
     discord: {
       clientId: discordClientId,
       clientSecret: discordClientSecret,
+      publicKey: discordPublicKey,
       redirectUri: discordRedirectUri,
       configured: Boolean(discordClientId && discordClientSecret),
       botSecret: discordBotSecret,
@@ -196,6 +201,7 @@ export function loadServerConfig(): ServerConfig {
       guildJoinConfigured: Boolean(
         discordClientId && discordClientSecret && discordBotToken && discordGuildId,
       ),
+      botInteractionsConfigured: Boolean(discordClientId && discordPublicKey && discordBotToken),
     },
     microsoft: {
       clientId: msClientId,

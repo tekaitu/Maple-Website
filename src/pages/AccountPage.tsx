@@ -23,6 +23,7 @@ import {DiscordIcon, MicrosoftIcon} from '../components/Icons';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {AuthResult, usePlatform} from '../context/PlatformContext';
 import {AccountSubPage} from '../lib/router';
+import {DiscordBotLinkSessionInfo} from '../types/platform';
 
 const ACCOUNT_TABS: {id: AccountSubPage; label: string; icon: typeof LayoutDashboard}[] = [
   {id: 'overview', label: 'Overview', icon: LayoutDashboard},
@@ -97,6 +98,8 @@ export function AccountPage() {
     unlinkDiscord,
     unlinkMinecraft,
     createDiscordLinkCode,
+    inspectDiscordBotLinkSession,
+    completeDiscordBotLinkSession,
   } = usePlatform();
 
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
@@ -132,6 +135,11 @@ export function AccountPage() {
   const [discordCodeBusy, setDiscordCodeBusy] = useState(false);
   const [discordCodeCopied, setDiscordCodeCopied] = useState(false);
 
+  const [pendingBotLinkToken, setPendingBotLinkToken] = useState<string | null>(null);
+  const [botLinkSession, setBotLinkSession] = useState<DiscordBotLinkSessionInfo | null>(null);
+  const [botLinkError, setBotLinkError] = useState<string | null>(null);
+  const [botLinkBusy, setBotLinkBusy] = useState(false);
+
   const [statusBanner, setStatusBanner] = useState<{ok: boolean; text: string} | null>(null);
   const [linkFeedback, setLinkFeedback] = useState<{ok: boolean; text: string} | null>(null);
   const [isBusyOAuth, setIsBusyOAuth] = useState<'discord' | 'microsoft' | null>(null);
@@ -145,6 +153,7 @@ export function AccountPage() {
     const params = new URLSearchParams(window.location.search);
     const vToken = params.get('verify_token');
     const rToken = params.get('reset_token');
+    const botSessionToken = params.get('discord_link_session');
 
     if (vToken) {
       params.delete('verify_token');
@@ -166,8 +175,63 @@ export function AccountPage() {
       window.history.replaceState(null, '', nextUrl);
       setResetToken(rToken);
       setAuthMode('reset');
+    } else if (botSessionToken) {
+      params.delete('discord_link_session');
+      const nextUrl =
+        window.location.pathname + (params.toString() ? `?${params.toString()}` : '');
+      window.history.replaceState(null, '', nextUrl);
+      setPendingBotLinkToken(botSessionToken);
     }
   }, [verifyEmail]);
+
+  useEffect(() => {
+    if (!pendingBotLinkToken) {
+      setBotLinkSession(null);
+      setBotLinkError(null);
+      return;
+    }
+    let cancelled = false;
+    void inspectDiscordBotLinkSession(pendingBotLinkToken).then((res) => {
+      if (cancelled) return;
+      if (res.ok) {
+        setBotLinkSession(res.session);
+        setBotLinkError(null);
+      } else {
+        setBotLinkSession(null);
+        setBotLinkError(res.error);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingBotLinkToken, account?.id, inspectDiscordBotLinkSession]);
+
+  const handleConfirmBotLink = async () => {
+    if (!pendingBotLinkToken) return;
+    setBotLinkBusy(true);
+    setBotLinkError(null);
+    setLinkFeedback(null);
+    setStatusBanner(null);
+    try {
+      const res = await completeDiscordBotLinkSession(pendingBotLinkToken);
+      if (!res.ok) {
+        setBotLinkError(res.error ?? 'Could not complete Discord account linking.');
+        return;
+      }
+      setPendingBotLinkToken(null);
+      setBotLinkSession(null);
+      setStatusBanner({
+        ok: true,
+        text: res.message ?? 'Discord account linked successfully.',
+      });
+      setLinkFeedback({
+        ok: true,
+        text: res.message ?? 'Discord account linked successfully.',
+      });
+    } finally {
+      setBotLinkBusy(false);
+    }
+  };
 
   const handleOAuthTrigger = async (
     provider: 'discord' | 'microsoft',
@@ -434,6 +498,36 @@ export function AccountPage() {
                   Dismiss
                 </button>
               </div>
+            </div>
+          )}
+
+          {pendingBotLinkToken && (botLinkSession || botLinkError) && (
+            <div className="mt-6 rounded-2xl border border-[#5865F2]/30 bg-[#5865F2]/[0.07] p-4 text-xs dark:border-[#5865F2]/40 dark:bg-[#171A31]/90">
+              {botLinkError ? (
+                <p className="font-medium text-red-700 dark:text-red-300">{botLinkError}</p>
+              ) : (
+                botLinkSession && (
+                  <div className="flex items-center gap-3.5">
+                    {botLinkSession.discordAvatarUrl && (
+                      <img
+                        src={botLinkSession.discordAvatarUrl}
+                        alt={botLinkSession.discordUsername}
+                        className="h-11 w-11 rounded-full border border-[#5865F2]/40 object-cover"
+                      />
+                    )}
+                    <div>
+                      <p className="font-bold text-slate-950 dark:text-white">
+                        Sign in to finish linking Discord (@{botLinkSession.discordUsername})
+                      </p>
+                      <p className="mt-0.5 text-slate-600 dark:text-[#E8C5B3]">
+                        Single-use Maple Bot linking session active until{' '}
+                        {new Date(botLinkSession.expiresAtIso).toLocaleTimeString()}. Sign in or
+                        create your Maple Account below to confirm.
+                      </p>
+                    </div>
+                  </div>
+                )
+              )}
             </div>
           )}
 
@@ -747,6 +841,85 @@ export function AccountPage() {
   return (
     <section className="py-10 sm:py-14">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        {pendingBotLinkToken && (botLinkSession || botLinkError) && (
+          <div className="mb-5 rounded-2xl border border-[#5865F2]/35 bg-[#5865F2]/[0.07] p-5 dark:border-[#5865F2]/40 dark:bg-gradient-to-r dark:from-[#171B36]/95 dark:to-[#24132C]/90">
+            {botLinkError && (
+              <div className="mb-3 rounded-xl border border-red-500/30 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300">
+                {botLinkError}
+              </div>
+            )}
+
+            {botLinkSession && (
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5">
+                  {botLinkSession.discordAvatarUrl && (
+                    <img
+                      src={botLinkSession.discordAvatarUrl}
+                      alt={botLinkSession.discordUsername}
+                      className="h-12 w-12 rounded-full border border-[#5865F2]/45 object-cover"
+                    />
+                  )}
+                  <div>
+                    <p className="flex items-center gap-2 text-xs font-bold tracking-wide text-[#4752C4] uppercase dark:text-indigo-300">
+                      <DiscordIcon className="h-3.5 w-3.5" />
+                      <span>Confirm Discord Link Request</span>
+                    </p>
+                    <p className="mt-0.5 text-sm font-bold text-slate-950 dark:text-white">
+                      {botLinkSession.discordGlobalName}{' '}
+                      <span className="text-xs font-normal text-slate-600 dark:text-[#E8C5B3]">
+                        (@{botLinkSession.discordUsername})
+                      </span>{' '}
+                      → Maple Account <span className="text-[#E25303] dark:text-[#FFB58A]">@{account.handle}</span>
+                    </p>
+                    <p className="mt-1 text-xs text-slate-600 dark:text-[#E8C5B3]">
+                      {botLinkSession.alreadyLinkedToAnotherAccount
+                        ? 'This Discord account is currently linked to another Maple Account. Run /unlink inside Discord first.'
+                        : botLinkSession.currentAccountHasDifferentDiscord
+                          ? 'Your Maple Account already has a different Discord account connected. Disconnect it first.'
+                          : botLinkSession.alreadyLinkedToCurrentUser
+                            ? 'Already linked to this Maple Account — confirm to refresh your Discord profile sync.'
+                            : 'Single-use session verified. Confirm below to bind this Discord account.'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={
+                      botLinkBusy ||
+                      botLinkSession.alreadyLinkedToAnotherAccount ||
+                      botLinkSession.currentAccountHasDifferentDiscord
+                    }
+                    onClick={() => void handleConfirmBotLink()}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#5865F2] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#4752C4] disabled:opacity-50"
+                  >
+                    <DiscordIcon className="h-3.5 w-3.5" />
+                    <span>
+                      {botLinkBusy
+                        ? 'Linking...'
+                        : botLinkSession.alreadyLinkedToCurrentUser
+                          ? 'Sync & Confirm Discord Link'
+                          : 'Confirm & Link Discord Account'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingBotLinkToken(null);
+                      setBotLinkSession(null);
+                      setBotLinkError(null);
+                    }}
+                    className="rounded-xl border border-slate-900/15 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-[#F4D9CA]"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {statusBanner && (
           <div
             className={`mb-5 rounded-2xl border p-4 text-xs font-medium ${

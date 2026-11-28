@@ -127,6 +127,7 @@ export function registerAuthAndAccountRoutes(
         capabilities: {
           discordOAuthConfigured: config.discord.configured,
           discordAutoJoinConfigured: config.discord.guildJoinConfigured,
+          discordBotInteractionsConfigured: config.discord.botInteractionsConfigured,
           discordRedirectUri: config.discord.redirectUri,
           microsoftOAuthConfigured: config.microsoft.configured,
           microsoftSecretFormatWarning: config.microsoft.secretFormatLooksLikeId,

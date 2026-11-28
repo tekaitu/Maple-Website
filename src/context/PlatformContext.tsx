@@ -17,6 +17,7 @@ import {
 } from '../lib/router';
 import {smoothScrollToHash, smoothScrollToY} from '../lib/smoothScroll';
 import {
+  DiscordBotLinkSessionInfo,
   DiscordLinkCodeResult,
   GiftRecord,
   MapleAccount,
@@ -91,6 +92,10 @@ interface PlatformContextValue {
   createDiscordLinkCode: () => Promise<
     {ok: true; result: DiscordLinkCodeResult} | {ok: false; error: string}
   >;
+  inspectDiscordBotLinkSession: (
+    token: string,
+  ) => Promise<{ok: true; session: DiscordBotLinkSessionInfo} | {ok: false; error: string}>;
+  completeDiscordBotLinkSession: (token: string) => Promise<AuthResult>;
   submitSupportTicket: (input: {
     senderName: string;
     senderEmail: string;
@@ -109,6 +114,7 @@ const LEGACY_ACTIVE_KEY = 'maple_active_account_id_v2';
 const DEFAULT_CAPABILITIES: PlatformCapabilities = {
   discordOAuthConfigured: false,
   discordAutoJoinConfigured: false,
+  discordBotInteractionsConfigured: false,
   discordRedirectUri: '/api/auth/discord/callback',
   microsoftOAuthConfigured: false,
   microsoftSecretFormatWarning: false,
@@ -601,6 +607,34 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     return {ok: true as const, result: res.data};
   }, []);
 
+  const inspectDiscordBotLinkSession = useCallback(async (token: string) => {
+    const res = await mapleApiRequest<{ok: boolean; session?: DiscordBotLinkSessionInfo}>(
+      `/api/v1/discord/link-session?token=${encodeURIComponent(token)}`,
+    );
+    if (!res.ok || !res.data.session) {
+      return {
+        ok: false as const,
+        error: res.data.error ?? 'Discord linking session is invalid or expired.',
+      };
+    }
+    return {ok: true as const, session: res.data.session};
+  }, []);
+
+  const completeDiscordBotLinkSession = useCallback(async (token: string): Promise<AuthResult> => {
+    const res = await mapleApiRequest<{account: MapleAccount; message?: string}>(
+      '/api/v1/discord/link-session/complete',
+      {
+        method: 'POST',
+        body: JSON.stringify({token}),
+      },
+    );
+    if (!res.ok) {
+      return {ok: false, error: res.data.error ?? 'Could not complete Discord linking session.'};
+    }
+    setAccount(res.data.account);
+    return {ok: true, message: res.data.message ?? 'Discord account linked successfully.'};
+  }, []);
+
   const submitSupportTicket = useCallback(
     async (input: {
       senderName: string;
@@ -661,6 +695,8 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       unlinkDiscord,
       unlinkMinecraft,
       createDiscordLinkCode,
+      inspectDiscordBotLinkSession,
+      completeDiscordBotLinkSession,
       submitSupportTicket,
       backendNotice,
       triggerBackendNotice: setBackendNotice,
@@ -694,6 +730,8 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       unlinkDiscord,
       unlinkMinecraft,
       createDiscordLinkCode,
+      inspectDiscordBotLinkSession,
+      completeDiscordBotLinkSession,
       submitSupportTicket,
       backendNotice,
     ],
