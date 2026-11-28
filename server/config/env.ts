@@ -55,7 +55,7 @@ export interface ServerConfig {
 
 let devEphemeralSecret: string | null = null;
 const DEFAULT_MAPLE_DISCORD_GUILD_ID = '1569124808476856412';
-export const DEFAULT_MICROSOFT_SCOPE = 'XboxLive.signin offline_access';
+export const DEFAULT_MICROSOFT_SCOPE = 'XboxLive.signin';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const INSECURE_SECRET_VALUES = new Set([
@@ -99,11 +99,22 @@ function looksLikeMicrosoftSecretId(secret: string | null): boolean {
 export function normalizeMicrosoftScope(rawScope: string | null | undefined): string {
   const cleaned = cleanEnv(rawScope ?? undefined);
   if (!cleaned) return DEFAULT_MICROSOFT_SCOPE;
+
   const parts = cleaned
     .split(/\s+/)
     .map((part) => part.trim())
     .filter(Boolean);
-  return parts.length > 0 ? parts.join(' ') : DEFAULT_MICROSOFT_SCOPE;
+
+  let includeXboxOfflineAccess = false;
+  for (const part of parts) {
+    if (part.toLowerCase() === 'xboxlive.offline_access') {
+      includeXboxOfflineAccess = true;
+    }
+  }
+
+  return includeXboxOfflineAccess
+    ? `${DEFAULT_MICROSOFT_SCOPE} XboxLive.offline_access`
+    : DEFAULT_MICROSOFT_SCOPE;
 }
 
 function getDevEphemeralSecret(): string {

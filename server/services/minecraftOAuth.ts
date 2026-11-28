@@ -174,7 +174,7 @@ export async function exchangeMicrosoftCodeForToken(
     }
     if (rawDesc.includes('AADSTS70011') || msData.error === 'invalid_scope') {
       throw new Error(
-        `Microsoft OAuth rejected the configured scope "${scope}" for tenant "${rawTenant}" (AADSTS70011). Use "XboxLive.signin offline_access" with MICROSOFT_TENANT_ID=consumers (or common) for personal Xbox Live accounts.`,
+        `Microsoft OAuth rejected the configured scope "${scope}" for tenant "${rawTenant}" (AADSTS70011). Use "XboxLive.signin" (or "XboxLive.signin XboxLive.offline_access" if refresh tokens are required) with MICROSOFT_TENANT_ID=consumers for personal Xbox Live accounts.`,
       );
     }
     throw new Error(rawDesc || 'Microsoft token exchange failed.');
