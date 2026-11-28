@@ -1,8 +1,9 @@
+import {normalizeMicrosoftScope} from '../config/env.ts';
 import type {ServerConfig} from '../config/env.ts';
 
 export interface MicrosoftIdentityTokenResult {
-  microsoftSubject: string;
-  microsoftLabel: string;
+  microsoftSubject: string | null;
+  microsoftLabel: string | null;
   accessToken: string;
 }
 
@@ -34,6 +35,8 @@ export interface MicrosoftAuthOutcome {
 interface MsTokenResponse {
   access_token?: string;
   id_token?: string;
+  user_id?: string;
+  scope?: string;
   error?: string;
   error_description?: string;
 }
@@ -105,17 +108,19 @@ export function buildMicrosoftAuthorizeUrl(
   config: ServerConfig,
   params: {state: string; codeChallenge: string; redirectUri: string},
 ): string {
-  if (!config.microsoft.clientId) {
+  const clientId = config.microsoft.clientId?.trim();
+  if (!clientId) {
     throw new Error('Microsoft OAuth is not configured.');
   }
 
-  const tenant = encodeURIComponent(config.microsoft.tenantId || 'common');
+  const tenant = encodeURIComponent((config.microsoft.tenantId || '').trim() || 'consumers');
+  const scope = normalizeMicrosoftScope(config.microsoft.scope);
   const url = new URL(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/authorize`);
-  url.searchParams.set('client_id', config.microsoft.clientId);
+  url.searchParams.set('client_id', clientId);
   url.searchParams.set('response_type', 'code');
   url.searchParams.set('redirect_uri', params.redirectUri);
   url.searchParams.set('response_mode', 'query');
-  url.searchParams.set('scope', 'XboxLive.signin openid offline_access');
+  url.searchParams.set('scope', scope);
   url.searchParams.set('state', params.state);
   url.searchParams.set('code_challenge', params.codeChallenge);
   url.searchParams.set('code_challenge_method', 'S256');
@@ -133,7 +138,9 @@ export async function exchangeMicrosoftCodeForToken(
 
   const clientId = config.microsoft.clientId.trim();
   const clientSecret = config.microsoft.clientSecret.trim();
-  const tenant = encodeURIComponent(config.microsoft.tenantId || 'common');
+  const rawTenant = (config.microsoft.tenantId || '').trim() || 'consumers';
+  const tenant = encodeURIComponent(rawTenant);
+  const scope = normalizeMicrosoftScope(config.microsoft.scope);
   const tokenBody = new URLSearchParams({
     client_id: clientId,
     client_secret: clientSecret,
@@ -141,6 +148,7 @@ export async function exchangeMicrosoftCodeForToken(
     code: params.code,
     redirect_uri: params.redirectUri,
     code_verifier: params.codeVerifier,
+    scope,
   });
 
   const msRes = await fetch(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`, {
@@ -164,24 +172,26 @@ export async function exchangeMicrosoftCodeForToken(
         `Microsoft OAuth rejected the configured client secret (AADSTS7000215) for client ${clientId}. ${hint}`,
       );
     }
+    if (rawDesc.includes('AADSTS70011') || msData.error === 'invalid_scope') {
+      throw new Error(
+        `Microsoft OAuth rejected the configured scope "${scope}" for tenant "${rawTenant}" (AADSTS70011). Use "XboxLive.signin offline_access" with MICROSOFT_TENANT_ID=consumers (or common) for personal Xbox Live accounts.`,
+      );
+    }
     throw new Error(rawDesc || 'Microsoft token exchange failed.');
   }
 
   const claims = decodeJwtClaims(msData.id_token);
-  if (!claims.sub) {
-    throw new Error('Microsoft identity subject missing from OAuth token response.');
-  }
-
+  const rawUserId = typeof msData.user_id === 'string' && msData.user_id.trim() ? msData.user_id.trim() : null;
   return {
-    microsoftSubject: claims.sub,
-    microsoftLabel: claims.label ?? 'Microsoft Account',
+    microsoftSubject: claims.sub ?? (rawUserId ? `msa:${rawUserId}` : null),
+    microsoftLabel: claims.label,
     accessToken: msData.access_token,
   };
 }
 
-export async function verifyMinecraftJavaOwnership(
+async function verifyMinecraftJavaOwnershipWithContext(
   microsoftAccessToken: string,
-): Promise<MinecraftVerificationOutcome> {
+): Promise<{outcome: MinecraftVerificationOutcome; xblUhs: string | null}> {
   // 1. Xbox Live user authentication
   const xblRes = await fetch('https://user.auth.xboxlive.com/user/authenticate', {
     method: 'POST',
@@ -203,11 +213,14 @@ export async function verifyMinecraftJavaOwnership(
 
   const xblData = (await xblRes.json().catch(() => ({}))) as XboxAuthResponse;
   const xblToken = xblData.Token;
-  const xblUhs = xblData.DisplayClaims?.xui?.[0]?.uhs;
+  const xblUhs = xblData.DisplayClaims?.xui?.[0]?.uhs ?? null;
   if (!xblRes.ok || !xblToken || !xblUhs) {
     return {
-      ok: false,
-      reason: 'Xbox Live authentication failed for this Microsoft account.',
+      outcome: {
+        ok: false,
+        reason: 'Xbox Live authentication failed for this Microsoft account.',
+      },
+      xblUhs: null,
     };
   }
 
@@ -232,8 +245,11 @@ export async function verifyMinecraftJavaOwnership(
   const xstsData = (await xstsRes.json().catch(() => ({}))) as XboxAuthResponse;
   if (!xstsRes.ok || !xstsData.Token) {
     return {
-      ok: false,
-      reason: formatXboxError(xstsData.XErr),
+      outcome: {
+        ok: false,
+        reason: formatXboxError(xstsData.XErr),
+      },
+      xblUhs,
     };
   }
 
@@ -255,9 +271,12 @@ export async function verifyMinecraftJavaOwnership(
   const mcAuthData = (await mcAuthRes.json().catch(() => ({}))) as MinecraftAuthResponse;
   if (!mcAuthRes.ok || !mcAuthData.access_token) {
     return {
-      ok: false,
-      reason:
-        'Minecraft Services authentication unavailable. Verify Mojang API / Xbox Title approval (aka.ms/mce-review) for this Microsoft application.',
+      outcome: {
+        ok: false,
+        reason:
+          'Minecraft Services authentication unavailable. Verify Mojang API / Xbox Title approval (aka.ms/mce-review) for this Microsoft application.',
+      },
+      xblUhs: xstsUhs,
     };
   }
 
@@ -271,18 +290,24 @@ export async function verifyMinecraftJavaOwnership(
 
   if (profileRes.status === 404) {
     return {
-      ok: false,
-      reason:
-        'This Microsoft account does not own Minecraft: Java Edition (no Mojang Java profile found).',
+      outcome: {
+        ok: false,
+        reason:
+          'This Microsoft account does not own Minecraft: Java Edition (no Mojang Java profile found).',
+      },
+      xblUhs: xstsUhs,
     };
   }
 
   const profileData = (await profileRes.json().catch(() => ({}))) as MinecraftProfileResponse;
   if (!profileRes.ok || !profileData.id || !profileData.name) {
     return {
-      ok: false,
-      reason:
-        profileData.errorMessage || 'Could not verify Minecraft: Java Edition profile ownership.',
+      outcome: {
+        ok: false,
+        reason:
+          profileData.errorMessage || 'Could not verify Minecraft: Java Edition profile ownership.',
+      },
+      xblUhs: xstsUhs,
     };
   }
 
@@ -292,14 +317,24 @@ export async function verifyMinecraftJavaOwnership(
   const skinUrl = `https://mc-heads.net/avatar/${encodeURIComponent(profileData.id)}/96`;
 
   return {
-    ok: true,
-    profile: {
-      minecraftUuid: profileData.id,
-      username: profileData.name,
-      skinUrl,
-      skinVariant,
+    outcome: {
+      ok: true,
+      profile: {
+        minecraftUuid: profileData.id,
+        username: profileData.name,
+        skinUrl,
+        skinVariant,
+      },
     },
+    xblUhs: xstsUhs,
   };
+}
+
+export async function verifyMinecraftJavaOwnership(
+  microsoftAccessToken: string,
+): Promise<MinecraftVerificationOutcome> {
+  const {outcome} = await verifyMinecraftJavaOwnershipWithContext(microsoftAccessToken);
+  return outcome;
 }
 
 export async function authenticateMicrosoftAndCheckMinecraft(
@@ -307,10 +342,29 @@ export async function authenticateMicrosoftAndCheckMinecraft(
   params: {code: string; codeVerifier: string; redirectUri: string},
 ): Promise<MicrosoftAuthOutcome> {
   const msIdentity = await exchangeMicrosoftCodeForToken(config, params);
-  const minecraft = await verifyMinecraftJavaOwnership(msIdentity.accessToken);
+  const {outcome: minecraft, xblUhs} = await verifyMinecraftJavaOwnershipWithContext(
+    msIdentity.accessToken,
+  );
+  const resolvedSubject =
+    msIdentity.microsoftSubject ??
+    (xblUhs ? `xbl:${xblUhs}` : null) ??
+    (minecraft.ok ? `mc:${minecraft.profile.minecraftUuid}` : null);
+
+  if (!resolvedSubject) {
+    throw new Error(
+      !minecraft.ok
+        ? minecraft.reason
+        : 'Microsoft identity subject missing from OAuth token response.',
+    );
+  }
+
+  const resolvedLabel =
+    msIdentity.microsoftLabel ??
+    (minecraft.ok ? minecraft.profile.username : 'Microsoft Account');
+
   return {
-    microsoftSubject: msIdentity.microsoftSubject,
-    microsoftLabel: msIdentity.microsoftLabel,
+    microsoftSubject: resolvedSubject,
+    microsoftLabel: resolvedLabel,
     minecraft,
   };
 }

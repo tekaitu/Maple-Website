@@ -7,15 +7,19 @@ interface MaplePlusBadgeProps {
 
 export function MaplePlusBadge({
   className = '',
-  sizeClassName = 'h-5 w-5',
+  sizeClassName = 'h-6 w-6',
 }: MaplePlusBadgeProps) {
   return (
-    <img
-      src={siteConfig.assets.maplePlusIcon}
-      alt="Maple+"
-      title="Maple+ Subscriber"
-      className={`inline-block shrink-0 select-none object-contain ${sizeClassName} ${className}`}
-      draggable={false}
-    />
+    <span
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden select-none ${sizeClassName} ${className}`}
+    >
+      <img
+        src={siteConfig.assets.maplePlusIcon}
+        alt="Maple+"
+        title="Maple+ Subscriber"
+        className="h-full w-full scale-[1.65] object-contain brightness-125 contrast-115 saturate-150 drop-shadow-[0_1px_2px_rgba(120,53,15,0.45)] select-none dark:brightness-150 dark:contrast-110 dark:saturate-150 dark:drop-shadow-[0_0_6px_rgba(251,191,36,0.8)]"
+        draggable={false}
+      />
+    </span>
   );
 }

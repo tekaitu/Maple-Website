@@ -1030,7 +1030,7 @@ export function AccountPage() {
                     ? account.linkedMinecraft.currentUsername
                     : `@${account.handle}`}
                 </h1>
-                {(account.maplePlus ?? account.maplePlusActive) && <MaplePlusBadge sizeClassName="h-6 w-6" />}
+                {(account.maplePlus ?? account.maplePlusActive) && <MaplePlusBadge sizeClassName="h-7 w-7" />}
                 {account.linkedMinecraft && (
                   <span className="font-mono text-xs font-medium text-slate-500 dark:text-[#C99B83]">
                     @{account.handle}
@@ -1062,7 +1062,7 @@ export function AccountPage() {
                   : 'border-[#E25303]/30 bg-[#FFF3EC] text-[#E25303] hover:bg-[#FFE6D8] dark:border-amber-400/30 dark:bg-[#381402] dark:text-amber-300 dark:hover:bg-[#491B03]'
               }`}
             >
-              <MaplePlusBadge sizeClassName="h-[18px] w-[18px]" />
+              <MaplePlusBadge sizeClassName="h-6 w-6" />
               <span>{(account.maplePlus ?? account.maplePlusActive) ? 'Maple+' : 'Subscribe'}</span>
             </button>
             {isStaff && (
@@ -1261,7 +1261,7 @@ export function AccountPage() {
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-amber-50/70 p-4 dark:border-amber-400/25 dark:bg-[#2A1404]">
                   <div className="flex items-center gap-3">
-                    <MaplePlusBadge sizeClassName="h-9 w-9" />
+                    <MaplePlusBadge sizeClassName="h-10 w-10" />
                     <div>
                       <p className="text-xs font-bold text-slate-950 dark:text-white">
                         {(account.maplePlus ?? account.maplePlusActive)

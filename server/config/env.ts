@@ -31,6 +31,7 @@ export interface ServerConfig {
     clientSecret: string | null;
     redirectUri: string;
     tenantId: string;
+    scope: string;
     configured: boolean;
     secretFormatLooksLikeId: boolean;
   };
@@ -54,6 +55,7 @@ export interface ServerConfig {
 
 let devEphemeralSecret: string | null = null;
 const DEFAULT_MAPLE_DISCORD_GUILD_ID = '1569124808476856412';
+export const DEFAULT_MICROSOFT_SCOPE = 'XboxLive.signin offline_access';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const INSECURE_SECRET_VALUES = new Set([
@@ -92,6 +94,16 @@ function isInsecureSecret(secret: string): boolean {
 function looksLikeMicrosoftSecretId(secret: string | null): boolean {
   if (!secret) return false;
   return UUID_PATTERN.test(secret);
+}
+
+export function normalizeMicrosoftScope(rawScope: string | null | undefined): string {
+  const cleaned = cleanEnv(rawScope ?? undefined);
+  if (!cleaned) return DEFAULT_MICROSOFT_SCOPE;
+  const parts = cleaned
+    .split(/\s+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return parts.length > 0 ? parts.join(' ') : DEFAULT_MICROSOFT_SCOPE;
 }
 
 function getDevEphemeralSecret(): string {
@@ -156,7 +168,10 @@ export function loadServerConfig(): ServerConfig {
   const msClientSecret = cleanEnv(process.env.MICROSOFT_CLIENT_SECRET);
   const msRedirectUri =
     cleanEnv(process.env.MICROSOFT_REDIRECT_URI) ?? `${appUrl}/api/auth/microsoft/callback`;
-  const msTenantId = cleanEnv(process.env.MICROSOFT_TENANT_ID) ?? 'common';
+  const msTenantId = cleanEnv(process.env.MICROSOFT_TENANT_ID) ?? 'consumers';
+  const msScope = normalizeMicrosoftScope(
+    process.env.MICROSOFT_SCOPE ?? process.env.MICROSOFT_OAUTH_SCOPE,
+  );
   const msSecretLooksLikeId = looksLikeMicrosoftSecretId(msClientSecret);
 
   const smtpHost = cleanEnv(process.env.SMTP_HOST);
@@ -219,6 +234,7 @@ export function loadServerConfig(): ServerConfig {
       clientSecret: msClientSecret,
       redirectUri: msRedirectUri,
       tenantId: msTenantId,
+      scope: msScope,
       configured: Boolean(msClientId && msClientSecret),
       secretFormatLooksLikeId: msSecretLooksLikeId,
     },

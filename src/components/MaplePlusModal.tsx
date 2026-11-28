@@ -88,11 +88,11 @@ export function MaplePlusModal() {
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#F5DDD0] bg-gradient-to-r from-[#FFF0E5] via-[#FFF8F4] to-[#FEF3C7]/60 px-6 py-4 dark:border-[#4A1C08] dark:from-[#2C1005] dark:via-[#1E0A02] dark:to-[#3A1905]">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-amber-500/40 bg-amber-500/15">
               <img
                 src={siteConfig.assets.maplePlusIcon}
                 alt="Maple+"
-                className="h-9 w-9 object-contain"
+                className="h-10 w-10 scale-[1.65] object-contain brightness-125 contrast-115 saturate-150 drop-shadow-[0_1px_2px_rgba(120,53,15,0.45)] dark:brightness-150 dark:drop-shadow-[0_0_6px_rgba(251,191,36,0.8)]"
               />
             </div>
             <div>
@@ -264,12 +264,14 @@ export function MaplePlusModal() {
               disabled={submitting}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E25303] to-amber-500 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-[#E25303]/25 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <img
-                src={siteConfig.assets.maplePlusIcon}
-                alt=""
-                aria-hidden="true"
-                className="h-5 w-5 object-contain brightness-0 invert"
-              />
+              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden">
+                <img
+                  src={siteConfig.assets.maplePlusIcon}
+                  alt=""
+                  aria-hidden="true"
+                  className="h-full w-full scale-[1.65] object-contain brightness-0 invert"
+                />
+              </span>
               {submitting
                 ? 'Activating…'
                 : !account

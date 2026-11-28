@@ -169,7 +169,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
                 onClick={openMaplePlusModal}
                 className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/12 px-4 py-2.5 text-xs font-bold text-amber-800 shadow-xs transition-colors hover:bg-amber-500/20 dark:border-amber-400/40 dark:bg-amber-500/18 dark:text-amber-200 dark:hover:bg-amber-500/28"
               >
-                <MaplePlusBadge sizeClassName="h-4 w-4" />
+                <MaplePlusBadge sizeClassName="h-6 w-6" />
                 <span>{account?.maplePlusActive ? 'Maple+ Active' : 'Subscribe to Maple+'}</span>
               </button>
 
@@ -208,7 +208,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
                     ? `${account.linkedMinecraft?.currentUsername ?? `@${account.handle}`} Wallet`
                     : "Maple Leaf's Wallet"}
                 </span>
-                {account?.maplePlusActive && <MaplePlusBadge sizeClassName="h-3.5 w-3.5" />}
+                {account?.maplePlusActive && <MaplePlusBadge sizeClassName="h-5 w-5" />}
               </p>
               {account ? (
                 <p className="mt-0.5 font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white">

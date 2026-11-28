@@ -173,7 +173,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
         className={`relative flex items-center justify-between transition-all duration-200 ${
           isScrolled
             ? 'h-12 gap-2 px-2 sm:gap-2.5 sm:px-2.5'
-            : 'mx-auto h-16 max-w-6xl gap-4 px-4 sm:px-6 lg:px-8'
+            : 'mx-auto h-16 max-w-7xl gap-3 px-4 sm:px-6 lg:px-8'
         }`}
       >
         <a
@@ -183,13 +183,14 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
           className={`flex shrink-0 items-center text-slate-950 dark:text-white ${
             isScrolled
               ? 'h-8 w-8 justify-center rounded-full border border-white/70 bg-white/65 shadow-xs transition-transform hover:scale-105 dark:border-white/18 dark:bg-white/[0.1]'
-              : 'gap-2.5'
+              : 'gap-2'
           }`}
         >
           <MapleLogo size={isScrolled ? 'sm' : 'lg'} />
           {!isScrolled && (
             <span className="whitespace-nowrap font-display text-base font-extrabold tracking-[0.05em] uppercase">
-              {siteConfig.brand.name}
+              {siteConfig.brand.shortName}
+              <span className="hidden xl:inline"> Client</span>
             </span>
           )}
         </a>
@@ -197,14 +198,14 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
         {isScrolled && (
           <span
             aria-hidden="true"
-            className="hidden h-5 w-px shrink-0 bg-slate-900/12 md:block dark:bg-white/16"
+            className="hidden h-5 w-px shrink-0 bg-slate-900/12 lg:block dark:bg-white/16"
           />
         )}
 
         {/* Top selecting bar: full text at top, minimizes smoothly into compact glass dock icons on scroll */}
         <nav
-          className={`hidden items-center md:flex ${
-            isScrolled ? 'gap-1' : 'gap-5 lg:gap-7'
+          className={`hidden items-center lg:flex ${
+            isScrolled ? 'gap-1' : 'gap-4 xl:gap-6'
           }`}
           aria-label="Main navigation"
         >
@@ -239,30 +240,6 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               </a>
             );
           })}
-
-          <button
-            type="button"
-            onClick={() => {
-              setMobileOpen(false);
-              setAnnouncementOpen(false);
-              openShardsModal();
-            }}
-            aria-label="Maple Leaf's"
-            title="Maple Leaf's"
-            className={`group relative shrink-0 inline-flex items-center justify-center rounded-full transition-colors duration-150 ${
-              isScrolled
-                ? 'h-8 w-8 hover:bg-white/65 dark:hover:bg-white/[0.12]'
-                : 'h-9 w-9 hover:bg-slate-900/5 dark:hover:bg-white/[0.08]'
-            }`}
-          >
-            <MapleShardIcon className="h-6 w-6" />
-            <span
-              role="tooltip"
-              className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#1D0902]/88 dark:text-white"
-            >
-              Maple Leaf&apos;s
-            </span>
-          </button>
 
           <a
             href="/store"
@@ -375,12 +352,12 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
         {isScrolled && (
           <span
             aria-hidden="true"
-            className="hidden h-5 w-px shrink-0 bg-slate-900/12 md:block dark:bg-white/16"
+            className="hidden h-5 w-px shrink-0 bg-slate-900/12 lg:block dark:bg-white/16"
           />
         )}
 
-        {/* Side Utilities: Bell, Theme, Discord (top), and Frosted Glass Account Chip (minimized) / Profile Icon (top) */}
-        <div className="hidden items-center gap-1.5 md:flex">
+        {/* Side Utilities: Bell, Theme, Maple Leaf's, Maple+, and Account */}
+        <div className="hidden items-center gap-1.5 lg:flex">
           <button
             type="button"
             onClick={toggleAnnouncement}
@@ -416,17 +393,29 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
 
-          {!isScrolled && (
-            <ActionLink
-              linkType="discord"
-              onMissingLink={onExternalAction}
-              aria-label="Join Maple Client Discord"
-              title="Join Discord"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white/85 text-[#E25303] shadow-xs transition-all hover:border-[#5865F2] hover:bg-[#5865F2] hover:text-white dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#FFB58A] dark:hover:border-[#5865F2] dark:hover:bg-[#5865F2] dark:hover:text-white"
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              setAnnouncementOpen(false);
+              openShardsModal();
+            }}
+            aria-label="Maple Leaf's"
+            title="Maple Leaf's"
+            className={`group relative inline-flex shrink-0 items-center justify-center border transition-colors ${
+              isScrolled
+                ? 'h-8 w-8 rounded-full border-white/65 bg-white/50 hover:bg-white/80 dark:border-white/15 dark:bg-white/[0.08] dark:hover:bg-white/[0.16]'
+                : 'h-9 w-9 rounded-lg border-slate-900/10 bg-white/85 shadow-xs hover:bg-white dark:border-white/12 dark:bg-[#331100]/80 dark:hover:bg-[#421702]'
+            }`}
+          >
+            <MapleShardIcon className="h-5 w-5" />
+            <span
+              role="tooltip"
+              className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#1D0902]/88 dark:text-white"
             >
-              <DiscordIcon className="h-4 w-4" />
-            </ActionLink>
-          )}
+              Maple Leaf&apos;s
+            </span>
+          </button>
 
           <button
             type="button"
@@ -443,11 +432,11 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 : 'h-9 px-3 text-xs shadow-xs'
             } ${
               (account?.maplePlus ?? account?.maplePlusActive)
-                ? 'border-amber-500/45 bg-amber-500/15 text-amber-800 hover:bg-amber-500/25 dark:border-amber-400/45 dark:bg-amber-500/20 dark:text-amber-300 dark:hover:bg-amber-500/30'
-                : 'border-[#E25303]/30 bg-[#FFF0E6] text-[#E25303] hover:border-[#E25303]/60 hover:bg-[#FFE3D1] dark:border-[#FF8A47]/35 dark:bg-[#3A1705]/90 dark:text-[#FFB58A] dark:hover:bg-[#4B1E07]'
+                ? 'border-amber-500/55 bg-amber-500/20 text-amber-900 hover:bg-amber-500/30 dark:border-amber-400/55 dark:bg-amber-500/25 dark:text-amber-200 dark:hover:bg-amber-500/35'
+                : 'border-amber-500/40 bg-[#FFF0E6] text-[#B44100] hover:border-amber-500/70 hover:bg-[#FFE3D1] dark:border-amber-400/45 dark:bg-[#3A1705]/95 dark:text-amber-200 dark:hover:bg-[#4B1E07]'
             }`}
           >
-            <MaplePlusBadge sizeClassName={isScrolled ? 'h-[18px] w-[18px]' : 'h-5 w-5'} />
+            <MaplePlusBadge sizeClassName={isScrolled ? 'h-5 w-5' : 'h-6 w-6'} />
             <span>{(account?.maplePlus ?? account?.maplePlusActive) ? 'Maple+' : 'Subscribe'}</span>
           </button>
 
@@ -500,7 +489,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 <span className="max-w-[96px] truncate whitespace-nowrap">
                   {displayUsername ?? 'Sign in'}
                 </span>
-                {(account?.maplePlus ?? account?.maplePlusActive) && <MaplePlusBadge sizeClassName="h-[18px] w-[18px]" />}
+                {(account?.maplePlus ?? account?.maplePlusActive) && <MaplePlusBadge sizeClassName="h-5 w-5" />}
               </>
             ) : account ? (
               <>
@@ -510,10 +499,10 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   roundedClassName="rounded-md"
                   textSizeClassName="text-xs"
                 />
-                <span className="max-w-[112px] truncate whitespace-nowrap">
+                <span className="max-w-[96px] truncate whitespace-nowrap">
                   {displayUsername}
                 </span>
-                {(account.maplePlus ?? account.maplePlusActive) && <MaplePlusBadge sizeClassName="h-[18px] w-[18px]" />}
+                {(account.maplePlus ?? account.maplePlusActive) && <MaplePlusBadge sizeClassName="h-5 w-5" />}
               </>
             ) : (
               <User className="h-4 w-4" aria-hidden="true" />
@@ -521,8 +510,8 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
           </button>
         </div>
 
-        {/* Mobile Controls */}
-        <div className="flex items-center gap-1.5 md:hidden">
+        {/* Tablet & Mobile Controls */}
+        <div className="flex items-center gap-1.5 lg:hidden">
           <button
             type="button"
             onClick={toggleAnnouncement}
@@ -560,17 +549,35 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             type="button"
             onClick={() => {
               setMobileOpen(false);
+              setAnnouncementOpen(false);
+              openShardsModal();
+            }}
+            aria-label="Maple Leaf's"
+            title="Maple Leaf's"
+            className={`hidden h-8 w-8 shrink-0 items-center justify-center border sm:inline-flex ${
+              isScrolled
+                ? 'rounded-full border-white/65 bg-white/50 dark:border-white/15 dark:bg-white/[0.08]'
+                : 'rounded-lg border-slate-900/10 bg-white/85 dark:border-white/12 dark:bg-[#331100]/80'
+            }`}
+          >
+            <MapleShardIcon className="h-5 w-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
               openMaplePlusModal();
             }}
             aria-label={(account?.maplePlus ?? account?.maplePlusActive) ? 'Maple+ Subscription' : 'Subscribe to Maple+'}
-            className={`inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-[11px] font-bold ${
+            className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-bold ${
               (account?.maplePlus ?? account?.maplePlusActive)
-                ? 'border-amber-500/45 bg-amber-500/15 text-amber-800 dark:border-amber-400/45 dark:bg-amber-500/20 dark:text-amber-300'
-                : 'border-[#E25303]/30 bg-[#FFF0E6] text-[#E25303] dark:border-[#FF8A47]/35 dark:bg-[#3A1705]/90 dark:text-[#FFB58A]'
+                ? 'border-amber-500/55 bg-amber-500/20 text-amber-900 dark:border-amber-400/55 dark:bg-amber-500/25 dark:text-amber-200'
+                : 'border-amber-500/40 bg-[#FFF0E6] text-[#B44100] dark:border-amber-400/45 dark:bg-[#3A1705]/95 dark:text-amber-200'
             }`}
           >
-            <MaplePlusBadge sizeClassName="h-[18px] w-[18px]" />
-            <span className="hidden xs:inline">{(account?.maplePlus ?? account?.maplePlusActive) ? 'Maple+' : 'Subscribe'}</span>
+            <MaplePlusBadge sizeClassName="h-5 w-5" />
+            <span className="hidden sm:inline">{(account?.maplePlus ?? account?.maplePlusActive) ? 'Maple+' : 'Subscribe'}</span>
           </button>
 
           <button
@@ -597,7 +604,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 <span className="max-w-[72px] truncate whitespace-nowrap">
                   {displayUsername}
                 </span>
-                {(account.maplePlus ?? account.maplePlusActive) && <MaplePlusBadge sizeClassName="h-[18px] w-[18px]" />}
+                {(account.maplePlus ?? account.maplePlusActive) && <MaplePlusBadge sizeClassName="h-5 w-5" />}
               </>
             ) : (
               <User className="h-4 w-4" />
@@ -735,12 +742,12 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
         )}
       </div>
 
-      {/* Mobile Navigation Drawer */}
+      {/* Mobile & Tablet Navigation Drawer */}
       {mobileOpen && (
         <div
-          className={`px-4 py-4 md:hidden ${
+          className={`max-h-[calc(100dvh-5rem)] overflow-y-auto px-4 py-4 lg:hidden ${
             isScrolled
-              ? 'mt-2 rounded-2xl border border-white/60 bg-white/82 shadow-2xl backdrop-blur-2xl backdrop-saturate-150 dark:border-white/16 dark:bg-[#1A0902]/86'
+              ? 'mt-2 rounded-2xl border border-white/60 bg-white/90 shadow-2xl backdrop-blur-2xl backdrop-saturate-150 dark:border-white/16 dark:bg-[#1A0902]/92'
               : 'border-t border-[#E25303]/12 bg-[#FFF3EC] dark:border-white/[0.08] dark:bg-[#220B02]'
           }`}
         >
@@ -778,7 +785,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 setMobileOpen(false);
                 openMaplePlusModal();
               }}
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-amber-700 transition-colors hover:bg-white/80 dark:text-amber-300 dark:hover:bg-[#381402]"
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-amber-800 transition-colors hover:bg-white/80 dark:text-amber-300 dark:hover:bg-[#381402]"
             >
               <MaplePlusBadge sizeClassName="h-6 w-6" />
               <span>{(account?.maplePlus ?? account?.maplePlusActive) ? 'Maple+ (Active)' : 'Subscribe to Maple+'}</span>
@@ -818,6 +825,15 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               </a>
             )}
 
+            <ActionLink
+              linkType="discord"
+              onMissingLink={onExternalAction}
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-[#5865F2] transition-colors hover:bg-white/80 dark:text-indigo-300 dark:hover:bg-[#381402]"
+            >
+              <DiscordIcon className="h-4 w-4 shrink-0" />
+              <span>Join Discord Server</span>
+            </ActionLink>
+
             <button
               type="button"
               onClick={() => {
@@ -839,7 +855,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               <span>
                 {displayUsername ?? 'Sign in with Microsoft'}
               </span>
-              {(account?.maplePlus ?? account?.maplePlusActive) && <MaplePlusBadge sizeClassName="h-5 w-5" />}
+              {(account?.maplePlus ?? account?.maplePlusActive) && <MaplePlusBadge sizeClassName="h-6 w-6" />}
             </button>
           </nav>
         </div>

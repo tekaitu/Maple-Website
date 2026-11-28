@@ -21,6 +21,8 @@ import {
 } from '../server/services/discordOAuth.ts';
 import {sendVerificationEmail} from '../server/services/mailer.ts';
 import {
+  authenticateMicrosoftAndCheckMinecraft,
+  buildMicrosoftAuthorizeUrl,
   exchangeMicrosoftCodeForToken,
   verifyMicrosoftAndMinecraftJava,
 } from '../server/services/minecraftOAuth.ts';
@@ -60,7 +62,8 @@ function buildTestConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
       clientId: 'eacfd73b-93b5-4f1c-81ec-889620103c1f',
       clientSecret: 'test~ms.secret_value_placeholder',
       redirectUri: 'http://127.0.0.1/api/auth/microsoft/callback',
-      tenantId: 'common',
+      tenantId: 'consumers',
+      scope: 'XboxLive.signin offline_access',
       configured: true,
       secretFormatLooksLikeId: false,
     },
@@ -328,6 +331,8 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     });
     assert.equal(startRes.status, 200);
     const authUrl = new URL(startRes.json.authorizationUrl as string);
+    assert.equal(authUrl.pathname, '/consumers/oauth2/v2.0/authorize');
+    assert.equal(authUrl.searchParams.get('scope'), 'XboxLive.signin offline_access');
     assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
     const state = authUrl.searchParams.get('state')!;
 
@@ -553,14 +558,22 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
 
   await t.test('12. Full Microsoft -> Xbox Live -> XSTS -> Minecraft Services HTTP chain test', async () => {
     const originalFetch = globalThis.fetch;
+    let includeIdToken = true;
+    let mcProfileOwned = true;
+    let capturedTokenParams: URLSearchParams | null = null;
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 
       if (url.includes('login.microsoftonline.com')) {
+        capturedTokenParams = new URLSearchParams(String(init?.body ?? ''));
         return new Response(
           JSON.stringify({
             access_token: 'ms_tok_123',
-            id_token: `hdr.${Buffer.from(JSON.stringify({sub: 'ms_chain_sub_99'})).toString('base64url')}.sig`,
+            ...(includeIdToken
+              ? {
+                  id_token: `hdr.${Buffer.from(JSON.stringify({sub: 'ms_chain_sub_99'})).toString('base64url')}.sig`,
+                }
+              : {}),
           }),
           {status: 200, headers: {'Content-Type': 'application/json'}},
         );
@@ -592,6 +605,12 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         });
       }
       if (url.includes('api.minecraftservices.com/minecraft/profile')) {
+        if (!mcProfileOwned) {
+          return new Response(JSON.stringify({error: 'NOT_FOUND'}), {
+            status: 404,
+            headers: {'Content-Type': 'application/json'},
+          });
+        }
         return new Response(
           JSON.stringify({
             id: '069a79f444e94726a5befca90e38aaf5',
@@ -610,10 +629,31 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         codeVerifier: 'verifier_chain',
         redirectUri: config.microsoft.redirectUri,
       });
+      assert.equal(capturedTokenParams?.get('scope'), 'XboxLive.signin offline_access');
       assert.equal(verified.microsoftSubject, 'ms_chain_sub_99');
       assert.equal(verified.minecraftUuid, '069a79f444e94726a5befca90e38aaf5');
       assert.equal(verified.username, 'NotchTest');
       assert.equal(verified.skinVariant, 'classic');
+
+      // XboxLive.signin offline_access without openid omits id_token; subject falls back to xbl:<uhs>
+      includeIdToken = false;
+      const verifiedNoIdToken = await verifyMicrosoftAndMinecraftJava(config, {
+        code: 'auth_code_no_id_token',
+        codeVerifier: 'verifier_chain',
+        redirectUri: config.microsoft.redirectUri,
+      });
+      assert.equal(verifiedNoIdToken.microsoftSubject, 'xbl:uhs_999');
+      assert.equal(verifiedNoIdToken.minecraftUuid, '069a79f444e94726a5befca90e38aaf5');
+
+      // Unowned account without id_token still resolves Xbox Live subject and returns minecraft.ok=false
+      mcProfileOwned = false;
+      const unownedOutcome = await authenticateMicrosoftAndCheckMinecraft(config, {
+        code: 'auth_code_unowned',
+        codeVerifier: 'verifier_chain',
+        redirectUri: config.microsoft.redirectUri,
+      });
+      assert.equal(unownedOutcome.microsoftSubject, 'xbl:uhs_999');
+      assert.equal(unownedOutcome.minecraft.ok, false);
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -833,6 +873,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         clientSecret: 'test~ms.secret',
         redirectUri: 'https://mapleclient.net/auth-response',
         tenantId: 'consumers',
+        scope: 'XboxLive.signin offline_access',
         configured: true,
         secretFormatLooksLikeId: false,
       },
@@ -1333,7 +1374,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     }
   });
 
-  await t.test('22. Microsoft OAuth trims env quotes/whitespace, flags Secret ID GUID format, and diagnoses AADSTS7000215 without leaking secrets', async () => {
+  await t.test('22. Microsoft OAuth trims env quotes/whitespace, enforces XboxLive.signin offline_access scope & consumers default, flags Secret ID GUID format, and diagnoses AADSTS7000215/AADSTS70011 without leaking secrets', async () => {
     const prevEnv = {...process.env};
     let uuidCfg: ServerConfig;
     let valueCfg: ServerConfig;
@@ -1343,17 +1384,41 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         NODE_ENV: 'test',
         MICROSOFT_CLIENT_ID: '  "eacfd73b-93b5-4f1c-81ec-889620103c1f"  ',
         MICROSOFT_CLIENT_SECRET: '  "12345678-1234-1234-1234-1234567890ab"  ',
-        MICROSOFT_TENANT_ID: 'common',
+        MICROSOFT_SCOPE: '   ',
       };
+      delete process.env.MICROSOFT_TENANT_ID;
+      delete process.env.MICROSOFT_OAUTH_SCOPE;
+
       uuidCfg = loadServerConfig();
       assert.equal(uuidCfg.microsoft.clientId, 'eacfd73b-93b5-4f1c-81ec-889620103c1f');
       assert.equal(uuidCfg.microsoft.clientSecret, '12345678-1234-1234-1234-1234567890ab');
+      assert.equal(uuidCfg.microsoft.tenantId, 'consumers');
+      assert.equal(uuidCfg.microsoft.scope, 'XboxLive.signin offline_access');
       assert.equal(uuidCfg.microsoft.secretFormatLooksLikeId, true);
 
       process.env.MICROSOFT_CLIENT_SECRET = '  vAlId~EnTrA.Secret_Value_9988  ';
+      process.env.MICROSOFT_SCOPE = '  "XboxLive.signin   offline_access"  ';
       valueCfg = loadServerConfig();
       assert.equal(valueCfg.microsoft.clientSecret, 'vAlId~EnTrA.Secret_Value_9988');
+      assert.equal(valueCfg.microsoft.scope, 'XboxLive.signin offline_access');
       assert.equal(valueCfg.microsoft.secretFormatLooksLikeId, false);
+
+      const authUrl = new URL(
+        buildMicrosoftAuthorizeUrl(
+          {
+            ...valueCfg,
+            microsoft: {...valueCfg.microsoft, scope: ''},
+          },
+          {
+            state: 'ms_state_123',
+            codeChallenge: 'ms_challenge_123',
+            redirectUri: valueCfg.microsoft.redirectUri,
+          },
+        ),
+      );
+      assert.equal(authUrl.origin, 'https://login.microsoftonline.com');
+      assert.equal(authUrl.pathname, '/consumers/oauth2/v2.0/authorize');
+      assert.equal(authUrl.searchParams.get('scope'), 'XboxLive.signin offline_access');
     } finally {
       process.env = prevEnv;
     }
@@ -1382,6 +1447,32 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
           assert.match(err.message, /eacfd73b-93b5-4f1c-81ec-889620103c1f/);
           assert.match(err.message, /Client Secret Value/i);
           assert.equal(err.message.includes('12345678-1234-1234-1234-1234567890ab'), false);
+          return true;
+        },
+      );
+
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            error: 'invalid_scope',
+            error_description:
+              "AADSTS70011: The provided value for the input parameter 'scope' is not valid.",
+          }),
+          {status: 400, headers: {'Content-Type': 'application/json'}},
+        )) as typeof fetch;
+
+      await assert.rejects(
+        () =>
+          exchangeMicrosoftCodeForToken(valueCfg, {
+            code: 'auth_code_bad_scope',
+            codeVerifier: 'verifier_123',
+            redirectUri: valueCfg.microsoft.redirectUri,
+          }),
+        (err: Error) => {
+          assert.match(err.message, /AADSTS70011/);
+          assert.match(err.message, /XboxLive\.signin offline_access/);
+          assert.match(err.message, /consumers/);
+          assert.equal(err.message.includes('vAlId~EnTrA.Secret_Value_9988'), false);
           return true;
         },
       );
