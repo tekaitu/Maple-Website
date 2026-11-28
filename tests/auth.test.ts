@@ -16,6 +16,7 @@ import {
 } from '../server/services/discordBot.ts';
 import {
   buildDiscordAuthorizeUrl,
+  clearDiscordRoleCache,
   joinMapleDiscordGuild,
 } from '../server/services/discordOAuth.ts';
 import {sendVerificationEmail} from '../server/services/mailer.ts';
@@ -1883,6 +1884,603 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       await botDb.close();
     }
   });
+
+  await t.test('25. Discord Linked role, auto-join consent flow, Minecraft Linked verification & revocation', async () => {
+    clearDiscordRoleCache();
+
+    const DISCORD_ROLE_ID = 'role_discord_linked_001';
+    const MINECRAFT_ROLE_ID = 'role_minecraft_linked_002';
+    const GUILD_ID = '1569124808476856412';
+
+    let isGuildMember = true;
+    const assignedRoles = new Set<string>();
+    const discordApiCalls: {method: string; url: string}[] = [];
+
+    let mcScenario: 'owned' | 'unowned' = 'owned';
+    let discordGrantsJoin = true;
+
+    const testCfg = buildTestConfig();
+    const roleDb = createDatabase(testCfg);
+    await runMigrations(roleDb);
+
+    const {app: roleApp} = await createMapleApp({
+      config: testCfg,
+      db: roleDb,
+      skipFrontend: true,
+      mailerHooks: {
+        sendVerification: async () => ({sent: true, provider: 'smtp'}),
+        sendPasswordReset: async () => ({sent: true, provider: 'smtp'}),
+      },
+      oauthOverrides: {
+        exchangeDiscord: async () => ({
+          discordUserId: '777000111222333444',
+          username: 'role_tester',
+          globalName: 'Role Tester',
+          avatarUrl: 'https://cdn.discordapp.com/embed/avatars/0.png',
+          accessToken: 'discord-user-oauth-token',
+          grantedScopes: discordGrantsJoin ? ['identify', 'guilds.join'] : ['identify'],
+        }),
+        authenticateMicrosoft: async () => {
+          if (mcScenario === 'unowned') {
+            return {
+              microsoftSubject: 'ms_sub_role_test_001',
+              microsoftLabel: 'UnownedUser',
+              minecraft: {
+                ok: false,
+                reason:
+                  'This Microsoft account does not own Minecraft: Java Edition (no Mojang Java profile found).',
+              },
+            };
+          }
+          return {
+            microsoftSubject: 'ms_sub_role_test_001',
+            microsoftLabel: 'VerifiedMapleUser',
+            minecraft: {
+              ok: true,
+              profile: {
+                minecraftUuid: '8667ba71b85a4004af54457a9734eed7',
+                username: 'VerifiedMapleUser',
+                skinUrl: 'https://mc-heads.net/avatar/8667ba71b85a4004af54457a9734eed7/96',
+                skinVariant: 'classic',
+              },
+            },
+          };
+        },
+      },
+    });
+
+    const roleSrv = await new Promise<ReturnType<typeof roleApp.listen>>((resolve) => {
+      const s = roleApp.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr = roleSrv.address() as AddressInfo;
+    const u = `http://127.0.0.1:${addr.port}`;
+
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const urlStr = String(input);
+      if (urlStr.startsWith(`https://discord.com/api/v10/guilds/${GUILD_ID}`)) {
+        const method = (init?.method ?? 'GET').toUpperCase();
+        discordApiCalls.push({method, url: urlStr});
+
+        if (urlStr.endsWith('/roles') && method === 'GET') {
+          return new Response(
+            JSON.stringify([
+              {id: DISCORD_ROLE_ID, name: 'Discord Linked'},
+              {id: MINECRAFT_ROLE_ID, name: 'Minecraft Linked'},
+            ]),
+            {status: 200, headers: {'Content-Type': 'application/json'}},
+          );
+        }
+
+        if (/\/members\/[^/]+$/.test(urlStr) && method === 'GET') {
+          if (isGuildMember) {
+            return new Response(JSON.stringify({user: {id: '777000111222333444'}}), {status: 200});
+          }
+          return new Response(JSON.stringify({message: 'Unknown Member'}), {status: 404});
+        }
+
+        if (/\/members\/[^/]+$/.test(urlStr) && method === 'PUT') {
+          isGuildMember = true;
+          return new Response(JSON.stringify({joined: true}), {status: 201});
+        }
+
+        const roleMatch = urlStr.match(/\/members\/[^/]+\/roles\/([^/]+)$/);
+        if (roleMatch) {
+          const roleId = roleMatch[1];
+          if (method === 'PUT') {
+            assignedRoles.add(roleId);
+            return new Response(null, {status: 204});
+          }
+          if (method === 'DELETE') {
+            assignedRoles.delete(roleId);
+            return new Response(null, {status: 204});
+          }
+        }
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+
+    const completeDiscordOAuth = async (jar: CookieJar) => {
+      const startRes = await apiFetch(u, jar, '/api/v1/oauth/discord/start', {
+        method: 'POST',
+        body: JSON.stringify({mode: 'link'}),
+      });
+      assert.equal(startRes.status, 200);
+      const authUrl = new URL(startRes.json.authorizationUrl as string);
+      assert.equal(authUrl.searchParams.get('scope'), 'identify guilds.join');
+      assert.equal(authUrl.searchParams.get('prompt'), 'consent');
+      const state = authUrl.searchParams.get('state')!;
+      return apiFetch(
+        u,
+        jar,
+        `/api/auth/discord/callback?code=ok_code&state=${encodeURIComponent(state)}`,
+      );
+    };
+
+    const completeMicrosoftOAuth = async (jar: CookieJar, mode: 'link' | 'login' = 'link') => {
+      const startRes = await apiFetch(u, jar, '/api/v1/oauth/microsoft/start', {
+        method: 'POST',
+        body: JSON.stringify({mode}),
+      });
+      assert.equal(startRes.status, 200);
+      const state = new URL(startRes.json.authorizationUrl as string).searchParams.get('state')!;
+      return apiFetch(
+        u,
+        jar,
+        `/api/auth/microsoft/callback?code=ms_code&state=${encodeURIComponent(state)}`,
+      );
+    };
+
+    try {
+      const jar = new CookieJar();
+      const regRes = await apiFetch(u, jar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'RoleTester',
+          email: 'roletester@mapleclient.net',
+          password: 'RolePassword!1',
+        }),
+      });
+      assert.equal(regRes.status, 201);
+
+      // A. Already a server member -> skips PUT /members/:id and assigns Discord Linked only
+      isGuildMember = true;
+      discordApiCalls.length = 0;
+      const linkExistingMember = await completeDiscordOAuth(jar);
+      assert.equal(linkExistingMember.status, 200);
+      assert.equal(
+        discordApiCalls.some((c) => c.method === 'PUT' && /\/members\/[^/]+$/.test(c.url)),
+        false,
+      );
+      assert.equal(assignedRoles.has(DISCORD_ROLE_ID), true);
+      assert.equal(assignedRoles.has(MINECRAFT_ROLE_ID), false);
+
+      // B. Unlink Discord -> removes Discord Linked role
+      const unlink1 = await apiFetch(u, jar, '/api/v1/account/links/discord', {method: 'DELETE'});
+      assert.equal(unlink1.status, 200);
+      assert.equal(assignedRoles.has(DISCORD_ROLE_ID), false);
+
+      // C. Declining consent (?error=access_denied) -> never joins server or assigns roles
+      discordApiCalls.length = 0;
+      const declinedStart = await apiFetch(u, jar, '/api/v1/oauth/discord/start', {
+        method: 'POST',
+        body: JSON.stringify({mode: 'link'}),
+      });
+      assert.equal(declinedStart.status, 200);
+      const declinedState = new URL(declinedStart.json.authorizationUrl as string).searchParams.get(
+        'state',
+      )!;
+      const declinedCb = await apiFetch(
+        u,
+        jar,
+        `/api/auth/discord/callback?error=access_denied&state=${encodeURIComponent(declinedState)}`,
+      );
+      assert.equal(declinedCb.status, 400);
+      assert.match(declinedCb.text, /cancelled or denied/i);
+      assert.equal(discordApiCalls.length, 0);
+      assert.equal(assignedRoles.has(DISCORD_ROLE_ID), false);
+
+      // D. Not a guild member + granted identify + guilds.join -> joins guild then assigns Discord Linked
+      isGuildMember = false;
+      discordGrantsJoin = true;
+      discordApiCalls.length = 0;
+      const autoJoinCb = await completeDiscordOAuth(jar);
+      assert.equal(autoJoinCb.status, 200);
+      assert.equal(
+        discordApiCalls.some((c) => c.method === 'PUT' && /\/members\/[^/]+$/.test(c.url)),
+        true,
+      );
+      assert.equal(isGuildMember, true);
+      assert.equal(assignedRoles.has(DISCORD_ROLE_ID), true);
+      assert.equal(assignedRoles.has(MINECRAFT_ROLE_ID), false);
+
+      // E. Unverified / non-owning Microsoft account fails linking -> Minecraft Linked NEVER granted
+      mcScenario = 'unowned';
+      const unownedLink = await completeMicrosoftOAuth(jar, 'link');
+      assert.equal(unownedLink.status, 400);
+      assert.match(unownedLink.text, /does not own Minecraft: Java Edition/i);
+      assert.equal(assignedRoles.has(MINECRAFT_ROLE_ID), false);
+      assert.equal(assignedRoles.has(DISCORD_ROLE_ID), true);
+
+      // F. Verified Minecraft Java ownership via Microsoft -> grants Minecraft Linked
+      mcScenario = 'owned';
+      const verifiedLink = await completeMicrosoftOAuth(jar, 'link');
+      assert.equal(verifiedLink.status, 200);
+      assert.equal(assignedRoles.has(MINECRAFT_ROLE_ID), true);
+      assert.equal(assignedRoles.has(DISCORD_ROLE_ID), true);
+
+      // G. Ownership revocation (Mojang reports MS account no longer owns Java) -> removes Minecraft Linked
+      mcScenario = 'unowned';
+      const revokedAttempt = await completeMicrosoftOAuth(jar, 'link');
+      assert.equal(revokedAttempt.status, 400);
+      assert.match(revokedAttempt.text, /does not own Minecraft: Java Edition/i);
+      assert.equal(assignedRoles.has(MINECRAFT_ROLE_ID), false);
+      assert.equal(assignedRoles.has(DISCORD_ROLE_ID), true);
+
+      // H. Re-verify ownership and then unlink Minecraft -> removes Minecraft Linked role cleanly
+      mcScenario = 'owned';
+      const reverified = await completeMicrosoftOAuth(jar, 'link');
+      assert.equal(reverified.status, 200);
+      assert.equal(assignedRoles.has(MINECRAFT_ROLE_ID), true);
+
+      const unlinkMc = await apiFetch(u, jar, '/api/v1/account/links/minecraft', {
+        method: 'DELETE',
+      });
+      assert.equal(unlinkMc.status, 200);
+      assert.equal(assignedRoles.has(MINECRAFT_ROLE_ID), false);
+      assert.equal(assignedRoles.has(DISCORD_ROLE_ID), true);
+    } finally {
+      globalThis.fetch = realFetch;
+      clearDiscordRoleCache();
+      await new Promise<void>((resolve) => roleSrv.close(() => resolve()));
+      await roleDb.close();
+    }
+  });
+
+  await t.test('26. Admin Clear All Maple Shards, Audit Logs, RBAC, and zero staff login rewards', async () => {
+    const adminJar = new CookieJar();
+    const adminEmail = 'admin@mapleclient.net';
+    const adminPass = 'AdminPass!123';
+
+    // Register & login as staff email + claim staff access -> verify 0 Shards granted on any login/claim
+    const adminReg = await apiFetch(baseUrl, adminJar, '/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        handle: 'ClearAdmin',
+        email: adminEmail,
+        password: adminPass,
+      }),
+    });
+    assert.equal(adminReg.status, 201);
+    assert.equal((adminReg.json.account as {shardsBalance: number}).shardsBalance, 0);
+
+    const adminClaim = await apiFetch(baseUrl, adminJar, '/api/v1/staff/claim', {
+      method: 'POST',
+      body: JSON.stringify({passcode: 'staff-passcode-999'}),
+    });
+    assert.equal(adminClaim.status, 200);
+    assert.equal((adminClaim.json.account as {role: string}).role, 'admin');
+    assert.equal((adminClaim.json.account as {shardsBalance: number}).shardsBalance, 0);
+
+    await apiFetch(baseUrl, adminJar, '/api/v1/auth/logout', {method: 'POST'});
+    const adminRelogin = await apiFetch(baseUrl, adminJar, '/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({email: adminEmail, password: adminPass}),
+    });
+    assert.equal(adminRelogin.status, 200);
+    assert.equal((adminRelogin.json.account as {shardsBalance: number}).shardsBalance, 0);
+
+    // Create ordinary player with 3,500 Maple Shards
+    const playerJar = new CookieJar();
+    const playerReg = await apiFetch(baseUrl, playerJar, '/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        handle: 'TargetWalletUser',
+        email: 'targetwallet@mapleclient.net',
+        password: 'TargetPassword!1',
+      }),
+    });
+    assert.equal(playerReg.status, 201);
+    const targetUserId = (playerReg.json.account as {id: string}).id;
+
+    const grantRes = await apiFetch(baseUrl, adminJar, '/api/v1/staff/payments', {
+      method: 'POST',
+      body: JSON.stringify({
+        playerIdentifier: 'TargetWalletUser',
+        bundleId: 'shards-3000',
+        bundleName: 'Builder Pack',
+        shardsAmount: 3500,
+        amountCents: 1050,
+        currency: 'USD',
+        provider: 'manual_grant',
+        status: 'completed',
+        notes: 'Initial balance for clear-all test',
+      }),
+    });
+    assert.equal(grantRes.status, 201);
+
+    // Unauthenticated & ordinary user attempts must fail cleanly (401 / 403)
+    const unauthClear = await fetch(`${baseUrl}/api/v1/staff/players/${targetUserId}/clear-shards`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'maple-web',
+      },
+      body: JSON.stringify({reason: 'Unauthorized'}),
+    });
+    assert.equal(unauthClear.status, 401);
+
+    const playerClearAttempt = await apiFetch(
+      baseUrl,
+      playerJar,
+      `/api/v1/staff/players/${targetUserId}/clear-shards`,
+      {
+        method: 'POST',
+        body: JSON.stringify({reason: 'Privilege escalation attempt'}),
+      },
+    );
+    assert.equal(playerClearAttempt.status, 403);
+
+    const playerAuditAttempt = await apiFetch(baseUrl, playerJar, '/api/v1/staff/audit-logs');
+    assert.equal(playerAuditAttempt.status, 403);
+
+    // Verify balance untouched
+    const meBefore = await apiFetch(baseUrl, playerJar, '/api/v1/auth/me');
+    assert.equal((meBefore.json.account as {shardsBalance: number}).shardsBalance, 3500);
+
+    // Authorized staff executes Clear All Maple Shards
+    const clearRes = await apiFetch(
+      baseUrl,
+      adminJar,
+      `/api/v1/staff/players/${targetUserId}/clear-shards`,
+      {
+        method: 'POST',
+        body: JSON.stringify({reason: 'Chargeback settlement'}),
+      },
+    );
+    assert.equal(clearRes.status, 200);
+    const clearedDetail = clearRes.json.player as {
+      shardsBalance: number;
+      auditLogs: {
+        actionType: string;
+        actorHandle: string;
+        targetUserId: string;
+        targetHandle: string;
+        previousBalance: number;
+        amountRemoved: number;
+        newBalance: number;
+        reason: string | null;
+        createdAtIso: string;
+      }[];
+    };
+    assert.equal(clearedDetail.shardsBalance, 0);
+    assert.ok(clearedDetail.auditLogs.length >= 1);
+    const entry = clearedDetail.auditLogs[0];
+    assert.equal(entry.actionType, 'clear_shards_balance');
+    assert.equal(entry.actorHandle, 'ClearAdmin');
+    assert.equal(entry.targetUserId, targetUserId);
+    assert.equal(entry.targetHandle, 'TargetWalletUser');
+    assert.equal(entry.previousBalance, 3500);
+    assert.equal(entry.amountRemoved, 3500);
+    assert.equal(entry.newBalance, 0);
+    assert.equal(entry.reason, 'Chargeback settlement');
+    assert.ok(Date.parse(entry.createdAtIso) > 0);
+
+    // Player /me immediately reflects 0 Shards
+    const meAfter = await apiFetch(baseUrl, playerJar, '/api/v1/auth/me');
+    assert.equal((meAfter.json.account as {shardsBalance: number}).shardsBalance, 0);
+
+    // Global staff audit-logs endpoint contains the entry
+    const auditListRes = await apiFetch(baseUrl, adminJar, '/api/v1/staff/audit-logs');
+    assert.equal(auditListRes.status, 200);
+    const logs = auditListRes.json.auditLogs as typeof clearedDetail.auditLogs;
+    assert.ok(
+      logs.some(
+        (l) =>
+          l.targetUserId === targetUserId &&
+          l.amountRemoved === 3500 &&
+          l.previousBalance === 3500 &&
+          l.newBalance === 0 &&
+          l.reason === 'Chargeback settlement',
+      ),
+    );
+
+    // Clearing again when balance is already 0 remains safe & atomic (0 removed, balance 0)
+    const clearEmptyRes = await apiFetch(
+      baseUrl,
+      adminJar,
+      `/api/v1/staff/players/${targetUserId}/clear-shards`,
+      {
+        method: 'POST',
+        body: JSON.stringify({reason: 'Duplicate attempt'}),
+      },
+    );
+    assert.equal(clearEmptyRes.status, 200);
+    const secondAudit = clearEmptyRes.json.auditLog as {
+      previousBalance: number;
+      amountRemoved: number;
+      newBalance: number;
+    };
+    assert.equal(secondAudit.previousBalance, 0);
+    assert.equal(secondAudit.amountRemoved, 0);
+    assert.equal(secondAudit.newBalance, 0);
+  });
+
+  await t.test('28. Support tickets require authentication (401 for guests) and Accessibility preferences endpoint enforces staff roles', async () => {
+    const sentTicketIds: string[] = [];
+    const cfg = buildTestConfig();
+    const db = createDatabase(cfg);
+    await runMigrations(db);
+    const created = await createMapleApp({
+      config: cfg,
+      db,
+      skipFrontend: true,
+      supportMailerHooks: {
+        sendSupportTicket: async (_config, ticket) => {
+          sentTicketIds.push(`${ticket.ticketId}:${ticket.accountHandle ?? ''}`);
+          return {inboxSent: true, confirmationSent: true};
+        },
+      },
+    });
+    const server = await new Promise<ReturnType<typeof created.app.listen>>((resolve) => {
+      const s = created.app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+      // 1. Unauthenticated guest cannot submit a support ticket
+      const guestTicketRes = await fetch(`${baseUrl}/api/v1/support/tickets`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'maple-web',
+        },
+        body: JSON.stringify({
+          senderName: 'GuestUser',
+          senderEmail: 'guest@example.com',
+          category: 'Account & Login',
+          subject: 'Guest ticket attempt',
+          message: 'Trying to open a ticket without signing in.',
+        }),
+      });
+      assert.equal(guestTicketRes.status, 401);
+      assert.equal(sentTicketIds.length, 0);
+
+      // 2. Unauthenticated guest cannot read/write staff accessibility settings
+      const guestA11yGet = await fetch(`${baseUrl}/api/v1/staff/accessibility`);
+      assert.equal(guestA11yGet.status, 401);
+
+      const guestA11yPut = await fetch(`${baseUrl}/api/v1/staff/accessibility`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'maple-web',
+        },
+        body: JSON.stringify({textScale: 130, highContrast: true, reducedMotion: false}),
+      });
+      assert.equal(guestA11yPut.status, 401);
+
+      // 3. Register ordinary player account
+      const playerJar = new CookieJar();
+      const playerReg = await apiFetch(baseUrl, playerJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'RegularPlayer',
+          email: 'regular@example.com',
+          password: 'PlayerPass!1',
+        }),
+      });
+      assert.equal(playerReg.status, 201);
+      const playerAccount = playerReg.json.account as {id: string; handle: string; role: string};
+      assert.equal(playerAccount.role, 'player');
+
+      // Player CAN create a support ticket when logged in
+      const playerTicketRes = await apiFetch(baseUrl, playerJar, '/api/v1/support/tickets', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'RegularPlayer',
+          senderEmail: 'regular@example.com',
+          category: 'Account & Login',
+          subject: 'Authenticated ticket succeeds',
+          message: 'Opening a ticket after registering and signing in.',
+        }),
+      });
+      assert.equal(playerTicketRes.status, 201);
+      const createdTicket = playerTicketRes.json.ticket as {
+        id: string;
+        userId: string;
+        senderName: string;
+      };
+      assert.equal(createdTicket.userId, playerAccount.id);
+      assert.equal(createdTicket.senderName, 'RegularPlayer');
+      assert.equal(sentTicketIds.length, 1);
+      assert.equal(sentTicketIds[0], `${createdTicket.id}:${playerAccount.handle}`);
+
+      const mineRes = await apiFetch(baseUrl, playerJar, '/api/v1/support/tickets/mine');
+      assert.equal(mineRes.status, 200);
+      assert.equal((mineRes.json.tickets as unknown[]).length, 1);
+
+      // Ordinary player CANNOT access staff accessibility endpoints (403)
+      const playerA11yGet = await apiFetch(baseUrl, playerJar, '/api/v1/staff/accessibility');
+      assert.equal(playerA11yGet.status, 403);
+
+      const playerA11yPut = await apiFetch(baseUrl, playerJar, '/api/v1/staff/accessibility', {
+        method: 'PUT',
+        body: JSON.stringify({textScale: 120, highContrast: true, reducedMotion: true}),
+      });
+      assert.equal(playerA11yPut.status, 403);
+
+      // 4. Register admin account & test simplified accessibility endpoints
+      const staffJar = new CookieJar();
+      const staffReg = await apiFetch(baseUrl, staffJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'StaffTester',
+          email: 'admin@mapleclient.net',
+          password: 'StaffPass!1',
+        }),
+      });
+      assert.equal(staffReg.status, 201);
+      assert.equal((staffReg.json.account as {role: string}).role, 'admin');
+
+      const initialGet = await apiFetch(baseUrl, staffJar, '/api/v1/staff/accessibility');
+      assert.equal(initialGet.status, 200);
+      assert.deepEqual(initialGet.json.preferences, {
+        textScale: 100,
+        highContrast: false,
+        reducedMotion: false,
+        updatedAtIso: null,
+      });
+
+      const updateRes = await apiFetch(baseUrl, staffJar, '/api/v1/staff/accessibility', {
+        method: 'PUT',
+        body: JSON.stringify({
+          textScale: 133,
+          highContrast: true,
+          reducedMotion: true,
+        }),
+      });
+      assert.equal(updateRes.status, 200);
+      const updatedPrefs = updateRes.json.preferences as {
+        textScale: number;
+        highContrast: boolean;
+        reducedMotion: boolean;
+        updatedAtIso: string | null;
+      };
+      assert.equal(updatedPrefs.textScale, 130);
+      assert.equal(updatedPrefs.highContrast, true);
+      assert.equal(updatedPrefs.reducedMotion, true);
+      assert.ok(updatedPrefs.updatedAtIso);
+
+      const persistedGet = await apiFetch(baseUrl, staffJar, '/api/v1/staff/accessibility');
+      assert.equal(persistedGet.status, 200);
+      assert.deepEqual(persistedGet.json.preferences, updatedPrefs);
+
+      const resetRes = await apiFetch(baseUrl, staffJar, '/api/v1/staff/accessibility', {
+        method: 'PUT',
+        body: JSON.stringify({
+          textScale: 100,
+          highContrast: false,
+          reducedMotion: false,
+        }),
+      });
+      assert.equal(resetRes.status, 200);
+      const resetPrefs = resetRes.json.preferences as {
+        textScale: number;
+        highContrast: boolean;
+        reducedMotion: boolean;
+        updatedAtIso: string | null;
+      };
+      assert.equal(resetPrefs.textScale, 100);
+      assert.equal(resetPrefs.highContrast, false);
+      assert.equal(resetPrefs.reducedMotion, false);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await db.close();
+    }
+  });
 });
+
 
 

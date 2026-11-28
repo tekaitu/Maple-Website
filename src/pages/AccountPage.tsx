@@ -102,7 +102,14 @@ export function AccountPage() {
     completeDiscordBotLinkSession,
   } = usePlatform();
 
-  const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'reset'>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('mode') === 'register' ? 'register' : 'login';
+  });
+  const [pendingReturnTo, setPendingReturnTo] = useState<'/support' | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('returnTo') === '/support' ? '/support' : null;
+  });
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [regHandle, setRegHandle] = useState('');
@@ -183,6 +190,23 @@ export function AccountPage() {
       setPendingBotLinkToken(botSessionToken);
     }
   }, [verifyEmail]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('returnTo') === '/support') {
+      setPendingReturnTo('/support');
+    }
+    if (params.get('mode') === 'register') {
+      setAuthMode('register');
+    }
+  }, [route.page, route.accountTab]);
+
+  useEffect(() => {
+    if (!isLoadingAuth && account && pendingReturnTo === '/support') {
+      setPendingReturnTo(null);
+      navigate('support');
+    }
+  }, [isLoadingAuth, account, pendingReturnTo, navigate]);
 
   useEffect(() => {
     if (!pendingBotLinkToken) {
@@ -531,6 +555,18 @@ export function AccountPage() {
             </div>
           )}
 
+          {pendingReturnTo === '/support' && (
+            <div className="mt-6 rounded-2xl border border-[#E25303]/25 bg-[#FFF3EC] p-4 text-xs text-slate-800 dark:border-[#FFB58A]/25 dark:bg-[#381402]/80 dark:text-[#F4D9CA]">
+              <p className="font-bold text-[#E25303] dark:text-[#FFB58A]">
+                Sign in to open a Support Ticket
+              </p>
+              <p className="mt-1 leading-relaxed">
+                A registered Maple Account is required before submitting a support ticket. Sign in or
+                create an account below to continue to Support.
+              </p>
+            </div>
+          )}
+
           {statusBanner && (
             <div
               className={`mt-6 rounded-2xl border p-4 text-xs font-medium ${
@@ -818,13 +854,16 @@ export function AccountPage() {
             </button>
 
             <p className="mt-4 text-center text-xs leading-relaxed text-slate-500 dark:text-[#C99B83]">
-              Need help accessing your account?{' '}
+              Need to open a support ticket?{' '}
               <button
                 type="button"
-                onClick={() => navigate('support')}
+                onClick={() => {
+                  setPendingReturnTo('/support');
+                  navigate('account', 'overview', '', '?returnTo=/support');
+                }}
                 className="font-semibold text-[#E25303] hover:underline dark:text-[#FFB58A]"
               >
-                Contact Maple Support
+                Sign in to continue to Support
               </button>
             </p>
           </div>
@@ -1003,7 +1042,7 @@ export function AccountPage() {
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black"
               >
                 <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Staff Dashboard</span>
+                <span>Panel</span>
               </button>
             )}
             <button
@@ -1784,7 +1823,7 @@ export function AccountPage() {
                       onClick={() => navigate('staff')}
                       className="rounded-xl border border-slate-900/12 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:bg-[#220B02] dark:text-white"
                     >
-                      Open Staff Portal
+                      Open Panel
                     </button>
                   </div>
 

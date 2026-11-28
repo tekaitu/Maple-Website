@@ -218,7 +218,13 @@ export function StorePage({onExternalAction}: StorePageProps) {
             </button>
             <button
               type="button"
-              onClick={() => navigate('support')}
+              onClick={() => {
+                if (!account) {
+                  navigate('account', 'overview', '', '?returnTo=/support');
+                } else {
+                  navigate('support');
+                }
+              }}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:text-[#E25303] dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA] dark:hover:text-white"
             >
               <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />

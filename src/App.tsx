@@ -1,4 +1,6 @@
+import {MotionConfig} from 'motion/react';
 import {useEffect, useState} from 'react';
+import {AccessibilityWidget} from './components/AccessibilityWidget';
 import {ActionNoticeModal} from './components/ActionNoticeModal';
 import {BackendActionModal} from './components/BackendActionModal';
 import {Footer} from './components/Footer';
@@ -6,6 +8,7 @@ import {Navbar} from './components/Navbar';
 import {ScrollProgressBar} from './components/ScrollProgressBar';
 import {ShardsModal} from './components/ShardsModal';
 import {ExternalLinkType} from './config/site';
+import {AccessibilityProvider, useAccessibility} from './context/AccessibilityContext';
 import {PlatformProvider, usePlatform} from './context/PlatformContext';
 import {initSmoothWheelScrolling} from './lib/smoothScroll';
 import {AccountPage} from './pages/AccountPage';
@@ -16,6 +19,7 @@ import {SupportPage} from './pages/SupportPage';
 
 function PlatformShell() {
   const {route} = usePlatform();
+  const {settings} = useAccessibility();
   const [activeModalLink, setActiveModalLink] = useState<ExternalLinkType | null>(null);
   const [isDark, setIsDark] = useState(false);
 
@@ -53,7 +57,7 @@ function PlatformShell() {
         robots: 'index, follow',
       },
       staff: {
-        title: 'Staff Portal — Maple Client',
+        title: 'Panel — Maple Client',
         canonicalPath: '/staff',
         robots: 'noindex, nofollow',
       },
@@ -72,37 +76,45 @@ function PlatformShell() {
   }, [route.page]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[radial-gradient(ellipse_at_top,#FFFFFF_0%,#FFF3EC_55%,#FFE6D8_100%)] text-slate-900 transition-colors duration-200 dark:bg-[radial-gradient(ellipse_at_top,#3E1603_0%,#2A0E01_52%,#220B02_100%)] dark:text-white">
-      <ScrollProgressBar />
-      <Navbar
-        onExternalAction={setActiveModalLink}
-        isDark={isDark}
-        onToggleTheme={() => setIsDark((prev) => !prev)}
-      />
+    <MotionConfig reducedMotion={settings.reducedMotion ? 'always' : 'user'}>
+      <div
+        id="maple-app-shell"
+        className="flex min-h-screen flex-col bg-[radial-gradient(ellipse_at_top,#FFFFFF_0%,#FFF3EC_55%,#FFE6D8_100%)] text-slate-900 transition-colors duration-200 dark:bg-[radial-gradient(ellipse_at_top,#3E1603_0%,#2A0E01_52%,#220B02_100%)] dark:text-white"
+      >
+        <ScrollProgressBar />
+        <Navbar
+          onExternalAction={setActiveModalLink}
+          isDark={isDark}
+          onToggleTheme={() => setIsDark((prev) => !prev)}
+        />
 
-      <main className="flex-1 pt-16">
-        {route.page === 'home' && <HomePage onExternalAction={setActiveModalLink} />}
-        {route.page === 'store' && <StorePage onExternalAction={setActiveModalLink} />}
-        {route.page === 'account' && <AccountPage />}
-        {route.page === 'support' && <SupportPage />}
-        {route.page === 'staff' && <StaffPage />}
-      </main>
+        <main className="flex-1 pt-16">
+          {route.page === 'home' && <HomePage onExternalAction={setActiveModalLink} />}
+          {route.page === 'store' && <StorePage onExternalAction={setActiveModalLink} />}
+          {route.page === 'account' && <AccountPage />}
+          {route.page === 'support' && <SupportPage />}
+          {route.page === 'staff' && <StaffPage />}
+        </main>
 
-      <Footer onExternalAction={setActiveModalLink} />
-      <ShardsModal />
-      <BackendActionModal />
-      <ActionNoticeModal
-        activeLinkType={activeModalLink}
-        onClose={() => setActiveModalLink(null)}
-      />
-    </div>
+        <Footer onExternalAction={setActiveModalLink} />
+        <ShardsModal />
+        <BackendActionModal />
+        <ActionNoticeModal
+          activeLinkType={activeModalLink}
+          onClose={() => setActiveModalLink(null)}
+        />
+        <AccessibilityWidget />
+      </div>
+    </MotionConfig>
   );
 }
 
 export function App() {
   return (
     <PlatformProvider>
-      <PlatformShell />
+      <AccessibilityProvider>
+        <PlatformShell />
+      </AccessibilityProvider>
     </PlatformProvider>
   );
 }

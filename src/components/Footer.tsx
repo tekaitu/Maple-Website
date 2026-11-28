@@ -1,6 +1,8 @@
 import {MouseEvent as ReactMouseEvent} from 'react';
 import {ExternalLinkType, siteConfig} from '../config/site';
+import {useAccessibility} from '../context/AccessibilityContext';
 import {usePlatform} from '../context/PlatformContext';
+import {AccessibilityPersonIcon} from './AccessibilityWidget';
 import {ActionLink} from './ActionLink';
 import {MapleLogo} from './CirrusLogo';
 
@@ -9,7 +11,9 @@ interface FooterProps {
 }
 
 export function Footer({onExternalAction}: FooterProps) {
-  const {navigate, openShardsModal} = usePlatform();
+  const {account, navigate, openShardsModal} = usePlatform();
+  const {canUseAccessibility, activeCount, isPanelOpen, togglePanel, triggerRef} =
+    useAccessibility();
 
   const handleAnchor = (event: ReactMouseEvent<HTMLAnchorElement>, hash: string) => {
     event.preventDefault();
@@ -68,7 +72,11 @@ export function Footer({onExternalAction}: FooterProps) {
               href="/support"
               onClick={(e) => {
                 e.preventDefault();
-                navigate('support');
+                if (!account) {
+                  navigate('account', 'overview', '', '?returnTo=/support');
+                } else {
+                  navigate('support');
+                }
               }}
               className="transition-colors hover:text-[#E25303] dark:hover:text-white"
             >
@@ -92,7 +100,7 @@ export function Footer({onExternalAction}: FooterProps) {
               }}
               className="transition-colors hover:text-[#E25303] dark:hover:text-white"
             >
-              Staff
+              Panel
             </a>
             <ActionLink
               linkType="discord"
@@ -104,14 +112,32 @@ export function Footer({onExternalAction}: FooterProps) {
           </div>
         </div>
 
-        <div className="mt-8 flex flex-col justify-between gap-2 border-t border-slate-900/[0.06] pt-6 text-xs text-slate-500 sm:flex-row dark:border-white/[0.08] dark:text-[#C99B83]">
-          <span>
-            Not an official Minecraft product. Not approved by or associated with Mojang or
-            Microsoft.
-          </span>
-          <span>
-            Maple Shards is an internal platform virtual currency, not a cryptocurrency.
-          </span>
+        <div className="mt-8 flex flex-col justify-between gap-3 border-t border-slate-900/[0.06] pt-6 text-xs text-slate-500 sm:flex-row sm:items-center dark:border-white/[0.08] dark:text-[#C99B83]">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
+            <span>
+              Not an official Minecraft product. Not approved by or associated with Mojang or
+              Microsoft.
+            </span>
+            <span>
+              Maple Shards is an internal platform virtual currency, not a cryptocurrency.
+            </span>
+          </div>
+
+          {canUseAccessibility && (
+            <button
+              ref={triggerRef}
+              type="button"
+              onClick={togglePanel}
+              aria-label={`Accessibility settings${activeCount > 0 ? ` (${activeCount} active)` : ''}`}
+              aria-expanded={isPanelOpen}
+              aria-controls="maple-accessibility-panel"
+              aria-haspopup="dialog"
+              className="inline-flex w-fit shrink-0 items-center gap-1 rounded-md border border-slate-900/12 bg-slate-100/80 px-2 py-0.5 text-[11px] font-medium text-slate-600 transition-colors hover:border-[#E25303]/40 hover:text-[#E25303] dark:border-white/12 dark:bg-white/[0.06] dark:text-[#E8C5B3] dark:hover:text-white"
+            >
+              <AccessibilityPersonIcon className="h-3 w-3 shrink-0" />
+              <span>Accessibility</span>
+            </button>
+          )}
         </div>
       </div>
     </footer>

@@ -8,6 +8,7 @@ import {
   linkOrSignInWithDiscord,
   linkOrSignInWithMicrosoftAndMinecraft,
   resolveSession,
+  revokeMinecraftVerification,
   SESSION_TTL_SECONDS,
   signInWithMicrosoftIdentityOnly,
   updateDiscordGuildJoinOutcome,
@@ -573,6 +574,17 @@ export function registerOAuthRoutes(
 
         // Linking Minecraft strictly requires verified Minecraft Java ownership
         if (stateCheck.mode === 'link' && !outcome.minecraft.ok) {
+          if (/does not own Minecraft: Java Edition/i.test(outcome.minecraft.reason) && stateCheck.userId) {
+            const revoked = await revokeMinecraftVerification(db, {
+              userId: stateCheck.userId,
+              microsoftSubject: outcome.microsoftSubject,
+            });
+            if (revoked) {
+              await syncMapleDiscordRoles(db, config, stateCheck.userId, {
+                fetchImpl: discordFetch,
+              }).catch(() => null);
+            }
+          }
           res
             .status(400)
             .type('html')
@@ -606,6 +618,18 @@ export function registerOAuthRoutes(
                 }),
               );
             return;
+          }
+
+          if (/does not own Minecraft: Java Edition/i.test(outcome.minecraft.reason)) {
+            const revoked = await revokeMinecraftVerification(db, {
+              userId: msLogin.userId,
+              microsoftSubject: outcome.microsoftSubject,
+            });
+            if (revoked) {
+              await syncMapleDiscordRoles(db, config, msLogin.userId, {
+                fetchImpl: discordFetch,
+              }).catch(() => null);
+            }
           }
 
           const session = await createSession(db, msLogin.userId, {

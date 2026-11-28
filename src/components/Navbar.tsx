@@ -141,6 +141,10 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
     event.preventDefault();
     setMobileOpen(false);
     setAnnouncementOpen(false);
+    if (targetRoute === 'support' && !account) {
+      navigate('account', 'overview', '', '?returnTo=/support');
+      return;
+    }
     navigate(targetRoute);
   };
 
@@ -335,8 +339,8 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               href="/staff"
               onClick={(event) => handleRouteClick(event, 'staff')}
               aria-current={route.page === 'staff' ? 'page' : undefined}
-              aria-label="Staff Dashboard"
-              title="Staff Dashboard"
+              aria-label="Panel"
+              title="Panel"
               className={`group relative shrink-0 transition-colors duration-150 ${
                 isScrolled
                   ? `inline-flex h-8 w-8 items-center justify-center rounded-full ${
@@ -358,11 +362,11 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                     role="tooltip"
                     className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#1D0902]/88 dark:text-white"
                   >
-                    Staff
+                    Panel
                   </span>
                 </>
               ) : (
-                <span>Staff</span>
+                <span>Panel</span>
               )}
             </a>
           )}
@@ -750,7 +754,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-[#381402] dark:hover:text-white"
               >
                 <Shield className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
-                <span>Staff Dashboard</span>
+                <span>Panel</span>
               </a>
             )}
 

@@ -56,7 +56,7 @@ export interface SupportSubmitResult {
 
 interface PlatformContextValue {
   route: ParsedRoute;
-  navigate: (page: PageRoute, accountTab?: AccountSubPage, hash?: string) => void;
+  navigate: (page: PageRoute, accountTab?: AccountSubPage, hash?: string, query?: string) => void;
   shardsModalOpen: boolean;
   openShardsModal: () => void;
   closeShardsModal: () => void;
@@ -240,12 +240,13 @@ export function PlatformProvider({children}: {children: ReactNode}) {
   }, []);
 
   const navigate = useCallback(
-    (page: PageRoute, accountTab: AccountSubPage = 'overview', hash = '') => {
+    (page: PageRoute, accountTab: AccountSubPage = 'overview', hash = '', query = '') => {
       const nextPath = buildPath(page, accountTab);
-      const fullUrl = hash ? `${nextPath}${hash}` : nextPath;
+      const normalizedQuery = query && !query.startsWith('?') ? `?${query}` : query;
+      const fullUrl = `${nextPath}${normalizedQuery}${hash}`;
 
       try {
-        if (window.location.pathname + window.location.hash !== fullUrl) {
+        if (window.location.pathname + window.location.search + window.location.hash !== fullUrl) {
           window.history.pushState(null, '', fullUrl);
         }
       } catch {

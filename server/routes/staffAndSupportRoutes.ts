@@ -4,33 +4,35 @@ import type {MapleDatabase} from '../db/client.ts';
 import {
   isStaffRole,
   isValidEmail,
-  resolveSession,
   type MapleAccountStatus,
   type MapleUserRole,
 } from '../services/accountRepo.ts';
 import {sendSupportReplyEmail, sendSupportTicketEmail} from '../services/mailer.ts';
 import {
   claimStaffAccess,
+  clearPlayerShardsByStaff,
   createPaymentRecordByStaff,
   createSupportTicketRecord,
   getPaymentDetailForStaff,
   getPlayerDetailForStaff,
+  getStaffAccessibilityPreferences,
   getStaffBootstrapStatus,
   getStaffOverview,
   getSupportTicketById,
+  listAdminAuditLogsForStaff,
   listPaymentsForStaff,
   listPlayersForStaff,
   listSupportTicketsForStaff,
   listSupportTicketsForUser,
   markSupportTicketDelivered,
   revokePlayerSessionsByStaff,
+  saveStaffAccessibilityPreferences,
   updatePaymentStatusByStaff,
   updatePlayerByStaff,
   updateSupportTicketByStaff,
   type PaymentStatus,
   type SupportTicketStatus,
 } from '../services/staffRepo.ts';
-import {SESSION_COOKIE_NAME} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
 import {createRequireSessionMiddleware, type AuthedRequest} from './authRoutes.ts';
 
@@ -86,12 +88,13 @@ export function registerStaffAndSupportRoutes(
     keyPrefix: 'maple-support',
   });
 
-  // Public + authenticated Support submission
+  // Authenticated Support submission (guests rejected with 401)
   app.post(
     '/api/v1/support/tickets',
     csrfMiddleware,
     supportRateLimit,
-    async (req: Request, res: Response) => {
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as {
           senderName?: unknown;
@@ -101,17 +104,16 @@ export function registerStaffAndSupportRoutes(
           message?: unknown;
         };
 
-        const rawToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-        const session = await resolveSession(db, rawToken);
+        const session = req.mapleSession!;
 
         const senderName =
           typeof body.senderName === 'string' && body.senderName.trim()
             ? body.senderName.trim()
-            : session?.account.handle ?? '';
+            : session.account.handle;
         const senderEmail =
           typeof body.senderEmail === 'string' && body.senderEmail.trim()
             ? body.senderEmail.trim()
-            : session?.account.email ?? '';
+            : session.account.email ?? '';
         const category = typeof body.category === 'string' ? body.category.trim() : 'General Support';
         const subject = typeof body.subject === 'string' ? body.subject.trim() : '';
         const message = typeof body.message === 'string' ? body.message.trim() : '';
@@ -134,7 +136,7 @@ export function registerStaffAndSupportRoutes(
         }
 
         const ticket = await createSupportTicketRecord(db, {
-          userId: session?.userId ?? null,
+          userId: session.userId,
           senderName,
           senderEmail,
           category: category || 'General Support',
@@ -152,7 +154,7 @@ export function registerStaffAndSupportRoutes(
             category: ticket.category,
             subject: ticket.subject,
             message: ticket.message,
-            accountHandle: session?.account.handle ?? null,
+            accountHandle: session.account.handle,
             baseUrl: resolveBaseUrl(req, config),
           });
           emailDelivered = mailResult.inboxSent;
@@ -238,6 +240,48 @@ export function registerStaffAndSupportRoutes(
       } catch (error) {
         console.error('Staff overview error:', error);
         res.status(500).json({error: 'Unable to load staff overview.'});
+      }
+    },
+  );
+
+  // Staff-only Accessibility Preferences
+  app.get(
+    '/api/v1/staff/accessibility',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const preferences = await getStaffAccessibilityPreferences(db, req.mapleSession!.userId);
+        res.json({preferences});
+      } catch (error) {
+        console.error('Staff accessibility load error:', error);
+        res.status(500).json({error: 'Unable to load accessibility preferences.'});
+      }
+    },
+  );
+
+  app.put(
+    '/api/v1/staff/accessibility',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {
+          textScale?: unknown;
+          highContrast?: unknown;
+          reducedMotion?: unknown;
+        };
+        const preferences = await saveStaffAccessibilityPreferences(db, {
+          userId: req.mapleSession!.userId,
+          textScale: body.textScale,
+          highContrast: body.highContrast,
+          reducedMotion: body.reducedMotion,
+        });
+        res.json({preferences});
+      } catch (error) {
+        console.error('Staff accessibility save error:', error);
+        res.status(500).json({error: 'Unable to save accessibility preferences.'});
       }
     },
   );
@@ -338,6 +382,39 @@ export function registerStaffAndSupportRoutes(
   );
 
   app.post(
+    '/api/v1/staff/players/:userId/clear-shards',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {reason?: unknown};
+        const reason = typeof body.reason === 'string' ? body.reason : undefined;
+        const result = await clearPlayerShardsByStaff(db, {
+          actorUserId: req.mapleSession!.userId,
+          actorHandle: req.mapleSession!.account.handle,
+          actorRole: req.mapleSession!.account.role,
+          targetUserId: paramStr(req.params.userId),
+          reason,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({
+          ok: true,
+          player: result.player,
+          auditLog: result.auditLog,
+          message: `Cleared ${result.auditLog.amountRemoved.toLocaleString()} Shards from @${result.auditLog.targetHandle}.`,
+        });
+      } catch (error) {
+        console.error('Staff clear shards error:', error);
+        res.status(500).json({error: 'Unable to clear player Maple Shards balance.'});
+      }
+    },
+  );
+
+  app.post(
     '/api/v1/staff/players/:userId/revoke-sessions',
     csrfMiddleware,
     requireSession,
@@ -353,6 +430,24 @@ export function registerStaffAndSupportRoutes(
       } catch (error) {
         console.error('Staff revoke sessions error:', error);
         res.status(500).json({error: 'Unable to revoke player sessions.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/staff/audit-logs',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const auditLogs = await listAdminAuditLogsForStaff(db, {
+          targetUserId: typeof req.query.targetUserId === 'string' ? req.query.targetUserId : undefined,
+          search: typeof req.query.search === 'string' ? req.query.search : undefined,
+        });
+        res.json({auditLogs});
+      } catch (error) {
+        console.error('Staff audit logs error:', error);
+        res.status(500).json({error: 'Unable to load admin audit logs.'});
       }
     },
   );

@@ -219,6 +219,19 @@ const MIGRATIONS: MigrationDefinition[] = [
       `CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_created_at ON admin_audit_logs(created_at)`,
     ],
   },
+  {
+    version: '0006',
+    name: 'staff_accessibility_preferences',
+    statements: () => [
+      `CREATE TABLE IF NOT EXISTS staff_accessibility_preferences (
+        user_id TEXT PRIMARY KEY REFERENCES maple_users(id) ON DELETE CASCADE,
+        text_scale INTEGER NOT NULL DEFAULT 100,
+        high_contrast INTEGER NOT NULL DEFAULT 0,
+        reduced_motion INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      )`,
+    ],
+  },
 ];
 
 async function ensureMigrationsTable(db: SqlExecutor): Promise<void> {

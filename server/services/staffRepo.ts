@@ -48,11 +48,26 @@ export interface StaffPlayerSummary {
   activeSessionsCount: number;
 }
 
+export interface AdminAuditLogRecord {
+  id: string;
+  actorUserId: string;
+  actorHandle: string;
+  targetUserId: string;
+  targetHandle: string;
+  actionType: string;
+  previousBalance: number;
+  amountRemoved: number;
+  newBalance: number;
+  reason: string | null;
+  createdAtIso: string;
+}
+
 export interface StaffPlayerDetail extends StaffPlayerSummary {
   staffNote: string | null;
   authProviders: {provider: string; label: string; verified: boolean; addedAtIso: string}[];
   recentPayments: StaffPaymentRecord[];
   supportTickets: SupportTicketRecord[];
+  auditLogs: AdminAuditLogRecord[];
 }
 
 export interface StaffPaymentRecord {
@@ -415,6 +430,11 @@ export async function getPlayerDetailForStaff(
     [userId],
   );
 
+  const auditLogRows = await db.queryAll<AdminAuditLogRow>(
+    `SELECT * FROM admin_audit_logs WHERE target_user_id = $1 ORDER BY created_at DESC LIMIT 25`,
+    [userId],
+  );
+
   return {
     ...mapPlayerSummary(row),
     staffNote: row.staff_note,
@@ -426,6 +446,7 @@ export async function getPlayerDetailForStaff(
     })),
     recentPayments: paymentRows.map(mapPaymentRecord),
     supportTickets: ticketRows.map(mapSupportTicket),
+    auditLogs: auditLogRows.map(mapAdminAuditLog),
   };
 }
 
@@ -555,6 +576,162 @@ export async function revokePlayerSessionsByStaff(
     [new Date().toISOString(), targetUserId],
   );
   return {ok: true};
+}
+
+interface AdminAuditLogRow extends Record<string, unknown> {
+  id: string;
+  actor_user_id: string;
+  actor_handle: string;
+  target_user_id: string;
+  target_handle: string;
+  action_type: string;
+  previous_balance: number;
+  amount_removed: number;
+  new_balance: number;
+  reason: string | null;
+  created_at: string;
+}
+
+function mapAdminAuditLog(row: AdminAuditLogRow): AdminAuditLogRecord {
+  return {
+    id: row.id,
+    actorUserId: row.actor_user_id,
+    actorHandle: row.actor_handle,
+    targetUserId: row.target_user_id,
+    targetHandle: row.target_handle,
+    actionType: row.action_type,
+    previousBalance: Number(row.previous_balance ?? 0),
+    amountRemoved: Number(row.amount_removed ?? 0),
+    newBalance: Number(row.new_balance ?? 0),
+    reason: row.reason ?? null,
+    createdAtIso: row.created_at,
+  };
+}
+
+export async function clearPlayerShardsByStaff(
+  db: MapleDatabase,
+  params: {
+    actorUserId: string;
+    actorHandle: string;
+    actorRole: MapleUserRole;
+    targetUserId: string;
+    reason?: string;
+  },
+): Promise<
+  | {ok: true; player: StaffPlayerDetail; auditLog: AdminAuditLogRecord}
+  | {ok: false; status: number; error: string}
+> {
+  if (!isStaffRole(params.actorRole)) {
+    return {ok: false, status: 403, error: 'Staff permissions are required for this action.'};
+  }
+
+  const lockClause = db.dialect === 'postgres' ? ' FOR UPDATE' : '';
+  const txResult = await db.transaction(async (tx) => {
+    const target = await tx.queryOne<{
+      id: string;
+      handle: string;
+      shards_balance: number;
+    }>(
+      `SELECT id, handle, shards_balance FROM maple_users WHERE id = $1${lockClause}`,
+      [params.targetUserId],
+    );
+    if (!target) {
+      return {ok: false as const, status: 404, error: 'Player not found.'};
+    }
+
+    const previousBalance = Math.max(0, Number(target.shards_balance ?? 0));
+    const amountRemoved = previousBalance;
+    const newBalance = 0;
+    const nowIso = new Date().toISOString();
+    const cleanReason =
+      typeof params.reason === 'string' && params.reason.trim()
+        ? params.reason.trim().slice(0, 500)
+        : null;
+    const auditId = `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+
+    await tx.execute(
+      `UPDATE maple_users SET shards_balance = 0, updated_at = $1 WHERE id = $2`,
+      [nowIso, target.id],
+    );
+
+    await tx.execute(
+      `INSERT INTO admin_audit_logs (
+         id, actor_user_id, actor_handle, target_user_id, target_handle,
+         action_type, previous_balance, amount_removed, new_balance, reason, created_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        auditId,
+        params.actorUserId,
+        params.actorHandle,
+        target.id,
+        target.handle,
+        'clear_shards_balance',
+        previousBalance,
+        amountRemoved,
+        newBalance,
+        cleanReason,
+        nowIso,
+      ],
+    );
+
+    const auditLog: AdminAuditLogRecord = {
+      id: auditId,
+      actorUserId: params.actorUserId,
+      actorHandle: params.actorHandle,
+      targetUserId: target.id,
+      targetHandle: target.handle,
+      actionType: 'clear_shards_balance',
+      previousBalance,
+      amountRemoved,
+      newBalance,
+      reason: cleanReason,
+      createdAtIso: nowIso,
+    };
+
+    return {ok: true as const, targetId: target.id, auditLog};
+  });
+
+  if (!txResult.ok) {
+    return txResult;
+  }
+
+  const detail = await getPlayerDetailForStaff(db, txResult.targetId);
+  if (!detail) {
+    return {ok: false, status: 404, error: 'Player not found after clearing Shards balance.'};
+  }
+
+  return {ok: true, player: detail, auditLog: txResult.auditLog};
+}
+
+export async function listAdminAuditLogsForStaff(
+  db: MapleDatabase,
+  filters: {targetUserId?: string; search?: string; limit?: number} = {},
+): Promise<AdminAuditLogRecord[]> {
+  const limit = Math.min(250, Math.max(1, Math.trunc(filters.limit ?? 150)));
+  const rows = filters.targetUserId
+    ? await db.queryAll<AdminAuditLogRow>(
+        `SELECT * FROM admin_audit_logs WHERE target_user_id = $1 ORDER BY created_at DESC LIMIT $2`,
+        [filters.targetUserId, limit],
+      )
+    : await db.queryAll<AdminAuditLogRow>(
+        `SELECT * FROM admin_audit_logs ORDER BY created_at DESC LIMIT $1`,
+        [limit],
+      );
+
+  const search = filters.search?.trim().toLowerCase() ?? '';
+  return rows
+    .filter((r) => {
+      if (!search) return true;
+      return (
+        r.id.toLowerCase().includes(search) ||
+        r.actor_handle.toLowerCase().includes(search) ||
+        r.target_handle.toLowerCase().includes(search) ||
+        r.target_user_id.toLowerCase().includes(search) ||
+        r.action_type.toLowerCase().includes(search) ||
+        (r.reason?.toLowerCase().includes(search) ?? false)
+      );
+    })
+    .map(mapAdminAuditLog);
 }
 
 interface PaymentRecordRow extends Record<string, unknown> {
@@ -1113,3 +1290,83 @@ export async function verifyDiscordBotLinkCode(
     guildMemberVerified: guildVerified === 1,
   };
 }
+
+export interface StaffAccessibilityPreferences {
+  textScale: number;
+  highContrast: boolean;
+  reducedMotion: boolean;
+  updatedAtIso: string | null;
+}
+
+function sanitizeStaffTextScale(value: unknown): number {
+  const num = typeof value === 'number' && Number.isFinite(value) ? value : 100;
+  return Math.min(200, Math.max(80, Math.round(num / 10) * 10));
+}
+
+export async function getStaffAccessibilityPreferences(
+  db: MapleDatabase,
+  userId: string,
+): Promise<StaffAccessibilityPreferences> {
+  const row = await db.queryOne<{
+    text_scale: number;
+    high_contrast: number | boolean;
+    reduced_motion: number | boolean;
+    updated_at: string;
+  }>(
+    `SELECT text_scale, high_contrast, reduced_motion, updated_at
+     FROM staff_accessibility_preferences
+     WHERE user_id = $1`,
+    [userId],
+  );
+
+  if (!row) {
+    return {
+      textScale: 100,
+      highContrast: false,
+      reducedMotion: false,
+      updatedAtIso: null,
+    };
+  }
+
+  return {
+    textScale: sanitizeStaffTextScale(Number(row.text_scale ?? 100)),
+    highContrast: toBool(row.high_contrast),
+    reducedMotion: toBool(row.reduced_motion),
+    updatedAtIso: row.updated_at,
+  };
+}
+
+export async function saveStaffAccessibilityPreferences(
+  db: MapleDatabase,
+  params: {
+    userId: string;
+    textScale: unknown;
+    highContrast: unknown;
+    reducedMotion: unknown;
+  },
+): Promise<StaffAccessibilityPreferences> {
+  const textScale = sanitizeStaffTextScale(params.textScale);
+  const highContrast = params.highContrast === true;
+  const reducedMotion = params.reducedMotion === true;
+  const nowIso = new Date().toISOString();
+
+  await db.execute(
+    `INSERT INTO staff_accessibility_preferences (
+       user_id, text_scale, high_contrast, reduced_motion, updated_at
+     ) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (user_id) DO UPDATE SET
+       text_scale = EXCLUDED.text_scale,
+       high_contrast = EXCLUDED.high_contrast,
+       reduced_motion = EXCLUDED.reduced_motion,
+       updated_at = EXCLUDED.updated_at`,
+    [params.userId, textScale, highContrast ? 1 : 0, reducedMotion ? 1 : 0, nowIso],
+  );
+
+  return {
+    textScale,
+    highContrast,
+    reducedMotion,
+    updatedAtIso: nowIso,
+  };
+}
+

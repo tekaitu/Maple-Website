@@ -213,7 +213,11 @@ export function ShardsModal() {
             type="button"
             onClick={() => {
               closeShardsModal();
-              navigate('support');
+              if (!account) {
+                navigate('account', 'overview', '', '?returnTo=/support');
+              } else {
+                navigate('support');
+              }
             }}
             className="inline-flex items-center gap-1.5 font-semibold text-slate-600 transition-colors hover:text-[#E25303] dark:text-[#E8C5B3] dark:hover:text-white"
           >

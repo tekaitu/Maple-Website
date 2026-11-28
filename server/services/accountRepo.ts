@@ -1397,3 +1397,30 @@ export async function unlinkMinecraftIdentity(
   if (!account) return {ok: false, status: 404, error: 'Maple Account not found.'};
   return {ok: true, account};
 }
+
+export async function revokeMinecraftVerification(
+  db: MapleDatabase,
+  params: {userId?: string | null; microsoftSubject?: string | null},
+): Promise<boolean> {
+  const nowIso = new Date().toISOString();
+  let updated = false;
+  if (params.userId) {
+    const res = await db.execute(
+      `UPDATE linked_minecraft_identities
+       SET ownership_verified = 0, updated_at = $1
+       WHERE user_id = $2 AND ownership_verified = 1`,
+      [nowIso, params.userId],
+    );
+    if (res.rowCount > 0) updated = true;
+  }
+  if (params.microsoftSubject) {
+    const res = await db.execute(
+      `UPDATE linked_minecraft_identities
+       SET ownership_verified = 0, updated_at = $1
+       WHERE microsoft_subject = $2 AND ownership_verified = 1`,
+      [nowIso, params.microsoftSubject],
+    );
+    if (res.rowCount > 0) updated = true;
+  }
+  return updated;
+}

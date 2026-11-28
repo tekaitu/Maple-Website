@@ -347,7 +347,7 @@ export async function sendSupportTicketEmail(
         <div style="margin-bottom:12px;"><strong>Category:</strong> ${safeCat} · <strong>Subject:</strong> ${safeSubj}</div>
         <div style="padding-top:10px;border-top:1px solid #E2E8F0;font-size:14px;">${safeMsg}</div>
       </div>`,
-      securityNotice: 'Logged in the Maple Staff Dashboard under Support Inbox.',
+      securityNotice: 'Logged in the Maple Panel under Support Inbox.',
     }),
   });
 

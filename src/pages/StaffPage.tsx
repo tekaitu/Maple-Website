@@ -1,6 +1,8 @@
-import {FormEvent, useCallback, useEffect, useState} from 'react';
+import {FormEvent, useCallback, useEffect, useRef, useState} from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
+  ClipboardList,
   Coins,
   CreditCard,
   Inbox,
@@ -11,7 +13,9 @@ import {
   Search,
   Send,
   Shield,
+  Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {
@@ -20,6 +24,7 @@ import {
   MAPLE_SHARDS_BUNDLES,
 } from '../data/platformCatalog';
 import type {
+  AdminAuditLogRecord,
   MapleAccountStatus,
   MapleUserRole,
   PaymentStatus,
@@ -31,7 +36,7 @@ import type {
   SupportTicketStatus,
 } from '../types/platform';
 
-type StaffSection = 'payments' | 'players' | 'support';
+type StaffSection = 'payments' | 'players' | 'support' | 'audit';
 
 function formatMoney(cents: number, currency: string): string {
   const amount = cents / 100;
@@ -85,6 +90,14 @@ export function StaffPage() {
   const [playerNoteDraft, setPlayerNoteDraft] = useState('');
   const [shardsDeltaInput, setShardsDeltaInput] = useState('');
   const [shardsReasonInput, setShardsReasonInput] = useState('');
+  const [clearModalOpen, setClearModalOpen] = useState(false);
+  const [clearReasonInput, setClearReasonInput] = useState('');
+  const clearTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const clearCancelRef = useRef<HTMLButtonElement | null>(null);
+
+  // Audit logs state
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLogRecord[]>([]);
+  const [auditSearch, setAuditSearch] = useState('');
 
   // Support state
   const [tickets, setTickets] = useState<SupportTicketRecord[]>([]);
@@ -165,10 +178,27 @@ export function StaffPage() {
     }
   }, [ticketSearch, ticketStatusFilter, selectedTicket]);
 
+  const loadAuditLogs = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (auditSearch.trim()) params.set('search', auditSearch.trim());
+    const res = await mapleApiRequest<{auditLogs: AdminAuditLogRecord[]}>(
+      `/api/v1/staff/audit-logs?${params.toString()}`,
+    );
+    if (res.ok) {
+      setAuditLogs(res.data.auditLogs);
+    }
+  }, [auditSearch]);
+
   const loadAllStaffData = useCallback(async () => {
     if (!isStaff) return;
-    await Promise.all([loadOverview(), loadPayments(), loadPlayers(), loadTickets()]);
-  }, [isStaff, loadOverview, loadPayments, loadPlayers, loadTickets]);
+    await Promise.all([
+      loadOverview(),
+      loadPayments(),
+      loadPlayers(),
+      loadTickets(),
+      loadAuditLogs(),
+    ]);
+  }, [isStaff, loadOverview, loadPayments, loadPlayers, loadTickets, loadAuditLogs]);
 
   useEffect(() => {
     void loadStaffStatus();
@@ -179,6 +209,19 @@ export function StaffPage() {
       void loadAllStaffData();
     }
   }, [isStaff]);
+
+  useEffect(() => {
+    if (!clearModalOpen) return;
+    clearCancelRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) {
+        setClearModalOpen(false);
+        clearTriggerRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [clearModalOpen, busy]);
 
   const openPlayerDetail = async (userId: string) => {
     const res = await mapleApiRequest<{player: StaffPlayerDetail}>(
@@ -330,6 +373,52 @@ export function StaffPage() {
     }
   };
 
+  const handleConfirmClearAllShards = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selectedPlayer) return;
+    setBusy(true);
+    setActionFeedback(null);
+    try {
+      const res = await mapleApiRequest<{
+        ok: boolean;
+        player: StaffPlayerDetail;
+        auditLog: AdminAuditLogRecord;
+        message?: string;
+      }>(`/api/v1/staff/players/${encodeURIComponent(selectedPlayer.id)}/clear-shards`, {
+        method: 'POST',
+        body: JSON.stringify({reason: clearReasonInput}),
+      });
+      if (!res.ok) {
+        setActionFeedback({
+          ok: false,
+          text: res.data.error ?? 'Could not clear Maple Shards balance.',
+        });
+        return;
+      }
+      setSelectedPlayer(res.data.player);
+      setPlayers((prev) =>
+        prev.map((p) =>
+          p.id === res.data.player.id
+            ? {...p, shardsBalance: res.data.player.shardsBalance}
+            : p,
+        ),
+      );
+      setAuditLogs((prev) => [res.data.auditLog, ...prev]);
+      setClearModalOpen(false);
+      setClearReasonInput('');
+      setActionFeedback({
+        ok: true,
+        text:
+          res.data.message ??
+          `Cleared Maple Shards balance for @${res.data.player.handle} (now 0 Shards).`,
+      });
+      await Promise.all([loadOverview(), loadPlayers(), loadAuditLogs()]);
+      await refreshSession();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleUpdateTicketStatus = async (ticketId: string, status: SupportTicketStatus) => {
     setBusy(true);
     setActionFeedback(null);
@@ -399,7 +488,7 @@ export function StaffPage() {
         <div className="mx-auto max-w-md rounded-2xl border border-slate-900/10 bg-white/95 p-6 text-center shadow-sm dark:border-white/15 dark:bg-[#2E1001]/90">
           <Lock className="mx-auto h-7 w-7 text-[#E25303] dark:text-[#FFB58A]" />
           <h1 className="mt-3 font-display text-xl font-extrabold text-slate-950 dark:text-white">
-            Maple Staff Operations
+            Maple Panel
           </h1>
           <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
             Sign in with an authorized staff account to manage payments, players, and email support
@@ -426,7 +515,7 @@ export function StaffPage() {
             <span>Staff Authorization</span>
           </div>
           <h1 className="mt-2 font-display text-xl font-extrabold text-slate-950 dark:text-white">
-            Staff Dashboard Access Required
+            Panel Access Required
           </h1>
           <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
             Signed in as <strong className="font-mono">@{account.handle}</strong> (role:{' '}
@@ -498,7 +587,7 @@ export function StaffPage() {
               <span>Maple Operations · @{account.handle} · {account.role.toUpperCase()}</span>
             </p>
             <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white">
-              Staff Dashboard
+              Panel
             </h1>
           </div>
 
@@ -585,6 +674,7 @@ export function StaffPage() {
                 {id: 'payments' as const, label: 'Payments', icon: CreditCard},
                 {id: 'players' as const, label: 'Players', icon: Users},
                 {id: 'support' as const, label: 'Support Inbox', icon: Inbox},
+                {id: 'audit' as const, label: 'Audit Logs', icon: ClipboardList},
               ].map((item) => {
                 const Icon = item.icon;
                 const active = section === item.id;
@@ -1165,6 +1255,35 @@ export function StaffPage() {
                               Apply Balance Change
                             </button>
                           </div>
+
+                          <div className="mt-3 border-t border-slate-900/10 pt-3 dark:border-white/10">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <p className="font-bold text-red-700 dark:text-red-300">
+                                  Reset Balance to Zero
+                                </p>
+                                <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
+                                  Current balance:{' '}
+                                  <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+                                    {selectedPlayer.shardsBalance.toLocaleString()} Shards
+                                  </span>
+                                </p>
+                              </div>
+                              <button
+                                ref={clearTriggerRef}
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  setClearReasonInput('');
+                                  setClearModalOpen(true);
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/35 bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-400"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Clear All Maple Shards</span>
+                              </button>
+                            </div>
+                          </div>
                         </div>
 
                         <div>
@@ -1192,6 +1311,35 @@ export function StaffPage() {
                             </button>
                           </div>
                         </div>
+
+                        {selectedPlayer.auditLogs.length > 0 && (
+                          <div className="border-t border-slate-900/10 pt-3 dark:border-white/10">
+                            <p className="text-xs font-bold text-slate-950 dark:text-white">
+                              Recent Balance Audit History
+                            </p>
+                            <ul className="mt-2 space-y-1.5 text-[11px]">
+                              {selectedPlayer.auditLogs.slice(0, 5).map((log) => (
+                                <li
+                                  key={log.id}
+                                  className="rounded-lg border border-slate-900/10 bg-slate-50 px-2.5 py-2 dark:border-white/10 dark:bg-[#160701]"
+                                >
+                                  <div className="flex items-center justify-between gap-2 font-mono">
+                                    <span className="font-semibold text-red-700 dark:text-red-300">
+                                      -{log.amountRemoved.toLocaleString()} Shards ({log.previousBalance.toLocaleString()} → {log.newBalance.toLocaleString()})
+                                    </span>
+                                    <span className="text-slate-500 dark:text-[#C99B83]">
+                                      by @{log.actorHandle}
+                                    </span>
+                                  </div>
+                                  <p className="mt-0.5 text-slate-600 dark:text-[#E8C5B3]">
+                                    {log.reason ?? 'No reason provided'} ·{' '}
+                                    {new Date(log.createdAtIso).toLocaleString()}
+                                  </p>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1385,9 +1533,207 @@ export function StaffPage() {
                 </div>
               </div>
             )}
+
+            {section === 'audit' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="relative min-w-[240px] flex-1 max-w-sm">
+                    <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={auditSearch}
+                      onChange={(e) => setAuditSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void loadAuditLogs();
+                      }}
+                      placeholder="Filter by admin, player, reason, ID..."
+                      className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadAuditLogs()}
+                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+                  >
+                    Filter Audit Logs
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 dark:border-white/12 dark:bg-[#2E1001]/90">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#C99B83]">
+                      <tr>
+                        <th className="px-3.5 py-2.5">Timestamp</th>
+                        <th className="px-3.5 py-2.5">Administrator</th>
+                        <th className="px-3.5 py-2.5">Affected Player</th>
+                        <th className="px-3.5 py-2.5">Action</th>
+                        <th className="px-3.5 py-2.5 text-right">Previous</th>
+                        <th className="px-3.5 py-2.5 text-right">Removed</th>
+                        <th className="px-3.5 py-2.5 text-right">New</th>
+                        <th className="px-3.5 py-2.5">Reason</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-900/10 dark:divide-white/10">
+                      {auditLogs.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={8}
+                            className="px-4 py-8 text-center text-slate-500 dark:text-[#C99B83]"
+                          >
+                            No admin audit log entries recorded yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        auditLogs.map((log) => (
+                          <tr key={log.id} className="hover:bg-slate-50 dark:hover:bg-[#381402]/50">
+                            <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+                              {new Date(log.createdAtIso).toLocaleString()}
+                            </td>
+                            <td className="px-3.5 py-2.5 font-semibold text-slate-950 dark:text-white">
+                              @{log.actorHandle}
+                            </td>
+                            <td className="px-3.5 py-2.5 font-semibold text-slate-950 dark:text-white">
+                              @{log.targetHandle}
+                            </td>
+                            <td className="px-3.5 py-2.5 font-mono text-[11px] uppercase text-[#E25303] dark:text-[#FFB58A]">
+                              {log.actionType}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-slate-800 dark:text-[#F4D9CA]">
+                              {log.previousBalance.toLocaleString()}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right font-mono font-bold tabular-nums text-red-700 dark:text-red-300">
+                              -{log.amountRemoved.toLocaleString()}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right font-mono font-bold tabular-nums text-slate-950 dark:text-white">
+                              {log.newBalance.toLocaleString()}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-slate-600 dark:text-[#E8C5B3]">
+                              {log.reason ?? '—'}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
+
+      {clearModalOpen && selectedPlayer && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) {
+              setClearModalOpen(false);
+              clearTriggerRef.current?.focus();
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="clear-shards-dialog-title"
+            className="w-full max-w-md rounded-2xl border border-red-500/35 bg-white p-6 shadow-2xl dark:border-red-400/35 dark:bg-[#240B03]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300">
+                  <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2
+                    id="clear-shards-dialog-title"
+                    className="font-display text-base font-extrabold text-slate-950 dark:text-white"
+                  >
+                    Clear All Maple Shards
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-[#C99B83]">
+                    Target account: <strong className="font-mono">@{selectedPlayer.handle}</strong>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                aria-label="Close confirmation dialog"
+                onClick={() => {
+                  setClearModalOpen(false);
+                  clearTriggerRef.current?.focus();
+                }}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-[#C99B83] dark:hover:bg-[#381402] dark:hover:text-white"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="mt-4 rounded-xl border border-red-500/25 bg-red-50/80 p-3.5 text-xs dark:border-red-400/25 dark:bg-red-950/35">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600 dark:text-[#E8C5B3]">Current Balance</span>
+                <span className="font-mono font-extrabold tabular-nums text-slate-950 dark:text-white">
+                  {selectedPlayer.shardsBalance.toLocaleString()} Shards
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-center justify-between">
+                <span className="text-slate-600 dark:text-[#E8C5B3]">Balance After Clearing</span>
+                <span className="font-mono font-extrabold tabular-nums text-red-700 dark:text-red-300">
+                  0 Shards
+                </span>
+              </div>
+              <p className="mt-2.5 text-[11px] leading-relaxed text-red-800 dark:text-red-200">
+                This permanently removes all Maple Shards from @{selectedPlayer.handle}&apos;s
+                balance and records an immutable entry in the staff audit log.
+              </p>
+            </div>
+
+            <form onSubmit={(e) => void handleConfirmClearAllShards(e)} className="mt-4 space-y-3">
+              <div>
+                <label
+                  htmlFor="clear-shards-reason"
+                  className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                >
+                  Audit Reason <span className="font-normal opacity-75">(optional)</span>
+                </label>
+                <input
+                  id="clear-shards-reason"
+                  type="text"
+                  maxLength={500}
+                  value={clearReasonInput}
+                  onChange={(e) => setClearReasonInput(e.target.value)}
+                  placeholder="e.g. Chargeback reversal or moderation reset"
+                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                />
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
+                <button
+                  ref={clearCancelRef}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setClearModalOpen(false);
+                    clearTriggerRef.current?.focus();
+                  }}
+                  className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-400"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{busy ? 'Clearing...' : 'Confirm Clear All Maple Shards'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

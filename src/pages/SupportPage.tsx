@@ -1,5 +1,5 @@
 import {FormEvent, useEffect, useState} from 'react';
-import {CheckCircle2, Clock, Inbox, Mail, Send} from 'lucide-react';
+import {CheckCircle2, Clock, Inbox, Lock, Mail, Send, UserPlus} from 'lucide-react';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import type {SupportTicketRecord} from '../types/platform';
 
@@ -20,7 +20,7 @@ const STATUS_LABEL: Record<SupportTicketRecord['status'], string> = {
 };
 
 export function SupportPage() {
-  const {account, submitSupportTicket} = usePlatform();
+  const {account, isLoadingAuth, navigate, submitSupportTicket} = usePlatform();
 
   const [senderName, setSenderName] = useState(account?.handle ?? '');
   const [senderEmail, setSenderEmail] = useState(account?.email ?? '');
@@ -32,6 +32,12 @@ export function SupportPage() {
 
   const [myTickets, setMyTickets] = useState<SupportTicketRecord[]>([]);
   const [loadingMine, setLoadingMine] = useState(false);
+
+  useEffect(() => {
+    if (!isLoadingAuth && !account) {
+      navigate('account', 'overview', '', '?returnTo=/support');
+    }
+  }, [isLoadingAuth, account, navigate]);
 
   useEffect(() => {
     if (account) {
@@ -64,6 +70,10 @@ export function SupportPage() {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (!account) {
+      navigate('account', 'overview', '', '?returnTo=/support');
+      return;
+    }
     setFeedback(null);
     setSubmitting(true);
     try {
@@ -84,13 +94,58 @@ export function SupportPage() {
       });
       setSubject('');
       setMessage('');
-      if (account) {
-        await loadMyTickets();
-      }
+      await loadMyTickets();
     } finally {
       setSubmitting(false);
     }
   };
+
+  if (isLoadingAuth) {
+    return (
+      <section className="py-16">
+        <div className="mx-auto max-w-4xl px-4 text-center text-sm text-slate-600 dark:text-[#E8C5B3]">
+          Checking your Maple Account session...
+        </div>
+      </section>
+    );
+  }
+
+  if (!account) {
+    return (
+      <section className="py-16">
+        <div className="mx-auto max-w-md px-4">
+          <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 text-center shadow-sm dark:border-white/15 dark:bg-[#2E1001]/90">
+            <Lock className="mx-auto h-7 w-7 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
+            <h1 className="mt-3 font-display text-xl font-extrabold text-slate-950 dark:text-white">
+              Sign in required for Support
+            </h1>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+              A registered Maple Account is required before opening a support ticket. Sign in or
+              create an account to continue directly to ticket creation.
+            </p>
+            <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+              <button
+                type="button"
+                onClick={() => navigate('account', 'overview', '', '?returnTo=/support')}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#E25303] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
+              >
+                <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Sign In to Continue</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('account', 'overview', '', '?returnTo=/support&mode=register')}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-900/12 bg-slate-100 px-4 py-2.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-200 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA]"
+              >
+                <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Create Account</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="py-12 sm:py-16">
@@ -104,7 +159,7 @@ export function SupportPage() {
             Contact Maple Support.
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
-            Submit a support ticket directly by email. Requests are logged to the Maple Staff queue
+            Submit a support ticket directly by email. Requests are logged to the Maple Panel queue
             and delivered to <span className="font-mono font-semibold">support@mapleclient.net</span>{' '}
             with direct reply-to your address.
           </p>

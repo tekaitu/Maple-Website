@@ -168,11 +168,26 @@ export interface StaffPlayerSummary {
   activeSessionsCount: number;
 }
 
+export interface AdminAuditLogRecord {
+  id: string;
+  actorUserId: string;
+  actorHandle: string;
+  targetUserId: string;
+  targetHandle: string;
+  actionType: string;
+  previousBalance: number;
+  amountRemoved: number;
+  newBalance: number;
+  reason: string | null;
+  createdAtIso: string;
+}
+
 export interface StaffPlayerDetail extends StaffPlayerSummary {
   staffNote: string | null;
   authProviders: {provider: string; label: string; verified: boolean; addedAtIso: string}[];
   recentPayments: StaffPaymentRecord[];
   supportTickets: SupportTicketRecord[];
+  auditLogs: AdminAuditLogRecord[];
 }
 
 export interface StaffOverviewStats {

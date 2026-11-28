@@ -9,7 +9,10 @@ function getMaxScrollY(): number {
 }
 
 function prefersReducedMotion(): boolean {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return (
+    document.documentElement.getAttribute('data-a11y-reduced-motion') === 'true' ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
 }
 
 export function cancelSmoothAnimations(): void {

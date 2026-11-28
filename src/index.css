@@ -144,3 +144,103 @@
     justify-content: center;
   }
 }
+
+/* ==========================================================================
+   Accessibility Preferences (Persisted via AccessibilityContext, Staff-only)
+   ========================================================================== */
+
+html[data-a11y-scaled="true"] {
+  font-size: calc(16px * var(--maple-a11y-scale, 1));
+}
+
+#maple-accessibility-panel {
+  font-size: 16px;
+}
+
+/* High Contrast Mode */
+html[data-a11y-high-contrast="true"],
+html[data-a11y-high-contrast="true"] body {
+  background: #000000 !important;
+  color: #ffffff !important;
+}
+
+html[data-a11y-high-contrast="true"] #maple-app-shell,
+html[data-a11y-high-contrast="true"] header,
+html[data-a11y-high-contrast="true"] main,
+html[data-a11y-high-contrast="true"] footer,
+html[data-a11y-high-contrast="true"] section,
+html[data-a11y-high-contrast="true"] article,
+html[data-a11y-high-contrast="true"] aside,
+html[data-a11y-high-contrast="true"] nav,
+html[data-a11y-high-contrast="true"] [role="dialog"] {
+  background-color: #000000 !important;
+  background-image: none !important;
+  color: #ffffff !important;
+}
+
+html[data-a11y-high-contrast="true"] main div,
+html[data-a11y-high-contrast="true"] footer div,
+html[data-a11y-high-contrast="true"] [role="dialog"] div {
+  color: #ffffff !important;
+  border-color: #00e5ff !important;
+}
+
+html[data-a11y-high-contrast="true"] p,
+html[data-a11y-high-contrast="true"] span,
+html[data-a11y-high-contrast="true"] li,
+html[data-a11y-high-contrast="true"] h1,
+html[data-a11y-high-contrast="true"] h2,
+html[data-a11y-high-contrast="true"] h3,
+html[data-a11y-high-contrast="true"] h4,
+html[data-a11y-high-contrast="true"] label,
+html[data-a11y-high-contrast="true"] td,
+html[data-a11y-high-contrast="true"] th {
+  color: #ffffff !important;
+}
+
+html[data-a11y-high-contrast="true"] a[href] {
+  color: #ffd400 !important;
+}
+
+html[data-a11y-high-contrast="true"] button,
+html[data-a11y-high-contrast="true"] input,
+html[data-a11y-high-contrast="true"] select,
+html[data-a11y-high-contrast="true"] textarea {
+  background-color: #000000 !important;
+  color: #ffffff !important;
+  border: 2px solid #00e5ff !important;
+}
+
+html[data-a11y-high-contrast="true"] button[aria-checked="true"],
+html[data-a11y-high-contrast="true"] button[role="switch"][aria-checked="true"] {
+  background-color: #ffd400 !important;
+  color: #000000 !important;
+  border-color: #ffd400 !important;
+}
+
+html[data-a11y-high-contrast="true"] button[aria-checked="true"] span {
+  color: #000000 !important;
+}
+
+/* Reduced Motion */
+html[data-a11y-reduced-motion="true"] {
+  scroll-behavior: auto !important;
+}
+
+html[data-a11y-reduced-motion="true"] *,
+html[data-a11y-reduced-motion="true"] *::before,
+html[data-a11y-reduced-motion="true"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+html[data-a11y-reduced-motion="true"] .cirrus-review-flow {
+  width: 100%;
+  padding-left: 0;
+  flex-wrap: wrap;
+  justify-content: center;
+  transform: none !important;
+}
+

@@ -235,9 +235,14 @@ export function PlayerStageSection() {
     const tick = () => {
       if (disposed) return;
 
+      const rootEl = document.documentElement;
+      const isMotionReduced =
+        rootEl.getAttribute('data-a11y-reduced-motion') === 'true' ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
       const elapsed = clock.getElapsedTime();
-      const breath = Math.sin(elapsed * 1.8);
-      const sway = Math.cos(elapsed * 1.05);
+      const breath = isMotionReduced ? 0 : Math.sin(elapsed * 1.8);
+      const sway = isMotionReduced ? 0 : Math.cos(elapsed * 1.05);
 
       const sinceJump = elapsed - jumpStartElapsed;
       let jumpY = 0;
@@ -245,20 +250,22 @@ export function PlayerStageSection() {
       let squashY = 1;
       let squashXZ = 1;
 
-      if (sinceJump >= 0 && sinceJump < JUMP_DURATION) {
-        const t = sinceJump / JUMP_DURATION;
-        jumpArc = 4 * t * (1 - t);
-        jumpY = jumpArc * 0.42;
-        if (t < 0.16) {
-          const stretch = Math.sin((t / 0.16) * Math.PI);
-          squashY = 1 + 0.05 * stretch;
-          squashXZ = 1 - 0.025 * stretch;
+      if (!isMotionReduced) {
+        if (sinceJump >= 0 && sinceJump < JUMP_DURATION) {
+          const t = sinceJump / JUMP_DURATION;
+          jumpArc = 4 * t * (1 - t);
+          jumpY = jumpArc * 0.42;
+          if (t < 0.16) {
+            const stretch = Math.sin((t / 0.16) * Math.PI);
+            squashY = 1 + 0.05 * stretch;
+            squashXZ = 1 - 0.025 * stretch;
+          }
+        } else if (sinceJump >= JUMP_DURATION && sinceJump < JUMP_DURATION + SETTLE_DURATION) {
+          const st = (sinceJump - JUMP_DURATION) / SETTLE_DURATION;
+          const dip = Math.sin(st * Math.PI);
+          squashY = 1 - 0.065 * dip;
+          squashXZ = 1 + 0.032 * dip;
         }
-      } else if (sinceJump >= JUMP_DURATION && sinceJump < JUMP_DURATION + SETTLE_DURATION) {
-        const st = (sinceJump - JUMP_DURATION) / SETTLE_DURATION;
-        const dip = Math.sin(st * Math.PI);
-        squashY = 1 - 0.065 * dip;
-        squashXZ = 1 + 0.032 * dip;
       }
 
       characterRig.bodyPivot.position.y = jumpY;
@@ -272,7 +279,8 @@ export function PlayerStageSection() {
       characterRig.leftArmPivot.rotation.z = 0.05 + breath * 0.012 + jumpArc * 0.16;
       characterRig.rightLegPivot.rotation.x = -0.035 + jumpArc * 0.24;
       characterRig.leftLegPivot.rotation.x = 0.035 - jumpArc * 0.22;
-      characterRig.capePivot.rotation.x = 0.22 + Math.sin(elapsed * 2.1) * 0.03 + jumpArc * 0.46;
+      characterRig.capePivot.rotation.x =
+        0.22 + (isMotionReduced ? 0 : Math.sin(elapsed * 2.1) * 0.03) + jumpArc * 0.46;
       characterRig.capePivot.rotation.z = 0;
 
       nametag.sprite.position.y = 2.23 + breath * 0.012 + jumpY;
