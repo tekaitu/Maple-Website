@@ -92,7 +92,7 @@ export function MaplePlusModal() {
               <img
                 src={siteConfig.assets.maplePlusIcon}
                 alt="Maple+"
-                className="h-10 w-10 scale-[1.65] object-contain brightness-125 contrast-115 saturate-150 drop-shadow-[0_1px_2px_rgba(120,53,15,0.45)] dark:brightness-150 dark:drop-shadow-[0_0_6px_rgba(251,191,36,0.8)]"
+                className="block h-10 w-10 -translate-x-[1.5%] translate-y-[1.8%] scale-[1.65] object-contain object-center brightness-125 contrast-115 saturate-150 drop-shadow-[0_1px_2px_rgba(120,53,15,0.45)] dark:brightness-150 dark:drop-shadow-[0_0_6px_rgba(251,191,36,0.8)]"
               />
             </div>
             <div>
@@ -269,7 +269,7 @@ export function MaplePlusModal() {
                   src={siteConfig.assets.maplePlusIcon}
                   alt=""
                   aria-hidden="true"
-                  className="h-full w-full scale-[1.65] object-contain brightness-0 invert"
+                  className="block h-full w-full -translate-x-[1.5%] translate-y-[1.8%] scale-[1.65] object-contain object-center brightness-0 invert"
                 />
               </span>
               {submitting

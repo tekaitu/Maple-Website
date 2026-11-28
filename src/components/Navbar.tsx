@@ -570,7 +570,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               openMaplePlusModal();
             }}
             aria-label={(account?.maplePlus ?? account?.maplePlusActive) ? 'Maple+ Subscription' : 'Subscribe to Maple+'}
-            className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-bold ${
+            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-0 text-xs font-bold sm:w-auto sm:px-2.5 ${
               (account?.maplePlus ?? account?.maplePlusActive)
                 ? 'border-amber-500/55 bg-amber-500/20 text-amber-900 dark:border-amber-400/55 dark:bg-amber-500/25 dark:text-amber-200'
                 : 'border-amber-500/40 bg-[#FFF0E6] text-[#B44100] dark:border-amber-400/45 dark:bg-[#3A1705]/95 dark:text-amber-200'
