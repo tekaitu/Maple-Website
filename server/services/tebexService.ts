@@ -4,7 +4,6 @@ import type {MapleDatabase, SqlExecutor} from '../db/client.ts';
 import {
   getAccountViewByUserId,
   MAPLE_PLUS_PLAN_CONFIG,
-  type AccountView,
   type MaplePlusPlanId,
 } from './accountRepo.ts';
 import {sha256Hex} from '../utils/crypto.ts';
@@ -669,7 +668,9 @@ function extractPaymentDetails(subject: Record<string, unknown>, fallbackId: str
 
   const basketIdent =
     asString(subject.basket_ident) ??
+    asString(asRecord(subject.basket).ident) ??
     asString(effectivePayment.basket_ident) ??
+    asString(asRecord(effectivePayment.basket).ident) ??
     asString(mergedCustom.maple_basket_ident) ??
     null;
 
@@ -1839,7 +1840,7 @@ export async function processTebexWebhook(
     return {
       status: 200,
       body: {
-        ok: finalStatus !== 'unmatched_account',
+        ok: (finalStatus as 'processed' | 'ignored_duplicate' | 'unmatched_account') !== 'unmatched_account',
         status: finalStatus,
         webhookId,
       },

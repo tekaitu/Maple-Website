@@ -108,9 +108,10 @@ export function AccountPage() {
     const params = new URLSearchParams(window.location.search);
     return params.get('mode') === 'register' ? 'register' : 'login';
   });
-  const [pendingReturnTo, setPendingReturnTo] = useState<'/support' | 'maple-plus' | null>(() => {
+  const [pendingReturnTo, setPendingReturnTo] = useState<'/support' | '/store' | 'maple-plus' | null>(() => {
     const returnTo = new URLSearchParams(window.location.search).get('returnTo');
     if (returnTo === '/support') return '/support';
+    if (returnTo === '/store') return '/store';
     if (returnTo === 'maple-plus') return 'maple-plus';
     return null;
   });
@@ -200,6 +201,8 @@ export function AccountPage() {
     const returnTo = params.get('returnTo');
     if (returnTo === '/support') {
       setPendingReturnTo('/support');
+    } else if (returnTo === '/store') {
+      setPendingReturnTo('/store');
     } else if (returnTo === 'maple-plus') {
       setPendingReturnTo('maple-plus');
     }
@@ -212,6 +215,9 @@ export function AccountPage() {
     if (!isLoadingAuth && account && pendingReturnTo === '/support') {
       setPendingReturnTo(null);
       navigate('support');
+    } else if (!isLoadingAuth && account && pendingReturnTo === '/store') {
+      setPendingReturnTo(null);
+      navigate('store');
     } else if (!isLoadingAuth && account && pendingReturnTo === 'maple-plus') {
       setPendingReturnTo(null);
       const params = new URLSearchParams(window.location.search);
@@ -1286,6 +1292,33 @@ export function AccountPage() {
 
                 <div className="mt-6">
                   <h3 className="text-sm font-bold text-slate-950 dark:text-white">
+                    Unlocked Cosmetics
+                  </h3>
+                  {!account.ownedCosmetics || account.ownedCosmetics.length === 0 ? (
+                    <p className="mt-2 text-xs text-slate-500 dark:text-[#C99B83]">
+                      No cosmetics unlocked yet. Cosmetic purchases remain preview-only until store launch.
+                    </p>
+                  ) : (
+                    <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {account.ownedCosmetics.map((cosmetic) => (
+                        <div
+                          key={cosmetic.cosmeticId}
+                          className="flex items-center justify-between rounded-xl border border-slate-900/10 bg-slate-50 px-3.5 py-2.5 text-xs dark:border-white/10 dark:bg-[#160701]"
+                        >
+                          <span className="font-semibold text-slate-950 dark:text-white">
+                            {cosmetic.cosmeticName}
+                          </span>
+                          <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
+                            ACTIVE
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-6">
+                  <h3 className="text-sm font-bold text-slate-950 dark:text-white">
                     Recent Transactions
                   </h3>
                   {transactions.length === 0 ? (
@@ -1294,26 +1327,54 @@ export function AccountPage() {
                     </p>
                   ) : (
                     <div className="mt-3 divide-y divide-slate-900/10 rounded-xl border border-slate-900/10 dark:divide-white/10 dark:border-white/10">
-                      {transactions.map((tx) => (
-                        <div
-                          key={tx.id}
-                          className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
-                        >
-                          <div>
-                            <p className="font-semibold text-slate-950 dark:text-white">
-                              {tx.description}
-                            </p>
-                            <p className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
-                              {tx.referenceId} · {new Date(tx.createdAtIso).toLocaleDateString()} ·{' '}
-                              {tx.status.toUpperCase()}
-                            </p>
+                      {transactions.map((tx) => {
+                        const isRevoked = tx.status === 'refunded' || tx.status === 'disputed';
+                        return (
+                          <div
+                            key={tx.id}
+                            className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
+                          >
+                            <div>
+                              <p className="font-semibold text-slate-950 dark:text-white">
+                                {tx.description}
+                              </p>
+                              <p className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+                                {tx.referenceId} · {new Date(tx.createdAtIso).toLocaleDateString()} ·{' '}
+                                <span
+                                  className={
+                                    isRevoked
+                                      ? 'font-bold text-rose-700 dark:text-rose-300'
+                                      : undefined
+                                  }
+                                >
+                                  {tx.status.toUpperCase()}
+                                </span>
+                                {tx.verificationSource === 'tebex_webhook' ? ' · TEBEX VERIFIED' : ''}
+                              </p>
+                            </div>
+                            {tx.amountShards !== 0 ? (
+                              <span
+                                className={`font-mono font-bold tabular-nums ${
+                                  isRevoked
+                                    ? 'text-rose-700 line-through dark:text-rose-300'
+                                    : 'text-[#E25303] dark:text-[#FFB58A]'
+                                }`}
+                              >
+                                {tx.amountShards > 0 ? '+' : ''}
+                                {tx.amountShards.toLocaleString()} Maple Leaf&apos;s
+                              </span>
+                            ) : (
+                              <span className="font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300">
+                                {tx.amountCents && tx.amountCents > 0
+                                  ? `${tx.currency ?? 'USD'} ${(tx.amountCents / 100).toFixed(2)}`
+                                  : tx.type === 'maple_plus_subscription'
+                                    ? 'MAPLE+'
+                                    : 'ENTITLEMENT'}
+                              </span>
+                            )}
                           </div>
-                          <span className="font-mono font-bold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
-                            {tx.amountShards >= 0 ? '+' : ''}
-                            {tx.amountShards.toLocaleString()} Maple Leaf&apos;s
-                          </span>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>

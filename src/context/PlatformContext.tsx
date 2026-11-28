@@ -25,6 +25,7 @@ import {
   PlatformCapabilities,
   ShardsTransaction,
   SupportTicketRecord,
+  TebexCheckoutSessionStatus,
 } from '../types/platform';
 
 export interface BackendActionNotice {
@@ -64,6 +65,17 @@ interface PlatformContextValue {
   maplePlusModalOpen: boolean;
   openMaplePlusModal: () => void;
   closeMaplePlusModal: () => void;
+  startStoreCheckout: (productId: string) => Promise<{
+    ok: boolean;
+    checkoutUrl?: string;
+    sessionId?: string;
+    error?: string;
+  }>;
+  getCheckoutSessionStatus: (sessionId: string) => Promise<{
+    ok: boolean;
+    session?: TebexCheckoutSessionStatus;
+    error?: string;
+  }>;
   subscribeToMaplePlus: (planId: MaplePlusPlanId) => Promise<AuthResult>;
   account: MapleAccount | null;
   isLoadingAuth: boolean;
@@ -125,6 +137,9 @@ const DEFAULT_CAPABILITIES: PlatformCapabilities = {
   microsoftSecretFormatWarning: false,
   microsoftRedirectUri: '/api/auth/microsoft/callback',
   emailDeliveryConfigured: false,
+  tebexCheckoutConfigured: false,
+  tebexWebhookConfigured: false,
+  tebexProductAvailability: {},
 };
 
 const PlatformContext = createContext<PlatformContextValue | null>(null);
@@ -673,23 +688,55 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     [],
   );
 
+  const startStoreCheckout = useCallback(async (productId: string) => {
+    const res = await mapleApiRequest<{
+      checkoutUrl?: string;
+      sessionId?: string;
+      basketIdent?: string;
+      productId?: string;
+    }>('/api/v1/store/checkout', {
+      method: 'POST',
+      body: JSON.stringify({productId}),
+    });
+    if (!res.ok || !res.data.checkoutUrl) {
+      return {
+        ok: false,
+        error: res.data.error ?? 'Tebex checkout could not be created right now.',
+      };
+    }
+    return {
+      ok: true,
+      checkoutUrl: res.data.checkoutUrl,
+      sessionId: res.data.sessionId,
+    };
+  }, []);
+
+  const getCheckoutSessionStatus = useCallback(async (sessionId: string) => {
+    const res = await mapleApiRequest<{session?: TebexCheckoutSessionStatus}>(
+      `/api/v1/store/checkout/${encodeURIComponent(sessionId)}`,
+    );
+    if (!res.ok || !res.data.session) {
+      return {
+        ok: false,
+        error: res.data.error ?? 'Could not verify checkout session status.',
+      };
+    }
+    return {
+      ok: true,
+      session: res.data.session,
+    };
+  }, []);
+
   const subscribeToMaplePlus = useCallback(
     async (planId: MaplePlusPlanId): Promise<AuthResult> => {
-      const res = await mapleApiRequest<{account: MapleAccount; message?: string}>(
-        '/api/v1/maple-plus/subscribe',
-        {
-          method: 'POST',
-          body: JSON.stringify({planId}),
-        },
-      );
-      if (!res.ok) {
-        return {ok: false, error: res.data.error ?? 'Could not activate Maple+ subscription.'};
+      const checkout = await startStoreCheckout(`maple-plus-${planId}`);
+      if (!checkout.ok || !checkout.checkoutUrl) {
+        return {ok: false, error: checkout.error ?? 'Could not start Tebex checkout.'};
       }
-      setAccount(res.data.account);
-      void refreshSession();
-      return {ok: true, message: res.data.message ?? 'Maple+ subscription activated.'};
+      window.location.assign(checkout.checkoutUrl);
+      return {ok: true, message: 'Redirecting to Tebex checkout…'};
     },
-    [refreshSession],
+    [startStoreCheckout],
   );
 
   const gifts = useMemo<GiftRecord[]>(() => [], []);
@@ -704,6 +751,8 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       maplePlusModalOpen,
       openMaplePlusModal,
       closeMaplePlusModal,
+      startStoreCheckout,
+      getCheckoutSessionStatus,
       subscribeToMaplePlus,
       account,
       isLoadingAuth,
@@ -743,6 +792,8 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       maplePlusModalOpen,
       openMaplePlusModal,
       closeMaplePlusModal,
+      startStoreCheckout,
+      getCheckoutSessionStatus,
       subscribeToMaplePlus,
       account,
       isLoadingAuth,

@@ -8,6 +8,7 @@ import type {MaplePlusPlanId} from '../types/platform';
 export function MaplePlusModal() {
   const {
     account,
+    capabilities,
     maplePlusModalOpen,
     closeMaplePlusModal,
     subscribeToMaplePlus,
@@ -40,6 +41,10 @@ export function MaplePlusModal() {
 
   const selectedPlan =
     MAPLE_PLUS_PLANS.find((plan) => plan.id === selectedPlanId) ?? MAPLE_PLUS_PLANS[2];
+  const selectedProductId = `maple-plus-${selectedPlan.id}`;
+  const planCheckoutAvailable = Boolean(
+    capabilities.tebexCheckoutConfigured && capabilities.tebexProductAvailability?.[selectedProductId],
+  );
 
   const handleSubscribe = async () => {
     setFeedback(null);
@@ -49,17 +54,25 @@ export function MaplePlusModal() {
       return;
     }
 
+    if (!planCheckoutAvailable) {
+      setFeedback({
+        ok: false,
+        text: `Checkout is unavailable for Maple+ (${selectedPlan.label}) until Tebex package mapping and credentials are configured.`,
+      });
+      return;
+    }
+
     setSubmitting(true);
     const res = await subscribeToMaplePlus(selectedPlan.id);
     setSubmitting(false);
 
     if (!res.ok) {
-      setFeedback({ok: false, text: res.error ?? 'Could not activate Maple+ right now.'});
+      setFeedback({ok: false, text: res.error ?? 'Could not open Tebex checkout right now.'});
       return;
     }
     setFeedback({
       ok: true,
-      text: res.message ?? `Maple+ (${selectedPlan.label}) is now active on your account.`,
+      text: res.message ?? 'Redirecting to Tebex checkout…',
     });
   };
 
@@ -249,6 +262,14 @@ export function MaplePlusModal() {
             </div>
           )}
 
+          {account && !planCheckoutAvailable && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs font-medium text-amber-800 dark:text-amber-200">
+              Checkout unavailable: Tebex credentials or the package mapping for{' '}
+              <span className="font-mono font-bold">{selectedProductId}</span> is not configured on
+              the server yet.
+            </div>
+          )}
+
           {/* Action CTA */}
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
             <div className="text-xs text-[#6B3E26] dark:text-[#CFA38C]">
@@ -261,7 +282,7 @@ export function MaplePlusModal() {
             <button
               type="button"
               onClick={handleSubscribe}
-              disabled={submitting}
+              disabled={submitting || (Boolean(account) && !planCheckoutAvailable)}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E25303] to-amber-500 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-[#E25303]/25 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden">
@@ -273,12 +294,14 @@ export function MaplePlusModal() {
                 />
               </span>
               {submitting
-                ? 'Activating…'
+                ? 'Redirecting to Tebex…'
                 : !account
                   ? 'Sign In to Subscribe'
-                  : (account.maplePlus ?? account.maplePlusActive)
-                    ? `Extend Maple+ · ${formatUsdPrice(selectedPlan.totalPriceUsd)}`
-                    : `Subscribe · ${formatUsdPrice(selectedPlan.totalPriceUsd)}`}
+                  : !planCheckoutAvailable
+                    ? 'Unavailable — Not Configured'
+                    : (account.maplePlus ?? account.maplePlusActive)
+                      ? `Extend via Tebex · ${formatUsdPrice(selectedPlan.totalPriceUsd)}`
+                      : `Checkout via Tebex · ${formatUsdPrice(selectedPlan.totalPriceUsd)}`}
             </button>
           </div>
         </div>

@@ -116,20 +116,33 @@ export function registerAuthAndAccountRoutes(
 
       res.json({
         account: session?.account ?? null,
-        transactions: payments.map((p) => ({
-          id: p.id,
-          type:
+        transactions: payments.map((p) => {
+          const isManual =
             p.provider === 'staff_adjustment' ||
             p.provider === 'manual_grant' ||
-            p.provider === 'staff_manual_receipt'
-              ? ('reward_grant' as const)
-              : ('shards_bundle_purchase' as const),
-          amountShards: p.shardsAmount,
-          status: p.status === 'disputed' ? ('disputed' as const) : p.status,
-          description: `${p.bundleName}${p.notes ? ` · ${p.notes}` : ''}`,
-          referenceId: p.providerTxId ?? p.id,
-          createdAtIso: p.createdAtIso,
-        })),
+            p.provider === 'staff_manual_receipt';
+          const txType = isManual
+            ? ('reward_grant' as const)
+            : p.bundleId.startsWith('maple-plus-')
+              ? ('maple_plus_subscription' as const)
+              : p.shardsAmount === 0
+                ? ('cosmetic_purchase' as const)
+                : ('shards_bundle_purchase' as const);
+
+          return {
+            id: p.id,
+            type: txType,
+            amountShards: p.shardsAmount,
+            status: p.status === 'disputed' ? ('disputed' as const) : p.status,
+            description: `${p.bundleName}${p.notes ? ` · ${p.notes}` : ''}`,
+            referenceId: p.providerTxId ?? p.id,
+            productId: p.bundleId,
+            amountCents: p.amountCents,
+            currency: p.currency,
+            verificationSource: p.verificationSource,
+            createdAtIso: p.createdAtIso,
+          };
+        }),
         capabilities: {
           discordOAuthConfigured: config.discord.configured,
           discordAutoJoinConfigured: config.discord.guildJoinConfigured,

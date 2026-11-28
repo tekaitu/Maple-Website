@@ -10,10 +10,13 @@ export interface ShardsBundle {
   isFeatured?: boolean;
 }
 
-export type TransactionStatus = 'completed' | 'pending' | 'failed' | 'refunded';
+export type TransactionStatus = 'completed' | 'pending' | 'failed' | 'refunded' | 'disputed';
 
 export type TransactionType =
   | 'shards_bundle_purchase'
+  | 'maple_plus_subscription'
+  | 'cosmetic_purchase'
+  | 'shards_reversal'
   | 'shards_gift_sent'
   | 'shards_gift_received'
   | 'promo_code_redemption'
@@ -26,6 +29,10 @@ export interface ShardsTransaction {
   status: TransactionStatus;
   description: string;
   referenceId: string;
+  productId?: string;
+  amountCents?: number;
+  currency?: string;
+  verificationSource?: string;
   counterpartyLabel?: string;
   createdAtIso: string;
 }
@@ -119,6 +126,11 @@ export interface MapleAccount {
   linkedMinecraft: LinkedMinecraftIdentity | null;
   shardsBalance: number;
   pendingShardsBalance: number;
+  ownedCosmetics?: {
+    cosmeticId: string;
+    cosmeticName: string;
+    grantedAtIso: string;
+  }[];
 }
 
 export interface PlatformCapabilities {
@@ -130,6 +142,19 @@ export interface PlatformCapabilities {
   microsoftSecretFormatWarning?: boolean;
   microsoftRedirectUri: string;
   emailDeliveryConfigured: boolean;
+  tebexCheckoutConfigured?: boolean;
+  tebexWebhookConfigured?: boolean;
+  tebexProductAvailability?: Record<string, boolean>;
+}
+
+export interface TebexCheckoutSessionStatus {
+  id: string;
+  productId: string;
+  productType: 'shards_bundle' | 'maple_plus' | 'cosmetic';
+  status: string;
+  tebexTransactionId: string | null;
+  createdAtIso: string;
+  completedAtIso: string | null;
 }
 
 export type PaymentStatus = 'pending' | 'completed' | 'refunded' | 'disputed' | 'failed';
@@ -167,10 +192,49 @@ export interface StaffPaymentRecord {
   paymentMethod: string | null;
   status: PaymentStatus;
   shardsCredited: boolean;
+  verificationSource?: string;
+  deliveryStatus?: string;
+  tebexBasketIdent?: string | null;
+  tebexPackageId?: string | null;
+  tebexRecurringReference?: string | null;
   notes: string | null;
   reviewedByUserId: string | null;
   createdAtIso: string;
   updatedAtIso: string;
+}
+
+export interface TebexWebhookEventRecord {
+  id: string;
+  tebexWebhookId: string | null;
+  eventType: string;
+  tebexTransactionId: string | null;
+  tebexRecurringReference?: string | null;
+  tebexBasketIdent: string | null;
+  signatureValid: boolean;
+  processingStatus: string;
+  errorMessage: string | null;
+  paymentRecordId: string | null;
+  userId: string | null;
+  receivedAtIso: string;
+  processedAtIso: string | null;
+}
+
+export interface FinancialAuditLogRecord {
+  id: string;
+  eventType: string;
+  source: string;
+  actorType: string;
+  actorId: string | null;
+  userId: string | null;
+  paymentRecordId: string | null;
+  tebexTransactionId: string | null;
+  tebexWebhookId: string | null;
+  productId: string | null;
+  tebexPackageId: string | null;
+  amountCents: number;
+  currency: string;
+  details: Record<string, unknown> | null;
+  createdAtIso: string;
 }
 
 export interface StaffPlayerSummary {

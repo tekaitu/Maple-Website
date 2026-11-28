@@ -26,6 +26,7 @@ import {
 } from '../data/platformCatalog';
 import type {
   AdminAuditLogRecord,
+  FinancialAuditLogRecord,
   MapleAccountStatus,
   MapleUserRole,
   PanelAccessEmailRecord,
@@ -36,9 +37,17 @@ import type {
   StaffPlayerSummary,
   SupportTicketRecord,
   SupportTicketStatus,
+  TebexWebhookEventRecord,
 } from '../types/platform';
 
-type StaffSection = 'payments' | 'players' | 'support' | 'audit' | 'access';
+type StaffSection =
+  | 'payments'
+  | 'webhooks'
+  | 'financial'
+  | 'players'
+  | 'support'
+  | 'audit'
+  | 'access';
 
 const MANUAL_GRANT_PROVIDERS = new Set([
   'manual',
@@ -96,18 +105,19 @@ export function StaffPage() {
   const activeShardsDiscount = getActiveShardsDiscount();
   const [newPayBundleId, setNewPayBundleId] = useState(MAPLE_SHARDS_BUNDLES[0].id);
   const [newPayShards, setNewPayShards] = useState(String(MAPLE_SHARDS_BUNDLES[0].totalShards));
-  const [newPayAmountUsd, setNewPayAmountUsd] = useState(
-    calculateDiscountedUsd(
-      MAPLE_SHARDS_BUNDLES[0].basePriceUsd,
-      activeShardsDiscount.activePercent,
-    ).toFixed(2),
-  );
-  const [newPayProvider, setNewPayProvider] = useState('tebex');
+  const [newPayAmountUsd, setNewPayAmountUsd] = useState('0.00');
+  const [newPayProvider, setNewPayProvider] = useState('manual_grant');
   const [newPayTxId, setNewPayTxId] = useState('');
   const [newPayPayerEmail, setNewPayPayerEmail] = useState('');
-  const [newPayMethod, setNewPayMethod] = useState('tebex');
+  const [newPayMethod, setNewPayMethod] = useState('manual');
   const [newPayStatus, setNewPayStatus] = useState<PaymentStatus>('completed');
   const [newPayNotes, setNewPayNotes] = useState('');
+
+  // Tebex Webhook & Financial Audit logs state
+  const [webhookEvents, setWebhookEvents] = useState<TebexWebhookEventRecord[]>([]);
+  const [webhookSearch, setWebhookSearch] = useState('');
+  const [financialLogs, setFinancialLogs] = useState<FinancialAuditLogRecord[]>([]);
+  const [financialSearch, setFinancialSearch] = useState('');
 
   // Players state
   const [players, setPlayers] = useState<StaffPlayerSummary[]>([]);
@@ -215,6 +225,28 @@ export function StaffPage() {
     }
   }, [auditSearch]);
 
+  const loadWebhookEvents = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (webhookSearch.trim()) params.set('search', webhookSearch.trim());
+    const res = await mapleApiRequest<{events: TebexWebhookEventRecord[]}>(
+      `/api/v1/staff/tebex/webhooks?${params.toString()}`,
+    );
+    if (res.ok) {
+      setWebhookEvents(res.data.events ?? []);
+    }
+  }, [webhookSearch]);
+
+  const loadFinancialLogs = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (financialSearch.trim()) params.set('search', financialSearch.trim());
+    const res = await mapleApiRequest<{logs: FinancialAuditLogRecord[]}>(
+      `/api/v1/staff/financial-audit?${params.toString()}`,
+    );
+    if (res.ok) {
+      setFinancialLogs(res.data.logs ?? []);
+    }
+  }, [financialSearch]);
+
   const loadAllStaffData = useCallback(async () => {
     if (!isStaff) return;
     await Promise.all([
@@ -223,9 +255,21 @@ export function StaffPage() {
       loadPlayers(),
       loadTickets(),
       loadAuditLogs(),
+      loadWebhookEvents(),
+      loadFinancialLogs(),
       loadPanelAccess(),
     ]);
-  }, [isStaff, loadOverview, loadPayments, loadPlayers, loadTickets, loadAuditLogs, loadPanelAccess]);
+  }, [
+    isStaff,
+    loadOverview,
+    loadPayments,
+    loadPlayers,
+    loadTickets,
+    loadAuditLogs,
+    loadWebhookEvents,
+    loadFinancialLogs,
+    loadPanelAccess,
+  ]);
 
   useEffect(() => {
     if (isStaff) {
@@ -669,9 +713,11 @@ export function StaffPage() {
             <nav className="flex flex-row gap-1 overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 p-1.5 lg:flex-col dark:border-white/12 dark:bg-[#2E1001]/90">
               {[
                 {id: 'payments' as const, label: 'Payments', icon: CreditCard},
+                {id: 'webhooks' as const, label: 'Tebex Webhooks', icon: RefreshCw},
+                {id: 'financial' as const, label: 'Financial Audit', icon: Coins},
                 {id: 'players' as const, label: 'Players', icon: Users},
                 {id: 'support' as const, label: 'Support Inbox', icon: Inbox},
-                {id: 'audit' as const, label: 'Audit Logs', icon: ClipboardList},
+                {id: 'audit' as const, label: 'Balance Audit', icon: ClipboardList},
                 {id: 'access' as const, label: 'Panel Access', icon: UserPlus},
               ].map((item) => {
                 const Icon = item.icon;
@@ -815,16 +861,15 @@ export function StaffPage() {
                             );
                           }
                           if (newPayMethod === 'manual') {
-                            setNewPayMethod(nextProvider === 'tebex' ? 'tebex' : 'card');
+                            setNewPayMethod('card');
                           }
                         }
                       }}
                       className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
                     >
-                      <option value="tebex">Tebex Checkout (Paid USD)</option>
                       <option value="manual_grant">Manual Grant (No USD Received)</option>
-                      <option value="stripe">Stripe (Legacy)</option>
-                      <option value="paypal">PayPal (Legacy)</option>
+                      <option value="stripe">Stripe (Legacy Audit Only)</option>
+                      <option value="paypal">PayPal (Legacy Audit Only)</option>
                     </select>
                     <input
                       type="number"
@@ -846,7 +891,7 @@ export function StaffPage() {
                     <input
                       value={newPayTxId}
                       onChange={(e) => setNewPayTxId(e.target.value)}
-                      placeholder="External Tebex Tx ID"
+                      placeholder="External Reference / Tx ID (Legacy)"
                       className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
                     />
                     <input
@@ -858,7 +903,7 @@ export function StaffPage() {
                     <input
                       value={newPayMethod}
                       onChange={(e) => setNewPayMethod(e.target.value)}
-                      placeholder="Payment method (tebex/manual)"
+                      placeholder="Payment method (manual/card)"
                       className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
                     />
                     <select
@@ -1024,11 +1069,42 @@ export function StaffPage() {
                             </dd>
                           </div>
                           <div>
+                            <dt className="text-slate-500 dark:text-[#C99B83]">Verification Source</dt>
+                            <dd className="font-mono text-[11px] font-bold text-slate-950 dark:text-white">
+                              {selectedPayment.verificationSource ?? 'staff_manual'} ·{' '}
+                              {selectedPayment.deliveryStatus ?? 'pending'}
+                            </dd>
+                          </div>
+                          <div>
                             <dt className="text-slate-500 dark:text-[#C99B83]">Reviewed By</dt>
                             <dd className="font-mono text-[11px] text-slate-800 dark:text-[#F4D9CA]">
                               {selectedPayment.reviewedByUserId ?? '—'}
                             </dd>
                           </div>
+                          {selectedPayment.tebexPackageId && (
+                            <div>
+                              <dt className="text-slate-500 dark:text-[#C99B83]">Tebex Package ID</dt>
+                              <dd className="font-mono text-[11px] text-slate-800 dark:text-[#F4D9CA]">
+                                {selectedPayment.tebexPackageId}
+                              </dd>
+                            </div>
+                          )}
+                          {selectedPayment.tebexBasketIdent && (
+                            <div>
+                              <dt className="text-slate-500 dark:text-[#C99B83]">Basket Ident</dt>
+                              <dd className="font-mono text-[11px] break-all text-slate-800 dark:text-[#F4D9CA]">
+                                {selectedPayment.tebexBasketIdent}
+                              </dd>
+                            </div>
+                          )}
+                          {selectedPayment.tebexRecurringReference && (
+                            <div>
+                              <dt className="text-slate-500 dark:text-[#C99B83]">Recurring Ref</dt>
+                              <dd className="font-mono text-[11px] break-all text-slate-800 dark:text-[#F4D9CA]">
+                                {selectedPayment.tebexRecurringReference}
+                              </dd>
+                            </div>
+                          )}
                           <div>
                             <dt className="text-slate-500 dark:text-[#C99B83]">Created</dt>
                             <dd className="font-mono text-[11px] text-slate-800 dark:text-[#F4D9CA]">
@@ -1053,28 +1129,214 @@ export function StaffPage() {
                           />
                         </div>
 
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {(
-                            ['pending', 'completed', 'refunded', 'disputed', 'failed'] as PaymentStatus[]
-                          ).map((st) => (
+                        {selectedPayment.verificationSource === 'tebex_webhook' ? (
+                          <div className="space-y-2 rounded-lg border border-emerald-500/25 bg-emerald-50/70 p-3 text-[11px] text-emerald-900 dark:border-emerald-400/25 dark:bg-emerald-950/35 dark:text-emerald-200">
+                            <p className="font-semibold">
+                              Verified via signed Tebex webhook — payment status updates automatically from Tebex refunds/disputes.
+                            </p>
                             <button
-                              key={st}
                               type="button"
                               disabled={busy}
-                              onClick={() => void handleUpdatePaymentStatus(selectedPayment.id, st)}
-                              className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold uppercase transition-colors ${
-                                selectedPayment.status === st
-                                  ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
-                                  : 'border border-slate-900/12 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA]'
-                              }`}
+                              onClick={() =>
+                                void handleUpdatePaymentStatus(selectedPayment.id, selectedPayment.status)
+                              }
+                              className="rounded-lg bg-[#E25303] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-white dark:text-black"
                             >
-                              {st}
+                              Save Notes Only
                             </button>
-                          ))}
-                        </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {(
+                              ['pending', 'completed', 'refunded', 'disputed', 'failed'] as PaymentStatus[]
+                            ).map((st) => (
+                              <button
+                                key={st}
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleUpdatePaymentStatus(selectedPayment.id, st)}
+                                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold uppercase transition-colors ${
+                                  selectedPayment.status === st
+                                    ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
+                                    : 'border border-slate-900/12 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA]'
+                                }`}
+                              >
+                                {st}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
+                </div>
+              </div>
+            )}
+
+            {section === 'webhooks' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="relative min-w-[240px] flex-1 max-w-sm">
+                    <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={webhookSearch}
+                      onChange={(e) => setWebhookSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void loadWebhookEvents();
+                      }}
+                      placeholder="Filter webhook ID, event type, tx..."
+                      className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadWebhookEvents()}
+                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+                  >
+                    Filter Webhooks
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 dark:border-white/12 dark:bg-[#2E1001]/90">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#C99B83]">
+                      <tr>
+                        <th className="px-3.5 py-2.5">Received</th>
+                        <th className="px-3.5 py-2.5">Webhook ID / Event</th>
+                        <th className="px-3.5 py-2.5">Transaction / Basket</th>
+                        <th className="px-3.5 py-2.5">Sig</th>
+                        <th className="px-3.5 py-2.5">Result</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-900/10 dark:divide-white/10">
+                      {webhookEvents.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-8 text-center text-slate-500 dark:text-[#C99B83]">
+                            No Tebex webhook deliveries recorded yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        webhookEvents.map((ev) => (
+                          <tr key={ev.id} className="hover:bg-slate-50 dark:hover:bg-[#381402]/50">
+                            <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+                              {new Date(ev.receivedAtIso).toLocaleString()}
+                            </td>
+                            <td className="px-3.5 py-2.5">
+                              <p className="font-mono font-semibold text-slate-950 dark:text-white">
+                                {ev.eventType}
+                              </p>
+                              <p className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+                                {ev.id}
+                              </p>
+                            </td>
+                            <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-700 dark:text-[#F4D9CA]">
+                              <p>{ev.tebexTransactionId ?? ev.tebexRecurringReference ?? '—'}</p>
+                              <p className="text-slate-500 dark:text-[#C99B83]">
+                                {ev.tebexBasketIdent ?? ev.userId ?? '—'}
+                              </p>
+                            </td>
+                            <td className="px-3.5 py-2.5 font-mono text-[11px] font-bold">
+                              {ev.signatureValid ? 'VALID' : 'INVALID'}
+                            </td>
+                            <td className="px-3.5 py-2.5">
+                              <p className="font-mono text-[11px] font-semibold uppercase text-[#E25303] dark:text-[#FFB58A]">
+                                {ev.processingStatus}
+                              </p>
+                              {ev.errorMessage && (
+                                <p className="mt-0.5 text-[11px] text-rose-700 dark:text-rose-300">
+                                  {ev.errorMessage}
+                                </p>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {section === 'financial' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="relative min-w-[240px] flex-1 max-w-sm">
+                    <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={financialSearch}
+                      onChange={(e) => setFinancialSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void loadFinancialLogs();
+                      }}
+                      placeholder="Filter event, source, user, product, tx..."
+                      className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadFinancialLogs()}
+                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+                  >
+                    Filter Financial Logs
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 dark:border-white/12 dark:bg-[#2E1001]/90">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#C99B83]">
+                      <tr>
+                        <th className="px-3.5 py-2.5">Timestamp</th>
+                        <th className="px-3.5 py-2.5">Event / Source</th>
+                        <th className="px-3.5 py-2.5">Product / User</th>
+                        <th className="px-3.5 py-2.5">Tx / Webhook</th>
+                        <th className="px-3.5 py-2.5 text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-900/10 dark:divide-white/10">
+                      {financialLogs.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-8 text-center text-slate-500 dark:text-[#C99B83]">
+                            No financial audit events recorded yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        financialLogs.map((log) => (
+                          <tr key={log.id} className="hover:bg-slate-50 dark:hover:bg-[#381402]/50">
+                            <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+                              {new Date(log.createdAtIso).toLocaleString()}
+                            </td>
+                            <td className="px-3.5 py-2.5">
+                              <p className="font-mono font-semibold text-[#E25303] dark:text-[#FFB58A]">
+                                {log.eventType}
+                              </p>
+                              <p className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+                                {log.source} ({log.actorType})
+                              </p>
+                            </td>
+                            <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-800 dark:text-[#F4D9CA]">
+                              <p>{log.productId ?? '—'}</p>
+                              <p className="text-slate-500 dark:text-[#C99B83]">
+                                {log.userId ?? '—'}
+                              </p>
+                            </td>
+                            <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-700 dark:text-[#F4D9CA]">
+                              <p>{log.tebexTransactionId ?? log.paymentRecordId ?? '—'}</p>
+                              <p className="text-slate-500 dark:text-[#C99B83]">
+                                {log.tebexWebhookId ?? '—'}
+                              </p>
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right font-mono font-bold tabular-nums text-slate-950 dark:text-white">
+                              {log.currency === 'NONE' || log.amountCents === 0
+                                ? '—'
+                                : formatMoney(log.amountCents, log.currency)}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             )}

@@ -112,6 +112,7 @@ export interface TebexWebhookEventRecord {
   tebexWebhookId: string | null;
   eventType: string;
   tebexTransactionId: string | null;
+  tebexRecurringReference?: string | null;
   tebexBasketIdent: string | null;
   signatureValid: boolean;
   processingStatus: string;
@@ -709,6 +710,29 @@ export async function updatePlayerByStaff(
         ],
       );
     }
+
+    if (params.maplePlusAction) {
+      await tx.execute(
+        `INSERT INTO financial_audit_logs (
+           id, event_type, source, actor_type, actor_id, user_id,
+           product_id, amount_cents, currency, details_json, created_at
+         ) VALUES ($1, $2, 'staff_manual', 'staff', $3, $4, $5, 0, 'NONE', $6, $7)`,
+        [
+          `faud_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`,
+          params.maplePlusAction === 'revoke' ? 'staff_maple_plus_revoked' : 'staff_maple_plus_granted',
+          params.actorUserId,
+          target.id,
+          nextMaplePlusPlanId ? `maple-plus-${nextMaplePlusPlanId}` : 'maple-plus',
+          JSON.stringify({
+            action: params.maplePlusAction,
+            maplePlusActive: nextMaplePlus === 1,
+            planId: nextMaplePlusPlanId,
+            expiresAtIso: nextMaplePlusExpiresAt,
+          }),
+          nowIso,
+        ],
+      );
+    }
   });
 
   const detail = await getPlayerDetailForStaff(db, target.id);
@@ -1171,6 +1195,15 @@ export async function updatePaymentStatusByStaff(
     return {ok: false, status: 404, error: 'Payment record not found.'};
   }
 
+  if (existing.verification_source === 'tebex_webhook' && params.status !== existing.status) {
+    return {
+      ok: false,
+      status: 403,
+      error:
+        'Tebex-verified payment statuses are controlled exclusively by signed Tebex webhooks and cannot be manually altered by staff.',
+    };
+  }
+
   const nowIso = new Date().toISOString();
   const wasCredited = toBool(existing.shards_credited);
   const shardsAmount = Number(existing.shards_amount ?? 0);
@@ -1306,10 +1339,10 @@ export async function listTebexWebhookEventsForStaff(
 ): Promise<TebexWebhookEventRecord[]> {
   const limit = Math.min(200, Math.max(1, Math.trunc(filters.limit ?? 100)));
   const rows = await db.queryAll<{
-    id: string;
-    tebex_webhook_id: string | null;
+    webhook_id: string;
     event_type: string;
     tebex_transaction_id: string | null;
+    tebex_recurring_reference: string | null;
     tebex_basket_ident: string | null;
     signature_valid: number | boolean;
     processing_status: string;
@@ -1319,9 +1352,9 @@ export async function listTebexWebhookEventsForStaff(
     received_at: string;
     processed_at: string | null;
   }>(
-    `SELECT id, tebex_webhook_id, event_type, tebex_transaction_id, tebex_basket_ident,
-            signature_valid, processing_status, error_message, payment_record_id, user_id,
-            received_at, processed_at
+    `SELECT webhook_id, event_type, tebex_transaction_id, tebex_recurring_reference,
+            tebex_basket_ident, signature_valid, processing_status, error_message,
+            payment_record_id, user_id, received_at, processed_at
      FROM tebex_webhook_events
      ORDER BY received_at DESC
      LIMIT $1`,
@@ -1333,19 +1366,20 @@ export async function listTebexWebhookEventsForStaff(
     .filter((r) => {
       if (!search) return true;
       return (
-        r.id.toLowerCase().includes(search) ||
-        (r.tebex_webhook_id?.toLowerCase().includes(search) ?? false) ||
+        r.webhook_id.toLowerCase().includes(search) ||
         r.event_type.toLowerCase().includes(search) ||
         (r.tebex_transaction_id?.toLowerCase().includes(search) ?? false) ||
+        (r.tebex_recurring_reference?.toLowerCase().includes(search) ?? false) ||
         (r.tebex_basket_ident?.toLowerCase().includes(search) ?? false) ||
         r.processing_status.toLowerCase().includes(search)
       );
     })
     .map((r) => ({
-      id: r.id,
-      tebexWebhookId: r.tebex_webhook_id,
+      id: r.webhook_id,
+      tebexWebhookId: r.webhook_id,
       eventType: r.event_type,
       tebexTransactionId: r.tebex_transaction_id,
+      tebexRecurringReference: r.tebex_recurring_reference,
       tebexBasketIdent: r.tebex_basket_ident,
       signatureValid: toBool(r.signature_valid),
       processingStatus: r.processing_status,

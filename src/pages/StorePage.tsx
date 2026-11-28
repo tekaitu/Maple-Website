@@ -1,15 +1,19 @@
 import {
+  AlertTriangle,
   ArrowLeft,
+  CheckCircle2,
   Clock,
+  ExternalLink,
   Feather,
   HelpCircle,
   Lock,
+  RefreshCw,
   Shield,
   ShoppingBag,
   Sparkles,
   Wallet,
 } from 'lucide-react';
-import {ComponentType, useState} from 'react';
+import {ComponentType, useCallback, useEffect, useState} from 'react';
 import {ActionLink} from '../components/ActionLink';
 import {DiscordIcon} from '../components/Icons';
 import {MaplePlusBadge} from '../components/MaplePlusBadge';
@@ -23,6 +27,7 @@ import {
   MAPLE_SHARDS_BUNDLES,
   SHARDS_DISCOUNT_SCHEDULE,
 } from '../data/platformCatalog';
+import type {TebexCheckoutSessionStatus} from '../types/platform';
 
 interface StorePageProps {
   onExternalAction: (type: ExternalLinkType) => void;
@@ -112,9 +117,139 @@ const CATEGORY_TABS: {id: StoreCategory; label: string}[] = [
 ];
 
 export function StorePage({onExternalAction}: StorePageProps) {
-  const {account, navigate, openShardsModal, openMaplePlusModal} = usePlatform();
+  const {
+    account,
+    capabilities,
+    navigate,
+    openShardsModal,
+    openMaplePlusModal,
+    startStoreCheckout,
+    getCheckoutSessionStatus,
+    refreshSession,
+  } = usePlatform();
   const [activeCategory, setActiveCategory] = useState<StoreCategory>('all');
+  const [busyBundleId, setBusyBundleId] = useState<string | null>(null);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [returnBanner, setReturnBanner] = useState<{
+    mode: 'returned' | 'cancelled';
+    sessionId: string | null;
+    session: TebexCheckoutSessionStatus | null;
+    loading: boolean;
+    error: string | null;
+  } | null>(null);
   const discountState = getActiveShardsDiscount();
+
+  const checkSessionStatus = useCallback(
+    async (sessionId: string, mode: 'returned' | 'cancelled') => {
+      const res = await getCheckoutSessionStatus(sessionId);
+      if (!res.ok || !res.session) {
+        setReturnBanner((prev) => ({
+          mode,
+          sessionId,
+          session: prev?.session ?? null,
+          loading: false,
+          error: res.error ?? 'Could not verify checkout session status.',
+        }));
+        return null;
+      }
+      setReturnBanner({
+        mode,
+        sessionId,
+        session: res.session,
+        loading: false,
+        error: null,
+      });
+      if (res.session.status === 'completed') {
+        await refreshSession();
+      }
+      return res.session;
+    },
+    [getCheckoutSessionStatus, refreshSession],
+  );
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const checkoutParam = params.get('checkout');
+    const sessionParam = params.get('session');
+    if (checkoutParam !== 'returned' && checkoutParam !== 'cancelled') return;
+
+    const mode: 'returned' | 'cancelled' = checkoutParam === 'cancelled' ? 'cancelled' : 'returned';
+    if (!sessionParam) {
+      setReturnBanner({
+        mode,
+        sessionId: null,
+        session: null,
+        loading: false,
+        error: null,
+      });
+      return;
+    }
+
+    setReturnBanner({
+      mode,
+      sessionId: sessionParam,
+      session: null,
+      loading: true,
+      error: null,
+    });
+
+    let cancelled = false;
+    let pollCount = 0;
+    let timerId: number | null = null;
+
+    const pollOnce = async () => {
+      const session = await checkSessionStatus(sessionParam, mode);
+      if (cancelled) return;
+      if (
+        mode === 'returned' &&
+        session &&
+        session.status === 'created' &&
+        pollCount < 10
+      ) {
+        pollCount += 1;
+        timerId = window.setTimeout(() => {
+          void pollOnce();
+        }, 3000);
+      }
+    };
+
+    void pollOnce();
+
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [checkSessionStatus]);
+
+  const handleBundleCheckout = async (bundleId: string) => {
+    setCheckoutError(null);
+    if (!account) {
+      navigate('account', 'overview', '', '?returnTo=/store');
+      return;
+    }
+
+    setBusyBundleId(bundleId);
+    const res = await startStoreCheckout(bundleId);
+    setBusyBundleId(null);
+
+    if (!res.ok || !res.checkoutUrl) {
+      setCheckoutError(res.error ?? 'Unable to create Tebex checkout basket.');
+      return;
+    }
+    window.location.assign(res.checkoutUrl);
+  };
+
+  const anyBundleCheckoutReady = Boolean(
+    capabilities.tebexCheckoutConfigured &&
+      MAPLE_SHARDS_BUNDLES.some((b) => capabilities.tebexProductAvailability?.[b.id]),
+  );
+  const anyMaplePlusCheckoutReady = Boolean(
+    capabilities.tebexCheckoutConfigured &&
+      ['maple-plus-3m', 'maple-plus-6m', 'maple-plus-12m'].some(
+        (id) => capabilities.tebexProductAvailability?.[id],
+      ),
+  );
+  const storeCheckoutLive = anyBundleCheckoutReady || anyMaplePlusCheckoutReady;
 
   const visibleCosmetics =
     activeCategory === 'shards'
@@ -128,7 +263,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
   return (
     <section className="py-12 sm:py-16">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        {/* Header / Coming Soon Banner */}
+        {/* Header / Store Status Banner */}
         <div className="border-b border-slate-900/10 pb-8 dark:border-white/10">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <button
@@ -141,9 +276,12 @@ export function StorePage({onExternalAction}: StorePageProps) {
             </button>
 
             <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-[#C99B83]">
-              <span>Store Status: Coming Soon</span>
+              <span>
+                Store Status:{' '}
+                {storeCheckoutLive ? 'Live via Tebex' : 'Pending Tebex Configuration'}
+              </span>
               <span aria-hidden="true">·</span>
-              <span>Checkout Not Active Yet</span>
+              <span>Cosmetics: Preview-Only</span>
             </div>
           </div>
 
@@ -151,15 +289,19 @@ export function StorePage({onExternalAction}: StorePageProps) {
             <div className="max-w-2xl">
               <p className="inline-flex items-center gap-2 text-xs font-bold tracking-wider text-[#E25303] uppercase dark:text-[#FFB58A]">
                 <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Maple Store · Coming Soon</span>
+                <span>
+                  Maple Store · {storeCheckoutLive ? 'Powered by Tebex' : 'Coming Soon'}
+                </span>
               </p>
               <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-slate-950 text-balance sm:text-4xl dark:text-white">
-                Maple Client Store is launching soon.
+                {storeCheckoutLive
+                  ? 'Maple Client Store'
+                  : 'Maple Client Store is launching soon.'}
               </h1>
               <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base dark:text-[#F4D9CA]">
-                Preview upcoming Maple Client cosmetics, animated cloaks, wings, and Maple
-                Leaf&apos;s bundles. Direct checkout is paused until public store launch—Beta
-                Testers and Discord community members will receive first access announcements.
+                {storeCheckoutLive
+                  ? "Purchase Maple Leaf's bundles and Maple+ subscriptions directly through verified Tebex checkout. Deliveries are credited automatically after Tebex webhook confirmation; cosmetics remain preview-only until full launch."
+                  : "Preview upcoming Maple Client cosmetics, animated cloaks, wings, and Maple Leaf's bundles. Configured Tebex packages unlock checkout automatically once store credentials and package IDs are linked."}
               </p>
             </div>
 
@@ -194,6 +336,82 @@ export function StorePage({onExternalAction}: StorePageProps) {
           </div>
         </div>
 
+        {/* Checkout Return Verification Banner (never trusts URL alone) */}
+        {returnBanner && (
+          <div
+            className={`mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 text-xs ${
+              returnBanner.session?.status === 'completed'
+                ? 'border-emerald-500/30 bg-emerald-50 text-emerald-900 dark:border-emerald-400/35 dark:bg-emerald-950/45 dark:text-emerald-200'
+                : returnBanner.mode === 'cancelled'
+                  ? 'border-amber-500/30 bg-amber-50 text-amber-900 dark:border-amber-400/30 dark:bg-amber-950/40 dark:text-amber-200'
+                  : 'border-[#E25303]/30 bg-[#FFF3EC] text-slate-900 dark:border-[#FFB58A]/30 dark:bg-[#381402]/90 dark:text-[#F4D9CA]'
+            }`}
+          >
+            <div className="flex items-start gap-2.5">
+              {returnBanner.session?.status === 'completed' ? (
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" />
+              ) : (
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#E25303] dark:text-[#FFB58A]" />
+              )}
+              <div>
+                <p className="font-bold">
+                  {returnBanner.mode === 'cancelled'
+                    ? 'Tebex checkout was cancelled — no purchase completed.'
+                    : returnBanner.session?.status === 'completed'
+                      ? 'Tebex payment verified and delivered!'
+                      : returnBanner.session?.status === 'refunded' ||
+                          returnBanner.session?.status === 'disputed'
+                        ? `Checkout session status: ${returnBanner.session.status}`
+                        : returnBanner.loading
+                          ? 'Verifying Tebex payment status…'
+                          : 'Returned from Tebex — awaiting signed webhook confirmation.'}
+                </p>
+                <p className="mt-0.5 opacity-85">
+                  {returnBanner.error
+                    ? returnBanner.error
+                    : returnBanner.session
+                      ? `Session ${returnBanner.session.id} (${returnBanner.session.productId}) · Status: ${returnBanner.session.status}${
+                          returnBanner.session.tebexTransactionId
+                            ? ` · Tx: ${returnBanner.session.tebexTransactionId}`
+                            : ''
+                        }`
+                      : 'Entitlements are delivered automatically once Tebex confirms your payment.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {returnBanner.sessionId && returnBanner.session?.status !== 'completed' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void checkSessionStatus(returnBanner.sessionId!, returnBanner.mode)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-current/25 bg-white/80 px-3 py-1.5 text-xs font-semibold dark:bg-[#220B02]"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  <span>Refresh Status</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setReturnBanner(null)}
+                className="rounded-lg border border-current/20 px-2.5 py-1.5 text-xs font-semibold opacity-80 hover:opacity-100"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
+        {checkoutError && (
+          <div
+            role="alert"
+            className="mt-6 rounded-2xl border border-red-500/30 bg-red-50 px-4 py-3 text-xs font-medium text-red-700 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300"
+          >
+            {checkoutError}
+          </div>
+        )}
+
         {/* Account Balance Bar */}
         <div className="mt-8 flex flex-col justify-between gap-4 rounded-2xl border border-[#E25303]/22 bg-white/90 p-5 shadow-xs sm:flex-row sm:items-center dark:border-white/[0.12] dark:bg-[#2E1001]/88">
           <div className="flex items-center gap-3.5">
@@ -216,8 +434,8 @@ export function StorePage({onExternalAction}: StorePageProps) {
                 </p>
               ) : (
                 <p className="mt-0.5 text-xs text-slate-600 dark:text-[#E8C5B3]">
-                  Sign in to your Maple Account to view your Maple Leaf&apos;s balance and prepare
-                  for store launch.
+                  Sign in to your Maple Account to view your Maple Leaf&apos;s balance and purchase
+                  packages via Tebex.
                 </p>
               )}
             </div>
@@ -410,6 +628,11 @@ export function StorePage({onExternalAction}: StorePageProps) {
                   bundle.basePriceUsd,
                   discountState.activePercent,
                 );
+                const checkoutEnabled = Boolean(
+                  capabilities.tebexCheckoutConfigured &&
+                    capabilities.tebexProductAvailability?.[bundle.id],
+                );
+                const isBusy = busyBundleId === bundle.id;
                 return (
                   <div
                     key={bundle.id}
@@ -451,15 +674,33 @@ export function StorePage({onExternalAction}: StorePageProps) {
                     </div>
 
                     <div className="mt-5 border-t border-slate-900/[0.06] pt-3.5 dark:border-white/[0.08]">
-                      <button
-                        type="button"
-                        disabled
-                        aria-disabled="true"
-                        className="inline-flex w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-xl border border-slate-900/10 bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-400 dark:border-white/10 dark:bg-white/[0.05] dark:text-[#C99B83]/70"
-                      >
-                        <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Coming Soon</span>
-                      </button>
+                      {!checkoutEnabled ? (
+                        <button
+                          type="button"
+                          disabled
+                          aria-disabled="true"
+                          className="inline-flex w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-xl border border-slate-900/10 bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-400 dark:border-white/10 dark:bg-white/[0.05] dark:text-[#C99B83]/70"
+                        >
+                          <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Unavailable — Not Configured</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isBusy || busyBundleId !== null}
+                          onClick={() => void handleBundleCheckout(bundle.id)}
+                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#E25303] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-amber-400 dark:text-[#1D0902] dark:hover:bg-amber-300"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>
+                            {isBusy
+                              ? 'Opening Tebex…'
+                              : !account
+                                ? 'Sign In to Purchase'
+                                : 'Purchase via Tebex'}
+                          </span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
