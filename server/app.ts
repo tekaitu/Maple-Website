@@ -15,6 +15,8 @@ import {registerOAuthRoutes} from './routes/oauthRoutes.ts';
 import type {OAuthProviderOverrides} from './routes/oauthRoutes.ts';
 import {registerStaffAndSupportRoutes} from './routes/staffAndSupportRoutes.ts';
 import type {SupportMailerHooks} from './routes/staffAndSupportRoutes.ts';
+import {registerTebexRoutes} from './routes/tebexRoutes.ts';
+import type {TebexRawBodyRequest} from './routes/tebexRoutes.ts';
 import {createCsrfMiddleware} from './utils/cookies.ts';
 
 const DISCORD_VERIFICATION_CONTENT = 'dh=9dc6d0cd77a0ba36c47fbdc48430e43b1f023e72';
@@ -26,6 +28,7 @@ export interface CreateMapleApiOptions {
   supportMailerHooks?: SupportMailerHooks;
   oauthOverrides?: OAuthProviderOverrides;
   discordFetch?: typeof fetch;
+  tebexFetch?: typeof fetch;
 }
 
 export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Promise<{
@@ -46,9 +49,10 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
   app.disable('x-powered-by');
   app.use(
     express.json({
-      limit: '64kb',
+      limit: '256kb',
       verify: (req, _res, buf) => {
         (req as unknown as RawBodyRequest).rawBody = buf.toString('utf8');
+        (req as unknown as TebexRawBodyRequest).rawBodyBuffer = buf;
       },
     }),
   );
@@ -72,6 +76,8 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
       microsoftOAuthConfigured: config.microsoft.configured,
       microsoftSecretFormatWarning: config.microsoft.secretFormatLooksLikeId,
       emailDeliveryConfigured: config.email.configured,
+      tebexCheckoutConfigured: config.tebex.configured,
+      tebexWebhookConfigured: config.tebex.webhookConfigured,
     });
   });
 
@@ -101,6 +107,13 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     db,
     csrfMiddleware,
     supportMailerHooks: options.supportMailerHooks,
+  });
+  registerTebexRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
+    tebexFetch: options.tebexFetch,
+    discordFetch: options.discordFetch,
   });
 
   return {app, config, db};

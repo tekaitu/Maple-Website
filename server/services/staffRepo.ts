@@ -96,10 +96,48 @@ export interface StaffPaymentRecord {
   paymentMethod: string | null;
   status: PaymentStatus;
   shardsCredited: boolean;
+  verificationSource: string;
+  deliveryStatus: string;
+  tebexBasketIdent: string | null;
+  tebexPackageId: string | null;
+  tebexRecurringReference: string | null;
   notes: string | null;
   reviewedByUserId: string | null;
   createdAtIso: string;
   updatedAtIso: string;
+}
+
+export interface TebexWebhookEventRecord {
+  id: string;
+  tebexWebhookId: string | null;
+  eventType: string;
+  tebexTransactionId: string | null;
+  tebexBasketIdent: string | null;
+  signatureValid: boolean;
+  processingStatus: string;
+  errorMessage: string | null;
+  paymentRecordId: string | null;
+  userId: string | null;
+  receivedAtIso: string;
+  processedAtIso: string | null;
+}
+
+export interface FinancialAuditLogRecord {
+  id: string;
+  eventType: string;
+  source: string;
+  actorType: string;
+  actorId: string | null;
+  userId: string | null;
+  paymentRecordId: string | null;
+  tebexTransactionId: string | null;
+  tebexWebhookId: string | null;
+  productId: string | null;
+  tebexPackageId: string | null;
+  amountCents: number;
+  currency: string;
+  details: Record<string, unknown> | null;
+  createdAtIso: string;
 }
 
 export interface SupportTicketRecord {
@@ -285,8 +323,7 @@ export async function getStaffOverview(db: MapleDatabase): Promise<StaffOverview
        SUM(
          CASE
            WHEN status = 'completed'
-             AND LOWER(COALESCE(provider, '')) NOT IN ('manual', 'manual_grant', 'staff_adjustment', 'staff_grant', 'grant')
-             AND LOWER(COALESCE(payment_method, '')) NOT IN ('manual', 'staff_panel', 'staff_grant', 'grant')
+             AND verification_source = 'tebex_webhook'
            THEN 1 ELSE 0
          END
        ) AS completed_count,
@@ -295,8 +332,7 @@ export async function getStaffOverview(db: MapleDatabase): Promise<StaffOverview
          SUM(
            CASE
              WHEN status = 'completed'
-               AND LOWER(COALESCE(provider, '')) NOT IN ('manual', 'manual_grant', 'staff_adjustment', 'staff_grant', 'grant')
-               AND LOWER(COALESCE(payment_method, '')) NOT IN ('manual', 'staff_panel', 'staff_grant', 'grant')
+               AND verification_source = 'tebex_webhook'
              THEN amount_cents ELSE 0
            END
          ),
@@ -615,13 +651,16 @@ export async function updatePlayerByStaff(
 
     if (delta !== 0) {
       const paymentId = `pay_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+      const cleanReason =
+        (params.shardsReason ?? '').trim().slice(0, 300) || 'Manual staff balance adjustment';
       await tx.execute(
         `INSERT INTO payment_records (
            id, user_id, player_handle, player_email, bundle_id, bundle_name,
            shards_amount, amount_cents, currency, provider, provider_tx_id,
-           payer_email, payment_method, status, shards_credited, notes,
-           reviewed_by_user_id, created_at, updated_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 'NONE', 'staff_adjustment', NULL, NULL, 'staff_panel', 'completed', 1, $8, $9, $10, $11)`,
+           payer_email, payment_method, status, shards_credited,
+           verification_source, delivery_status, delivered_at,
+           notes, reviewed_by_user_id, created_at, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 'NONE', 'staff_adjustment', NULL, NULL, 'staff_panel', 'completed', 1, 'staff_manual', 'delivered', $8, $9, $10, $11, $12)`,
         [
           paymentId,
           target.id,
@@ -630,9 +669,42 @@ export async function updatePlayerByStaff(
           delta >= 0 ? 'staff-grant' : 'staff-deduct',
           delta >= 0 ? "Staff Maple Leaf's Grant" : "Staff Maple Leaf's Adjustment",
           delta,
-          (params.shardsReason ?? '').trim().slice(0, 300) || 'Manual staff balance adjustment',
+          nowIso,
+          cleanReason,
           params.actorUserId,
           nowIso,
+          nowIso,
+        ],
+      );
+      const actualDelta = nextBalance - Number(target.shards_balance ?? 0);
+      await tx.execute(
+        `INSERT INTO shards_ledger (
+           id, user_id, payment_record_id, entry_type, delta_shards, balance_after,
+           reference_id, description, created_at
+         ) VALUES ($1, $2, $3, 'staff_adjustment', $4, $5, $6, $7, $8)`,
+        [
+          `sled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+          target.id,
+          paymentId,
+          actualDelta,
+          nextBalance,
+          paymentId,
+          cleanReason,
+          nowIso,
+        ],
+      );
+      await tx.execute(
+        `INSERT INTO financial_audit_logs (
+           id, event_type, source, actor_type, actor_id, user_id, payment_record_id,
+           product_id, amount_cents, currency, details_json, created_at
+         ) VALUES ($1, 'staff_shards_adjusted', 'staff_manual', 'staff', $2, $3, $4, $5, 0, 'NONE', $6, $7)`,
+        [
+          `faud_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`,
+          params.actorUserId,
+          target.id,
+          paymentId,
+          delta >= 0 ? 'staff-grant' : 'staff-deduct',
+          JSON.stringify({requestedDelta: delta, actualDelta, balanceAfter: nextBalance, reason: cleanReason}),
           nowIso,
         ],
       );
@@ -832,6 +904,14 @@ interface PaymentRecordRow extends Record<string, unknown> {
   payment_method: string | null;
   status: string;
   shards_credited: number | boolean;
+  verification_source?: string | null;
+  delivery_status?: string | null;
+  tebex_basket_ident?: string | null;
+  tebex_package_id?: string | null;
+  tebex_recurring_reference?: string | null;
+  delivered_at?: string | null;
+  refunded_at?: string | null;
+  disputed_at?: string | null;
   notes: string | null;
   reviewed_by_user_id: string | null;
   created_at: string;
@@ -839,6 +919,7 @@ interface PaymentRecordRow extends Record<string, unknown> {
 }
 
 function mapPaymentRecord(row: PaymentRecordRow): StaffPaymentRecord {
+  const credited = toBool(row.shards_credited);
   return {
     id: row.id,
     userId: row.user_id,
@@ -854,7 +935,12 @@ function mapPaymentRecord(row: PaymentRecordRow): StaffPaymentRecord {
     payerEmail: row.payer_email,
     paymentMethod: row.payment_method,
     status: normalizePaymentStatus(row.status),
-    shardsCredited: toBool(row.shards_credited),
+    shardsCredited: credited,
+    verificationSource: row.verification_source ?? 'staff_manual',
+    deliveryStatus: row.delivery_status ?? (credited ? 'delivered' : 'pending'),
+    tebexBasketIdent: row.tebex_basket_ident ?? null,
+    tebexPackageId: row.tebex_package_id ?? null,
+    tebexRecurringReference: row.tebex_recurring_reference ?? null,
     notes: row.notes,
     reviewedByUserId: row.reviewed_by_user_id,
     createdAtIso: row.created_at,
@@ -882,6 +968,8 @@ export async function listPaymentsForStaff(
         (r.player_email?.toLowerCase().includes(search) ?? false) ||
         (r.payer_email?.toLowerCase().includes(search) ?? false) ||
         (r.provider_tx_id?.toLowerCase().includes(search) ?? false) ||
+        (r.tebex_basket_ident?.toLowerCase().includes(search) ?? false) ||
+        (r.tebex_package_id?.toLowerCase().includes(search) ?? false) ||
         r.bundle_name.toLowerCase().includes(search)
       );
     })
@@ -921,6 +1009,23 @@ export async function createPaymentRecordByStaff(
   if (!ident) {
     return {ok: false, status: 400, error: 'Enter the player handle, email, or user ID.'};
   }
+
+  const normalizedProvider = (params.provider || 'manual_grant').trim().toLowerCase();
+  const normalizedMethod = (params.paymentMethod || 'manual').trim().toLowerCase();
+
+  if (
+    normalizedProvider === 'tebex' ||
+    normalizedProvider === 'tebex_webhook' ||
+    normalizedMethod === 'tebex'
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error:
+        'Tebex payments are verified exclusively via signed Tebex webhooks and cannot be manually logged as Tebex-verified.',
+    };
+  }
+
   const user = await db.queryOne<{
     id: string;
     handle: string;
@@ -937,13 +1042,12 @@ export async function createPaymentRecordByStaff(
   }
 
   const shardsAmount = Math.trunc(params.shardsAmount);
-  const normalizedProvider = (params.provider || 'manual').trim().toLowerCase();
-  const normalizedMethod = (params.paymentMethod || 'manual').trim().toLowerCase();
   const isManualGrant =
-    ['manual', 'manual_grant', 'staff_adjustment', 'staff_grant', 'grant'].includes(
+    ['manual', 'manual_grant', 'staff_adjustment', 'staff_grant', 'staff_manual', 'grant'].includes(
       normalizedProvider,
     ) || ['manual', 'staff_panel', 'staff_grant', 'grant'].includes(normalizedMethod);
   const amountCents = isManualGrant ? 0 : Math.max(0, Math.trunc(params.amountCents));
+  const currency = isManualGrant ? 'NONE' : (params.currency || 'USD').trim().toUpperCase().slice(0, 8);
   if (!Number.isFinite(shardsAmount) || shardsAmount === 0) {
     return {ok: false, status: 400, error: "Maple Leaf's amount must be a non-zero integer."};
   }
@@ -951,31 +1055,42 @@ export async function createPaymentRecordByStaff(
   const nowIso = new Date().toISOString();
   const id = `pay_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
   const shouldCredit = params.status === 'completed' ? 1 : 0;
+  const deliveryStatus =
+    shouldCredit === 1
+      ? 'delivered'
+      : params.status === 'refunded' || params.status === 'disputed'
+        ? 'revoked'
+        : 'pending';
+  const cleanBundleId = params.bundleId.trim().slice(0, 64) || 'custom-bundle';
+  const cleanBundleName = params.bundleName.trim().slice(0, 80) || "Maple Leaf's Bundle";
 
   await db.transaction(async (tx) => {
     await tx.execute(
       `INSERT INTO payment_records (
          id, user_id, player_handle, player_email, bundle_id, bundle_name,
          shards_amount, amount_cents, currency, provider, provider_tx_id,
-         payer_email, payment_method, status, shards_credited, notes,
-         reviewed_by_user_id, created_at, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
+         payer_email, payment_method, status, shards_credited,
+         verification_source, delivery_status, delivered_at,
+         notes, reviewed_by_user_id, created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'staff_manual', $16, $17, $18, $19, $20, $21)`,
       [
         id,
         user.id,
         user.handle,
         user.primary_email,
-        params.bundleId.trim().slice(0, 64) || 'custom-bundle',
-        params.bundleName.trim().slice(0, 80) || "Maple Leaf's Bundle",
+        cleanBundleId,
+        cleanBundleName,
         shardsAmount,
         amountCents,
-        isManualGrant ? 'NONE' : (params.currency || 'USD').trim().toUpperCase().slice(0, 8),
-        (params.provider || 'manual').trim().slice(0, 48),
+        currency,
+        (params.provider || 'manual_grant').trim().slice(0, 48),
         params.providerTxId?.trim().slice(0, 120) || null,
         params.payerEmail?.trim().slice(0, 160) || null,
         params.paymentMethod?.trim().slice(0, 64) || 'manual',
         params.status,
         shouldCredit,
+        deliveryStatus,
+        shouldCredit === 1 ? nowIso : null,
         params.notes?.trim().slice(0, 500) || null,
         params.actorUserId,
         nowIso,
@@ -984,12 +1099,54 @@ export async function createPaymentRecordByStaff(
     );
 
     if (shouldCredit) {
-      const nextBalance = Math.max(0, Number(user.shards_balance ?? 0) + shardsAmount);
+      const currentBal = Number(user.shards_balance ?? 0);
+      const nextBalance = Math.max(0, currentBal + shardsAmount);
+      const actualDelta = nextBalance - currentBal;
       await tx.execute(
         `UPDATE maple_users SET shards_balance = $1, updated_at = $2 WHERE id = $3`,
         [nextBalance, nowIso, user.id],
       );
+      await tx.execute(
+        `INSERT INTO shards_ledger (
+           id, user_id, payment_record_id, entry_type, delta_shards, balance_after,
+           reference_id, description, created_at
+         ) VALUES ($1, $2, $3, 'staff_adjustment', $4, $5, $6, $7, $8)`,
+        [
+          `sled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+          user.id,
+          id,
+          actualDelta,
+          nextBalance,
+          params.providerTxId?.trim().slice(0, 120) || id,
+          `Staff manual record: ${cleanBundleName}`,
+          nowIso,
+        ],
+      );
     }
+
+    await tx.execute(
+      `INSERT INTO financial_audit_logs (
+         id, event_type, source, actor_type, actor_id, user_id, payment_record_id,
+         tebex_transaction_id, product_id, amount_cents, currency, details_json, created_at
+       ) VALUES ($1, 'staff_manual_payment_created', 'staff_manual', 'staff', $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [
+        `faud_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`,
+        params.actorUserId,
+        user.id,
+        id,
+        params.providerTxId?.trim().slice(0, 120) || null,
+        cleanBundleId,
+        amountCents,
+        currency,
+        JSON.stringify({
+          provider: (params.provider || 'manual_grant').trim().slice(0, 48),
+          status: params.status,
+          shardsAmount,
+          credited: shouldCredit === 1,
+        }),
+        nowIso,
+      ],
+    );
   });
 
   const payment = await getPaymentDetailForStaff(db, id);
@@ -1028,33 +1185,112 @@ export async function updatePaymentStatusByStaff(
         [existing.user_id],
       );
       if (userRow) {
+        const currentBal = Number(userRow.shards_balance ?? 0);
         if (!wasCredited && nextCredited) {
+          const nextBal = Math.max(0, currentBal + shardsAmount);
           await tx.execute(
             `UPDATE maple_users SET shards_balance = $1, updated_at = $2 WHERE id = $3`,
-            [Math.max(0, Number(userRow.shards_balance ?? 0) + shardsAmount), nowIso, existing.user_id],
+            [nextBal, nowIso, existing.user_id],
+          );
+          await tx.execute(
+            `INSERT INTO shards_ledger (
+               id, user_id, payment_record_id, entry_type, delta_shards, balance_after,
+               reference_id, description, created_at
+             ) VALUES ($1, $2, $3, 'staff_adjustment', $4, $5, $6, $7, $8)`,
+            [
+              `sled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+              existing.user_id,
+              existing.id,
+              nextBal - currentBal,
+              nextBal,
+              existing.provider_tx_id ?? existing.id,
+              `Staff marked payment ${existing.id} completed`,
+              nowIso,
+            ],
           );
           updatedCreditFlag = 1;
-        } else if (wasCredited && (params.status === 'refunded' || params.status === 'failed')) {
+        } else if (
+          wasCredited &&
+          (params.status === 'refunded' || params.status === 'disputed' || params.status === 'failed')
+        ) {
+          const nextBal = Math.max(0, currentBal - shardsAmount);
           await tx.execute(
             `UPDATE maple_users SET shards_balance = $1, updated_at = $2 WHERE id = $3`,
-            [Math.max(0, Number(userRow.shards_balance ?? 0) - shardsAmount), nowIso, existing.user_id],
+            [nextBal, nowIso, existing.user_id],
+          );
+          await tx.execute(
+            `INSERT INTO shards_ledger (
+               id, user_id, payment_record_id, entry_type, delta_shards, balance_after,
+               reference_id, description, created_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            [
+              `sled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+              existing.user_id,
+              existing.id,
+              params.status === 'refunded' ? 'refund_reversal' : 'dispute_hold',
+              nextBal - currentBal,
+              nextBal,
+              existing.provider_tx_id ?? existing.id,
+              `Staff marked payment ${existing.id} ${params.status}`,
+              nowIso,
+            ],
           );
           updatedCreditFlag = 0;
         }
       }
     }
 
+    const nextDeliveryStatus =
+      updatedCreditFlag === 1 || params.status === 'completed'
+        ? 'delivered'
+        : params.status === 'refunded' || params.status === 'disputed' || params.status === 'failed'
+          ? 'revoked'
+          : 'pending';
+
     await tx.execute(
       `UPDATE payment_records
-       SET status = $1, shards_credited = $2, notes = $3, reviewed_by_user_id = $4, updated_at = $5
-       WHERE id = $6`,
+       SET status = $1,
+           shards_credited = $2,
+           delivery_status = $3,
+           delivered_at = CASE WHEN $1 = 'completed' THEN COALESCE(delivered_at, $4) ELSE delivered_at END,
+           refunded_at = CASE WHEN $1 = 'refunded' THEN COALESCE(refunded_at, $4) ELSE refunded_at END,
+           disputed_at = CASE WHEN $1 = 'disputed' THEN COALESCE(disputed_at, $4) ELSE disputed_at END,
+           notes = $5,
+           reviewed_by_user_id = $6,
+           updated_at = $4
+       WHERE id = $7`,
       [
         params.status,
         updatedCreditFlag,
+        nextDeliveryStatus,
+        nowIso,
         params.notes !== undefined ? (params.notes.trim().slice(0, 500) || null) : existing.notes,
         params.actorUserId,
-        nowIso,
         existing.id,
+      ],
+    );
+
+    await tx.execute(
+      `INSERT INTO financial_audit_logs (
+         id, event_type, source, actor_type, actor_id, user_id, payment_record_id,
+         tebex_transaction_id, product_id, tebex_package_id, amount_cents, currency, details_json, created_at
+       ) VALUES ($1, 'staff_payment_status_changed', 'staff_panel', 'staff', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        `faud_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`,
+        params.actorUserId,
+        existing.user_id,
+        existing.id,
+        existing.provider_tx_id,
+        existing.bundle_id,
+        existing.tebex_package_id ?? null,
+        Number(existing.amount_cents ?? 0),
+        existing.currency,
+        JSON.stringify({
+          previousStatus: existing.status,
+          nextStatus: params.status,
+          verificationSource: existing.verification_source ?? 'staff_manual',
+        }),
+        nowIso,
       ],
     );
   });
@@ -1062,6 +1298,132 @@ export async function updatePaymentStatusByStaff(
   const payment = await getPaymentDetailForStaff(db, existing.id);
   if (!payment) return {ok: false, status: 500, error: 'Payment not found after update.'};
   return {ok: true, payment};
+}
+
+export async function listTebexWebhookEventsForStaff(
+  db: MapleDatabase,
+  filters: {search?: string; limit?: number} = {},
+): Promise<TebexWebhookEventRecord[]> {
+  const limit = Math.min(200, Math.max(1, Math.trunc(filters.limit ?? 100)));
+  const rows = await db.queryAll<{
+    id: string;
+    tebex_webhook_id: string | null;
+    event_type: string;
+    tebex_transaction_id: string | null;
+    tebex_basket_ident: string | null;
+    signature_valid: number | boolean;
+    processing_status: string;
+    error_message: string | null;
+    payment_record_id: string | null;
+    user_id: string | null;
+    received_at: string;
+    processed_at: string | null;
+  }>(
+    `SELECT id, tebex_webhook_id, event_type, tebex_transaction_id, tebex_basket_ident,
+            signature_valid, processing_status, error_message, payment_record_id, user_id,
+            received_at, processed_at
+     FROM tebex_webhook_events
+     ORDER BY received_at DESC
+     LIMIT $1`,
+    [limit],
+  );
+
+  const search = filters.search?.trim().toLowerCase() ?? '';
+  return rows
+    .filter((r) => {
+      if (!search) return true;
+      return (
+        r.id.toLowerCase().includes(search) ||
+        (r.tebex_webhook_id?.toLowerCase().includes(search) ?? false) ||
+        r.event_type.toLowerCase().includes(search) ||
+        (r.tebex_transaction_id?.toLowerCase().includes(search) ?? false) ||
+        (r.tebex_basket_ident?.toLowerCase().includes(search) ?? false) ||
+        r.processing_status.toLowerCase().includes(search)
+      );
+    })
+    .map((r) => ({
+      id: r.id,
+      tebexWebhookId: r.tebex_webhook_id,
+      eventType: r.event_type,
+      tebexTransactionId: r.tebex_transaction_id,
+      tebexBasketIdent: r.tebex_basket_ident,
+      signatureValid: toBool(r.signature_valid),
+      processingStatus: r.processing_status,
+      errorMessage: r.error_message,
+      paymentRecordId: r.payment_record_id,
+      userId: r.user_id,
+      receivedAtIso: r.received_at,
+      processedAtIso: r.processed_at,
+    }));
+}
+
+export async function listFinancialAuditLogsForStaff(
+  db: MapleDatabase,
+  filters: {search?: string; limit?: number} = {},
+): Promise<FinancialAuditLogRecord[]> {
+  const limit = Math.min(200, Math.max(1, Math.trunc(filters.limit ?? 100)));
+  const rows = await db.queryAll<{
+    id: string;
+    event_type: string;
+    source: string;
+    actor_type: string;
+    actor_id: string | null;
+    user_id: string | null;
+    payment_record_id: string | null;
+    tebex_transaction_id: string | null;
+    tebex_webhook_id: string | null;
+    product_id: string | null;
+    tebex_package_id: string | null;
+    amount_cents: number;
+    currency: string;
+    details_json: string | null;
+    created_at: string;
+  }>(
+    `SELECT * FROM financial_audit_logs ORDER BY created_at DESC LIMIT $1`,
+    [limit],
+  );
+
+  const search = filters.search?.trim().toLowerCase() ?? '';
+  return rows
+    .filter((r) => {
+      if (!search) return true;
+      return (
+        r.id.toLowerCase().includes(search) ||
+        r.event_type.toLowerCase().includes(search) ||
+        r.source.toLowerCase().includes(search) ||
+        (r.user_id?.toLowerCase().includes(search) ?? false) ||
+        (r.payment_record_id?.toLowerCase().includes(search) ?? false) ||
+        (r.tebex_transaction_id?.toLowerCase().includes(search) ?? false) ||
+        (r.product_id?.toLowerCase().includes(search) ?? false)
+      );
+    })
+    .map((r) => {
+      let parsedDetails: Record<string, unknown> | null = null;
+      if (r.details_json) {
+        try {
+          parsedDetails = JSON.parse(r.details_json) as Record<string, unknown>;
+        } catch {
+          parsedDetails = null;
+        }
+      }
+      return {
+        id: r.id,
+        eventType: r.event_type,
+        source: r.source,
+        actorType: r.actor_type,
+        actorId: r.actor_id,
+        userId: r.user_id,
+        paymentRecordId: r.payment_record_id,
+        tebexTransactionId: r.tebex_transaction_id,
+        tebexWebhookId: r.tebex_webhook_id,
+        productId: r.product_id,
+        tebexPackageId: r.tebex_package_id,
+        amountCents: Number(r.amount_cents ?? 0),
+        currency: r.currency,
+        details: parsedDetails,
+        createdAtIso: r.created_at,
+      };
+    });
 }
 
 export async function listOwnPaymentRecords(

@@ -51,6 +51,16 @@ export interface ServerConfig {
     emails: string[];
     adminPasscode: string | null;
   };
+  tebex: {
+    publicToken: string | null;
+    privateKey: string | null;
+    webhookSecret: string | null;
+    apiBaseUrl: string;
+    verifyWebhookIp: boolean;
+    packageMappings: Record<string, string>;
+    configured: boolean;
+    webhookConfigured: boolean;
+  };
 }
 
 let devEphemeralSecret: string | null = null;
@@ -213,6 +223,59 @@ export function loadServerConfig(): ServerConfig {
     .filter(Boolean);
   const adminPasscode = cleanEnv(process.env.ADMIN_STAFF_PASSCODE);
 
+  const isPlaceholderPackageId = (val: string | null): boolean => {
+    if (!val) return true;
+    const lower = val.toLowerCase();
+    return (
+      lower === '0' ||
+      lower === 'todo' ||
+      lower.includes('placeholder') ||
+      lower.includes('your_') ||
+      lower.includes('example') ||
+      lower.includes('changeme')
+    );
+  };
+
+  const tebexPublicToken = cleanEnv(process.env.TEBEX_PUBLIC_TOKEN);
+  const tebexPrivateKey = cleanEnv(process.env.TEBEX_PRIVATE_KEY);
+  const tebexWebhookSecret = cleanEnv(process.env.TEBEX_WEBHOOK_SECRET);
+  const tebexApiBaseUrl = (
+    cleanEnv(process.env.TEBEX_HEADLESS_API_URL) ?? 'https://headless.tebex.io/api'
+  ).replace(/\/+$/, '');
+  const tebexVerifyWebhookIp = cleanEnv(process.env.TEBEX_VERIFY_WEBHOOK_IP) === 'true';
+
+  const tebexPackageMappings: Record<string, string> = {};
+  const registerPkgMapping = (productId: string, rawPkgId: string | null | undefined) => {
+    const cleaned = cleanEnv(rawPkgId ?? undefined);
+    if (cleaned && !isPlaceholderPackageId(cleaned)) {
+      tebexPackageMappings[productId] = cleaned;
+    }
+  };
+
+  const rawMapJson = cleanEnv(process.env.TEBEX_PACKAGE_MAP_JSON);
+  if (rawMapJson) {
+    try {
+      const parsed = JSON.parse(rawMapJson) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (typeof v === 'string' || typeof v === 'number') {
+            registerPkgMapping(k.trim(), String(v));
+          }
+        }
+      }
+    } catch {
+      console.warn('[Maple Tebex] Ignoring malformed TEBEX_PACKAGE_MAP_JSON.');
+    }
+  }
+
+  registerPkgMapping('bundle-1200', process.env.TEBEX_PACKAGE_BUNDLE_1200);
+  registerPkgMapping('bundle-3000', process.env.TEBEX_PACKAGE_BUNDLE_3000);
+  registerPkgMapping('bundle-6000', process.env.TEBEX_PACKAGE_BUNDLE_6000);
+  registerPkgMapping('bundle-12000', process.env.TEBEX_PACKAGE_BUNDLE_12000);
+  registerPkgMapping('maple-plus-3m', process.env.TEBEX_PACKAGE_MAPLE_PLUS_3M);
+  registerPkgMapping('maple-plus-6m', process.env.TEBEX_PACKAGE_MAPLE_PLUS_6M);
+  registerPkgMapping('maple-plus-12m', process.env.TEBEX_PACKAGE_MAPLE_PLUS_12M);
+
   return {
     port,
     nodeEnv,
@@ -264,6 +327,16 @@ export function loadServerConfig(): ServerConfig {
     staff: {
       emails: staffEmails,
       adminPasscode,
+    },
+    tebex: {
+      publicToken: tebexPublicToken,
+      privateKey: tebexPrivateKey,
+      webhookSecret: tebexWebhookSecret,
+      apiBaseUrl: tebexApiBaseUrl,
+      verifyWebhookIp: tebexVerifyWebhookIp,
+      packageMappings: tebexPackageMappings,
+      configured: Boolean(tebexPublicToken && tebexPrivateKey),
+      webhookConfigured: Boolean(tebexWebhookSecret),
     },
   };
 }

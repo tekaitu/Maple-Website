@@ -14,13 +14,13 @@ import {
   revokeAllUserSessions,
   revokeSessionByToken,
   SESSION_TTL_SECONDS,
-  subscribeMaplePlus,
   unlinkDiscordIdentity,
   unlinkMinecraftIdentity,
   updateHandle,
   verifyEmailToken,
 } from '../services/accountRepo.ts';
 import type {AccountView} from '../services/accountRepo.ts';
+import {getStoreCatalogCapabilities} from '../services/tebexService.ts';
 import {removeMapleDiscordRoles, syncMapleDiscordRoles} from '../services/discordOAuth.ts';
 import {sendPasswordResetEmail, sendVerificationEmail} from '../services/mailer.ts';
 import {
@@ -112,17 +112,20 @@ export function registerAuthAndAccountRoutes(
       }
 
       const payments = session ? await listOwnPaymentRecords(db, session.userId) : [];
+      const tebexCapabilities = await getStoreCatalogCapabilities(db, config);
 
       res.json({
         account: session?.account ?? null,
         transactions: payments.map((p) => ({
           id: p.id,
           type:
-            p.provider === 'staff_adjustment' || p.provider === 'manual_grant'
+            p.provider === 'staff_adjustment' ||
+            p.provider === 'manual_grant' ||
+            p.provider === 'staff_manual_receipt'
               ? ('reward_grant' as const)
               : ('shards_bundle_purchase' as const),
           amountShards: p.shardsAmount,
-          status: p.status === 'disputed' ? ('pending' as const) : p.status,
+          status: p.status === 'disputed' ? ('disputed' as const) : p.status,
           description: `${p.bundleName}${p.notes ? ` · ${p.notes}` : ''}`,
           referenceId: p.providerTxId ?? p.id,
           createdAtIso: p.createdAtIso,
@@ -136,6 +139,9 @@ export function registerAuthAndAccountRoutes(
           microsoftSecretFormatWarning: config.microsoft.secretFormatLooksLikeId,
           microsoftRedirectUri: config.microsoft.redirectUri,
           emailDeliveryConfigured: config.email.configured,
+          tebexCheckoutConfigured: tebexCapabilities.tebexCheckoutConfigured,
+          tebexWebhookConfigured: tebexCapabilities.tebexWebhookConfigured,
+          tebexProductAvailability: tebexCapabilities.productAvailability,
         },
       });
     } catch (error) {
@@ -581,30 +587,11 @@ export function registerAuthAndAccountRoutes(
     '/api/v1/maple-plus/subscribe',
     csrfMiddleware,
     requireSession,
-    async (req: AuthedRequest, res: Response) => {
-      try {
-        const body = (req.body ?? {}) as {planId?: unknown};
-        const rawPlanId = typeof body.planId === 'string' ? body.planId : '';
-        const result = await subscribeMaplePlus(db, req.mapleSession!.userId, rawPlanId);
-        if (!result.ok) {
-          res.status(result.status).json({error: result.error});
-          return;
-        }
-
-        if (result.account.linkedDiscord) {
-          await syncMapleDiscordRoles(db, config, req.mapleSession!.userId, {
-            fetchImpl: discordFetch,
-          }).catch(() => null);
-        }
-
-        res.json({
-          account: result.account,
-          message: `Maple+ (${result.planLabel}) is now active on your account.`,
-        });
-      } catch (error) {
-        console.error('Maple+ subscribe error:', error);
-        res.status(500).json({error: 'Unable to activate Maple+ subscription.'});
-      }
+    (_req: AuthedRequest, res: Response) => {
+      res.status(410).json({
+        error:
+          'Direct Maple+ activation is disabled. Complete checkout through Tebex via /api/v1/store/checkout to activate Maple+.',
+      });
     },
   );
 }

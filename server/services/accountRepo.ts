@@ -98,6 +98,11 @@ export interface AccountView {
   } | null;
   shardsBalance: number;
   pendingShardsBalance: number;
+  ownedCosmetics: {
+    cosmeticId: string;
+    cosmeticName: string;
+    grantedAtIso: string;
+  }[];
 }
 
 interface UserRow extends Record<string, unknown> {
@@ -311,6 +316,16 @@ export async function getAccountViewByUserId(
     [userId],
   );
 
+  const ownedCosmeticsRows = await exec
+    .queryAll<{cosmetic_id: string; cosmetic_name: string; granted_at: string}>(
+      `SELECT cosmetic_id, cosmetic_name, granted_at
+       FROM owned_cosmetics
+       WHERE user_id = $1 AND status = 'active'
+       ORDER BY granted_at DESC`,
+      [userId],
+    )
+    .catch(() => []);
+
   const discordGuildVerified = discordLink ? toBool(discordLink.guild_member_verified) : false;
   const maplePlusActive = isMaplePlusActive(user.maple_plus_expires_at, user.maple_plus);
   const maplePlusPlanId = maplePlusActive ? normalizeMaplePlusPlanId(user.maple_plus_plan_id) : null;
@@ -363,6 +378,11 @@ export async function getAccountViewByUserId(
       : null,
     shardsBalance: Number(user.shards_balance ?? 0),
     pendingShardsBalance: Number(user.pending_shards_balance ?? 0),
+    ownedCosmetics: ownedCosmeticsRows.map((c) => ({
+      cosmeticId: c.cosmetic_id,
+      cosmeticName: c.cosmetic_name,
+      grantedAtIso: c.granted_at,
+    })),
   };
 }
 
@@ -1519,83 +1539,5 @@ export async function revokeMinecraftVerification(
     if (res.rowCount > 0) updated = true;
   }
   return updated;
-}
-
-export async function subscribeMaplePlus(
-  db: MapleDatabase,
-  userId: string,
-  rawPlanId: string,
-): Promise<{ok: true; account: AccountView; planLabel: string} | {ok: false; status: number; error: string}> {
-  const planId = normalizeMaplePlusPlanId(rawPlanId);
-  if (!planId) {
-    return {ok: false, status: 400, error: 'Select a valid Maple+ subscription plan (3m, 6m, or 12m).'};
-  }
-  const plan = MAPLE_PLUS_PLAN_CONFIG[planId];
-
-  const txResult = await db.transaction(async (tx) => {
-    const user = await tx.queryOne<{
-      id: string;
-      handle: string;
-      primary_email: string | null;
-      account_status: string;
-      maple_plus_expires_at: string | null;
-    }>(
-      `SELECT id, handle, primary_email, account_status, maple_plus_expires_at
-       FROM maple_users
-       WHERE id = $1`,
-      [userId],
-    );
-    if (!user || user.account_status !== 'active') {
-      return {ok: false as const, status: 404, error: 'Active Maple Account not found.'};
-    }
-
-    const nowMs = Date.now();
-    const nowIso = new Date(nowMs).toISOString();
-    const currentExpiryMs = user.maple_plus_expires_at ? Date.parse(user.maple_plus_expires_at) : 0;
-    const baseMs = Number.isFinite(currentExpiryMs) && currentExpiryMs > nowMs ? currentExpiryMs : nowMs;
-    const nextExpiryIso = new Date(baseMs + plan.durationDays * 86_400_000).toISOString();
-
-    await tx.execute(
-      `UPDATE maple_users
-       SET maple_plus = 1, maple_plus_plan_id = $1, maple_plus_expires_at = $2, updated_at = $3
-       WHERE id = $4`,
-      [plan.id, nextExpiryIso, nowIso, user.id],
-    );
-
-    const paymentId = `pay_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-    await tx.execute(
-      `INSERT INTO payment_records (
-         id, user_id, player_handle, player_email, bundle_id, bundle_name,
-         shards_amount, amount_cents, currency, provider, provider_tx_id,
-         payer_email, payment_method, status, shards_credited, notes,
-         reviewed_by_user_id, created_at, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, 0, $7, 'USD', 'maple_plus_subscription', NULL, $8, 'subscription', 'completed', 0, $9, NULL, $10, $11)`,
-      [
-        paymentId,
-        user.id,
-        user.handle,
-        user.primary_email,
-        `maple-plus-${plan.id}`,
-        plan.bundleName,
-        plan.totalPriceCents,
-        user.primary_email,
-        `Active until ${nextExpiryIso.slice(0, 10)}`,
-        nowIso,
-        nowIso,
-      ],
-    );
-
-    return {ok: true as const};
-  });
-
-  if (!txResult.ok) {
-    return txResult;
-  }
-
-  const account = await getAccountViewByUserId(db, userId);
-  if (!account) {
-    return {ok: false, status: 404, error: 'Maple Account not found after updating subscription.'};
-  }
-  return {ok: true, account, planLabel: plan.label};
 }
 

@@ -22,11 +22,13 @@ import {
   getSupportTicketById,
   grantPanelAccessByEmail,
   listAdminAuditLogsForStaff,
+  listFinancialAuditLogsForStaff,
   listPanelAccessEmails,
   listPaymentsForStaff,
   listPlayersForStaff,
   listSupportTicketsForStaff,
   listSupportTicketsForUser,
+  listTebexWebhookEventsForStaff,
   markSupportTicketDelivered,
   revokePanelAccessByEmail,
   revokePlayerSessionsByStaff,
@@ -621,7 +623,7 @@ export function registerStaffAndSupportRoutes(
           shardsAmount: Number(body.shardsAmount ?? 0),
           amountCents: Number(body.amountCents ?? 0),
           currency: typeof body.currency === 'string' ? body.currency : 'USD',
-          provider: typeof body.provider === 'string' ? body.provider : 'manual',
+          provider: typeof body.provider === 'string' ? body.provider : 'manual_grant',
           providerTxId: typeof body.providerTxId === 'string' ? body.providerTxId : undefined,
           payerEmail: typeof body.payerEmail === 'string' ? body.payerEmail : undefined,
           paymentMethod: typeof body.paymentMethod === 'string' ? body.paymentMethod : undefined,
@@ -673,6 +675,40 @@ export function registerStaffAndSupportRoutes(
       } catch (error) {
         console.error('Staff payment status update error:', error);
         res.status(500).json({error: 'Unable to update payment.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/staff/tebex/webhooks',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const events = await listTebexWebhookEventsForStaff(db, {
+          search: typeof req.query.search === 'string' ? req.query.search : undefined,
+        });
+        res.json({events});
+      } catch (error) {
+        console.error('Staff Tebex webhook list error:', error);
+        res.status(500).json({error: 'Unable to load Tebex webhook logs.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/staff/financial-audit',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const logs = await listFinancialAuditLogsForStaff(db, {
+          search: typeof req.query.search === 'string' ? req.query.search : undefined,
+        });
+        res.json({logs});
+      } catch (error) {
+        console.error('Staff financial audit list error:', error);
+        res.status(500).json({error: 'Unable to load financial audit logs.'});
       }
     },
   );

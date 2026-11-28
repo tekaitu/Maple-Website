@@ -17,6 +17,8 @@ export interface CreateMapleAppOptions {
   mailerHooks?: MailerHooks;
   supportMailerHooks?: SupportMailerHooks;
   oauthOverrides?: OAuthProviderOverrides;
+  discordFetch?: typeof fetch;
+  tebexFetch?: typeof fetch;
 }
 
 export async function createMapleApp(options: CreateMapleAppOptions = {}): Promise<{
@@ -30,6 +32,8 @@ export async function createMapleApp(options: CreateMapleAppOptions = {}): Promi
     mailerHooks: options.mailerHooks,
     supportMailerHooks: options.supportMailerHooks,
     oauthOverrides: options.oauthOverrides,
+    discordFetch: options.discordFetch,
+    tebexFetch: options.tebexFetch,
   });
 
   if (!options.skipFrontend) {
