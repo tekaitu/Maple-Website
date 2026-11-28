@@ -336,7 +336,7 @@ export function registerStaffAndSupportRoutes(
 
         const allowedRoles: MapleUserRole[] = ['player', 'moderator', 'staff', 'admin'];
         const allowedStatuses: MapleAccountStatus[] = ['active', 'suspended', 'banned'];
-        const allowedMaplePlusActions = ['grant_1m', 'grant_6m', 'grant_12m', 'revoke'] as const;
+        const allowedMaplePlusActions = ['grant_3m', 'grant_6m', 'grant_12m', 'revoke'] as const;
 
         const role =
           typeof body.role === 'string' && allowedRoles.includes(body.role as MapleUserRole)

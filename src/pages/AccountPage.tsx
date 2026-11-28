@@ -15,7 +15,6 @@ import {
   Search,
   Shield,
   ShieldCheck,
-  Sparkles,
   Unlink,
   UserPlus,
 } from 'lucide-react';
@@ -1031,7 +1030,7 @@ export function AccountPage() {
                     ? account.linkedMinecraft.currentUsername
                     : `@${account.handle}`}
                 </h1>
-                {account.maplePlusActive && <MaplePlusBadge sizeClassName="h-5 w-5" />}
+                {(account.maplePlus ?? account.maplePlusActive) && <MaplePlusBadge sizeClassName="h-6 w-6" />}
                 {account.linkedMinecraft && (
                   <span className="font-mono text-xs font-medium text-slate-500 dark:text-[#C99B83]">
                     @{account.handle}
@@ -1058,13 +1057,13 @@ export function AccountPage() {
               type="button"
               onClick={openMaplePlusModal}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
-                account.maplePlusActive
+                (account.maplePlus ?? account.maplePlusActive)
                   ? 'border-amber-500/35 bg-amber-500/15 text-amber-800 hover:bg-amber-500/25 dark:border-amber-400/35 dark:bg-amber-400/15 dark:text-amber-300 dark:hover:bg-amber-400/25'
                   : 'border-[#E25303]/30 bg-[#FFF3EC] text-[#E25303] hover:bg-[#FFE6D8] dark:border-amber-400/30 dark:bg-[#381402] dark:text-amber-300 dark:hover:bg-[#491B03]'
               }`}
             >
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{account.maplePlusActive ? 'Maple+' : 'Subscribe'}</span>
+              <MaplePlusBadge sizeClassName="h-[18px] w-[18px]" />
+              <span>{(account.maplePlus ?? account.maplePlusActive) ? 'Maple+' : 'Subscribe'}</span>
             </button>
             {isStaff && (
               <button
@@ -1262,15 +1261,15 @@ export function AccountPage() {
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-amber-50/70 p-4 dark:border-amber-400/25 dark:bg-[#2A1404]">
                   <div className="flex items-center gap-3">
-                    <MaplePlusBadge sizeClassName="h-7 w-7" />
+                    <MaplePlusBadge sizeClassName="h-9 w-9" />
                     <div>
                       <p className="text-xs font-bold text-slate-950 dark:text-white">
-                        {account.maplePlusActive
+                        {(account.maplePlus ?? account.maplePlusActive)
                           ? `Maple+ Active (${account.maplePlusPlanId?.toUpperCase() ?? 'PLUS'})`
                           : 'Maple+ Membership'}
                       </p>
                       <p className="text-[11px] text-slate-600 dark:text-[#E8C5B3]">
-                        {account.maplePlusActive && account.maplePlusExpiresAtIso
+                        {(account.maplePlus ?? account.maplePlusActive) && account.maplePlusExpiresAtIso
                           ? `Active until ${new Date(account.maplePlusExpiresAtIso).toLocaleDateString()}`
                           : 'Unlock your Special Icon, Store Discount, Weekly Emotes, Discord Rank, Cosmetics & Early Access.'}
                       </p>
@@ -1281,7 +1280,7 @@ export function AccountPage() {
                     onClick={openMaplePlusModal}
                     className="rounded-lg bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-amber-400 dark:text-[#1D0B02] dark:hover:bg-amber-300"
                   >
-                    {account.maplePlusActive ? 'Extend Maple+' : 'Subscribe to Maple+'}
+                    {(account.maplePlus ?? account.maplePlusActive) ? 'Extend Maple+' : 'Subscribe to Maple+'}
                   </button>
                 </div>
 

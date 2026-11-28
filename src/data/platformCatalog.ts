@@ -145,11 +145,11 @@ export const MAPLE_SHARDS_BUNDLES: ShardsBundle[] = [
 
 export const MAPLE_PLUS_PLANS: MaplePlusPlan[] = [
   {
-    id: '1m',
-    label: '1 Month',
-    months: 1,
+    id: '3m',
+    label: '3 Months',
+    months: 3,
     monthlyPriceUsd: 5.99,
-    totalPriceUsd: 5.99,
+    totalPriceUsd: 17.97,
   },
   {
     id: '6m',

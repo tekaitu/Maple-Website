@@ -2608,46 +2608,50 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
           'Content-Type': 'application/json',
           'X-Requested-With': 'maple-web',
         },
-        body: JSON.stringify({planId: '1m'}),
+        body: JSON.stringify({planId: '3m'}),
       });
       assert.equal(guestSub.status, 401);
 
       const invalidPlan = await apiFetch(url, playerJar, '/api/v1/maple-plus/subscribe', {
         method: 'POST',
-        body: JSON.stringify({planId: '99m'}),
+        body: JSON.stringify({planId: '1m'}),
       });
       assert.equal(invalidPlan.status, 400);
 
-      const sub1m = await apiFetch(url, playerJar, '/api/v1/maple-plus/subscribe', {
+      const sub3m = await apiFetch(url, playerJar, '/api/v1/maple-plus/subscribe', {
         method: 'POST',
-        body: JSON.stringify({planId: '1m'}),
+        body: JSON.stringify({planId: '3m'}),
       });
-      assert.equal(sub1m.status, 200);
-      const acct1m = sub1m.json.account as {
+      assert.equal(sub3m.status, 200);
+      const acct3m = sub3m.json.account as {
+        maplePlus: boolean;
         maplePlusActive: boolean;
         maplePlusPlanId: string | null;
         maplePlusExpiresAtIso: string | null;
       };
-      assert.equal(acct1m.maplePlusActive, true);
-      assert.equal(acct1m.maplePlusPlanId, '1m');
-      assert.ok(acct1m.maplePlusExpiresAtIso);
-      const exp1m = Date.parse(acct1m.maplePlusExpiresAtIso!);
+      assert.equal(acct3m.maplePlus, true);
+      assert.equal(acct3m.maplePlusActive, true);
+      assert.equal(acct3m.maplePlusPlanId, '3m');
+      assert.ok(acct3m.maplePlusExpiresAtIso);
+      const exp3m = Date.parse(acct3m.maplePlusExpiresAtIso!);
 
       const sub6m = await apiFetch(url, playerJar, '/api/v1/maple-plus/subscribe', {
         method: 'POST',
         body: JSON.stringify({planId: '6m'}),
       });
       assert.equal(sub6m.status, 200);
-      const acct6m = sub6m.json.account as typeof acct1m;
+      const acct6m = sub6m.json.account as typeof acct3m;
+      assert.equal(acct6m.maplePlus, true);
       assert.equal(acct6m.maplePlusPlanId, '6m');
-      assert.ok(Date.parse(acct6m.maplePlusExpiresAtIso!) > exp1m);
+      assert.ok(Date.parse(acct6m.maplePlusExpiresAtIso!) > exp3m);
 
       const sub12m = await apiFetch(url, playerJar, '/api/v1/maple-plus/subscribe', {
         method: 'POST',
         body: JSON.stringify({planId: '12m'}),
       });
       assert.equal(sub12m.status, 200);
-      assert.equal((sub12m.json.account as typeof acct1m).maplePlusPlanId, '12m');
+      assert.equal((sub12m.json.account as typeof acct3m).maplePlus, true);
+      assert.equal((sub12m.json.account as typeof acct3m).maplePlusPlanId, '12m');
 
       const paymentsRes = await apiFetch(url, rootJar, '/api/v1/staff/payments');
       assert.equal(paymentsRes.status, 200);
@@ -2658,11 +2662,18 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         .map((p) => [p.bundleId, p.amountCents, p.shardsAmount]);
       assert.deepEqual(recordedPrices.sort(), [
         ['maple-plus-12m', 4788, 0],
-        ['maple-plus-1m', 599, 0],
+        ['maple-plus-3m', 1797, 0],
         ['maple-plus-6m', 3234, 0],
       ]);
 
-      // 7. Admin can revoke & grant Maple+ on a player directly from Panel
+      // 7. Admin can revoke & grant Maple+ and Leaf's manually without recording USD received (Tebex handles real payments)
+      const overviewBeforeGrants = await apiFetch(url, rootJar, '/api/v1/staff/overview');
+      assert.equal(overviewBeforeGrants.status, 200);
+      const statsBefore = overviewBeforeGrants.json.stats as {
+        completedRevenueCents: number;
+        completedPaymentsCount: number;
+      };
+
       const staffRevokePlus = await apiFetch(
         url,
         rootJar,
@@ -2673,6 +2684,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         },
       );
       assert.equal(staffRevokePlus.status, 200);
+      assert.equal((staffRevokePlus.json.player as {maplePlus: boolean}).maplePlus, false);
       assert.equal(
         (staffRevokePlus.json.player as {maplePlusActive: boolean}).maplePlusActive,
         false,
@@ -2684,14 +2696,71 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         `/api/v1/staff/players/${playerUserId}`,
         {
           method: 'PATCH',
-          body: JSON.stringify({maplePlusAction: 'grant_12m'}),
+          body: JSON.stringify({maplePlusAction: 'grant_3m', shardsDelta: 500, shardsReason: 'Staff gift'}),
         },
       );
       assert.equal(staffGrantPlus.status, 200);
+      assert.equal((staffGrantPlus.json.player as {maplePlus: boolean}).maplePlus, true);
       assert.equal(
         (staffGrantPlus.json.player as {maplePlusActive: boolean}).maplePlusActive,
         true,
       );
+
+      const manualPayRes = await apiFetch(url, rootJar, '/api/v1/staff/payments', {
+        method: 'POST',
+        body: JSON.stringify({
+          playerIdentifier: 'NormalPlayer',
+          bundleId: 'bundle-starter',
+          bundleName: 'Starter Bundle',
+          shardsAmount: 250,
+          amountCents: 999,
+          currency: 'USD',
+          provider: 'manual_grant',
+          status: 'completed',
+          notes: 'Manual grant should zero USD',
+        }),
+      });
+      assert.equal(manualPayRes.status, 201);
+      const manualPayment = manualPayRes.json.payment as {amountCents: number; currency: string};
+      assert.equal(manualPayment.amountCents, 0);
+      assert.equal(manualPayment.currency, 'NONE');
+
+      const overviewAfterGrants = await apiFetch(url, rootJar, '/api/v1/staff/overview');
+      assert.equal(overviewAfterGrants.status, 200);
+      const statsAfterGrants = overviewAfterGrants.json.stats as {
+        completedRevenueCents: number;
+        completedPaymentsCount: number;
+      };
+      assert.equal(statsAfterGrants.completedRevenueCents, statsBefore.completedRevenueCents);
+      assert.equal(statsAfterGrants.completedPaymentsCount, statsBefore.completedPaymentsCount);
+
+      const tebexPayRes = await apiFetch(url, rootJar, '/api/v1/staff/payments', {
+        method: 'POST',
+        body: JSON.stringify({
+          playerIdentifier: 'NormalPlayer',
+          bundleId: 'bundle-starter',
+          bundleName: 'Starter Bundle',
+          shardsAmount: 250,
+          amountCents: 499,
+          currency: 'USD',
+          provider: 'tebex',
+          paymentMethod: 'tebex',
+          status: 'completed',
+          notes: 'Tebex checkout',
+        }),
+      });
+      assert.equal(tebexPayRes.status, 201);
+      const tebexPayment = tebexPayRes.json.payment as {amountCents: number; currency: string};
+      assert.equal(tebexPayment.amountCents, 499);
+      assert.equal(tebexPayment.currency, 'USD');
+
+      const overviewAfterTebex = await apiFetch(url, rootJar, '/api/v1/staff/overview');
+      const statsAfterTebex = overviewAfterTebex.json.stats as {
+        completedRevenueCents: number;
+        completedPaymentsCount: number;
+      };
+      assert.equal(statsAfterTebex.completedRevenueCents, statsBefore.completedRevenueCents + 499);
+      assert.equal(statsAfterTebex.completedPaymentsCount, statsBefore.completedPaymentsCount + 1);
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
       await db.close();

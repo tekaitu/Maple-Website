@@ -84,15 +84,15 @@ export function MaplePlusModal() {
         }
       }}
     >
-      <div className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-[#F5DDD0] bg-[#FFF8F4] text-slate-900 shadow-2xl dark:border-[#4A1C08] dark:bg-[#1E0A02] dark:text-white">
+      <div className="relative w-full max-w-2xl overflow-hidden rounded-2xl border border-[#F5DDD0] bg-[#FFF8F4] text-slate-900 shadow-2xl dark:border-[#4A1C08] dark:bg-[#1E0A02] dark:text-white">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#F5DDD0] bg-gradient-to-r from-[#FFF0E5] via-[#FFF8F4] to-[#FEF3C7]/60 px-6 py-4 dark:border-[#4A1C08] dark:from-[#2C1005] dark:via-[#1E0A02] dark:to-[#3A1905]">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10">
               <img
                 src={siteConfig.assets.maplePlusIcon}
                 alt="Maple+"
-                className="h-7 w-7 object-contain"
+                className="h-9 w-9 object-contain"
               />
             </div>
             <div>
@@ -103,7 +103,7 @@ export function MaplePlusModal() {
                 >
                   Maple+
                 </h2>
-                {account?.maplePlusActive && (
+                {(account?.maplePlus ?? account?.maplePlusActive) && (
                   <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                     Active
                   </span>
@@ -129,8 +129,12 @@ export function MaplePlusModal() {
 
         {/* Body */}
         <div className="space-y-5 p-6">
-          {/* Plan selector matching the 3-card radio stack */}
-          <div role="radiogroup" aria-label="Maple+ Subscription Plans" className="space-y-2.5">
+          {/* Vertical 3-card radio selector */}
+          <div
+            role="radiogroup"
+            aria-label="Maple+ Subscription Plans"
+            className="grid grid-cols-1 gap-3 sm:grid-cols-3"
+          >
             {MAPLE_PLUS_PLANS.map((plan) => {
               const isSelected = plan.id === selectedPlan.id;
               return (
@@ -140,7 +144,7 @@ export function MaplePlusModal() {
                   role="radio"
                   aria-checked={isSelected}
                   onClick={() => setSelectedPlanId(plan.id)}
-                  className={`flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left transition-all ${
+                  className={`flex h-full flex-col justify-between gap-4 rounded-xl border p-4 text-left transition-all ${
                     isSelected
                       ? 'border-amber-500 bg-amber-500/12 shadow-[0_0_0_1px_rgba(245,158,11,0.35)] dark:border-amber-400 dark:bg-amber-500/15'
                       : plan.popular
@@ -148,63 +152,64 @@ export function MaplePlusModal() {
                         : 'border-[#EAD4C6] bg-white/85 hover:border-[#D99B72] dark:border-[#4A1C08] dark:bg-[#260E04]/80 dark:hover:border-[#7B3516]'
                   }`}
                 >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span
-                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition ${
-                        isSelected
-                          ? 'border-amber-500 dark:border-amber-400'
-                          : 'border-[#C69C84] dark:border-[#7B4B34]'
-                      }`}
-                    >
-                      {isSelected && (
-                        <span className="h-2.5 w-2.5 rounded-full bg-amber-500 dark:bg-amber-400" />
-                      )}
-                    </span>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-slate-900 dark:text-white">
-                        {plan.label}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition ${
+                          isSelected
+                            ? 'border-amber-500 dark:border-amber-400'
+                            : 'border-[#C69C84] dark:border-[#7B4B34]'
+                        }`}
+                      >
+                        {isSelected && (
+                          <span className="h-2.5 w-2.5 rounded-full bg-amber-500 dark:bg-amber-400" />
+                        )}
                       </span>
-                      {plan.popular && (
-                        <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider text-amber-700 uppercase dark:bg-amber-500/25 dark:text-amber-300">
-                          POPULAR
-                        </span>
-                      )}
-                      {isSelected && account?.maplePlusActive && (
-                        <span className="text-[11px] font-medium text-[#8C5A3E] dark:text-[#CFA38C]">
+
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        {plan.popular && (
+                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider text-amber-700 uppercase dark:bg-amber-500/25 dark:text-amber-300">
+                            POPULAR
+                          </span>
+                        )}
+                        {plan.discountBadge && (
+                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-amber-700 dark:bg-amber-500/25 dark:text-amber-300">
+                            {plan.discountBadge}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <p className="text-base font-extrabold text-slate-900 dark:text-white">
+                        {plan.label}
+                      </p>
+                      {isSelected && (account?.maplePlus ?? account?.maplePlusActive) && (
+                        <p className="mt-0.5 text-[11px] font-medium text-[#8C5A3E] dark:text-[#CFA38C]">
                           Selected
-                        </span>
+                        </p>
                       )}
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-2.5">
-                    {plan.discountBadge && (
-                      <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-amber-700 dark:bg-amber-500/25 dark:text-amber-300">
-                        {plan.discountBadge}
+                  <div className="border-t border-[#EAD4C6]/70 pt-3 dark:border-white/[0.08]">
+                    <div className="flex items-baseline gap-1">
+                      <span
+                        className={`text-xl font-extrabold tabular-nums ${
+                          isSelected
+                            ? 'text-amber-700 dark:text-amber-300'
+                            : 'text-slate-900 dark:text-white'
+                        }`}
+                      >
+                        {formatUsdPrice(plan.monthlyPriceUsd)}
                       </span>
-                    )}
-                    <div className="text-right">
-                      <div className="flex items-baseline justify-end gap-1">
-                        <span
-                          className={`text-sm font-extrabold tabular-nums ${
-                            isSelected
-                              ? 'text-amber-700 dark:text-amber-300'
-                              : 'text-slate-900 dark:text-white'
-                          }`}
-                        >
-                          {formatUsdPrice(plan.monthlyPriceUsd)}
-                        </span>
-                        <span className="text-xs text-[#6B3E26] dark:text-[#CFA38C]">
-                          / per month
-                        </span>
-                      </div>
-                      {plan.months > 1 && (
-                        <p className="text-[11px] tabular-nums text-[#8C5A3E] dark:text-[#B9876E]">
-                          {formatUsdPrice(plan.totalPriceUsd)} total
-                        </p>
-                      )}
+                      <span className="text-xs text-[#6B3E26] dark:text-[#CFA38C]">
+                        / per month
+                      </span>
                     </div>
+                    <p className="mt-0.5 text-[11px] tabular-nums text-[#8C5A3E] dark:text-[#B9876E]">
+                      {formatUsdPrice(plan.totalPriceUsd)} total
+                    </p>
                   </div>
                 </button>
               );
@@ -263,13 +268,13 @@ export function MaplePlusModal() {
                 src={siteConfig.assets.maplePlusIcon}
                 alt=""
                 aria-hidden="true"
-                className="h-4 w-4 object-contain brightness-0 invert"
+                className="h-5 w-5 object-contain brightness-0 invert"
               />
               {submitting
                 ? 'Activating…'
                 : !account
                   ? 'Sign In to Subscribe'
-                  : account.maplePlusActive
+                  : (account.maplePlus ?? account.maplePlusActive)
                     ? `Extend Maple+ · ${formatUsdPrice(selectedPlan.totalPriceUsd)}`
                     : `Subscribe · ${formatUsdPrice(selectedPlan.totalPriceUsd)}`}
             </button>

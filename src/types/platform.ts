@@ -79,7 +79,7 @@ export interface LinkedMinecraftIdentity {
 
 export type MapleUserRole = 'player' | 'moderator' | 'staff' | 'admin';
 export type MapleAccountStatus = 'active' | 'suspended' | 'banned';
-export type MaplePlusPlanId = '1m' | '6m' | '12m';
+export type MaplePlusPlanId = '3m' | '6m' | '12m';
 
 export interface MaplePlusPlan {
   id: MaplePlusPlanId;
@@ -109,6 +109,7 @@ export interface MapleAccount {
   role: MapleUserRole;
   accountStatus: MapleAccountStatus;
   betaAccess: boolean;
+  maplePlus?: boolean;
   maplePlusActive: boolean;
   maplePlusPlanId: MaplePlusPlanId | null;
   maplePlusExpiresAtIso: string | null;
@@ -180,6 +181,7 @@ export interface StaffPlayerSummary {
   role: MapleUserRole;
   accountStatus: MapleAccountStatus;
   betaAccess: boolean;
+  maplePlus?: boolean;
   maplePlusActive: boolean;
   maplePlusPlanId: MaplePlusPlanId | null;
   maplePlusExpiresAtIso: string | null;

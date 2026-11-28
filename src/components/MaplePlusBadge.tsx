@@ -7,7 +7,7 @@ interface MaplePlusBadgeProps {
 
 export function MaplePlusBadge({
   className = '',
-  sizeClassName = 'h-4 w-4',
+  sizeClassName = 'h-5 w-5',
 }: MaplePlusBadgeProps) {
   return (
     <img

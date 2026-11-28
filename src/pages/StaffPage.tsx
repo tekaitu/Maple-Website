@@ -40,9 +40,38 @@ import type {
 
 type StaffSection = 'payments' | 'players' | 'support' | 'audit' | 'access';
 
+const MANUAL_GRANT_PROVIDERS = new Set([
+  'manual',
+  'manual_grant',
+  'staff_adjustment',
+  'staff_grant',
+  'grant',
+]);
+
+const MANUAL_GRANT_METHODS = new Set(['manual', 'staff_panel', 'staff_grant', 'grant']);
+
+function isManualGrantPayment(
+  p: Pick<StaffPaymentRecord, 'currency' | 'provider' | 'paymentMethod'>,
+): boolean {
+  return (
+    p.currency.toUpperCase() === 'NONE' ||
+    MANUAL_GRANT_PROVIDERS.has(p.provider.trim().toLowerCase()) ||
+    MANUAL_GRANT_METHODS.has((p.paymentMethod ?? '').trim().toLowerCase())
+  );
+}
+
 function formatMoney(cents: number, currency: string): string {
   const amount = cents / 100;
   return `${currency} ${amount.toFixed(2)}`;
+}
+
+function formatPaymentAmount(
+  p: Pick<StaffPaymentRecord, 'amountCents' | 'currency' | 'provider' | 'paymentMethod'>,
+): string {
+  if (isManualGrantPayment(p)) {
+    return 'Manual Grant (No USD)';
+  }
+  return formatMoney(p.amountCents, p.currency);
 }
 
 export function StaffPage() {
@@ -73,10 +102,10 @@ export function StaffPage() {
       activeShardsDiscount.activePercent,
     ).toFixed(2),
   );
-  const [newPayProvider, setNewPayProvider] = useState('stripe');
+  const [newPayProvider, setNewPayProvider] = useState('tebex');
   const [newPayTxId, setNewPayTxId] = useState('');
   const [newPayPayerEmail, setNewPayPayerEmail] = useState('');
-  const [newPayMethod, setNewPayMethod] = useState('card');
+  const [newPayMethod, setNewPayMethod] = useState('tebex');
   const [newPayStatus, setNewPayStatus] = useState<PaymentStatus>('completed');
   const [newPayNotes, setNewPayNotes] = useState('');
 
@@ -315,7 +344,10 @@ export function StaffPage() {
     setActionFeedback(null);
     try {
       const bundle = MAPLE_SHARDS_BUNDLES.find((b) => b.id === newPayBundleId);
-      const amountCents = Math.round((Number.parseFloat(newPayAmountUsd) || 0) * 100);
+      const isManualGrant = MANUAL_GRANT_PROVIDERS.has(newPayProvider.trim().toLowerCase());
+      const amountCents = isManualGrant
+        ? 0
+        : Math.round((Number.parseFloat(newPayAmountUsd) || 0) * 100);
       const res = await mapleApiRequest<{payment: StaffPaymentRecord}>('/api/v1/staff/payments', {
         method: 'POST',
         body: JSON.stringify({
@@ -324,11 +356,11 @@ export function StaffPage() {
           bundleName: bundle?.name ? `${bundle.name} Bundle` : "Custom Maple Leaf's Bundle",
           shardsAmount: Number.parseInt(newPayShards, 10) || 0,
           amountCents,
-          currency: 'USD',
+          currency: isManualGrant ? 'NONE' : 'USD',
           provider: newPayProvider,
           providerTxId: newPayTxId || undefined,
           payerEmail: newPayPayerEmail || undefined,
-          paymentMethod: newPayMethod || undefined,
+          paymentMethod: isManualGrant ? 'manual' : newPayMethod || undefined,
           status: newPayStatus,
           notes: newPayNotes || undefined,
         }),
@@ -358,7 +390,7 @@ export function StaffPage() {
     staffNote?: string | null;
     shardsDelta?: number;
     shardsReason?: string;
-    maplePlusAction?: 'grant_1m' | 'grant_6m' | 'grant_12m' | 'revoke';
+    maplePlusAction?: 'grant_3m' | 'grant_6m' | 'grant_12m' | 'revoke';
   }) => {
     if (!selectedPlayer) return;
     setBusy(true);
@@ -571,7 +603,7 @@ export function StaffPage() {
           <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#2E1001]/90">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
-                Completed Revenue
+                Completed Tebex Revenue
               </p>
               <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white">
                 {formatMoney(overview.completedRevenueCents, 'USD')}
@@ -732,12 +764,14 @@ export function StaffPage() {
                         const b = MAPLE_SHARDS_BUNDLES.find((x) => x.id === e.target.value);
                         if (b) {
                           setNewPayShards(String(b.totalShards));
-                          setNewPayAmountUsd(
-                            calculateDiscountedUsd(
-                              b.basePriceUsd,
-                              activeShardsDiscount.activePercent,
-                            ).toFixed(2),
-                          );
+                          if (!MANUAL_GRANT_PROVIDERS.has(newPayProvider.trim().toLowerCase())) {
+                            setNewPayAmountUsd(
+                              calculateDiscountedUsd(
+                                b.basePriceUsd,
+                                activeShardsDiscount.activePercent,
+                              ).toFixed(2),
+                            );
+                          }
                         }
                       }}
                       className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
@@ -762,24 +796,57 @@ export function StaffPage() {
                       placeholder="Maple Leaf's amount"
                       className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
                     />
+                    <select
+                      value={newPayProvider}
+                      onChange={(e) => {
+                        const nextProvider = e.target.value;
+                        setNewPayProvider(nextProvider);
+                        if (MANUAL_GRANT_PROVIDERS.has(nextProvider)) {
+                          setNewPayAmountUsd('0.00');
+                          setNewPayMethod('manual');
+                        } else {
+                          const b = MAPLE_SHARDS_BUNDLES.find((x) => x.id === newPayBundleId);
+                          if (b) {
+                            setNewPayAmountUsd(
+                              calculateDiscountedUsd(
+                                b.basePriceUsd,
+                                activeShardsDiscount.activePercent,
+                              ).toFixed(2),
+                            );
+                          }
+                          if (newPayMethod === 'manual') {
+                            setNewPayMethod(nextProvider === 'tebex' ? 'tebex' : 'card');
+                          }
+                        }
+                      }}
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    >
+                      <option value="tebex">Tebex Checkout (Paid USD)</option>
+                      <option value="manual_grant">Manual Grant (No USD Received)</option>
+                      <option value="stripe">Stripe (Legacy)</option>
+                      <option value="paypal">PayPal (Legacy)</option>
+                    </select>
                     <input
                       type="number"
                       step="0.01"
-                      value={newPayAmountUsd}
+                      disabled={MANUAL_GRANT_PROVIDERS.has(newPayProvider.trim().toLowerCase())}
+                      value={
+                        MANUAL_GRANT_PROVIDERS.has(newPayProvider.trim().toLowerCase())
+                          ? '0.00'
+                          : newPayAmountUsd
+                      }
                       onChange={(e) => setNewPayAmountUsd(e.target.value)}
-                      placeholder="Amount USD (e.g. 9.99)"
-                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
-                    />
-                    <input
-                      value={newPayProvider}
-                      onChange={(e) => setNewPayProvider(e.target.value)}
-                      placeholder="Provider (stripe/paypal/manual)"
-                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      placeholder={
+                        MANUAL_GRANT_PROVIDERS.has(newPayProvider.trim().toLowerCase())
+                          ? '0.00 (No USD for manual grants)'
+                          : 'Amount USD (e.g. 9.99)'
+                      }
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-950 disabled:opacity-55 dark:border-white/15 dark:bg-[#160701] dark:text-white"
                     />
                     <input
                       value={newPayTxId}
                       onChange={(e) => setNewPayTxId(e.target.value)}
-                      placeholder="External Tx ID"
+                      placeholder="External Tebex Tx ID"
                       className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
                     />
                     <input
@@ -791,7 +858,7 @@ export function StaffPage() {
                     <input
                       value={newPayMethod}
                       onChange={(e) => setNewPayMethod(e.target.value)}
-                      placeholder="Payment method (card/paypal)"
+                      placeholder="Payment method (tebex/manual)"
                       className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
                     />
                     <select
@@ -807,7 +874,7 @@ export function StaffPage() {
                     <input
                       value={newPayNotes}
                       onChange={(e) => setNewPayNotes(e.target.value)}
-                      placeholder="Internal staff notes"
+                      placeholder="Internal staff notes (manual grants do not record USD)"
                       className="sm:col-span-2 rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
                     />
                     <button
@@ -815,7 +882,7 @@ export function StaffPage() {
                       disabled={busy}
                       className="rounded-lg bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-white dark:text-black"
                     >
-                      Save Payment Record
+                      Save Record
                     </button>
                   </form>
                 )}
@@ -875,7 +942,7 @@ export function StaffPage() {
                                   {p.shardsAmount.toLocaleString()}
                                 </td>
                                 <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-slate-950 dark:text-white">
-                                  {formatMoney(p.amountCents, p.currency)}
+                                  {formatPaymentAmount(p)}
                                 </td>
                                 <td className="px-3.5 py-2.5 font-mono text-[11px] font-semibold uppercase text-slate-700 dark:text-[#F4D9CA]">
                                   {p.status}
@@ -934,7 +1001,7 @@ export function StaffPage() {
                           <div>
                             <dt className="text-slate-500 dark:text-[#C99B83]">Amount</dt>
                             <dd className="font-mono font-bold tabular-nums text-slate-950 dark:text-white">
-                              {formatMoney(selectedPayment.amountCents, selectedPayment.currency)}
+                              {formatPaymentAmount(selectedPayment)}
                             </dd>
                           </div>
                           <div>
@@ -1072,7 +1139,9 @@ export function StaffPage() {
                             <td className="px-3.5 py-2.5">
                               <p className="inline-flex items-center gap-1.5 font-semibold text-slate-950 dark:text-white">
                                 <span>{pl.minecraftUsername ?? `@${pl.handle}`}</span>
-                                {pl.maplePlusActive && <MaplePlusBadge sizeClassName="h-4 w-4" />}
+                                {(pl.maplePlus ?? pl.maplePlusActive) && (
+                                  <MaplePlusBadge sizeClassName="h-5 w-5" />
+                                )}
                               </p>
                               <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
                                 {pl.minecraftUsername ? `@${pl.handle} · ` : ''}
@@ -1111,8 +1180,8 @@ export function StaffPage() {
                               <span>
                                 {selectedPlayer.minecraftUsername ?? `@${selectedPlayer.handle}`}
                               </span>
-                              {selectedPlayer.maplePlusActive && (
-                                <MaplePlusBadge sizeClassName="h-5 w-5" />
+                              {(selectedPlayer.maplePlus ?? selectedPlayer.maplePlusActive) && (
+                                <MaplePlusBadge sizeClassName="h-6 w-6" />
                               )}
                             </h2>
                             <p className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
@@ -1202,7 +1271,8 @@ export function StaffPage() {
                                 <span>Maple+ Membership</span>
                               </p>
                               <p className="mt-0.5 text-[11px] text-slate-600 dark:text-[#E8C5B3]">
-                                {selectedPlayer.maplePlusActive && selectedPlayer.maplePlusExpiresAtIso
+                                {(selectedPlayer.maplePlus ?? selectedPlayer.maplePlusActive) &&
+                                selectedPlayer.maplePlusExpiresAtIso
                                   ? `Active (${selectedPlayer.maplePlusPlanId?.toUpperCase() ?? 'PLUS'}) until ${new Date(selectedPlayer.maplePlusExpiresAtIso).toLocaleDateString()}`
                                   : 'Not subscribed'}
                               </p>
@@ -1212,10 +1282,10 @@ export function StaffPage() {
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={() => void handleUpdatePlayer({maplePlusAction: 'grant_1m'})}
+                              onClick={() => void handleUpdatePlayer({maplePlusAction: 'grant_3m'})}
                               className="rounded-lg border border-amber-600/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-400/30 dark:bg-[#381402] dark:text-amber-200"
                             >
-                              Grant 1M
+                              Grant 3M
                             </button>
                             <button
                               type="button"
@@ -1233,7 +1303,7 @@ export function StaffPage() {
                             >
                               Grant 12M
                             </button>
-                            {selectedPlayer.maplePlusActive && (
+                            {(selectedPlayer.maplePlus ?? selectedPlayer.maplePlusActive) && (
                               <button
                                 type="button"
                                 disabled={busy}

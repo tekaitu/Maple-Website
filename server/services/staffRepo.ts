@@ -42,6 +42,7 @@ export interface StaffPlayerSummary {
   role: MapleUserRole;
   accountStatus: MapleAccountStatus;
   betaAccess: boolean;
+  maplePlus: boolean;
   maplePlusActive: boolean;
   maplePlusPlanId: MaplePlusPlanId | null;
   maplePlusExpiresAtIso: string | null;
@@ -281,9 +282,26 @@ export async function getStaffOverview(db: MapleDatabase): Promise<StaffOverview
   }>(
     `SELECT
        COUNT(*) AS total_count,
-       SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed_count,
+       SUM(
+         CASE
+           WHEN status = 'completed'
+             AND LOWER(COALESCE(provider, '')) NOT IN ('manual', 'manual_grant', 'staff_adjustment', 'staff_grant', 'grant')
+             AND LOWER(COALESCE(payment_method, '')) NOT IN ('manual', 'staff_panel', 'staff_grant', 'grant')
+           THEN 1 ELSE 0
+         END
+       ) AS completed_count,
        SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending_count,
-       COALESCE(SUM(CASE WHEN status = 'completed' THEN amount_cents ELSE 0 END), 0) AS revenue_cents
+       COALESCE(
+         SUM(
+           CASE
+             WHEN status = 'completed'
+               AND LOWER(COALESCE(provider, '')) NOT IN ('manual', 'manual_grant', 'staff_adjustment', 'staff_grant', 'grant')
+               AND LOWER(COALESCE(payment_method, '')) NOT IN ('manual', 'staff_panel', 'staff_grant', 'grant')
+             THEN amount_cents ELSE 0
+           END
+         ),
+         0
+       ) AS revenue_cents
      FROM payment_records`,
   );
 
@@ -298,7 +316,7 @@ export async function getStaffOverview(db: MapleDatabase): Promise<StaffOverview
   );
 
   const maplePlusCount = await db.queryOne<{cnt: number | string}>(
-    `SELECT COUNT(*) AS cnt FROM maple_users WHERE maple_plus_expires_at IS NOT NULL AND maple_plus_expires_at > $1`,
+    `SELECT COUNT(*) AS cnt FROM maple_users WHERE maple_plus = 1 AND (maple_plus_expires_at IS NULL OR maple_plus_expires_at > $1)`,
     [new Date().toISOString()],
   );
 
@@ -329,6 +347,7 @@ interface PlayerSummaryRow extends Record<string, unknown> {
   role: string;
   account_status: string;
   beta_access: number | boolean;
+  maple_plus: number | boolean;
   maple_plus_plan_id: string | null;
   maple_plus_expires_at: string | null;
   shards_balance: number;
@@ -345,7 +364,7 @@ interface PlayerSummaryRow extends Record<string, unknown> {
 }
 
 function mapPlayerSummary(row: PlayerSummaryRow): StaffPlayerSummary {
-  const maplePlusActive = isMaplePlusActive(row.maple_plus_expires_at);
+  const maplePlusActive = isMaplePlusActive(row.maple_plus_expires_at, row.maple_plus);
   return {
     id: row.id,
     handle: row.handle,
@@ -354,6 +373,7 @@ function mapPlayerSummary(row: PlayerSummaryRow): StaffPlayerSummary {
     role: normalizeRole(row.role),
     accountStatus: normalizeAccountStatus(row.account_status),
     betaAccess: toBool(row.beta_access),
+    maplePlus: maplePlusActive,
     maplePlusActive,
     maplePlusPlanId: maplePlusActive ? normalizeMaplePlusPlanId(row.maple_plus_plan_id) : null,
     maplePlusExpiresAtIso: maplePlusActive ? row.maple_plus_expires_at : null,
@@ -378,7 +398,7 @@ export async function listPlayersForStaff(
   const rows = await db.queryAll<PlayerSummaryRow>(
     `SELECT
        u.id, u.handle, u.primary_email, u.email_verified, u.role, u.account_status,
-       u.beta_access, u.maple_plus_plan_id, u.maple_plus_expires_at,
+       u.beta_access, u.maple_plus, u.maple_plus_plan_id, u.maple_plus_expires_at,
        u.shards_balance, u.pending_shards_balance, u.created_at, u.updated_at, u.staff_note,
        d.username AS discord_username, d.discord_user_id, d.guild_member_verified,
        m.current_username AS minecraft_username, m.minecraft_uuid,
@@ -419,7 +439,7 @@ export async function getPlayerDetailForStaff(
   const row = await db.queryOne<PlayerSummaryRow>(
     `SELECT
        u.id, u.handle, u.primary_email, u.email_verified, u.role, u.account_status,
-       u.beta_access, u.maple_plus_plan_id, u.maple_plus_expires_at,
+       u.beta_access, u.maple_plus, u.maple_plus_plan_id, u.maple_plus_expires_at,
        u.shards_balance, u.pending_shards_balance, u.created_at, u.updated_at, u.staff_note,
        d.username AS discord_username, d.discord_user_id, d.guild_member_verified,
        m.current_username AS minecraft_username, m.minecraft_uuid,
@@ -482,7 +502,7 @@ export async function updatePlayerByStaff(
     role?: MapleUserRole;
     accountStatus?: MapleAccountStatus;
     betaAccess?: boolean;
-    maplePlusAction?: 'grant_1m' | 'grant_6m' | 'grant_12m' | 'revoke';
+    maplePlusAction?: 'grant_3m' | 'grant_6m' | 'grant_12m' | 'revoke';
     staffNote?: string | null;
     shardsDelta?: number;
     shardsReason?: string;
@@ -495,13 +515,14 @@ export async function updatePlayerByStaff(
     role: string;
     account_status: string;
     beta_access: number | boolean;
+    maple_plus: number | boolean;
     maple_plus_plan_id: string | null;
     maple_plus_expires_at: string | null;
     shards_balance: number;
     staff_note: string | null;
   }>(
     `SELECT id, handle, primary_email, role, account_status, beta_access,
-            maple_plus_plan_id, maple_plus_expires_at, shards_balance, staff_note
+            maple_plus, maple_plus_plan_id, maple_plus_expires_at, shards_balance, staff_note
      FROM maple_users WHERE id = $1`,
     [params.targetUserId],
   );
@@ -544,13 +565,15 @@ export async function updatePlayerByStaff(
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
 
+  let nextMaplePlus = toBool(target.maple_plus) ? 1 : 0;
   let nextMaplePlusPlanId = target.maple_plus_plan_id;
   let nextMaplePlusExpiresAt = target.maple_plus_expires_at;
   if (params.maplePlusAction === 'revoke') {
+    nextMaplePlus = 0;
     nextMaplePlusPlanId = null;
     nextMaplePlusExpiresAt = null;
   } else if (
-    params.maplePlusAction === 'grant_1m' ||
+    params.maplePlusAction === 'grant_3m' ||
     params.maplePlusAction === 'grant_6m' ||
     params.maplePlusAction === 'grant_12m'
   ) {
@@ -558,6 +581,7 @@ export async function updatePlayerByStaff(
     const plan = MAPLE_PLUS_PLAN_CONFIG[planKey];
     const currentExpiryMs = target.maple_plus_expires_at ? Date.parse(target.maple_plus_expires_at) : 0;
     const baseMs = Number.isFinite(currentExpiryMs) && currentExpiryMs > nowMs ? currentExpiryMs : nowMs;
+    nextMaplePlus = 1;
     nextMaplePlusPlanId = plan.id;
     nextMaplePlusExpiresAt = new Date(baseMs + plan.durationDays * 86_400_000).toISOString();
   }
@@ -566,14 +590,15 @@ export async function updatePlayerByStaff(
     await tx.execute(
       `UPDATE maple_users
        SET role = $1, account_status = $2, beta_access = $3, staff_note = $4,
-           shards_balance = $5, maple_plus_plan_id = $6, maple_plus_expires_at = $7, updated_at = $8
-       WHERE id = $9`,
+           shards_balance = $5, maple_plus = $6, maple_plus_plan_id = $7, maple_plus_expires_at = $8, updated_at = $9
+       WHERE id = $10`,
       [
         nextRole,
         nextStatus,
         nextBeta,
         nextNote,
         nextBalance,
+        nextMaplePlus,
         nextMaplePlusPlanId,
         nextMaplePlusExpiresAt,
         nowIso,
@@ -596,7 +621,7 @@ export async function updatePlayerByStaff(
            shards_amount, amount_cents, currency, provider, provider_tx_id,
            payer_email, payment_method, status, shards_credited, notes,
            reviewed_by_user_id, created_at, updated_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 'USD', 'staff_adjustment', NULL, NULL, 'staff_panel', 'completed', 1, $8, $9, $10, $11)`,
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 'NONE', 'staff_adjustment', NULL, NULL, 'staff_panel', 'completed', 1, $8, $9, $10, $11)`,
         [
           paymentId,
           target.id,
@@ -912,7 +937,13 @@ export async function createPaymentRecordByStaff(
   }
 
   const shardsAmount = Math.trunc(params.shardsAmount);
-  const amountCents = Math.max(0, Math.trunc(params.amountCents));
+  const normalizedProvider = (params.provider || 'manual').trim().toLowerCase();
+  const normalizedMethod = (params.paymentMethod || 'manual').trim().toLowerCase();
+  const isManualGrant =
+    ['manual', 'manual_grant', 'staff_adjustment', 'staff_grant', 'grant'].includes(
+      normalizedProvider,
+    ) || ['manual', 'staff_panel', 'staff_grant', 'grant'].includes(normalizedMethod);
+  const amountCents = isManualGrant ? 0 : Math.max(0, Math.trunc(params.amountCents));
   if (!Number.isFinite(shardsAmount) || shardsAmount === 0) {
     return {ok: false, status: 400, error: "Maple Leaf's amount must be a non-zero integer."};
   }
@@ -938,7 +969,7 @@ export async function createPaymentRecordByStaff(
         params.bundleName.trim().slice(0, 80) || "Maple Leaf's Bundle",
         shardsAmount,
         amountCents,
-        (params.currency || 'USD').trim().toUpperCase().slice(0, 8),
+        isManualGrant ? 'NONE' : (params.currency || 'USD').trim().toUpperCase().slice(0, 8),
         (params.provider || 'manual').trim().slice(0, 48),
         params.providerTxId?.trim().slice(0, 120) || null,
         params.payerEmail?.trim().slice(0, 160) || null,

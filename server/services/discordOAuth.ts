@@ -598,12 +598,14 @@ export async function syncMapleDiscordRoles(
   );
   const minecraftOwnershipVerified = Boolean(mcLink && toBoolFlag(mcLink.ownership_verified));
 
-  const userRow = await db.queryOne<{maple_plus_expires_at: string | null}>(
-    `SELECT maple_plus_expires_at FROM maple_users WHERE id = $1`,
-    [userId],
-  );
+  const userRow = await db.queryOne<{
+    maple_plus: number | boolean;
+    maple_plus_expires_at: string | null;
+  }>(`SELECT maple_plus, maple_plus_expires_at FROM maple_users WHERE id = $1`, [userId]);
+  const hasMaplePlusFlag = Boolean(userRow && toBoolFlag(userRow.maple_plus));
   const maplePlusActive = Boolean(
-    userRow?.maple_plus_expires_at && Date.parse(userRow.maple_plus_expires_at) > Date.now(),
+    hasMaplePlusFlag &&
+      (!userRow?.maple_plus_expires_at || Date.parse(userRow.maple_plus_expires_at) > Date.now()),
   );
 
   const roleIds = await resolveMapleDiscordRoleIds(config, fetchImpl);

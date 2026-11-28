@@ -12,7 +12,7 @@ import {
 
 export type MapleUserRole = 'player' | 'moderator' | 'staff' | 'admin';
 export type MapleAccountStatus = 'active' | 'suspended' | 'banned';
-export type MaplePlusPlanId = '1m' | '6m' | '12m';
+export type MaplePlusPlanId = '3m' | '6m' | '12m';
 
 export const MAPLE_PLUS_PLAN_CONFIG: Record<
   MaplePlusPlanId,
@@ -25,13 +25,13 @@ export const MAPLE_PLUS_PLAN_CONFIG: Record<
     bundleName: string;
   }
 > = {
-  '1m': {
-    id: '1m',
-    label: '1 Month',
-    months: 1,
-    durationDays: 30,
-    totalPriceCents: 599,
-    bundleName: 'Maple+ (1 Month)',
+  '3m': {
+    id: '3m',
+    label: '3 Months',
+    months: 3,
+    durationDays: 90,
+    totalPriceCents: 1797,
+    bundleName: 'Maple+ (3 Months)',
   },
   '6m': {
     id: '6m',
@@ -65,6 +65,7 @@ export interface AccountView {
   role: MapleUserRole;
   accountStatus: MapleAccountStatus;
   betaAccess: boolean;
+  maplePlus: boolean;
   maplePlusActive: boolean;
   maplePlusPlanId: MaplePlusPlanId | null;
   maplePlusExpiresAtIso: string | null;
@@ -109,6 +110,7 @@ interface UserRow extends Record<string, unknown> {
   role: string;
   account_status: string;
   beta_access: number | boolean;
+  maple_plus: number | boolean;
   maple_plus_plan_id: string | null;
   maple_plus_expires_at: string | null;
   shards_balance: number;
@@ -235,12 +237,20 @@ function normalizeGuildJoinStatus(raw: unknown, guildVerified: boolean): Discord
 }
 
 export function normalizeMaplePlusPlanId(raw: unknown): MaplePlusPlanId | null {
-  if (raw === '1m' || raw === '6m' || raw === '12m') return raw;
+  if (raw === '3m' || raw === '6m' || raw === '12m') return raw;
   return null;
 }
 
-export function isMaplePlusActive(expiresAtIso: string | null | undefined): boolean {
-  if (!expiresAtIso) return false;
+export function isMaplePlusActive(
+  expiresAtIso: string | null | undefined,
+  maplePlusFlag?: number | boolean | null,
+): boolean {
+  if (maplePlusFlag !== undefined && maplePlusFlag !== null && !toBool(maplePlusFlag)) {
+    return false;
+  }
+  if (!expiresAtIso) {
+    return maplePlusFlag !== undefined && maplePlusFlag !== null ? toBool(maplePlusFlag) : false;
+  }
   const parsed = Date.parse(expiresAtIso);
   return Number.isFinite(parsed) && parsed > Date.now();
 }
@@ -268,7 +278,7 @@ export async function getAccountViewByUserId(
 ): Promise<AccountView | null> {
   const user = await exec.queryOne<UserRow>(
     `SELECT id, handle, handle_lower, primary_email, primary_email_lower, email_verified,
-            role, account_status, beta_access, maple_plus_plan_id, maple_plus_expires_at,
+            role, account_status, beta_access, maple_plus, maple_plus_plan_id, maple_plus_expires_at,
             shards_balance, pending_shards_balance, created_at, updated_at
      FROM maple_users
      WHERE id = $1`,
@@ -302,7 +312,7 @@ export async function getAccountViewByUserId(
   );
 
   const discordGuildVerified = discordLink ? toBool(discordLink.guild_member_verified) : false;
-  const maplePlusActive = isMaplePlusActive(user.maple_plus_expires_at);
+  const maplePlusActive = isMaplePlusActive(user.maple_plus_expires_at, user.maple_plus);
   const maplePlusPlanId = maplePlusActive ? normalizeMaplePlusPlanId(user.maple_plus_plan_id) : null;
 
   return {
@@ -313,6 +323,7 @@ export async function getAccountViewByUserId(
     role: normalizeRole(user.role),
     accountStatus: normalizeStatus(user.account_status),
     betaAccess: toBool(user.beta_access),
+    maplePlus: maplePlusActive,
     maplePlusActive,
     maplePlusPlanId,
     maplePlusExpiresAtIso: maplePlusActive ? user.maple_plus_expires_at : null,
@@ -1517,7 +1528,7 @@ export async function subscribeMaplePlus(
 ): Promise<{ok: true; account: AccountView; planLabel: string} | {ok: false; status: number; error: string}> {
   const planId = normalizeMaplePlusPlanId(rawPlanId);
   if (!planId) {
-    return {ok: false, status: 400, error: 'Select a valid Maple+ subscription plan (1m, 6m, or 12m).'};
+    return {ok: false, status: 400, error: 'Select a valid Maple+ subscription plan (3m, 6m, or 12m).'};
   }
   const plan = MAPLE_PLUS_PLAN_CONFIG[planId];
 
@@ -1546,7 +1557,7 @@ export async function subscribeMaplePlus(
 
     await tx.execute(
       `UPDATE maple_users
-       SET maple_plus_plan_id = $1, maple_plus_expires_at = $2, updated_at = $3
+       SET maple_plus = 1, maple_plus_plan_id = $1, maple_plus_expires_at = $2, updated_at = $3
        WHERE id = $4`,
       [plan.id, nextExpiryIso, nowIso, user.id],
     );

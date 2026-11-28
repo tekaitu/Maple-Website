@@ -247,6 +247,14 @@ const MIGRATIONS: MigrationDefinition[] = [
       )`,
     ],
   },
+  {
+    version: '0008',
+    name: 'maple_plus_flag',
+    statements: () => [
+      `ALTER TABLE maple_users ADD COLUMN maple_plus INTEGER NOT NULL DEFAULT 0`,
+      `UPDATE maple_users SET maple_plus = 1 WHERE maple_plus_expires_at IS NOT NULL`,
+    ],
+  },
 ];
 
 async function ensureMigrationsTable(db: SqlExecutor): Promise<void> {
