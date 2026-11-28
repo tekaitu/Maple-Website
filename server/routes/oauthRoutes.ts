@@ -14,8 +14,10 @@ import {
 } from '../services/accountRepo.ts';
 import {
   buildDiscordAuthorizeUrl,
+  checkDiscordGuildMember,
   exchangeDiscordCodeForIdentity,
   joinMapleDiscordGuild,
+  syncMapleDiscordRoles,
 } from '../services/discordOAuth.ts';
 import type {DiscordGuildJoinOutcome, DiscordUserProfile} from '../services/discordOAuth.ts';
 import {
@@ -157,9 +159,10 @@ export function registerOAuthRoutes(
     db: MapleDatabase;
     csrfMiddleware: (req: Request, res: Response, next: NextFunction) => void;
     overrides?: OAuthProviderOverrides;
+    discordFetch?: typeof fetch;
   },
 ): void {
-  const {config, db, csrfMiddleware} = deps;
+  const {config, db, csrfMiddleware, discordFetch} = deps;
   const exchangeDiscord = deps.overrides?.exchangeDiscord ?? exchangeDiscordCodeForIdentity;
   const joinGuild = deps.overrides?.joinDiscordGuild ?? joinMapleDiscordGuild;
 
@@ -354,11 +357,43 @@ export function registerOAuthRoutes(
           return;
         }
 
-        const joinOutcome = await joinGuild(config, {
-          discordUserId: discordUser.discordUserId,
-          accessToken: discordUser.accessToken,
-          grantedScopes: discordUser.grantedScopes,
-        });
+        let joinOutcome: DiscordGuildJoinOutcome;
+        if (!deps.overrides?.joinDiscordGuild) {
+          const membership = await checkDiscordGuildMember(
+            config,
+            discordUser.discordUserId,
+            discordFetch,
+          );
+          if (membership === 'member') {
+            const hasGuildsJoinScope = Array.isArray(discordUser.grantedScopes)
+              ? discordUser.grantedScopes.includes('guilds.join')
+              : Boolean(discordUser.accessToken);
+            joinOutcome = {
+              status: 'already_member',
+              guildsJoinAuthorized: hasGuildsJoinScope,
+              guildMemberVerified: true,
+              notice:
+                'Discord account linked. You are already a member of the official Maple Discord server.',
+              error: null,
+            };
+          } else {
+            joinOutcome = await joinMapleDiscordGuild(
+              config,
+              {
+                discordUserId: discordUser.discordUserId,
+                accessToken: discordUser.accessToken,
+                grantedScopes: discordUser.grantedScopes,
+              },
+              discordFetch,
+            );
+          }
+        } else {
+          joinOutcome = await joinGuild(config, {
+            discordUserId: discordUser.discordUserId,
+            accessToken: discordUser.accessToken,
+            grantedScopes: discordUser.grantedScopes,
+          });
+        }
 
         await updateDiscordGuildJoinOutcome(db, {
           userId: linked.userId,
@@ -367,6 +402,10 @@ export function registerOAuthRoutes(
           guildJoinStatus: joinOutcome.status,
           guildJoinError: joinOutcome.error,
         });
+
+        await syncMapleDiscordRoles(db, config, linked.userId, {
+          fetchImpl: discordFetch,
+        }).catch(() => null);
 
         res
           .status(200)
@@ -613,6 +652,10 @@ export function registerOAuthRoutes(
             );
           return;
         }
+
+        await syncMapleDiscordRoles(db, config, linked.userId, {
+          fetchImpl: discordFetch,
+        }).catch(() => null);
 
         if (stateCheck.mode === 'login') {
           const session = await createSession(db, linked.userId, {

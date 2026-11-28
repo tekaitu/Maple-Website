@@ -81,12 +81,14 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     db,
     csrfMiddleware,
     mailerHooks: options.mailerHooks,
+    discordFetch: options.discordFetch,
   });
   registerOAuthRoutes(app, {
     config,
     db,
     csrfMiddleware,
     overrides: options.oauthOverrides,
+    discordFetch: options.discordFetch,
   });
   registerDiscordBotRoutes(app, {
     config,

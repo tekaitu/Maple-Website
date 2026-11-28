@@ -11,6 +11,7 @@ import {
   completeDiscordBotLinkSession,
   inspectDiscordBotLinkSession,
 } from '../services/discordBotRepo.ts';
+import {syncMapleDiscordRoles} from '../services/discordOAuth.ts';
 import {createRequireSessionMiddleware} from './authRoutes.ts';
 import type {AuthedRequest} from './authRoutes.ts';
 import {SESSION_COOKIE_NAME} from '../utils/cookies.ts';
@@ -141,6 +142,10 @@ export function registerDiscordBotRoutes(
           res.status(completed.status).json({error: completed.error});
           return;
         }
+
+        await syncMapleDiscordRoles(db, config, req.mapleSession!.userId, {
+          fetchImpl,
+        }).catch(() => null);
 
         res.json({
           ok: true,

@@ -197,6 +197,28 @@ const MIGRATIONS: MigrationDefinition[] = [
       `CREATE INDEX IF NOT EXISTS idx_discord_bot_link_sessions_expires_at ON discord_bot_link_sessions(expires_at)`,
     ],
   },
+  {
+    version: '0005',
+    name: 'admin_audit_logs',
+    statements: () => [
+      `CREATE TABLE IF NOT EXISTS admin_audit_logs (
+        id TEXT PRIMARY KEY,
+        actor_user_id TEXT NOT NULL,
+        actor_handle TEXT NOT NULL,
+        target_user_id TEXT NOT NULL,
+        target_handle TEXT NOT NULL,
+        action_type TEXT NOT NULL,
+        previous_balance INTEGER NOT NULL,
+        amount_removed INTEGER NOT NULL,
+        new_balance INTEGER NOT NULL,
+        reason TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_target_user_id ON admin_audit_logs(target_user_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_actor_user_id ON admin_audit_logs(actor_user_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_created_at ON admin_audit_logs(created_at)`,
+    ],
+  },
 ];
 
 async function ensureMigrationsTable(db: SqlExecutor): Promise<void> {

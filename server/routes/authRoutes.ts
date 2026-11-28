@@ -20,6 +20,7 @@ import {
   verifyEmailToken,
 } from '../services/accountRepo.ts';
 import type {AccountView} from '../services/accountRepo.ts';
+import {removeMapleDiscordRoles, syncMapleDiscordRoles} from '../services/discordOAuth.ts';
 import {sendPasswordResetEmail, sendVerificationEmail} from '../services/mailer.ts';
 import {
   createDiscordLinkCode,
@@ -86,9 +87,10 @@ export function registerAuthAndAccountRoutes(
     db: MapleDatabase;
     csrfMiddleware: (req: Request, res: Response, next: NextFunction) => void;
     mailerHooks?: MailerHooks;
+    discordFetch?: typeof fetch;
   },
 ): void {
-  const {config, db, csrfMiddleware} = deps;
+  const {config, db, csrfMiddleware, discordFetch} = deps;
   const sendVerifyMail = deps.mailerHooks?.sendVerification ?? sendVerificationEmail;
   const sendResetMail = deps.mailerHooks?.sendPasswordReset ?? sendPasswordResetEmail;
 
@@ -501,6 +503,9 @@ export function registerAuthAndAccountRoutes(
         res.status(result.status).json({error: result.error});
         return;
       }
+      await syncMapleDiscordRoles(db, config, result.userId, {
+        fetchImpl: discordFetch,
+      }).catch(() => null);
       res.json(result);
     } catch (error) {
       console.error('Discord bot verify-link error:', error);
@@ -514,10 +519,22 @@ export function registerAuthAndAccountRoutes(
     requireSession,
     async (req: AuthedRequest, res: Response) => {
       try {
+        const existingDiscord = await db.queryOne<{discord_user_id: string}>(
+          `SELECT discord_user_id FROM linked_discord_identities WHERE user_id = $1`,
+          [req.mapleSession!.userId],
+        );
         const result = await unlinkDiscordIdentity(db, req.mapleSession!.userId);
         if (!result.ok) {
           res.status(result.status).json({error: result.error});
           return;
+        }
+        if (existingDiscord?.discord_user_id) {
+          await removeMapleDiscordRoles(config, {
+            discordUserId: existingDiscord.discord_user_id,
+            removeDiscordLinked: true,
+            removeMinecraftLinked: true,
+            fetchImpl: discordFetch,
+          }).catch(() => null);
         }
         res.json({account: result.account});
       } catch (error) {
@@ -533,10 +550,22 @@ export function registerAuthAndAccountRoutes(
     requireSession,
     async (req: AuthedRequest, res: Response) => {
       try {
+        const linkedDiscord = await db.queryOne<{discord_user_id: string}>(
+          `SELECT discord_user_id FROM linked_discord_identities WHERE user_id = $1`,
+          [req.mapleSession!.userId],
+        );
         const result = await unlinkMinecraftIdentity(db, req.mapleSession!.userId);
         if (!result.ok) {
           res.status(result.status).json({error: result.error});
           return;
+        }
+        if (linkedDiscord?.discord_user_id) {
+          await removeMapleDiscordRoles(config, {
+            discordUserId: linkedDiscord.discord_user_id,
+            removeDiscordLinked: false,
+            removeMinecraftLinked: true,
+            fetchImpl: discordFetch,
+          }).catch(() => null);
         }
         res.json({account: result.account});
       } catch (error) {

@@ -8,6 +8,7 @@ import {
   getDiscordLinkedRewardsSnapshot,
   markDiscordGuildMemberVerified,
 } from './discordBotRepo.ts';
+import {removeMapleDiscordRoles, syncMapleDiscordRoles} from './discordOAuth.ts';
 import {
   getActiveShardsDiscount,
   MAPLE_SHARDS_BUNDLES,
@@ -348,6 +349,13 @@ export async function handleDiscordInteraction(deps: {
         );
       }
 
+      await removeMapleDiscordRoles(config, {
+        discordUserId: invoker.discordUserId,
+        removeDiscordLinked: true,
+        removeMinecraftLinked: true,
+        fetchImpl,
+      }).catch(() => null);
+
       return ephemeralMessage(
         {
           title: 'Discord Account Unlinked',
@@ -616,6 +624,7 @@ export async function handleDiscordInteraction(deps: {
 
     if (liveGuildCheck === true && !snapshot.guildMemberVerified) {
       await markDiscordGuildMemberVerified(db, invoker.discordUserId);
+      await syncMapleDiscordRoles(db, config, snapshot.userId, {fetchImpl}).catch(() => null);
       snapshot = (await getDiscordLinkedAccountSnapshot(db, invoker.discordUserId)) ?? snapshot;
     }
 

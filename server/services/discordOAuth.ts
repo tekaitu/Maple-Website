@@ -1,10 +1,20 @@
 import type {ServerConfig} from '../config/env.ts';
+import type {MapleDatabase} from '../db/client.ts';
 
 export type DiscordGuildJoinStatus =
   | 'joined'
   | 'already_member'
   | 'authorization_required'
   | 'failed';
+
+export type DiscordMembershipLookupResult = 'member' | 'not_member' | 'unknown';
+
+export type DiscordRoleSyncOutcome = {
+  attempted: boolean;
+  discordLinkedAssigned: boolean;
+  minecraftLinkedAssigned: boolean;
+  errors: string[];
+};
 
 export interface DiscordUserProfile {
   discordUserId: string;
@@ -42,6 +52,26 @@ interface DiscordApiMeResponse {
 interface DiscordApiErrorResponse {
   code?: number;
   message?: string;
+}
+
+interface DiscordGuildRoleSummary {
+  id?: string;
+  name?: string;
+}
+
+const DISCORD_LINKED_ROLE_NAME = 'discord linked';
+const MINECRAFT_LINKED_ROLE_NAME = 'minecraft linked';
+const roleLookupCache = new Map<
+  string,
+  {discordLinkedRoleId: string | null; minecraftLinkedRoleId: string | null; expiresAt: number}
+>();
+
+function toBoolFlag(val: unknown): boolean {
+  return val === true || val === 1 || val === '1';
+}
+
+export function clearDiscordRoleCache(): void {
+  roleLookupCache.clear();
 }
 
 export function buildDiscordAuthorizeUrl(
@@ -131,6 +161,36 @@ export async function exchangeDiscordCodeForIdentity(
   };
 }
 
+export async function checkDiscordGuildMember(
+  config: ServerConfig,
+  discordUserId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<DiscordMembershipLookupResult> {
+  if (!config.discord.botToken || !config.discord.guildId || !discordUserId) {
+    return 'unknown';
+  }
+
+  try {
+    const endpoint = `https://discord.com/api/v10/guilds/${encodeURIComponent(
+      config.discord.guildId,
+    )}/members/${encodeURIComponent(discordUserId)}`;
+
+    const res = await fetchImpl(endpoint, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bot ${config.discord.botToken}`,
+      },
+      signal: AbortSignal.timeout(5000),
+    });
+
+    if (res.status === 200) return 'member';
+    if (res.status === 404) return 'not_member';
+    return 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
 export async function joinMapleDiscordGuild(
   config: ServerConfig,
   params: {
@@ -138,6 +198,7 @@ export async function joinMapleDiscordGuild(
     accessToken?: string;
     grantedScopes?: string[];
   },
+  fetchImpl: typeof fetch = fetch,
 ): Promise<DiscordGuildJoinOutcome> {
   const hasExplicitScopes = Array.isArray(params.grantedScopes) && params.grantedScopes.length > 0;
   const hasGuildsJoinScope = hasExplicitScopes
@@ -172,7 +233,7 @@ export async function joinMapleDiscordGuild(
     )}/members/${encodeURIComponent(params.discordUserId)}`;
 
     // Supply only access_token so Discord Membership Screening rules are strictly respected.
-    const res = await fetch(endpoint, {
+    const res = await fetchImpl(endpoint, {
       method: 'PUT',
       headers: {
         Authorization: `Bot ${config.discord.botToken}`,
@@ -271,3 +332,291 @@ export async function joinMapleDiscordGuild(
     };
   }
 }
+
+export async function resolveMapleDiscordRoleIds(
+  config: ServerConfig,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{discordLinkedRoleId: string | null; minecraftLinkedRoleId: string | null}> {
+  let discordLinkedRoleId = config.discord.discordLinkedRoleId;
+  let minecraftLinkedRoleId = config.discord.minecraftLinkedRoleId;
+
+  if (discordLinkedRoleId && minecraftLinkedRoleId) {
+    return {discordLinkedRoleId, minecraftLinkedRoleId};
+  }
+
+  if (!config.discord.botToken || !config.discord.guildId) {
+    return {discordLinkedRoleId, minecraftLinkedRoleId};
+  }
+
+  const cacheKey = `${config.discord.guildId}:${config.discord.clientId ?? 'default'}`;
+  const isCustomFetch = fetchImpl !== fetch;
+  const cached = !isCustomFetch ? roleLookupCache.get(cacheKey) : undefined;
+  if (cached && cached.expiresAt > Date.now()) {
+    return {
+      discordLinkedRoleId: discordLinkedRoleId ?? cached.discordLinkedRoleId,
+      minecraftLinkedRoleId: minecraftLinkedRoleId ?? cached.minecraftLinkedRoleId,
+    };
+  }
+
+  try {
+    const endpoint = `https://discord.com/api/v10/guilds/${encodeURIComponent(
+      config.discord.guildId,
+    )}/roles`;
+    const res = await fetchImpl(endpoint, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bot ${config.discord.botToken}`,
+      },
+      signal: AbortSignal.timeout(5000),
+    });
+
+    if (!res.ok) {
+      return {discordLinkedRoleId, minecraftLinkedRoleId};
+    }
+
+    const roles = (await res.json().catch(() => null)) as unknown;
+    if (!Array.isArray(roles)) {
+      return {discordLinkedRoleId, minecraftLinkedRoleId};
+    }
+
+    let discoveredDiscordRoleId: string | null = null;
+    let discoveredMinecraftRoleId: string | null = null;
+
+    for (const item of roles) {
+      const role = item as DiscordGuildRoleSummary;
+      if (typeof role?.id !== 'string' || typeof role?.name !== 'string') continue;
+      const lower = role.name.trim().toLowerCase();
+      if (lower === DISCORD_LINKED_ROLE_NAME && !discoveredDiscordRoleId) {
+        discoveredDiscordRoleId = role.id;
+      } else if (lower === MINECRAFT_LINKED_ROLE_NAME && !discoveredMinecraftRoleId) {
+        discoveredMinecraftRoleId = role.id;
+      }
+    }
+
+    if (!isCustomFetch) {
+      roleLookupCache.set(cacheKey, {
+        discordLinkedRoleId: discoveredDiscordRoleId,
+        minecraftLinkedRoleId: discoveredMinecraftRoleId,
+        expiresAt: Date.now() + 5 * 60 * 1000,
+      });
+    }
+
+    return {
+      discordLinkedRoleId: discordLinkedRoleId ?? discoveredDiscordRoleId,
+      minecraftLinkedRoleId: minecraftLinkedRoleId ?? discoveredMinecraftRoleId,
+    };
+  } catch {
+    return {discordLinkedRoleId, minecraftLinkedRoleId};
+  }
+}
+
+export async function setDiscordGuildMemberRole(
+  config: ServerConfig,
+  params: {
+    discordUserId: string;
+    roleId: string;
+    action: 'add' | 'remove';
+  },
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ok: true} | {ok: false; reason: string}> {
+  if (!config.discord.botToken || !config.discord.guildId) {
+    return {ok: false, reason: 'Discord bot token or guild ID is not configured.'};
+  }
+  if (!params.discordUserId || !params.roleId) {
+    return {ok: false, reason: 'Missing Discord user ID or role ID.'};
+  }
+
+  try {
+    const endpoint = `https://discord.com/api/v10/guilds/${encodeURIComponent(
+      config.discord.guildId,
+    )}/members/${encodeURIComponent(params.discordUserId)}/roles/${encodeURIComponent(
+      params.roleId,
+    )}`;
+
+    const res = await fetchImpl(endpoint, {
+      method: params.action === 'add' ? 'PUT' : 'DELETE',
+      headers: {
+        Authorization: `Bot ${config.discord.botToken}`,
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (res.status === 200 || res.status === 204 || (params.action === 'remove' && res.status === 404)) {
+      return {ok: true};
+    }
+
+    const errData = (await res.json().catch(() => ({}))) as DiscordApiErrorResponse;
+    const message =
+      typeof errData.message === 'string' && errData.message.trim()
+        ? errData.message.trim()
+        : `HTTP ${res.status}`;
+    return {
+      ok: false,
+      reason: `Discord role ${params.action} failed (${message}).`,
+    };
+  } catch {
+    return {
+      ok: false,
+      reason: `Could not reach Discord API to ${params.action} role.`,
+    };
+  }
+}
+
+export async function removeMapleDiscordRoles(
+  config: ServerConfig,
+  params: {
+    discordUserId: string;
+    removeDiscordLinked: boolean;
+    removeMinecraftLinked: boolean;
+    fetchImpl?: typeof fetch;
+  },
+): Promise<{errors: string[]}> {
+  if (!config.discord.botToken || !config.discord.guildId || !params.discordUserId) {
+    return {errors: []};
+  }
+
+  const fetchImpl = params.fetchImpl ?? fetch;
+  const roleIds = await resolveMapleDiscordRoleIds(config, fetchImpl);
+  const errors: string[] = [];
+
+  if (params.removeDiscordLinked && roleIds.discordLinkedRoleId) {
+    const res = await setDiscordGuildMemberRole(
+      config,
+      {
+        discordUserId: params.discordUserId,
+        roleId: roleIds.discordLinkedRoleId,
+        action: 'remove',
+      },
+      fetchImpl,
+    );
+    if (!res.ok) errors.push(res.reason);
+  }
+
+  if (params.removeMinecraftLinked && roleIds.minecraftLinkedRoleId) {
+    const res = await setDiscordGuildMemberRole(
+      config,
+      {
+        discordUserId: params.discordUserId,
+        roleId: roleIds.minecraftLinkedRoleId,
+        action: 'remove',
+      },
+      fetchImpl,
+    );
+    if (!res.ok) errors.push(res.reason);
+  }
+
+  return {errors};
+}
+
+export async function syncMapleDiscordRoles(
+  db: MapleDatabase,
+  config: ServerConfig,
+  userId: string,
+  options: {fetchImpl?: typeof fetch} = {},
+): Promise<DiscordRoleSyncOutcome> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const outcome: DiscordRoleSyncOutcome = {
+    attempted: false,
+    discordLinkedAssigned: false,
+    minecraftLinkedAssigned: false,
+    errors: [],
+  };
+
+  if (!config.discord.botToken || !config.discord.guildId) {
+    return outcome;
+  }
+
+  const discordLink = await db.queryOne<{
+    discord_user_id: string;
+    guild_member_verified: number | boolean;
+  }>(
+    `SELECT discord_user_id, guild_member_verified FROM linked_discord_identities WHERE user_id = $1`,
+    [userId],
+  );
+  if (!discordLink) {
+    return outcome;
+  }
+
+  let isMember = toBoolFlag(discordLink.guild_member_verified);
+  if (!isMember) {
+    const liveStatus = await checkDiscordGuildMember(config, discordLink.discord_user_id, fetchImpl);
+    if (liveStatus === 'member') {
+      isMember = true;
+      const nowIso = new Date().toISOString();
+      await db.execute(
+        `UPDATE linked_discord_identities
+         SET guild_member_verified = 1,
+             guild_join_status = CASE WHEN guild_join_status = 'joined' THEN 'joined' ELSE 'already_member' END,
+             guild_join_updated_at = $1,
+             updated_at = $1
+         WHERE user_id = $2`,
+        [nowIso, userId],
+      );
+    }
+  }
+
+  if (!isMember) {
+    return outcome;
+  }
+
+  const mcLink = await db.queryOne<{ownership_verified: number | boolean}>(
+    `SELECT ownership_verified FROM linked_minecraft_identities WHERE user_id = $1`,
+    [userId],
+  );
+  const minecraftOwnershipVerified = Boolean(mcLink && toBoolFlag(mcLink.ownership_verified));
+
+  const roleIds = await resolveMapleDiscordRoleIds(config, fetchImpl);
+  outcome.attempted = Boolean(roleIds.discordLinkedRoleId || roleIds.minecraftLinkedRoleId);
+
+  if (roleIds.discordLinkedRoleId) {
+    const res = await setDiscordGuildMemberRole(
+      config,
+      {
+        discordUserId: discordLink.discord_user_id,
+        roleId: roleIds.discordLinkedRoleId,
+        action: 'add',
+      },
+      fetchImpl,
+    );
+    if (res.ok) {
+      outcome.discordLinkedAssigned = true;
+    } else {
+      outcome.errors.push(res.reason);
+    }
+  }
+
+  if (roleIds.minecraftLinkedRoleId) {
+    if (minecraftOwnershipVerified) {
+      const res = await setDiscordGuildMemberRole(
+        config,
+        {
+          discordUserId: discordLink.discord_user_id,
+          roleId: roleIds.minecraftLinkedRoleId,
+          action: 'add',
+        },
+        fetchImpl,
+      );
+      if (res.ok) {
+        outcome.minecraftLinkedAssigned = true;
+      } else {
+        outcome.errors.push(res.reason);
+      }
+    } else {
+      const res = await setDiscordGuildMemberRole(
+        config,
+        {
+          discordUserId: discordLink.discord_user_id,
+          roleId: roleIds.minecraftLinkedRoleId,
+          action: 'remove',
+        },
+        fetchImpl,
+      );
+      if (!res.ok) {
+        outcome.errors.push(res.reason);
+      }
+    }
+  }
+
+  return outcome;
+}
+
