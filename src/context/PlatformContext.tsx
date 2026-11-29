@@ -84,7 +84,7 @@ interface PlatformContextValue {
   dismissLegacyNotice: () => void;
   transactions: ShardsTransaction[];
   gifts: GiftRecord[];
-  refreshSession: () => Promise<void>;
+  refreshSession: () => Promise<MapleAccount | null>;
   loginWithEmail: (email: string, password: string) => Promise<AuthResult>;
   registerWithEmail: (input: {
     handle?: string;
@@ -216,7 +216,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
   const openMaplePlusModal = useCallback(() => setMaplePlusModalOpen(true), []);
   const closeMaplePlusModal = useCallback(() => setMaplePlusModalOpen(false), []);
 
-  const refreshSession = useCallback(async () => {
+  const refreshSession = useCallback(async (): Promise<MapleAccount | null> => {
     try {
       const res = await mapleApiRequest<{
         account: MapleAccount | null;
@@ -224,14 +224,18 @@ export function PlatformProvider({children}: {children: ReactNode}) {
         capabilities?: PlatformCapabilities;
       }>('/api/v1/auth/me');
       if (res.ok) {
-        setAccount(res.data.account ?? null);
+        const nextAccount = res.data.account ?? null;
+        setAccount(nextAccount);
         setTransactions(Array.isArray(res.data.transactions) ? res.data.transactions : []);
         if (res.data.capabilities) {
           setCapabilities(res.data.capabilities);
         }
+        return nextAccount;
       }
+      return null;
     } catch {
       // Keep current state if transient network issue
+      return null;
     } finally {
       setIsLoadingAuth(false);
     }
@@ -533,13 +537,19 @@ export function PlatformProvider({children}: {children: ReactNode}) {
 
       return new Promise<AuthResult>((resolve) => {
         let settled = false;
+        let messageReceived = false;
         let pollTimer: number | null = null;
+        let closeFallbackTimer: number | null = null;
 
         const cleanup = () => {
           window.removeEventListener('message', onMessage);
           if (pollTimer !== null) {
             window.clearInterval(pollTimer);
             pollTimer = null;
+          }
+          if (closeFallbackTimer !== null) {
+            window.clearTimeout(closeFallbackTimer);
+            closeFallbackTimer = null;
           }
         };
 
@@ -561,6 +571,16 @@ export function PlatformProvider({children}: {children: ReactNode}) {
           } | null;
           if (!payload || payload.type !== 'MAPLE_OAUTH_RESULT' || payload.provider !== provider) {
             return;
+          }
+
+          messageReceived = true;
+          if (pollTimer !== null) {
+            window.clearInterval(pollTimer);
+            pollTimer = null;
+          }
+          if (closeFallbackTimer !== null) {
+            window.clearTimeout(closeFallbackTimer);
+            closeFallbackTimer = null;
           }
 
           void refreshSession().then(() => {
@@ -585,12 +605,44 @@ export function PlatformProvider({children}: {children: ReactNode}) {
         window.addEventListener('message', onMessage);
 
         pollTimer = window.setInterval(() => {
-          if (popup.closed) {
-            void refreshSession().then(() => {
-              finish({ok: false, error: 'Authorization window was closed before completing.'});
-            });
+          if (popup.closed && !messageReceived && !settled) {
+            if (pollTimer !== null) {
+              window.clearInterval(pollTimer);
+              pollTimer = null;
+            }
+            closeFallbackTimer = window.setTimeout(() => {
+              if (messageReceived || settled) return;
+              void refreshSession().then((refreshed) => {
+                if (messageReceived || settled) return;
+                if (mode === 'login' && refreshed) {
+                  finish({
+                    ok: true,
+                    message: refreshed.linkedMinecraft
+                      ? `Signed in to Maple Account with Minecraft (${refreshed.linkedMinecraft.currentUsername}) linked.`
+                      : 'Signed in with Microsoft.',
+                  });
+                  return;
+                }
+                if (
+                  mode === 'link' &&
+                  refreshed &&
+                  ((provider === 'microsoft' && refreshed.linkedMinecraft) ||
+                    (provider === 'discord' && refreshed.linkedDiscord))
+                ) {
+                  finish({
+                    ok: true,
+                    message:
+                      provider === 'discord'
+                        ? 'Discord account connected.'
+                        : 'Microsoft account and Minecraft Java profile verified.',
+                  });
+                  return;
+                }
+                finish({ok: false, error: 'Authorization window was closed before completing.'});
+              });
+            }, 250);
           }
-        }, 500);
+        }, 400);
       });
     },
     [refreshSession],

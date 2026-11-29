@@ -6,8 +6,6 @@ import {Reveal} from './Reveal';
 interface ReviewItem {
   id: string;
   author: string;
-  tag?: string;
-  timestamp: string;
   lines: string[];
   highlight: string;
   reactionCount?: number;
@@ -21,8 +19,6 @@ const REVIEWS: ReviewItem[] = [
   {
     id: '3nd-fps',
     author: '! 3ND',
-    tag: 'META',
-    timestamp: '4:49 PM',
     lines: ['bro W client', '+200FPS'],
     highlight: '+200 FPS',
     avatarSrc: '/assets/reviews/avatar-3nd.png',
@@ -31,7 +27,6 @@ const REVIEWS: ReviewItem[] = [
   {
     id: 'bankai-ram',
     author: 'BANKAI<Bacon>',
-    timestamp: '8:53 AM',
     lines: ['the client is way too op', 'i have 4 gigs of ram and im in 18 chunks with no lag'],
     highlight: '4GB RAM · 18 Chunks',
     reactionCount: 1,
@@ -41,8 +36,6 @@ const REVIEWS: ReviewItem[] = [
   {
     id: 'hsvompir-1000fps',
     author: 'HsVomPir',
-    tag: 'CC',
-    timestamp: '7:25 PM',
     lines: ['the best client ?', '1000 Fps with no sodium'],
     highlight: '1000+ FPS · No Sodium',
     avatarSrc: '/assets/reviews/avatar-hsvompir.png',
@@ -50,103 +43,99 @@ const REVIEWS: ReviewItem[] = [
     screenshotSrc: '/assets/reviews/proof-hsvompir.png',
     screenshotAlt: 'HsVomPir in-game F3 screenshot running over 1000 FPS in Minecraft 1.21.11',
   },
+  {
+    id: 'viltica-maple-plus',
+    author: 'Viltica',
+    lines: [
+      'i would kill every single one of my family members if it means i get maple+ forever',
+    ],
+    highlight: 'Maple+ Supporter',
+    reactionCount: 1,
+    avatarSrc: '/assets/reviews/avatar-viltica.png',
+    avatarInitials: 'VL',
+  },
+  {
+    id: 'ghazal-community',
+    author: '!Ghazal',
+    lines: ['my fav place to be in'],
+    highlight: 'Community Favorite',
+    reactionCount: 1,
+    avatarSrc: '/assets/reviews/avatar-ghazal.png',
+    avatarInitials: 'GZ',
+  },
 ];
 
-const FLOAT_DELAYS = [
-  'cirrus-float-delay-1',
-  'cirrus-float-delay-2',
-  'cirrus-float-delay-3',
-  'cirrus-float-delay-4',
-  'cirrus-float-delay-5',
-] as const;
-
-function ReviewCard({review, index}: {review: ReviewItem; index: number}) {
+function ReviewCard({review}: {review: ReviewItem}) {
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [screenshotFailed, setScreenshotFailed] = useState(false);
-  const delayClass = FLOAT_DELAYS[index % FLOAT_DELAYS.length];
 
   return (
-    <div className={`cirrus-float-soft ${delayClass} shrink-0 pr-4`}>
-      <article className="flex h-full w-[258px] flex-col justify-between rounded-2xl border border-[#E25303]/15 bg-white/92 p-3.5 shadow-[0_12px_28px_rgba(15,23,42,0.06)] backdrop-blur-md transition-transform duration-200 hover:-translate-y-1 sm:w-[276px] dark:border-[#5865F2]/28 dark:bg-gradient-to-br dark:from-[#181B2E]/95 dark:to-[#1E1008]/95 dark:shadow-[0_12px_28px_rgba(0,0,0,0.45)]">
-        <div>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2.5">
-              {avatarFailed ? (
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E25303]/12 text-[11px] font-bold text-[#E25303] dark:bg-[#5865F2]/25 dark:text-indigo-200">
-                  {review.avatarInitials}
-                </div>
-              ) : (
-                <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full ring-1 ring-slate-900/10 dark:ring-[#5865F2]/40">
-                  <img
-                    src={review.avatarSrc}
-                    alt={`${review.author} Discord avatar`}
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    onError={() => setAvatarFailed(true)}
-                    className="h-full w-full scale-110 object-cover select-none"
-                    draggable={false}
-                  />
-                </div>
-              )}
-
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="truncate text-xs font-bold text-slate-950 dark:text-white">
-                    {review.author}
-                  </span>
-                  {review.tag ? (
-                    <span className="shrink-0 text-[10px] font-semibold tracking-wide text-slate-500 dark:text-indigo-300">
-                      {review.tag}
-                    </span>
-                  ) : null}
-                </div>
-                <p className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-                  Discord · {review.timestamp}
-                </p>
-              </div>
+    <div className="shrink-0 pr-4">
+      <article className="flex h-full w-[280px] flex-col justify-between rounded-xl border border-[#E3E5E8] bg-[#F2F3F5] px-4 py-3.5 transition-colors duration-150 hover:bg-[#EAECEF] sm:w-[300px] dark:border-[#3F4147] dark:bg-[#313338] dark:hover:bg-[#35373C]">
+        <div className="flex items-start gap-3">
+          {avatarFailed ? (
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#5865F2] text-[11px] font-bold text-white">
+              {review.avatarInitials}
             </div>
-
-            <DiscordIcon
-              aria-hidden="true"
-              className="h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-[#7289DA]"
-            />
-          </div>
-
-          <div className="mt-2.5 space-y-0.5 text-[13px] leading-snug text-slate-700 dark:text-[#F4D9CA]">
-            {review.lines.map((line, lineIndex) => (
-              <p key={lineIndex} className="break-words">
-                “{line}”
-              </p>
-            ))}
-          </div>
-
-          {review.screenshotSrc && !screenshotFailed ? (
-            <div className="mt-2.5 overflow-hidden rounded-xl border border-slate-900/10 dark:border-white/[0.1]">
+          ) : (
+            <div className="h-9 w-9 shrink-0 overflow-hidden rounded-full bg-[#2B2D31]">
               <img
-                src={review.screenshotSrc}
-                alt={review.screenshotAlt ?? `${review.author} performance screenshot`}
+                src={review.avatarSrc}
+                alt={`${review.author} Discord avatar`}
                 loading="lazy"
                 referrerPolicy="no-referrer"
-                onError={() => setScreenshotFailed(true)}
-                className="h-24 w-full object-cover object-center select-none"
+                onError={() => setAvatarFailed(true)}
+                className="h-full w-full scale-110 object-cover select-none"
                 draggable={false}
               />
             </div>
-          ) : null}
+          )}
+
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate text-[13px] font-semibold text-[#060607] dark:text-[#F2F3F5]">
+                {review.author}
+              </span>
+              <DiscordIcon
+                aria-hidden="true"
+                className="h-3.5 w-3.5 shrink-0 text-[#5865F2] dark:text-[#949CF7]"
+              />
+            </div>
+
+            <div className="mt-1 space-y-0.5 text-[13px] leading-[1.375] text-[#2E3338] dark:text-[#DBDEE1]">
+              {review.lines.map((line, lineIndex) => (
+                <p key={lineIndex} className="break-words">
+                  {line}
+                </p>
+              ))}
+            </div>
+
+            {review.screenshotSrc && !screenshotFailed ? (
+              <div className="mt-2.5 overflow-hidden rounded-lg border border-black/10 dark:border-[#1E1F22]">
+                <img
+                  src={review.screenshotSrc}
+                  alt={review.screenshotAlt ?? `${review.author} performance screenshot`}
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  onError={() => setScreenshotFailed(true)}
+                  className="h-24 w-full object-cover object-center select-none"
+                  draggable={false}
+                />
+              </div>
+            ) : null}
+          </div>
         </div>
 
-        <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-900/[0.06] pt-2 text-[11px] dark:border-white/[0.08]">
-          <span className="font-semibold tabular-nums text-[#E25303] dark:text-amber-300">
+        <div className="mt-3 flex items-center justify-between gap-2 pl-12 text-[11px]">
+          <span className="font-medium text-[#5865F2] dark:text-[#949CF7]">
             {review.highlight}
           </span>
           {review.reactionCount ? (
-            <span className="inline-flex items-center gap-1 font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
+            <span className="inline-flex items-center gap-1 rounded-md border border-[#5865F2]/35 bg-[#5865F2]/12 px-1.5 py-0.5 font-semibold tabular-nums text-[#4752C4] dark:border-[#5865F2]/50 dark:bg-[#5865F2]/20 dark:text-[#DEE0FC]">
               <Check className="h-3 w-3 stroke-[2.5]" aria-hidden="true" />
               <span>{review.reactionCount}</span>
             </span>
-          ) : (
-            <span className="text-slate-400 dark:text-emerald-300/80">Verified player</span>
-          )}
+          ) : null}
         </div>
       </article>
     </div>
@@ -174,10 +163,10 @@ export function ReviewsSection() {
         </Reveal>
       </div>
 
-      <div className="cirrus-review-group relative mt-10 overflow-hidden py-4 [mask-image:linear-gradient(to_right,transparent,black_7%,black_93%,transparent)]">
+      <div className="cirrus-review-group relative mt-10 overflow-hidden py-2">
         <div className="cirrus-review-flow flex w-max items-stretch">
-          {REVIEWS.map((review, index) => (
-            <ReviewCard key={review.id} review={review} index={index} />
+          {REVIEWS.map((review) => (
+            <ReviewCard key={review.id} review={review} />
           ))}
         </div>
       </div>

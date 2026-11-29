@@ -99,13 +99,13 @@ export function MaplePlusModal() {
     >
       <div className="relative w-full max-w-2xl overflow-hidden rounded-2xl border border-[#F5DDD0] bg-[#FFF8F4] text-slate-900 shadow-2xl dark:border-[#4A1C08] dark:bg-[#1E0A02] dark:text-white">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#F5DDD0] bg-gradient-to-r from-[#FFF0E5] via-[#FFF8F4] to-[#FEF3C7]/60 px-6 py-4 dark:border-[#4A1C08] dark:from-[#2C1005] dark:via-[#1E0A02] dark:to-[#3A1905]">
+        <div className="flex items-center justify-between border-b border-[#F5DDD0] bg-gradient-to-r from-[#FFF0E5] via-[#FFF8F4] to-[#FFF8F4] px-6 py-4 dark:border-[#4A1C08] dark:from-[#2C1005] dark:via-[#1E0A02] dark:to-[#2C1005]">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-amber-500/40 bg-amber-500/15">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden">
               <img
                 src={siteConfig.assets.maplePlusIcon}
                 alt="Maple+"
-                className="block h-10 w-10 -translate-x-[1.5%] translate-y-[1.8%] scale-[1.65] object-contain object-center brightness-125 contrast-115 saturate-150 drop-shadow-[0_1px_2px_rgba(120,53,15,0.45)] dark:brightness-150 dark:drop-shadow-[0_0_6px_rgba(251,191,36,0.8)]"
+                className="block h-10 w-10 -translate-x-[1.5%] translate-y-[1.8%] scale-[1.65] object-contain object-center brightness-125 contrast-115 saturate-150 dark:brightness-150"
               />
             </div>
             <div>

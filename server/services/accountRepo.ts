@@ -1214,7 +1214,10 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
     skinUrl: string;
     skinVariant: 'classic' | 'slim';
   },
-): Promise<{ok: true; userId: string; account: AccountView} | {ok: false; status: number; error: string}> {
+): Promise<
+  | {ok: true; userId: string; account: AccountView; createdAccount: boolean}
+  | {ok: false; status: number; error: string}
+> {
   const existingByUuid = await db.queryOne<MinecraftLinkRow>(
     `SELECT id, user_id, minecraft_uuid, microsoft_subject FROM linked_minecraft_identities WHERE minecraft_uuid = $1`,
     [params.minecraftUuid],
@@ -1264,9 +1267,16 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
       if (userMinecraft) {
         await tx.execute(
           `UPDATE linked_minecraft_identities
-           SET current_username = $1, skin_url = $2, skin_variant = $3, ownership_verified = 1, updated_at = $4
-           WHERE user_id = $5`,
-          [params.username, params.skinUrl, params.skinVariant, nowIso, params.sessionUserId],
+           SET microsoft_subject = $1, current_username = $2, skin_url = $3, skin_variant = $4, ownership_verified = 1, updated_at = $5
+           WHERE user_id = $6`,
+          [
+            params.microsoftSubject,
+            params.username,
+            params.skinUrl,
+            params.skinVariant,
+            nowIso,
+            params.sessionUserId,
+          ],
         );
       } else {
         await tx.execute(
@@ -1286,40 +1296,44 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
         );
       }
 
-      if (!existingAuth) {
-        const userHasMsAuth = await tx.queryOne<{id: string}>(
-          `SELECT id FROM auth_identities WHERE user_id = $1 AND provider = 'microsoft'`,
-          [params.sessionUserId],
-        );
-        if (!userHasMsAuth) {
-          await tx.execute(
-            `INSERT INTO auth_identities (id, user_id, provider, provider_subject, provider_label, password_hash, verified, created_at, updated_at)
-             VALUES ($1, $2, 'microsoft', $3, $4, NULL, 1, $5, $6)`,
-            [
-              `auth_${crypto.randomUUID().replace(/-/g, '')}`,
-              params.sessionUserId,
-              params.microsoftSubject,
-              params.username,
-              nowIso,
-              nowIso,
-            ],
-          );
-        }
-      } else {
+      const userHasMsAuth = await tx.queryOne<{id: string}>(
+        `SELECT id FROM auth_identities WHERE user_id = $1 AND provider = 'microsoft'`,
+        [params.sessionUserId],
+      );
+      if (existingAuth) {
         await tx.execute(
           `UPDATE auth_identities SET provider_label = $1, updated_at = $2 WHERE id = $3`,
           [params.username, nowIso, existingAuth.id],
+        );
+      } else if (userHasMsAuth) {
+        await tx.execute(
+          `UPDATE auth_identities SET provider_subject = $1, provider_label = $2, verified = 1, updated_at = $3 WHERE id = $4`,
+          [params.microsoftSubject, params.username, nowIso, userHasMsAuth.id],
+        );
+      } else {
+        await tx.execute(
+          `INSERT INTO auth_identities (id, user_id, provider, provider_subject, provider_label, password_hash, verified, created_at, updated_at)
+           VALUES ($1, $2, 'microsoft', $3, $4, NULL, 1, $5, $6)`,
+          [
+            `auth_${crypto.randomUUID().replace(/-/g, '')}`,
+            params.sessionUserId,
+            params.microsoftSubject,
+            params.username,
+            nowIso,
+            nowIso,
+          ],
         );
       }
     });
 
     const account = await getAccountViewByUserId(db, params.sessionUserId);
     if (!account) return {ok: false, status: 404, error: 'Maple Account not found.'};
-    return {ok: true, userId: params.sessionUserId, account};
+    return {ok: true, userId: params.sessionUserId, account, createdAccount: false};
   }
 
-  // mode === 'login': never auto-merge solely by email!
+  // mode === 'login': resolve any Maple Account already linked with this Minecraft or Microsoft account; never auto-merge solely by email
   let targetUserId = existingOwnerId;
+  const createdAccount = !targetUserId;
 
   await db.transaction(async (tx) => {
     if (!targetUserId) {
@@ -1332,11 +1346,45 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
       );
     }
 
-    const authRow = await tx.queryOne<{id: string}>(
-      `SELECT id FROM auth_identities WHERE provider = 'microsoft' AND provider_subject = $1`,
+    const authBySubject = await tx.queryOne<{id: string; user_id: string}>(
+      `SELECT id, user_id FROM auth_identities WHERE provider = 'microsoft' AND provider_subject = $1`,
       [params.microsoftSubject],
     );
-    if (!authRow) {
+    const authByUser = await tx.queryOne<{id: string; provider_subject: string}>(
+      `SELECT id, provider_subject FROM auth_identities WHERE user_id = $1 AND provider = 'microsoft'`,
+      [targetUserId],
+    );
+
+    if (authBySubject) {
+      if (authBySubject.user_id === targetUserId) {
+        await tx.execute(
+          `UPDATE auth_identities SET provider_label = $1, verified = 1, updated_at = $2 WHERE id = $3`,
+          [params.username, nowIso, authBySubject.id],
+        );
+      } else {
+        // An empty Microsoft-only stub row existed under this subject while Minecraft UUID resolved to targetUserId.
+        const stubHasLinks = await tx.queryOne<{cnt: number | string}>(
+          `SELECT (
+             (SELECT COUNT(*) FROM auth_identities WHERE user_id = $1 AND provider != 'microsoft') +
+             (SELECT COUNT(*) FROM linked_minecraft_identities WHERE user_id = $1) +
+             (SELECT COUNT(*) FROM linked_discord_identities WHERE user_id = $1) +
+             (SELECT COUNT(*) FROM payment_records WHERE user_id = $1)
+           ) AS cnt`,
+          [authBySubject.user_id],
+        );
+        if (!authByUser && Number(stubHasLinks?.cnt ?? 0) === 0) {
+          await tx.execute(
+            `UPDATE auth_identities SET user_id = $1, provider_label = $2, verified = 1, updated_at = $3 WHERE id = $4`,
+            [targetUserId, params.username, nowIso, authBySubject.id],
+          );
+        }
+      }
+    } else if (authByUser) {
+      await tx.execute(
+        `UPDATE auth_identities SET provider_subject = $1, provider_label = $2, verified = 1, updated_at = $3 WHERE id = $4`,
+        [params.microsoftSubject, params.username, nowIso, authByUser.id],
+      );
+    } else {
       await tx.execute(
         `INSERT INTO auth_identities (id, user_id, provider, provider_subject, provider_label, password_hash, verified, created_at, updated_at)
          VALUES ($1, $2, 'microsoft', $3, $4, NULL, 1, $5, $6)`,
@@ -1349,15 +1397,14 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
           nowIso,
         ],
       );
-    } else {
-      await tx.execute(
-        `UPDATE auth_identities SET provider_label = $1, updated_at = $2 WHERE id = $3`,
-        [params.username, nowIso, authRow.id],
-      );
     }
 
-    const linkRow = await tx.queryOne<{id: string}>(
-      `SELECT id FROM linked_minecraft_identities WHERE user_id = $1`,
+    const linkRow = await tx.queryOne<{
+      id: string;
+      microsoft_subject: string;
+      minecraft_uuid: string;
+    }>(
+      `SELECT id, microsoft_subject, minecraft_uuid FROM linked_minecraft_identities WHERE user_id = $1`,
       [targetUserId],
     );
     if (!linkRow) {
@@ -1377,11 +1424,20 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
         ],
       );
     } else {
+      const canSyncSubject =
+        !existingByMsSubject || existingByMsSubject.user_id === targetUserId;
       await tx.execute(
         `UPDATE linked_minecraft_identities
-         SET current_username = $1, skin_url = $2, skin_variant = $3, ownership_verified = 1, updated_at = $4
-         WHERE user_id = $5`,
-        [params.username, params.skinUrl, params.skinVariant, nowIso, targetUserId],
+         SET microsoft_subject = $1, current_username = $2, skin_url = $3, skin_variant = $4, ownership_verified = 1, updated_at = $5
+         WHERE user_id = $6`,
+        [
+          canSyncSubject ? params.microsoftSubject : linkRow.microsoft_subject,
+          params.username,
+          params.skinUrl,
+          params.skinVariant,
+          nowIso,
+          targetUserId,
+        ],
       );
     }
   });
@@ -1391,7 +1447,7 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
   }
   const account = await getAccountViewByUserId(db, targetUserId);
   if (!account) return {ok: false, status: 404, error: 'Maple Account not found.'};
-  return {ok: true, userId: targetUserId, account};
+  return {ok: true, userId: targetUserId, account, createdAccount};
 }
 
 export async function signInWithMicrosoftIdentityOnly(
@@ -1425,11 +1481,15 @@ export async function signInWithMicrosoftIdentityOnly(
       );
     }
 
-    const authRow = await tx.queryOne<{id: string}>(
+    const authBySubject = await tx.queryOne<{id: string}>(
       `SELECT id FROM auth_identities WHERE provider = 'microsoft' AND provider_subject = $1`,
       [params.microsoftSubject],
     );
-    if (!authRow) {
+    const authByUser = await tx.queryOne<{id: string}>(
+      `SELECT id FROM auth_identities WHERE user_id = $1 AND provider = 'microsoft'`,
+      [targetUserId],
+    );
+    if (!authBySubject && !authByUser) {
       await tx.execute(
         `INSERT INTO auth_identities (id, user_id, provider, provider_subject, provider_label, password_hash, verified, created_at, updated_at)
          VALUES ($1, $2, 'microsoft', $3, $4, NULL, 1, $5, $6)`,
@@ -1441,6 +1501,11 @@ export async function signInWithMicrosoftIdentityOnly(
           nowIso,
           nowIso,
         ],
+      );
+    } else if (authByUser && !authBySubject) {
+      await tx.execute(
+        `UPDATE auth_identities SET provider_subject = $1, provider_label = $2, updated_at = $3 WHERE id = $4`,
+        [params.microsoftSubject, params.microsoftLabel, nowIso, authByUser.id],
       );
     }
   });

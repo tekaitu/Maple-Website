@@ -3486,6 +3486,109 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       await db.close();
     }
   });
+
+  await t.test('32. Microsoft sign-in opens Maple Account with Minecraft linked or signs into existing Minecraft-linked account', async () => {
+    let currentSubject = 'ms_sub_linked_alpha';
+    const mcUuid = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const mcName = 'MapleAlphaMC';
+    const cfg = buildTestConfig();
+    const db = createDatabase(cfg);
+    await runMigrations(db);
+
+    const {app} = await createMapleApp({
+      config: cfg,
+      db,
+      skipFrontend: true,
+      oauthOverrides: {
+        exchangeMicrosoft: async () => ({
+          microsoftSubject: currentSubject,
+          minecraftUuid: mcUuid,
+          username: mcName,
+          skinUrl: `https://mc-heads.net/avatar/${mcUuid}/96`,
+          skinVariant: 'classic',
+        }),
+      },
+    });
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const u = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const emailJar = new CookieJar();
+
+      // 1. Register an email Maple Account and link Minecraft via Microsoft
+      const regRes = await apiFetch(u, emailJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'ExistingMapleOwner',
+          email: 'owner-linked@mapleclient.net',
+          password: 'LinkedPassword!123',
+        }),
+      });
+      assert.equal(regRes.status, 201);
+      const originalUserId = (regRes.json.account as {id: string}).id;
+
+      const linkStart = await apiFetch(u, emailJar, '/api/v1/oauth/microsoft/start', {
+        method: 'POST',
+        body: JSON.stringify({mode: 'link'}),
+      });
+      assert.equal(linkStart.status, 200);
+      const linkState = new URL(linkStart.json.authorizationUrl as string).searchParams.get('state')!;
+      const linkCb = await apiFetch(
+        u,
+        emailJar,
+        `/api/auth/microsoft/callback?code=ms_link_1&state=${encodeURIComponent(linkState)}`,
+      );
+      assert.equal(linkCb.status, 200);
+
+      // Logout and sign in with Microsoft in a fresh cookie jar (even with a changed MS subject format)
+      const msJar = new CookieJar();
+      currentSubject = 'xbl:reformatted_subject_alpha';
+      const loginStart = await apiFetch(u, msJar, '/api/v1/oauth/microsoft/start', {
+        method: 'POST',
+        body: JSON.stringify({mode: 'login'}),
+      });
+      assert.equal(loginStart.status, 200);
+      const loginState = new URL(loginStart.json.authorizationUrl as string).searchParams.get('state')!;
+      const loginCb = await apiFetch(
+        u,
+        msJar,
+        `/api/auth/microsoft/callback?code=ms_login_existing&state=${encodeURIComponent(loginState)}`,
+      );
+      assert.equal(loginCb.status, 200);
+      assert.match(loginCb.text, /signed in to your Maple Account/i);
+
+      const me = await apiFetch(u, msJar, '/api/v1/auth/me');
+      assert.equal(me.status, 200);
+      const acct = me.json.account as {
+        id: string;
+        handle: string;
+        linkedMinecraft: {minecraftUuid: string; currentUsername: string; ownershipVerifiedViaMicrosoft: boolean} | null;
+      };
+      assert.equal(acct.id, originalUserId);
+      assert.equal(acct.handle, 'ExistingMapleOwner');
+      assert.equal(acct.linkedMinecraft?.minecraftUuid, mcUuid);
+      assert.equal(acct.linkedMinecraft?.currentUsername, mcName);
+      assert.equal(acct.linkedMinecraft?.ownershipVerifiedViaMicrosoft, true);
+
+      // 2. Verify Maple+ icon components no longer carry yellow transparent glow/box behind the icon
+      const badgeSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/MaplePlusBadge.tsx'),
+        'utf8',
+      );
+      const modalSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/MaplePlusModal.tsx'),
+        'utf8',
+      );
+      assert.equal(badgeSrc.includes('rgba(251,191,36'), false);
+      assert.equal(modalSrc.includes('rgba(251,191,36'), false);
+      assert.equal(modalSrc.includes('rounded-xl border border-amber-500/40 bg-amber-500/15'), false);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      await db.close();
+    }
+  });
 });
 
 

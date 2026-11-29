@@ -304,8 +304,13 @@ export function AccountPage() {
       } else {
         if (mode === 'link') {
           setLinkFeedback({ok: true, text: res.message ?? 'Identity connected.'});
-        } else if (res.message) {
-          setStatusBanner({ok: true, text: res.message});
+        } else {
+          if (!pendingReturnTo) {
+            navigate('account', 'overview');
+          }
+          if (res.message) {
+            setStatusBanner({ok: true, text: res.message});
+          }
         }
       }
     } finally {
@@ -1079,7 +1084,7 @@ export function AccountPage() {
               onClick={openMaplePlusModal}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
                 (account.maplePlus ?? account.maplePlusActive)
-                  ? 'border-amber-500/35 bg-amber-500/15 text-amber-800 hover:bg-amber-500/25 dark:border-amber-400/35 dark:bg-amber-400/15 dark:text-amber-300 dark:hover:bg-amber-400/25'
+                  ? 'border-amber-500/45 bg-[#FFF3EC] text-[#B44100] hover:bg-[#FFE6D8] dark:border-amber-400/45 dark:bg-[#381402] dark:text-amber-300 dark:hover:bg-[#491B03]'
                   : 'border-[#E25303]/30 bg-[#FFF3EC] text-[#E25303] hover:bg-[#FFE6D8] dark:border-amber-400/30 dark:bg-[#381402] dark:text-amber-300 dark:hover:bg-[#491B03]'
               }`}
             >
@@ -1280,7 +1285,7 @@ export function AccountPage() {
                   </button>
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-amber-50/70 p-4 dark:border-amber-400/25 dark:bg-[#2A1404]">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-[#FFF8F3] p-4 dark:border-amber-400/25 dark:bg-[#2A1404]">
                   <div className="flex items-center gap-3">
                     <MaplePlusBadge sizeClassName="h-10 w-10" />
                     <div>

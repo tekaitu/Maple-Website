@@ -359,7 +359,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
               <button
                 type="button"
                 onClick={openMaplePlusModal}
-                className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/12 px-4 py-2.5 text-xs font-bold text-amber-800 shadow-xs transition-colors hover:bg-amber-500/20 dark:border-amber-400/40 dark:bg-amber-500/18 dark:text-amber-200 dark:hover:bg-amber-500/28"
+                className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-white px-4 py-2.5 text-xs font-bold text-[#B44100] shadow-xs transition-colors hover:bg-[#FFF3EC] dark:border-amber-400/40 dark:bg-[#381402] dark:text-amber-200 dark:hover:bg-[#491B03]"
               >
                 <MaplePlusBadge sizeClassName="h-6 w-6" />
                 <span>{account?.maplePlusActive ? 'Maple+ Active' : 'Subscribe to Maple+'}</span>

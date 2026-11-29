@@ -229,17 +229,17 @@ html.dark input[type="range"]::-moz-range-thumb {
 
 @keyframes cirrus-review-flow {
   0% {
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(-100%, 0, 0);
   }
   100% {
-    transform: translate3d(-100%, 0, 0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .cirrus-review-flow {
-  padding-left: 100%;
-  animation: cirrus-review-flow 20s linear infinite;
-  animation-delay: -9s;
+  padding-left: 100vw;
+  animation: cirrus-review-flow 24s linear infinite;
+  animation-delay: -11s;
   will-change: transform;
 }
 
@@ -307,6 +307,7 @@ html.dark input[type="range"]::-moz-range-thumb {
   .cirrus-review-flow {
     width: 100%;
     padding-left: 0;
+    gap: 1rem;
     flex-wrap: wrap;
     justify-content: center;
   }

@@ -689,6 +689,13 @@ export function registerOAuthRoutes(
           setAuthCookie(req, res, config, SESSION_COOKIE_NAME, session.token, SESSION_TTL_SECONDS);
         }
 
+        const successNotice =
+          stateCheck.mode === 'link'
+            ? 'Microsoft account and Minecraft Java profile verified.'
+            : linked.createdAccount
+              ? `Microsoft account and Minecraft Java profile verified — Maple Account created with ${outcome.minecraft.profile.username} already linked.`
+              : `Microsoft account and Minecraft Java profile verified — signed in to your Maple Account (@${linked.account.handle}).`;
+
         res
           .status(200)
           .type('html')
@@ -697,7 +704,7 @@ export function registerOAuthRoutes(
               ok: true,
               provider: 'microsoft',
               mode: stateCheck.mode,
-              notice: 'Microsoft account and Minecraft Java profile verified.',
+              notice: successNotice,
             }),
           );
       } catch (error) {
