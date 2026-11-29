@@ -4,6 +4,7 @@ import {siteConfig} from '../config/site';
 import {MAPLE_PLUS_PERKS, MAPLE_PLUS_PLANS, formatUsdPrice} from '../data/platformCatalog';
 import {usePlatform} from '../context/PlatformContext';
 import type {MaplePlusPlanId} from '../types/platform';
+import {MaplePlusBadge} from './MaplePlusBadge';
 
 export function MaplePlusModal() {
   const {
@@ -76,8 +77,9 @@ export function MaplePlusModal() {
     });
   };
 
+  const isSubscribed = Boolean(account?.maplePlus || account?.maplePlusActive);
   const activeExpiryLabel =
-    account?.maplePlusActive && account.maplePlusExpiresAtIso
+    isSubscribed && account?.maplePlusExpiresAtIso
       ? new Date(account.maplePlusExpiresAtIso).toLocaleDateString(undefined, {
           month: 'short',
           day: 'numeric',
@@ -101,12 +103,8 @@ export function MaplePlusModal() {
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#F5DDD0] bg-gradient-to-r from-[#FFF0E5] via-[#FFF8F4] to-[#FFF8F4] px-6 py-4 dark:border-[#4A1C08] dark:from-[#2C1005] dark:via-[#1E0A02] dark:to-[#2C1005]">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden">
-              <img
-                src={siteConfig.assets.maplePlusIcon}
-                alt="Maple+"
-                className="block h-10 w-10 -translate-x-[1.5%] translate-y-[1.8%] scale-[1.65] object-contain object-center brightness-125 contrast-115 saturate-150 dark:brightness-150"
-              />
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center bg-transparent">
+              <MaplePlusBadge sizeClassName="h-10 w-10" />
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -116,7 +114,7 @@ export function MaplePlusModal() {
                 >
                   Maple+
                 </h2>
-                {(account?.maplePlus ?? account?.maplePlusActive) && (
+                {isSubscribed && (
                   <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                     Active
                   </span>
@@ -197,7 +195,7 @@ export function MaplePlusModal() {
                       <p className="text-base font-extrabold text-slate-900 dark:text-white">
                         {plan.label}
                       </p>
-                      {isSelected && (account?.maplePlus ?? account?.maplePlusActive) && (
+                      {isSelected && isSubscribed && (
                         <p className="mt-0.5 text-[11px] font-medium text-[#8C5A3E] dark:text-[#CFA38C]">
                           Selected
                         </p>
@@ -299,7 +297,7 @@ export function MaplePlusModal() {
                   ? 'Sign In to Subscribe'
                   : !planCheckoutAvailable
                     ? 'Unavailable — Not Configured'
-                    : (account.maplePlus ?? account.maplePlusActive)
+                    : isSubscribed
                       ? `Extend via Tebex · ${formatUsdPrice(selectedPlan.totalPriceUsd)}`
                       : `Checkout via Tebex · ${formatUsdPrice(selectedPlan.totalPriceUsd)}`}
             </button>

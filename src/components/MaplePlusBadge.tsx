@@ -1,3 +1,4 @@
+import {useState} from 'react';
 import {siteConfig} from '../config/site';
 
 interface MaplePlusBadgeProps {
@@ -9,15 +10,20 @@ export function MaplePlusBadge({
   className = '',
   sizeClassName = 'h-6 w-6',
 }: MaplePlusBadgeProps) {
+  const [useFallback, setUseFallback] = useState(false);
+
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center overflow-hidden select-none ${sizeClassName} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden bg-transparent select-none ${sizeClassName} ${className}`}
     >
       <img
-        src={siteConfig.assets.maplePlusIcon}
+        src={useFallback ? siteConfig.assets.logoMark : siteConfig.assets.maplePlusIcon}
         alt="Maple+"
         title="Maple+ Subscriber"
-        className="block h-full w-full -translate-x-[1.5%] translate-y-[1.8%] scale-[1.65] object-contain object-center brightness-125 contrast-115 saturate-150 select-none dark:brightness-150 dark:contrast-110 dark:saturate-150"
+        onError={() => {
+          if (!useFallback) setUseFallback(true);
+        }}
+        className="block h-full w-full -translate-x-[1.5%] translate-y-[1.8%] scale-[1.65] bg-transparent object-contain object-center brightness-125 contrast-115 saturate-150 select-none dark:brightness-150 dark:contrast-110 dark:saturate-150"
         draggable={false}
       />
     </span>
@@ -47,13 +53,13 @@ export function MapleAccountIcon({
 
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center overflow-hidden select-none ${sizeClassName} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden bg-transparent select-none ${sizeClassName} ${className}`}
     >
       <img
         src={siteConfig.assets.logoMark}
         alt="Maple"
         title="Maple Account"
-        className={`h-full w-full scale-[1.48] object-contain select-none ${
+        className={`h-full w-full scale-[1.48] bg-transparent object-contain select-none ${
           invertRegular ? 'brightness-0 invert dark:brightness-100 dark:invert-0' : ''
         }`}
         draggable={false}

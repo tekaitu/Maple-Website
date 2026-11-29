@@ -60,6 +60,16 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <script>
+      try {
+        var savedTheme = window.localStorage.getItem('maple_theme_v1');
+        if (savedTheme === 'dark') {
+          document.documentElement.classList.add('dark');
+        } else if (savedTheme === 'light') {
+          document.documentElement.classList.remove('dark');
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body class="bg-[#FFF3EC] text-slate-900 antialiased selection:bg-[#E25303]/20 selection:text-slate-950 dark:bg-[#220B02] dark:text-slate-50 dark:selection:bg-[#FF7B33]/30 dark:selection:text-white">
     <div id="root"></div>

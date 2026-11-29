@@ -19,11 +19,22 @@ import {StaffPage} from './pages/StaffPage';
 import {StorePage} from './pages/StorePage';
 import {SupportPage} from './pages/SupportPage';
 
+const THEME_STORAGE_KEY = 'maple_theme_v1';
+
+function loadInitialTheme(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
+  } catch {
+    return document.documentElement.classList.contains('dark');
+  }
+}
+
 function PlatformShell() {
   const {route, account} = usePlatform();
   const {settings} = useAccessibility();
   const [activeModalLink, setActiveModalLink] = useState<ExternalLinkType | null>(null);
-  const [isDark, setIsDark] = useState(false);
+  const [isDark, setIsDark] = useState<boolean>(loadInitialTheme);
 
   const isStaff =
     account !== null &&
@@ -31,7 +42,21 @@ function PlatformShell() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, isDark ? 'dark' : 'light');
+    } catch {
+      // Ignore storage write errors in restricted browsing modes
+    }
   }, [isDark]);
+
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== THEME_STORAGE_KEY) return;
+      setIsDark(event.newValue === 'dark');
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
 
   useEffect(() => {
     return initSmoothWheelScrolling();

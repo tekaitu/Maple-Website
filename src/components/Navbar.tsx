@@ -58,6 +58,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
   const isStaff =
     account !== null &&
     (account.role === 'admin' || account.role === 'staff' || account.role === 'moderator');
+  const isMaplePlusSubscriber = Boolean(account?.maplePlus || account?.maplePlusActive);
   const displayUsername = account
     ? account.linkedMinecraft?.currentUsername ??
       account.linkedDiscord?.globalName ??
@@ -424,20 +425,20 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               setAnnouncementOpen(false);
               openMaplePlusModal();
             }}
-            aria-label={(account?.maplePlus ?? account?.maplePlusActive) ? 'Maple+ Subscription' : 'Subscribe to Maple+'}
-            title={(account?.maplePlus ?? account?.maplePlusActive) ? 'Manage Maple+ Subscription' : 'Subscribe to Maple+'}
+            aria-label={isMaplePlusSubscriber ? 'Maple+ Subscription' : 'Subscribe to Maple+'}
+            title={isMaplePlusSubscriber ? 'Manage Maple+ Subscription' : 'Subscribe to Maple+'}
             className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border font-bold transition-all ${
               isScrolled
                 ? 'h-8 px-2.5 text-xs'
                 : 'h-9 px-3 text-xs shadow-xs'
             } ${
-              (account?.maplePlus ?? account?.maplePlusActive)
+              isMaplePlusSubscriber
                 ? 'border-amber-500/55 bg-[#FFF0E6] text-[#B44100] hover:bg-[#FFE3D1] dark:border-amber-400/55 dark:bg-[#3A1705]/95 dark:text-amber-200 dark:hover:bg-[#4B1E07]'
                 : 'border-amber-500/40 bg-[#FFF0E6] text-[#B44100] hover:border-amber-500/70 hover:bg-[#FFE3D1] dark:border-amber-400/45 dark:bg-[#3A1705]/95 dark:text-amber-200 dark:hover:bg-[#4B1E07]'
             }`}
           >
             <MaplePlusBadge sizeClassName={isScrolled ? 'h-5 w-5' : 'h-6 w-6'} />
-            <span>{(account?.maplePlus ?? account?.maplePlusActive) ? 'Maple+' : 'Subscribe'}</span>
+            <span>{isMaplePlusSubscriber ? 'Maple+' : 'Subscribe'}</span>
           </button>
 
           <button
@@ -480,7 +481,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   showOnlineDot={Boolean(account)}
                 />
                 <MapleAccountIcon
-                  isMaplePlus={Boolean(account?.maplePlus ?? account?.maplePlusActive)}
+                  isMaplePlus={isMaplePlusSubscriber}
                   sizeClassName="h-4 w-4"
                 />
                 <span className="max-w-[96px] truncate whitespace-nowrap">
@@ -496,7 +497,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   textSizeClassName="text-xs"
                 />
                 <MapleAccountIcon
-                  isMaplePlus={Boolean(account.maplePlus ?? account.maplePlusActive)}
+                  isMaplePlus={isMaplePlusSubscriber}
                   sizeClassName="h-4 w-4"
                   invertRegular={route.page === 'account'}
                 />
@@ -569,15 +570,15 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               setMobileOpen(false);
               openMaplePlusModal();
             }}
-            aria-label={(account?.maplePlus ?? account?.maplePlusActive) ? 'Maple+ Subscription' : 'Subscribe to Maple+'}
+            aria-label={isMaplePlusSubscriber ? 'Maple+ Subscription' : 'Subscribe to Maple+'}
             className={`inline-flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-0 text-xs font-bold sm:w-auto sm:px-2.5 ${
-              (account?.maplePlus ?? account?.maplePlusActive)
+              isMaplePlusSubscriber
                 ? 'border-amber-500/55 bg-[#FFF0E6] text-[#B44100] dark:border-amber-400/55 dark:bg-[#3A1705]/95 dark:text-amber-200'
                 : 'border-amber-500/40 bg-[#FFF0E6] text-[#B44100] dark:border-amber-400/45 dark:bg-[#3A1705]/95 dark:text-amber-200'
             }`}
           >
             <MaplePlusBadge sizeClassName="h-5 w-5" />
-            <span className="hidden sm:inline">{(account?.maplePlus ?? account?.maplePlusActive) ? 'Maple+' : 'Subscribe'}</span>
+            <span className="hidden sm:inline">{isMaplePlusSubscriber ? 'Maple+' : 'Subscribe'}</span>
           </button>
 
           <button
@@ -602,7 +603,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   textSizeClassName="text-[10px]"
                 />
                 <MapleAccountIcon
-                  isMaplePlus={Boolean(account.maplePlus ?? account.maplePlusActive)}
+                  isMaplePlus={isMaplePlusSubscriber}
                   sizeClassName="h-4 w-4"
                 />
                 <span className="max-w-[72px] truncate whitespace-nowrap">
@@ -791,7 +792,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-amber-800 transition-colors hover:bg-white/80 dark:text-amber-300 dark:hover:bg-[#381402]"
             >
               <MaplePlusBadge sizeClassName="h-6 w-6" />
-              <span>{(account?.maplePlus ?? account?.maplePlusActive) ? 'Maple+ (Active)' : 'Subscribe to Maple+'}</span>
+              <span>{isMaplePlusSubscriber ? 'Maple+ (Active)' : 'Subscribe to Maple+'}</span>
             </button>
 
             <a
@@ -854,7 +855,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                     textSizeClassName="text-[10px]"
                   />
                   <MapleAccountIcon
-                    isMaplePlus={Boolean(account.maplePlus ?? account.maplePlusActive)}
+                    isMaplePlus={isMaplePlusSubscriber}
                     sizeClassName="h-5 w-5"
                     invertRegular
                   />

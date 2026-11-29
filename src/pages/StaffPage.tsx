@@ -1411,7 +1411,7 @@ export function StaffPage() {
                               <p className="inline-flex items-center gap-1.5 font-semibold text-slate-950 dark:text-white">
                                 <span>{pl.minecraftUsername ?? `@${pl.handle}`}</span>
                                 <MapleAccountIcon
-                                  isMaplePlus={Boolean(pl.maplePlus ?? pl.maplePlusActive)}
+                                  isMaplePlus={Boolean(pl.maplePlus || pl.maplePlusActive)}
                                   sizeClassName="h-4 w-4"
                                 />
                               </p>
@@ -1454,7 +1454,7 @@ export function StaffPage() {
                               </span>
                               <MapleAccountIcon
                                 isMaplePlus={Boolean(
-                                  selectedPlayer.maplePlus ?? selectedPlayer.maplePlusActive,
+                                  selectedPlayer.maplePlus || selectedPlayer.maplePlusActive,
                                 )}
                                 sizeClassName="h-5 w-5"
                               />
@@ -1546,7 +1546,7 @@ export function StaffPage() {
                                 <span>Maple+ Membership</span>
                               </p>
                               <p className="mt-0.5 text-[11px] text-slate-600 dark:text-[#E8C5B3]">
-                                {(selectedPlayer.maplePlus ?? selectedPlayer.maplePlusActive) &&
+                                {(selectedPlayer.maplePlus || selectedPlayer.maplePlusActive) &&
                                 selectedPlayer.maplePlusExpiresAtIso
                                   ? `Active (${selectedPlayer.maplePlusPlanId?.toUpperCase() ?? 'PLUS'}) until ${new Date(selectedPlayer.maplePlusExpiresAtIso).toLocaleDateString()}`
                                   : 'Not subscribed'}
@@ -1578,7 +1578,7 @@ export function StaffPage() {
                             >
                               Grant 12M
                             </button>
-                            {(selectedPlayer.maplePlus ?? selectedPlayer.maplePlusActive) && (
+                            {(selectedPlayer.maplePlus || selectedPlayer.maplePlusActive) && (
                               <button
                                 type="button"
                                 disabled={busy}

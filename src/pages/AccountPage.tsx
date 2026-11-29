@@ -1054,7 +1054,7 @@ export function AccountPage() {
                     : `@${account.handle}`}
                 </h1>
                 <MapleAccountIcon
-                  isMaplePlus={Boolean(account.maplePlus ?? account.maplePlusActive)}
+                  isMaplePlus={Boolean(account.maplePlus || account.maplePlusActive)}
                   sizeClassName="h-6 w-6"
                 />
                 {account.linkedMinecraft && (
@@ -1083,13 +1083,13 @@ export function AccountPage() {
               type="button"
               onClick={openMaplePlusModal}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
-                (account.maplePlus ?? account.maplePlusActive)
+                (account.maplePlus || account.maplePlusActive)
                   ? 'border-amber-500/45 bg-[#FFF3EC] text-[#B44100] hover:bg-[#FFE6D8] dark:border-amber-400/45 dark:bg-[#381402] dark:text-amber-300 dark:hover:bg-[#491B03]'
                   : 'border-[#E25303]/30 bg-[#FFF3EC] text-[#E25303] hover:bg-[#FFE6D8] dark:border-amber-400/30 dark:bg-[#381402] dark:text-amber-300 dark:hover:bg-[#491B03]'
               }`}
             >
               <MaplePlusBadge sizeClassName="h-6 w-6" />
-              <span>{(account.maplePlus ?? account.maplePlusActive) ? 'Maple+' : 'Subscribe'}</span>
+              <span>{(account.maplePlus || account.maplePlusActive) ? 'Maple+' : 'Subscribe'}</span>
             </button>
             {isStaff && (
               <button
@@ -1290,12 +1290,12 @@ export function AccountPage() {
                     <MaplePlusBadge sizeClassName="h-10 w-10" />
                     <div>
                       <p className="text-xs font-bold text-slate-950 dark:text-white">
-                        {(account.maplePlus ?? account.maplePlusActive)
+                        {(account.maplePlus || account.maplePlusActive)
                           ? `Maple+ Active (${account.maplePlusPlanId?.toUpperCase() ?? 'PLUS'})`
                           : 'Maple+ Membership'}
                       </p>
                       <p className="text-[11px] text-slate-600 dark:text-[#E8C5B3]">
-                        {(account.maplePlus ?? account.maplePlusActive) && account.maplePlusExpiresAtIso
+                        {(account.maplePlus || account.maplePlusActive) && account.maplePlusExpiresAtIso
                           ? `Active until ${new Date(account.maplePlusExpiresAtIso).toLocaleDateString()}`
                           : 'Unlock your Special Icon, Store Discount, Weekly Emotes, Discord Rank, Cosmetics & Early Access.'}
                       </p>
@@ -1306,7 +1306,7 @@ export function AccountPage() {
                     onClick={openMaplePlusModal}
                     className="rounded-lg bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-amber-400 dark:text-[#1D0B02] dark:hover:bg-amber-300"
                   >
-                    {(account.maplePlus ?? account.maplePlusActive) ? 'Extend Maple+' : 'Subscribe to Maple+'}
+                    {(account.maplePlus || account.maplePlusActive) ? 'Extend Maple+' : 'Subscribe to Maple+'}
                   </button>
                 </div>
 

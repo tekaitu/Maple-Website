@@ -252,7 +252,7 @@ export function MapleContextMenu({isDark, onToggleTheme}: MapleContextMenuProps)
       },
       {
         id: 'open-maple-plus',
-        label: (account?.maplePlus ?? account?.maplePlusActive) ? 'Manage Maple+' : 'Maple+',
+        label: (account?.maplePlus || account?.maplePlusActive) ? 'Manage Maple+' : 'Maple+',
         icon: Sparkles,
         accent: true,
         onSelect: () => openMaplePlusModal(),
