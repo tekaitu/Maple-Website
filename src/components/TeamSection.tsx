@@ -33,6 +33,13 @@ const TEAM_MEMBERS: TeamMember[] = [
     role: 'Manager',
   },
   {
+    id: 'itzdreamy',
+    name: 'ItzDreamy',
+    ign: 'ItzDreamy',
+    uuid: 'e749ade2af174eb9b7ae7150493d7599',
+    role: 'Manager',
+  },
+  {
     id: '__4p',
     name: '__4p',
     ign: '__4p',
@@ -132,7 +139,7 @@ export function TeamSection() {
         </Reveal>
 
         <Reveal delay={0.06}>
-          <div className="mt-10 grid grid-cols-1 gap-x-8 gap-y-7 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-10 grid grid-cols-1 gap-x-8 gap-y-7 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
             {TEAM_MEMBERS.map((member) => (
               <div key={member.id} className="flex items-center gap-4">
                 <MinecraftFaceAvatar member={member} />
