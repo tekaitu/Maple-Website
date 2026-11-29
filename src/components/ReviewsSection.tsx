@@ -71,7 +71,7 @@ function ReviewCard({review}: {review: ReviewItem}) {
 
   return (
     <div className="shrink-0 pr-4">
-      <article className="flex h-full w-[280px] flex-col justify-between rounded-xl border border-[#E3E5E8] bg-[#F2F3F5] px-4 py-3.5 transition-colors duration-150 hover:bg-[#EAECEF] sm:w-[300px] dark:border-[#3F4147] dark:bg-[#313338] dark:hover:bg-[#35373C]">
+      <article className="flex h-full w-[280px] flex-col justify-between rounded-xl border border-[#3F4147] bg-[#313338] px-4 py-3.5 transition-colors duration-150 hover:bg-[#35373C] sm:w-[300px]">
         <div className="flex items-start gap-3">
           {avatarFailed ? (
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#5865F2] text-[11px] font-bold text-white">
@@ -93,16 +93,16 @@ function ReviewCard({review}: {review: ReviewItem}) {
 
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="truncate text-[13px] font-semibold text-[#060607] dark:text-[#F2F3F5]">
+              <span className="truncate text-[13px] font-semibold text-[#F2F3F5]">
                 {review.author}
               </span>
               <DiscordIcon
                 aria-hidden="true"
-                className="h-3.5 w-3.5 shrink-0 text-[#5865F2] dark:text-[#949CF7]"
+                className="h-3.5 w-3.5 shrink-0 text-[#949CF7]"
               />
             </div>
 
-            <div className="mt-1 space-y-0.5 text-[13px] leading-[1.375] text-[#2E3338] dark:text-[#DBDEE1]">
+            <div className="mt-1 space-y-0.5 text-[13px] leading-[1.375] text-[#DBDEE1]">
               {review.lines.map((line, lineIndex) => (
                 <p key={lineIndex} className="break-words">
                   {line}
@@ -111,7 +111,7 @@ function ReviewCard({review}: {review: ReviewItem}) {
             </div>
 
             {review.screenshotSrc && !screenshotFailed ? (
-              <div className="mt-2.5 overflow-hidden rounded-lg border border-black/10 dark:border-[#1E1F22]">
+              <div className="mt-2.5 overflow-hidden rounded-lg border border-[#1E1F22]">
                 <img
                   src={review.screenshotSrc}
                   alt={review.screenshotAlt ?? `${review.author} performance screenshot`}
@@ -127,11 +127,11 @@ function ReviewCard({review}: {review: ReviewItem}) {
         </div>
 
         <div className="mt-3 flex items-center justify-between gap-2 pl-12 text-[11px]">
-          <span className="font-medium text-[#5865F2] dark:text-[#949CF7]">
+          <span className="font-medium text-[#949CF7]">
             {review.highlight}
           </span>
           {review.reactionCount ? (
-            <span className="inline-flex items-center gap-1 rounded-md border border-[#5865F2]/35 bg-[#5865F2]/12 px-1.5 py-0.5 font-semibold tabular-nums text-[#4752C4] dark:border-[#5865F2]/50 dark:bg-[#5865F2]/20 dark:text-[#DEE0FC]">
+            <span className="inline-flex items-center gap-1 rounded-md border border-[#5865F2]/50 bg-[#5865F2]/20 px-1.5 py-0.5 font-semibold tabular-nums text-[#DEE0FC]">
               <Check className="h-3 w-3 stroke-[2.5]" aria-hidden="true" />
               <span>{review.reactionCount}</span>
             </span>
