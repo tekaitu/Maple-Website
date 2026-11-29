@@ -1,0 +1,224 @@
+import {Check, ChevronDown} from 'lucide-react';
+import {
+  KeyboardEvent as ReactKeyboardEvent,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
+
+export interface MapleSelectOption<T extends string = string> {
+  value: T;
+  label: string;
+  disabled?: boolean;
+}
+
+interface MapleSelectProps<T extends string = string> {
+  id?: string;
+  value: T;
+  onChange: (value: T) => void;
+  options: MapleSelectOption<T>[];
+  placeholder?: string;
+  disabled?: boolean;
+  size?: 'sm' | 'md';
+  className?: string;
+  buttonClassName?: string;
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+}
+
+export function MapleSelect<T extends string = string>({
+  id,
+  value,
+  onChange,
+  options,
+  placeholder = 'Select an option…',
+  disabled = false,
+  size = 'md',
+  className = '',
+  buttonClassName = '',
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
+}: MapleSelectProps<T>) {
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState<number>(-1);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const generatedId = useId();
+  const listboxId = `${id ?? generatedId}-listbox`;
+
+  const selectedOption = options.find((opt) => opt.value === value);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const currentIdx = options.findIndex((opt) => opt.value === value && !opt.disabled);
+    setActiveIndex(currentIdx >= 0 ? currentIdx : options.findIndex((opt) => !opt.disabled));
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open, options, value]);
+
+  useEffect(() => {
+    if (!open || activeIndex < 0 || !listRef.current) return;
+    const itemEl = listRef.current.querySelector<HTMLElement>(
+      `[data-option-index="${activeIndex}"]`,
+    );
+    itemEl?.scrollIntoView({block: 'nearest'});
+  }, [open, activeIndex]);
+
+  const moveFocus = (delta: 1 | -1) => {
+    if (options.length === 0) return;
+    let next = activeIndex;
+    for (let step = 0; step < options.length; step += 1) {
+      next = (next + delta + options.length) % options.length;
+      if (!options[next]?.disabled) {
+        setActiveIndex(next);
+        return;
+      }
+    }
+  };
+
+  const commitIndex = (idx: number) => {
+    const opt = options[idx];
+    if (!opt || opt.disabled) return;
+    onChange(opt.value);
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
+
+  const handleTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (disabled) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!open) {
+        setOpen(true);
+      } else {
+        moveFocus(event.key === 'ArrowDown' ? 1 : -1);
+      }
+      return;
+    }
+    if (event.key === 'Home' && open) {
+      event.preventDefault();
+      const first = options.findIndex((o) => !o.disabled);
+      if (first >= 0) setActiveIndex(first);
+      return;
+    }
+    if (event.key === 'End' && open) {
+      event.preventDefault();
+      for (let i = options.length - 1; i >= 0; i -= 1) {
+        if (!options[i]?.disabled) {
+          setActiveIndex(i);
+          break;
+        }
+      }
+      return;
+    }
+    if ((event.key === 'Enter' || event.key === ' ') && open) {
+      event.preventDefault();
+      if (activeIndex >= 0) {
+        commitIndex(activeIndex);
+      }
+    }
+  };
+
+  const sizeStyles =
+    size === 'sm'
+      ? 'rounded-lg px-2.5 py-1.5 text-xs'
+      : 'rounded-xl px-3 py-2 text-sm';
+
+  return (
+    <div ref={containerRef} className={`relative ${className}`}>
+      <button
+        id={id}
+        ref={triggerRef}
+        type="button"
+        disabled={disabled}
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listboxId}
+        aria-label={ariaLabel}
+        aria-labelledby={ariaLabelledBy}
+        onClick={() => !disabled && setOpen((prev) => !prev)}
+        onKeyDown={handleTriggerKeyDown}
+        className={`flex w-full items-center justify-between gap-2 border text-left transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-55 ${sizeStyles} ${
+          open
+            ? 'border-[#E25303] bg-white text-slate-950 ring-2 ring-[#E25303]/15 dark:border-[#FFB58A] dark:bg-[#1B0902] dark:text-white dark:ring-[#FFB58A]/20'
+            : 'border-slate-900/12 bg-slate-50 text-slate-950 hover:border-[#E25303]/45 hover:bg-white dark:border-white/15 dark:bg-[#160701] dark:text-white dark:hover:border-white/30 dark:hover:bg-[#1F0A02]'
+        } ${buttonClassName}`}
+      >
+        <span className={`truncate ${selectedOption ? '' : 'text-slate-400 dark:text-[#C99B83]'}`}>
+          {selectedOption ? selectedOption.label : placeholder}
+        </span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 text-[#8C5A3E] transition-transform duration-150 dark:text-[#D9B8A6] ${
+            open ? 'rotate-180 text-[#E25303] dark:text-[#FFB58A]' : ''
+          }`}
+          aria-hidden="true"
+        />
+      </button>
+
+      {open && (
+        <div
+          id={listboxId}
+          ref={listRef}
+          role="listbox"
+          className="maple-scrollbar absolute right-0 left-0 z-[80] mt-1.5 max-h-60 min-w-[11rem] overflow-y-auto rounded-xl border border-[#EAD4C6] bg-[#FFFDFB]/98 p-1 shadow-[0_18px_40px_rgba(42,14,1,0.16)] backdrop-blur-xl dark:border-[#4A1C08] dark:bg-[#1D0A02]/98 dark:shadow-[0_20px_48px_rgba(0,0,0,0.65)]"
+        >
+          {options.map((option, index) => {
+            const isSelected = option.value === value;
+            const isActive = index === activeIndex;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                disabled={option.disabled}
+                data-option-index={index}
+                onMouseEnter={() => !option.disabled && setActiveIndex(index)}
+                onClick={() => commitIndex(index)}
+                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                  size === 'sm' ? 'text-xs' : 'text-[13px]'
+                } ${
+                  isSelected
+                    ? 'bg-[#FFF0E5] font-semibold text-[#C74602] dark:bg-[#3A1705] dark:text-amber-300'
+                    : isActive
+                      ? 'bg-[#FFF5EE] text-slate-950 dark:bg-[#2C1004] dark:text-white'
+                      : 'text-slate-700 hover:bg-[#FFF5EE] dark:text-[#F4D9CA] dark:hover:bg-[#2C1004]'
+                }`}
+              >
+                <span className="truncate">{option.label}</span>
+                {isSelected && (
+                  <Check
+                    className="h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-amber-300"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

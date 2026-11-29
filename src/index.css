@@ -12,6 +12,7 @@
   html {
     background-color: #fff3ec;
     color: #0f172a;
+    color-scheme: light;
     scroll-behavior: smooth;
     scroll-padding-top: 4.5rem;
   }
@@ -19,11 +20,177 @@
   html.dark {
     background-color: #220b02;
     color: #f8fafc;
+    color-scheme: dark;
   }
 
   body {
     overflow-x: clip;
   }
+
+  ::selection {
+    background-color: rgba(226, 83, 3, 0.22);
+    color: #7c2d12;
+  }
+
+  html.dark ::selection {
+    background-color: rgba(255, 181, 138, 0.28);
+    color: #fff7ed;
+  }
+
+  :focus-visible {
+    outline: 2px solid #e25303;
+    outline-offset: 2px;
+  }
+
+  html.dark :focus-visible {
+    outline-color: #ffb58a;
+  }
+}
+
+/* Custom Maple Scrollbars */
+html,
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(226, 83, 3, 0.34) rgba(226, 83, 3, 0.06);
+}
+
+html.dark,
+html.dark * {
+  scrollbar-color: rgba(255, 181, 138, 0.3) rgba(255, 255, 255, 0.04);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: #fff3ec;
+}
+
+html.dark ::-webkit-scrollbar-track {
+  background: #1a0802;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: rgba(226, 83, 3, 0.34);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(226, 83, 3, 0.58);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background-color: #e25303;
+}
+
+html.dark ::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 181, 138, 0.28);
+}
+
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 181, 138, 0.52);
+}
+
+html.dark ::-webkit-scrollbar-thumb:active {
+  background-color: #ffb58a;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.maple-scrollbar::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.maple-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html[data-a11y-high-contrast="true"],
+html[data-a11y-high-contrast="true"] * {
+  scrollbar-color: #00e5ff #000000 !important;
+}
+
+html[data-a11y-high-contrast="true"] ::-webkit-scrollbar-track {
+  background: #000000 !important;
+}
+
+html[data-a11y-high-contrast="true"] ::-webkit-scrollbar-thumb {
+  background-color: #00e5ff !important;
+}
+
+/* Custom Maple Range Slider */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(226, 83, 3, 0.18);
+  border: 1px solid rgba(226, 83, 3, 0.2);
+}
+
+html.dark input[type="range"]::-webkit-slider-runnable-track {
+  background: rgba(255, 181, 138, 0.18);
+  border-color: rgba(255, 181, 138, 0.22);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  margin-top: -6px;
+  height: 16px;
+  width: 16px;
+  border-radius: 9999px;
+  background: #e25303;
+  border: 2px solid #fff8f4;
+  box-shadow: 0 2px 6px rgba(42, 14, 1, 0.25);
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+  background: #c74602;
+}
+
+html.dark input[type="range"]::-webkit-slider-thumb {
+  background: #ffb58a;
+  border-color: #1e0a02;
+}
+
+input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(226, 83, 3, 0.18);
+  border: 1px solid rgba(226, 83, 3, 0.2);
+}
+
+html.dark input[type="range"]::-moz-range-track {
+  background: rgba(255, 181, 138, 0.18);
+  border-color: rgba(255, 181, 138, 0.22);
+}
+
+input[type="range"]::-moz-range-thumb {
+  height: 16px;
+  width: 16px;
+  border-radius: 9999px;
+  background: #e25303;
+  border: 2px solid #fff8f4;
+  box-shadow: 0 2px 6px rgba(42, 14, 1, 0.25);
+}
+
+html.dark input[type="range"]::-moz-range-thumb {
+  background: #ffb58a;
+  border-color: #1e0a02;
 }
 
 @media (prefers-reduced-motion: reduce) {

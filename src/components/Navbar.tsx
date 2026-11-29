@@ -29,7 +29,7 @@ import {AccountAvatar} from './AccountAvatar';
 import {ActionLink} from './ActionLink';
 import {MapleLogo} from './CirrusLogo';
 import {DiscordIcon} from './Icons';
-import {MaplePlusBadge} from './MaplePlusBadge';
+import {MapleAccountIcon, MaplePlusBadge} from './MaplePlusBadge';
 import {MapleShardIcon} from './MapleShardIcon';
 
 interface NavbarProps {
@@ -479,17 +479,13 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   className={account ? '' : 'bg-slate-900/10 text-slate-700 dark:bg-white/14 dark:text-white'}
                   showOnlineDot={Boolean(account)}
                 />
-                <img
-                  src={siteConfig.assets.logoMark}
-                  alt=""
-                  aria-hidden="true"
-                  className="h-3.5 w-3.5 shrink-0 scale-[1.4] object-contain select-none"
-                  draggable={false}
+                <MapleAccountIcon
+                  isMaplePlus={Boolean(account?.maplePlus ?? account?.maplePlusActive)}
+                  sizeClassName="h-4 w-4"
                 />
                 <span className="max-w-[96px] truncate whitespace-nowrap">
                   {displayUsername ?? 'Sign in'}
                 </span>
-                {(account?.maplePlus ?? account?.maplePlusActive) && <MaplePlusBadge sizeClassName="h-5 w-5" />}
               </>
             ) : account ? (
               <>
@@ -499,10 +495,14 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   roundedClassName="rounded-md"
                   textSizeClassName="text-xs"
                 />
+                <MapleAccountIcon
+                  isMaplePlus={Boolean(account.maplePlus ?? account.maplePlusActive)}
+                  sizeClassName="h-4 w-4"
+                  invertRegular={route.page === 'account'}
+                />
                 <span className="max-w-[96px] truncate whitespace-nowrap">
                   {displayUsername}
                 </span>
-                {(account.maplePlus ?? account.maplePlusActive) && <MaplePlusBadge sizeClassName="h-5 w-5" />}
               </>
             ) : (
               <User className="h-4 w-4" aria-hidden="true" />
@@ -601,10 +601,13 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   roundedClassName="rounded-full"
                   textSizeClassName="text-[10px]"
                 />
+                <MapleAccountIcon
+                  isMaplePlus={Boolean(account.maplePlus ?? account.maplePlusActive)}
+                  sizeClassName="h-4 w-4"
+                />
                 <span className="max-w-[72px] truncate whitespace-nowrap">
                   {displayUsername}
                 </span>
-                {(account.maplePlus ?? account.maplePlusActive) && <MaplePlusBadge sizeClassName="h-5 w-5" />}
               </>
             ) : (
               <User className="h-4 w-4" />
@@ -843,19 +846,25 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
             >
               {account ? (
-                <AccountAvatar
-                  account={account}
-                  sizeClassName="h-5 w-5"
-                  roundedClassName="rounded"
-                  textSizeClassName="text-[10px]"
-                />
+                <>
+                  <AccountAvatar
+                    account={account}
+                    sizeClassName="h-5 w-5"
+                    roundedClassName="rounded"
+                    textSizeClassName="text-[10px]"
+                  />
+                  <MapleAccountIcon
+                    isMaplePlus={Boolean(account.maplePlus ?? account.maplePlusActive)}
+                    sizeClassName="h-5 w-5"
+                    invertRegular
+                  />
+                </>
               ) : (
                 <User className="h-4 w-4" aria-hidden="true" />
               )}
               <span>
                 {displayUsername ?? 'Sign in with Microsoft'}
               </span>
-              {(account?.maplePlus ?? account?.maplePlusActive) && <MaplePlusBadge sizeClassName="h-6 w-6" />}
             </button>
           </nav>
         </div>

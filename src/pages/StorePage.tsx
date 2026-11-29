@@ -17,7 +17,7 @@ import {
 import {ComponentType, useCallback, useEffect, useState} from 'react';
 import {ActionLink} from '../components/ActionLink';
 import {DiscordIcon} from '../components/Icons';
-import {MaplePlusBadge} from '../components/MaplePlusBadge';
+import {MapleAccountIcon, MaplePlusBadge} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {ExternalLinkType} from '../config/site';
 import {usePlatform} from '../context/PlatformContext';
@@ -506,7 +506,12 @@ export function StorePage({onExternalAction}: StorePageProps) {
                     ? `${account.linkedMinecraft?.currentUsername ?? `@${account.handle}`} Wallet`
                     : "Maple Leaf's Wallet"}
                 </span>
-                {account?.maplePlusActive && <MaplePlusBadge sizeClassName="h-5 w-5" />}
+                {account && (
+                  <MapleAccountIcon
+                    isMaplePlus={Boolean(account.maplePlus ?? account.maplePlusActive)}
+                    sizeClassName="h-5 w-5"
+                  />
+                )}
               </p>
               {account ? (
                 <p className="mt-0.5 font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white">

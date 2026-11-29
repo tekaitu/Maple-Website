@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import {AccountAvatar} from '../components/AccountAvatar';
 import {DiscordIcon, MicrosoftIcon} from '../components/Icons';
-import {MaplePlusBadge} from '../components/MaplePlusBadge';
+import {MapleAccountIcon, MaplePlusBadge} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {AuthResult, usePlatform} from '../context/PlatformContext';
 import {AccountSubPage} from '../lib/router';
@@ -1048,7 +1048,10 @@ export function AccountPage() {
                     ? account.linkedMinecraft.currentUsername
                     : `@${account.handle}`}
                 </h1>
-                {(account.maplePlus ?? account.maplePlusActive) && <MaplePlusBadge sizeClassName="h-7 w-7" />}
+                <MapleAccountIcon
+                  isMaplePlus={Boolean(account.maplePlus ?? account.maplePlusActive)}
+                  sizeClassName="h-6 w-6"
+                />
                 {account.linkedMinecraft && (
                   <span className="font-mono text-xs font-medium text-slate-500 dark:text-[#C99B83]">
                     @{account.handle}

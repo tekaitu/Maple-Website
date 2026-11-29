@@ -17,7 +17,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import {MaplePlusBadge} from '../components/MaplePlusBadge';
+import {MapleAccountIcon} from '../components/MaplePlusBadge';
+import {MapleSelect} from '../components/MapleSelect';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {
   calculateDiscountedUsd,
@@ -760,18 +761,21 @@ export function StaffPage() {
                         className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
                       />
                     </div>
-                    <select
+                    <MapleSelect
+                      size="sm"
+                      aria-label="Filter payments by status"
                       value={paymentStatusFilter}
-                      onChange={(e) => setPaymentStatusFilter(e.target.value)}
-                      className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-white/15 dark:bg-[#160701] dark:text-white"
-                    >
-                      <option value="all">All statuses</option>
-                      <option value="pending">Pending</option>
-                      <option value="completed">Completed</option>
-                      <option value="refunded">Refunded</option>
-                      <option value="disputed">Disputed</option>
-                      <option value="failed">Failed</option>
-                    </select>
+                      onChange={setPaymentStatusFilter}
+                      className="min-w-[9.5rem]"
+                      options={[
+                        {value: 'all', label: 'All statuses'},
+                        {value: 'pending', label: 'Pending'},
+                        {value: 'completed', label: 'Completed'},
+                        {value: 'refunded', label: 'Refunded'},
+                        {value: 'disputed', label: 'Disputed'},
+                        {value: 'failed', label: 'Failed'},
+                      ]}
+                    />
                     <button
                       type="button"
                       onClick={() => void loadPayments()}
@@ -803,11 +807,13 @@ export function StaffPage() {
                       placeholder="Player @handle or email"
                       className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
                     />
-                    <select
+                    <MapleSelect
+                      size="sm"
+                      aria-label="Select Maple Leaf's bundle"
                       value={newPayBundleId}
-                      onChange={(e) => {
-                        setNewPayBundleId(e.target.value);
-                        const b = MAPLE_SHARDS_BUNDLES.find((x) => x.id === e.target.value);
+                      onChange={(nextBundleId) => {
+                        setNewPayBundleId(nextBundleId);
+                        const b = MAPLE_SHARDS_BUNDLES.find((x) => x.id === nextBundleId);
                         if (b) {
                           setNewPayShards(String(b.totalShards));
                           if (!MANUAL_GRANT_PROVIDERS.has(newPayProvider.trim().toLowerCase())) {
@@ -820,20 +826,17 @@ export function StaffPage() {
                           }
                         }
                       }}
-                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
-                    >
-                      {MAPLE_SHARDS_BUNDLES.map((b) => {
+                      options={MAPLE_SHARDS_BUNDLES.map((b) => {
                         const discounted = calculateDiscountedUsd(
                           b.basePriceUsd,
                           activeShardsDiscount.activePercent,
                         );
-                        return (
-                          <option key={b.id} value={b.id}>
-                            {b.name} (${discounted.toFixed(2)} · -{activeShardsDiscount.activePercent}%)
-                          </option>
-                        );
+                        return {
+                          value: b.id,
+                          label: `${b.name} ($${discounted.toFixed(2)} · -${activeShardsDiscount.activePercent}%)`,
+                        };
                       })}
-                    </select>
+                    />
                     <input
                       type="number"
                       required
@@ -842,10 +845,11 @@ export function StaffPage() {
                       placeholder="Maple Leaf's amount"
                       className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
                     />
-                    <select
+                    <MapleSelect
+                      size="sm"
+                      aria-label="Select payment provider"
                       value={newPayProvider}
-                      onChange={(e) => {
-                        const nextProvider = e.target.value;
+                      onChange={(nextProvider) => {
                         setNewPayProvider(nextProvider);
                         if (MANUAL_GRANT_PROVIDERS.has(nextProvider)) {
                           setNewPayAmountUsd('0.00');
@@ -865,12 +869,12 @@ export function StaffPage() {
                           }
                         }
                       }}
-                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
-                    >
-                      <option value="manual_grant">Manual Grant (No USD Received)</option>
-                      <option value="stripe">Stripe (Legacy Audit Only)</option>
-                      <option value="paypal">PayPal (Legacy Audit Only)</option>
-                    </select>
+                      options={[
+                        {value: 'manual_grant', label: 'Manual Grant (No USD Received)'},
+                        {value: 'stripe', label: 'Stripe (Legacy Audit Only)'},
+                        {value: 'paypal', label: 'PayPal (Legacy Audit Only)'},
+                      ]}
+                    />
                     <input
                       type="number"
                       step="0.01"
@@ -906,16 +910,18 @@ export function StaffPage() {
                       placeholder="Payment method (manual/card)"
                       className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
                     />
-                    <select
+                    <MapleSelect
+                      size="sm"
+                      aria-label="Select payment status"
                       value={newPayStatus}
-                      onChange={(e) => setNewPayStatus(e.target.value as PaymentStatus)}
-                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
-                    >
-                      <option value="completed">completed (credits Maple Leaf&apos;s)</option>
-                      <option value="pending">pending</option>
-                      <option value="disputed">disputed</option>
-                      <option value="failed">failed</option>
-                    </select>
+                      onChange={(nextStatus) => setNewPayStatus(nextStatus as PaymentStatus)}
+                      options={[
+                        {value: 'completed', label: "completed (credits Maple Leaf's)"},
+                        {value: 'pending', label: 'pending'},
+                        {value: 'disputed', label: 'disputed'},
+                        {value: 'failed', label: 'failed'},
+                      ]}
+                    />
                     <input
                       value={newPayNotes}
                       onChange={(e) => setNewPayNotes(e.target.value)}
@@ -1357,16 +1363,19 @@ export function StaffPage() {
                       className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
                     />
                   </div>
-                  <select
+                  <MapleSelect
+                    size="sm"
+                    aria-label="Filter players by status"
                     value={playerStatusFilter}
-                    onChange={(e) => setPlayerStatusFilter(e.target.value)}
-                    className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-white/15 dark:bg-[#160701] dark:text-white"
-                  >
-                    <option value="all">All statuses</option>
-                    <option value="active">Active</option>
-                    <option value="suspended">Suspended</option>
-                    <option value="banned">Banned</option>
-                  </select>
+                    onChange={setPlayerStatusFilter}
+                    className="min-w-[9rem]"
+                    options={[
+                      {value: 'all', label: 'All statuses'},
+                      {value: 'active', label: 'Active'},
+                      {value: 'suspended', label: 'Suspended'},
+                      {value: 'banned', label: 'Banned'},
+                    ]}
+                  />
                   <button
                     type="button"
                     onClick={() => void loadPlayers()}
@@ -1401,9 +1410,10 @@ export function StaffPage() {
                             <td className="px-3.5 py-2.5">
                               <p className="inline-flex items-center gap-1.5 font-semibold text-slate-950 dark:text-white">
                                 <span>{pl.minecraftUsername ?? `@${pl.handle}`}</span>
-                                {(pl.maplePlus ?? pl.maplePlusActive) && (
-                                  <MaplePlusBadge sizeClassName="h-5 w-5" />
-                                )}
+                                <MapleAccountIcon
+                                  isMaplePlus={Boolean(pl.maplePlus ?? pl.maplePlusActive)}
+                                  sizeClassName="h-4 w-4"
+                                />
                               </p>
                               <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
                                 {pl.minecraftUsername ? `@${pl.handle} · ` : ''}
@@ -1442,9 +1452,12 @@ export function StaffPage() {
                               <span>
                                 {selectedPlayer.minecraftUsername ?? `@${selectedPlayer.handle}`}
                               </span>
-                              {(selectedPlayer.maplePlus ?? selectedPlayer.maplePlusActive) && (
-                                <MaplePlusBadge sizeClassName="h-6 w-6" />
-                              )}
+                              <MapleAccountIcon
+                                isMaplePlus={Boolean(
+                                  selectedPlayer.maplePlus ?? selectedPlayer.maplePlusActive,
+                                )}
+                                sizeClassName="h-5 w-5"
+                              />
                             </h2>
                             <p className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
                               @{selectedPlayer.handle} · {selectedPlayer.id} ·{' '}
@@ -1722,17 +1735,20 @@ export function StaffPage() {
                       className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
                     />
                   </div>
-                  <select
+                  <MapleSelect
+                    size="sm"
+                    aria-label="Filter support tickets by status"
                     value={ticketStatusFilter}
-                    onChange={(e) => setTicketStatusFilter(e.target.value)}
-                    className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-white/15 dark:bg-[#160701] dark:text-white"
-                  >
-                    <option value="all">All tickets</option>
-                    <option value="open">Open</option>
-                    <option value="in_progress">In Progress</option>
-                    <option value="resolved">Resolved</option>
-                    <option value="closed">Closed</option>
-                  </select>
+                    onChange={setTicketStatusFilter}
+                    className="min-w-[9rem]"
+                    options={[
+                      {value: 'all', label: 'All tickets'},
+                      {value: 'open', label: 'Open'},
+                      {value: 'in_progress', label: 'In Progress'},
+                      {value: 'resolved', label: 'Resolved'},
+                      {value: 'closed', label: 'Closed'},
+                    ]}
+                  />
                   <button
                     type="button"
                     onClick={() => void loadTickets()}
@@ -1865,17 +1881,18 @@ export function StaffPage() {
                             className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
                           />
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <select
+                            <MapleSelect
+                              size="sm"
+                              aria-label="Next ticket status after reply"
                               value={replyNextStatus}
-                              onChange={(e) =>
-                                setReplyNextStatus(e.target.value as SupportTicketStatus)
-                              }
-                              className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-white/15 dark:bg-[#160701] dark:text-white"
-                            >
-                              <option value="in_progress">Mark In Progress</option>
-                              <option value="resolved">Mark Resolved</option>
-                              <option value="closed">Mark Closed</option>
-                            </select>
+                              onChange={(val) => setReplyNextStatus(val as SupportTicketStatus)}
+                              className="min-w-[10.5rem]"
+                              options={[
+                                {value: 'in_progress', label: 'Mark In Progress'},
+                                {value: 'resolved', label: 'Mark Resolved'},
+                                {value: 'closed', label: 'Mark Closed'},
+                              ]}
+                            />
                             <button
                               type="submit"
                               disabled={busy || !replyMessageDraft.trim()}
@@ -2000,17 +2017,23 @@ export function StaffPage() {
                       placeholder="member@example.com"
                       className="min-w-[240px] flex-1 rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
                     />
-                    <select
+                    <MapleSelect
+                      size="sm"
+                      aria-label="Select panel role to grant"
                       value={accessRoleInput}
-                      onChange={(e) =>
-                        setAccessRoleInput(e.target.value as 'moderator' | 'staff' | 'admin')
+                      onChange={(val) =>
+                        setAccessRoleInput(val as 'moderator' | 'staff' | 'admin')
                       }
-                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 dark:border-white/15 dark:bg-[#160701] dark:text-white"
-                    >
-                      <option value="moderator">Moderator</option>
-                      <option value="staff">Staff</option>
-                      {account.role === 'admin' && <option value="admin">Admin</option>}
-                    </select>
+                      className="min-w-[8.5rem]"
+                      buttonClassName="font-semibold"
+                      options={[
+                        {value: 'moderator', label: 'Moderator'},
+                        {value: 'staff', label: 'Staff'},
+                        ...(account.role === 'admin'
+                          ? [{value: 'admin' as const, label: 'Admin'}]
+                          : []),
+                      ]}
+                    />
                     <button
                       type="submit"
                       disabled={busy || !accessEmailInput.trim()}

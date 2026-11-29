@@ -1,5 +1,6 @@
 import {FormEvent, useEffect, useState} from 'react';
 import {CheckCircle2, Clock, Inbox, Lock, Mail, Send, UserPlus} from 'lucide-react';
+import {MapleSelect} from '../components/MapleSelect';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import type {SupportTicketRecord} from '../types/platform';
 
@@ -228,18 +229,13 @@ export function SupportPage() {
               >
                 Category
               </label>
-              <select
+              <MapleSelect
                 id="support-category"
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
-              >
-                {SUPPORT_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
+                onChange={setCategory}
+                options={SUPPORT_CATEGORIES.map((cat) => ({value: cat, label: cat}))}
+                className="mt-1.5"
+              />
             </div>
 
             <div>

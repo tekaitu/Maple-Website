@@ -4,6 +4,7 @@ import {AccessibilityWidget} from './components/AccessibilityWidget';
 import {ActionNoticeModal} from './components/ActionNoticeModal';
 import {BackendActionModal} from './components/BackendActionModal';
 import {Footer} from './components/Footer';
+import {MapleContextMenu} from './components/MapleContextMenu';
 import {MaplePlusModal} from './components/MaplePlusModal';
 import {Navbar} from './components/Navbar';
 import {ScrollProgressBar} from './components/ScrollProgressBar';
@@ -116,6 +117,10 @@ function PlatformShell() {
           onClose={() => setActiveModalLink(null)}
         />
         <AccessibilityWidget />
+        <MapleContextMenu
+          isDark={isDark}
+          onToggleTheme={() => setIsDark((prev) => !prev)}
+        />
       </div>
     </MotionConfig>
   );
