@@ -36,13 +36,13 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <Reveal>
           <div className="max-w-2xl">
-            <p className="text-sm font-semibold text-[#E25303] dark:text-[#FFB58A]">
+            <p className="text-sm font-semibold text-[#E25303] dark:text-[#F09A5A]">
               Download
             </p>
             <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
               Get the latest Maple Client release.
             </h2>
-            <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
+            <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#D2CCC6]">
               Official builds download directly from our release server with full support for all
               Minecraft versions (1.8.9 through 1.21.4+). Select your operating system below.
             </p>
@@ -54,18 +54,18 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
           <Reveal delay={0.05}>
             <div className="cirrus-float-soft cirrus-float-delay-1 h-full">
               <TiltCard>
-              <div className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/18 bg-white/92 p-6 shadow-[0_14px_36px_rgba(15,23,42,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 sm:p-8 dark:border-[#FF8A47]/28 dark:bg-gradient-to-br dark:from-[#2C1306]/95 dark:to-[#180A05]/95 dark:shadow-[0_14px_36px_rgba(0,0,0,0.48)] dark:hover:border-[#FF8A47]/48">
+              <div className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/18 bg-white/92 p-6 shadow-[0_14px_36px_rgba(15,23,42,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 sm:p-8 dark:border-[#E47735]/28 dark:bg-gradient-to-br dark:from-[#2C1306]/95 dark:to-[#180A05]/95 dark:shadow-[0_14px_36px_rgba(0,0,0,0.48)] dark:hover:border-[#E47735]/48">
                 <div>
                   <div className="flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E25303]/20 bg-[#FFF3EC] text-[#E25303] dark:border-[#FF8A47]/30 dark:bg-[#E25303]/20 dark:text-[#FFB58A]">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E25303]/20 bg-[#FFF3EC] text-[#E25303] dark:border-[#E47735]/30 dark:bg-[#E25303]/20 dark:text-[#F09A5A]">
                         <WindowsIcon className="h-5 w-5" />
                       </div>
                       <div>
                         <h3 className="font-display text-xl font-bold text-slate-950 dark:text-white">
                           Windows
                         </h3>
-                        <p className="text-xs text-slate-500 dark:text-[#C99B83]">
+                        <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
                           Windows 10 / 11 (64-bit)
                           {latestReleaseTag ? ` · ${latestReleaseTag}` : ''}
                         </p>
@@ -78,7 +78,7 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
                     </span>
                   </div>
 
-                  <p className="mt-5 text-sm leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
+                  <p className="mt-5 text-sm leading-relaxed text-slate-600 dark:text-[#D2CCC6]">
                     Windows builds are currently open to approved Beta Testers. Apply in our Discord{' '}
                     <strong className="font-semibold text-slate-900 dark:text-white">
                       #support
@@ -103,14 +103,14 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
                     </button>
                     <span
                       role="tooltip"
-                      className="pointer-events-none invisible absolute bottom-full left-1/2 z-50 mb-2.5 w-64 -translate-x-1/2 rounded-xl border border-slate-900/10 bg-slate-950 px-3.5 py-2 text-center text-xs font-medium leading-snug text-white opacity-0 shadow-xl transition-all duration-150 group-hover/dl:visible group-hover/dl:opacity-100 dark:border-white/15 dark:bg-[#1E0A02]"
+                      className="pointer-events-none invisible absolute bottom-full left-1/2 z-50 mb-2.5 w-64 -translate-x-1/2 rounded-xl border border-slate-900/10 bg-slate-950 px-3.5 py-2 text-center text-xs font-medium leading-snug text-white opacity-0 shadow-xl transition-all duration-150 group-hover/dl:visible group-hover/dl:opacity-100 dark:border-white/15 dark:bg-[#202024]"
                     >
                       {BETA_DOWNLOAD_NOTICE}
                     </span>
                   </span>
 
                   {assetName && (
-                    <span className="font-mono text-xs text-slate-500 dark:text-[#C99B83]">
+                    <span className="font-mono text-xs text-slate-500 dark:text-[#A5A09B]">
                       {assetName}
                     </span>
                   )}
@@ -147,7 +147,7 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
                     </span>
                   </div>
 
-                  <p className="mt-5 text-sm leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
+                  <p className="mt-5 text-sm leading-relaxed text-slate-600 dark:text-[#D2CCC6]">
                     Native Linux support is still in development. A Linux build is not yet
                     available for download and will be unlocked here once testing is complete.
                   </p>
@@ -158,7 +158,7 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
                     type="button"
                     disabled
                     aria-disabled="true"
-                    className="inline-flex whitespace-nowrap shrink-0 cursor-not-allowed items-center gap-2.5 rounded-xl border border-slate-900/10 bg-slate-100 px-5 py-2.5 text-sm font-semibold text-slate-400 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-[#C99B83]/60"
+                    className="inline-flex whitespace-nowrap shrink-0 cursor-not-allowed items-center gap-2.5 rounded-xl border border-slate-900/10 bg-slate-100 px-5 py-2.5 text-sm font-semibold text-slate-400 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-[#A5A09B]/60"
                   >
                     <LinuxIcon className="h-4 w-4 shrink-0" />
                     <span>Linux Build Unavailable</span>
@@ -167,7 +167,7 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
                   <ActionLink
                     linkType="discord"
                     onMissingLink={onExternalAction}
-                    className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2.5 text-sm font-semibold text-[#E25303] transition-all duration-150 hover:border-[#E25303]/45 hover:bg-[#FFF3EC] active:translate-y-px dark:border-white/15 dark:bg-[#381402] dark:text-[#FFB58A] dark:hover:text-white"
+                    className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2.5 text-sm font-semibold text-[#E25303] transition-all duration-150 hover:border-[#E25303]/45 hover:bg-[#FFF3EC] active:translate-y-px dark:border-white/15 dark:bg-[#202024] dark:text-[#F09A5A] dark:hover:text-white"
                   >
                     <DiscordIcon className="h-4 w-4 shrink-0" />
                     <span>Follow progress on Discord</span>

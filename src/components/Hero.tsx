@@ -40,7 +40,7 @@ export function Hero({onExternalAction}: HeroProps) {
               </span>
             </h1>
 
-            <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg dark:text-[#F4D9CA]">
+            <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg dark:text-[#D2CCC6]">
               Maple Client ships maximum FPS optimizations and clean HUD modules across{' '}
               <span className="font-semibold text-slate-900 dark:text-white">
                 all Minecraft versions
@@ -68,7 +68,7 @@ export function Hero({onExternalAction}: HeroProps) {
                 </button>
                 <span
                   role="tooltip"
-                  className="pointer-events-none invisible absolute bottom-full left-1/2 z-50 mb-2.5 w-64 -translate-x-1/2 rounded-xl border border-slate-900/10 bg-slate-950 px-3.5 py-2 text-center text-xs font-medium leading-snug text-white opacity-0 shadow-xl transition-all duration-150 group-hover/dl:visible group-hover/dl:opacity-100 dark:border-white/15 dark:bg-[#1E0A02]"
+                  className="pointer-events-none invisible absolute bottom-full left-1/2 z-50 mb-2.5 w-64 -translate-x-1/2 rounded-xl border border-slate-900/10 bg-slate-950 px-3.5 py-2 text-center text-xs font-medium leading-snug text-white opacity-0 shadow-xl transition-all duration-150 group-hover/dl:visible group-hover/dl:opacity-100 dark:border-white/15 dark:bg-[#202024]"
                 >
                   {BETA_DOWNLOAD_NOTICE}
                 </span>
@@ -77,7 +77,7 @@ export function Hero({onExternalAction}: HeroProps) {
               <ActionLink
                 linkType="discord"
                 onMissingLink={onExternalAction}
-                className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-xl border border-slate-900/12 bg-white/90 px-5 py-3.5 text-sm font-semibold text-slate-900 shadow-[0_6px_18px_rgba(15,23,42,0.06)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-white dark:border-white/15 dark:bg-[#2E1001]/80 dark:text-white dark:hover:bg-[#3E1603]"
+                className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-xl border border-slate-900/12 bg-white/90 px-5 py-3.5 text-sm font-semibold text-slate-900 shadow-[0_6px_18px_rgba(15,23,42,0.06)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-white dark:border-white/15 dark:bg-[#19191D]/80 dark:text-white dark:hover:bg-[#19191D]"
               >
                 <DiscordIcon className="h-4 w-4 shrink-0" />
                 <span>Support</span>
@@ -87,14 +87,14 @@ export function Hero({onExternalAction}: HeroProps) {
                 type="button"
                 disabled
                 aria-disabled="true"
-                className="inline-flex whitespace-nowrap shrink-0 cursor-not-allowed items-center gap-2 rounded-xl border border-slate-900/10 bg-white/60 px-5 py-3.5 text-sm font-semibold text-slate-400 opacity-70 dark:border-white/12 dark:bg-[#2E1001]/50 dark:text-[#C99B83]/60"
+                className="inline-flex whitespace-nowrap shrink-0 cursor-not-allowed items-center gap-2 rounded-xl border border-slate-900/10 bg-white/60 px-5 py-3.5 text-sm font-semibold text-slate-400 opacity-70 dark:border-white/12 dark:bg-[#19191D]/50 dark:text-[#A5A09B]/60"
               >
                 <GitHubIcon className="h-4 w-4 shrink-0" />
                 <span>View on GitHub</span>
               </button>
             </div>
 
-            <p className="mt-4 text-xs text-slate-500 dark:text-[#E8C5B3]">
+            <p className="mt-4 text-xs text-slate-500 dark:text-[#A5A09B]">
               Supports all Minecraft versions (1.8.9 – 1.21.4+) · Direct Windows installer
               download · Native Linux support in development.
             </p>

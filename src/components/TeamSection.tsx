@@ -103,14 +103,14 @@ function MinecraftFaceAvatar({member}: {member: TeamMember}) {
 
   if (fallbackStep >= 2) {
     return (
-      <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-xl bg-[#FFF3EC] font-display text-sm font-extrabold text-[#E25303] dark:bg-[#3E1603] dark:text-[#FFB58A]">
+      <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-xl bg-[#FFF3EC] font-display text-sm font-extrabold text-[#E25303] dark:bg-[#19191D] dark:text-[#F09A5A]">
         {member.name.slice(0, 2).toUpperCase()}
       </div>
     );
   }
 
   return (
-    <div className="h-13 w-13 shrink-0 overflow-hidden rounded-xl border border-slate-900/10 bg-[#FFF3EC] dark:border-white/[0.12] dark:bg-[#3E1603]">
+    <div className="h-13 w-13 shrink-0 overflow-hidden rounded-xl border border-slate-900/10 bg-[#FFF3EC] dark:border-white/[0.12] dark:bg-[#19191D]">
       <img
         src={faceSrc}
         alt={`${member.name} Minecraft skin face`}
@@ -132,7 +132,7 @@ export function TeamSection() {
             <h2 className="font-display text-3xl font-extrabold tracking-tight text-slate-950 uppercase sm:text-4xl dark:text-white">
               Our Team
             </h2>
-            <p className="text-sm font-medium text-slate-600 sm:text-base dark:text-[#F4D9CA]">
+            <p className="text-sm font-medium text-slate-600 sm:text-base dark:text-[#D2CCC6]">
               A small crew from all around — we will be happy to have you here :)
             </p>
           </div>
@@ -148,7 +148,7 @@ export function TeamSection() {
                   <h3 className="truncate font-display text-base font-bold text-slate-950 dark:text-white">
                     {member.name}
                   </h3>
-                  <p className="mt-0.5 font-mono text-[11px] font-semibold tracking-[0.16em] text-[#E25303] uppercase dark:text-[#FFB58A]">
+                  <p className="mt-0.5 font-mono text-[11px] font-semibold tracking-[0.16em] text-[#E25303] uppercase dark:text-[#F09A5A]">
                     {member.role}
                   </p>
                 </div>

@@ -24,6 +24,7 @@ import {
   MaplePlusPlanId,
   PlatformCapabilities,
   ShardsTransaction,
+  SupportAccessSummary,
   SupportTicketRecord,
   TebexCheckoutSessionStatus,
 } from '../types/platform';
@@ -59,6 +60,7 @@ export interface SupportSubmitResult {
 interface PlatformContextValue {
   route: ParsedRoute;
   navigate: (page: PageRoute, accountTab?: AccountSubPage, hash?: string, query?: string) => void;
+  navigateSupport: (subPath?: string, query?: string, hash?: string) => void;
   shardsModalOpen: boolean;
   openShardsModal: () => void;
   closeShardsModal: () => void;
@@ -78,6 +80,7 @@ interface PlatformContextValue {
   }>;
   subscribeToMaplePlus: (planId: MaplePlusPlanId) => Promise<AuthResult>;
   account: MapleAccount | null;
+  supportAccess: SupportAccessSummary;
   isLoadingAuth: boolean;
   capabilities: PlatformCapabilities;
   hasLegacyLocalAccounts: boolean;
@@ -127,6 +130,16 @@ interface PlatformContextValue {
 
 const LEGACY_ACCOUNTS_KEY = 'maple_player_accounts_v2';
 const LEGACY_ACTIVE_KEY = 'maple_active_account_id_v2';
+
+const DEFAULT_SUPPORT_ACCESS: SupportAccessSummary = {
+  isSupportStaff: false,
+  isAdminPanelEligible: false,
+  roleSlug: null,
+  roleName: null,
+  teamId: null,
+  availability: 'offline',
+  permissions: [],
+};
 
 const DEFAULT_CAPABILITIES: PlatformCapabilities = {
   discordOAuthConfigured: false,
@@ -203,6 +216,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
   const [shardsModalOpen, setShardsModalOpen] = useState<boolean>(() => isShardsLegacyPath());
   const [maplePlusModalOpen, setMaplePlusModalOpen] = useState<boolean>(false);
   const [account, setAccount] = useState<MapleAccount | null>(null);
+  const [supportAccess, setSupportAccess] = useState<SupportAccessSummary>(DEFAULT_SUPPORT_ACCESS);
   const [transactions, setTransactions] = useState<ShardsTransaction[]>([]);
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
   const [capabilities, setCapabilities] = useState<PlatformCapabilities>(DEFAULT_CAPABILITIES);
@@ -220,12 +234,14 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     try {
       const res = await mapleApiRequest<{
         account: MapleAccount | null;
+        supportAccess?: SupportAccessSummary;
         transactions?: ShardsTransaction[];
         capabilities?: PlatformCapabilities;
       }>('/api/v1/auth/me');
       if (res.ok) {
         const nextAccount = res.data.account ?? null;
         setAccount(nextAccount);
+        setSupportAccess(res.data.supportAccess ?? DEFAULT_SUPPORT_ACCESS);
         setTransactions(Array.isArray(res.data.transactions) ? res.data.transactions : []);
         if (res.data.capabilities) {
           setCapabilities(res.data.capabilities);
@@ -280,7 +296,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
         // Ignore history restrictions in sandboxed embeds
       }
 
-      setRoute({page, accountTab, hash});
+      setRoute(parseLocation(nextPath, hash));
 
       if (hash && page === 'home') {
         window.setTimeout(() => {
@@ -292,6 +308,29 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     },
     [],
   );
+
+  const navigateSupport = useCallback((subPath = '', query = '', hash = '') => {
+    const nextPath = buildPath('support', 'overview', subPath);
+    const normalizedQuery = query && !query.startsWith('?') ? `?${query}` : query;
+    const fullUrl = `${nextPath}${normalizedQuery}${hash}`;
+
+    try {
+      if (window.location.pathname + window.location.search + window.location.hash !== fullUrl) {
+        window.history.pushState(null, '', fullUrl);
+      }
+    } catch {
+      // Ignore history restrictions in sandboxed embeds
+    }
+
+    setRoute(parseLocation(nextPath, hash));
+    if (hash) {
+      window.setTimeout(() => {
+        smoothScrollToHash(hash, 72);
+      }, 60);
+    } else {
+      smoothScrollToY(0, 280);
+    }
+  }, []);
 
   const loginWithEmail = useCallback(
     async (email: string, password: string): Promise<AuthResult> => {
@@ -426,6 +465,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
   const signOut = useCallback(async () => {
     await mapleApiRequest<{ok: boolean}>('/api/v1/auth/logout', {method: 'POST'}).catch(() => null);
     setAccount(null);
+    setSupportAccess(DEFAULT_SUPPORT_ACCESS);
     setTransactions([]);
   }, []);
 
@@ -797,6 +837,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     () => ({
       route,
       navigate,
+      navigateSupport,
       shardsModalOpen,
       openShardsModal,
       closeShardsModal,
@@ -807,6 +848,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       getCheckoutSessionStatus,
       subscribeToMaplePlus,
       account,
+      supportAccess,
       isLoadingAuth,
       capabilities,
       hasLegacyLocalAccounts,
@@ -838,6 +880,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     [
       route,
       navigate,
+      navigateSupport,
       shardsModalOpen,
       openShardsModal,
       closeShardsModal,
@@ -848,6 +891,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       getCheckoutSessionStatus,
       subscribeToMaplePlus,
       account,
+      supportAccess,
       isLoadingAuth,
       capabilities,
       hasLegacyLocalAccounts,

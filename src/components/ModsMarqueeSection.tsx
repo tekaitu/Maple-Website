@@ -118,7 +118,7 @@ function MarqueeCard({mod, index}: {mod: MarqueeMod; index: number}) {
   const delayClass = FLOAT_DELAYS[index % FLOAT_DELAYS.length];
   return (
     <div className={`cirrus-float-soft ${delayClass} shrink-0 pr-4`}>
-      <div className="relative flex w-56 flex-col overflow-hidden rounded-2xl border border-[#E25303]/15 bg-white/90 shadow-[0_12px_30px_rgba(15,23,42,0.06)] backdrop-blur-md transition-transform duration-200 hover:-translate-y-1 sm:w-64 dark:border-[#FF8A47]/22 dark:bg-gradient-to-br dark:from-[#291307]/92 dark:to-[#180A05]/95 dark:shadow-[0_12px_30px_rgba(0,0,0,0.48)]">
+      <div className="relative flex w-56 flex-col overflow-hidden rounded-2xl border border-[#E25303]/15 bg-white/90 shadow-[0_12px_30px_rgba(15,23,42,0.06)] backdrop-blur-md transition-transform duration-200 hover:-translate-y-1 sm:w-64 dark:border-[#E47735]/22 dark:bg-gradient-to-br dark:from-[#291307]/92 dark:to-[#180A05]/95 dark:shadow-[0_12px_30px_rgba(0,0,0,0.48)]">
         <span
           aria-hidden="true"
           className={`absolute top-3 right-3 h-2 w-2 rounded-full ${
@@ -155,7 +155,7 @@ export function ModsMarqueeSection() {
     <section id="mods" className="relative overflow-hidden py-18 sm:py-24">
       <div className="mx-auto max-w-3xl px-4 text-center sm:px-6">
         <Reveal>
-          <p className="font-display text-base leading-relaxed font-medium text-slate-700 sm:text-lg dark:text-[#F4D9CA]">
+          <p className="font-display text-base leading-relaxed font-medium text-slate-700 sm:text-lg dark:text-[#D2CCC6]">
             We constantly research and integrate the fastest performance and PvP mods across{' '}
             <span className="font-bold text-slate-950 dark:text-white">
               all Minecraft versions

@@ -146,17 +146,17 @@ export function ReviewsSection() {
   return (
     <section
       id="reviews"
-      className="relative overflow-hidden border-y border-[#E25303]/12 bg-white/60 py-16 backdrop-blur-xs sm:py-20 dark:border-white/[0.08] dark:bg-[#190801]/50"
+      className="relative overflow-hidden border-y border-[#E25303]/12 bg-white/60 py-16 backdrop-blur-xs sm:py-20 dark:border-white/[0.08] dark:bg-[#141416]/50"
     >
       <div className="mx-auto max-w-3xl px-4 text-center sm:px-6">
         <Reveal>
-          <p className="text-sm font-semibold text-[#E25303] dark:text-[#FFB58A]">
+          <p className="text-sm font-semibold text-[#E25303] dark:text-[#F09A5A]">
             Player Reviews
           </p>
           <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
             Real feedback from Maple Client players.
           </h2>
-          <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
+          <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#D2CCC6]">
             Real Discord feedback from players running Maple Client on everyday
             hardware and high-refresh setups.
           </p>

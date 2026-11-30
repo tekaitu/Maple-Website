@@ -54,7 +54,7 @@ function PasswordPolicyChecklist({password}: {password: string}) {
         className={`flex items-center gap-1.5 font-medium ${
           lengthOk
             ? 'text-emerald-700 dark:text-emerald-300'
-            : 'text-slate-500 dark:text-[#C99B83]'
+            : 'text-slate-500 dark:text-[#A5A09B]'
         }`}
       >
         <Check className={`h-3 w-3 ${lengthOk ? 'opacity-100' : 'opacity-35'}`} />
@@ -64,7 +64,7 @@ function PasswordPolicyChecklist({password}: {password: string}) {
         className={`flex items-center gap-1.5 font-medium ${
           specialOk
             ? 'text-emerald-700 dark:text-emerald-300'
-            : 'text-slate-500 dark:text-[#C99B83]'
+            : 'text-slate-500 dark:text-[#A5A09B]'
         }`}
       >
         <Check className={`h-3 w-3 ${specialOk ? 'opacity-100' : 'opacity-35'}`} />
@@ -102,15 +102,16 @@ export function AccountPage() {
     createDiscordLinkCode,
     inspectDiscordBotLinkSession,
     completeDiscordBotLinkSession,
+    navigateSupport,
   } = usePlatform();
 
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'reset'>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('mode') === 'register' ? 'register' : 'login';
   });
-  const [pendingReturnTo, setPendingReturnTo] = useState<'/support' | '/store' | 'maple-plus' | null>(() => {
+  const [pendingReturnTo, setPendingReturnTo] = useState<string | null>(() => {
     const returnTo = new URLSearchParams(window.location.search).get('returnTo');
-    if (returnTo === '/support') return '/support';
+    if (returnTo && (returnTo === '/support' || returnTo.startsWith('/support/'))) return returnTo;
     if (returnTo === '/store') return '/store';
     if (returnTo === 'maple-plus') return 'maple-plus';
     return null;
@@ -199,8 +200,8 @@ export function AccountPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const returnTo = params.get('returnTo');
-    if (returnTo === '/support') {
-      setPendingReturnTo('/support');
+    if (returnTo && (returnTo === '/support' || returnTo.startsWith('/support/'))) {
+      setPendingReturnTo(returnTo);
     } else if (returnTo === '/store') {
       setPendingReturnTo('/store');
     } else if (returnTo === 'maple-plus') {
@@ -212,13 +213,15 @@ export function AccountPage() {
   }, [route.page, route.accountTab]);
 
   useEffect(() => {
-    if (!isLoadingAuth && account && pendingReturnTo === '/support') {
+    if (isLoadingAuth || !account || !pendingReturnTo) return;
+    if (pendingReturnTo === '/support' || pendingReturnTo.startsWith('/support/')) {
+      const subPath = pendingReturnTo.replace(/^\/support\/?/, '');
       setPendingReturnTo(null);
-      navigate('support');
-    } else if (!isLoadingAuth && account && pendingReturnTo === '/store') {
+      navigateSupport(subPath);
+    } else if (pendingReturnTo === '/store') {
       setPendingReturnTo(null);
       navigate('store');
-    } else if (!isLoadingAuth && account && pendingReturnTo === 'maple-plus') {
+    } else if (pendingReturnTo === 'maple-plus') {
       setPendingReturnTo(null);
       const params = new URLSearchParams(window.location.search);
       if (params.has('returnTo')) {
@@ -229,7 +232,7 @@ export function AccountPage() {
       }
       openMaplePlusModal();
     }
-  }, [isLoadingAuth, account, pendingReturnTo, navigate, openMaplePlusModal]);
+  }, [isLoadingAuth, account, pendingReturnTo, navigate, navigateSupport, openMaplePlusModal]);
 
   useEffect(() => {
     if (!pendingBotLinkToken) {
@@ -498,7 +501,7 @@ export function AccountPage() {
   if (isLoadingAuth) {
     return (
       <section className="py-16">
-        <div className="mx-auto max-w-xl px-4 text-center text-sm text-slate-600 dark:text-[#E8C5B3]">
+        <div className="mx-auto max-w-xl px-4 text-center text-sm text-slate-600 dark:text-[#A5A09B]">
           Checking your Maple Account session...
         </div>
       </section>
@@ -510,7 +513,7 @@ export function AccountPage() {
       <section className="py-12 sm:py-16">
         <div className="mx-auto max-w-xl px-4 sm:px-6 lg:px-8">
           <div className="text-center">
-            <p className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider text-[#E25303] uppercase dark:text-[#FFB58A]">
+            <p className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider text-[#E25303] uppercase dark:text-[#F09A5A]">
               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Maple Account</span>
             </p>
@@ -523,7 +526,7 @@ export function AccountPage() {
                     ? 'Choose a new password'
                     : 'Sign in to Maple'}
             </h1>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#A5A09B]">
               Sign in quickly with your email and password or Microsoft account, then link your
               Discord profile.
             </p>
@@ -571,7 +574,7 @@ export function AccountPage() {
                       <p className="font-bold text-slate-950 dark:text-white">
                         Sign in to finish linking Discord (@{botLinkSession.discordUsername})
                       </p>
-                      <p className="mt-0.5 text-slate-600 dark:text-[#E8C5B3]">
+                      <p className="mt-0.5 text-slate-600 dark:text-[#A5A09B]">
                         Single-use Maple Bot linking session active until{' '}
                         {new Date(botLinkSession.expiresAtIso).toLocaleTimeString()}. Sign in or
                         create your Maple Account below to confirm.
@@ -583,21 +586,21 @@ export function AccountPage() {
             </div>
           )}
 
-          {pendingReturnTo === '/support' && (
-            <div className="mt-6 rounded-2xl border border-[#E25303]/25 bg-[#FFF3EC] p-4 text-xs text-slate-800 dark:border-[#FFB58A]/25 dark:bg-[#381402]/80 dark:text-[#F4D9CA]">
-              <p className="font-bold text-[#E25303] dark:text-[#FFB58A]">
-                Sign in to open a Support Ticket
+          {pendingReturnTo && (pendingReturnTo === '/support' || pendingReturnTo.startsWith('/support/')) && (
+            <div className="mt-6 rounded-2xl border border-[#E25303]/25 bg-[#FFF3EC] p-4 text-xs text-slate-800 dark:border-[#F09A5A]/25 dark:bg-[#202024]/80 dark:text-[#D2CCC6]">
+              <p className="font-bold text-[#E25303] dark:text-[#F09A5A]">
+                Sign in to continue to Maple Support
               </p>
               <p className="mt-1 leading-relaxed">
-                A registered Maple Account is required before submitting a support ticket. Sign in or
-                create an account below to continue to Support.
+                A registered Maple Account is required before submitting or managing support tickets.
+                Sign in or create an account below to return to Support.
               </p>
             </div>
           )}
 
           {pendingReturnTo === '/store' && (
-            <div className="mt-6 rounded-2xl border border-[#E25303]/25 bg-[#FFF3EC] p-4 text-xs text-slate-800 dark:border-[#FFB58A]/25 dark:bg-[#381402]/80 dark:text-[#F4D9CA]">
-              <p className="font-bold text-[#E25303] dark:text-[#FFB58A]">
+            <div className="mt-6 rounded-2xl border border-[#E25303]/25 bg-[#FFF3EC] p-4 text-xs text-slate-800 dark:border-[#F09A5A]/25 dark:bg-[#202024]/80 dark:text-[#D2CCC6]">
+              <p className="font-bold text-[#E25303] dark:text-[#F09A5A]">
                 Sign in to buy Maple Leaf&apos;s
               </p>
               <p className="mt-1 leading-relaxed">
@@ -619,9 +622,9 @@ export function AccountPage() {
             </div>
           )}
 
-          <div className="mt-8 rounded-2xl border border-slate-900/10 bg-white/95 p-6 shadow-sm dark:border-white/[0.12] dark:bg-[#2E1001]/90">
+          <div className="mt-8 rounded-2xl border border-slate-900/10 bg-white/95 p-6 shadow-sm dark:border-white/[0.12] dark:bg-[#19191D]/90">
             {authMode !== 'reset' && (
-              <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl border border-slate-900/10 bg-slate-100 p-1 dark:border-white/10 dark:bg-[#190801]">
+              <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl border border-slate-900/10 bg-slate-100 p-1 dark:border-white/10 dark:bg-[#141416]">
                 <button
                   type="button"
                   onClick={() => {
@@ -630,8 +633,8 @@ export function AccountPage() {
                   }}
                   className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
                     authMode === 'login' || authMode === 'forgot'
-                      ? 'bg-white text-slate-950 shadow-xs dark:bg-[#381402] dark:text-white'
-                      : 'text-slate-600 hover:text-slate-950 dark:text-[#C99B83] dark:hover:text-white'
+                      ? 'bg-white text-slate-950 shadow-xs dark:bg-[#202024] dark:text-white'
+                      : 'text-slate-600 hover:text-slate-950 dark:text-[#A5A09B] dark:hover:text-white'
                   }`}
                 >
                   Sign In
@@ -644,8 +647,8 @@ export function AccountPage() {
                   }}
                   className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
                     authMode === 'register'
-                      ? 'bg-white text-slate-950 shadow-xs dark:bg-[#381402] dark:text-white'
-                      : 'text-slate-600 hover:text-slate-950 dark:text-[#C99B83] dark:hover:text-white'
+                      ? 'bg-white text-slate-950 shadow-xs dark:bg-[#202024] dark:text-white'
+                      : 'text-slate-600 hover:text-slate-950 dark:text-[#A5A09B] dark:hover:text-white'
                   }`}
                 >
                   Create Account
@@ -679,7 +682,7 @@ export function AccountPage() {
                 <div>
                   <label
                     htmlFor="login-email"
-                    className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                    className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
                   >
                     Email Address
                   </label>
@@ -690,14 +693,14 @@ export function AccountPage() {
                     value={loginEmail}
                     onChange={(e) => setLoginEmail(e.target.value)}
                     placeholder="player@example.com"
-                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                   />
                 </div>
                 <div>
                   <div className="flex items-center justify-between">
                     <label
                       htmlFor="login-password"
-                      className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                      className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
                     >
                       Password
                     </label>
@@ -708,7 +711,7 @@ export function AccountPage() {
                         setForgotEmail(loginEmail);
                         setAuthMode('forgot');
                       }}
-                      className="text-[11px] font-semibold text-[#E25303] hover:underline dark:text-[#FFB58A]"
+                      className="text-[11px] font-semibold text-[#E25303] hover:underline dark:text-[#F09A5A]"
                     >
                       Forgot password?
                     </button>
@@ -720,7 +723,7 @@ export function AccountPage() {
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
                     placeholder="Enter your password"
-                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                   />
                 </div>
 
@@ -740,7 +743,7 @@ export function AccountPage() {
                 <div>
                   <label
                     htmlFor="register-email"
-                    className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                    className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
                   >
                     Email Address
                   </label>
@@ -751,13 +754,13 @@ export function AccountPage() {
                     value={regEmail}
                     onChange={(e) => setRegEmail(e.target.value)}
                     placeholder="player@example.com"
-                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="register-handle"
-                    className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                    className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
                   >
                     Maple Handle <span className="font-normal opacity-75">(optional)</span>
                   </label>
@@ -767,13 +770,13 @@ export function AccountPage() {
                     value={regHandle}
                     onChange={(e) => setRegHandle(e.target.value)}
                     placeholder="Auto-generated if left blank"
-                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="register-password"
-                    className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                    className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
                   >
                     Password
                   </label>
@@ -784,7 +787,7 @@ export function AccountPage() {
                     value={regPassword}
                     onChange={(e) => setRegPassword(e.target.value)}
                     placeholder="At least 8 characters + 1 special symbol"
-                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                   />
                   <PasswordPolicyChecklist password={regPassword} />
                 </div>
@@ -805,7 +808,7 @@ export function AccountPage() {
                 <div>
                   <label
                     htmlFor="forgot-email"
-                    className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                    className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
                   >
                     Account Email Address
                   </label>
@@ -816,9 +819,9 @@ export function AccountPage() {
                     value={forgotEmail}
                     onChange={(e) => setForgotEmail(e.target.value)}
                     placeholder="player@gmail.com"
-                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                   />
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500 dark:text-[#C99B83]">
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500 dark:text-[#A5A09B]">
                     Works for accounts registered with Email &amp; Password (or Microsoft accounts
                     that added an email password in Security Settings). Check your Gmail Spam folder
                     if not in Primary.
@@ -828,7 +831,7 @@ export function AccountPage() {
                   <button
                     type="button"
                     onClick={() => setAuthMode('login')}
-                    className="rounded-xl border border-slate-900/12 px-4 py-2.5 text-xs font-semibold text-slate-700 dark:border-white/15 dark:text-[#F4D9CA]"
+                    className="rounded-xl border border-slate-900/12 px-4 py-2.5 text-xs font-semibold text-slate-700 dark:border-white/15 dark:text-[#D2CCC6]"
                   >
                     Back
                   </button>
@@ -848,7 +851,7 @@ export function AccountPage() {
                 <div>
                   <label
                     htmlFor="reset-password"
-                    className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                    className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
                   >
                     New Password
                   </label>
@@ -859,7 +862,7 @@ export function AccountPage() {
                     value={resetNewPassword}
                     onChange={(e) => setResetNewPassword(e.target.value)}
                     placeholder="At least 8 characters + 1 special symbol"
-                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                   />
                   <PasswordPolicyChecklist password={resetNewPassword} />
                 </div>
@@ -873,7 +876,7 @@ export function AccountPage() {
               </form>
             )}
 
-            <div className="my-5 flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-[#C99B83]">
+            <div className="my-5 flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-[#A5A09B]">
               <span className="h-px flex-1 bg-slate-900/10 dark:bg-white/10" />
               <span>or</span>
               <span className="h-px flex-1 bg-slate-900/10 dark:bg-white/10" />
@@ -893,7 +896,7 @@ export function AccountPage() {
               </span>
             </button>
 
-            <p className="mt-4 text-center text-xs leading-relaxed text-slate-500 dark:text-[#C99B83]">
+            <p className="mt-4 text-center text-xs leading-relaxed text-slate-500 dark:text-[#A5A09B]">
               Need to open a support ticket?{' '}
               <button
                 type="button"
@@ -901,7 +904,7 @@ export function AccountPage() {
                   setPendingReturnTo('/support');
                   navigate('account', 'overview', '', '?returnTo=/support');
                 }}
-                className="font-semibold text-[#E25303] hover:underline dark:text-[#FFB58A]"
+                className="font-semibold text-[#E25303] hover:underline dark:text-[#F09A5A]"
               >
                 Sign in to continue to Support
               </button>
@@ -945,12 +948,12 @@ export function AccountPage() {
                     </p>
                     <p className="mt-0.5 text-sm font-bold text-slate-950 dark:text-white">
                       {botLinkSession.discordGlobalName}{' '}
-                      <span className="text-xs font-normal text-slate-600 dark:text-[#E8C5B3]">
+                      <span className="text-xs font-normal text-slate-600 dark:text-[#A5A09B]">
                         (@{botLinkSession.discordUsername})
                       </span>{' '}
-                      → Maple Account <span className="text-[#E25303] dark:text-[#FFB58A]">@{account.handle}</span>
+                      → Maple Account <span className="text-[#E25303] dark:text-[#F09A5A]">@{account.handle}</span>
                     </p>
-                    <p className="mt-1 text-xs text-slate-600 dark:text-[#E8C5B3]">
+                    <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
                       {botLinkSession.alreadyLinkedToAnotherAccount
                         ? 'This Discord account is currently linked to another Maple Account. Run /unlink inside Discord first.'
                         : botLinkSession.currentAccountHasDifferentDiscord
@@ -989,7 +992,7 @@ export function AccountPage() {
                       setBotLinkSession(null);
                       setBotLinkError(null);
                     }}
-                    className="rounded-xl border border-slate-900/15 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-[#F4D9CA]"
+                    className="rounded-xl border border-slate-900/15 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-[#D2CCC6]"
                   >
                     Dismiss
                   </button>
@@ -1029,7 +1032,7 @@ export function AccountPage() {
                   }),
                 )
               }
-              className="rounded-lg border border-amber-600/30 bg-white px-3 py-1 font-semibold text-amber-900 hover:bg-amber-100 dark:bg-[#2E1001] dark:text-amber-100"
+              className="rounded-lg border border-amber-600/30 bg-white px-3 py-1 font-semibold text-amber-900 hover:bg-amber-100 dark:bg-[#19191D] dark:text-amber-100"
             >
               Resend Verification Email
             </button>
@@ -1037,7 +1040,7 @@ export function AccountPage() {
         )}
 
         {/* Signed-In Player Header */}
-        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-900/10 bg-white/95 p-5 shadow-xs sm:flex-row sm:items-center dark:border-white/[0.12] dark:bg-[#2E1001]/90">
+        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-900/10 bg-white/95 p-5 shadow-xs sm:flex-row sm:items-center dark:border-white/[0.12] dark:bg-[#19191D]/90">
           <div className="flex items-center gap-3.5">
             <AccountAvatar
               account={account}
@@ -1058,18 +1061,18 @@ export function AccountPage() {
                   sizeClassName="h-6 w-6"
                 />
                 {account.linkedMinecraft && (
-                  <span className="font-mono text-xs font-medium text-slate-500 dark:text-[#C99B83]">
+                  <span className="font-mono text-xs font-medium text-slate-500 dark:text-[#A5A09B]">
                     @{account.handle}
                   </span>
                 )}
               </div>
-              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-[#C99B83]">
+              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-[#A5A09B]">
                 <span>{account.email ?? 'Microsoft Maple Account'}</span>
                 <span>·</span>
                 <button
                   type="button"
                   onClick={openShardsModal}
-                  className="inline-flex items-center gap-1 font-mono font-semibold tabular-nums text-slate-950 hover:text-[#E25303] dark:text-white dark:hover:text-[#FFB58A]"
+                  className="inline-flex items-center gap-1 font-mono font-semibold tabular-nums text-slate-950 hover:text-[#E25303] dark:text-white dark:hover:text-[#F09A5A]"
                 >
                   <MapleShardIcon className="h-4 w-4" />
                   <span>{account.shardsBalance.toLocaleString()} Maple Leaf&apos;s</span>
@@ -1084,8 +1087,8 @@ export function AccountPage() {
               onClick={openMaplePlusModal}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
                 (account.maplePlus || account.maplePlusActive)
-                  ? 'border-amber-500/45 bg-[#FFF3EC] text-[#B44100] hover:bg-[#FFE6D8] dark:border-amber-400/45 dark:bg-[#381402] dark:text-amber-300 dark:hover:bg-[#491B03]'
-                  : 'border-[#E25303]/30 bg-[#FFF3EC] text-[#E25303] hover:bg-[#FFE6D8] dark:border-amber-400/30 dark:bg-[#381402] dark:text-amber-300 dark:hover:bg-[#491B03]'
+                  ? 'border-amber-500/45 bg-[#FFF3EC] text-[#B44100] hover:bg-[#FFE6D8] dark:border-amber-400/45 dark:bg-[#202024] dark:text-amber-300 dark:hover:bg-[#491B03]'
+                  : 'border-[#E25303]/30 bg-[#FFF3EC] text-[#E25303] hover:bg-[#FFE6D8] dark:border-amber-400/30 dark:bg-[#202024] dark:text-amber-300 dark:hover:bg-[#491B03]'
               }`}
             >
               <MaplePlusBadge sizeClassName="h-6 w-6" />
@@ -1104,7 +1107,7 @@ export function AccountPage() {
             <button
               type="button"
               onClick={() => void signOut()}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-900/12 bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA] dark:hover:bg-[#491B03]"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-900/12 bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6] dark:hover:bg-[#491B03]"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Sign Out</span>
@@ -1117,7 +1120,7 @@ export function AccountPage() {
           <aside className="lg:col-span-3">
             <nav
               aria-label="Account sections"
-              className="flex flex-row gap-1 overflow-x-auto rounded-2xl border border-slate-900/10 bg-white/90 p-2 lg:flex-col dark:border-white/[0.12] dark:bg-[#2E1001]/90"
+              className="flex flex-row gap-1 overflow-x-auto rounded-2xl border border-slate-900/10 bg-white/90 p-2 lg:flex-col dark:border-white/[0.12] dark:bg-[#19191D]/90"
             >
               {ACCOUNT_TABS.map((tab) => {
                 const Icon = tab.icon;
@@ -1135,7 +1138,7 @@ export function AccountPage() {
                     className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition-colors ${
                       isActive
                         ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
-                        : 'text-slate-600 hover:bg-slate-100 dark:text-[#F4D9CA] dark:hover:bg-[#381402]'
+                        : 'text-slate-600 hover:bg-slate-100 dark:text-[#D2CCC6] dark:hover:bg-[#202024]'
                     }`}
                   >
                     <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -1222,19 +1225,19 @@ export function AccountPage() {
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#2E1001]/90">
+                <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
                   <h2 className="font-display text-base font-bold text-slate-950 dark:text-white">
                     Profile Details
                   </h2>
                   <dl className="mt-4 grid grid-cols-1 gap-4 text-xs sm:grid-cols-2">
                     <div>
-                      <dt className="text-slate-500 dark:text-[#C99B83]">Maple Account ID</dt>
+                      <dt className="text-slate-500 dark:text-[#A5A09B]">Maple Account ID</dt>
                       <dd className="mt-1 font-mono text-slate-950 dark:text-white">
                         {account.id}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-slate-500 dark:text-[#C99B83]">Member Since</dt>
+                      <dt className="text-slate-500 dark:text-[#A5A09B]">Member Since</dt>
                       <dd className="mt-1 font-mono text-slate-950 dark:text-white">
                         {new Date(account.createdAtIso).toLocaleDateString('en-US', {
                           month: 'short',
@@ -1244,13 +1247,13 @@ export function AccountPage() {
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-slate-500 dark:text-[#C99B83]">Sign-In Methods</dt>
+                      <dt className="text-slate-500 dark:text-[#A5A09B]">Sign-In Methods</dt>
                       <dd className="mt-1 font-semibold capitalize text-slate-950 dark:text-white">
                         {account.authProviders.map((p) => p.provider).join(', ') || 'Maple Auth'}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-slate-500 dark:text-[#C99B83]">Role &amp; Access</dt>
+                      <dt className="text-slate-500 dark:text-[#A5A09B]">Role &amp; Access</dt>
                       <dd className="mt-1 font-mono uppercase text-slate-950 dark:text-white">
                         {account.role} {account.betaAccess ? '· BETA' : ''}
                       </dd>
@@ -1261,16 +1264,16 @@ export function AccountPage() {
             )}
 
             {activeTab === 'wallet' && (
-              <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#2E1001]/90">
+              <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
                 <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
                   Maple Leaf&apos;s Wallet
                 </h2>
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#E25303]/25 bg-[#FFF3EC] p-5 dark:border-[#FF8A47]/25 dark:bg-[#381402]">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#E25303]/25 bg-[#FFF3EC] p-5 dark:border-[#E47735]/25 dark:bg-[#202024]">
                   <div>
-                    <p className="text-xs font-semibold text-[#E25303] dark:text-[#FFB58A]">
+                    <p className="text-xs font-semibold text-[#E25303] dark:text-[#F09A5A]">
                       Available Balance
                     </p>
-                    <div className="mt-1.5 flex items-center gap-3 font-mono text-3xl font-extrabold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
+                    <div className="mt-1.5 flex items-center gap-3 font-mono text-3xl font-extrabold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
                       <MapleShardIcon className="h-9 w-9" />
                       <span>{account.shardsBalance.toLocaleString()}</span>
                       <span className="text-base font-bold">Maple Leaf&apos;s</span>
@@ -1294,7 +1297,7 @@ export function AccountPage() {
                           ? `Maple+ Active (${account.maplePlusPlanId?.toUpperCase() ?? 'PLUS'})`
                           : 'Maple+ Membership'}
                       </p>
-                      <p className="text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+                      <p className="text-[11px] text-slate-600 dark:text-[#A5A09B]">
                         {(account.maplePlus || account.maplePlusActive) && account.maplePlusExpiresAtIso
                           ? `Active until ${new Date(account.maplePlusExpiresAtIso).toLocaleDateString()}`
                           : 'Unlock your Special Icon, Store Discount, Weekly Emotes, Discord Rank, Cosmetics & Early Access.'}
@@ -1315,7 +1318,7 @@ export function AccountPage() {
                     Unlocked Cosmetics
                   </h3>
                   {!account.ownedCosmetics || account.ownedCosmetics.length === 0 ? (
-                    <p className="mt-2 text-xs text-slate-500 dark:text-[#C99B83]">
+                    <p className="mt-2 text-xs text-slate-500 dark:text-[#A5A09B]">
                       No cosmetics unlocked yet. Cosmetic purchases remain preview-only until store launch.
                     </p>
                   ) : (
@@ -1323,7 +1326,7 @@ export function AccountPage() {
                       {account.ownedCosmetics.map((cosmetic) => (
                         <div
                           key={cosmetic.cosmeticId}
-                          className="flex items-center justify-between rounded-xl border border-slate-900/10 bg-slate-50 px-3.5 py-2.5 text-xs dark:border-white/10 dark:bg-[#160701]"
+                          className="flex items-center justify-between rounded-xl border border-slate-900/10 bg-slate-50 px-3.5 py-2.5 text-xs dark:border-white/10 dark:bg-[#141416]"
                         >
                           <span className="font-semibold text-slate-950 dark:text-white">
                             {cosmetic.cosmeticName}
@@ -1342,7 +1345,7 @@ export function AccountPage() {
                     Recent Transactions
                   </h3>
                   {transactions.length === 0 ? (
-                    <p className="mt-2 text-xs text-slate-500 dark:text-[#C99B83]">
+                    <p className="mt-2 text-xs text-slate-500 dark:text-[#A5A09B]">
                       No Maple Leaf&apos;s transactions recorded yet.
                     </p>
                   ) : (
@@ -1358,7 +1361,7 @@ export function AccountPage() {
                               <p className="font-semibold text-slate-950 dark:text-white">
                                 {tx.description}
                               </p>
-                              <p className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+                              <p className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
                                 {tx.referenceId} · {new Date(tx.createdAtIso).toLocaleDateString()} ·{' '}
                                 <span
                                   className={
@@ -1377,7 +1380,7 @@ export function AccountPage() {
                                 className={`font-mono font-bold tabular-nums ${
                                   isRevoked
                                     ? 'text-rose-700 line-through dark:text-rose-300'
-                                    : 'text-[#E25303] dark:text-[#FFB58A]'
+                                    : 'text-[#E25303] dark:text-[#F09A5A]'
                                 }`}
                               >
                                 {tx.amountShards > 0 ? '+' : ''}
@@ -1402,13 +1405,13 @@ export function AccountPage() {
             )}
 
             {activeTab === 'minecraft' && (
-              <div className="space-y-5 rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#2E1001]/90">
+              <div className="space-y-5 rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
                     <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
                       Minecraft Java Connection
                     </h2>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+                    <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
                       Verified automatically through Microsoft OAuth → Xbox Live → XSTS → Minecraft
                       Services. Your Minecraft head takes top priority as your Maple profile avatar
                       (over Discord &amp; your email initial).
@@ -1490,7 +1493,7 @@ export function AccountPage() {
                             Minecraft Verified
                           </span>
                         </p>
-                        <p className="mt-0.5 font-mono text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+                        <p className="mt-0.5 font-mono text-[11px] text-slate-600 dark:text-[#A5A09B]">
                           UUID: {account.linkedMinecraft.minecraftUuid} · Model:{' '}
                           {account.linkedMinecraft.skinVariant}
                         </p>
@@ -1498,17 +1501,17 @@ export function AccountPage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-slate-900/10 bg-slate-50 p-4 text-xs dark:border-white/10 dark:bg-[#160701]">
+                  <div className="rounded-xl border border-slate-900/10 bg-slate-50 p-4 text-xs dark:border-white/10 dark:bg-[#141416]">
                     <p className="font-bold text-slate-950 dark:text-white">
                       Status: Minecraft Java Not Verified
                     </p>
-                    <p className="mt-1 text-slate-600 dark:text-[#E8C5B3]">
+                    <p className="mt-1 text-slate-600 dark:text-[#A5A09B]">
                       Click Connect Microsoft / Minecraft above to verify Java Edition ownership.
                     </p>
                   </div>
                 )}
 
-                <div className="rounded-xl border border-slate-900/10 bg-slate-50 p-4 dark:border-white/10 dark:bg-[#160701]">
+                <div className="rounded-xl border border-slate-900/10 bg-slate-50 p-4 dark:border-white/10 dark:bg-[#141416]">
                   <p className="text-xs font-bold text-slate-950 dark:text-white">
                     Public Mojang Profile Preview (Read-Only)
                   </p>
@@ -1518,12 +1521,12 @@ export function AccountPage() {
                       value={mcLookupInput}
                       onChange={(e) => setMcLookupInput(e.target.value)}
                       placeholder="Enter Minecraft Java username..."
-                      className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#220B02] dark:text-white"
+                      className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
                     />
                     <button
                       type="submit"
                       disabled={mcLookupLoading || !mcLookupInput.trim()}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 dark:border-white/15 dark:bg-[#381402] dark:text-white"
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 dark:border-white/15 dark:bg-[#202024] dark:text-white"
                     >
                       <Search className="h-3.5 w-3.5" />
                       <span>{mcLookupLoading ? 'Looking up...' : 'Lookup'}</span>
@@ -1533,7 +1536,7 @@ export function AccountPage() {
                     <p className="mt-2 text-xs text-red-600 dark:text-red-400">{mcLookupError}</p>
                   )}
                   {mcLookupResult && (
-                    <div className="mt-3 flex items-center gap-3 rounded-lg border border-slate-900/10 bg-white p-3 dark:border-white/10 dark:bg-[#220B02]">
+                    <div className="mt-3 flex items-center gap-3 rounded-lg border border-slate-900/10 bg-white p-3 dark:border-white/10 dark:bg-[#0D0D0F]">
                       <img
                         src={mcLookupResult.skinUrl}
                         alt={mcLookupResult.username}
@@ -1543,7 +1546,7 @@ export function AccountPage() {
                         <p className="text-xs font-bold text-slate-950 dark:text-white">
                           {mcLookupResult.username}
                         </p>
-                        <p className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+                        <p className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
                           UUID: {mcLookupResult.uuid}
                         </p>
                       </div>
@@ -1560,7 +1563,7 @@ export function AccountPage() {
                     <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
                       Discord Connection
                     </h2>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+                    <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
                       Linking your Discord account requests <code className="font-mono font-semibold">identify</code>{' '}
                       and <code className="font-mono font-semibold">guilds.join</code> permissions so Maple
                       Client can link your profile and automatically add you to the official Maple
@@ -1643,12 +1646,12 @@ export function AccountPage() {
                           </p>
                           <p className="mt-0.5 flex items-center gap-1.5 text-sm font-bold text-slate-950 dark:text-white">
                             <span>{account.linkedDiscord.globalName}</span>
-                            <span className="text-xs font-normal text-slate-500 dark:text-[#C99B83]">
+                            <span className="text-xs font-normal text-slate-500 dark:text-[#A5A09B]">
                               (@{account.linkedDiscord.username})
                             </span>
                             <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                           </p>
-                          <p className="mt-0.5 font-mono text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+                          <p className="mt-0.5 font-mono text-[11px] text-slate-600 dark:text-[#A5A09B]">
                             Discord ID: {account.linkedDiscord.discordUserId}
                           </p>
                         </div>
@@ -1748,7 +1751,7 @@ export function AccountPage() {
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    <div className="rounded-xl border border-slate-900/10 bg-slate-50 p-4 text-xs text-slate-600 dark:border-[#5865F2]/25 dark:bg-[#14172B]/90 dark:text-[#E8C5B3]">
+                    <div className="rounded-xl border border-slate-900/10 bg-slate-50 p-4 text-xs text-slate-600 dark:border-[#5865F2]/25 dark:bg-[#14172B]/90 dark:text-[#A5A09B]">
                       <p className="font-bold text-slate-950 dark:text-white">
                         Linked Account Status: Not Connected
                       </p>
@@ -1775,7 +1778,7 @@ export function AccountPage() {
                       <p className="text-xs font-bold text-slate-950 dark:text-white">
                         Discord Bot Link Code (Server Sync)
                       </p>
-                      <p className="mt-0.5 text-xs text-slate-600 dark:text-[#E8C5B3]">
+                      <p className="mt-0.5 text-xs text-slate-600 dark:text-[#A5A09B]">
                         Generate a 10-minute code and run{' '}
                         <code className="font-mono font-semibold">/link &lt;code&gt;</code> with the
                         Maple Discord Bot to sync your guild roles.
@@ -1785,19 +1788,19 @@ export function AccountPage() {
                       type="button"
                       disabled={discordCodeBusy}
                       onClick={() => void handleGenerateDiscordCode()}
-                      className="rounded-xl border border-[#5865F2]/40 bg-white px-3.5 py-2 text-xs font-semibold text-[#4752C4] hover:bg-[#5865F2] hover:text-white dark:bg-[#2E1001] dark:text-white"
+                      className="rounded-xl border border-[#5865F2]/40 bg-white px-3.5 py-2 text-xs font-semibold text-[#4752C4] hover:bg-[#5865F2] hover:text-white dark:bg-[#19191D] dark:text-white"
                     >
                       {discordCodeBusy ? 'Generating...' : 'Generate Link Code'}
                     </button>
                   </div>
 
                   {discordCode && (
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-900/10 bg-white px-3.5 py-2.5 dark:border-white/15 dark:bg-[#220B02]">
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-900/10 bg-white px-3.5 py-2.5 dark:border-white/15 dark:bg-[#0D0D0F]">
                       <div>
-                        <p className="font-mono text-base font-extrabold tracking-wider text-[#E25303] dark:text-[#FFB58A]">
+                        <p className="font-mono text-base font-extrabold tracking-wider text-[#E25303] dark:text-[#F09A5A]">
                           {discordCode.code}
                         </p>
-                        <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
+                        <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
                           Expires at {new Date(discordCode.expiresAtIso).toLocaleTimeString()}
                         </p>
                       </div>
@@ -1819,7 +1822,7 @@ export function AccountPage() {
             )}
 
             {activeTab === 'security' && (
-              <div className="space-y-6 rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#2E1001]/90">
+              <div className="space-y-6 rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
                 <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
                   Security &amp; Account Settings
                 </h2>
@@ -1827,7 +1830,7 @@ export function AccountPage() {
                 <form onSubmit={(e) => void handleUpdateHandle(e)} className="space-y-3">
                   <label
                     htmlFor="update-handle"
-                    className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                    className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
                   >
                     Update Maple Handle (currently @{account.handle})
                   </label>
@@ -1838,7 +1841,7 @@ export function AccountPage() {
                       value={editHandle}
                       onChange={(e) => setEditHandle(e.target.value)}
                       placeholder="New Maple handle"
-                      className="w-full max-w-xs rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      className="w-full max-w-xs rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                     <button
                       type="submit"
@@ -1866,7 +1869,7 @@ export function AccountPage() {
                   className="space-y-3 border-t border-slate-900/10 pt-5 dark:border-white/10"
                 >
                   <p className="flex items-center gap-1.5 text-xs font-bold text-slate-950 dark:text-white">
-                    <Lock className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FFB58A]" />
+                    <Lock className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" />
                     <span>{hasEmailAuth ? 'Change Account Password' : 'Add Email & Password Login'}</span>
                   </p>
 
@@ -1877,7 +1880,7 @@ export function AccountPage() {
                       value={linkEmailInput}
                       onChange={(e) => setLinkEmailInput(e.target.value)}
                       placeholder="Email address to attach"
-                      className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                   )}
                   {hasEmailAuth && (
@@ -1887,7 +1890,7 @@ export function AccountPage() {
                       value={curPasswordInput}
                       onChange={(e) => setCurPasswordInput(e.target.value)}
                       placeholder="Current password"
-                      className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                   )}
                   <div>
@@ -1897,7 +1900,7 @@ export function AccountPage() {
                       value={newPasswordInput}
                       onChange={(e) => setNewPasswordInput(e.target.value)}
                       placeholder="New password (8+ chars + special character)"
-                      className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                     <PasswordPolicyChecklist password={newPasswordInput} />
                   </div>
@@ -1920,7 +1923,7 @@ export function AccountPage() {
                   )}
                 </form>
 
-                <div className="border-t border-slate-900/10 pt-4 text-xs text-slate-600 dark:border-white/10 dark:text-[#E8C5B3]">
+                <div className="border-t border-slate-900/10 pt-4 text-xs text-slate-600 dark:border-white/10 dark:text-[#A5A09B]">
                   <p className="font-bold text-slate-950 dark:text-white">
                     Active Sign-In Methods
                   </p>
@@ -1949,7 +1952,7 @@ export function AccountPage() {
                           }),
                         )
                       }
-                      className="rounded-xl border border-slate-900/12 bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-200 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA]"
+                      className="rounded-xl border border-slate-900/12 bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-200 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
                     >
                       Sign Out All Other Sessions
                     </button>
@@ -1958,7 +1961,7 @@ export function AccountPage() {
                       <button
                         type="button"
                         onClick={() => navigate('staff')}
-                        className="rounded-xl border border-slate-900/12 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:bg-[#220B02] dark:text-white"
+                        className="rounded-xl border border-slate-900/12 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
                       >
                         Open Panel
                       </button>

@@ -86,8 +86,8 @@ export function CommunityStats() {
 
   const statDarkAccents: Record<string, {card: string; icon: string; value: string}> = {
     downloads: {
-      card: 'dark:border-[#FF8A47]/25 dark:bg-gradient-to-br dark:from-[#2C1306]/95 dark:to-[#180A05]/95 dark:hover:border-[#FF8A47]/45',
-      icon: 'dark:border-[#FF8A47]/30 dark:bg-[#E25303]/20 dark:text-[#FFB58A]',
+      card: 'dark:border-[#E47735]/25 dark:bg-gradient-to-br dark:from-[#2C1306]/95 dark:to-[#180A05]/95 dark:hover:border-[#E47735]/45',
+      icon: 'dark:border-[#E47735]/30 dark:bg-[#E25303]/20 dark:text-[#F09A5A]',
       value: 'dark:text-[#FFE3D1]',
     },
     stars: {
@@ -110,19 +110,19 @@ export function CommunityStats() {
   return (
     <section
       id="community-stats"
-      className="border-y border-[#E25303]/12 bg-white/60 py-20 backdrop-blur-xs sm:py-24 dark:border-white/[0.08] dark:bg-[#190801]/50"
+      className="border-y border-[#E25303]/12 bg-white/60 py-20 backdrop-blur-xs sm:py-24 dark:border-white/[0.08] dark:bg-[#141416]/50"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <Reveal>
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div className="max-w-2xl">
-              <p className="text-sm font-semibold text-[#E25303] dark:text-[#FFB58A]">
+              <p className="text-sm font-semibold text-[#E25303] dark:text-[#F09A5A]">
                 Project Stats
               </p>
               <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
                 Live project &amp; release metrics.
               </h2>
-              <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
+              <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#D2CCC6]">
                 Real-time release downloads, community stars, and published Maple Client builds.
               </p>
             </div>
@@ -165,7 +165,7 @@ export function CommunityStats() {
                 >
                   <div>
                     <div className="flex items-center justify-between gap-3">
-                      <span className="text-sm font-medium text-slate-600 dark:text-[#F4D9CA]">
+                      <span className="text-sm font-medium text-slate-600 dark:text-[#D2CCC6]">
                         {stat.label}
                       </span>
                       <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E25303]/15 bg-[#FFF3EC] text-[#E25303] ${accent.icon}`}>
@@ -178,7 +178,7 @@ export function CommunityStats() {
                     </div>
                   </div>
 
-                  <p className="mt-4 border-t border-slate-900/[0.06] pt-3.5 text-xs leading-relaxed text-slate-500 dark:border-white/[0.08] dark:text-[#C99B83]">
+                  <p className="mt-4 border-t border-slate-900/[0.06] pt-3.5 text-xs leading-relaxed text-slate-500 dark:border-white/[0.08] dark:text-[#A5A09B]">
                     {stat.description}
                   </p>
                 </motion.article>

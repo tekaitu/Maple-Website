@@ -89,7 +89,7 @@ export function MaplePlusModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#2A0E01]/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111114]/70 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="maple-plus-modal-title"
@@ -99,9 +99,9 @@ export function MaplePlusModal() {
         }
       }}
     >
-      <div className="relative w-full max-w-2xl overflow-hidden rounded-2xl border border-[#F5DDD0] bg-[#FFF8F4] text-slate-900 shadow-2xl dark:border-[#4A1C08] dark:bg-[#1E0A02] dark:text-white">
+      <div className="relative w-full max-w-2xl overflow-hidden rounded-2xl border border-[#F5DDD0] bg-[#FFF8F4] text-slate-900 shadow-2xl dark:border-[#4A1C08] dark:bg-[#202024] dark:text-white">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#F5DDD0] bg-gradient-to-r from-[#FFF0E5] via-[#FFF8F4] to-[#FFF8F4] px-6 py-4 dark:border-[#4A1C08] dark:from-[#2C1005] dark:via-[#1E0A02] dark:to-[#2C1005]">
+        <div className="flex items-center justify-between border-b border-[#F5DDD0] bg-gradient-to-r from-[#FFF0E5] via-[#FFF8F4] to-[#FFF8F4] px-6 py-4 dark:border-[#4A1C08] dark:from-[#2C1005] dark:via-[#202024] dark:to-[#2C1005]">
           <div className="flex items-center gap-3.5">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center bg-transparent">
               <MaplePlusBadge sizeClassName="h-10 w-10" />

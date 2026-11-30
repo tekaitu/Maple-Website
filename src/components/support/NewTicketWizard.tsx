@@ -1,0 +1,616 @@
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Lock,
+  Paperclip,
+  Send,
+  ShieldCheck,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import {FormEvent, useEffect, useMemo, useState} from 'react';
+import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
+import type {
+  PublicSupportConfig,
+  SupportAttachmentDto,
+  SupportTicketDetailDto,
+  TicketPriority,
+} from '../../types/support';
+import {MapleSelect} from '../MapleSelect';
+import {formatBytes, uploadSupportAttachment} from './SupportBadges';
+
+interface NewTicketWizardProps {
+  config: PublicSupportConfig | null;
+}
+
+export function NewTicketWizard({config}: NewTicketWizardProps) {
+  const {account, isLoadingAuth, navigate, navigateSupport} = usePlatform();
+
+  const initialCategoryFromQuery = useMemo(() => {
+    try {
+      const q = new URLSearchParams(window.location.search).get('category');
+      return q ?? '';
+    } catch {
+      return '';
+    }
+  }, []);
+
+  const [step, setStep] = useState<1 | 2>(1);
+  const [selectedCategorySlug, setSelectedCategorySlug] = useState<string>(initialCategoryFromQuery);
+  const [selectedSubcategoryId, setSelectedSubcategoryId] = useState<string>('');
+  const [senderName, setSenderName] = useState('');
+  const [senderEmail, setSenderEmail] = useState('');
+  const [priority, setPriority] = useState<TicketPriority>('normal');
+  const [subject, setSubject] = useState('');
+  const [description, setDescription] = useState('');
+  const [dynamicFields, setDynamicFields] = useState<Record<string, unknown>>({});
+  const [attachments, setAttachments] = useState<SupportAttachmentDto[]>([]);
+  const [uploadingFiles, setUploadingFiles] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (account) {
+      setSenderName((prev) => prev || account.handle);
+      setSenderEmail((prev) => prev || account.email || '');
+    }
+  }, [account]);
+
+  useEffect(() => {
+    if (config && !selectedCategorySlug && config.categories.length > 0) {
+      setSelectedCategorySlug(config.categories[0].slug);
+    }
+  }, [config, selectedCategorySlug]);
+
+  const activeCategory = useMemo(
+    () => config?.categories.find((c) => c.slug === selectedCategorySlug) ?? null,
+    [config, selectedCategorySlug],
+  );
+
+  const availableSubcategories = useMemo(
+    () =>
+      (config?.subcategories ?? []).filter(
+        (s) => activeCategory && s.categoryId === activeCategory.id,
+      ),
+    [config, activeCategory],
+  );
+
+  useEffect(() => {
+    if (availableSubcategories.length > 0) {
+      const exists = availableSubcategories.some((s) => s.id === selectedSubcategoryId);
+      if (!exists) {
+        setSelectedSubcategoryId(availableSubcategories[0].id);
+      }
+    } else {
+      setSelectedSubcategoryId('');
+    }
+  }, [availableSubcategories, selectedSubcategoryId]);
+
+  const activeSubcategory = useMemo(
+    () => availableSubcategories.find((s) => s.id === selectedSubcategoryId) ?? null,
+    [availableSubcategories, selectedSubcategoryId],
+  );
+
+  const applicableCustomFields = useMemo(() => {
+    if (!config) return [];
+    return config.customFields.filter((f) => {
+      if (f.subcategoryId && activeSubcategory) return f.subcategoryId === activeSubcategory.id;
+      if (f.categoryId && activeCategory) return f.categoryId === activeCategory.id && !f.subcategoryId;
+      return !f.categoryId && !f.subcategoryId;
+    });
+  }, [config, activeCategory, activeSubcategory]);
+
+  if (isLoadingAuth) {
+    return (
+      <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-10 text-center text-sm text-slate-500 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#A5A09B]">
+        Verifying your Maple session…
+      </div>
+    );
+  }
+
+  if (!account) {
+    return (
+      <div className="mx-auto max-w-xl rounded-2xl border border-slate-900/10 bg-white/95 p-8 text-center dark:border-[#302A27] dark:bg-[#19191D]">
+        <Lock className="mx-auto h-8 w-8 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+        <h1 className="mt-3 font-display text-xl font-bold text-slate-950 dark:text-[#F5F3F1]">
+          Sign in to open a Maple Support Ticket
+        </h1>
+        <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
+          Tickets are securely tied to your Maple Account, Minecraft identity, and purchase records
+          so agents can verify ownership and respond to your inbox.
+        </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => navigate('account', 'overview', '', '?returnTo=/support/requests/new')}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+          >
+            <span>Sign In with Maple Account</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigateSupport()}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6]"
+          >
+            <span>Back to Help Center</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const maxFiles = config?.settings.attachments.maxFilesPerMessage ?? 5;
+  const allowedExts = config?.settings.attachments.allowedExtensions ?? [
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.webp',
+    '.gif',
+    '.txt',
+    '.log',
+    '.json',
+  ];
+
+  const handleFileChange = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setError(null);
+    if (attachments.length + files.length > maxFiles) {
+      setError(`You can attach up to ${maxFiles} files per message.`);
+      return;
+    }
+    setUploadingFiles(true);
+    for (const file of Array.from(files)) {
+      const uploaded = await uploadSupportAttachment(file);
+      if (!uploaded.ok) {
+        setError(uploaded.error);
+        break;
+      }
+      setAttachments((prev) => [...prev, uploaded.attachment]);
+    }
+    setUploadingFiles(false);
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!activeCategory) {
+      setError('Select a support category.');
+      return;
+    }
+
+    setSubmitting(true);
+    const res = await mapleApiRequest<{
+      ticket?: SupportTicketDetailDto;
+      message?: string;
+    }>('/api/v1/support/requests', {
+      method: 'POST',
+      body: JSON.stringify({
+        senderName,
+        senderEmail,
+        category: activeCategory.slug,
+        subcategoryId: activeSubcategory?.id ?? null,
+        priority,
+        subject,
+        description,
+        dynamicFields,
+        attachmentIds: attachments.map((a) => a.id),
+      }),
+    });
+    setSubmitting(false);
+
+    if (!res.ok || !res.data.ticket) {
+      setError(res.data.error ?? 'Unable to create support request.');
+      return;
+    }
+
+    navigateSupport(`requests/${encodeURIComponent(res.data.ticket.ticketCode)}`);
+  };
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => navigateSupport()}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#E25303] dark:text-[#A5A09B] dark:hover:text-[#F09A5A]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Back to Help Center</span>
+        </button>
+
+        <div className="flex items-center gap-2 text-xs font-semibold">
+          <span
+            className={`rounded-md px-2.5 py-1 ${
+              step === 1
+                ? 'bg-[#E25303] text-white dark:bg-[#C65A24]'
+                : 'bg-emerald-600/15 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+            }`}
+          >
+            1. Category &amp; Details
+          </span>
+          <span className="text-slate-400">&rarr;</span>
+          <span
+            className={`rounded-md px-2.5 py-1 ${
+              step === 2
+                ? 'bg-[#E25303] text-white dark:bg-[#C65A24]'
+                : 'bg-slate-200/70 text-slate-600 dark:bg-[#202024] dark:text-[#A5A09B]'
+            }`}
+          >
+            2. Issue &amp; Attachments
+          </span>
+        </div>
+      </div>
+
+      {/* Verified Account Snapshot */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-900/10 bg-white/95 px-5 py-3.5 dark:border-[#302A27] dark:bg-[#19191D]">
+        <div className="flex items-center gap-2.5 text-xs">
+          <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+          <span className="font-semibold text-slate-900 dark:text-[#F5F3F1]">
+            Verified Account: @{account.handle}
+          </span>
+          {account.linkedMinecraft && (
+            <span className="rounded border border-slate-900/10 bg-slate-50 px-2 py-0.5 font-mono text-[11px] text-slate-700 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#D2CCC6]">
+              MC: {account.linkedMinecraft.currentUsername}
+            </span>
+          )}
+          {(account.maplePlus || account.maplePlusActive) && (
+            <span className="rounded border border-[#C65A24]/40 bg-[#FFF0E6] px-2 py-0.5 text-[11px] font-bold text-[#B44100] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]">
+              Maple+
+            </span>
+          )}
+        </div>
+        <span className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+          Account details are attached automatically for faster resolution.
+        </span>
+      </div>
+
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-6 rounded-2xl border border-slate-900/10 bg-white/95 p-6 shadow-xs sm:p-8 dark:border-[#302A27] dark:bg-[#19191D]"
+      >
+        <div>
+          <h1 className="font-display text-2xl font-extrabold text-slate-950 dark:text-[#F5F3F1]">
+            Submit a Support Request
+          </h1>
+          <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
+            Complete both steps to generate a tracked Maple Support ticket (MAP-XXXXX).
+          </p>
+        </div>
+
+        {error && (
+          <div className="flex items-start gap-2 rounded-xl border border-red-500/35 bg-red-50 px-4 py-3 text-xs font-medium text-red-700 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {step === 1 ? (
+          <div className="space-y-5">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                  Category
+                </label>
+                <div className="mt-1.5">
+                  <MapleSelect
+                    value={selectedCategorySlug}
+                    onChange={(val) => setSelectedCategorySlug(val)}
+                    aria-label="Support category"
+                    options={(config?.categories ?? []).map((c) => ({
+                      value: c.slug,
+                      label: c.name,
+                    }))}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                  Issue Type (Subcategory)
+                </label>
+                <div className="mt-1.5">
+                  <MapleSelect
+                    value={selectedSubcategoryId}
+                    onChange={(val) => setSelectedSubcategoryId(val)}
+                    aria-label="Support subcategory"
+                    options={availableSubcategories.map((s) => ({
+                      value: s.id,
+                      label: s.name,
+                    }))}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {activeSubcategory?.description && (
+              <p className="rounded-xl border border-slate-900/8 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#A5A09B]">
+                {activeSubcategory.description}
+              </p>
+            )}
+
+            {/* Dynamic Conditional Custom Fields */}
+            {applicableCustomFields.length > 0 && (
+              <div className="space-y-4 rounded-xl border border-slate-900/10 bg-slate-50/70 p-4 dark:border-[#302A27] dark:bg-[#141416]">
+                <p className="text-xs font-bold tracking-wide text-[#E25303] uppercase dark:text-[#F09A5A]">
+                  Category-Specific Diagnostics
+                </p>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {applicableCustomFields.map((field) => {
+                    const val = dynamicFields[field.fieldKey];
+                    const isWide = field.fieldType === 'textarea';
+                    return (
+                      <div key={field.id} className={isWide ? 'sm:col-span-2' : ''}>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                          {field.label}
+                          {field.required && <span className="ml-1 text-red-500">*</span>}
+                        </label>
+                        {field.fieldType === 'select' ? (
+                          <div className="mt-1.5">
+                            <MapleSelect
+                              value={typeof val === 'string' ? val : ''}
+                              onChange={(nextVal) =>
+                                setDynamicFields((prev) => ({...prev, [field.fieldKey]: nextVal}))
+                              }
+                              aria-label={field.label}
+                              options={[
+                                {value: '', label: `Select ${field.label}…`},
+                                ...field.options,
+                              ]}
+                            />
+                          </div>
+                        ) : field.fieldType === 'textarea' ? (
+                          <textarea
+                            rows={3}
+                            value={typeof val === 'string' ? val : ''}
+                            onChange={(e) =>
+                              setDynamicFields((prev) => ({
+                                ...prev,
+                                [field.fieldKey]: e.target.value,
+                              }))
+                            }
+                            placeholder={field.placeholder}
+                            className="mt-1.5 w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1] dark:focus:border-[#E47735]"
+                          />
+                        ) : field.fieldType === 'checkbox' ? (
+                          <label className="mt-2 flex items-center gap-2 text-xs text-slate-700 dark:text-[#D2CCC6]">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(val)}
+                              onChange={(e) =>
+                                setDynamicFields((prev) => ({
+                                  ...prev,
+                                  [field.fieldKey]: e.target.checked,
+                                }))
+                              }
+                            />
+                            <span>{field.helpText || field.placeholder || 'Yes'}</span>
+                          </label>
+                        ) : (
+                          <input
+                            type={field.fieldType === 'url' ? 'url' : 'text'}
+                            value={typeof val === 'string' ? val : ''}
+                            onChange={(e) =>
+                              setDynamicFields((prev) => ({
+                                ...prev,
+                                [field.fieldKey]: e.target.value,
+                              }))
+                            }
+                            placeholder={field.placeholder}
+                            className="mt-1.5 w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1] dark:focus:border-[#E47735]"
+                          />
+                        )}
+                        {field.helpText && field.fieldType !== 'checkbox' && (
+                          <p className="mt-1 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                            {field.helpText}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  for (const f of applicableCustomFields) {
+                    const isReq =
+                      f.required || (activeSubcategory?.requiredFields ?? []).includes(f.fieldKey);
+                    if (isReq && !String(dynamicFields[f.fieldKey] ?? '').trim()) {
+                      setError(`Please fill in "${f.label}" before continuing.`);
+                      return;
+                    }
+                  }
+                  setError(null);
+                  setStep(2);
+                }}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+              >
+                <span>Continue to Description &amp; Files</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-5">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                  Your Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={senderName}
+                  onChange={(e) => setSenderName(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:focus:border-[#E47735]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                  Reply Email
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={senderEmail}
+                  onChange={(e) => setSenderEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="mt-1.5 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:focus:border-[#E47735]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                  Urgency
+                </label>
+                <div className="mt-1.5">
+                  <MapleSelect
+                    value={priority}
+                    onChange={(v) => setPriority(v as TicketPriority)}
+                    aria-label="Ticket priority"
+                    options={[
+                      {value: 'low', label: 'Low'},
+                      {value: 'normal', label: 'Normal'},
+                      {value: 'high', label: 'High'},
+                      {value: 'urgent', label: 'Urgent'},
+                    ]}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                Subject
+              </label>
+              <input
+                type="text"
+                required
+                minLength={4}
+                maxLength={140}
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                placeholder="Brief summary of the issue"
+                className="mt-1.5 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:focus:border-[#E47735]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                Full Description
+              </label>
+              <textarea
+                required
+                minLength={10}
+                maxLength={8000}
+                rows={6}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Include steps to reproduce, what happened vs. what you expected, or payment receipt details…"
+                className="mt-1.5 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:focus:border-[#E47735]"
+              />
+            </div>
+
+            {/* File Attachments */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                  Attachments (up to {maxFiles} files · images, logs, txt, json)
+                </label>
+                <span className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                  {attachments.length}/{maxFiles} attached
+                </span>
+              </div>
+
+              <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-900/20 bg-slate-50/70 px-4 py-5 text-center transition-colors hover:border-[#E25303]/60 dark:border-[#302A27] dark:bg-[#141416] dark:hover:border-[#E47735]/60">
+                <Upload className="h-5 w-5 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+                <span className="mt-1.5 text-xs font-semibold text-slate-800 dark:text-[#F5F3F1]">
+                  {uploadingFiles ? 'Validating and uploading…' : 'Click to upload screenshots or crash logs'}
+                </span>
+                <span className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                  Allowed: {allowedExts.join(', ')}
+                </span>
+                <input
+                  type="file"
+                  multiple
+                  accept={allowedExts.join(',')}
+                  disabled={uploadingFiles || attachments.length >= maxFiles}
+                  onChange={(e) => {
+                    void handleFileChange(e.target.files);
+                    e.currentTarget.value = '';
+                  }}
+                  className="hidden"
+                />
+              </label>
+
+              {attachments.length > 0 && (
+                <ul className="space-y-2">
+                  {attachments.map((att) => (
+                    <li
+                      key={att.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-900/10 bg-slate-50 px-3.5 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416]"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Paperclip className="h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-[#F09A5A]" />
+                        <span className="truncate font-semibold text-slate-900 dark:text-[#F5F3F1]">
+                          {att.originalName}
+                        </span>
+                        <span className="shrink-0 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                          {formatBytes(att.sizeBytes)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAttachments((prev) => prev.filter((item) => item.id !== att.id))
+                        }
+                        aria-label={`Remove ${att.originalName}`}
+                        className="text-slate-400 hover:text-red-500"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-900/10 pt-4 dark:border-[#302A27]">
+              <button
+                type="button"
+                onClick={() => setStep(1)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Back to Category</span>
+              </button>
+
+              <button
+                type="submit"
+                disabled={submitting || uploadingFiles}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60 dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+              >
+                {submitting ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    <span>Creating Ticket…</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="h-4 w-4" aria-hidden="true" />
+                    <span>Submit Request</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+      </form>
+    </div>
+  );
+}

@@ -162,16 +162,16 @@ export function MapleSelect<T extends string = string>({
         onKeyDown={handleTriggerKeyDown}
         className={`flex w-full items-center justify-between gap-2 border text-left transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-55 ${sizeStyles} ${
           open
-            ? 'border-[#E25303] bg-white text-slate-950 ring-2 ring-[#E25303]/15 dark:border-[#FFB58A] dark:bg-[#1B0902] dark:text-white dark:ring-[#FFB58A]/20'
-            : 'border-slate-900/12 bg-slate-50 text-slate-950 hover:border-[#E25303]/45 hover:bg-white dark:border-white/15 dark:bg-[#160701] dark:text-white dark:hover:border-white/30 dark:hover:bg-[#1F0A02]'
+            ? 'border-[#E25303] bg-white text-slate-950 ring-2 ring-[#E25303]/15 dark:border-[#F09A5A] dark:bg-[#1B0902] dark:text-white dark:ring-[#F09A5A]/20'
+            : 'border-slate-900/12 bg-slate-50 text-slate-950 hover:border-[#E25303]/45 hover:bg-white dark:border-white/15 dark:bg-[#141416] dark:text-white dark:hover:border-white/30 dark:hover:bg-[#1F0A02]'
         } ${buttonClassName}`}
       >
-        <span className={`truncate ${selectedOption ? '' : 'text-slate-400 dark:text-[#C99B83]'}`}>
+        <span className={`truncate ${selectedOption ? '' : 'text-slate-400 dark:text-[#A5A09B]'}`}>
           {selectedOption ? selectedOption.label : placeholder}
         </span>
         <ChevronDown
           className={`h-3.5 w-3.5 shrink-0 text-[#8C5A3E] transition-transform duration-150 dark:text-[#D9B8A6] ${
-            open ? 'rotate-180 text-[#E25303] dark:text-[#FFB58A]' : ''
+            open ? 'rotate-180 text-[#E25303] dark:text-[#F09A5A]' : ''
           }`}
           aria-hidden="true"
         />
@@ -201,10 +201,10 @@ export function MapleSelect<T extends string = string>({
                   size === 'sm' ? 'text-xs' : 'text-[13px]'
                 } ${
                   isSelected
-                    ? 'bg-[#FFF0E5] font-semibold text-[#C74602] dark:bg-[#3A1705] dark:text-amber-300'
+                    ? 'bg-[#FFF0E5] font-semibold text-[#C74602] dark:bg-[#19191D] dark:text-amber-300'
                     : isActive
                       ? 'bg-[#FFF5EE] text-slate-950 dark:bg-[#2C1004] dark:text-white'
-                      : 'text-slate-700 hover:bg-[#FFF5EE] dark:text-[#F4D9CA] dark:hover:bg-[#2C1004]'
+                      : 'text-slate-700 hover:bg-[#FFF5EE] dark:text-[#D2CCC6] dark:hover:bg-[#2C1004]'
                 }`}
               >
                 <span className="truncate">{option.label}</span>

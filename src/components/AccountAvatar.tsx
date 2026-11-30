@@ -70,7 +70,7 @@ export function AccountAvatar({
         {showOnlineDot && (
           <span
             aria-hidden="true"
-            className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-1 ring-white dark:ring-[#190802]"
+            className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-1 ring-white dark:ring-[#141416]"
           />
         )}
       </span>
@@ -87,7 +87,7 @@ export function AccountAvatar({
       {showOnlineDot && (
         <span
           aria-hidden="true"
-          className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-1 ring-white dark:ring-[#190802]"
+          className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-1 ring-white dark:ring-[#141416]"
         />
       )}
     </span>

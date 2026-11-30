@@ -28,6 +28,7 @@ import {
   listOwnPaymentRecords,
   verifyDiscordBotLinkCode,
 } from '../services/staffRepo.ts';
+import {resolveSupportStaffContext} from '../services/supportRbac.ts';
 import {clearAuthCookie, SESSION_COOKIE_NAME, setAuthCookie} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
 
@@ -112,10 +113,22 @@ export function registerAuthAndAccountRoutes(
       }
 
       const payments = session ? await listOwnPaymentRecords(db, session.userId) : [];
-      const tebexCapabilities = await getStoreCatalogCapabilities(db, config);
+      const [tebexCapabilities, supportStaff] = await Promise.all([
+        getStoreCatalogCapabilities(db, config),
+        resolveSupportStaffContext(db, session?.account),
+      ]);
 
       res.json({
         account: session?.account ?? null,
+        supportAccess: {
+          isSupportStaff: supportStaff.isSupportStaff,
+          isAdminPanelEligible: supportStaff.isAdminPanelEligible,
+          roleSlug: supportStaff.roleSlug,
+          roleName: supportStaff.roleName,
+          teamId: supportStaff.teamId,
+          availability: supportStaff.availability,
+          permissions: Array.from(supportStaff.permissions),
+        },
         transactions: payments.map((p) => {
           const isManual =
             p.provider === 'staff_adjustment' ||

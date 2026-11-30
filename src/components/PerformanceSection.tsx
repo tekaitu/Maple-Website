@@ -216,12 +216,12 @@ function BenchmarkCard({rig, idx}: {rig: RigBenchmark; idx: number}) {
           ease: [0.16, 1, 0.3, 1],
         }}
         whileHover={{y: -4}}
-        className="h-full rounded-2xl border border-[#E25303]/15 bg-white/90 p-5 shadow-[0_14px_34px_rgba(15,23,42,0.06)] backdrop-blur-md transition-colors hover:border-[#E25303]/45 dark:border-[#FF8A47]/22 dark:bg-gradient-to-br dark:from-[#291307]/95 dark:to-[#180A05]/95 dark:shadow-[0_14px_34px_rgba(0,0,0,0.48)] dark:hover:border-amber-400/45"
+        className="h-full rounded-2xl border border-[#E25303]/15 bg-white/90 p-5 shadow-[0_14px_34px_rgba(15,23,42,0.06)] backdrop-blur-md transition-colors hover:border-[#E25303]/45 dark:border-[#E47735]/22 dark:bg-gradient-to-br dark:from-[#291307]/95 dark:to-[#180A05]/95 dark:shadow-[0_14px_34px_rgba(0,0,0,0.48)] dark:hover:border-amber-400/45"
       >
       <div className="flex items-center justify-between gap-2">
         <span className="font-display text-sm font-bold text-slate-950 dark:text-white">
           {rig.tierLabel}{' '}
-          <span className="text-xs font-medium text-slate-500 dark:text-[#E8C5B3]">
+          <span className="text-xs font-medium text-slate-500 dark:text-[#A5A09B]">
             · vs {rig.otherName}
           </span>
         </span>
@@ -258,19 +258,19 @@ function BenchmarkCard({rig, idx}: {rig: RigBenchmark; idx: number}) {
               className="h-full rounded-full bg-slate-400 dark:bg-[#9C6B53]/55"
             />
           </div>
-          <span className="w-16 text-right font-mono text-xs font-medium tabular-nums text-slate-600 dark:text-[#E8C5B3]">
+          <span className="w-16 text-right font-mono text-xs font-medium tabular-nums text-slate-600 dark:text-[#A5A09B]">
             <AnimatedFpsNumber value={rig.otherFps} active={inView} durationMs={1400} />
           </span>
         </div>
       </div>
 
-      <div className="mt-5 space-y-1.5 border-t border-slate-900/[0.06] pt-3.5 text-xs text-slate-600 dark:border-white/[0.08] dark:text-[#F4D9CA]">
+      <div className="mt-5 space-y-1.5 border-t border-slate-900/[0.06] pt-3.5 text-xs text-slate-600 dark:border-white/[0.08] dark:text-[#D2CCC6]">
         <div className="flex items-center gap-2">
           <Cpu className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-amber-300" aria-hidden="true" />
           <span className="truncate">{rig.cpu}</span>
         </div>
         <div className="flex items-center gap-2">
-          <Monitor className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-[#FFB58A]" aria-hidden="true" />
+          <Monitor className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-[#F09A5A]" aria-hidden="true" />
           <span className="truncate">{rig.gpu}</span>
         </div>
       </div>
@@ -323,10 +323,10 @@ export function PerformanceSection() {
               Simply Insane{' '}
               <span className="font-extrabold text-slate-950 dark:text-white">Performance</span>
             </h2>
-            <p className="mt-4 text-base leading-relaxed text-slate-600 sm:text-lg dark:text-[#F4D9CA]">
+            <p className="mt-4 text-base leading-relaxed text-slate-600 sm:text-lg dark:text-[#D2CCC6]">
               Maple Client removes bloated background hooks and always delivers higher FPS than
               competing clients across desktops and laptops — achieving up to{' '}
-              <span className="font-semibold text-[#E25303] dark:text-[#FFB58A]">
+              <span className="font-semibold text-[#E25303] dark:text-[#F09A5A]">
                 +{gainPct}% more FPS
               </span>{' '}
               than {active.name}.
@@ -387,13 +387,13 @@ export function PerformanceSection() {
                 durationMs={1400}
               />
             </div>
-            <div className="mt-1 text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]">
+            <div className="mt-1 text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
               {active.name}
             </div>
           </motion.div>
         </div>
 
-        <p className="mt-6 text-center text-xs text-slate-500 dark:text-[#C99B83]">
+        <p className="mt-6 text-center text-xs text-slate-500 dark:text-[#A5A09B]">
           Internal 1080p benchmark at 12 render distance (Minecraft 1.21.1, Fast Graphics).
           Maple Client consistently leads in frame rate and stability across all hardware tiers.
         </p>

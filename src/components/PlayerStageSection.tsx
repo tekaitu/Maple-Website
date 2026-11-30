@@ -380,19 +380,19 @@ export function PlayerStageSection() {
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <Reveal>
           <div className="mx-auto max-w-xl text-center">
-            <p className="text-sm font-semibold text-[#E25303] dark:text-[#FFB58A]">
+            <p className="text-sm font-semibold text-[#E25303] dark:text-[#F09A5A]">
               In-Game Nametag Preview
             </p>
             <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
               Preview your skin &amp; Maple icon.
             </h2>
-            <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
+            <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-[#D2CCC6]">
               Enter a Minecraft username below — drag to orbit or click your character to jump.
             </p>
           </div>
         </Reveal>
 
-        <div className="mx-auto mt-8 max-w-3xl overflow-hidden rounded-2xl border border-[#E25303]/18 bg-[#11131B] p-4 shadow-[0_24px_64px_rgba(15,23,42,0.16)] sm:p-6 dark:border-white/[0.14] dark:bg-[#1E0A02] dark:shadow-[0_24px_64px_rgba(0,0,0,0.55)]">
+        <div className="mx-auto mt-8 max-w-3xl overflow-hidden rounded-2xl border border-[#E25303]/18 bg-[#11131B] p-4 shadow-[0_24px_64px_rgba(15,23,42,0.16)] sm:p-6 dark:border-white/[0.14] dark:bg-[#202024] dark:shadow-[0_24px_64px_rgba(0,0,0,0.55)]">
           <div
             ref={canvasMountRef}
             aria-label={`Interactive 3D Minecraft character stage for ${activeUsername}`}

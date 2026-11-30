@@ -2,9 +2,21 @@ export type PageRoute = 'home' | 'store' | 'account' | 'support' | 'staff';
 
 export type AccountSubPage = 'overview' | 'wallet' | 'minecraft' | 'discord' | 'security';
 
+export type SupportSubView =
+  | 'home'
+  | 'new_request'
+  | 'my_requests'
+  | 'request_detail'
+  | 'article'
+  | 'agent'
+  | 'admin';
+
 export interface ParsedRoute {
   page: PageRoute;
   accountTab: AccountSubPage;
+  supportView: SupportSubView;
+  supportTicketId?: string;
+  supportArticleSlug?: string;
   hash: string;
 }
 
@@ -29,35 +41,74 @@ export function parseLocation(
   const segments = cleanPath.split('/').filter(Boolean);
 
   if (segments.length === 0) {
-    return {page: 'home', accountTab: 'overview', hash};
+    return {page: 'home', accountTab: 'overview', supportView: 'home', hash};
   }
 
   const root = segments[0].toLowerCase();
   if (root === 'store' || root === 'shop') {
-    return {page: 'store', accountTab: 'overview', hash};
+    return {page: 'store', accountTab: 'overview', supportView: 'home', hash};
   }
 
   if (root === 'support') {
-    return {page: 'support', accountTab: 'overview', hash};
+    const seg1 = segments[1]?.toLowerCase() ?? '';
+    const seg2 = segments[2] ?? '';
+    if (seg1 === 'requests') {
+      if (seg2.toLowerCase() === 'new') {
+        return {page: 'support', accountTab: 'overview', supportView: 'new_request', hash};
+      }
+      if (seg2) {
+        return {
+          page: 'support',
+          accountTab: 'overview',
+          supportView: 'request_detail',
+          supportTicketId: decodeURIComponent(seg2),
+          hash,
+        };
+      }
+      return {page: 'support', accountTab: 'overview', supportView: 'my_requests', hash};
+    }
+    if (seg1 === 'articles' && seg2) {
+      return {
+        page: 'support',
+        accountTab: 'overview',
+        supportView: 'article',
+        supportArticleSlug: decodeURIComponent(seg2),
+        hash,
+      };
+    }
+    if (seg1 === 'agent') {
+      return {page: 'support', accountTab: 'overview', supportView: 'agent', hash};
+    }
+    if (seg1 === 'admin') {
+      return {page: 'support', accountTab: 'overview', supportView: 'admin', hash};
+    }
+    return {page: 'support', accountTab: 'overview', supportView: 'home', hash};
   }
 
   if (root === 'staff' || root === 'admin') {
-    return {page: 'staff', accountTab: 'overview', hash};
+    return {page: 'staff', accountTab: 'overview', supportView: 'home', hash};
   }
 
   if (root === 'account') {
     const sub = segments[1]?.toLowerCase() as AccountSubPage | undefined;
     const accountTab = sub && VALID_ACCOUNT_TABS.includes(sub) ? sub : 'overview';
-    return {page: 'account', accountTab, hash};
+    return {page: 'account', accountTab, supportView: 'home', hash};
   }
 
-  return {page: 'home', accountTab: 'overview', hash};
+  return {page: 'home', accountTab: 'overview', supportView: 'home', hash};
 }
 
-export function buildPath(page: PageRoute, accountTab: AccountSubPage = 'overview'): string {
+export function buildPath(
+  page: PageRoute,
+  accountTab: AccountSubPage = 'overview',
+  supportSubPath = '',
+): string {
   if (page === 'home') return '/';
   if (page === 'store') return '/store';
-  if (page === 'support') return '/support';
+  if (page === 'support') {
+    const cleaned = supportSubPath.replace(/^\/+/, '');
+    return cleaned ? `/support/${cleaned}` : '/support';
+  }
   if (page === 'staff') return '/staff';
   return accountTab === 'overview' ? '/account' : `/account/${accountTab}`;
 }

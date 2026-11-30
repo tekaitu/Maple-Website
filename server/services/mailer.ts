@@ -7,7 +7,7 @@ export interface EmailSendResult {
   devPreviewUrl?: string;
 }
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -16,7 +16,7 @@ function escapeHtml(text: string): string {
     .replaceAll("'", '&#39;');
 }
 
-async function deliverEmail(
+export async function deliverEmail(
   config: ServerConfig,
   params: {
     to: string;
@@ -86,7 +86,7 @@ async function deliverEmail(
   };
 }
 
-function renderOfficialMapleEmail(params: {
+export function renderOfficialMapleEmail(params: {
   categoryLabel: string;
   headline: string;
   greetingName: string;

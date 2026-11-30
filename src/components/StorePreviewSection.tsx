@@ -36,14 +36,14 @@ export function StorePreviewSection() {
         <Reveal>
           <div className="flex flex-col justify-between gap-6 border-b border-slate-900/10 pb-8 md:flex-row md:items-end dark:border-white/10">
             <div className="max-w-2xl">
-              <p className="inline-flex items-center gap-2 text-sm font-semibold text-[#E25303] dark:text-[#FFB58A]">
+              <p className="inline-flex items-center gap-2 text-sm font-semibold text-[#E25303] dark:text-[#F09A5A]">
                 <ShoppingBag className="h-4 w-4" aria-hidden="true" />
                 <span>Maple Store · Coming Soon</span>
               </p>
               <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 text-balance sm:text-4xl dark:text-white">
                 Cosmetics &amp; Maple Leaf&apos;s Store opening soon.
               </h2>
-              <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
+              <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#D2CCC6]">
                 We are finishing in-game cosmetic previews, verified Minecraft Java gifting, and
                 Maple Leaf&apos;s bundle checkout. Browse the upcoming collection at{' '}
                 <span className="font-mono font-semibold text-slate-900 dark:text-white">
@@ -57,7 +57,7 @@ export function StorePreviewSection() {
               <button
                 type="button"
                 onClick={openShardsModal}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-xs transition-colors hover:border-[#E25303]/45 hover:bg-[#FFF3EC] dark:border-white/15 dark:bg-[#381402] dark:text-white dark:hover:bg-[#491B03]"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-xs transition-colors hover:border-[#E25303]/45 hover:bg-[#FFF3EC] dark:border-white/15 dark:bg-[#202024] dark:text-white dark:hover:bg-[#491B03]"
               >
                 <MapleShardIcon className="h-5 w-5" />
                 <span>About Maple Leaf&apos;s</span>
@@ -83,9 +83,9 @@ export function StorePreviewSection() {
             const Icon = item.icon;
             const darkStyles = [
               {
-                card: 'dark:border-[#FF8A47]/25 dark:bg-gradient-to-br dark:from-[#2C1306]/95 dark:to-[#180A05]/95 dark:hover:border-[#FF8A47]/45',
-                icon: 'dark:border-[#FF8A47]/30 dark:bg-[#E25303]/20 dark:text-[#FFB58A]',
-                cat: 'dark:text-[#FFB58A]',
+                card: 'dark:border-[#E47735]/25 dark:bg-gradient-to-br dark:from-[#2C1306]/95 dark:to-[#180A05]/95 dark:hover:border-[#E47735]/45',
+                icon: 'dark:border-[#E47735]/30 dark:bg-[#E25303]/20 dark:text-[#F09A5A]',
+                cat: 'dark:text-[#F09A5A]',
               },
               {
                 card: 'dark:border-amber-400/25 dark:bg-gradient-to-br dark:from-[#2B1907]/95 dark:to-[#180A05]/95 dark:hover:border-amber-400/45',
@@ -106,8 +106,8 @@ export function StorePreviewSection() {
                       <div className={`flex h-10 w-10 items-center justify-center rounded-xl border border-[#E25303]/20 bg-[#FFF3EC] text-[#E25303] ${darkStyles.icon}`}>
                         <Icon className="h-5 w-5" aria-hidden="true" />
                       </div>
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-[#C99B83]">
-                        <Clock className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-[#A5A09B]">
+                        <Clock className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
                         <span>Coming Soon</span>
                       </span>
                     </div>
@@ -118,19 +118,19 @@ export function StorePreviewSection() {
                     <h3 className="mt-1 font-display text-lg font-bold text-slate-950 dark:text-white">
                       {item.name}
                     </h3>
-                    <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+                    <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#A5A09B]">
                       {item.summary}
                     </p>
                   </div>
 
                   <div className="mt-6 flex items-center justify-between border-t border-slate-900/[0.06] pt-4 text-xs dark:border-white/[0.08]">
-                    <span className="text-slate-500 dark:text-[#C99B83]">
+                    <span className="text-slate-500 dark:text-[#A5A09B]">
                       Synced via Maple Leaf&apos;s
                     </span>
                     <button
                       type="button"
                       onClick={() => navigate('store')}
-                      className="font-semibold text-[#E25303] transition-colors hover:text-[#C74602] dark:text-[#FFB58A] dark:hover:text-white"
+                      className="font-semibold text-[#E25303] transition-colors hover:text-[#C74602] dark:text-[#F09A5A] dark:hover:text-white"
                     >
                       Preview in Store →
                     </button>

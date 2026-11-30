@@ -18,9 +18,9 @@ const FEATURE_DARK_ACCENTS: Record<
   {card: string; indexText: string; iconBox: string}
 > = {
   performance: {
-    card: 'dark:border-[#FF8A47]/25 dark:bg-gradient-to-br dark:from-[#2C1306]/92 dark:to-[#180A05]/95 dark:hover:border-[#FF8A47]/45',
-    indexText: 'dark:text-[#FFB58A]',
-    iconBox: 'dark:border-[#FF8A47]/28 dark:bg-[#E25303]/18 dark:text-[#FFB58A]',
+    card: 'dark:border-[#E47735]/25 dark:bg-gradient-to-br dark:from-[#2C1306]/92 dark:to-[#180A05]/95 dark:hover:border-[#E47735]/45',
+    indexText: 'dark:text-[#F09A5A]',
+    iconBox: 'dark:border-[#E47735]/28 dark:bg-[#E25303]/18 dark:text-[#F09A5A]',
   },
   hud: {
     card: 'dark:border-amber-400/22 dark:bg-gradient-to-br dark:from-[#2A1906]/92 dark:to-[#180A05]/95 dark:hover:border-amber-400/45',
@@ -55,18 +55,18 @@ export function Features() {
   return (
     <section
       id="features"
-      className="border-y border-[#E25303]/12 bg-white/60 py-20 backdrop-blur-xs sm:py-24 dark:border-white/[0.08] dark:bg-[#190801]/50"
+      className="border-y border-[#E25303]/12 bg-white/60 py-20 backdrop-blur-xs sm:py-24 dark:border-white/[0.08] dark:bg-[#141416]/50"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <Reveal>
           <div className="max-w-2xl">
-            <p className="text-sm font-semibold text-[#E25303] dark:text-[#FFB58A]">
+            <p className="text-sm font-semibold text-[#E25303] dark:text-[#F09A5A]">
               Core Features
             </p>
             <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
               Built for speed, clarity, and control.
             </h2>
-            <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
+            <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#D2CCC6]">
               Every part of Maple Client is designed to give you responsive gameplay and clean
               customization without bloated overlays.
             </p>
@@ -110,12 +110,12 @@ export function Features() {
                     <h3 className="mt-5 font-display text-lg font-bold text-slate-950 dark:text-white">
                       {feature.title}
                     </h3>
-                    <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
+                    <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#D2CCC6]">
                       {feature.description}
                     </p>
                   </div>
 
-                  <p className="mt-5 border-t border-slate-900/[0.06] pt-4 text-xs text-slate-500 dark:border-white/[0.08] dark:text-[#C99B83]">
+                  <p className="mt-5 border-t border-slate-900/[0.06] pt-4 text-xs text-slate-500 dark:border-white/[0.08] dark:text-[#A5A09B]">
                     {feature.detail}
                   </p>
                 </motion.article>

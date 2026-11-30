@@ -146,10 +146,6 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
     event.preventDefault();
     setMobileOpen(false);
     setAnnouncementOpen(false);
-    if (targetRoute === 'support' && !account) {
-      navigate('account', 'overview', '', '?returnTo=/support');
-      return;
-    }
     navigate(targetRoute);
   };
 
@@ -165,8 +161,8 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
     <header
       className={`fixed z-50 transition-all duration-200 ${
         isScrolled
-          ? 'top-3 left-1/2 w-fit max-w-[calc(100vw-1.25rem)] -translate-x-1/2 rounded-full border border-white/65 bg-white/55 shadow-[0_12px_36px_rgba(15,23,42,0.14),inset_0_1px_0_rgba(255,255,255,0.85)] ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 dark:border-white/[0.16] dark:bg-[#190802]/58 dark:ring-white/[0.06] dark:shadow-[0_16px_44px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.16)]'
-          : 'top-0 right-0 left-0 border-b border-[#E25303]/12 bg-[#FFF3EC]/85 backdrop-blur-md dark:border-white/[0.1] dark:bg-[#220B02]/88'
+          ? 'top-3 left-1/2 w-fit max-w-[calc(100vw-1.25rem)] -translate-x-1/2 rounded-full border border-white/65 bg-white/55 shadow-[0_12px_36px_rgba(15,23,42,0.14),inset_0_1px_0_rgba(255,255,255,0.85)] ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 dark:border-white/[0.16] dark:bg-[#141416]/80 dark:ring-white/[0.06] dark:shadow-[0_16px_44px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.16)]'
+          : 'top-0 right-0 left-0 border-b border-[#E25303]/12 bg-[#FFF3EC]/85 backdrop-blur-md dark:border-white/[0.1] dark:bg-[#0D0D0F]/90'
       }`}
     >
       <div
@@ -221,8 +217,8 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 title={item.label}
                 className={`group relative shrink-0 transition-colors duration-150 ${
                   isScrolled
-                    ? 'inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-white/[0.12] dark:hover:text-[#FFB58A]'
-                    : 'whitespace-nowrap text-sm font-medium text-slate-700 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:text-white'
+                    ? 'inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.12] dark:hover:text-[#F09A5A]'
+                    : 'whitespace-nowrap text-sm font-medium text-slate-700 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:text-white'
                 }`}
               >
                 {isScrolled ? (
@@ -230,7 +226,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                     <Icon className="h-4 w-4" aria-hidden="true" />
                     <span
                       role="tooltip"
-                      className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#1D0902]/88 dark:text-white"
+                      className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
                     >
                       {item.label}
                     </span>
@@ -252,13 +248,13 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               isScrolled
                 ? `inline-flex h-8 w-8 items-center justify-center rounded-full ${
                     route.page === 'store'
-                      ? 'bg-[#E25303]/16 text-[#E25303] dark:bg-[#FF8A47]/20 dark:text-[#FFB58A]'
-                      : 'text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-white/[0.12] dark:hover:text-[#FFB58A]'
+                      ? 'bg-[#E25303]/16 text-[#E25303] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]'
+                      : 'text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.12] dark:hover:text-[#F09A5A]'
                   }`
                 : `whitespace-nowrap text-sm ${
                     route.page === 'store'
-                      ? 'font-semibold text-[#E25303] dark:text-[#FFB58A]'
-                      : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:text-white'
+                      ? 'font-semibold text-[#E25303] dark:text-[#F09A5A]'
+                      : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:text-white'
                   }`
             }`}
           >
@@ -267,7 +263,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 <ShoppingBag className="h-4 w-4" aria-hidden="true" />
                 <span
                   role="tooltip"
-                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#1D0902]/88 dark:text-white"
+                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
                 >
                   Store · Soon
                 </span>
@@ -287,13 +283,13 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               isScrolled
                 ? `inline-flex h-8 w-8 items-center justify-center rounded-full ${
                     route.page === 'support'
-                      ? 'bg-[#E25303]/16 text-[#E25303] dark:bg-[#FF8A47]/20 dark:text-[#FFB58A]'
-                      : 'text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-white/[0.12] dark:hover:text-[#FFB58A]'
+                      ? 'bg-[#E25303]/16 text-[#E25303] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]'
+                      : 'text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.12] dark:hover:text-[#F09A5A]'
                   }`
                 : `whitespace-nowrap text-sm ${
                     route.page === 'support'
-                      ? 'font-semibold text-[#E25303] dark:text-[#FFB58A]'
-                      : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:text-white'
+                      ? 'font-semibold text-[#E25303] dark:text-[#F09A5A]'
+                      : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:text-white'
                   }`
             }`}
           >
@@ -302,7 +298,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 <LifeBuoy className="h-4 w-4" aria-hidden="true" />
                 <span
                   role="tooltip"
-                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#1D0902]/88 dark:text-white"
+                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
                 >
                   Support
                 </span>
@@ -323,13 +319,13 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 isScrolled
                   ? `inline-flex h-8 w-8 items-center justify-center rounded-full ${
                       route.page === 'staff'
-                        ? 'bg-[#E25303]/16 text-[#E25303] dark:bg-[#FF8A47]/20 dark:text-[#FFB58A]'
-                        : 'text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-white/[0.12] dark:hover:text-[#FFB58A]'
+                        ? 'bg-[#E25303]/16 text-[#E25303] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]'
+                        : 'text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.12] dark:hover:text-[#F09A5A]'
                     }`
                   : `whitespace-nowrap text-sm ${
                       route.page === 'staff'
-                        ? 'font-semibold text-[#E25303] dark:text-[#FFB58A]'
-                        : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:text-white'
+                        ? 'font-semibold text-[#E25303] dark:text-[#F09A5A]'
+                        : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:text-white'
                     }`
               }`}
             >
@@ -338,7 +334,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   <Shield className="h-4 w-4" aria-hidden="true" />
                   <span
                     role="tooltip"
-                    className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#1D0902]/88 dark:text-white"
+                    className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
                   >
                     Panel
                   </span>
@@ -367,15 +363,15 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             title="Announcements"
             className={`relative inline-flex shrink-0 items-center justify-center border transition-colors ${
               isScrolled
-                ? 'h-8 w-8 rounded-full border-white/65 bg-white/50 text-slate-700 hover:bg-white/80 hover:text-[#E25303] dark:border-white/15 dark:bg-white/[0.08] dark:text-[#F4D9CA] dark:hover:bg-white/[0.16] dark:hover:text-white'
-                : 'h-9 w-9 rounded-lg border-slate-900/10 bg-white/85 text-slate-700 shadow-xs hover:bg-white hover:text-[#E25303] dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA] dark:hover:bg-[#421702] dark:hover:text-white'
+                ? 'h-8 w-8 rounded-full border-white/65 bg-white/50 text-slate-700 hover:bg-white/80 hover:text-[#E25303] dark:border-white/15 dark:bg-white/[0.08] dark:text-[#D2CCC6] dark:hover:bg-white/[0.16] dark:hover:text-white'
+                : 'h-9 w-9 rounded-lg border-slate-900/10 bg-white/85 text-slate-700 shadow-xs hover:bg-white hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white'
             }`}
           >
             <Bell className="h-4 w-4" />
             {hasAnyActiveAnnouncement && !hasReadAnnouncement && (
               <span
                 aria-hidden="true"
-                className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#190802]"
+                className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#141416]"
               />
             )}
           </button>
@@ -387,8 +383,8 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
             className={`inline-flex shrink-0 items-center justify-center border transition-colors ${
               isScrolled
-                ? 'h-8 w-8 rounded-full border-white/65 bg-white/50 text-slate-700 hover:bg-white/80 hover:text-[#E25303] dark:border-white/15 dark:bg-white/[0.08] dark:text-[#F4D9CA] dark:hover:bg-white/[0.16] dark:hover:text-white'
-                : 'h-9 w-9 rounded-lg border-slate-900/10 bg-white/85 text-slate-700 shadow-xs hover:bg-white hover:text-[#E25303] dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA] dark:hover:bg-[#421702] dark:hover:text-white'
+                ? 'h-8 w-8 rounded-full border-white/65 bg-white/50 text-slate-700 hover:bg-white/80 hover:text-[#E25303] dark:border-white/15 dark:bg-white/[0.08] dark:text-[#D2CCC6] dark:hover:bg-white/[0.16] dark:hover:text-white'
+                : 'h-9 w-9 rounded-lg border-slate-900/10 bg-white/85 text-slate-700 shadow-xs hover:bg-white hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white'
             }`}
           >
             {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -406,13 +402,13 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             className={`group relative inline-flex shrink-0 items-center justify-center border transition-colors ${
               isScrolled
                 ? 'h-8 w-8 rounded-full border-white/65 bg-white/50 hover:bg-white/80 dark:border-white/15 dark:bg-white/[0.08] dark:hover:bg-white/[0.16]'
-                : 'h-9 w-9 rounded-lg border-slate-900/10 bg-white/85 shadow-xs hover:bg-white dark:border-white/12 dark:bg-[#331100]/80 dark:hover:bg-[#421702]'
+                : 'h-9 w-9 rounded-lg border-slate-900/10 bg-white/85 shadow-xs hover:bg-white dark:border-[#302A27] dark:bg-[#19191D]/95 dark:hover:bg-[#202024]'
             }`}
           >
             <MapleShardIcon className="h-5 w-5" />
             <span
               role="tooltip"
-              className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#1D0902]/88 dark:text-white"
+              className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
             >
               Maple Leaf&apos;s
             </span>
@@ -433,8 +429,8 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 : 'h-9 px-3 text-xs shadow-xs'
             } ${
               isMaplePlusSubscriber
-                ? 'border-amber-500/55 bg-[#FFF0E6] text-[#B44100] hover:bg-[#FFE3D1] dark:border-amber-400/55 dark:bg-[#3A1705]/95 dark:text-amber-200 dark:hover:bg-[#4B1E07]'
-                : 'border-amber-500/40 bg-[#FFF0E6] text-[#B44100] hover:border-amber-500/70 hover:bg-[#FFE3D1] dark:border-amber-400/45 dark:bg-[#3A1705]/95 dark:text-amber-200 dark:hover:bg-[#4B1E07]'
+                ? 'border-amber-500/55 bg-[#FFF0E6] text-[#B44100] hover:bg-[#FFE3D1] dark:border-amber-400/55 dark:bg-[#19191D] dark:text-amber-200 dark:hover:bg-[#202024]'
+                : 'border-amber-500/40 bg-[#FFF0E6] text-[#B44100] hover:border-amber-500/70 hover:bg-[#FFE3D1] dark:border-amber-400/45 dark:bg-[#19191D] dark:text-amber-200 dark:hover:bg-[#202024]'
             }`}
           >
             <MaplePlusBadge sizeClassName={isScrolled ? 'h-5 w-5' : 'h-6 w-6'} />
@@ -454,19 +450,19 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               isScrolled
                 ? `h-8 gap-1.5 rounded-full px-2.5 text-xs font-semibold ${
                     route.page === 'account'
-                      ? 'border-[#E25303]/55 bg-[#FFF3EC]/85 text-[#E25303] dark:border-[#FFB58A]/50 dark:bg-white/[0.16] dark:text-white'
-                      : 'border-white/65 bg-white/55 text-slate-900 hover:border-[#E25303]/45 hover:bg-white/85 dark:border-white/16 dark:bg-white/[0.08] dark:text-white dark:hover:border-[#FFB58A]/45 dark:hover:bg-white/[0.16]'
+                      ? 'border-[#E25303]/55 bg-[#FFF3EC]/85 text-[#E25303] dark:border-[#C65A24]/45 dark:bg-white/[0.16] dark:text-white'
+                      : 'border-white/65 bg-white/55 text-slate-900 hover:border-[#E25303]/45 hover:bg-white/85 dark:border-white/16 dark:bg-white/[0.08] dark:text-white dark:hover:border-[#E47735]/55 dark:hover:bg-white/[0.16]'
                   }`
                 : account
                   ? `h-9 gap-2 rounded-lg px-2.5 text-xs font-semibold shadow-xs ${
                       route.page === 'account'
                         ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
-                        : 'border-slate-900/10 bg-white/85 text-slate-900 hover:bg-white hover:text-[#E25303] dark:border-white/12 dark:bg-[#331100]/80 dark:text-white dark:hover:bg-[#421702]'
+                        : 'border-slate-900/10 bg-white/85 text-slate-900 hover:bg-white hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-white dark:hover:bg-[#202024]'
                     }`
                   : `h-9 w-9 rounded-lg shadow-xs ${
                       route.page === 'account'
                         ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
-                        : 'border-slate-900/10 bg-white/85 text-slate-700 hover:bg-white hover:text-[#E25303] dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA] dark:hover:bg-[#421702] dark:hover:text-white'
+                        : 'border-slate-900/10 bg-white/85 text-slate-700 hover:bg-white hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white'
                     }`
             }`}
           >
@@ -520,15 +516,15 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             aria-label="Open announcements"
             className={`relative inline-flex h-8 w-8 items-center justify-center border ${
               isScrolled
-                ? 'rounded-full border-white/65 bg-white/50 text-slate-700 dark:border-white/15 dark:bg-white/[0.08] dark:text-[#F4D9CA]'
-                : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-700 dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA]'
+                ? 'rounded-full border-white/65 bg-white/50 text-slate-700 dark:border-white/15 dark:bg-white/[0.08] dark:text-[#D2CCC6]'
+                : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-700 dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6]'
             }`}
           >
             <Bell className="h-4 w-4" />
             {hasAnyActiveAnnouncement && !hasReadAnnouncement && (
               <span
                 aria-hidden="true"
-                className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#331100]"
+                className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#19191D]"
               />
             )}
           </button>
@@ -539,8 +535,8 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
             className={`inline-flex h-8 w-8 items-center justify-center border ${
               isScrolled
-                ? 'rounded-full border-white/65 bg-white/50 text-slate-700 dark:border-white/15 dark:bg-white/[0.08] dark:text-[#F4D9CA]'
-                : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-700 dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA]'
+                ? 'rounded-full border-white/65 bg-white/50 text-slate-700 dark:border-white/15 dark:bg-white/[0.08] dark:text-[#D2CCC6]'
+                : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-700 dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6]'
             }`}
           >
             {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -558,7 +554,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             className={`hidden h-8 w-8 shrink-0 items-center justify-center border sm:inline-flex ${
               isScrolled
                 ? 'rounded-full border-white/65 bg-white/50 dark:border-white/15 dark:bg-white/[0.08]'
-                : 'rounded-lg border-slate-900/10 bg-white/85 dark:border-white/12 dark:bg-[#331100]/80'
+                : 'rounded-lg border-slate-900/10 bg-white/85 dark:border-[#302A27] dark:bg-[#19191D]/95'
             }`}
           >
             <MapleShardIcon className="h-5 w-5" />
@@ -573,8 +569,8 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             aria-label={isMaplePlusSubscriber ? 'Maple+ Subscription' : 'Subscribe to Maple+'}
             className={`inline-flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-0 text-xs font-bold sm:w-auto sm:px-2.5 ${
               isMaplePlusSubscriber
-                ? 'border-amber-500/55 bg-[#FFF0E6] text-[#B44100] dark:border-amber-400/55 dark:bg-[#3A1705]/95 dark:text-amber-200'
-                : 'border-amber-500/40 bg-[#FFF0E6] text-[#B44100] dark:border-amber-400/45 dark:bg-[#3A1705]/95 dark:text-amber-200'
+                ? 'border-amber-500/55 bg-[#FFF0E6] text-[#B44100] dark:border-amber-400/55 dark:bg-[#19191D] dark:text-amber-200'
+                : 'border-amber-500/40 bg-[#FFF0E6] text-[#B44100] dark:border-amber-400/45 dark:bg-[#19191D] dark:text-amber-200'
             }`}
           >
             <MaplePlusBadge sizeClassName="h-5 w-5" />
@@ -591,7 +587,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             className={`relative inline-flex h-8 items-center justify-center gap-1.5 overflow-hidden border px-2 text-xs font-semibold ${
               isScrolled
                 ? 'rounded-full border-white/65 bg-white/55 text-slate-900 dark:border-white/16 dark:bg-white/[0.08] dark:text-white'
-                : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-800 dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA]'
+                : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-800 dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6]'
             }`}
           >
             {account ? (
@@ -621,8 +617,8 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             onClick={() => setMobileOpen((prev) => !prev)}
             className={`inline-flex h-8 w-8 items-center justify-center border ${
               isScrolled
-                ? 'rounded-full border-white/65 bg-white/50 text-slate-700 hover:text-slate-950 dark:border-white/15 dark:bg-white/[0.08] dark:text-[#F4D9CA] dark:hover:text-white'
-                : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-700 hover:text-slate-950 dark:border-white/12 dark:bg-[#331100]/80 dark:text-[#F4D9CA] dark:hover:text-white'
+                ? 'rounded-full border-white/65 bg-white/50 text-slate-700 hover:text-slate-950 dark:border-white/15 dark:bg-white/[0.08] dark:text-[#D2CCC6] dark:hover:text-white'
+                : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-700 hover:text-slate-950 dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6] dark:hover:text-white'
             }`}
           >
             {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
@@ -636,8 +632,8 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             aria-label="Announcements"
             className={`absolute top-[calc(100%+0.625rem)] z-50 rounded-2xl border p-4 text-slate-900 backdrop-blur-2xl backdrop-saturate-150 dark:text-white ${
               isScrolled
-                ? 'left-1/2 w-[min(24rem,calc(100vw-1.5rem))] -translate-x-1/2 border-white/60 bg-white/82 shadow-[0_22px_56px_rgba(15,23,42,0.2)] sm:left-auto sm:right-0 sm:w-[400px] sm:translate-x-0 dark:border-white/16 dark:bg-[#1A0902]/84 dark:shadow-[0_24px_60px_rgba(0,0,0,0.72)]'
-                : 'right-4 left-4 border-red-500/25 bg-white/97 shadow-[0_22px_56px_rgba(15,23,42,0.18)] sm:left-auto sm:w-[420px] dark:border-red-400/25 dark:bg-[#2E1001]/97 dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)]'
+                ? 'left-1/2 w-[min(24rem,calc(100vw-1.5rem))] -translate-x-1/2 border-white/60 bg-white/82 shadow-[0_22px_56px_rgba(15,23,42,0.2)] sm:left-auto sm:right-0 sm:w-[400px] sm:translate-x-0 dark:border-white/16 dark:bg-[#19191D]/95 dark:shadow-[0_24px_60px_rgba(0,0,0,0.72)]'
+                : 'right-4 left-4 border-red-500/25 bg-white/97 shadow-[0_22px_56px_rgba(15,23,42,0.18)] sm:left-auto sm:w-[420px] dark:border-red-400/25 dark:bg-[#19191D]/98 dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)]'
             }`}
           >
             <div className="flex items-center justify-between gap-3 border-b border-slate-900/[0.08] pb-2.5 dark:border-white/[0.1]">
@@ -660,7 +656,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   setHasReadAnnouncement(true);
                 }}
                 aria-label="Close announcements"
-                className="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-900/10 hover:text-slate-700 dark:text-[#C99B83] dark:hover:bg-white/10 dark:hover:text-white"
+                className="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-900/10 hover:text-slate-700 dark:text-[#A5A09B] dark:hover:bg-white/10 dark:hover:text-white"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -675,7 +671,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   </span>
                 </div>
 
-                <p className="mt-1.5 text-[13px] leading-relaxed text-slate-700 dark:text-[#F4D9CA]">
+                <p className="mt-1.5 text-[13px] leading-relaxed text-slate-700 dark:text-[#D2CCC6]">
                   Want to unlock the Download button? Apply to become a{' '}
                   <strong className="font-semibold text-red-700 dark:text-red-300">
                     Beta Tester
@@ -706,7 +702,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 </div>
               </div>
             ) : (
-              <p className="mt-3 text-xs text-slate-500 dark:text-[#C99B83]">
+              <p className="mt-3 text-xs text-slate-500 dark:text-[#A5A09B]">
                 No active announcements right now.
               </p>
             )}
@@ -730,13 +726,13 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                     />
                     <span>Maple Client</span>
                   </div>
-                  <span className="text-[11px] font-medium text-[#E25303] dark:text-[#FFB58A]">
+                  <span className="text-[11px] font-medium text-[#E25303] dark:text-[#F09A5A]">
                     Ends in {rebrandDaysRemaining}{' '}
                     {rebrandDaysRemaining === 1 ? 'day' : 'days'}
                   </span>
                 </div>
 
-                <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+                <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
                   We have officially rebranded from Cirrus Client to Maple Client with our new
                   maple orange visual identity.
                 </p>
@@ -751,8 +747,8 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
         <div
           className={`max-h-[calc(100dvh-5rem)] overflow-y-auto px-4 py-4 lg:hidden ${
             isScrolled
-              ? 'mt-2 rounded-2xl border border-white/60 bg-white/90 shadow-2xl backdrop-blur-2xl backdrop-saturate-150 dark:border-white/16 dark:bg-[#1A0902]/92'
-              : 'border-t border-[#E25303]/12 bg-[#FFF3EC] dark:border-white/[0.08] dark:bg-[#220B02]'
+              ? 'mt-2 rounded-2xl border border-white/60 bg-white/90 shadow-2xl backdrop-blur-2xl backdrop-saturate-150 dark:border-white/16 dark:bg-[#19191D]/95'
+              : 'border-t border-[#E25303]/12 bg-[#FFF3EC] dark:border-white/[0.08] dark:bg-[#0D0D0F]'
           }`}
         >
           <nav className="flex flex-col gap-1" aria-label="Mobile navigation">
@@ -763,9 +759,9 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   key={item.hash}
                   href={`/${item.hash}`}
                   onClick={(event) => handleAnchorClick(event, item.hash)}
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-[#381402] dark:hover:text-white"
+                  className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white"
                 >
-                  <Icon className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
+                  <Icon className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
                   <span>{item.label}</span>
                 </a>
               );
@@ -777,7 +773,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 setMobileOpen(false);
                 openShardsModal();
               }}
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-[#E25303] transition-colors hover:bg-white/80 dark:text-[#FFB58A] dark:hover:bg-[#381402]"
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-[#E25303] transition-colors hover:bg-white/80 dark:text-[#F09A5A] dark:hover:bg-[#202024]"
             >
               <MapleShardIcon className="h-6 w-6" />
               <span>Maple Leaf&apos;s</span>
@@ -789,7 +785,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 setMobileOpen(false);
                 openMaplePlusModal();
               }}
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-amber-800 transition-colors hover:bg-white/80 dark:text-amber-300 dark:hover:bg-[#381402]"
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-amber-800 transition-colors hover:bg-white/80 dark:text-amber-300 dark:hover:bg-[#202024]"
             >
               <MaplePlusBadge sizeClassName="h-6 w-6" />
               <span>{isMaplePlusSubscriber ? 'Maple+ (Active)' : 'Subscribe to Maple+'}</span>
@@ -798,13 +794,13 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             <a
               href="/store"
               onClick={(event) => handleRouteClick(event, 'store')}
-              className="flex items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-[#381402] dark:hover:text-white"
+              className="flex items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white"
             >
               <span className="inline-flex items-center gap-2.5">
-                <ShoppingBag className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
+                <ShoppingBag className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
                 <span>Store</span>
               </span>
-              <span className="text-xs font-medium text-slate-400 dark:text-[#C99B83]">
+              <span className="text-xs font-medium text-slate-400 dark:text-[#A5A09B]">
                 Coming Soon
               </span>
             </a>
@@ -812,9 +808,9 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             <a
               href="/support"
               onClick={(event) => handleRouteClick(event, 'support')}
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-[#381402] dark:hover:text-white"
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white"
             >
-              <LifeBuoy className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
+              <LifeBuoy className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
               <span>Support</span>
             </a>
 
@@ -822,9 +818,9 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               <a
                 href="/staff"
                 onClick={(event) => handleRouteClick(event, 'staff')}
-                className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#F4D9CA] dark:hover:bg-[#381402] dark:hover:text-white"
+                className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white"
               >
-                <Shield className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
+                <Shield className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
                 <span>Panel</span>
               </a>
             )}
@@ -832,7 +828,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             <ActionLink
               linkType="discord"
               onMissingLink={onExternalAction}
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-[#5865F2] transition-colors hover:bg-white/80 dark:text-indigo-300 dark:hover:bg-[#381402]"
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-[#5865F2] transition-colors hover:bg-white/80 dark:text-indigo-300 dark:hover:bg-[#202024]"
             >
               <DiscordIcon className="h-4 w-4 shrink-0" />
               <span>Join Discord Server</span>

@@ -65,7 +65,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
           <Reveal className="lg:col-span-6">
-            <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#E25303] dark:text-[#FFB58A]">
+            <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#E25303] dark:text-[#F09A5A]">
               <DiscordIcon className="h-4 w-4" />
               <span>Community</span>
             </div>
@@ -74,26 +74,26 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
               Join the Maple Client Discord.
             </h2>
 
-            <p className="mt-4 max-w-lg text-base leading-relaxed text-slate-600 dark:text-[#F4D9CA]">
+            <p className="mt-4 max-w-lg text-base leading-relaxed text-slate-600 dark:text-[#D2CCC6]">
               Get early-alpha launcher updates, share HUD configurations, report bugs, and
               follow Linux development progress directly with the community.
             </p>
 
             <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="cirrus-float-soft cirrus-float-delay-1 rounded-xl border border-[#E25303]/15 bg-white/90 p-4 shadow-xs dark:border-white/[0.12] dark:bg-[#2E1001]/90">
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#C99B83]">
+              <div className="cirrus-float-soft cirrus-float-delay-1 rounded-xl border border-[#E25303]/15 bg-white/90 p-4 shadow-xs dark:border-white/[0.12] dark:bg-[#19191D]/90">
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#A5A09B]">
                   <span>Server</span>
-                  <MessageSquare className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
+                  <MessageSquare className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
                 </div>
                 <p className="mt-2 truncate font-display text-base font-bold text-slate-950 dark:text-white">
                   {widgetData?.name ?? 'Maple Client'}
                 </p>
               </div>
 
-              <div className="cirrus-float-soft cirrus-float-delay-2 rounded-xl border border-[#E25303]/15 bg-white/90 p-4 shadow-xs dark:border-white/[0.12] dark:bg-[#2E1001]/90">
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#C99B83]">
+              <div className="cirrus-float-soft cirrus-float-delay-2 rounded-xl border border-[#E25303]/15 bg-white/90 p-4 shadow-xs dark:border-white/[0.12] dark:bg-[#19191D]/90">
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#A5A09B]">
                   <span>Online Now</span>
-                  <Users className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
+                  <Users className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
                 </div>
                 <p className="mt-2 font-display text-base font-bold tabular-nums text-slate-950 dark:text-white">
                   {widgetData ? widgetData.presence_count.toLocaleString() : 'Live Widget'}
@@ -135,7 +135,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
               >
               <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] bg-[#141926] px-4 py-3">
                 <div className="flex items-center gap-2.5">
-                  <div className="flex h-7 w-7 items-center justify-center rounded bg-[#E25303]/15 text-[#FF8A47]">
+                  <div className="flex h-7 w-7 items-center justify-center rounded bg-[#E25303]/15 text-[#E47735]">
                     <DiscordIcon className="h-4 w-4" />
                   </div>
                   <div className="min-w-0">
@@ -212,7 +212,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                                   className="flex items-center gap-2 rounded bg-[#161B28] px-2.5 py-1.5 text-xs text-white"
                                 >
                                   <Hash
-                                    className="h-3.5 w-3.5 shrink-0 text-[#FF8A47]"
+                                    className="h-3.5 w-3.5 shrink-0 text-[#E47735]"
                                     aria-hidden="true"
                                   />
                                   <span className="truncate">{channel.name}</span>
@@ -244,7 +244,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                                       {member.username}
                                     </div>
                                     {member.game?.name && (
-                                      <div className="truncate text-[10px] text-[#FF8A47]">
+                                      <div className="truncate text-[10px] text-[#E47735]">
                                         Playing {member.game.name}
                                       </div>
                                     )}
@@ -260,7 +260,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
                       </>
                     ) : (
                       <div className="flex h-[420px] flex-col items-center justify-center text-center">
-                        <DiscordIcon className="h-8 w-8 text-[#FF8A47]" />
+                        <DiscordIcon className="h-8 w-8 text-[#E47735]" />
                         <p className="mt-3 text-sm font-semibold text-white">
                           Live Roster Unavailable
                         </p>

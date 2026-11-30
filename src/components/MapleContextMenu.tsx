@@ -369,10 +369,10 @@ export function MapleContextMenu({isDark, onToggleTheme}: MapleContextMenuProps)
                     }}
                     className={`flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${
                       isFocused
-                        ? 'bg-[#FFF0E5] text-[#C74602] dark:bg-[#3A1705] dark:text-amber-300'
+                        ? 'bg-[#FFF0E5] text-[#C74602] dark:bg-[#19191D] dark:text-amber-300'
                         : item.accent
-                          ? 'text-[#C74602] hover:bg-[#FFF0E5] dark:text-amber-300 dark:hover:bg-[#3A1705]'
-                          : 'text-slate-800 hover:bg-[#FFF0E5] hover:text-[#C74602] dark:text-[#F4D9CA] dark:hover:bg-[#3A1705] dark:hover:text-white'
+                          ? 'text-[#C74602] hover:bg-[#FFF0E5] dark:text-amber-300 dark:hover:bg-[#19191D]'
+                          : 'text-slate-800 hover:bg-[#FFF0E5] hover:text-[#C74602] dark:text-[#D2CCC6] dark:hover:bg-[#19191D] dark:hover:text-white'
                     }`}
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
@@ -380,7 +380,7 @@ export function MapleContextMenu({isDark, onToggleTheme}: MapleContextMenuProps)
                       <span className="truncate">{item.label}</span>
                     </span>
                     {item.shortcut && (
-                      <span className="shrink-0 font-mono text-[10px] text-[#8C5A3E]/80 dark:text-[#C99B83]/80">
+                      <span className="shrink-0 font-mono text-[10px] text-[#8C5A3E]/80 dark:text-[#A5A09B]/80">
                         {item.shortcut}
                       </span>
                     )}

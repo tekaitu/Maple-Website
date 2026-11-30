@@ -130,7 +130,7 @@ export function AccessibilityWidget() {
           role="dialog"
           aria-modal="true"
           aria-labelledby={headingId}
-          className="fixed right-3 bottom-4 z-[70] flex max-h-[calc(100vh-2rem)] w-[min(360px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl border border-slate-900/15 bg-white text-slate-950 shadow-[0_24px_64px_rgba(15,23,42,0.28)] sm:right-6 sm:bottom-6 dark:border-white/20 dark:bg-[#1E0A02] dark:text-white dark:shadow-[0_24px_64px_rgba(0,0,0,0.65)]"
+          className="fixed right-3 bottom-4 z-[70] flex max-h-[calc(100vh-2rem)] w-[min(360px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl border border-slate-900/15 bg-white text-slate-950 shadow-[0_24px_64px_rgba(15,23,42,0.28)] sm:right-6 sm:bottom-6 dark:border-white/20 dark:bg-[#202024] dark:text-white dark:shadow-[0_24px_64px_rgba(0,0,0,0.65)]"
         >
           <div className="flex items-center justify-between gap-3 border-b border-slate-900/10 bg-[#FFF8F3] px-4 py-3 dark:border-white/12 dark:bg-[#2B1004]">
             <div className="flex items-center gap-2">
@@ -144,7 +144,7 @@ export function AccessibilityWidget() {
                 >
                   Accessibility
                 </h2>
-                <p className="text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+                <p className="text-[11px] text-slate-600 dark:text-[#A5A09B]">
                   {activeCount === 0
                     ? 'Default settings active'
                     : `${activeCount} custom setting${activeCount === 1 ? '' : 's'} active`}
@@ -157,7 +157,7 @@ export function AccessibilityWidget() {
               type="button"
               onClick={() => closePanel(true)}
               aria-label="Close accessibility settings"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-900/10 bg-white text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA] dark:hover:text-white"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-900/10 bg-white text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6] dark:hover:text-white"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -173,7 +173,7 @@ export function AccessibilityWidget() {
                 >
                   Text Size
                 </label>
-                <span className="font-mono text-xs font-bold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
+                <span className="font-mono text-xs font-bold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
                   {settings.textScale}%
                 </span>
               </div>
@@ -183,7 +183,7 @@ export function AccessibilityWidget() {
                   onClick={() => handleScaleChange(settings.textScale - 10)}
                   disabled={settings.textScale <= 80}
                   aria-label="Decrease text size"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/12 bg-white text-slate-800 hover:bg-slate-100 disabled:opacity-40 dark:border-white/15 dark:bg-[#381402] dark:text-white"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/12 bg-white text-slate-800 hover:bg-slate-100 disabled:opacity-40 dark:border-white/15 dark:bg-[#202024] dark:text-white"
                 >
                   <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -206,12 +206,12 @@ export function AccessibilityWidget() {
                   onClick={() => handleScaleChange(settings.textScale + 10)}
                   disabled={settings.textScale >= 200}
                   aria-label="Increase text size"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/12 bg-white text-slate-800 hover:bg-slate-100 disabled:opacity-40 dark:border-white/15 dark:bg-[#381402] dark:text-white"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/12 bg-white text-slate-800 hover:bg-slate-100 disabled:opacity-40 dark:border-white/15 dark:bg-[#202024] dark:text-white"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </div>
-              <div className="mt-1 flex justify-between font-mono text-[10px] text-slate-500 dark:text-[#C99B83]">
+              <div className="mt-1 flex justify-between font-mono text-[10px] text-slate-500 dark:text-[#A5A09B]">
                 <span>80%</span>
                 <span>100%</span>
                 <span>200%</span>
@@ -229,7 +229,7 @@ export function AccessibilityWidget() {
                 </label>
                 <p
                   id={highContrastDescId}
-                  className="mt-0.5 text-[11px] leading-snug text-slate-600 dark:text-[#E8C5B3]"
+                  className="mt-0.5 text-[11px] leading-snug text-slate-600 dark:text-[#A5A09B]"
                 >
                   Improve text and background contrast.
                 </p>
@@ -247,7 +247,7 @@ export function AccessibilityWidget() {
                 }}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
                   settings.highContrast
-                    ? 'border-[#E25303] bg-[#E25303] dark:border-[#FF8A47] dark:bg-[#FF8A47]'
+                    ? 'border-[#E25303] bg-[#E25303] dark:border-[#E47735] dark:bg-[#E47735]'
                     : 'border-slate-900/20 bg-slate-300/80 dark:border-white/25 dark:bg-white/15'
                 }`}
               >
@@ -272,7 +272,7 @@ export function AccessibilityWidget() {
                 </label>
                 <p
                   id={reducedMotionDescId}
-                  className="mt-0.5 text-[11px] leading-snug text-slate-600 dark:text-[#E8C5B3]"
+                  className="mt-0.5 text-[11px] leading-snug text-slate-600 dark:text-[#A5A09B]"
                 >
                   Minimize animations and transitions.
                 </p>
@@ -290,7 +290,7 @@ export function AccessibilityWidget() {
                 }}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
                   settings.reducedMotion
-                    ? 'border-[#E25303] bg-[#E25303] dark:border-[#FF8A47] dark:bg-[#FF8A47]'
+                    ? 'border-[#E25303] bg-[#E25303] dark:border-[#E47735] dark:bg-[#E47735]'
                     : 'border-slate-900/20 bg-slate-300/80 dark:border-white/25 dark:bg-white/15'
                 }`}
               >
@@ -311,7 +311,7 @@ export function AccessibilityWidget() {
               type="button"
               onClick={handleReset}
               disabled={activeCount === 0}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-bold text-slate-900 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/20 dark:bg-[#381402] dark:text-white dark:hover:bg-[#4B1B04]"
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-bold text-slate-900 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/20 dark:bg-[#202024] dark:text-white dark:hover:bg-[#4B1B04]"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Reset to Default</span>

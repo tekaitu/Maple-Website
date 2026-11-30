@@ -15,8 +15,11 @@ import {registerOAuthRoutes} from './routes/oauthRoutes.ts';
 import type {OAuthProviderOverrides} from './routes/oauthRoutes.ts';
 import {registerStaffAndSupportRoutes} from './routes/staffAndSupportRoutes.ts';
 import type {SupportMailerHooks} from './routes/staffAndSupportRoutes.ts';
+import {registerSupportPlatformRoutes} from './routes/supportPlatformRoutes.ts';
 import {registerTebexRoutes} from './routes/tebexRoutes.ts';
 import type {TebexRawBodyRequest} from './routes/tebexRoutes.ts';
+import type {SupportMailerDispatchHooks} from './services/supportRepo.ts';
+import {ensureSupportSeeded} from './services/supportSeed.ts';
 import {createCsrfMiddleware} from './utils/cookies.ts';
 
 const DISCORD_VERIFICATION_CONTENT = 'dh=9dc6d0cd77a0ba36c47fbdc48430e43b1f023e72';
@@ -26,6 +29,7 @@ export interface CreateMapleApiOptions {
   db?: MapleDatabase;
   mailerHooks?: MailerHooks;
   supportMailerHooks?: SupportMailerHooks;
+  supportTemplateHooks?: SupportMailerDispatchHooks;
   oauthOverrides?: OAuthProviderOverrides;
   discordFetch?: typeof fetch;
   tebexFetch?: typeof fetch;
@@ -43,19 +47,26 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
   if (applied.length > 0) {
     console.info(`[Maple DB] Applied migrations: ${applied.join(', ')}`);
   }
+  await ensureSupportSeeded(db);
 
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use(
-    express.json({
-      limit: '256kb',
-      verify: (req, _res, buf) => {
-        (req as unknown as RawBodyRequest).rawBody = buf.toString('utf8');
-        (req as unknown as TebexRawBodyRequest).rawBodyBuffer = buf;
-      },
-    }),
-  );
+  app.use('/api/v1/support/attachments', express.json({limit: '6mb'}));
+  const defaultJsonParser = express.json({
+    limit: '256kb',
+    verify: (req, _res, buf) => {
+      (req as unknown as RawBodyRequest).rawBody = buf.toString('utf8');
+      (req as unknown as TebexRawBodyRequest).rawBodyBuffer = buf;
+    },
+  });
+  app.use((req, res, next) => {
+    if (req.path === '/api/v1/support/attachments' && req.method === 'POST') {
+      next();
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
   app.use(cookieParser());
 
   app.get('/.well-known/discord', (_req, res) => {
@@ -107,6 +118,12 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     db,
     csrfMiddleware,
     supportMailerHooks: options.supportMailerHooks,
+  });
+  registerSupportPlatformRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
+    supportTemplateHooks: options.supportTemplateHooks,
   });
   registerTebexRoutes(app, {
     config,

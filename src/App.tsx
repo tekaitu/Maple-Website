@@ -78,9 +78,19 @@ function PlatformShell() {
         robots: 'index, follow',
       },
       support: {
-        title: 'Support — Maple Client',
+        title:
+          route.supportView === 'agent'
+            ? 'Agent Workspace — Maple Support'
+            : route.supportView === 'admin'
+              ? 'Support Admin — Maple Support'
+              : route.supportView === 'new_request'
+                ? 'Submit a Request — Maple Support'
+                : 'Maple Support — Help Center',
         canonicalPath: '/support',
-        robots: 'index, follow',
+        robots:
+          route.supportView === 'agent' || route.supportView === 'admin'
+            ? 'noindex, nofollow'
+            : 'index, follow',
       },
       account: {
         title: 'Maple Account — Maple Client',
@@ -116,7 +126,7 @@ function PlatformShell() {
     <MotionConfig reducedMotion={settings.reducedMotion ? 'always' : 'user'}>
       <div
         id="maple-app-shell"
-        className="flex min-h-screen flex-col bg-[radial-gradient(ellipse_at_top,#FFFFFF_0%,#FFF3EC_55%,#FFE6D8_100%)] text-slate-900 transition-colors duration-200 dark:bg-[radial-gradient(ellipse_at_top,#3E1603_0%,#2A0E01_52%,#220B02_100%)] dark:text-white"
+        className="flex min-h-screen flex-col bg-[radial-gradient(ellipse_at_top,#FFFFFF_0%,#FFF3EC_55%,#FFE6D8_100%)] text-slate-900 transition-colors duration-200 dark:bg-[radial-gradient(ellipse_at_top,#1B1412_0%,#111114_48%,#0D0D0F_100%)] dark:text-[#F5F3F1]"
       >
         <ScrollProgressBar />
         <Navbar

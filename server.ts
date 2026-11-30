@@ -9,6 +9,8 @@ import type {MapleDatabase} from './server/db/client.ts';
 import type {MailerHooks} from './server/routes/authRoutes.ts';
 import type {OAuthProviderOverrides} from './server/routes/oauthRoutes.ts';
 import type {SupportMailerHooks} from './server/routes/staffAndSupportRoutes.ts';
+import {processScheduledSupportWorkflows} from './server/services/supportEngine.ts';
+import type {SupportMailerDispatchHooks} from './server/services/supportRepo.ts';
 
 export interface CreateMapleAppOptions {
   config?: ServerConfig;
@@ -16,6 +18,7 @@ export interface CreateMapleAppOptions {
   skipFrontend?: boolean;
   mailerHooks?: MailerHooks;
   supportMailerHooks?: SupportMailerHooks;
+  supportTemplateHooks?: SupportMailerDispatchHooks;
   oauthOverrides?: OAuthProviderOverrides;
   discordFetch?: typeof fetch;
   tebexFetch?: typeof fetch;
@@ -31,6 +34,7 @@ export async function createMapleApp(options: CreateMapleAppOptions = {}): Promi
     db: options.db,
     mailerHooks: options.mailerHooks,
     supportMailerHooks: options.supportMailerHooks,
+    supportTemplateHooks: options.supportTemplateHooks,
     oauthOverrides: options.oauthOverrides,
     discordFetch: options.discordFetch,
     tebexFetch: options.tebexFetch,
@@ -62,10 +66,16 @@ const isEntryPoint =
 
 if (isEntryPoint) {
   createMapleApp()
-    .then(({app, config}) => {
+    .then(({app, config, db}) => {
       app.listen(config.port, '0.0.0.0', () => {
         console.info(`Maple server listening on http://0.0.0.0:${config.port} (${config.nodeEnv})`);
       });
+      const interval = setInterval(() => {
+        void processScheduledSupportWorkflows(db, config).catch((err) => {
+          console.warn('[Maple Support Scheduler] Tick error:', err);
+        });
+      }, 5 * 60 * 1000);
+      interval.unref();
     })
     .catch((err) => {
       console.error('Failed to start Maple server:', err);

@@ -133,6 +133,16 @@ export interface MapleAccount {
   }[];
 }
 
+export interface SupportAccessSummary {
+  isSupportStaff: boolean;
+  isAdminPanelEligible: boolean;
+  roleSlug: string | null;
+  roleName: string | null;
+  teamId: string | null;
+  availability: 'online' | 'offline' | 'away';
+  permissions: string[];
+}
+
 export interface PlatformCapabilities {
   discordOAuthConfigured: boolean;
   discordAutoJoinConfigured?: boolean;

@@ -1,0 +1,2223 @@
+import {
+  Activity,
+  AlertCircle,
+  BookOpen,
+  CheckCircle2,
+  Download,
+  FolderKanban,
+  Lock,
+  Mail,
+  MessageSquarePlus,
+  Play,
+  Plus,
+  Settings,
+  Shield,
+  Sliders,
+  Star,
+  Trash2,
+  Users,
+  Workflow,
+} from 'lucide-react';
+import {FormEvent, useCallback, useEffect, useState} from 'react';
+import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
+import type {
+  SupportAgentWithStatsDto,
+  SupportAnalyticsDto,
+  SupportCannedMessageDto,
+  SupportCategoryDto,
+  SupportCustomFieldDto,
+  SupportKbArticleDetailDto,
+  SupportKbCategoryDto,
+  SupportPriorityDto,
+  SupportStatusDto,
+  SupportSubcategoryDto,
+  SupportTeamDto,
+} from '../../types/support';
+import {MapleSelect} from '../MapleSelect';
+import {formatBytes, formatShortDateTime} from './SupportBadges';
+
+type AdminTab =
+  | 'overview'
+  | 'staff'
+  | 'structure'
+  | 'canned_tags'
+  | 'automations'
+  | 'emails'
+  | 'kb'
+  | 'settings'
+  | 'csat_audit';
+
+interface RoleDto {
+  slug: string;
+  name: string;
+  description: string;
+  permissions: string[];
+  priorityOrder: number;
+  isSystem: boolean;
+}
+
+interface AutomationConditionRow {
+  field: string;
+  operator: string;
+  value: string;
+}
+
+interface AutomationActionRow {
+  type: string;
+  value: string;
+}
+
+interface AutomationRuleDto {
+  id: string;
+  name: string;
+  description: string;
+  triggerEvent: 'ticket_created' | 'customer_reply' | 'agent_reply' | 'schedule_tick';
+  conditions: AutomationConditionRow[];
+  actions: AutomationActionRow[];
+  priorityOrder: number;
+  runOncePerTicket: boolean;
+  isEnabled: boolean;
+  lastRunAtIso: string | null;
+  runCount: number;
+}
+
+interface AutomationRunDto {
+  id: string;
+  ruleId: string;
+  ruleName: string;
+  ticketId: string;
+  status: string;
+  details: Record<string, unknown>;
+  errorMessage: string | null;
+  executedAtIso: string;
+}
+
+interface EmailTemplateDto {
+  id: string;
+  templateKey: string;
+  name: string;
+  description: string;
+  subjectTemplate: string;
+  bodyTemplate: string;
+  isEnabled: boolean;
+  updatedAtIso: string;
+}
+
+interface EmailLogDto {
+  id: string;
+  ticketId: string | null;
+  templateKey: string;
+  recipientEmail: string;
+  subject: string;
+  status: string;
+  provider: string;
+  errorMessage: string | null;
+  createdAtIso: string;
+}
+
+interface TagDto {
+  id: string;
+  name: string;
+  colorToken: string;
+  description: string;
+  isActive: boolean;
+}
+
+interface CsatRowDto {
+  id: string;
+  ticketId: string;
+  ticketCode: string;
+  ticketSubject: string;
+  customerHandle: string | null;
+  agentHandle: string | null;
+  rating: number;
+  issueResolved: string;
+  agentRating: number;
+  feedbackText: string | null;
+  suggestionsText: string | null;
+  createdAtIso: string;
+}
+
+interface AuditLogDto {
+  id: string;
+  actorHandle: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  details: Record<string, unknown>;
+  createdAtIso: string;
+}
+
+interface BackendSettingsPayload {
+  attachments: {
+    maxFilesPerUpload: number;
+    maxFileSizeBytes: number;
+    allowedExtensions: string[];
+  };
+  inactivity: {
+    enabled: boolean;
+    reminder1AfterHours: number;
+    reminder2AfterHours: number;
+    autoSolveAfterHours: number;
+    autoCloseAfterHours: number;
+  };
+  csat: {
+    enabled: boolean;
+    sendDelayHours: number;
+  };
+  tickets: {
+    allowReopenDays: number;
+    supportInboxEmail: string;
+    brandName: string;
+  };
+}
+
+interface AdminBootstrapPayload {
+  allPermissions: string[];
+  roles: RoleDto[];
+  teams: SupportTeamDto[];
+  categories: SupportCategoryDto[];
+  subcategories: SupportSubcategoryDto[];
+  customFields: SupportCustomFieldDto[];
+  statuses: SupportStatusDto[];
+  priorities: SupportPriorityDto[];
+  cannedMessages: SupportCannedMessageDto[];
+  automationRules: AutomationRuleDto[];
+  automationRuns: AutomationRunDto[];
+  emailTemplates: EmailTemplateDto[];
+  emailLogs: EmailLogDto[];
+  kbCategories: SupportKbCategoryDto[];
+  kbArticles: SupportKbArticleDetailDto[];
+  tags: TagDto[];
+  csatFeedback: CsatRowDto[];
+  auditLogs: AuditLogDto[];
+  settings: BackendSettingsPayload;
+  agents: SupportAgentWithStatsDto[];
+  analytics: SupportAnalyticsDto;
+}
+
+export function SupportAdminPanel() {
+  const {account, isLoadingAuth, supportAccess, navigate, navigateSupport} = usePlatform();
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [data, setData] = useState<AdminBootstrapPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ok: boolean; text: string} | null>(null);
+
+  // Tick runner state
+  const [runningTick, setRunningTick] = useState(false);
+
+  // Staff assignment form
+  const [staffIdentifier, setStaffIdentifier] = useState('');
+  const [staffRoleSlug, setStaffRoleSlug] = useState('support_agent');
+  const [staffTeamId, setStaffTeamId] = useState('');
+  const [staffAvailability, setStaffAvailability] = useState<'online' | 'away' | 'offline'>('online');
+  const [staffSignature, setStaffSignature] = useState('');
+  const [staffActive, setStaffActive] = useState(true);
+
+  // Role permission editor
+  const [selectedRoleSlug, setSelectedRoleSlug] = useState('support_agent');
+  const [roleName, setRoleName] = useState('');
+  const [roleDesc, setRoleDesc] = useState('');
+  const [rolePerms, setRolePerms] = useState<string[]>([]);
+
+  // Teams / Categories / Subcategories / Custom Fields
+  const [teamName, setTeamName] = useState('');
+  const [teamDesc, setTeamDesc] = useState('');
+  const [catName, setCatName] = useState('');
+  const [catDesc, setCatDesc] = useState('');
+  const [catTeamId, setCatTeamId] = useState('');
+  const [subCatId, setSubCatId] = useState('');
+  const [subName, setSubName] = useState('');
+  const [subDesc, setSubDesc] = useState('');
+  const [subPriority, setSubPriority] = useState('normal');
+  const [fldKey, setFldKey] = useState('');
+  const [fldLabel, setFldLabel] = useState('');
+  const [fldType, setFldType] = useState<'text' | 'textarea' | 'select' | 'checkbox' | 'url' | 'version'>('text');
+  const [fldCatId, setFldCatId] = useState('');
+  const [fldRequired, setFldRequired] = useState(false);
+
+  // Canned + Tags
+  const [canId, setCanId] = useState<string | undefined>(undefined);
+  const [canTitle, setCanTitle] = useState('');
+  const [canShortcut, setCanShortcut] = useState('/macro');
+  const [canVisibility, setCanVisibility] = useState<'public' | 'internal'>('public');
+  const [canBody, setCanBody] = useState('');
+  const [tagName, setTagName] = useState('');
+  const [tagDesc, setTagDesc] = useState('');
+
+  // Automation Rule builder
+  const [ruleId, setRuleId] = useState<string | undefined>(undefined);
+  const [ruleName, setRuleName] = useState('');
+  const [ruleDesc, setRuleDesc] = useState('');
+  const [ruleTrigger, setRuleTrigger] = useState<AutomationRuleDto['triggerEvent']>('ticket_created');
+  const [ruleCondField, setRuleCondField] = useState('category_slug');
+  const [ruleCondOp, setRuleCondOp] = useState('equals');
+  const [ruleCondVal, setRuleCondVal] = useState('store-billing');
+  const [ruleActType, setRuleActType] = useState('set_priority');
+  const [ruleActVal, setRuleActVal] = useState('high');
+  const [ruleRunOnce, setRuleRunOnce] = useState(true);
+  const [ruleEnabled, setRuleEnabled] = useState(true);
+
+  // Email Templates
+  const [selectedTplKey, setSelectedTplKey] = useState('');
+  const [tplSubject, setTplSubject] = useState('');
+  const [tplBody, setTplBody] = useState('');
+  const [tplEnabled, setTplEnabled] = useState(true);
+
+  // KB Editor
+  const [kbId, setKbId] = useState<string | undefined>(undefined);
+  const [kbTitle, setKbTitle] = useState('');
+  const [kbSlug, setKbSlug] = useState('');
+  const [kbExcerpt, setKbExcerpt] = useState('');
+  const [kbContent, setKbContent] = useState('');
+  const [kbCategoryId, setKbCategoryId] = useState('');
+  const [kbSection, setKbSection] = useState('Getting Started');
+  const [kbTags, setKbTags] = useState('');
+  const [kbStatus, setKbStatus] = useState<'draft' | 'published'>('published');
+  const [kbPopular, setKbPopular] = useState(false);
+
+  // Settings drafts
+  const [attMaxFiles, setAttMaxFiles] = useState(5);
+  const [attMaxSizeMb, setAttMaxSizeMb] = useState(2.5);
+  const [attExtensions, setAttExtensions] = useState('png, jpg, jpeg, webp, gif, txt, log, json, zip');
+  const [inactEnabled, setInactEnabled] = useState(true);
+  const [inactRem1, setInactRem1] = useState(48);
+  const [inactRem2, setInactRem2] = useState(24);
+  const [inactSolve, setInactSolve] = useState(24);
+  const [inactClose, setInactClose] = useState(72);
+  const [csatEnabled, setCsatEnabled] = useState(true);
+  const [csatDelay, setCsatDelay] = useState(24);
+  const [reopenDays, setReopenDays] = useState(14);
+  const [inboxEmail, setInboxEmail] = useState('support@mapleclient.net');
+  const [brandName, setBrandName] = useState('Maple Support');
+
+  const hydrateFromBootstrap = useCallback((boot: AdminBootstrapPayload) => {
+    setData(boot);
+    const activeRole = boot.roles.find((r) => r.slug === selectedRoleSlug) ?? boot.roles[0];
+    if (activeRole) {
+      setSelectedRoleSlug(activeRole.slug);
+      setRoleName(activeRole.name);
+      setRoleDesc(activeRole.description);
+      setRolePerms(activeRole.permissions);
+    }
+    if (!subCatId && boot.categories[0]) setSubCatId(boot.categories[0].id);
+    if (!kbCategoryId && boot.kbCategories[0]) setKbCategoryId(boot.kbCategories[0].id);
+
+    const activeTpl =
+      boot.emailTemplates.find((t) => t.templateKey === selectedTplKey) ?? boot.emailTemplates[0];
+    if (activeTpl) {
+      setSelectedTplKey(activeTpl.templateKey);
+      setTplSubject(activeTpl.subjectTemplate);
+      setTplBody(activeTpl.bodyTemplate);
+      setTplEnabled(activeTpl.isEnabled);
+    }
+
+    if (boot.settings) {
+      setAttMaxFiles(boot.settings.attachments.maxFilesPerUpload);
+      setAttMaxSizeMb(Number((boot.settings.attachments.maxFileSizeBytes / (1024 * 1024)).toFixed(2)));
+      setAttExtensions(boot.settings.attachments.allowedExtensions.join(', '));
+      setInactEnabled(boot.settings.inactivity.enabled);
+      setInactRem1(boot.settings.inactivity.reminder1AfterHours);
+      setInactRem2(boot.settings.inactivity.reminder2AfterHours);
+      setInactSolve(boot.settings.inactivity.autoSolveAfterHours);
+      setInactClose(boot.settings.inactivity.autoCloseAfterHours);
+      setCsatEnabled(boot.settings.csat.enabled);
+      setCsatDelay(boot.settings.csat.sendDelayHours);
+      setReopenDays(boot.settings.tickets.allowReopenDays);
+      setInboxEmail(boot.settings.tickets.supportInboxEmail);
+      setBrandName(boot.settings.tickets.brandName);
+    }
+  }, [kbCategoryId, selectedRoleSlug, selectedTplKey, subCatId]);
+
+  const loadBootstrap = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    const res = await mapleApiRequest<AdminBootstrapPayload>('/api/v1/support/admin/bootstrap');
+    if (!res.ok) {
+      setError(res.data.error ?? 'Unable to load Support Admin Panel.');
+    } else {
+      hydrateFromBootstrap(res.data);
+    }
+    setLoading(false);
+  }, [hydrateFromBootstrap]);
+
+  useEffect(() => {
+    if (account && supportAccess.isAdminPanelEligible) {
+      void loadBootstrap();
+    } else {
+      setLoading(false);
+    }
+  }, [account, supportAccess.isAdminPanelEligible, loadBootstrap]);
+
+  const hasPerm = (perm: string) =>
+    supportAccess.permissions.includes(perm) ||
+    account?.role === 'admin' ||
+    supportAccess.roleSlug === 'support_admin';
+
+  const notify = (ok: boolean, text: string) => {
+    setNotice({ok, text});
+  };
+
+  if (isLoadingAuth || loading) {
+    return (
+      <div className="rounded-xl border border-slate-900/10 bg-white p-10 text-center text-sm text-slate-600 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#A5A09B]">
+        Loading Support Admin Console…
+      </div>
+    );
+  }
+
+  if (!account) {
+    return (
+      <div className="mx-auto max-w-xl rounded-xl border border-slate-900/10 bg-white p-8 text-center dark:border-[#302A27] dark:bg-[#19191D]">
+        <Lock className="mx-auto h-8 w-8 text-[#C65A24] dark:text-[#F09A5A]" />
+        <h1 className="mt-3 font-display text-xl font-bold text-slate-950 dark:text-[#F5F3F1]">
+          Sign in required for Support Admin
+        </h1>
+        <button
+          type="button"
+          onClick={() => navigate('account', 'overview', '', '?returnTo=/support/admin')}
+          className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#C65A24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
+        >
+          <span>Sign In</span>
+        </button>
+      </div>
+    );
+  }
+
+  if (!supportAccess.isAdminPanelEligible) {
+    return (
+      <div className="mx-auto max-w-xl rounded-xl border border-red-500/30 bg-white p-8 text-center dark:border-red-500/35 dark:bg-[#19191D]">
+        <Shield className="mx-auto h-8 w-8 text-red-600 dark:text-red-400" />
+        <h1 className="mt-3 font-display text-xl font-bold text-slate-950 dark:text-[#F5F3F1]">
+          Support Administrator access required
+        </h1>
+        <p className="mt-2 text-xs text-slate-600 dark:text-[#A5A09B]">
+          Only Support Administrators and Super Admins can configure workflows, RBAC roles, email
+          templates, and platform settings.
+        </p>
+        <button
+          type="button"
+          onClick={() => navigateSupport(supportAccess.isSupportStaff ? 'agent' : '')}
+          className="mt-4 inline-flex items-center gap-2 rounded-lg border border-slate-900/15 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-800 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6]"
+        >
+          <span>{supportAccess.isSupportStaff ? 'Return to Agent Workspace' : 'Return to Help Center'}</span>
+        </button>
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="rounded-xl border border-red-500/30 bg-red-50 p-6 text-sm text-red-700 dark:bg-red-950/35 dark:text-red-300">
+        {error ?? 'Support Admin data failed to load.'}
+      </div>
+    );
+  }
+
+  const handleRunEngineTick = async () => {
+    setRunningTick(true);
+    setNotice(null);
+    const res = await mapleApiRequest<{
+      summary?: {
+        processedPendingTickets: number;
+        reminder1Sent: number;
+        reminder2Sent: number;
+        autoSolvedCount: number;
+        autoClosedCount: number;
+        csatEmailsSent: number;
+        scheduledRulesExecuted: number;
+      };
+    }>('/api/v1/support/admin/automation-rules/run-tick', {method: 'POST'});
+    setRunningTick(false);
+    if (!res.ok) {
+      notify(false, res.data.error ?? 'Engine tick failed.');
+      return;
+    }
+    const s = res.data.summary;
+    notify(
+      true,
+      `Engine tick complete: checked ${s?.processedPendingTickets ?? 0} pending tickets · Reminder 1: ${s?.reminder1Sent ?? 0} · Reminder 2: ${s?.reminder2Sent ?? 0} · Auto-Solved: ${s?.autoSolvedCount ?? 0} · Auto-Closed: ${s?.autoClosedCount ?? 0} · CSAT sent: ${s?.csatEmailsSent ?? 0}.`,
+    );
+    await loadBootstrap();
+  };
+
+  const handleSaveStaff = async (e: FormEvent) => {
+    e.preventDefault();
+    const res = await mapleApiRequest('/api/v1/support/admin/staff', {
+      method: 'PUT',
+      body: JSON.stringify({
+        userIdentifier: staffIdentifier,
+        roleSlug: staffRoleSlug,
+        teamId: staffTeamId || null,
+        availability: staffAvailability,
+        signatureText: staffSignature || null,
+        isActive: staffActive,
+      }),
+    });
+    if (!res.ok) {
+      notify(false, res.data.error ?? 'Could not save staff assignment.');
+      return;
+    }
+    setStaffIdentifier('');
+    setStaffSignature('');
+    notify(true, 'Support staff permissions saved.');
+    await loadBootstrap();
+  };
+
+  const handleSaveRole = async (e: FormEvent) => {
+    e.preventDefault();
+    const res = await mapleApiRequest('/api/v1/support/admin/roles', {
+      method: 'PUT',
+      body: JSON.stringify({
+        slug: selectedRoleSlug,
+        name: roleName,
+        description: roleDesc,
+        permissions: rolePerms,
+      }),
+    });
+    if (!res.ok) {
+      notify(false, res.data.error ?? 'Could not save role permissions.');
+      return;
+    }
+    notify(true, `Permissions updated for role "${roleName}".`);
+    await loadBootstrap();
+  };
+
+  const handleSaveTeam = async (e: FormEvent) => {
+    e.preventDefault();
+    const res = await mapleApiRequest('/api/v1/support/admin/teams', {
+      method: 'PUT',
+      body: JSON.stringify({name: teamName, description: teamDesc, isActive: true}),
+    });
+    if (!res.ok) return notify(false, res.data.error ?? 'Unable to save team.');
+    setTeamName('');
+    setTeamDesc('');
+    notify(true, 'Support team saved.');
+    await loadBootstrap();
+  };
+
+  const handleSaveCategory = async (e: FormEvent) => {
+    e.preventDefault();
+    const res = await mapleApiRequest('/api/v1/support/admin/categories', {
+      method: 'PUT',
+      body: JSON.stringify({
+        name: catName,
+        description: catDesc,
+        defaultTeamId: catTeamId || null,
+        isActive: true,
+      }),
+    });
+    if (!res.ok) return notify(false, res.data.error ?? 'Unable to save category.');
+    setCatName('');
+    setCatDesc('');
+    notify(true, 'Support category saved.');
+    await loadBootstrap();
+  };
+
+  const handleSaveSubcategory = async (e: FormEvent) => {
+    e.preventDefault();
+    const res = await mapleApiRequest('/api/v1/support/admin/subcategories', {
+      method: 'PUT',
+      body: JSON.stringify({
+        categoryId: subCatId,
+        name: subName,
+        description: subDesc,
+        defaultPriority: subPriority,
+        isActive: true,
+      }),
+    });
+    if (!res.ok) return notify(false, res.data.error ?? 'Unable to save subcategory.');
+    setSubName('');
+    setSubDesc('');
+    notify(true, 'Subcategory added.');
+    await loadBootstrap();
+  };
+
+  const handleSaveCustomField = async (e: FormEvent) => {
+    e.preventDefault();
+    const res = await mapleApiRequest('/api/v1/support/admin/custom-fields', {
+      method: 'PUT',
+      body: JSON.stringify({
+        fieldKey: fldKey,
+        label: fldLabel,
+        fieldType: fldType,
+        categoryId: fldCatId || null,
+        required: fldRequired,
+        isActive: true,
+      }),
+    });
+    if (!res.ok) return notify(false, res.data.error ?? 'Unable to save custom field.');
+    setFldKey('');
+    setFldLabel('');
+    notify(true, 'Custom field created.');
+    await loadBootstrap();
+  };
+
+  const handleSaveCanned = async (e: FormEvent) => {
+    e.preventDefault();
+    const res = await mapleApiRequest('/api/v1/support/admin/canned-messages', {
+      method: 'PUT',
+      body: JSON.stringify({
+        id: canId,
+        title: canTitle,
+        shortcut: canShortcut,
+        visibility: canVisibility,
+        body: canBody,
+        isActive: true,
+      }),
+    });
+    if (!res.ok) return notify(false, res.data.error ?? 'Unable to save canned message.');
+    setCanId(undefined);
+    setCanTitle('');
+    setCanBody('');
+    notify(true, 'Canned response saved.');
+    await loadBootstrap();
+  };
+
+  const handleDeleteCanned = async (id: string) => {
+    const res = await mapleApiRequest(`/api/v1/support/admin/canned-messages/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) return notify(false, res.data.error ?? 'Unable to delete canned message.');
+    notify(true, 'Canned response deleted.');
+    await loadBootstrap();
+  };
+
+  const handleSaveTag = async (e: FormEvent) => {
+    e.preventDefault();
+    const res = await mapleApiRequest('/api/v1/support/admin/tags', {
+      method: 'PUT',
+      body: JSON.stringify({name: tagName, colorToken: 'orange', description: tagDesc}),
+    });
+    if (!res.ok) return notify(false, res.data.error ?? 'Unable to save tag.');
+    setTagName('');
+    setTagDesc('');
+    notify(true, 'Tag saved.');
+    await loadBootstrap();
+  };
+
+  const handleSaveRule = async (e: FormEvent) => {
+    e.preventDefault();
+    const res = await mapleApiRequest('/api/v1/support/admin/automation-rules', {
+      method: 'PUT',
+      body: JSON.stringify({
+        id: ruleId,
+        name: ruleName,
+        description: ruleDesc,
+        triggerEvent: ruleTrigger,
+        conditions: ruleCondVal.trim()
+          ? [{field: ruleCondField, operator: ruleCondOp, value: ruleCondVal.trim()}]
+          : [],
+        actions: [{type: ruleActType, value: ruleActVal.trim()}],
+        runOncePerTicket: ruleRunOnce,
+        isEnabled: ruleEnabled,
+      }),
+    });
+    if (!res.ok) return notify(false, res.data.error ?? 'Unable to save automation rule.');
+    setRuleId(undefined);
+    setRuleName('');
+    setRuleDesc('');
+    notify(true, 'Automation rule saved.');
+    await loadBootstrap();
+  };
+
+  const handleToggleRule = async (rule: AutomationRuleDto) => {
+    const res = await mapleApiRequest('/api/v1/support/admin/automation-rules', {
+      method: 'PUT',
+      body: JSON.stringify({...rule, isEnabled: !rule.isEnabled}),
+    });
+    if (!res.ok) return notify(false, res.data.error ?? 'Unable to update rule.');
+    notify(true, `Rule "${rule.name}" ${!rule.isEnabled ? 'enabled' : 'paused'}.`);
+    await loadBootstrap();
+  };
+
+  const handleDeleteRule = async (id: string) => {
+    const res = await mapleApiRequest(`/api/v1/support/admin/automation-rules/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) return notify(false, res.data.error ?? 'Unable to delete automation rule.');
+    notify(true, 'Automation rule deleted.');
+    await loadBootstrap();
+  };
+
+  const handleSaveTemplate = async (e: FormEvent) => {
+    e.preventDefault();
+    const res = await mapleApiRequest('/api/v1/support/admin/email-templates', {
+      method: 'PUT',
+      body: JSON.stringify({
+        templateKey: selectedTplKey,
+        subjectTemplate: tplSubject,
+        bodyTemplate: tplBody,
+        isEnabled: tplEnabled,
+      }),
+    });
+    if (!res.ok) return notify(false, res.data.error ?? 'Unable to save email template.');
+    notify(true, `Email template "${selectedTplKey}" updated.`);
+    await loadBootstrap();
+  };
+
+  const handleSaveKbArticle = async (e: FormEvent) => {
+    e.preventDefault();
+    const res = await mapleApiRequest('/api/v1/support/admin/kb-articles', {
+      method: 'PUT',
+      body: JSON.stringify({
+        id: kbId,
+        title: kbTitle,
+        slug: kbSlug || undefined,
+        excerpt: kbExcerpt || kbTitle,
+        content: kbContent,
+        categoryId: kbCategoryId || data.kbCategories[0]?.id,
+        sectionName: kbSection,
+        tags: kbTags
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
+        status: kbStatus,
+        isPopular: kbPopular,
+      }),
+    });
+    if (!res.ok) return notify(false, res.data.error ?? 'Unable to save Knowledge Base article.');
+    setKbId(undefined);
+    setKbTitle('');
+    setKbSlug('');
+    setKbExcerpt('');
+    setKbContent('');
+    setKbTags('');
+    notify(true, 'Knowledge Base article saved.');
+    await loadBootstrap();
+  };
+
+  const handleDeleteKbArticle = async (id: string) => {
+    const res = await mapleApiRequest(`/api/v1/support/admin/kb-articles/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) return notify(false, res.data.error ?? 'Unable to delete Knowledge Base article.');
+    notify(true, 'Article removed.');
+    await loadBootstrap();
+  };
+
+  const handleSaveSettingsGroup = async (
+    key: 'attachments' | 'inactivity' | 'csat' | 'tickets',
+    value: Record<string, unknown>,
+    label: string,
+  ) => {
+    const res = await mapleApiRequest('/api/v1/support/admin/settings', {
+      method: 'PUT',
+      body: JSON.stringify({key, value}),
+    });
+    if (!res.ok) return notify(false, res.data.error ?? `Unable to update ${label}.`);
+    notify(true, `${label} saved.`);
+    await loadBootstrap();
+  };
+
+  const TABS: {id: AdminTab; label: string; icon: typeof Shield}[] = [
+    {id: 'overview', label: 'Overview', icon: Activity},
+    {id: 'staff', label: 'Staff & RBAC', icon: Users},
+    {id: 'structure', label: 'Teams & Fields', icon: FolderKanban},
+    {id: 'canned_tags', label: 'Macros & Tags', icon: MessageSquarePlus},
+    {id: 'automations', label: 'Automations', icon: Workflow},
+    {id: 'emails', label: 'Email Templates', icon: Mail},
+    {id: 'kb', label: 'Knowledge Base', icon: BookOpen},
+    {id: 'settings', label: 'Settings', icon: Sliders},
+    {id: 'csat_audit', label: 'CSAT & Audit', icon: Star},
+  ];
+
+  return (
+    <div className="space-y-6">
+      {/* Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-900/10 pb-5 dark:border-[#302A27]">
+        <div>
+          <p className="text-xs font-semibold text-[#C65A24] dark:text-[#F09A5A]">
+            Maple Support Administration
+          </p>
+          <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-slate-950 dark:text-[#F5F3F1]">
+            Support Console &amp; Automation Engine
+          </h1>
+          <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
+            Role: {supportAccess.roleName ?? account.role} · Signed in as @{account.handle}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {hasPerm('admin.automations') && (
+            <button
+              type="button"
+              disabled={runningTick}
+              onClick={() => void handleRunEngineTick()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#C65A24] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#8F3518] disabled:opacity-60 whitespace-nowrap shrink-0"
+            >
+              <Play className="h-3.5 w-3.5" />
+              <span>{runningTick ? 'Running Tick…' : 'Run Engine Tick'}</span>
+            </button>
+          )}
+          <a
+            href="/api/v1/support/admin/reports/csv"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6] dark:hover:bg-[#28282D] whitespace-nowrap shrink-0"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Export CSV</span>
+          </a>
+        </div>
+      </div>
+
+      {notice && (
+        <div
+          role="status"
+          className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-medium ${
+            notice.ok
+              ? 'border-emerald-500/35 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+              : 'border-red-500/35 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {notice.ok ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
+            <span>{notice.text}</span>
+          </span>
+          <button type="button" onClick={() => setNotice(null)} className="text-[11px] underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Navigation Tabs */}
+      <div className="flex flex-wrap gap-1.5 border-b border-slate-900/10 pb-3 dark:border-[#302A27]">
+        {TABS.map((t) => {
+          const Icon = t.icon;
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                active
+                  ? 'bg-[#C65A24] text-white'
+                  : 'border border-transparent text-slate-600 hover:bg-slate-100 dark:text-[#D2CCC6] dark:hover:bg-[#202024]'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span>{t.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* OVERVIEW TAB */}
+      {tab === 'overview' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+            {[
+              {label: 'Total Tickets', val: data.analytics.totalTickets},
+              {label: 'Open / New', val: data.analytics.openTicketsCount + data.analytics.newTicketsCount},
+              {label: 'Pending Customer', val: data.analytics.pendingTicketsCount},
+              {label: 'Auto-Solved', val: data.analytics.autoSolvedCount},
+              {label: 'CSAT Avg', val: data.analytics.csatAverage ? `${data.analytics.csatAverage.toFixed(2)} / 5` : '—'},
+              {label: 'Active Staff', val: data.agents.filter((a) => a.isActive).length},
+            ].map((kpi) => (
+              <div
+                key={kpi.label}
+                className="rounded-xl border border-slate-900/10 bg-white p-4 dark:border-[#302A27] dark:bg-[#19191D]"
+              >
+                <p className="text-xs text-slate-500 dark:text-[#A5A09B]">{kpi.label}</p>
+                <p className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-[#F5F3F1]">
+                  {kpi.val}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <div className="rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
+              <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                Inactivity &amp; CSAT Automation Policy
+              </h2>
+              <div className="mt-3 space-y-2 text-xs text-slate-600 dark:text-[#D2CCC6]">
+                <div className="flex justify-between border-b border-slate-900/8 pb-2 dark:border-[#302A27]">
+                  <span>Pending Reminder 1</span>
+                  <span className="font-mono tabular-nums font-semibold">After {data.settings.inactivity.reminder1AfterHours}h</span>
+                </div>
+                <div className="flex justify-between border-b border-slate-900/8 pb-2 dark:border-[#302A27]">
+                  <span>Pending Reminder 2</span>
+                  <span className="font-mono tabular-nums font-semibold">+{data.settings.inactivity.reminder2AfterHours}h</span>
+                </div>
+                <div className="flex justify-between border-b border-slate-900/8 pb-2 dark:border-[#302A27]">
+                  <span>Auto-Solve Inactivity</span>
+                  <span className="font-mono tabular-nums font-semibold">+{data.settings.inactivity.autoSolveAfterHours}h</span>
+                </div>
+                <div className="flex justify-between border-b border-slate-900/8 pb-2 dark:border-[#302A27]">
+                  <span>Auto-Close Solved</span>
+                  <span className="font-mono tabular-nums font-semibold">+{data.settings.inactivity.autoCloseAfterHours}h</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>CSAT Survey Delay</span>
+                  <span className="font-mono tabular-nums font-semibold">
+                    {data.settings.csat.enabled ? `${data.settings.csat.sendDelayHours}h after Solve` : 'Disabled'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
+              <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                Recent Admin Audit Activity
+              </h2>
+              <div className="mt-3 space-y-2 text-xs">
+                {data.auditLogs.slice(0, 6).map((log) => (
+                  <div
+                    key={log.id}
+                    className="flex items-center justify-between gap-2 border-b border-slate-900/8 pb-2 last:border-b-0 dark:border-[#302A27]"
+                  >
+                    <div className="min-w-0 truncate text-slate-800 dark:text-[#D2CCC6]">
+                      <span className="font-semibold">@{log.actorHandle}</span> · {log.action} ·{' '}
+                      <span className="font-mono text-[11px]">{log.targetId}</span>
+                    </div>
+                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#A5A09B]">
+                      {formatShortDateTime(log.createdAtIso)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STAFF & RBAC TAB */}
+      {tab === 'staff' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="space-y-5 lg:col-span-5">
+            <form
+              onSubmit={(e) => void handleSaveStaff(e)}
+              className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]"
+            >
+              <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                Assign Support Staff Member
+              </h2>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                  Maple Handle, User ID, or Email
+                </label>
+                <input
+                  required
+                  value={staffIdentifier}
+                  onChange={(e) => setStaffIdentifier(e.target.value)}
+                  placeholder="@handle or user@example.com"
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#C65A24] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                    Support Role
+                  </label>
+                  <MapleSelect
+                    id="admin-staff-role"
+                    value={staffRoleSlug}
+                    onChange={setStaffRoleSlug}
+                    options={data.roles.map((r) => ({value: r.slug, label: r.name}))}
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                    Team
+                  </label>
+                  <MapleSelect
+                    id="admin-staff-team"
+                    value={staffTeamId}
+                    onChange={setStaffTeamId}
+                    options={[
+                      {value: '', label: 'Unassigned'},
+                      ...data.teams.map((t) => ({value: t.id, label: t.name})),
+                    ]}
+                    className="mt-1"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                    Availability
+                  </label>
+                  <MapleSelect
+                    id="admin-staff-avail"
+                    value={staffAvailability}
+                    onChange={(v) => setStaffAvailability(v as 'online' | 'away' | 'offline')}
+                    options={[
+                      {value: 'online', label: 'Online'},
+                      {value: 'away', label: 'Away'},
+                      {value: 'offline', label: 'Offline'},
+                    ]}
+                    className="mt-1"
+                  />
+                </div>
+                <div className="flex items-end pb-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                    <input
+                      type="checkbox"
+                      checked={staffActive}
+                      onChange={(e) => setStaffActive(e.target.checked)}
+                    />
+                    <span>Active staff access</span>
+                  </label>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                  Reply Signature (optional)
+                </label>
+                <input
+                  value={staffSignature}
+                  onChange={(e) => setStaffSignature(e.target.value)}
+                  placeholder="Best regards, Maple Team"
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#C65A24] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full rounded-lg bg-[#C65A24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
+              >
+                Save Staff Assignment
+              </button>
+            </form>
+
+            <div className="rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
+              <h3 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                Current Support Roster ({data.agents.length})
+              </h3>
+              <div className="mt-3 divide-y divide-slate-900/8 dark:divide-[#302A27]">
+                {data.agents.map((ag) => (
+                  <div key={ag.userId} className="flex items-center justify-between py-2.5 text-xs">
+                    <div>
+                      <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
+                        @{ag.handle}{' '}
+                        <span className="font-normal text-slate-500 dark:text-[#A5A09B]">
+                          · {ag.supportRoleName} · {ag.teamName ?? 'No Team'}
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                        {ag.availability} · {ag.activeTicketsCount} active · {ag.solvedCount} solved
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStaffIdentifier(ag.handle);
+                        setStaffRoleSlug(ag.supportRoleSlug);
+                        setStaffTeamId(ag.teamId ?? '');
+                        setStaffAvailability(ag.availability);
+                        setStaffSignature(ag.signatureText ?? '');
+                        setStaffActive(ag.isActive);
+                      }}
+                      className="rounded-md border border-slate-900/12 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <form
+            onSubmit={(e) => void handleSaveRole(e)}
+            className="space-y-4 rounded-xl border border-slate-900/10 bg-white p-5 lg:col-span-7 dark:border-[#302A27] dark:bg-[#19191D]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                Granular RBAC Role Permission Matrix
+              </h2>
+              <div className="w-56">
+                <MapleSelect
+                  id="admin-role-select"
+                  value={selectedRoleSlug}
+                  onChange={(slug) => {
+                    setSelectedRoleSlug(slug);
+                    const found = data.roles.find((r) => r.slug === slug);
+                    if (found) {
+                      setRoleName(found.name);
+                      setRoleDesc(found.description);
+                      setRolePerms(found.permissions);
+                    }
+                  }}
+                  options={data.roles.map((r) => ({value: r.slug, label: r.name}))}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <input
+                required
+                value={roleName}
+                onChange={(e) => setRoleName(e.target.value)}
+                placeholder="Role display name"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <input
+                value={roleDesc}
+                onChange={(e) => setRoleDesc(e.target.value)}
+                placeholder="Role summary"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
+              {data.allPermissions.map((perm) => {
+                const checked = rolePerms.includes(perm);
+                return (
+                  <label
+                    key={perm}
+                    className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-xs ${
+                      checked
+                        ? 'border-[#C65A24]/45 bg-[#FFF4EE] text-slate-950 dark:border-[#C65A24]/50 dark:bg-[#C65A24]/15 dark:text-[#F5F3F1]'
+                        : 'border-slate-900/10 bg-slate-50 text-slate-700 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#A5A09B]'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) =>
+                        setRolePerms((prev) =>
+                          e.target.checked
+                            ? Array.from(new Set([...prev, perm]))
+                            : prev.filter((p) => p !== perm),
+                        )
+                      }
+                    />
+                    <span className="font-mono text-[11px]">{perm}</span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <button
+              type="submit"
+              className="rounded-lg bg-[#C65A24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
+            >
+              Save Role Permissions
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* TEAMS, CATEGORIES, SUBCATEGORIES, CUSTOM FIELDS TAB */}
+      {tab === 'structure' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div className="space-y-4 rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
+            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+              Support Teams ({data.teams.length})
+            </h2>
+            <form onSubmit={(e) => void handleSaveTeam(e)} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <input
+                required
+                value={teamName}
+                onChange={(e) => setTeamName(e.target.value)}
+                placeholder="Team name"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <input
+                value={teamDesc}
+                onChange={(e) => setTeamDesc(e.target.value)}
+                placeholder="Description"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <button
+                type="submit"
+                className="rounded-lg bg-[#C65A24] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
+              >
+                Add Team
+              </button>
+            </form>
+            <div className="divide-y divide-slate-900/8 text-xs dark:divide-[#302A27]">
+              {data.teams.map((tm) => (
+                <div key={tm.id} className="py-2">
+                  <span className="font-semibold text-slate-950 dark:text-[#F5F3F1]">{tm.name}</span>{' '}
+                  <span className="text-slate-500 dark:text-[#A5A09B]">— {tm.description}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-4 rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
+            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+              Ticket Categories ({data.categories.length})
+            </h2>
+            <form onSubmit={(e) => void handleSaveCategory(e)} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <input
+                required
+                value={catName}
+                onChange={(e) => setCatName(e.target.value)}
+                placeholder="Category name"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <MapleSelect
+                id="admin-cat-team"
+                value={catTeamId}
+                onChange={setCatTeamId}
+                options={[
+                  {value: '', label: 'Default team (none)'},
+                  ...data.teams.map((t) => ({value: t.id, label: t.name})),
+                ]}
+              />
+              <input
+                value={catDesc}
+                onChange={(e) => setCatDesc(e.target.value)}
+                placeholder="Category description"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs sm:col-span-2 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <button
+                type="submit"
+                className="rounded-lg bg-[#C65A24] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8F3518] sm:col-span-2"
+              >
+                Add Category
+              </button>
+            </form>
+            <div className="divide-y divide-slate-900/8 text-xs dark:divide-[#302A27]">
+              {data.categories.map((c) => (
+                <div key={c.id} className="py-2">
+                  <span className="font-semibold text-slate-950 dark:text-[#F5F3F1]">{c.name}</span>{' '}
+                  <span className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">/{c.slug}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-4 rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
+            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+              Subcategories ({data.subcategories.length})
+            </h2>
+            <form onSubmit={(e) => void handleSaveSubcategory(e)} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <MapleSelect
+                id="admin-sub-cat"
+                value={subCatId}
+                onChange={setSubCatId}
+                options={data.categories.map((c) => ({value: c.id, label: c.name}))}
+              />
+              <MapleSelect
+                id="admin-sub-prio"
+                value={subPriority}
+                onChange={setSubPriority}
+                options={data.priorities.map((p) => ({value: p.slug, label: p.label}))}
+              />
+              <input
+                required
+                value={subName}
+                onChange={(e) => setSubName(e.target.value)}
+                placeholder="Subcategory name"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <input
+                value={subDesc}
+                onChange={(e) => setSubDesc(e.target.value)}
+                placeholder="Description"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <button
+                type="submit"
+                className="rounded-lg bg-[#C65A24] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8F3518] sm:col-span-2"
+              >
+                Add Subcategory
+              </button>
+            </form>
+            <div className="max-h-56 divide-y divide-slate-900/8 overflow-y-auto text-xs dark:divide-[#302A27]">
+              {data.subcategories.map((s) => (
+                <div key={s.id} className="flex justify-between py-2">
+                  <span className="font-semibold text-slate-950 dark:text-[#F5F3F1]">{s.name}</span>
+                  <span className="text-slate-500 dark:text-[#A5A09B]">{s.defaultPriority}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-4 rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
+            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+              Dynamic Form Fields ({data.customFields.length})
+            </h2>
+            <form onSubmit={(e) => void handleSaveCustomField(e)} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <input
+                required
+                value={fldKey}
+                onChange={(e) => setFldKey(e.target.value)}
+                placeholder="field_key (e.g. launcher_version)"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <input
+                required
+                value={fldLabel}
+                onChange={(e) => setFldLabel(e.target.value)}
+                placeholder="Display label"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <MapleSelect
+                id="admin-fld-type"
+                value={fldType}
+                onChange={(v) => setFldType(v as typeof fldType)}
+                options={[
+                  {value: 'text', label: 'Text'},
+                  {value: 'textarea', label: 'Textarea'},
+                  {value: 'version', label: 'Version String'},
+                  {value: 'url', label: 'URL'},
+                  {value: 'select', label: 'Select Dropdown'},
+                  {value: 'checkbox', label: 'Checkbox'},
+                ]}
+              />
+              <MapleSelect
+                id="admin-fld-cat"
+                value={fldCatId}
+                onChange={setFldCatId}
+                options={[
+                  {value: '', label: 'All categories'},
+                  ...data.categories.map((c) => ({value: c.id, label: c.name})),
+                ]}
+              />
+              <label className="inline-flex items-center gap-2 text-xs text-slate-700 sm:col-span-2 dark:text-[#D2CCC6]">
+                <input
+                  type="checkbox"
+                  checked={fldRequired}
+                  onChange={(e) => setFldRequired(e.target.checked)}
+                />
+                <span>Required field when displayed</span>
+              </label>
+              <button
+                type="submit"
+                className="rounded-lg bg-[#C65A24] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8F3518] sm:col-span-2"
+              >
+                Add Custom Field
+              </button>
+            </form>
+            <div className="max-h-56 divide-y divide-slate-900/8 overflow-y-auto text-xs dark:divide-[#302A27]">
+              {data.customFields.map((f) => (
+                <div key={f.id} className="flex justify-between py-2">
+                  <span className="font-semibold text-slate-950 dark:text-[#F5F3F1]">{f.label}</span>
+                  <span className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                    {f.fieldKey} · {f.fieldType}{f.required ? ' · required' : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CANNED MESSAGES & TAGS TAB */}
+      {tab === 'canned_tags' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="space-y-4 rounded-xl border border-slate-900/10 bg-white p-5 lg:col-span-7 dark:border-[#302A27] dark:bg-[#19191D]">
+            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+              Canned Responses &amp; Macros ({data.cannedMessages.length})
+            </h2>
+            <form onSubmit={(e) => void handleSaveCanned(e)} className="space-y-2.5">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <input
+                  required
+                  value={canTitle}
+                  onChange={(e) => setCanTitle(e.target.value)}
+                  placeholder="Macro title"
+                  className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+                <input
+                  required
+                  value={canShortcut}
+                  onChange={(e) => setCanShortcut(e.target.value)}
+                  placeholder="/shortcut"
+                  className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+                <MapleSelect
+                  id="admin-can-vis"
+                  value={canVisibility}
+                  onChange={(v) => setCanVisibility(v as 'public' | 'internal')}
+                  options={[
+                    {value: 'public', label: 'Public Reply'},
+                    {value: 'internal', label: 'Internal Note'},
+                  ]}
+                />
+              </div>
+              <textarea
+                required
+                rows={3}
+                value={canBody}
+                onChange={(e) => setCanBody(e.target.value)}
+                placeholder="Macro body (supports {{customer_name}}, {{minecraft_username}}, {{ticket_id}})"
+                className="w-full rounded-lg border border-slate-900/12 bg-slate-50 p-3 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  className="rounded-lg bg-[#C65A24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
+                >
+                  {canId ? 'Update Macro' : 'Create Macro'}
+                </button>
+                {canId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCanId(undefined);
+                      setCanTitle('');
+                      setCanBody('');
+                    }}
+                    className="rounded-lg border border-slate-900/12 px-3 py-2 text-xs font-semibold text-slate-700 dark:border-[#302A27] dark:text-[#D2CCC6]"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+            </form>
+
+            <div className="divide-y divide-slate-900/8 dark:divide-[#302A27]">
+              {data.cannedMessages.map((c) => (
+                <div key={c.id} className="flex items-start justify-between gap-3 py-3 text-xs">
+                  <div>
+                    <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
+                      {c.title}{' '}
+                      <span className="font-mono text-[11px] text-[#C65A24] dark:text-[#F09A5A]">
+                        {c.shortcut}
+                      </span>{' '}
+                      <span className="text-slate-500 dark:text-[#A5A09B]">
+                        · {c.visibility} · {c.usageCount} uses
+                      </span>
+                    </p>
+                    <p className="mt-1 line-clamp-2 text-slate-600 dark:text-[#A5A09B]">{c.body}</p>
+                  </div>
+                  <div className="flex shrink-0 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCanId(c.id);
+                        setCanTitle(c.title);
+                        setCanShortcut(c.shortcut);
+                        setCanVisibility(c.visibility);
+                        setCanBody(c.body);
+                      }}
+                      className="rounded border border-slate-900/12 px-2 py-1 text-[11px] dark:border-[#302A27] dark:text-[#D2CCC6]"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteCanned(c.id)}
+                      className="rounded border border-red-500/30 p-1 text-red-600 dark:text-red-400"
+                      title="Delete macro"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-4 rounded-xl border border-slate-900/10 bg-white p-5 lg:col-span-5 dark:border-[#302A27] dark:bg-[#19191D]">
+            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+              Support Tags ({data.tags.length})
+            </h2>
+            <form onSubmit={(e) => void handleSaveTag(e)} className="space-y-2">
+              <input
+                required
+                value={tagName}
+                onChange={(e) => setTagName(e.target.value)}
+                placeholder="Tag slug (e.g. vip, refund, crash-log)"
+                className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <input
+                value={tagDesc}
+                onChange={(e) => setTagDesc(e.target.value)}
+                placeholder="Description"
+                className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <button
+                type="submit"
+                className="w-full rounded-lg bg-[#C65A24] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
+              >
+                Save Tag
+              </button>
+            </form>
+            <div className="divide-y divide-slate-900/8 text-xs dark:divide-[#302A27]">
+              {data.tags.map((tg) => (
+                <div key={tg.id} className="flex justify-between py-2">
+                  <span className="font-mono font-semibold text-slate-950 dark:text-[#F5F3F1]">
+                    #{tg.name}
+                  </span>
+                  <span className="text-slate-500 dark:text-[#A5A09B]">{tg.description || 'Active'}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* AUTOMATIONS TAB */}
+      {tab === 'automations' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <form
+              onSubmit={(e) => void handleSaveRule(e)}
+              className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 lg:col-span-5 dark:border-[#302A27] dark:bg-[#19191D]"
+            >
+              <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                {ruleId ? 'Edit Automation Rule' : 'Create Automation Rule'}
+              </h2>
+              <input
+                required
+                value={ruleName}
+                onChange={(e) => setRuleName(e.target.value)}
+                placeholder="Rule name (e.g. Auto-assign Billing)"
+                className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <input
+                value={ruleDesc}
+                onChange={(e) => setRuleDesc(e.target.value)}
+                placeholder="Description"
+                className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                  Trigger Event
+                </label>
+                <MapleSelect
+                  id="admin-rule-trigger"
+                  value={ruleTrigger}
+                  onChange={(v) => setRuleTrigger(v as AutomationRuleDto['triggerEvent'])}
+                  options={[
+                    {value: 'ticket_created', label: 'When Ticket Created'},
+                    {value: 'customer_reply', label: 'When Customer Replies'},
+                    {value: 'agent_reply', label: 'When Agent Replies'},
+                    {value: 'schedule_tick', label: 'Scheduled Engine Tick'},
+                  ]}
+                  className="mt-1"
+                />
+              </div>
+
+              <div className="space-y-2 rounded-lg border border-slate-900/8 bg-slate-50 p-3 dark:border-[#302A27] dark:bg-[#141416]">
+                <p className="text-[11px] font-bold text-slate-700 dark:text-[#D2CCC6]">Condition</p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <MapleSelect
+                    id="admin-rule-cf"
+                    value={ruleCondField}
+                    onChange={setRuleCondField}
+                    options={[
+                      {value: 'category_slug', label: 'Category'},
+                      {value: 'workflow_status', label: 'Status'},
+                      {value: 'priority', label: 'Priority'},
+                      {value: 'keywords', label: 'Keywords'},
+                      {value: 'tags', label: 'Tags'},
+                      {value: 'hours_since_update', label: 'Hours Idle'},
+                    ]}
+                  />
+                  <MapleSelect
+                    id="admin-rule-co"
+                    value={ruleCondOp}
+                    onChange={setRuleCondOp}
+                    options={[
+                      {value: 'equals', label: 'Equals'},
+                      {value: 'not_equals', label: 'Not Equals'},
+                      {value: 'contains_any', label: 'Contains'},
+                      {value: 'gte', label: '>= Hours'},
+                    ]}
+                  />
+                  <input
+                    value={ruleCondVal}
+                    onChange={(e) => setRuleCondVal(e.target.value)}
+                    placeholder="Value"
+                    className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1]"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2 rounded-lg border border-slate-900/8 bg-slate-50 p-3 dark:border-[#302A27] dark:bg-[#141416]">
+                <p className="text-[11px] font-bold text-slate-700 dark:text-[#D2CCC6]">Action</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <MapleSelect
+                    id="admin-rule-act"
+                    value={ruleActType}
+                    onChange={setRuleActType}
+                    options={[
+                      {value: 'set_priority', label: 'Set Priority'},
+                      {value: 'set_status', label: 'Set Status'},
+                      {value: 'add_tag', label: 'Add Tag'},
+                      {value: 'assign_team', label: 'Assign Team'},
+                      {value: 'assign_agent', label: 'Assign Agent ID'},
+                      {value: 'escalate', label: 'Escalate Ticket'},
+                      {value: 'add_internal_note', label: 'Add Internal Note'},
+                    ]}
+                  />
+                  <input
+                    value={ruleActVal}
+                    onChange={(e) => setRuleActVal(e.target.value)}
+                    placeholder="Action value (e.g. high)"
+                    className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-4 text-xs text-slate-700 dark:text-[#D2CCC6]">
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={ruleRunOnce}
+                    onChange={(e) => setRuleRunOnce(e.target.checked)}
+                  />
+                  <span>Run once per ticket</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={ruleEnabled}
+                    onChange={(e) => setRuleEnabled(e.target.checked)}
+                  />
+                  <span>Rule enabled</span>
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                className="w-full rounded-lg bg-[#C65A24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
+              >
+                <Plus className="mr-1 inline h-3.5 w-3.5" />
+                <span>{ruleId ? 'Update Rule' : 'Save Automation Rule'}</span>
+              </button>
+            </form>
+
+            <div className="space-y-4 rounded-xl border border-slate-900/10 bg-white p-5 lg:col-span-7 dark:border-[#302A27] dark:bg-[#19191D]">
+              <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                Configured Rules ({data.automationRules.length})
+              </h2>
+              <div className="divide-y divide-slate-900/8 dark:divide-[#302A27]">
+                {data.automationRules.map((rule) => (
+                  <div key={rule.id} className="flex items-start justify-between gap-3 py-3 text-xs">
+                    <div>
+                      <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
+                        {rule.name}{' '}
+                        <span className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                          · {rule.triggerEvent} · {rule.runCount} runs ·{' '}
+                          {rule.isEnabled ? 'Active' : 'Paused'}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-slate-600 dark:text-[#A5A09B]">{rule.description}</p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleRule(rule)}
+                        className="rounded border border-slate-900/12 px-2 py-1 text-[11px] font-semibold dark:border-[#302A27] dark:text-[#D2CCC6]"
+                      >
+                        {rule.isEnabled ? 'Pause' : 'Enable'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteRule(rule.id)}
+                        className="rounded border border-red-500/30 p-1 text-red-600 dark:text-red-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
+            <h3 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+              Recent Automation Executions
+            </h3>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-900/10 text-slate-500 dark:border-[#302A27] dark:text-[#A5A09B]">
+                  <tr>
+                    <th className="py-2 pr-4">Rule</th>
+                    <th className="py-2 pr-4">Ticket</th>
+                    <th className="py-2 pr-4">Status</th>
+                    <th className="py-2">Executed</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-900/8 dark:divide-[#302A27]">
+                  {data.automationRuns.slice(0, 15).map((run) => (
+                    <tr key={run.id} className="text-slate-800 dark:text-[#D2CCC6]">
+                      <td className="py-2 pr-4 font-medium">{run.ruleName}</td>
+                      <td className="py-2 pr-4 font-mono text-[11px]">{run.ticketId}</td>
+                      <td className="py-2 pr-4">{run.status}</td>
+                      <td className="py-2 font-mono text-[11px] tabular-nums">
+                        {formatShortDateTime(run.executedAtIso)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* EMAIL TEMPLATES & LOGS TAB */}
+      {tab === 'emails' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="space-y-1.5 rounded-xl border border-slate-900/10 bg-white p-4 lg:col-span-4 dark:border-[#302A27] dark:bg-[#19191D]">
+              <h2 className="mb-2 font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                Email Templates
+              </h2>
+              {data.emailTemplates.map((tpl) => (
+                <button
+                  key={tpl.templateKey}
+                  type="button"
+                  onClick={() => {
+                    setSelectedTplKey(tpl.templateKey);
+                    setTplSubject(tpl.subjectTemplate);
+                    setTplBody(tpl.bodyTemplate);
+                    setTplEnabled(tpl.isEnabled);
+                  }}
+                  className={`w-full rounded-lg px-3 py-2 text-left text-xs transition-colors ${
+                    selectedTplKey === tpl.templateKey
+                      ? 'bg-[#C65A24] text-white'
+                      : 'text-slate-800 hover:bg-slate-100 dark:text-[#D2CCC6] dark:hover:bg-[#202024]'
+                  }`}
+                >
+                  <p className="font-semibold">{tpl.name}</p>
+                  <p className="text-[11px] opacity-80">
+                    {tpl.templateKey} · {tpl.isEnabled ? 'Enabled' : 'Disabled'}
+                  </p>
+                </button>
+              ))}
+            </div>
+
+            <form
+              onSubmit={(e) => void handleSaveTemplate(e)}
+              className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 lg:col-span-8 dark:border-[#302A27] dark:bg-[#19191D]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                  Edit Template: <span className="font-mono">{selectedTplKey}</span>
+                </h2>
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                  <input
+                    type="checkbox"
+                    checked={tplEnabled}
+                    onChange={(e) => setTplEnabled(e.target.checked)}
+                  />
+                  <span>Template enabled</span>
+                </label>
+              </div>
+              <p className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                Variables: {'{{ticket_id}}'}, {'{{customer_name}}'}, {'{{ticket_subject}}'},{' '}
+                {'{{ticket_status}}'}, {'{{agent_name}}'}, {'{{reply_message}}'}, {'{{ticket_url}}'},{' '}
+                {'{{csat_survey_url}}'}
+              </p>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                  Subject Template
+                </label>
+                <input
+                  required
+                  value={tplSubject}
+                  onChange={(e) => setTplSubject(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                  Body Template
+                </label>
+                <textarea
+                  required
+                  rows={8}
+                  value={tplBody}
+                  onChange={(e) => setTplBody(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 p-3 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              </div>
+              <button
+                type="submit"
+                className="rounded-lg bg-[#C65A24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
+              >
+                Save Email Template
+              </button>
+            </form>
+          </div>
+
+          <div className="rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
+            <h3 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+              Email Delivery Logs
+            </h3>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-900/10 text-slate-500 dark:border-[#302A27] dark:text-[#A5A09B]">
+                  <tr>
+                    <th className="py-2 pr-4">Template</th>
+                    <th className="py-2 pr-4">Recipient</th>
+                    <th className="py-2 pr-4">Subject</th>
+                    <th className="py-2 pr-4">Status</th>
+                    <th className="py-2">Sent At</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-900/8 dark:divide-[#302A27]">
+                  {data.emailLogs.slice(0, 20).map((log) => (
+                    <tr key={log.id} className="text-slate-800 dark:text-[#D2CCC6]">
+                      <td className="py-2 pr-4 font-mono text-[11px]">{log.templateKey}</td>
+                      <td className="py-2 pr-4">{log.recipientEmail}</td>
+                      <td className="py-2 pr-4">{log.subject}</td>
+                      <td className="py-2 pr-4 font-semibold">{log.status}</td>
+                      <td className="py-2 font-mono text-[11px] tabular-nums">
+                        {formatShortDateTime(log.createdAtIso)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* KNOWLEDGE BASE TAB */}
+      {tab === 'kb' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <form
+            onSubmit={(e) => void handleSaveKbArticle(e)}
+            className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 lg:col-span-6 dark:border-[#302A27] dark:bg-[#19191D]"
+          >
+            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+              {kbId ? 'Edit Knowledge Base Article' : 'Publish Knowledge Base Article'}
+            </h2>
+            <input
+              required
+              value={kbTitle}
+              onChange={(e) => setKbTitle(e.target.value)}
+              placeholder="Article title"
+              className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                value={kbSlug}
+                onChange={(e) => setKbSlug(e.target.value)}
+                placeholder="Slug (auto if blank)"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <input
+                value={kbSection}
+                onChange={(e) => setKbSection(e.target.value)}
+                placeholder="Section name"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <MapleSelect
+                id="admin-kb-cat"
+                value={kbCategoryId}
+                onChange={setKbCategoryId}
+                options={data.kbCategories.map((c) => ({value: c.id, label: c.name}))}
+              />
+              <MapleSelect
+                id="admin-kb-status"
+                value={kbStatus}
+                onChange={(v) => setKbStatus(v as 'draft' | 'published')}
+                options={[
+                  {value: 'published', label: 'Published'},
+                  {value: 'draft', label: 'Draft (Hidden)'},
+                ]}
+              />
+            </div>
+            <input
+              value={kbExcerpt}
+              onChange={(e) => setKbExcerpt(e.target.value)}
+              placeholder="Short summary excerpt"
+              className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+            />
+            <textarea
+              required
+              rows={7}
+              value={kbContent}
+              onChange={(e) => setKbContent(e.target.value)}
+              placeholder="Markdown article body (## Headings, - Lists, ```code blocks```)"
+              className="w-full rounded-lg border border-slate-900/12 bg-slate-50 p-3 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <input
+                value={kbTags}
+                onChange={(e) => setKbTags(e.target.value)}
+                placeholder="Comma tags (install, crash)"
+                className="flex-1 rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-[#D2CCC6]">
+                <input
+                  type="checkbox"
+                  checked={kbPopular}
+                  onChange={(e) => setKbPopular(e.target.checked)}
+                />
+                <span>Featured Popular</span>
+              </label>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                className="rounded-lg bg-[#C65A24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
+              >
+                {kbId ? 'Update Article' : 'Save Article'}
+              </button>
+              {kbId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKbId(undefined);
+                    setKbTitle('');
+                    setKbSlug('');
+                    setKbExcerpt('');
+                    setKbContent('');
+                  }}
+                  className="rounded-lg border border-slate-900/12 px-3 py-2 text-xs font-semibold dark:border-[#302A27] dark:text-[#D2CCC6]"
+                >
+                  New Article
+                </button>
+              )}
+            </div>
+          </form>
+
+          <div className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 lg:col-span-6 dark:border-[#302A27] dark:bg-[#19191D]">
+            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+              Articles ({data.kbArticles.length})
+            </h2>
+            <div className="divide-y divide-slate-900/8 dark:divide-[#302A27]">
+              {data.kbArticles.map((art) => (
+                <div key={art.id} className="flex items-start justify-between gap-3 py-3 text-xs">
+                  <div>
+                    <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
+                      {art.title}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                      {art.status.toUpperCase()} · {art.sectionName} · {art.viewsCount} views ·{' '}
+                      {art.helpfulYes} Yes / {art.helpfulNo} No
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setKbId(art.id);
+                        setKbTitle(art.title);
+                        setKbSlug(art.slug);
+                        setKbExcerpt(art.excerpt);
+                        setKbContent(art.content);
+                        setKbCategoryId(art.categoryId);
+                        setKbSection(art.sectionName);
+                        setKbTags(art.tags.join(', '));
+                        setKbStatus(art.status);
+                        setKbPopular(art.isPopular);
+                      }}
+                      className="rounded border border-slate-900/12 px-2 py-1 text-[11px] dark:border-[#302A27] dark:text-[#D2CCC6]"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteKbArticle(art.id)}
+                      className="rounded border border-red-500/30 p-1 text-red-600 dark:text-red-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SETTINGS TAB */}
+      {tab === 'settings' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
+            <h2 className="flex items-center gap-2 font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+              <Settings className="h-4 w-4 text-[#C65A24] dark:text-[#F09A5A]" />
+              <span>Attachment Security Limits</span>
+            </h2>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-[#D2CCC6]">Max Files / Message</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={attMaxFiles}
+                  onChange={(e) => setAttMaxFiles(Number(e.target.value))}
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-[#D2CCC6]">Max Size (MB)</label>
+                <input
+                  type="number"
+                  step={0.5}
+                  min={0.5}
+                  max={5}
+                  value={attMaxSizeMb}
+                  onChange={(e) => setAttMaxSizeMb(Number(e.target.value))}
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              </div>
+            </div>
+            <div className="text-xs">
+              <label className="font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                Allowed Extensions ({formatBytes(Math.round(attMaxSizeMb * 1024 * 1024))} max)
+              </label>
+              <input
+                value={attExtensions}
+                onChange={(e) => setAttExtensions(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                void handleSaveSettingsGroup(
+                  'attachments',
+                  {
+                    maxFilesPerUpload: attMaxFiles,
+                    maxFileSizeBytes: Math.round(attMaxSizeMb * 1024 * 1024),
+                    allowedExtensions: attExtensions
+                      .split(',')
+                      .map((x) => x.trim().toLowerCase().replace(/^\./, ''))
+                      .filter(Boolean),
+                  },
+                  'Attachment Settings',
+                )
+              }
+              className="rounded-lg bg-[#C65A24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
+            >
+              Save Attachment Settings
+            </button>
+          </div>
+
+          <div className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
+            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+              Inactivity &amp; Auto-Close Timings (Hours)
+            </h2>
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+              <input
+                type="checkbox"
+                checked={inactEnabled}
+                onChange={(e) => setInactEnabled(e.target.checked)}
+              />
+              <span>Enable automated inactivity engine</span>
+            </label>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="text-slate-600 dark:text-[#A5A09B]">Reminder 1 (hrs)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={inactRem1}
+                  onChange={(e) => setInactRem1(Number(e.target.value))}
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              </div>
+              <div>
+                <label className="text-slate-600 dark:text-[#A5A09B]">Reminder 2 (+hrs)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={inactRem2}
+                  onChange={(e) => setInactRem2(Number(e.target.value))}
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              </div>
+              <div>
+                <label className="text-slate-600 dark:text-[#A5A09B]">Auto-Solve (+hrs)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={inactSolve}
+                  onChange={(e) => setInactSolve(Number(e.target.value))}
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              </div>
+              <div>
+                <label className="text-slate-600 dark:text-[#A5A09B]">Auto-Close (+hrs)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={inactClose}
+                  onChange={(e) => setInactClose(Number(e.target.value))}
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                void handleSaveSettingsGroup(
+                  'inactivity',
+                  {
+                    enabled: inactEnabled,
+                    reminder1AfterHours: inactRem1,
+                    reminder2AfterHours: inactRem2,
+                    autoSolveAfterHours: inactSolve,
+                    autoCloseAfterHours: inactClose,
+                  },
+                  'Inactivity Timings',
+                )
+              }
+              className="rounded-lg bg-[#C65A24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
+            >
+              Save Inactivity Policy
+            </button>
+          </div>
+
+          <div className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
+            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+              CSAT Survey Schedule
+            </h2>
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+              <input
+                type="checkbox"
+                checked={csatEnabled}
+                onChange={(e) => setCsatEnabled(e.target.checked)}
+              />
+              <span>Send automated post-resolution CSAT survey</span>
+            </label>
+            <div className="text-xs">
+              <label className="text-slate-600 dark:text-[#A5A09B]">Send Delay After Solved (hours)</label>
+              <input
+                type="number"
+                min={1}
+                value={csatDelay}
+                onChange={(e) => setCsatDelay(Number(e.target.value))}
+                className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                void handleSaveSettingsGroup(
+                  'csat',
+                  {enabled: csatEnabled, sendDelayHours: csatDelay},
+                  'CSAT Settings',
+                )
+              }
+              className="rounded-lg bg-[#C65A24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
+            >
+              Save CSAT Settings
+            </button>
+          </div>
+
+          <div className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
+            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+              Ticket Reopen &amp; Brand Configuration
+            </h2>
+            <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+              <div>
+                <label className="text-slate-600 dark:text-[#A5A09B]">Customer Reopen Window (Days)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={reopenDays}
+                  onChange={(e) => setReopenDays(Number(e.target.value))}
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              </div>
+              <div>
+                <label className="text-slate-600 dark:text-[#A5A09B]">Brand Name</label>
+                <input
+                  value={brandName}
+                  onChange={(e) => setBrandName(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="text-slate-600 dark:text-[#A5A09B]">Support Reply Inbox</label>
+                <input
+                  type="email"
+                  value={inboxEmail}
+                  onChange={(e) => setInboxEmail(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                void handleSaveSettingsGroup(
+                  'tickets',
+                  {allowReopenDays: reopenDays, supportInboxEmail: inboxEmail, brandName},
+                  'Ticket Settings',
+                )
+              }
+              className="rounded-lg bg-[#C65A24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
+            >
+              Save Ticket Settings
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* CSAT & AUDIT TAB */}
+      {tab === 'csat_audit' && (
+        <div className="space-y-6">
+          <div className="rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
+            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+              Customer Satisfaction Responses ({data.csatFeedback.length})
+            </h2>
+            {data.csatFeedback.length === 0 ? (
+              <p className="mt-3 text-xs text-slate-500 dark:text-[#A5A09B]">
+                No CSAT ratings submitted yet.
+              </p>
+            ) : (
+              <div className="mt-3 divide-y divide-slate-900/8 dark:divide-[#302A27]">
+                {data.csatFeedback.map((row) => (
+                  <div key={row.id} className="py-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
+                        {row.ticketCode} · {row.ticketSubject}
+                      </span>
+                      <span className="font-mono text-[#C65A24] dark:text-[#F09A5A]">
+                        Overall {row.rating}/5 · Agent {row.agentRating}/5 · Resolved: {row.issueResolved}
+                      </span>
+                    </div>
+                    {row.feedbackText && (
+                      <p className="mt-1 text-slate-600 dark:text-[#D2CCC6]">{row.feedbackText}</p>
+                    )}
+                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                      Customer: @{row.customerHandle ?? 'user'} · Agent: @{row.agentHandle ?? 'unassigned'} ·{' '}
+                      {formatShortDateTime(row.createdAtIso)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
+            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+              Full Security &amp; Configuration Audit Log
+            </h2>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-900/10 text-slate-500 dark:border-[#302A27] dark:text-[#A5A09B]">
+                  <tr>
+                    <th className="py-2 pr-4">Actor</th>
+                    <th className="py-2 pr-4">Action</th>
+                    <th className="py-2 pr-4">Target</th>
+                    <th className="py-2">Timestamp</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-900/8 dark:divide-[#302A27]">
+                  {data.auditLogs.map((log) => (
+                    <tr key={log.id} className="text-slate-800 dark:text-[#D2CCC6]">
+                      <td className="py-2 pr-4 font-semibold">@{log.actorHandle}</td>
+                      <td className="py-2 pr-4">{log.action}</td>
+                      <td className="py-2 pr-4 font-mono text-[11px]">
+                        {log.targetType} / {log.targetId}
+                      </td>
+                      <td className="py-2 font-mono text-[11px] tabular-nums">
+                        {formatShortDateTime(log.createdAtIso)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

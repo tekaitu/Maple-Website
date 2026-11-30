@@ -61,6 +61,9 @@ export interface ServerConfig {
     configured: boolean;
     webhookConfigured: boolean;
   };
+  support?: {
+    cronSecret: string | null;
+  };
 }
 
 let devEphemeralSecret: string | null = null;
@@ -357,6 +360,9 @@ export function loadServerConfig(): ServerConfig {
       packageMappings: tebexPackageMappings,
       configured: Boolean(tebexPublicToken && tebexPrivateKey),
       webhookConfigured: Boolean(tebexWebhookSecret),
+    },
+    support: {
+      cronSecret: cleanEnv(process.env.SUPPORT_CRON_SECRET) ?? cleanEnv(process.env.CRON_SECRET),
     },
   };
 }

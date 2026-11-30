@@ -37,7 +37,7 @@ export function LauncherSection() {
               The Perfect{' '}
               <span className="font-extrabold text-slate-950 dark:text-white">Launcher</span>
             </h2>
-            <p className="mt-4 text-base leading-relaxed text-slate-600 sm:text-lg dark:text-[#F4D9CA]">
+            <p className="mt-4 text-base leading-relaxed text-slate-600 sm:text-lg dark:text-[#D2CCC6]">
               With zero unnecessary bloat, the Maple Launcher supports{' '}
               <span className="font-semibold text-slate-900 dark:text-white">
                 all Minecraft versions
@@ -54,9 +54,9 @@ export function LauncherSection() {
           {/* Left Flank Preview */}
           <div
             aria-hidden="true"
-            className="cirrus-float-soft cirrus-float-delay-1 hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-[#E25303]/15 bg-white/90 p-3 text-slate-900 opacity-95 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/[0.1] dark:bg-[#2E1001]/90 dark:text-white dark:shadow-2xl"
+            className="cirrus-float-soft cirrus-float-delay-1 hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-[#E25303]/15 bg-white/90 p-3 text-slate-900 opacity-95 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/[0.1] dark:bg-[#19191D]/90 dark:text-white dark:shadow-2xl"
           >
-            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-[#C99B83]">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-[#A5A09B]">
               <span>Compact Layout</span>
               <span>0.3.1</span>
             </div>
@@ -74,7 +74,7 @@ export function LauncherSection() {
                 draggable={false}
               />
             </div>
-            <p className="mt-2.5 text-[11px] leading-snug text-slate-600 dark:text-[#C99B83]">
+            <p className="mt-2.5 text-[11px] leading-snug text-slate-600 dark:text-[#A5A09B]">
               Clean icon navigation built for smaller screens and fast switching.
             </p>
           </div>
@@ -177,7 +177,7 @@ export function LauncherSection() {
                       className="rounded-xl border border-white/[0.08] bg-[#161B28] p-3.5 transition-colors hover:border-[#E25303]/45"
                     >
                       <div className="flex items-center gap-2 text-xs font-bold text-white">
-                        <Sparkles className="h-3.5 w-3.5 text-[#FF8A47]" aria-hidden="true" />
+                        <Sparkles className="h-3.5 w-3.5 text-[#E47735]" aria-hidden="true" />
                         <span>{tile.name}</span>
                       </div>
                       <p className="mt-1 text-[11px] text-slate-400">{tile.meta}</p>
@@ -191,7 +191,7 @@ export function LauncherSection() {
                   <h3 className="font-display text-lg font-bold text-white">
                     Installed Fabric Profiles
                   </h3>
-                  <span className="text-xs text-[#FF8A47]">Auto-updates included</span>
+                  <span className="text-xs text-[#E47735]">Auto-updates included</span>
                 </div>
                 {LAUNCHER_VERSIONS.map((item) => (
                   <div
@@ -248,7 +248,7 @@ export function LauncherSection() {
                 </div>
                 <div className="rounded-xl border border-white/[0.08] bg-[#161B28] p-4">
                   <div className="text-xs text-slate-400">Peak Benchmark</div>
-                  <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#FF8A47]">
+                  <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#E47735]">
                     910 FPS
                   </div>
                 </div>
@@ -265,9 +265,9 @@ export function LauncherSection() {
           {/* Right Flank Preview */}
           <div
             aria-hidden="true"
-            className="cirrus-float-soft cirrus-float-delay-3 hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-[#E25303]/15 bg-white/90 p-3 text-slate-900 opacity-95 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/[0.1] dark:bg-[#2E1001]/90 dark:text-white dark:shadow-2xl"
+            className="cirrus-float-soft cirrus-float-delay-3 hidden w-64 shrink-0 overflow-hidden rounded-2xl border border-[#E25303]/15 bg-white/90 p-3 text-slate-900 opacity-95 shadow-xl backdrop-blur-md select-none lg:block dark:border-white/[0.1] dark:bg-[#19191D]/90 dark:text-white dark:shadow-2xl"
           >
-            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-[#C99B83]">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-[#A5A09B]">
               <span>Light &amp; Dark Themes</span>
               <span>0.3.1</span>
             </div>
@@ -285,7 +285,7 @@ export function LauncherSection() {
                 draggable={false}
               />
             </div>
-            <p className="mt-2.5 text-[11px] leading-snug text-slate-600 dark:text-[#C99B83]">
+            <p className="mt-2.5 text-[11px] leading-snug text-slate-600 dark:text-[#A5A09B]">
               Instant light and dark launcher themes with unified profile cards.
             </p>
           </div>

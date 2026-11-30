@@ -8,6 +8,12 @@
       "includeFiles": "api/_server.cjs"
     }
   },
+  "crons": [
+    {
+      "path": "/api/v1/support/cron/run",
+      "schedule": "0 * * * *"
+    }
+  ],
   "headers": [
     {
       "source": "/.well-known/discord",

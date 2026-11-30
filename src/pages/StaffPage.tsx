@@ -586,7 +586,7 @@ export function StaffPage() {
   if (isLoadingAuth) {
     return (
       <section className="py-16">
-        <div className="mx-auto max-w-4xl px-4 text-center text-sm text-slate-600 dark:text-[#E8C5B3]">
+        <div className="mx-auto max-w-4xl px-4 text-center text-sm text-slate-600 dark:text-[#A5A09B]">
           Loading...
         </div>
       </section>
@@ -597,13 +597,13 @@ export function StaffPage() {
     return (
       <section className="py-20 sm:py-28">
         <div className="mx-auto max-w-md px-4 text-center">
-          <p className="font-mono text-5xl font-extrabold text-[#E25303] dark:text-[#FFB58A]">
+          <p className="font-mono text-5xl font-extrabold text-[#E25303] dark:text-[#F09A5A]">
             404
           </p>
           <h1 className="mt-3 font-display text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white">
             Page not found
           </h1>
-          <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+          <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#A5A09B]">
             The page you are looking for does not exist or may have been moved.
           </p>
           <button
@@ -624,7 +624,7 @@ export function StaffPage() {
         {/* Top Ops Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-900/10 pb-5 dark:border-white/10">
           <div>
-            <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#E25303] dark:text-[#FFB58A]">
+            <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#E25303] dark:text-[#F09A5A]">
               <Shield className="h-3.5 w-3.5" />
               <span>Maple Operations · @{account.handle} · {account.role.toUpperCase()}</span>
             </p>
@@ -636,7 +636,7 @@ export function StaffPage() {
           <button
             type="button"
             onClick={() => void loadAllStaffData()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-[#F4D9CA]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-[#D2CCC6]"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             <span>Refresh Data</span>
@@ -646,50 +646,50 @@ export function StaffPage() {
         {/* KPI Overview Strip */}
         {overview && (
           <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#2E1001]/90">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
+            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#19191D]/90">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
                 Completed Tebex Revenue
               </p>
               <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white">
                 {formatMoney(overview.completedRevenueCents, 'USD')}
               </p>
-              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
                 {overview.completedPaymentsCount} completed · {overview.pendingPaymentsCount} pending
               </p>
             </div>
 
-            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#2E1001]/90">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
+            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#19191D]/90">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
                 Players
               </p>
               <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white">
                 {overview.totalPlayers.toLocaleString()}
               </p>
-              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
                 {overview.betaTesters} beta · {overview.maplePlusSubscribersCount} Maple+ · {overview.suspendedPlayers + overview.bannedPlayers} restricted
               </p>
             </div>
 
-            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#2E1001]/90">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
+            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#19191D]/90">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
                 Maple Leaf&apos;s in Circulation
               </p>
-              <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
+              <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
                 {overview.totalShardsIssued.toLocaleString()}
               </p>
-              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
                 {overview.discordLinkedCount} Discord · {overview.minecraftLinkedCount} Minecraft
               </p>
             </div>
 
-            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#2E1001]/90">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
+            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#19191D]/90">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
                 Support Queue
               </p>
               <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white">
                 {overview.openTicketsCount} open
               </p>
-              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
                 {overview.inProgressTicketsCount} in progress
               </p>
             </div>
@@ -711,7 +711,7 @@ export function StaffPage() {
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Sidebar Navigation */}
           <aside className="lg:col-span-2">
-            <nav className="flex flex-row gap-1 overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 p-1.5 lg:flex-col dark:border-white/12 dark:bg-[#2E1001]/90">
+            <nav className="flex flex-row gap-1 overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 p-1.5 lg:flex-col dark:border-white/12 dark:bg-[#19191D]/90">
               {[
                 {id: 'payments' as const, label: 'Payments', icon: CreditCard},
                 {id: 'webhooks' as const, label: 'Tebex Webhooks', icon: RefreshCw},
@@ -731,7 +731,7 @@ export function StaffPage() {
                     className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors ${
                       active
                         ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
-                        : 'text-slate-700 hover:bg-slate-100 dark:text-[#F4D9CA] dark:hover:bg-[#381402]'
+                        : 'text-slate-700 hover:bg-slate-100 dark:text-[#D2CCC6] dark:hover:bg-[#202024]'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -758,7 +758,7 @@ export function StaffPage() {
                           if (e.key === 'Enter') void loadPayments();
                         }}
                         placeholder="Search handle, tx ID, email..."
-                        className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                        className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                       />
                     </div>
                     <MapleSelect
@@ -779,7 +779,7 @@ export function StaffPage() {
                     <button
                       type="button"
                       onClick={() => void loadPayments()}
-                      className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+                      className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
                     >
                       Filter
                     </button>
@@ -798,14 +798,14 @@ export function StaffPage() {
                 {showNewPaymentForm && (
                   <form
                     onSubmit={(e) => void handleCreatePayment(e)}
-                    className="grid grid-cols-1 gap-3 rounded-xl border border-[#E25303]/25 bg-white p-4 sm:grid-cols-3 dark:border-white/15 dark:bg-[#2E1001]"
+                    className="grid grid-cols-1 gap-3 rounded-xl border border-[#E25303]/25 bg-white p-4 sm:grid-cols-3 dark:border-white/15 dark:bg-[#19191D]"
                   >
                     <input
                       required
                       value={newPayIdent}
                       onChange={(e) => setNewPayIdent(e.target.value)}
                       placeholder="Player @handle or email"
-                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                     <MapleSelect
                       size="sm"
@@ -843,7 +843,7 @@ export function StaffPage() {
                       value={newPayShards}
                       onChange={(e) => setNewPayShards(e.target.value)}
                       placeholder="Maple Leaf's amount"
-                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                     <MapleSelect
                       size="sm"
@@ -890,25 +890,25 @@ export function StaffPage() {
                           ? '0.00 (No USD for manual grants)'
                           : 'Amount USD (e.g. 9.99)'
                       }
-                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-950 disabled:opacity-55 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-950 disabled:opacity-55 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                     <input
                       value={newPayTxId}
                       onChange={(e) => setNewPayTxId(e.target.value)}
                       placeholder="External Reference / Tx ID (Legacy)"
-                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                     <input
                       value={newPayPayerEmail}
                       onChange={(e) => setNewPayPayerEmail(e.target.value)}
                       placeholder="Payer checkout email"
-                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                     <input
                       value={newPayMethod}
                       onChange={(e) => setNewPayMethod(e.target.value)}
                       placeholder="Payment method (manual/card)"
-                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                     <MapleSelect
                       size="sm"
@@ -926,7 +926,7 @@ export function StaffPage() {
                       value={newPayNotes}
                       onChange={(e) => setNewPayNotes(e.target.value)}
                       placeholder="Internal staff notes (manual grants do not record USD)"
-                      className="sm:col-span-2 rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      className="sm:col-span-2 rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                     <button
                       type="submit"
@@ -939,9 +939,9 @@ export function StaffPage() {
                 )}
 
                 <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-                  <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 xl:col-span-7 dark:border-white/12 dark:bg-[#2E1001]/90">
+                  <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 xl:col-span-7 dark:border-white/12 dark:bg-[#19191D]/90">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#C99B83]">
+                      <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#A5A09B]">
                         <tr>
                           <th className="px-3.5 py-2.5">Payment</th>
                           <th className="px-3.5 py-2.5">Player</th>
@@ -953,7 +953,7 @@ export function StaffPage() {
                       <tbody className="divide-y divide-slate-900/10 dark:divide-white/10">
                         {payments.length === 0 ? (
                           <tr>
-                            <td colSpan={5} className="px-4 py-8 text-center text-slate-500 dark:text-[#C99B83]">
+                            <td colSpan={5} className="px-4 py-8 text-center text-slate-500 dark:text-[#A5A09B]">
                               No payment records match your filter.
                             </td>
                           </tr>
@@ -969,15 +969,15 @@ export function StaffPage() {
                                 }}
                                 className={`cursor-pointer transition-colors ${
                                   selected
-                                    ? 'bg-[#FFF3EC] dark:bg-[#3E1603]'
-                                    : 'hover:bg-slate-50 dark:hover:bg-[#381402]/60'
+                                    ? 'bg-[#FFF3EC] dark:bg-[#19191D]'
+                                    : 'hover:bg-slate-50 dark:hover:bg-[#202024]/60'
                                 }`}
                               >
                                 <td className="px-3.5 py-2.5">
                                   <p className="font-mono font-semibold text-slate-950 dark:text-white">
                                     {p.id}
                                   </p>
-                                  <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
+                                  <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
                                     {p.provider} · {new Date(p.createdAtIso).toLocaleDateString()}
                                   </p>
                                 </td>
@@ -985,17 +985,17 @@ export function StaffPage() {
                                   <p className="font-semibold text-slate-950 dark:text-white">
                                     @{p.playerHandle}
                                   </p>
-                                  <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
+                                  <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
                                     {p.bundleName}
                                   </p>
                                 </td>
-                                <td className="px-3.5 py-2.5 text-right font-mono font-bold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
+                                <td className="px-3.5 py-2.5 text-right font-mono font-bold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
                                   {p.shardsAmount.toLocaleString()}
                                 </td>
                                 <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-slate-950 dark:text-white">
                                   {formatPaymentAmount(p)}
                                 </td>
-                                <td className="px-3.5 py-2.5 font-mono text-[11px] font-semibold uppercase text-slate-700 dark:text-[#F4D9CA]">
+                                <td className="px-3.5 py-2.5 font-mono text-[11px] font-semibold uppercase text-slate-700 dark:text-[#D2CCC6]">
                                   {p.status}
                                 </td>
                               </tr>
@@ -1007,16 +1007,16 @@ export function StaffPage() {
                   </div>
 
                   {/* Payment Detail Inspector */}
-                  <div className="rounded-xl border border-slate-900/10 bg-white/95 p-5 xl:col-span-5 dark:border-white/12 dark:bg-[#2E1001]/90">
+                  <div className="rounded-xl border border-slate-900/10 bg-white/95 p-5 xl:col-span-5 dark:border-white/12 dark:bg-[#19191D]/90">
                     {!selectedPayment ? (
-                      <p className="text-xs text-slate-500 dark:text-[#C99B83]">
+                      <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
                         Select a payment record to view full details, external transaction IDs, payer
                         email, and manage refund/completion status.
                       </p>
                     ) : (
                       <div className="space-y-4">
                         <div className="border-b border-slate-900/10 pb-3 dark:border-white/10">
-                          <p className="font-mono text-xs font-bold text-[#E25303] dark:text-[#FFB58A]">
+                          <p className="font-mono text-xs font-bold text-[#E25303] dark:text-[#F09A5A]">
                             {selectedPayment.id}
                           </p>
                           <h2 className="mt-0.5 font-display text-lg font-bold text-slate-950 dark:text-white">
@@ -1026,94 +1026,94 @@ export function StaffPage() {
 
                         <dl className="grid grid-cols-2 gap-3 text-xs">
                           <div>
-                            <dt className="text-slate-500 dark:text-[#C99B83]">Player Handle</dt>
+                            <dt className="text-slate-500 dark:text-[#A5A09B]">Player Handle</dt>
                             <dd className="font-semibold text-slate-950 dark:text-white">
                               @{selectedPayment.playerHandle}
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-slate-500 dark:text-[#C99B83]">Player User ID</dt>
-                            <dd className="font-mono text-[11px] text-slate-800 dark:text-[#F4D9CA]">
+                            <dt className="text-slate-500 dark:text-[#A5A09B]">Player User ID</dt>
+                            <dd className="font-mono text-[11px] text-slate-800 dark:text-[#D2CCC6]">
                               {selectedPayment.userId ?? '—'}
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-slate-500 dark:text-[#C99B83]">Player Email</dt>
-                            <dd className="break-all text-slate-800 dark:text-[#F4D9CA]">
+                            <dt className="text-slate-500 dark:text-[#A5A09B]">Player Email</dt>
+                            <dd className="break-all text-slate-800 dark:text-[#D2CCC6]">
                               {selectedPayment.playerEmail ?? '—'}
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-slate-500 dark:text-[#C99B83]">Payer Email</dt>
-                            <dd className="break-all text-slate-800 dark:text-[#F4D9CA]">
+                            <dt className="text-slate-500 dark:text-[#A5A09B]">Payer Email</dt>
+                            <dd className="break-all text-slate-800 dark:text-[#D2CCC6]">
                               {selectedPayment.payerEmail ?? '—'}
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-slate-500 dark:text-[#C99B83]">Amount</dt>
+                            <dt className="text-slate-500 dark:text-[#A5A09B]">Amount</dt>
                             <dd className="font-mono font-bold tabular-nums text-slate-950 dark:text-white">
                               {formatPaymentAmount(selectedPayment)}
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-slate-500 dark:text-[#C99B83]">Maple Leaf&apos;s Allocation</dt>
-                            <dd className="font-mono font-bold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
+                            <dt className="text-slate-500 dark:text-[#A5A09B]">Maple Leaf&apos;s Allocation</dt>
+                            <dd className="font-mono font-bold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
                               {selectedPayment.shardsAmount.toLocaleString()} (
                               {selectedPayment.shardsCredited ? 'credited' : 'not credited'})
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-slate-500 dark:text-[#C99B83]">Provider / Method</dt>
-                            <dd className="text-slate-800 dark:text-[#F4D9CA]">
+                            <dt className="text-slate-500 dark:text-[#A5A09B]">Provider / Method</dt>
+                            <dd className="text-slate-800 dark:text-[#D2CCC6]">
                               {selectedPayment.provider} / {selectedPayment.paymentMethod ?? '—'}
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-slate-500 dark:text-[#C99B83]">External Tx ID</dt>
-                            <dd className="font-mono text-[11px] break-all text-slate-800 dark:text-[#F4D9CA]">
+                            <dt className="text-slate-500 dark:text-[#A5A09B]">External Tx ID</dt>
+                            <dd className="font-mono text-[11px] break-all text-slate-800 dark:text-[#D2CCC6]">
                               {selectedPayment.providerTxId ?? '—'}
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-slate-500 dark:text-[#C99B83]">Verification Source</dt>
+                            <dt className="text-slate-500 dark:text-[#A5A09B]">Verification Source</dt>
                             <dd className="font-mono text-[11px] font-bold text-slate-950 dark:text-white">
                               {selectedPayment.verificationSource ?? 'staff_manual'} ·{' '}
                               {selectedPayment.deliveryStatus ?? 'pending'}
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-slate-500 dark:text-[#C99B83]">Reviewed By</dt>
-                            <dd className="font-mono text-[11px] text-slate-800 dark:text-[#F4D9CA]">
+                            <dt className="text-slate-500 dark:text-[#A5A09B]">Reviewed By</dt>
+                            <dd className="font-mono text-[11px] text-slate-800 dark:text-[#D2CCC6]">
                               {selectedPayment.reviewedByUserId ?? '—'}
                             </dd>
                           </div>
                           {selectedPayment.tebexPackageId && (
                             <div>
-                              <dt className="text-slate-500 dark:text-[#C99B83]">Tebex Package ID</dt>
-                              <dd className="font-mono text-[11px] text-slate-800 dark:text-[#F4D9CA]">
+                              <dt className="text-slate-500 dark:text-[#A5A09B]">Tebex Package ID</dt>
+                              <dd className="font-mono text-[11px] text-slate-800 dark:text-[#D2CCC6]">
                                 {selectedPayment.tebexPackageId}
                               </dd>
                             </div>
                           )}
                           {selectedPayment.tebexBasketIdent && (
                             <div>
-                              <dt className="text-slate-500 dark:text-[#C99B83]">Basket Ident</dt>
-                              <dd className="font-mono text-[11px] break-all text-slate-800 dark:text-[#F4D9CA]">
+                              <dt className="text-slate-500 dark:text-[#A5A09B]">Basket Ident</dt>
+                              <dd className="font-mono text-[11px] break-all text-slate-800 dark:text-[#D2CCC6]">
                                 {selectedPayment.tebexBasketIdent}
                               </dd>
                             </div>
                           )}
                           {selectedPayment.tebexRecurringReference && (
                             <div>
-                              <dt className="text-slate-500 dark:text-[#C99B83]">Recurring Ref</dt>
-                              <dd className="font-mono text-[11px] break-all text-slate-800 dark:text-[#F4D9CA]">
+                              <dt className="text-slate-500 dark:text-[#A5A09B]">Recurring Ref</dt>
+                              <dd className="font-mono text-[11px] break-all text-slate-800 dark:text-[#D2CCC6]">
                                 {selectedPayment.tebexRecurringReference}
                               </dd>
                             </div>
                           )}
                           <div>
-                            <dt className="text-slate-500 dark:text-[#C99B83]">Created</dt>
-                            <dd className="font-mono text-[11px] text-slate-800 dark:text-[#F4D9CA]">
+                            <dt className="text-slate-500 dark:text-[#A5A09B]">Created</dt>
+                            <dd className="font-mono text-[11px] text-slate-800 dark:text-[#D2CCC6]">
                               {new Date(selectedPayment.createdAtIso).toLocaleString()}
                             </dd>
                           </div>
@@ -1122,7 +1122,7 @@ export function StaffPage() {
                         <div>
                           <label
                             htmlFor="payment-notes-edit"
-                            className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                            className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
                           >
                             Internal Staff Notes
                           </label>
@@ -1131,7 +1131,7 @@ export function StaffPage() {
                             rows={2}
                             value={paymentNoteDraft}
                             onChange={(e) => setPaymentNoteDraft(e.target.value)}
-                            className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                            className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                           />
                         </div>
 
@@ -1164,7 +1164,7 @@ export function StaffPage() {
                                 className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold uppercase transition-colors ${
                                   selectedPayment.status === st
                                     ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
-                                    : 'border border-slate-900/12 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA]'
+                                    : 'border border-slate-900/12 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]'
                                 }`}
                               >
                                 {st}
@@ -1192,21 +1192,21 @@ export function StaffPage() {
                         if (e.key === 'Enter') void loadWebhookEvents();
                       }}
                       placeholder="Filter webhook ID, event type, tx..."
-                      className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                   </div>
                   <button
                     type="button"
                     onClick={() => void loadWebhookEvents()}
-                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
                   >
                     Filter Webhooks
                   </button>
                 </div>
 
-                <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 dark:border-white/12 dark:bg-[#2E1001]/90">
+                <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 dark:border-white/12 dark:bg-[#19191D]/90">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#C99B83]">
+                    <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#A5A09B]">
                       <tr>
                         <th className="px-3.5 py-2.5">Received</th>
                         <th className="px-3.5 py-2.5">Webhook ID / Event</th>
@@ -1218,27 +1218,27 @@ export function StaffPage() {
                     <tbody className="divide-y divide-slate-900/10 dark:divide-white/10">
                       {webhookEvents.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="px-4 py-8 text-center text-slate-500 dark:text-[#C99B83]">
+                          <td colSpan={5} className="px-4 py-8 text-center text-slate-500 dark:text-[#A5A09B]">
                             No Tebex webhook deliveries recorded yet.
                           </td>
                         </tr>
                       ) : (
                         webhookEvents.map((ev) => (
-                          <tr key={ev.id} className="hover:bg-slate-50 dark:hover:bg-[#381402]/50">
-                            <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+                          <tr key={ev.id} className="hover:bg-slate-50 dark:hover:bg-[#202024]/50">
+                            <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-[11px] text-slate-600 dark:text-[#A5A09B]">
                               {new Date(ev.receivedAtIso).toLocaleString()}
                             </td>
                             <td className="px-3.5 py-2.5">
                               <p className="font-mono font-semibold text-slate-950 dark:text-white">
                                 {ev.eventType}
                               </p>
-                              <p className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+                              <p className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
                                 {ev.id}
                               </p>
                             </td>
-                            <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-700 dark:text-[#F4D9CA]">
+                            <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-700 dark:text-[#D2CCC6]">
                               <p>{ev.tebexTransactionId ?? ev.tebexRecurringReference ?? '—'}</p>
-                              <p className="text-slate-500 dark:text-[#C99B83]">
+                              <p className="text-slate-500 dark:text-[#A5A09B]">
                                 {ev.tebexBasketIdent ?? ev.userId ?? '—'}
                               </p>
                             </td>
@@ -1246,7 +1246,7 @@ export function StaffPage() {
                               {ev.signatureValid ? 'VALID' : 'INVALID'}
                             </td>
                             <td className="px-3.5 py-2.5">
-                              <p className="font-mono text-[11px] font-semibold uppercase text-[#E25303] dark:text-[#FFB58A]">
+                              <p className="font-mono text-[11px] font-semibold uppercase text-[#E25303] dark:text-[#F09A5A]">
                                 {ev.processingStatus}
                               </p>
                               {ev.errorMessage && (
@@ -1277,21 +1277,21 @@ export function StaffPage() {
                         if (e.key === 'Enter') void loadFinancialLogs();
                       }}
                       placeholder="Filter event, source, user, product, tx..."
-                      className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                   </div>
                   <button
                     type="button"
                     onClick={() => void loadFinancialLogs()}
-                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
                   >
                     Filter Financial Logs
                   </button>
                 </div>
 
-                <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 dark:border-white/12 dark:bg-[#2E1001]/90">
+                <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 dark:border-white/12 dark:bg-[#19191D]/90">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#C99B83]">
+                    <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#A5A09B]">
                       <tr>
                         <th className="px-3.5 py-2.5">Timestamp</th>
                         <th className="px-3.5 py-2.5">Event / Source</th>
@@ -1303,33 +1303,33 @@ export function StaffPage() {
                     <tbody className="divide-y divide-slate-900/10 dark:divide-white/10">
                       {financialLogs.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="px-4 py-8 text-center text-slate-500 dark:text-[#C99B83]">
+                          <td colSpan={5} className="px-4 py-8 text-center text-slate-500 dark:text-[#A5A09B]">
                             No financial audit events recorded yet.
                           </td>
                         </tr>
                       ) : (
                         financialLogs.map((log) => (
-                          <tr key={log.id} className="hover:bg-slate-50 dark:hover:bg-[#381402]/50">
-                            <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+                          <tr key={log.id} className="hover:bg-slate-50 dark:hover:bg-[#202024]/50">
+                            <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-[11px] text-slate-600 dark:text-[#A5A09B]">
                               {new Date(log.createdAtIso).toLocaleString()}
                             </td>
                             <td className="px-3.5 py-2.5">
-                              <p className="font-mono font-semibold text-[#E25303] dark:text-[#FFB58A]">
+                              <p className="font-mono font-semibold text-[#E25303] dark:text-[#F09A5A]">
                                 {log.eventType}
                               </p>
-                              <p className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+                              <p className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
                                 {log.source} ({log.actorType})
                               </p>
                             </td>
-                            <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-800 dark:text-[#F4D9CA]">
+                            <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-800 dark:text-[#D2CCC6]">
                               <p>{log.productId ?? '—'}</p>
-                              <p className="text-slate-500 dark:text-[#C99B83]">
+                              <p className="text-slate-500 dark:text-[#A5A09B]">
                                 {log.userId ?? '—'}
                               </p>
                             </td>
-                            <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-700 dark:text-[#F4D9CA]">
+                            <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-700 dark:text-[#D2CCC6]">
                               <p>{log.tebexTransactionId ?? log.paymentRecordId ?? '—'}</p>
-                              <p className="text-slate-500 dark:text-[#C99B83]">
+                              <p className="text-slate-500 dark:text-[#A5A09B]">
                                 {log.tebexWebhookId ?? '—'}
                               </p>
                             </td>
@@ -1360,7 +1360,7 @@ export function StaffPage() {
                         if (e.key === 'Enter') void loadPlayers();
                       }}
                       placeholder="Search handle, email, Discord, MC..."
-                      className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                   </div>
                   <MapleSelect
@@ -1379,16 +1379,16 @@ export function StaffPage() {
                   <button
                     type="button"
                     onClick={() => void loadPlayers()}
-                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
                   >
                     Filter
                   </button>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-                  <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 xl:col-span-7 dark:border-white/12 dark:bg-[#2E1001]/90">
+                  <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 xl:col-span-7 dark:border-white/12 dark:bg-[#19191D]/90">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#C99B83]">
+                      <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#A5A09B]">
                         <tr>
                           <th className="px-3.5 py-2.5">Player</th>
                           <th className="px-3.5 py-2.5">Links</th>
@@ -1403,8 +1403,8 @@ export function StaffPage() {
                             onClick={() => void openPlayerDetail(pl.id)}
                             className={`cursor-pointer transition-colors ${
                               selectedPlayer?.id === pl.id
-                                ? 'bg-[#FFF3EC] dark:bg-[#3E1603]'
-                                : 'hover:bg-slate-50 dark:hover:bg-[#381402]/60'
+                                ? 'bg-[#FFF3EC] dark:bg-[#19191D]'
+                                : 'hover:bg-slate-50 dark:hover:bg-[#202024]/60'
                             }`}
                           >
                             <td className="px-3.5 py-2.5">
@@ -1415,19 +1415,19 @@ export function StaffPage() {
                                   sizeClassName="h-4 w-4"
                                 />
                               </p>
-                              <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
+                              <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
                                 {pl.minecraftUsername ? `@${pl.handle} · ` : ''}
                                 {pl.email ?? 'Microsoft OAuth'}
                               </p>
                             </td>
-                            <td className="px-3.5 py-2.5 text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+                            <td className="px-3.5 py-2.5 text-[11px] text-slate-600 dark:text-[#A5A09B]">
                               <p>MC: {pl.minecraftUsername ?? '—'}</p>
                               <p>DC: {pl.discordUsername ? `@${pl.discordUsername}` : '—'}</p>
                             </td>
-                            <td className="px-3.5 py-2.5 text-right font-mono font-bold tabular-nums text-[#E25303] dark:text-[#FFB58A]">
+                            <td className="px-3.5 py-2.5 text-right font-mono font-bold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
                               {pl.shardsBalance.toLocaleString()}
                             </td>
-                            <td className="px-3.5 py-2.5 font-mono text-[11px] uppercase text-slate-700 dark:text-[#F4D9CA]">
+                            <td className="px-3.5 py-2.5 font-mono text-[11px] uppercase text-slate-700 dark:text-[#D2CCC6]">
                               {pl.role} · {pl.accountStatus}
                             </td>
                           </tr>
@@ -1437,9 +1437,9 @@ export function StaffPage() {
                   </div>
 
                   {/* Player Detail Inspector */}
-                  <div className="rounded-xl border border-slate-900/10 bg-white/95 p-5 xl:col-span-5 dark:border-white/12 dark:bg-[#2E1001]/90">
+                  <div className="rounded-xl border border-slate-900/10 bg-white/95 p-5 xl:col-span-5 dark:border-white/12 dark:bg-[#19191D]/90">
                     {!selectedPlayer ? (
-                      <p className="text-xs text-slate-500 dark:text-[#C99B83]">
+                      <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
                         Select a player to view linked Discord/Minecraft profiles, moderate status,
                         toggle beta access, manage Maple+, adjust Maple Leaf&apos;s, or revoke
                         sessions.
@@ -1459,7 +1459,7 @@ export function StaffPage() {
                                 sizeClassName="h-5 w-5"
                               />
                             </h2>
-                            <p className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+                            <p className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
                               @{selectedPlayer.handle} · {selectedPlayer.id} ·{' '}
                               {selectedPlayer.activeSessionsCount} active sessions
                             </p>
@@ -1484,7 +1484,7 @@ export function StaffPage() {
                               className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold uppercase ${
                                 selectedPlayer.accountStatus === st
                                   ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
-                                  : 'border border-slate-900/12 bg-slate-100 text-slate-700 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA]'
+                                  : 'border border-slate-900/12 bg-slate-100 text-slate-700 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]'
                               }`}
                             >
                               {st}
@@ -1492,10 +1492,10 @@ export function StaffPage() {
                           ))}
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-900/10 bg-slate-50 p-3 text-xs dark:border-white/10 dark:bg-[#160701]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-900/10 bg-slate-50 p-3 text-xs dark:border-white/10 dark:bg-[#141416]">
                           <div>
                             <p className="font-bold text-slate-950 dark:text-white">Beta Access</p>
-                            <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
+                            <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
                               {selectedPlayer.betaAccess ? 'Authorized Beta Tester' : 'Standard Player'}
                             </p>
                           </div>
@@ -1505,7 +1505,7 @@ export function StaffPage() {
                             onClick={() =>
                               void handleUpdatePlayer({betaAccess: !selectedPlayer.betaAccess})
                             }
-                            className="rounded-lg border border-slate-900/15 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+                            className="rounded-lg border border-slate-900/15 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
                           >
                             {selectedPlayer.betaAccess ? 'Revoke Beta' : 'Grant Beta'}
                           </button>
@@ -1513,7 +1513,7 @@ export function StaffPage() {
 
                         {account.role === 'admin' && (
                           <div>
-                            <label className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]">
+                            <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
                               Staff Role
                             </label>
                             <div className="mt-1.5 grid grid-cols-4 gap-1.5">
@@ -1527,7 +1527,7 @@ export function StaffPage() {
                                     className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold uppercase ${
                                       selectedPlayer.role === r
                                         ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
-                                        : 'border border-slate-900/12 bg-slate-100 text-slate-700 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA]'
+                                        : 'border border-slate-900/12 bg-slate-100 text-slate-700 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]'
                                     }`}
                                   >
                                     {r}
@@ -1545,7 +1545,7 @@ export function StaffPage() {
                                 <Crown className="h-3.5 w-3.5 text-amber-600 dark:text-amber-300" />
                                 <span>Maple+ Membership</span>
                               </p>
-                              <p className="mt-0.5 text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+                              <p className="mt-0.5 text-[11px] text-slate-600 dark:text-[#A5A09B]">
                                 {(selectedPlayer.maplePlus || selectedPlayer.maplePlusActive) &&
                                 selectedPlayer.maplePlusExpiresAtIso
                                   ? `Active (${selectedPlayer.maplePlusPlanId?.toUpperCase() ?? 'PLUS'}) until ${new Date(selectedPlayer.maplePlusExpiresAtIso).toLocaleDateString()}`
@@ -1558,7 +1558,7 @@ export function StaffPage() {
                               type="button"
                               disabled={busy}
                               onClick={() => void handleUpdatePlayer({maplePlusAction: 'grant_3m'})}
-                              className="rounded-lg border border-amber-600/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-400/30 dark:bg-[#381402] dark:text-amber-200"
+                              className="rounded-lg border border-amber-600/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-400/30 dark:bg-[#202024] dark:text-amber-200"
                             >
                               Grant 3M
                             </button>
@@ -1566,7 +1566,7 @@ export function StaffPage() {
                               type="button"
                               disabled={busy}
                               onClick={() => void handleUpdatePlayer({maplePlusAction: 'grant_6m'})}
-                              className="rounded-lg border border-amber-600/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-400/30 dark:bg-[#381402] dark:text-amber-200"
+                              className="rounded-lg border border-amber-600/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-400/30 dark:bg-[#202024] dark:text-amber-200"
                             >
                               Grant 6M
                             </button>
@@ -1574,7 +1574,7 @@ export function StaffPage() {
                               type="button"
                               disabled={busy}
                               onClick={() => void handleUpdatePlayer({maplePlusAction: 'grant_12m'})}
-                              className="rounded-lg border border-amber-600/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-400/30 dark:bg-[#381402] dark:text-amber-200"
+                              className="rounded-lg border border-amber-600/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-400/30 dark:bg-[#202024] dark:text-amber-200"
                             >
                               Grant 12M
                             </button>
@@ -1591,9 +1591,9 @@ export function StaffPage() {
                           </div>
                         </div>
 
-                        <div className="rounded-lg border border-slate-900/10 bg-slate-50 p-3 text-xs dark:border-white/10 dark:bg-[#160701]">
+                        <div className="rounded-lg border border-slate-900/10 bg-slate-50 p-3 text-xs dark:border-white/10 dark:bg-[#141416]">
                           <p className="flex items-center gap-1.5 font-bold text-slate-950 dark:text-white">
-                            <Coins className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FFB58A]" />
+                            <Coins className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" />
                             <span>
                               Adjust Maple Leaf&apos;s (Current: {selectedPlayer.shardsBalance.toLocaleString()})
                             </span>
@@ -1604,14 +1604,14 @@ export function StaffPage() {
                               value={shardsDeltaInput}
                               onChange={(e) => setShardsDeltaInput(e.target.value)}
                               placeholder="Delta (e.g. 500 or -250)"
-                              className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#220B02] dark:text-white"
+                              className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
                             />
                             <input
                               type="text"
                               value={shardsReasonInput}
                               onChange={(e) => setShardsReasonInput(e.target.value)}
                               placeholder="Reason logged to payment ledger"
-                              className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-950 dark:border-white/15 dark:bg-[#220B02] dark:text-white"
+                              className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
                             />
                             <button
                               type="button"
@@ -1634,7 +1634,7 @@ export function StaffPage() {
                                 <p className="font-bold text-red-700 dark:text-red-300">
                                   Reset Balance to Zero
                                 </p>
-                                <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
+                                <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
                                   Current balance:{' '}
                                   <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
                                     {selectedPlayer.shardsBalance.toLocaleString()} Maple Leaf&apos;s
@@ -1661,7 +1661,7 @@ export function StaffPage() {
                         <div>
                           <label
                             htmlFor="player-staff-note"
-                            className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                            className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
                           >
                             Internal Moderation Note
                           </label>
@@ -1671,13 +1671,13 @@ export function StaffPage() {
                               value={playerNoteDraft}
                               onChange={(e) => setPlayerNoteDraft(e.target.value)}
                               placeholder="Internal staff note..."
-                              className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                              className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                             />
                             <button
                               type="button"
                               disabled={busy}
                               onClick={() => void handleUpdatePlayer({staffNote: playerNoteDraft})}
-                              className="shrink-0 rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 dark:border-white/15 dark:bg-[#381402] dark:text-white"
+                              className="shrink-0 rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 dark:border-white/15 dark:bg-[#202024] dark:text-white"
                             >
                               Save Note
                             </button>
@@ -1693,17 +1693,17 @@ export function StaffPage() {
                               {selectedPlayer.auditLogs.slice(0, 5).map((log) => (
                                 <li
                                   key={log.id}
-                                  className="rounded-lg border border-slate-900/10 bg-slate-50 px-2.5 py-2 dark:border-white/10 dark:bg-[#160701]"
+                                  className="rounded-lg border border-slate-900/10 bg-slate-50 px-2.5 py-2 dark:border-white/10 dark:bg-[#141416]"
                                 >
                                   <div className="flex items-center justify-between gap-2 font-mono">
                                     <span className="font-semibold text-red-700 dark:text-red-300">
                                       -{log.amountRemoved.toLocaleString()} Maple Leaf&apos;s ({log.previousBalance.toLocaleString()} → {log.newBalance.toLocaleString()})
                                     </span>
-                                    <span className="text-slate-500 dark:text-[#C99B83]">
+                                    <span className="text-slate-500 dark:text-[#A5A09B]">
                                       by @{log.actorHandle}
                                     </span>
                                   </div>
-                                  <p className="mt-0.5 text-slate-600 dark:text-[#E8C5B3]">
+                                  <p className="mt-0.5 text-slate-600 dark:text-[#A5A09B]">
                                     {log.reason ?? 'No reason provided'} ·{' '}
                                     {new Date(log.createdAtIso).toLocaleString()}
                                   </p>
@@ -1732,7 +1732,7 @@ export function StaffPage() {
                         if (e.key === 'Enter') void loadTickets();
                       }}
                       placeholder="Search ticket ID, email, subject..."
-                      className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                   </div>
                   <MapleSelect
@@ -1752,16 +1752,16 @@ export function StaffPage() {
                   <button
                     type="button"
                     onClick={() => void loadTickets()}
-                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
                   >
                     Filter
                   </button>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-                  <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 xl:col-span-6 dark:border-white/12 dark:bg-[#2E1001]/90">
+                  <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 xl:col-span-6 dark:border-white/12 dark:bg-[#19191D]/90">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#C99B83]">
+                      <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#A5A09B]">
                         <tr>
                           <th className="px-3.5 py-2.5">Ticket</th>
                           <th className="px-3.5 py-2.5">Requester</th>
@@ -1771,7 +1771,7 @@ export function StaffPage() {
                       <tbody className="divide-y divide-slate-900/10 dark:divide-white/10">
                         {tickets.length === 0 ? (
                           <tr>
-                            <td colSpan={3} className="px-4 py-8 text-center text-slate-500 dark:text-[#C99B83]">
+                            <td colSpan={3} className="px-4 py-8 text-center text-slate-500 dark:text-[#A5A09B]">
                               No support tickets found.
                             </td>
                           </tr>
@@ -1785,12 +1785,12 @@ export function StaffPage() {
                               }}
                               className={`cursor-pointer transition-colors ${
                                 selectedTicket?.id === t.id
-                                  ? 'bg-[#FFF3EC] dark:bg-[#3E1603]'
-                                  : 'hover:bg-slate-50 dark:hover:bg-[#381402]/60'
+                                  ? 'bg-[#FFF3EC] dark:bg-[#19191D]'
+                                  : 'hover:bg-slate-50 dark:hover:bg-[#202024]/60'
                               }`}
                             >
                               <td className="px-3.5 py-2.5">
-                                <p className="font-mono font-bold text-[#E25303] dark:text-[#FFB58A]">
+                                <p className="font-mono font-bold text-[#E25303] dark:text-[#F09A5A]">
                                   {t.id}
                                 </p>
                                 <p className="font-semibold text-slate-950 dark:text-white">
@@ -1798,12 +1798,12 @@ export function StaffPage() {
                                 </p>
                               </td>
                               <td className="px-3.5 py-2.5">
-                                <p className="text-slate-800 dark:text-[#F4D9CA]">{t.senderName}</p>
-                                <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
+                                <p className="text-slate-800 dark:text-[#D2CCC6]">{t.senderName}</p>
+                                <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
                                   {t.senderEmail}
                                 </p>
                               </td>
-                              <td className="px-3.5 py-2.5 font-mono text-[11px] font-semibold uppercase text-slate-700 dark:text-[#F4D9CA]">
+                              <td className="px-3.5 py-2.5 font-mono text-[11px] font-semibold uppercase text-slate-700 dark:text-[#D2CCC6]">
                                 {t.status}
                               </td>
                             </tr>
@@ -1814,9 +1814,9 @@ export function StaffPage() {
                   </div>
 
                   {/* Ticket Detail + SMTP Email Reply */}
-                  <div className="rounded-xl border border-slate-900/10 bg-white/95 p-5 xl:col-span-6 dark:border-white/12 dark:bg-[#2E1001]/90">
+                  <div className="rounded-xl border border-slate-900/10 bg-white/95 p-5 xl:col-span-6 dark:border-white/12 dark:bg-[#19191D]/90">
                     {!selectedTicket ? (
-                      <p className="text-xs text-slate-500 dark:text-[#C99B83]">
+                      <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
                         Select a support ticket to inspect the full message, update status, or send
                         an official Maple Support email reply.
                       </p>
@@ -1824,10 +1824,10 @@ export function StaffPage() {
                       <div className="space-y-4">
                         <div className="border-b border-slate-900/10 pb-3 dark:border-white/10">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-xs font-bold text-[#E25303] dark:text-[#FFB58A]">
+                            <span className="font-mono text-xs font-bold text-[#E25303] dark:text-[#F09A5A]">
                               {selectedTicket.id} · {selectedTicket.category}
                             </span>
-                            <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-[#C99B83]">
+                            <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-[#A5A09B]">
                               <CheckCircle2 className="h-3.5 w-3.5" />
                               {selectedTicket.emailDelivered ? 'Inbox delivered' : 'Queued'}
                             </span>
@@ -1835,12 +1835,12 @@ export function StaffPage() {
                           <h2 className="mt-1 font-display text-base font-bold text-slate-950 dark:text-white">
                             {selectedTicket.subject}
                           </h2>
-                          <p className="mt-0.5 text-xs text-slate-600 dark:text-[#E8C5B3]">
+                          <p className="mt-0.5 text-xs text-slate-600 dark:text-[#A5A09B]">
                             From: {selectedTicket.senderName} ({selectedTicket.senderEmail})
                           </p>
                         </div>
 
-                        <div className="rounded-lg border border-slate-900/10 bg-slate-50 p-3 text-xs leading-relaxed whitespace-pre-wrap text-slate-800 dark:border-white/10 dark:bg-[#160701] dark:text-[#F4D9CA]">
+                        <div className="rounded-lg border border-slate-900/10 bg-slate-50 p-3 text-xs leading-relaxed whitespace-pre-wrap text-slate-800 dark:border-white/10 dark:bg-[#141416] dark:text-[#D2CCC6]">
                           {selectedTicket.message}
                         </div>
 
@@ -1856,7 +1856,7 @@ export function StaffPage() {
                               className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold uppercase ${
                                 selectedTicket.status === st
                                   ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
-                                  : 'border border-slate-900/12 bg-slate-100 text-slate-700 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA]'
+                                  : 'border border-slate-900/12 bg-slate-100 text-slate-700 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]'
                               }`}
                             >
                               {st.replace('_', ' ')}
@@ -1867,7 +1867,7 @@ export function StaffPage() {
                         <form onSubmit={(e) => void handleSendTicketReply(e)} className="space-y-3 border-t border-slate-900/10 pt-3 dark:border-white/10">
                           <label
                             htmlFor="staff-ticket-reply"
-                            className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                            className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
                           >
                             Reply via Email to {selectedTicket.senderEmail}
                           </label>
@@ -1878,7 +1878,7 @@ export function StaffPage() {
                             value={replyMessageDraft}
                             onChange={(e) => setReplyMessageDraft(e.target.value)}
                             placeholder="Write your official response..."
-                            className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                            className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                           />
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <MapleSelect
@@ -1923,21 +1923,21 @@ export function StaffPage() {
                         if (e.key === 'Enter') void loadAuditLogs();
                       }}
                       placeholder="Filter by admin, player, reason, ID..."
-                      className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                   </div>
                   <button
                     type="button"
                     onClick={() => void loadAuditLogs()}
-                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
                   >
                     Filter Audit Logs
                   </button>
                 </div>
 
-                <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 dark:border-white/12 dark:bg-[#2E1001]/90">
+                <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 dark:border-white/12 dark:bg-[#19191D]/90">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#C99B83]">
+                    <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#A5A09B]">
                       <tr>
                         <th className="px-3.5 py-2.5">Timestamp</th>
                         <th className="px-3.5 py-2.5">Administrator</th>
@@ -1954,15 +1954,15 @@ export function StaffPage() {
                         <tr>
                           <td
                             colSpan={8}
-                            className="px-4 py-8 text-center text-slate-500 dark:text-[#C99B83]"
+                            className="px-4 py-8 text-center text-slate-500 dark:text-[#A5A09B]"
                           >
                             No admin audit log entries recorded yet.
                           </td>
                         </tr>
                       ) : (
                         auditLogs.map((log) => (
-                          <tr key={log.id} className="hover:bg-slate-50 dark:hover:bg-[#381402]/50">
-                            <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+                          <tr key={log.id} className="hover:bg-slate-50 dark:hover:bg-[#202024]/50">
+                            <td className="whitespace-nowrap px-3.5 py-2.5 font-mono text-[11px] text-slate-600 dark:text-[#A5A09B]">
                               {new Date(log.createdAtIso).toLocaleString()}
                             </td>
                             <td className="px-3.5 py-2.5 font-semibold text-slate-950 dark:text-white">
@@ -1971,10 +1971,10 @@ export function StaffPage() {
                             <td className="px-3.5 py-2.5 font-semibold text-slate-950 dark:text-white">
                               @{log.targetHandle}
                             </td>
-                            <td className="px-3.5 py-2.5 font-mono text-[11px] uppercase text-[#E25303] dark:text-[#FFB58A]">
+                            <td className="px-3.5 py-2.5 font-mono text-[11px] uppercase text-[#E25303] dark:text-[#F09A5A]">
                               {log.actionType}
                             </td>
-                            <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-slate-800 dark:text-[#F4D9CA]">
+                            <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-slate-800 dark:text-[#D2CCC6]">
                               {log.previousBalance.toLocaleString()}
                             </td>
                             <td className="px-3.5 py-2.5 text-right font-mono font-bold tabular-nums text-red-700 dark:text-red-300">
@@ -1983,7 +1983,7 @@ export function StaffPage() {
                             <td className="px-3.5 py-2.5 text-right font-mono font-bold tabular-nums text-slate-950 dark:text-white">
                               {log.newBalance.toLocaleString()}
                             </td>
-                            <td className="px-3.5 py-2.5 text-slate-600 dark:text-[#E8C5B3]">
+                            <td className="px-3.5 py-2.5 text-slate-600 dark:text-[#A5A09B]">
                               {log.reason ?? '—'}
                             </td>
                           </tr>
@@ -1996,11 +1996,11 @@ export function StaffPage() {
             )}
             {section === 'access' && (
               <div className="space-y-4">
-                <div className="rounded-xl border border-slate-900/10 bg-white/95 p-5 dark:border-white/12 dark:bg-[#2E1001]/90">
+                <div className="rounded-xl border border-slate-900/10 bg-white/95 p-5 dark:border-white/12 dark:bg-[#19191D]/90">
                   <h2 className="font-display text-base font-bold text-slate-950 dark:text-white">
                     Grant Panel Access by Email
                   </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
                     Panel access is hidden from ordinary players and granted exclusively to emails
                     added here. Existing accounts with that email receive immediate access; new
                     registrations receive it automatically.
@@ -2015,7 +2015,7 @@ export function StaffPage() {
                       value={accessEmailInput}
                       onChange={(e) => setAccessEmailInput(e.target.value)}
                       placeholder="member@example.com"
-                      className="min-w-[240px] flex-1 rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                      className="min-w-[240px] flex-1 rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                     <MapleSelect
                       size="sm"
@@ -2046,7 +2046,7 @@ export function StaffPage() {
                 </div>
 
                 {rootAccessEmails.length > 0 && (
-                  <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 text-xs dark:border-white/12 dark:bg-[#2E1001]/90">
+                  <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 text-xs dark:border-white/12 dark:bg-[#19191D]/90">
                     <p className="font-bold text-slate-950 dark:text-white">
                       Root Admin Emails (Configured)
                     </p>
@@ -2054,7 +2054,7 @@ export function StaffPage() {
                       {rootAccessEmails.map((em) => (
                         <span
                           key={em}
-                          className="rounded-lg border border-slate-900/10 bg-slate-50 px-2.5 py-1 font-mono text-[11px] text-slate-700 dark:border-white/10 dark:bg-[#160701] dark:text-[#F4D9CA]"
+                          className="rounded-lg border border-slate-900/10 bg-slate-50 px-2.5 py-1 font-mono text-[11px] text-slate-700 dark:border-white/10 dark:bg-[#141416] dark:text-[#D2CCC6]"
                         >
                           {em}
                         </span>
@@ -2063,9 +2063,9 @@ export function StaffPage() {
                   </div>
                 )}
 
-                <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 dark:border-white/12 dark:bg-[#2E1001]/90">
+                <div className="overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 dark:border-white/12 dark:bg-[#19191D]/90">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#C99B83]">
+                    <thead className="border-b border-slate-900/10 text-[11px] uppercase tracking-wider text-slate-500 dark:border-white/10 dark:text-[#A5A09B]">
                       <tr>
                         <th className="px-3.5 py-2.5">Email</th>
                         <th className="px-3.5 py-2.5">Account</th>
@@ -2079,7 +2079,7 @@ export function StaffPage() {
                         <tr>
                           <td
                             colSpan={5}
-                            className="px-4 py-8 text-center text-slate-500 dark:text-[#C99B83]"
+                            className="px-4 py-8 text-center text-slate-500 dark:text-[#A5A09B]"
                           >
                             No additional emails have been granted Panel access yet.
                           </td>
@@ -2092,18 +2092,18 @@ export function StaffPage() {
                           return (
                             <tr
                               key={entry.email}
-                              className="hover:bg-slate-50 dark:hover:bg-[#381402]/50"
+                              className="hover:bg-slate-50 dark:hover:bg-[#202024]/50"
                             >
                               <td className="px-3.5 py-2.5 font-mono text-slate-950 dark:text-white">
                                 {entry.email}
                               </td>
-                              <td className="px-3.5 py-2.5 text-slate-600 dark:text-[#E8C5B3]">
+                              <td className="px-3.5 py-2.5 text-slate-600 dark:text-[#A5A09B]">
                                 {entry.linkedHandle ? `@${entry.linkedHandle}` : 'Pending signup'}
                               </td>
-                              <td className="px-3.5 py-2.5 font-mono text-[11px] font-semibold uppercase text-[#E25303] dark:text-[#FFB58A]">
+                              <td className="px-3.5 py-2.5 font-mono text-[11px] font-semibold uppercase text-[#E25303] dark:text-[#F09A5A]">
                                 {entry.role}
                               </td>
-                              <td className="px-3.5 py-2.5 text-slate-600 dark:text-[#E8C5B3]">
+                              <td className="px-3.5 py-2.5 text-slate-600 dark:text-[#A5A09B]">
                                 @{entry.grantedByHandle} ·{' '}
                                 {new Date(entry.createdAtIso).toLocaleDateString()}
                               </td>
@@ -2159,7 +2159,7 @@ export function StaffPage() {
                   >
                     Clear All Maple Leaf&apos;s
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-[#C99B83]">
+                  <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
                     Target account: <strong className="font-mono">@{selectedPlayer.handle}</strong>
                   </p>
                 </div>
@@ -2172,7 +2172,7 @@ export function StaffPage() {
                   setClearModalOpen(false);
                   clearTriggerRef.current?.focus();
                 }}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-[#C99B83] dark:hover:bg-[#381402] dark:hover:text-white"
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-[#A5A09B] dark:hover:bg-[#202024] dark:hover:text-white"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -2180,13 +2180,13 @@ export function StaffPage() {
 
             <div className="mt-4 rounded-xl border border-red-500/25 bg-red-50/80 p-3.5 text-xs dark:border-red-400/25 dark:bg-red-950/35">
               <div className="flex items-center justify-between">
-                <span className="text-slate-600 dark:text-[#E8C5B3]">Current Balance</span>
+                <span className="text-slate-600 dark:text-[#A5A09B]">Current Balance</span>
                 <span className="font-mono font-extrabold tabular-nums text-slate-950 dark:text-white">
                   {selectedPlayer.shardsBalance.toLocaleString()} Maple Leaf&apos;s
                 </span>
               </div>
               <div className="mt-1.5 flex items-center justify-between">
-                <span className="text-slate-600 dark:text-[#E8C5B3]">Balance After Clearing</span>
+                <span className="text-slate-600 dark:text-[#A5A09B]">Balance After Clearing</span>
                 <span className="font-mono font-extrabold tabular-nums text-red-700 dark:text-red-300">
                   0 Maple Leaf&apos;s
                 </span>
@@ -2201,7 +2201,7 @@ export function StaffPage() {
               <div>
                 <label
                   htmlFor="clear-shards-reason"
-                  className="block text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]"
+                  className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
                 >
                   Audit Reason <span className="font-normal opacity-75">(optional)</span>
                 </label>
@@ -2212,7 +2212,7 @@ export function StaffPage() {
                   value={clearReasonInput}
                   onChange={(e) => setClearReasonInput(e.target.value)}
                   placeholder="e.g. Chargeback reversal or moderation reset"
-                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                 />
               </div>
 
@@ -2225,7 +2225,7 @@ export function StaffPage() {
                     setClearModalOpen(false);
                     clearTriggerRef.current?.focus();
                   }}
-                  className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#381402] dark:text-[#F4D9CA]"
+                  className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
                 >
                   Cancel
                 </button>
