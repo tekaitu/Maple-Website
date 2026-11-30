@@ -1419,19 +1419,22 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
     await runMigrations(db);
     await ensureSupportSeeded(db);
 
-    // Simulate legacy bloated template row and re-verify migration 0014 cleans it up
+    // Simulate legacy bloated template row and re-verify migrations 0014 + 0015 clean it up
     await db.execute(
       `UPDATE support_email_templates
        SET body_template = 'Hello {{customer_name}},\n\n{{agent_name}} replied to your ticket:\n\n"{{reply_message}}"\n\nYou can view the full conversation at:\n{{ticket_url}}'
        WHERE template_key = 'agent_public_reply'`,
     );
-    await db.execute(`DELETE FROM schema_migrations WHERE version = '0014'`);
+    await db.execute(`DELETE FROM schema_migrations WHERE version IN ('0014', '0015')`);
     await runMigrations(db);
 
     const cleanedTpl = await db.queryOne<{body_template: string}>(
       `SELECT body_template FROM support_email_templates WHERE template_key = 'agent_public_reply'`,
     );
-    assert.equal(cleanedTpl?.body_template, '{{reply_message}}');
+    assert.ok(cleanedTpl?.body_template.includes('{{reply_message}}'));
+    assert.ok(cleanedTpl?.body_template.includes('Hello {{customer_name}}'));
+    assert.ok(cleanedTpl?.body_template.includes('Need to add more details?'));
+    assert.doesNotMatch(cleanedTpl?.body_template ?? '', /You can view the full conversation/i);
 
     const capturedTemplates: {
       templateKey: string;
@@ -1528,8 +1531,9 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
       assert.ok(previewHtml.length > 200);
 
       for (const html of [replyDispatch.html, previewHtml]) {
-        // 1. Uses real Maple logo asset, NOT orange 'M' badge
-        assert.match(html, /<img[^>]+src="http:\/\/127\.0\.0\.1:3000\/favicon-64x64\.png"/);
+        // 1. Uses real Maple logo asset centered directly on the header without a square box
+        assert.match(html, /<img[^>]+src="http:\/\/127\.0\.0\.1:3000\/favicon-64x64\.png"[^>]*margin:0 auto/);
+        assert.doesNotMatch(html, /background-color:#2A1208|border:1px solid #5B2912/i);
         assert.doesNotMatch(html, />\s*M\s*<\/div>/);
 
         // 2. Gray reply box exists and contains ONLY escaped multiline reply
@@ -1539,7 +1543,8 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
         assert.ok(boxInner.includes('Hi there! Line one of the fix.<br /><br />Second line with &lt;script&gt;safe&lt;/script&gt; &amp; details.'));
         assert.doesNotMatch(boxInner, /Hello/i);
         assert.doesNotMatch(boxInner, /EmailCustomer|@EmailAdmin/i);
-        assert.doesNotMatch(boxInner, /support request has been updated/i);
+        assert.doesNotMatch(boxInner, /support request/i);
+        assert.doesNotMatch(boxInner, /Need to add more details/i);
         assert.doesNotMatch(boxInner, /View Ticket in Maple Support/i);
         assert.doesNotMatch(boxInner, /Ticket #/i);
         assert.doesNotMatch(boxInner, /<script>/i);
@@ -1547,12 +1552,13 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
         // Reply text appears exactly once in the email
         assert.equal(html.split('Line one of the fix.').length - 1, 1);
 
-        // 3. Correct outer section ordering
+        // 3. Correct outer section ordering (above -> gray box -> below -> CTA -> fallback -> security)
         const idxLogo = html.indexOf('/favicon-64x64.png');
         const idxSubject = html.indexOf('<h1');
         const idxGreeting = html.indexOf('Hello <strong');
         const idxNotice = html.indexOf('has received a new reply');
         const idxBox = html.indexOf('data-maple-reply-box="true"');
+        const idxBelow = html.indexOf('Need to add more details?');
         const idxButton = html.indexOf('View Ticket in Maple Support');
         const idxFallback = html.indexOf('Button not working? Copy and paste this link:');
         const idxSecurity = html.indexOf('You can reply directly in Maple Support');
@@ -1561,7 +1567,8 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
         assert.ok(idxSubject < idxGreeting);
         assert.ok(idxGreeting < idxNotice);
         assert.ok(idxNotice < idxBox);
-        assert.ok(idxBox < idxButton);
+        assert.ok(idxBox < idxBelow);
+        assert.ok(idxBelow < idxButton);
         assert.ok(idxButton < idxFallback);
         assert.ok(idxFallback < idxSecurity);
       }
@@ -1570,7 +1577,79 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
       const createdDispatch = capturedTemplates.find((c) => c.templateKey === 'ticket_created');
       assert.ok(createdDispatch && createdDispatch.html.includes('View Ticket in Maple Support'));
 
-      // Direct helper sendSupportReplyEmail also obeys gray-box rule
+      // 4. Admin customizes text ABOVE and BELOW {{reply_message}} and previews + sends a real reply
+      const customBodyTemplate = [
+        'Hi {{customer_name}},',
+        '',
+        'Custom intro above box for {{ticket_id}} from {{agent_name}}:',
+        '',
+        '{{reply_message}}',
+        '',
+        'Custom closing note below the gray reply box.',
+      ].join('\n');
+
+      const updateTplRes = await apiFetch(base, adminJar, '/api/v1/support/admin/email-templates', {
+        method: 'PUT',
+        body: JSON.stringify({
+          templateKey: 'agent_public_reply',
+          subjectTemplate: '[Maple Support · {{ticket_id}}] Custom Header Reply',
+          bodyTemplate: customBodyTemplate,
+          isEnabled: true,
+        }),
+      });
+      assert.equal(updateTplRes.status, 200);
+
+      capturedTemplates.length = 0;
+      const customReplyText = 'Only this reply text belongs inside the gray box.';
+      const secondReplyRes = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/support/agent/tickets/${encodeURIComponent(ticketId)}/reply`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            visibility: 'public',
+            body: customReplyText,
+          }),
+        },
+      );
+      assert.equal(secondReplyRes.status, 200);
+      const customDispatch = capturedTemplates.find((c) => c.templateKey === 'agent_public_reply');
+      assert.ok(customDispatch, 'Customized agent_public_reply should be dispatched');
+
+      const customBox = customDispatch.html.match(/<div data-maple-reply-box="true"[^>]*>([\s\S]*?)<\/div>/);
+      assert.ok(customBox);
+      assert.equal(customBox[1].trim(), customReplyText);
+      assert.doesNotMatch(customBox[1], /Custom intro above box|Custom closing note/i);
+
+      const idxCustomAbove = customDispatch.html.indexOf('Custom intro above box for');
+      const idxCustomBox = customDispatch.html.indexOf('data-maple-reply-box="true"');
+      const idxCustomBelow = customDispatch.html.indexOf('Custom closing note below the gray reply box.');
+      const idxCustomBtn = customDispatch.html.indexOf('View Ticket in Maple Support');
+      assert.ok(idxCustomAbove > -1 && idxCustomAbove < idxCustomBox);
+      assert.ok(idxCustomBox < idxCustomBelow);
+      assert.ok(idxCustomBelow < idxCustomBtn);
+
+      // Live draft overrides in Test & Preview endpoint also render above/below immediately
+      const draftTestRes = await apiFetch(base, adminJar, '/api/v1/support/admin/email-templates/test', {
+        method: 'POST',
+        body: JSON.stringify({
+          templateKey: 'agent_public_reply',
+          toEmail: 'emailcust@example.com',
+          subjectTemplate: '[Maple Support · {{ticket_id}}] Unsaved Draft Preview',
+          bodyTemplate: 'Dear {{customer_name}},\n\nDraft above text.\n\n{{reply_message}}\n\nDraft below text.',
+          replyMessage: 'Draft reply message line.',
+        }),
+      });
+      assert.equal(draftTestRes.status, 200);
+      const draftHtml = String(draftTestRes.json.previewHtml ?? '');
+      const draftBox = draftHtml.match(/<div data-maple-reply-box="true"[^>]*>([\s\S]*?)<\/div>/);
+      assert.ok(draftBox);
+      assert.equal(draftBox[1].trim(), 'Draft reply message line.');
+      assert.ok(draftHtml.indexOf('Draft above text.') < draftHtml.indexOf('data-maple-reply-box="true"'));
+      assert.ok(draftHtml.indexOf('data-maple-reply-box="true"') < draftHtml.indexOf('Draft below text.'));
+
+      // Direct helper sendSupportReplyEmail also obeys gray-box rule & unboxed logo
       let directHtml = '';
       await sendSupportReplyEmail(
         cfg,
@@ -1592,6 +1671,7 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
       assert.ok(directBox);
       assert.equal(directBox[1].trim(), 'Direct line 1<br />Direct line 2');
       assert.ok(directHtml.includes('/favicon-64x64.png'));
+      assert.doesNotMatch(directHtml, /background-color:#2A1208|border:1px solid #5B2912/i);
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }

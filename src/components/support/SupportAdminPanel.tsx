@@ -205,6 +205,25 @@ type DeleteResourceTarget =
   | {type: 'subcategory'; id: string; name: string}
   | {type: 'custom_field'; id: string; name: string};
 
+const REPLY_PLACEHOLDER_REGEX = /\{\{\s*reply_message\s*\}\}/;
+
+function splitReplyTemplate(body: string): {above: string; below: string} {
+  const match = REPLY_PLACEHOLDER_REGEX.exec(body);
+  if (!match) {
+    return {above: body.trim(), below: ''};
+  }
+  const above = body.slice(0, match.index).trim();
+  const below = body
+    .slice(match.index + match[0].length)
+    .replace(/\{\{\s*reply_message\s*\}\}/g, '')
+    .trim();
+  return {above, below};
+}
+
+function composeReplyTemplate(above: string, below: string): string {
+  return [above.trim(), '{{reply_message}}', below.trim()].filter(Boolean).join('\n\n');
+}
+
 export function SupportAdminPanel({
   onConfigChanged,
 }: {
@@ -318,6 +337,8 @@ export function SupportAdminPanel({
   const [selectedTplKey, setSelectedTplKey] = useState('');
   const [tplSubject, setTplSubject] = useState('');
   const [tplBody, setTplBody] = useState('');
+  const [tplReplyAbove, setTplReplyAbove] = useState('');
+  const [tplReplyBelow, setTplReplyBelow] = useState('');
   const [tplEnabled, setTplEnabled] = useState(true);
   const [testEmailTo, setTestEmailTo] = useState('');
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
@@ -374,6 +395,9 @@ export function SupportAdminPanel({
       setSelectedTplKey(activeTpl.templateKey);
       setTplSubject(activeTpl.subjectTemplate);
       setTplBody(activeTpl.bodyTemplate);
+      const split = splitReplyTemplate(activeTpl.bodyTemplate);
+      setTplReplyAbove(split.above);
+      setTplReplyBelow(split.below);
       setTplEnabled(activeTpl.isEnabled);
     }
 
@@ -931,6 +955,8 @@ export function SupportAdminPanel({
       body: JSON.stringify({
         templateKey: selectedTplKey,
         toEmail: recipient,
+        subjectTemplate: tplSubject,
+        bodyTemplate: tplBody,
       }),
     });
     setSendingTestEmail(false);
@@ -2465,6 +2491,9 @@ export function SupportAdminPanel({
                     setSelectedTplKey(tpl.templateKey);
                     setTplSubject(tpl.subjectTemplate);
                     setTplBody(tpl.bodyTemplate);
+                    const split = splitReplyTemplate(tpl.bodyTemplate);
+                    setTplReplyAbove(split.above);
+                    setTplReplyBelow(split.below);
                     setTplEnabled(tpl.isEnabled);
                   }}
                   className={`w-full rounded-lg px-3 py-2 text-left text-xs transition-colors ${
@@ -2514,18 +2543,69 @@ export function SupportAdminPanel({
                   className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
-                  Body Template
-                </label>
-                <textarea
-                  required
-                  rows={8}
-                  value={tplBody}
-                  onChange={(e) => setTplBody(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 p-3 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
-                />
-              </div>
+              {selectedTplKey === 'agent_public_reply' || REPLY_PLACEHOLDER_REGEX.test(tplBody) ? (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                      Content Above Reply Box (Greeting &amp; Update Intro)
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={tplReplyAbove}
+                      onChange={(e) => {
+                        const nextAbove = e.target.value;
+                        setTplReplyAbove(nextAbove);
+                        setTplBody(composeReplyTemplate(nextAbove, tplReplyBelow));
+                      }}
+                      placeholder="Hello {{customer_name}},&#10;&#10;Your support request ({{ticket_id}}) has received a new reply from {{agent_name}} on Maple Support."
+                      className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 p-3 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                    />
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-100 px-4 py-3 dark:border-[#302A27] dark:bg-[#141416]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-[#A5A09B]">
+                        <Lock className="h-3.5 w-3.5 text-[#C65A24]" />
+                        Gray Message Box · <span className="font-mono text-[#C65A24]">{'{{reply_message}}'}</span>
+                      </span>
+                      <span className="text-[11px] font-medium text-slate-500 dark:text-[#8E8983]">
+                        Locked to agent reply only
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
+                      Only the actual reply written by the support agent will appear inside the gray box. Edit the text above or below using the fields around it.
+                    </p>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                      Content Below Reply Box (Closing &amp; Next Steps)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={tplReplyBelow}
+                      onChange={(e) => {
+                        const nextBelow = e.target.value;
+                        setTplReplyBelow(nextBelow);
+                        setTplBody(composeReplyTemplate(tplReplyAbove, nextBelow));
+                      }}
+                      placeholder="Need to add more details? Click the button below to view your ticket and respond."
+                      className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 p-3 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                    Body Template
+                  </label>
+                  <textarea
+                    required
+                    rows={8}
+                    value={tplBody}
+                    onChange={(e) => setTplBody(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 p-3 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                  />
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <button
                   type="submit"

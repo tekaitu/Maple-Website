@@ -1823,7 +1823,13 @@ export function registerSupportPlatformRoutes(
     requirePerm('admin.templates'),
     async (req: SupportAuthedRequest, res: Response) => {
       try {
-        const body = (req.body ?? {}) as {templateKey?: unknown; toEmail?: unknown; replyMessage?: unknown};
+        const body = (req.body ?? {}) as {
+          templateKey?: unknown;
+          toEmail?: unknown;
+          replyMessage?: unknown;
+          subjectTemplate?: unknown;
+          bodyTemplate?: unknown;
+        };
         const templateKey = typeof body.templateKey === 'string' ? body.templateKey : '';
         const toEmail =
           typeof body.toEmail === 'string' && body.toEmail.trim()
@@ -1865,6 +1871,14 @@ export function registerSupportPlatformRoutes(
           },
           ctaLabel: 'View Ticket in Maple Support',
           ctaUrl: `${config.appUrl}/support/requests/1`,
+          subjectOverride:
+            typeof body.subjectTemplate === 'string' && body.subjectTemplate.trim()
+              ? body.subjectTemplate
+              : undefined,
+          bodyOverride:
+            typeof body.bodyTemplate === 'string' && body.bodyTemplate.trim()
+              ? body.bodyTemplate
+              : undefined,
           hook: supportTemplateHooks?.onTemplateEmail,
         });
         await logAdminAction(db, req.supportStaff!, 'email_template_test_sent', 'support_email_template', templateKey, {

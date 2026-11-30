@@ -533,9 +533,9 @@ export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
       id: 'tpl_agent_public_reply',
       key: 'agent_public_reply',
       name: 'Public Agent Reply',
-      description: 'Sent to the customer when an agent posts a public reply. Only {{reply_message}} is placed inside the gray reply box.',
+      description: 'Sent to the customer when an agent posts a public reply. Text above {{reply_message}} renders above the gray reply box, only {{reply_message}} renders inside the gray box, and text below renders underneath.',
       subject: 'Re: [Maple Support · {{ticket_id}}] {{ticket_subject}}',
-      body: '{{reply_message}}',
+      body: 'Hello {{customer_name}},\n\nYour support request ({{ticket_id}}) has received a new reply from {{agent_name}} on Maple Support.\n\n{{reply_message}}\n\nNeed to add more details? Click the button below to view your ticket and respond.',
     },
     {
       id: 'tpl_ticket_solved',

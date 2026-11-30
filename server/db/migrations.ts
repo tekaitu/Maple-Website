@@ -1030,6 +1030,23 @@ const MIGRATIONS: MigrationDefinition[] = [
       );
     },
   },
+  {
+    version: '0015',
+    name: 'editable_reply_above_below_sections',
+    run: async (tx) => {
+      await tx.execute(
+        `UPDATE support_email_templates
+         SET description = $1,
+             body_template = $2
+         WHERE template_key = 'agent_public_reply'
+           AND TRIM(body_template) = '{{reply_message}}'`,
+        [
+          'Sent to the customer when an agent posts a public reply. Text above {{reply_message}} renders above the gray reply box, only {{reply_message}} renders inside the gray box, and text below renders underneath.',
+          'Hello {{customer_name}},\n\nYour support request ({{ticket_id}}) has received a new reply from {{agent_name}} on Maple Support.\n\n{{reply_message}}\n\nNeed to add more details? Click the button below to view your ticket and respond.',
+        ],
+      );
+    },
+  },
 ];
 
 const SUPPORT_BASE_TABLE_DDL = `CREATE TABLE IF NOT EXISTS support_tickets (

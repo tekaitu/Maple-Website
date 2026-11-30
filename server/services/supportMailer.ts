@@ -53,6 +53,31 @@ function stripLeadingGreeting(text: string): string {
   return text.replace(/^\s*(?:hello|hi)\s+[^\r\n,]{1,100},?\s*\r?\n+/i, '').trim();
 }
 
+function renderEditableParagraphsHtml(
+  text: string,
+  highlightName?: string,
+  lastMarginBottomPx = 20,
+): string {
+  const normalized = text.replace(/\r\n/g, '\n').trim();
+  if (!normalized) return '';
+  const blocks = normalized
+    .split(/\n{2,}/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+  const safeHighlight = highlightName ? escapeHtml(highlightName) : '';
+
+  return blocks
+    .map((block, index) => {
+      const marginBottom = index === blocks.length - 1 ? lastMarginBottomPx : 14;
+      let html = escapeHtml(block).replaceAll('\n', '<br />');
+      if (index === 0 && safeHighlight && /^(?:hello|hi|hey|dear)\s+/i.test(block) && html.includes(safeHighlight)) {
+        html = html.replace(safeHighlight, `<strong style="color:#0F172A;">${safeHighlight}</strong>`);
+      }
+      return `<p style="margin:0 0 ${marginBottom}px 0;font-size:15px;line-height:1.6;color:#334155;">${html}</p>`;
+    })
+    .join('\n');
+}
+
 export async function sendSupportTemplateEmail(
   db: MapleDatabase,
   config: ServerConfig,
@@ -65,6 +90,8 @@ export async function sendSupportTemplateEmail(
     ctaLabel?: string;
     ctaUrl?: string;
     dedupeKey?: string;
+    subjectOverride?: string;
+    bodyOverride?: string;
     hook?: SupportTemplateHook;
   },
 ): Promise<{
@@ -125,8 +152,14 @@ export async function sendSupportTemplateEmail(
     return {status: 'skipped', logId, subject: tpl.name, html: '', text: ''};
   }
 
-  const subjectTpl = tpl?.subject_template ?? `[Maple Support · {{ticket_id}}] Update`;
-  const bodyTpl = tpl?.body_template ?? `Hello {{customer_name}},\n\nThere is an update on your ticket {{ticket_id}}.`;
+  const subjectTpl =
+    typeof params.subjectOverride === 'string' && params.subjectOverride.trim()
+      ? params.subjectOverride
+      : tpl?.subject_template ?? `[Maple Support · {{ticket_id}}] Update`;
+  const bodyTpl =
+    typeof params.bodyOverride === 'string' && params.bodyOverride.trim()
+      ? params.bodyOverride
+      : tpl?.body_template ?? `Hello {{customer_name}},\n\nThere is an update on your ticket {{ticket_id}}.`;
 
   const subject = interpolate(subjectTpl, params.variables);
   const appBase = config.appUrl.replace(/\/+$/, '');
@@ -136,27 +169,48 @@ export async function sendSupportTemplateEmail(
 
   const isReplyTemplate =
     params.templateKey === 'agent_public_reply' ||
-    (bodyTpl.includes('{{reply_message}}') && typeof params.variables.reply_message === 'string');
+    (/\{\{\s*reply_message\s*\}\}/.test(bodyTpl) && typeof params.variables.reply_message === 'string');
 
   let introParagraph = `Here is the latest update on your Maple Support ticket (${params.ticketId}).`;
   let bodyText: string;
   let detailBlockHtml: string;
+  let customBodyAboveHtml: string | undefined;
+  let afterDetailHtml: string | undefined;
 
   if (isReplyTemplate) {
     const rawReply = (params.variables.reply_message ?? '').replace(/\r\n/g, '\n').trim();
     const agentName = (params.variables.agent_name ?? '').trim();
-    introParagraph = agentName
-      ? `Your support request (${params.ticketId}) has received a new reply from ${agentName} on Maple Support.`
-      : `Your support request (${params.ticketId}) has received a new reply from our support team.`;
+    const replyMarkerMatch = /\{\{\s*reply_message\s*\}\}/.exec(bodyTpl);
+
+    let aboveText = '';
+    let belowText = '';
+    if (bodyTpl.trim() === '{{reply_message}}' || !replyMarkerMatch) {
+      const defaultIntro = agentName
+        ? `Your support request (${params.ticketId}) has received a new reply from ${agentName} on Maple Support.`
+        : `Your support request (${params.ticketId}) has received a new reply from our support team.`;
+      aboveText = `Hello ${params.recipientName},\n\n${defaultIntro}`;
+    } else {
+      const aboveRaw = bodyTpl.slice(0, replyMarkerMatch.index);
+      const belowRaw = bodyTpl
+        .slice(replyMarkerMatch.index + replyMarkerMatch[0].length)
+        .replace(/\{\{\s*reply_message\s*\}\}/g, '');
+      aboveText = interpolate(aboveRaw, params.variables).replace(/\r\n/g, '\n').trim();
+      belowText = interpolate(belowRaw, params.variables).replace(/\r\n/g, '\n').trim();
+    }
+
+    customBodyAboveHtml = aboveText
+      ? renderEditableParagraphsHtml(aboveText, params.recipientName, 20)
+      : '';
+    afterDetailHtml = belowText
+      ? renderEditableParagraphsHtml(belowText, undefined, 20)
+      : undefined;
 
     const safeReplyHtml = escapeHtml(rawReply).replaceAll('\n', '<br />');
     detailBlockHtml = `<div data-maple-reply-box="true" style="margin:0 0 22px 0;padding:16px 18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:14px;line-height:1.65;color:#1E293B;">${safeReplyHtml}</div>`;
     bodyText = [
-      `Hello ${params.recipientName},`,
-      '',
-      introParagraph,
-      '',
+      ...(aboveText ? [aboveText, ''] : []),
       rawReply,
+      ...(belowText ? ['', belowText] : []),
       '',
       `${ctaLabel}: ${ctaUrl}`,
     ].join('\n');
@@ -173,7 +227,9 @@ export async function sendSupportTemplateEmail(
     headline: subject,
     greetingName: params.recipientName,
     introParagraph,
+    customBodyAboveHtml,
     detailBlockHtml,
+    afterDetailHtml,
     ctaLabel,
     ctaUrl,
     securityNotice: 'You can reply directly in Maple Support or reply to this email thread if you need additional help.',

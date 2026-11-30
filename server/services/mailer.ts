@@ -141,6 +141,8 @@ export function renderOfficialMapleEmail(params: {
   expiryNotice?: string;
   securityNotice: string;
   detailBlockHtml?: string;
+  customBodyAboveHtml?: string;
+  afterDetailHtml?: string;
   logoUrl?: string;
 }): string {
   const safeCategory = escapeHtml(params.categoryLabel);
@@ -152,6 +154,14 @@ export function renderOfficialMapleEmail(params: {
   const safeCtaUrl = params.ctaUrl ? escapeHtml(params.ctaUrl) : '';
   const safeExpiry = params.expiryNotice ? escapeHtml(params.expiryNotice) : '';
   const safeLogoUrl = escapeHtml(resolveSafeLogoUrl(params.logoUrl));
+  const aboveBodyHtml =
+    params.customBodyAboveHtml ??
+    `<p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;color:#334155;">
+      Hello <strong style="color:#0F172A;">${safeGreeting}</strong>,
+    </p>
+    <p style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#334155;">
+      ${safeIntro}
+    </p>`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -173,10 +183,10 @@ export function renderOfficialMapleEmail(params: {
                     <td valign="middle">
                       <table role="presentation" cellpadding="0" cellspacing="0">
                         <tr>
-                          <td valign="middle" style="width:36px;height:36px;background-color:#2A1208;border:1px solid #5B2912;border-radius:8px;text-align:center;vertical-align:middle;padding:4px;">
-                            <img src="${safeLogoUrl}" alt="Maple Client" width="28" height="28" style="display:block;width:28px;height:28px;border:0;outline:none;text-decoration:none;border-radius:4px;" />
+                          <td valign="middle" align="center" style="width:36px;height:36px;text-align:center;vertical-align:middle;padding:0;line-height:0;">
+                            <img src="${safeLogoUrl}" alt="Maple Client" width="34" height="34" style="display:block;margin:0 auto;width:34px;height:34px;border:0;outline:none;text-decoration:none;" />
                           </td>
-                          <td valign="middle" style="padding-left:12px;">
+                          <td valign="middle" style="padding-left:12px;vertical-align:middle;">
                             <div style="font-size:15px;font-weight:800;letter-spacing:0.06em;color:#FFFFFF;text-transform:uppercase;line-height:1.2;">
                               Maple Client
                             </div>
@@ -202,15 +212,11 @@ export function renderOfficialMapleEmail(params: {
                   ${safeHeadline}
                 </h1>
 
-                <p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;color:#334155;">
-                  Hello <strong style="color:#0F172A;">${safeGreeting}</strong>,
-                </p>
-
-                <p style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#334155;">
-                  ${safeIntro}
-                </p>
+                ${aboveBodyHtml}
 
                 ${params.detailBlockHtml ?? ''}
+
+                ${params.afterDetailHtml ?? ''}
 
                 ${
                   safeCtaUrl && safeCtaLabel
