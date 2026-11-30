@@ -1522,15 +1522,16 @@ export async function createSupportTicketRecord(
 
   await db.execute(
     `INSERT INTO support_tickets (
-       id, user_id, sender_name, sender_email, category, subject, message,
-       status, email_delivered, assigned_staff_id, staff_reply_note, created_at, updated_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'open', $8, NULL, NULL, $9, $10)`,
+       id, ticket_code, user_id, sender_name, sender_email, category, category_slug, subject, message,
+       status, workflow_status, priority, email_delivered, assigned_staff_id, staff_reply_note, created_at, updated_at
+     ) VALUES ($1, $1, $2, $3, $4, $5, $6, $7, $8, 'open', 'new', 'normal', $9, NULL, NULL, $10, $11)`,
     [
       id,
       input.userId,
       input.senderName.trim().slice(0, 80),
       input.senderEmail.trim().slice(0, 200),
       input.category.trim().slice(0, 48),
+      input.category.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64),
       input.subject.trim().slice(0, 140),
       input.message.trim().slice(0, 4000),
       input.emailDelivered ? 1 : 0,

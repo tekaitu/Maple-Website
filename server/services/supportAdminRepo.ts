@@ -29,7 +29,17 @@ function slugify(text: string): string {
     .slice(0, 64);
 }
 
-export async function getAdminBootstrapData(db: MapleDatabase) {
+export interface AdminEmailConfigStatus {
+  configured: boolean;
+  provider: 'smtp' | 'resend' | 'none';
+  supportInbox: string;
+  fromAddress: string;
+}
+
+export async function getAdminBootstrapData(
+  db: MapleDatabase,
+  emailConfigStatus?: AdminEmailConfigStatus,
+) {
   const [
     roles,
     teams,
@@ -41,10 +51,12 @@ export async function getAdminBootstrapData(db: MapleDatabase) {
     cannedMessages,
     automationRules,
     automationRuns,
+    cronRuns,
     emailTemplates,
     emailLogs,
     kbCategories,
     kbArticles,
+    kbArticleAttachments,
     tags,
     csatFeedback,
     auditLogs,
@@ -60,10 +72,21 @@ export async function getAdminBootstrapData(db: MapleDatabase) {
     db.queryAll<Record<string, unknown>>(`SELECT * FROM support_canned_messages ORDER BY title ASC`),
     db.queryAll<Record<string, unknown>>(`SELECT * FROM support_automation_rules ORDER BY priority_order ASC`),
     db.queryAll<Record<string, unknown>>(`SELECT * FROM support_automation_runs ORDER BY executed_at DESC LIMIT 80`),
+    db.queryAll<Record<string, unknown>>(`SELECT * FROM support_cron_runs ORDER BY started_at DESC LIMIT 40`),
     db.queryAll<Record<string, unknown>>(`SELECT * FROM support_email_templates ORDER BY name ASC`),
     db.queryAll<Record<string, unknown>>(`SELECT * FROM support_email_logs ORDER BY created_at DESC LIMIT 100`),
     db.queryAll<Record<string, unknown>>(`SELECT * FROM support_kb_categories ORDER BY sort_order ASC`),
     db.queryAll<Record<string, unknown>>(`SELECT * FROM support_kb_articles ORDER BY updated_at DESC`),
+    db.queryAll<{
+      id: string;
+      article_id: string;
+      original_name: string;
+      mime_type: string;
+      extension: string;
+      size_bytes: number;
+    }>(
+      `SELECT id, article_id, original_name, mime_type, extension, size_bytes FROM support_attachments WHERE article_id IS NOT NULL ORDER BY created_at ASC`,
+    ),
     db.queryAll<Record<string, unknown>>(`SELECT * FROM support_tags ORDER BY name ASC`),
     db.queryAll<Record<string, unknown>>(
       `SELECT f.*, t.ticket_code, t.subject AS ticket_subject, u.handle AS customer_handle, ag.handle AS agent_handle
@@ -76,6 +99,35 @@ export async function getAdminBootstrapData(db: MapleDatabase) {
     db.queryAll<Record<string, unknown>>(`SELECT * FROM support_audit_logs ORDER BY created_at DESC LIMIT 120`),
     getAllSupportSettings(db),
   ]);
+
+  const kbAttsByArticle = new Map<
+    string,
+    {
+      id: string;
+      originalName: string;
+      mimeType: string;
+      extension: string;
+      sizeBytes: number;
+      isImage: boolean;
+      url: string;
+      downloadUrl: string;
+    }[]
+  >();
+  for (const att of kbArticleAttachments) {
+    const list = kbAttsByArticle.get(att.article_id) ?? [];
+    const url = `/api/v1/support/attachments/${att.id}`;
+    list.push({
+      id: att.id,
+      originalName: att.original_name,
+      mimeType: att.mime_type,
+      extension: att.extension,
+      sizeBytes: Number(att.size_bytes),
+      isImage: att.mime_type.startsWith('image/'),
+      url,
+      downloadUrl: url,
+    });
+    kbAttsByArticle.set(att.article_id, list);
+  }
 
   return {
     allPermissions: ALL_SUPPORT_PERMISSIONS,
@@ -181,6 +233,16 @@ export async function getAdminBootstrapData(db: MapleDatabase) {
       errorMessage: r.error_message ? String(r.error_message) : null,
       executedAtIso: String(r.executed_at),
     })),
+    cronRuns: cronRuns.map((cr) => ({
+      id: String(cr.id),
+      triggerSource: String(cr.trigger_source),
+      status: String(cr.status),
+      startedAtIso: String(cr.started_at),
+      finishedAtIso: cr.finished_at ? String(cr.finished_at) : null,
+      durationMs: cr.duration_ms !== null && cr.duration_ms !== undefined ? Number(cr.duration_ms) : null,
+      summary: parseJson<Record<string, unknown>>(cr.summary_json, {}),
+      errors: parseJson<unknown[]>(cr.errors_json, []),
+    })),
     emailTemplates: emailTemplates.map((t) => ({
       id: String(t.id),
       templateKey: String(t.template_key),
@@ -219,6 +281,20 @@ export async function getAdminBootstrapData(db: MapleDatabase) {
       categoryId: String(a.category_id),
       sectionName: String(a.section_name),
       tags: parseJson<string[]>(a.tags_json, []),
+      attachments:
+        kbAttsByArticle.get(String(a.id)) ??
+        parseJson<
+          {
+            id: string;
+            originalName: string;
+            mimeType: string;
+            extension: string;
+            sizeBytes: number;
+            isImage: boolean;
+            url: string;
+            downloadUrl: string;
+          }[]
+        >(a.attachments_json, []),
       relatedArticleIds: parseJson<string[]>(a.related_article_ids_json, []),
       status: String(a.status) as 'draft' | 'published',
       isPopular: toBool(a.is_popular),
@@ -259,6 +335,7 @@ export async function getAdminBootstrapData(db: MapleDatabase) {
       details: parseJson<Record<string, unknown>>(l.details_json, {}),
       createdAtIso: String(l.created_at),
     })),
+    emailConfig: emailConfigStatus ?? null,
     settings,
   };
 }
@@ -336,32 +413,93 @@ export async function upsertStaffAssignment(
   return {ok: true as const};
 }
 
+export async function removeStaffAssignment(
+  db: MapleDatabase,
+  actor: ResolvedSupportStaffContext,
+  targetUserId: string,
+) {
+  if (targetUserId === actor.userId) {
+    return {ok: false as const, status: 400, error: 'You cannot remove your own Support Staff assignment.'};
+  }
+  const target = await db.queryOne<{user_id: string; role_slug: string}>(
+    `SELECT user_id, role_slug FROM support_staff_members WHERE user_id = $1`,
+    [targetUserId],
+  );
+  if (!target) {
+    return {ok: false as const, status: 404, error: 'Staff assignment not found (system account admins remain authorized via Maple role).'};
+  }
+  if (target.role_slug === 'owner') {
+    const owners = await db.queryAll<{user_id: string}>(
+      `SELECT user_id FROM support_staff_members WHERE role_slug = 'owner' AND is_active = 1`,
+    );
+    const adminUsers = await db.queryAll<{id: string}>(
+      `SELECT id FROM maple_users WHERE role = 'admin'`,
+    );
+    const totalOwnerLike = new Set([...owners.map((o) => o.user_id), ...adminUsers.map((a) => a.id)]);
+    if (totalOwnerLike.size <= 1) {
+      return {ok: false as const, status: 400, error: 'Cannot remove the sole active Support Owner.'};
+    }
+  }
+  await db.execute(`DELETE FROM support_staff_members WHERE user_id = $1`, [targetUserId]);
+  await logAdminAction(db, actor, 'staff_member_removed', 'support_staff', targetUserId);
+  return {ok: true as const};
+}
+
 export async function saveRolePermissions(
   db: MapleDatabase,
   actor: ResolvedSupportStaffContext,
   input: {slug: string; name: string; description: string; permissions: SupportPermission[]},
 ) {
   const safePerms = input.permissions.filter((p) => ALL_SUPPORT_PERMISSIONS.includes(p));
+  const finalSlug = slugify(input.slug || input.name) || 'custom_role';
   const nowIso = new Date().toISOString();
   const existing = await db.queryOne<{slug: string}>(
     `SELECT slug FROM support_roles WHERE slug = $1`,
-    [input.slug],
+    [finalSlug],
   );
   if (existing) {
     await db.execute(
       `UPDATE support_roles SET name = $1, description = $2, permissions_json = $3, updated_at = $4 WHERE slug = $5`,
-      [input.name.trim(), input.description.trim(), JSON.stringify(safePerms), nowIso, input.slug],
+      [input.name.trim(), input.description.trim(), JSON.stringify(safePerms), nowIso, finalSlug],
     );
   } else {
     await db.execute(
       `INSERT INTO support_roles (slug, name, description, permissions_json, priority_order, is_system, created_at, updated_at)
        VALUES ($1, $2, $3, $4, 15, 0, $5, $6)`,
-      [slugify(input.slug || input.name), input.name.trim(), input.description.trim(), JSON.stringify(safePerms), nowIso, nowIso],
+      [finalSlug, input.name.trim(), input.description.trim(), JSON.stringify(safePerms), nowIso, nowIso],
     );
   }
-  await logAdminAction(db, actor, 'support_role_saved', 'support_role', input.slug, {
+  await logAdminAction(db, actor, 'support_role_saved', 'support_role', finalSlug, {
     permissionsCount: safePerms.length,
   });
+  return finalSlug;
+}
+
+export async function deleteSupportRole(
+  db: MapleDatabase,
+  actor: ResolvedSupportStaffContext,
+  slug: string,
+) {
+  const existing = await db.queryOne<{slug: string; is_system: number | boolean}>(
+    `SELECT slug, is_system FROM support_roles WHERE slug = $1`,
+    [slug],
+  );
+  if (!existing) {
+    return {ok: false as const, status: 404, error: 'Role not found.'};
+  }
+  if (toBool(existing.is_system)) {
+    return {ok: false as const, status: 400, error: 'Built-in system roles cannot be deleted.'};
+  }
+  const assigned = await db.queryOne<{user_id: string}>(
+    `SELECT user_id FROM support_staff_members WHERE role_slug = $1`,
+    [slug],
+  );
+  if (assigned) {
+    return {ok: false as const, status: 409, error: 'Reassign staff members away from this role before deleting it.'};
+  }
+  await db.execute(`DELETE FROM support_roles WHERE slug = $1`, [slug]);
+  await logAdminAction(db, actor, 'support_role_deleted', 'support_role', slug);
+  return {ok: true as const};
 }
 
 export async function upsertTeam(
@@ -374,8 +512,8 @@ export async function upsertTeam(
   const slug = slugify(input.name) || id;
   if (input.id) {
     await db.execute(
-      `UPDATE support_teams SET name = $1, description = $2, default_category_slug = $3, is_active = $4, updated_at = $5 WHERE id = $6`,
-      [input.name.trim(), input.description.trim(), input.defaultCategorySlug ?? null, input.isActive === false ? 0 : 1, nowIso, input.id],
+      `UPDATE support_teams SET slug = $1, name = $2, description = $3, default_category_slug = $4, is_active = $5, updated_at = $6 WHERE id = $7`,
+      [slug, input.name.trim(), input.description.trim(), input.defaultCategorySlug ?? null, input.isActive === false ? 0 : 1, nowIso, input.id],
     );
   } else {
     await db.execute(
@@ -388,28 +526,68 @@ export async function upsertTeam(
   return id;
 }
 
+export async function deleteTeam(
+  db: MapleDatabase,
+  actor: ResolvedSupportStaffContext,
+  id: string,
+) {
+  await db.transaction(async (tx) => {
+    await tx.execute(`UPDATE support_staff_members SET team_id = NULL WHERE team_id = $1`, [id]);
+    await tx.execute(`UPDATE support_categories SET default_team_id = NULL WHERE default_team_id = $1`, [id]);
+    await tx.execute(`UPDATE support_subcategories SET default_team_id = NULL WHERE default_team_id = $1`, [id]);
+    await tx.execute(`UPDATE support_tickets SET assigned_team_id = NULL WHERE assigned_team_id = $1`, [id]);
+    await tx.execute(`DELETE FROM support_teams WHERE id = $1`, [id]);
+  });
+  await logAdminAction(db, actor, 'support_team_deleted', 'support_team', id);
+}
+
 export async function upsertCategory(
   db: MapleDatabase,
   actor: ResolvedSupportStaffContext,
-  input: {id?: string; name: string; description: string; defaultTeamId?: string | null; sortOrder?: number; isActive?: boolean},
+  input: {
+    id?: string;
+    slug?: string;
+    name: string;
+    description: string;
+    iconName?: string;
+    defaultTeamId?: string | null;
+    sortOrder?: number;
+    isActive?: boolean;
+  },
 ) {
   const nowIso = new Date().toISOString();
   const id = input.id || `cat_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
-  const slug = slugify(input.name) || id;
+  const slug = slugify(input.slug || input.name) || id;
+  const iconName = (input.iconName || 'LifeBuoy').trim().slice(0, 48) || 'LifeBuoy';
   if (input.id) {
     await db.execute(
-      `UPDATE support_categories SET name = $1, description = $2, default_team_id = $3, sort_order = $4, is_active = $5, updated_at = $6 WHERE id = $7`,
-      [input.name.trim(), input.description.trim(), input.defaultTeamId ?? null, Number(input.sortOrder ?? 10), input.isActive === false ? 0 : 1, nowIso, input.id],
+      `UPDATE support_categories
+       SET slug = $1, name = $2, description = $3, icon_name = $4, default_team_id = $5, sort_order = $6, is_active = $7, updated_at = $8
+       WHERE id = $9`,
+      [slug, input.name.trim(), input.description.trim(), iconName, input.defaultTeamId ?? null, Number(input.sortOrder ?? 10), input.isActive === false ? 0 : 1, nowIso, input.id],
     );
   } else {
     await db.execute(
       `INSERT INTO support_categories (id, slug, name, description, icon_name, default_team_id, sort_order, is_active, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, 'LifeBuoy', $5, $6, $7, $8, $9)`,
-      [id, slug, input.name.trim(), input.description.trim(), input.defaultTeamId ?? null, Number(input.sortOrder ?? 10), input.isActive === false ? 0 : 1, nowIso, nowIso],
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [id, slug, input.name.trim(), input.description.trim(), iconName, input.defaultTeamId ?? null, Number(input.sortOrder ?? 10), input.isActive === false ? 0 : 1, nowIso, nowIso],
     );
   }
-  await logAdminAction(db, actor, 'support_category_saved', 'support_category', id, {name: input.name});
+  await logAdminAction(db, actor, 'support_category_saved', 'support_category', id, {name: input.name, slug});
   return id;
+}
+
+export async function deleteCategory(
+  db: MapleDatabase,
+  actor: ResolvedSupportStaffContext,
+  id: string,
+) {
+  await db.transaction(async (tx) => {
+    await tx.execute(`DELETE FROM support_subcategories WHERE category_id = $1`, [id]);
+    await tx.execute(`UPDATE support_custom_fields SET category_id = NULL WHERE category_id = $1`, [id]);
+    await tx.execute(`DELETE FROM support_categories WHERE id = $1`, [id]);
+  });
+  await logAdminAction(db, actor, 'support_category_deleted', 'support_category', id);
 }
 
 export async function upsertSubcategory(
@@ -688,6 +866,84 @@ export async function updateEmailTemplate(
   await logAdminAction(db, actor, 'email_template_updated', 'support_email_template', input.templateKey);
 }
 
+export async function deleteSubcategory(
+  db: MapleDatabase,
+  actor: ResolvedSupportStaffContext,
+  id: string,
+) {
+  await db.transaction(async (tx) => {
+    await tx.execute(`UPDATE support_custom_fields SET subcategory_id = NULL WHERE subcategory_id = $1`, [id]);
+    await tx.execute(`DELETE FROM support_subcategories WHERE id = $1`, [id]);
+  });
+  await logAdminAction(db, actor, 'support_subcategory_deleted', 'support_subcategory', id);
+}
+
+export async function deleteCustomField(
+  db: MapleDatabase,
+  actor: ResolvedSupportStaffContext,
+  id: string,
+) {
+  await db.execute(`DELETE FROM support_custom_fields WHERE id = $1`, [id]);
+  await logAdminAction(db, actor, 'support_custom_field_deleted', 'support_custom_field', id);
+}
+
+export async function deleteTag(
+  db: MapleDatabase,
+  actor: ResolvedSupportStaffContext,
+  id: string,
+) {
+  await db.execute(`DELETE FROM support_tags WHERE id = $1`, [id]);
+  await logAdminAction(db, actor, 'support_tag_deleted', 'support_tag', id);
+}
+
+export async function upsertKbCategory(
+  db: MapleDatabase,
+  actor: ResolvedSupportStaffContext,
+  input: {
+    id?: string;
+    slug?: string;
+    name: string;
+    description: string;
+    sortOrder?: number;
+    isActive?: boolean;
+  },
+) {
+  const nowIso = new Date().toISOString();
+  const id = input.id || `kbc_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const slug = slugify(input.slug || input.name) || id;
+  if (input.id) {
+    await db.execute(
+      `UPDATE support_kb_categories SET slug = $1, name = $2, description = $3, sort_order = $4, is_active = $5 WHERE id = $6`,
+      [slug, input.name.trim(), input.description.trim(), Number(input.sortOrder ?? 10), input.isActive === false ? 0 : 1, input.id],
+    );
+  } else {
+    await db.execute(
+      `INSERT INTO support_kb_categories (id, slug, name, description, sort_order, is_active, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [id, slug, input.name.trim(), input.description.trim(), Number(input.sortOrder ?? 10), input.isActive === false ? 0 : 1, nowIso],
+    );
+  }
+  await logAdminAction(db, actor, 'kb_category_saved', 'support_kb_category', id, {name: input.name, slug});
+  return id;
+}
+
+export async function deleteKbCategory(
+  db: MapleDatabase,
+  actor: ResolvedSupportStaffContext,
+  id: string,
+) {
+  const inUse = await db.queryOne<{id: string}>(
+    `SELECT id FROM support_kb_articles WHERE category_id = $1`,
+    [id],
+  );
+  if (inUse) {
+    return {ok: false as const, status: 409, error: 'Move or delete Knowledge Base articles in this category before removing it.'};
+  }
+  await db.execute(`DELETE FROM support_kb_categories WHERE id = $1`, [id]);
+  await logAdminAction(db, actor, 'kb_category_deleted', 'support_kb_category', id);
+  return {ok: true as const};
+}
+
 export async function upsertKbArticle(
   db: MapleDatabase,
   actor: ResolvedSupportStaffContext,
@@ -700,6 +956,7 @@ export async function upsertKbArticle(
     categoryId: string;
     sectionName?: string;
     tags?: string[];
+    attachmentIds?: string[];
     relatedArticleIds?: string[];
     status: 'draft' | 'published';
     isPopular?: boolean;
@@ -709,19 +966,68 @@ export async function upsertKbArticle(
   const id = input.id || `kba_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
   const finalSlug = slugify(input.slug || input.title) || id;
 
+  // Verify attachments belong to no ticket (either uploaded for this article or unlinked uploader owned)
+  const attachmentRefs: {
+    id: string;
+    originalName: string;
+    mimeType: string;
+    extension: string;
+    sizeBytes: number;
+    isImage: boolean;
+    url: string;
+    downloadUrl: string;
+  }[] = [];
+
+  if (Array.isArray(input.attachmentIds)) {
+    for (const attId of input.attachmentIds) {
+      const attRow = await db.queryOne<{
+        id: string;
+        ticket_id: string | null;
+        article_id: string | null;
+        uploader_user_id: string | null;
+        original_name: string;
+        mime_type: string;
+        extension: string;
+        size_bytes: number;
+      }>(
+        `SELECT id, ticket_id, article_id, uploader_user_id, original_name, mime_type, extension, size_bytes
+         FROM support_attachments WHERE id = $1`,
+        [attId],
+      );
+      if (!attRow || attRow.ticket_id) continue;
+      if (attRow.article_id && attRow.article_id !== id) continue;
+      const url = `/api/v1/support/attachments/${attRow.id}`;
+      attachmentRefs.push({
+        id: attRow.id,
+        originalName: attRow.original_name,
+        mimeType: attRow.mime_type,
+        extension: attRow.extension,
+        sizeBytes: Number(attRow.size_bytes),
+        isImage: attRow.mime_type.startsWith('image/'),
+        url,
+        downloadUrl: url,
+      });
+    }
+  }
+
   if (input.id) {
-    const existing = await db.queryOne<{published_at: string | null}>(
-      `SELECT published_at FROM support_kb_articles WHERE id = $1`,
+    const existing = await db.queryOne<{published_at: string | null; attachments_json: string}>(
+      `SELECT published_at, attachments_json FROM support_kb_articles WHERE id = $1`,
       [input.id],
     );
     const pubAt =
       input.status === 'published' ? existing?.published_at ?? nowIso : null;
+    const finalAttachmentsJson =
+      input.attachmentIds !== undefined
+        ? JSON.stringify(attachmentRefs)
+        : existing?.attachments_json ?? '[]';
+
     await db.execute(
       `UPDATE support_kb_articles
        SET slug = $1, title = $2, excerpt = $3, content = $4, category_id = $5, section_name = $6,
-           tags_json = $7, related_article_ids_json = $8, status = $9, is_popular = $10,
-           published_at = $11, updated_at = $12
-       WHERE id = $13`,
+           tags_json = $7, attachments_json = $8, related_article_ids_json = $9, status = $10, is_popular = $11,
+           published_at = $12, updated_at = $13
+       WHERE id = $14`,
       [
         finalSlug,
         input.title.trim(),
@@ -730,6 +1036,7 @@ export async function upsertKbArticle(
         input.categoryId,
         (input.sectionName ?? 'General').trim(),
         JSON.stringify(input.tags ?? []),
+        finalAttachmentsJson,
         JSON.stringify(input.relatedArticleIds ?? []),
         input.status,
         input.isPopular ? 1 : 0,
@@ -744,7 +1051,7 @@ export async function upsertKbArticle(
         id, slug, title, excerpt, content, category_id, section_name, tags_json,
         attachments_json, related_article_ids_json, status, is_popular, views_count,
         helpful_yes, helpful_no, author_user_id, author_name, published_at, created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '[]', $9, $10, $11, 0, 0, 0, $12, $13, $14, $15, $16)`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 0, 0, 0, $13, $14, $15, $16, $17)`,
       [
         id,
         finalSlug,
@@ -754,6 +1061,7 @@ export async function upsertKbArticle(
         input.categoryId,
         (input.sectionName ?? 'General').trim(),
         JSON.stringify(input.tags ?? []),
+        JSON.stringify(attachmentRefs),
         JSON.stringify(input.relatedArticleIds ?? []),
         input.status,
         input.isPopular ? 1 : 0,
@@ -766,9 +1074,26 @@ export async function upsertKbArticle(
     );
   }
 
+  if (input.attachmentIds !== undefined) {
+    const keepIds = new Set(attachmentRefs.map((a) => a.id));
+    const currentLinked = await db.queryAll<{id: string}>(
+      `SELECT id FROM support_attachments WHERE article_id = $1`,
+      [id],
+    );
+    for (const row of currentLinked) {
+      if (!keepIds.has(row.id)) {
+        await db.execute(`UPDATE support_attachments SET article_id = NULL WHERE id = $1`, [row.id]);
+      }
+    }
+    for (const att of attachmentRefs) {
+      await db.execute(`UPDATE support_attachments SET article_id = $1 WHERE id = $2`, [id, att.id]);
+    }
+  }
+
   await logAdminAction(db, actor, 'kb_article_saved', 'support_kb_article', id, {
     slug: finalSlug,
     status: input.status,
+    attachmentsCount: attachmentRefs.length,
   });
   return {id, slug: finalSlug};
 }

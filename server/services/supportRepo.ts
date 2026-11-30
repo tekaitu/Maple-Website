@@ -4,6 +4,7 @@ import type {ServerConfig} from '../config/env.ts';
 import {getAccountViewByUserId} from './accountRepo.ts';
 import {
   DEFAULT_SUPPORT_ROLES,
+  hasSupportPermission,
   recordSupportAuditLog,
   type ResolvedSupportStaffContext,
 } from './supportRbac.ts';
@@ -712,10 +713,77 @@ export async function getKbArticleBySlug(
     row.views_count = Number(row.views_count) + 1;
   }
 
-  const cat = await db.queryOne<{slug: string; name: string}>(
-    `SELECT slug, name FROM support_kb_categories WHERE id = $1`,
-    [row.category_id],
-  );
+  const [attRows, cat] = await Promise.all([
+    db.queryAll<{
+      id: string;
+      original_name: string;
+      mime_type: string;
+      extension: string;
+      size_bytes: number;
+      created_at: string;
+    }>(
+      `SELECT id, original_name, mime_type, extension, size_bytes, created_at FROM support_attachments WHERE article_id = $1 ORDER BY created_at ASC`,
+      [row.id],
+    ),
+    db.queryOne<{slug: string; name: string}>(
+      `SELECT slug, name FROM support_kb_categories WHERE id = $1`,
+      [row.category_id],
+    ),
+  ]);
+
+  const jsonAtts = parseJson<
+    {
+      id?: string;
+      originalName?: string;
+      mimeType?: string;
+      extension?: string;
+      sizeBytes?: number;
+      isImage?: boolean;
+      url?: string;
+      downloadUrl?: string;
+    }[]
+  >(row.attachments_json, []);
+  const attMap = new Map<
+    string,
+    {
+      id: string;
+      originalName: string;
+      mimeType: string;
+      extension: string;
+      sizeBytes: number;
+      isImage: boolean;
+      url: string;
+      downloadUrl: string;
+    }
+  >();
+  for (const a of jsonAtts) {
+    if (!a.id) continue;
+    const mime = String(a.mimeType ?? 'application/octet-stream');
+    const url = a.url || a.downloadUrl || `/api/v1/support/attachments/${a.id}`;
+    attMap.set(a.id, {
+      id: a.id,
+      originalName: String(a.originalName ?? 'attachment'),
+      mimeType: mime,
+      extension: String(a.extension ?? ''),
+      sizeBytes: Number(a.sizeBytes ?? 0),
+      isImage: typeof a.isImage === 'boolean' ? a.isImage : mime.startsWith('image/'),
+      url,
+      downloadUrl: a.downloadUrl || url,
+    });
+  }
+  for (const a of attRows) {
+    const url = `/api/v1/support/attachments/${a.id}`;
+    attMap.set(a.id, {
+      id: a.id,
+      originalName: a.original_name,
+      mimeType: a.mime_type,
+      extension: a.extension,
+      sizeBytes: Number(a.size_bytes),
+      isImage: a.mime_type.startsWith('image/'),
+      url,
+      downloadUrl: url,
+    });
+  }
 
   const relatedIds = parseJson<string[]>(row.related_article_ids_json, []);
   const relatedArticles: {id: string; slug: string; title: string; excerpt: string; categoryName: string}[] = [];
@@ -763,7 +831,7 @@ export async function getKbArticleBySlug(
     categoryName: cat?.name ?? 'General',
     sectionName: row.section_name,
     tags: parseJson<string[]>(row.tags_json, []),
-    attachments: parseJson<{id: string; originalName: string; url: string}[]>(row.attachments_json, []),
+    attachments: Array.from(attMap.values()),
     relatedArticleIds: relatedIds,
     relatedArticles,
     status: row.status as 'draft' | 'published',
@@ -1207,6 +1275,17 @@ export async function createFullSupportTicket(
   return {ok: true, ticket: detail};
 }
 
+export function canStaffAccessTicket(
+  staff: ResolvedSupportStaffContext,
+  row: {assigned_team_id: string | null; assigned_agent_id: string | null},
+): boolean {
+  if (hasSupportPermission(staff, 'tickets.view_all')) return true;
+  if (!hasSupportPermission(staff, 'tickets.view_team')) return false;
+  if (row.assigned_agent_id === staff.userId) return true;
+  if (!row.assigned_team_id) return true;
+  return Boolean(staff.teamId && row.assigned_team_id === staff.teamId);
+}
+
 export async function getTicketDetailForViewer(
   db: MapleDatabase,
   idOrCode: string,
@@ -1216,6 +1295,9 @@ export async function getTicketDetailForViewer(
   if (!row) return null;
 
   if (viewer.viewerType === 'customer' && row.user_id !== viewer.userId) {
+    return null;
+  }
+  if (viewer.viewerType === 'agent' && !canStaffAccessTicket(viewer.staff, row)) {
     return null;
   }
 
@@ -1857,6 +1939,7 @@ export async function listTicketsForAgentWorkspace(
   const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
 
   return rows
+    .filter((r) => canStaffAccessTicket(staff, r))
     .map((r) => {
       const wf = normalizeWorkflowStatus(r.workflow_status ?? r.status);
       const prio = normalizePriority(r.priority);
@@ -1942,6 +2025,9 @@ export async function postAgentMessage(
 > {
   const row = await findTicketRowByIdOrCode(db, input.idOrCode);
   if (!row) return {ok: false, status: 404, error: 'Support ticket not found.'};
+  if (!canStaffAccessTicket(input.staff, row)) {
+    return {ok: false, status: 403, error: 'Ticket belongs to another support team.'};
+  }
 
   const currentStatus = normalizeWorkflowStatus(row.workflow_status ?? row.status);
   const nextStatus =
@@ -2162,6 +2248,9 @@ export async function updateTicketMetaByAgent(
 > {
   const row = await findTicketRowByIdOrCode(db, input.idOrCode);
   if (!row) return {ok: false, status: 404, error: 'Support ticket not found.'};
+  if (!canStaffAccessTicket(input.staff, row)) {
+    return {ok: false, status: 403, error: 'Ticket belongs to another support team.'};
+  }
 
   const currentStatus = normalizeWorkflowStatus(row.workflow_status ?? row.status);
   const nextStatus = input.workflowStatus ?? currentStatus;
@@ -2361,6 +2450,9 @@ export async function linkOrMergeTickets(
   if (!source || !target) {
     return {ok: false, status: 404, error: 'Source or target ticket not found.'};
   }
+  if (!canStaffAccessTicket(input.staff, source) || !canStaffAccessTicket(input.staff, target)) {
+    return {ok: false, status: 403, error: 'Cannot link or merge tickets outside your team scope.'};
+  }
   if (source.id === target.id) {
     return {ok: false, status: 400, error: 'Cannot link or merge a ticket with itself.'};
   }
@@ -2434,7 +2526,7 @@ export async function getCustomerProfileForAgent(db: MapleDatabase, customerUser
   const account = await getAccountViewByUserId(db, customerUserId);
   if (!account) return null;
 
-  const [tickets, notes, tagRow, csatRows] = await Promise.all([
+  const [tickets, notes, tagRow, csatRows, purchases, cosmetics] = await Promise.all([
     db.queryAll<TicketRow>(
       `SELECT * FROM support_tickets WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`,
       [customerUserId],
@@ -2452,11 +2544,50 @@ export async function getCustomerProfileForAgent(db: MapleDatabase, customerUser
     db.queryAll<{
       id: string;
       ticket_id: string;
+      ticket_code: string | null;
       rating: number;
       issue_resolved: string;
       feedback_text: string | null;
       created_at: string;
-    }>(`SELECT id, ticket_id, rating, issue_resolved, feedback_text, created_at FROM support_csat_feedback WHERE user_id = $1 ORDER BY created_at DESC`, [customerUserId]),
+    }>(
+      `SELECT f.id, f.ticket_id, t.ticket_code, f.rating, f.issue_resolved, f.feedback_text, f.created_at
+       FROM support_csat_feedback f
+       LEFT JOIN support_tickets t ON t.id = f.ticket_id
+       WHERE f.user_id = $1
+       ORDER BY f.created_at DESC`,
+      [customerUserId],
+    ),
+    db.queryAll<{
+      id: string;
+      product_id: string | null;
+      bundle_name: string;
+      shards_amount: number;
+      amount_cents: number;
+      currency: string;
+      provider: string;
+      provider_tx_id: string | null;
+      status: string;
+      delivery_status: string;
+      created_at: string;
+    }>(
+      `SELECT id, product_id, bundle_name, shards_amount, amount_cents, currency, provider, provider_tx_id, status, delivery_status, created_at
+       FROM payment_records
+       WHERE user_id = $1
+       ORDER BY created_at DESC LIMIT 25`,
+      [customerUserId],
+    ),
+    db.queryAll<{
+      id: string;
+      item_id: string;
+      source: string;
+      created_at: string;
+    }>(
+      `SELECT id, item_id, source, created_at
+       FROM owned_cosmetics
+       WHERE user_id = $1
+       ORDER BY created_at DESC LIMIT 50`,
+      [customerUserId],
+    ),
   ]);
 
   const mappedTickets = tickets.map((t) => ({
@@ -2501,10 +2632,30 @@ export async function getCustomerProfileForAgent(db: MapleDatabase, customerUser
     csatHistory: csatRows.map((c) => ({
       id: c.id,
       ticketId: c.ticket_id,
+      ticketCode: c.ticket_code ?? c.ticket_id,
       rating: Number(c.rating),
       issueResolved: c.issue_resolved,
       feedbackText: c.feedback_text,
       createdAtIso: c.created_at,
+    })),
+    purchases: purchases.map((p) => ({
+      id: p.id,
+      productId: p.product_id,
+      bundleName: p.bundle_name,
+      shardsAmount: Number(p.shards_amount ?? 0),
+      amountCents: Number(p.amount_cents ?? 0),
+      currency: p.currency,
+      provider: p.provider,
+      providerTxId: p.provider_tx_id,
+      status: p.status,
+      deliveryStatus: p.delivery_status,
+      createdAtIso: p.created_at,
+    })),
+    ownedCosmetics: cosmetics.map((cos) => ({
+      id: cos.id,
+      itemId: cos.item_id,
+      source: cos.source,
+      createdAtIso: cos.created_at,
     })),
   };
 }
@@ -2776,8 +2927,24 @@ export async function getSupportAnalytics(
     closedOrSolvedCount > 0
       ? Number(((filteredCsat.length / closedOrSolvedCount) * 100).toFixed(1))
       : null;
-  const autoSolvedCount = filtered.filter((t) => t.solved_reason === 'inactivity_auto_solve').length;
+  const autoSolvedCount = filtered.filter(
+    (t) => t.solved_reason === 'inactivity_auto' || t.solved_reason === 'inactivity_auto_solve',
+  ).length;
   const reopenedCount = filtered.filter((t) => t.inactivity_stopped_reason === 'customer_reopened' || t.inactivity_stopped_reason === 'customer_replied').length;
+  const dailyTrend = Array.from(dailyMap.values())
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(-30)
+    .map((d) => ({
+      ...d,
+      count: d.created,
+    }));
+  const byAgentMapped = Array.from(agentCounts.entries()).map(([agentId, v]) => ({
+    agentId,
+    handle: userHandleMap.get(agentId) ?? agentId,
+    assigned: v.assigned,
+    solved: v.solved,
+    count: v.assigned,
+  }));
 
   return {
     totalTickets: filtered.length,
@@ -2827,14 +2994,10 @@ export async function getSupportAnalytics(
       teamName: teamNameMap.get(teamId) ?? teamId,
       count,
     })),
-    byAgent: Array.from(agentCounts.entries()).map(([agentId, v]) => ({
-      agentId,
-      handle: userHandleMap.get(agentId) ?? agentId,
-      assigned: v.assigned,
-      solved: v.solved,
-    })),
-    volumeByDay: Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date)).slice(-30),
-    dailyTrend: Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date)).slice(-30),
+    byAgent: byAgentMapped,
+    agentWorkload: byAgentMapped,
+    volumeByDay: dailyTrend,
+    dailyTrend,
   };
 }
 
