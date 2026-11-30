@@ -1750,11 +1750,11 @@ export function registerSupportPlatformRoutes(
         }
         const dispatch = await sendSupportTemplateEmail(db, config, {
           templateKey: templateKey as SupportTemplateKey,
-          ticketId: 'MAP-TEST',
+          ticketId: '#1',
           toEmail,
           recipientName: `@${req.supportStaff!.handle}`,
           variables: {
-            ticket_id: 'MAP-TEST',
+            ticket_id: '#1',
             customer_name: `@${req.supportStaff!.handle}`,
             ticket_subject: 'Test Maple Support Notification',
             ticket_status: 'open',
@@ -1768,7 +1768,7 @@ export function registerSupportPlatformRoutes(
           },
           ctaLabel: 'Open Maple Support',
           ctaUrl: `${config.appUrl}/support`,
-          hook: supportTemplateHooks.onTemplateEmail,
+          hook: supportTemplateHooks?.onTemplateEmail,
         });
         await logAdminAction(db, req.supportStaff!, 'email_template_test_sent', 'support_email_template', templateKey, {
           toEmail,

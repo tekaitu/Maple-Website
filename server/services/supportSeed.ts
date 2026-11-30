@@ -5,7 +5,7 @@ export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
   const nowIso = new Date().toISOString();
 
   await db.execute(
-    `INSERT INTO support_ticket_seq (seq_key, next_num) VALUES ('default', 10001) ON CONFLICT DO NOTHING`,
+    `INSERT INTO support_ticket_seq (seq_key, next_num) VALUES ('default', 1) ON CONFLICT DO NOTHING`,
   );
 
   for (const role of DEFAULT_SUPPORT_ROLES) {

@@ -1027,8 +1027,11 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         }),
       });
       assert.equal(tktRes.status, 201);
-      const ticketId = (tktRes.json.ticket as {id: string}).id;
-      assert.equal(sentSupportEmails.includes(ticketId), true);
+      const createdTkt = tktRes.json.ticket as {id: string; ticketCode?: string};
+      const ticketId = createdTkt.id;
+      const ticketDisplayCode = createdTkt.ticketCode ?? ticketId;
+      assert.equal(ticketDisplayCode, '#1');
+      assert.equal(sentSupportEmails.includes(ticketDisplayCode), true);
 
       // Admin account signs in via STAFF_EMAILS
       const adminJar = new CookieJar();
@@ -1085,7 +1088,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         }),
       });
       assert.equal(replyRes.status, 200);
-      assert.equal(sentReplies.includes(ticketId), true);
+      assert.equal(sentReplies.includes(ticketDisplayCode), true);
 
       // Staff suspends player -> immediately invalidates session
       const suspendRes = await apiFetch(u, adminJar, `/api/v1/staff/players/${targetUserId}`, {
@@ -2539,13 +2542,15 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       assert.equal(playerTicketRes.status, 201);
       const createdTicket = playerTicketRes.json.ticket as {
         id: string;
+        ticketCode?: string;
         userId: string;
         senderName: string;
       };
       assert.equal(createdTicket.userId, playerAccount.id);
       assert.equal(createdTicket.senderName, 'RegularPlayer');
+      assert.equal(createdTicket.ticketCode, '#1');
       assert.equal(sentTicketIds.length, 1);
-      assert.equal(sentTicketIds[0], `${createdTicket.id}:${playerAccount.handle}`);
+      assert.equal(sentTicketIds[0], `${createdTicket.ticketCode ?? createdTicket.id}:${playerAccount.handle}`);
 
       const mineRes = await apiFetch(baseUrl, playerJar, '/api/v1/support/tickets/mine');
       assert.equal(mineRes.status, 200);

@@ -165,7 +165,9 @@ export function CustomerRequestsList() {
                 {tickets.map((t) => (
                   <tr
                     key={t.id}
-                    onClick={() => navigateSupport(`requests/${encodeURIComponent(t.ticketCode)}`)}
+                    onClick={() =>
+                      navigateSupport(`requests/${encodeURIComponent(t.ticketCode.replace(/^#/, ''))}`)
+                    }
                     className="cursor-pointer transition-colors hover:bg-slate-50/90 dark:hover:bg-[#202024]"
                   >
                     <td className="px-4 py-3 font-mono font-bold whitespace-nowrap text-[#E25303] dark:text-[#F09A5A]">

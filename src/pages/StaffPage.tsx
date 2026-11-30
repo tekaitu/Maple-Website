@@ -6,11 +6,13 @@ import {
   Coins,
   CreditCard,
   Crown,
+  FolderKanban,
   Inbox,
   Plus,
   RefreshCw,
   Search,
   Send,
+  Settings2,
   Shield,
   Trash2,
   UserPlus,
@@ -85,7 +87,8 @@ function formatPaymentAmount(
 }
 
 export function StaffPage() {
-  const {account, isLoadingAuth, navigate, refreshSession} = usePlatform();
+  const {account, supportAccess, isLoadingAuth, navigate, navigateSupport, refreshSession} =
+    usePlatform();
 
   const [section, setSection] = useState<StaffSection>('payments');
   const [panelAccessEntries, setPanelAccessEntries] = useState<PanelAccessEmailRecord[]>([]);
@@ -633,14 +636,36 @@ export function StaffPage() {
             </h1>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void loadAllStaffData()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-[#D2CCC6]"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>Refresh Data</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {(supportAccess.isSupportStaff || isStaff) && (
+              <button
+                type="button"
+                onClick={() => navigateSupport('agent')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+              >
+                <FolderKanban className="h-3.5 w-3.5" />
+                <span>Agent Workspace</span>
+              </button>
+            )}
+            {(supportAccess.isAdminPanelEligible || account.role === 'admin') && (
+              <button
+                type="button"
+                onClick={() => navigateSupport('admin')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-[#D2CCC6]"
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+                <span>Support Admin</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadAllStaffData()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-[#D2CCC6]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Refresh Data</span>
+            </button>
+          </div>
         </div>
 
         {/* KPI Overview Strip */}
@@ -1721,6 +1746,37 @@ export function StaffPage() {
 
             {section === 'support' && (
               <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-900/10 bg-white/95 px-4 py-3 dark:border-white/12 dark:bg-[#19191D]/90">
+                  <div>
+                    <p className="text-xs font-bold text-slate-950 dark:text-white">
+                      Maple Support Consoles
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                      Open the full Agent Workspace to handle conversations, internal notes, and SLAs, or configure roles &amp; automations in Support Admin.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => navigateSupport('agent')}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+                    >
+                      <FolderKanban className="h-3.5 w-3.5" />
+                      <span>Open Agent Workspace</span>
+                    </button>
+                    {(supportAccess.isAdminPanelEligible || account.role === 'admin') && (
+                      <button
+                        type="button"
+                        onClick={() => navigateSupport('admin')}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
+                      >
+                        <Settings2 className="h-3.5 w-3.5" />
+                        <span>Open Support Admin</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="relative min-w-[220px] flex-1 max-w-xs">
                     <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
@@ -1731,7 +1787,7 @@ export function StaffPage() {
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') void loadTickets();
                       }}
-                      placeholder="Search ticket ID, email, subject..."
+                      placeholder="Search #1, email, subject..."
                       className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                   </div>
@@ -1791,7 +1847,7 @@ export function StaffPage() {
                             >
                               <td className="px-3.5 py-2.5">
                                 <p className="font-mono font-bold text-[#E25303] dark:text-[#F09A5A]">
-                                  {t.id}
+                                  {t.ticketCode ?? t.id}
                                 </p>
                                 <p className="font-semibold text-slate-950 dark:text-white">
                                   {t.subject}
@@ -1825,7 +1881,7 @@ export function StaffPage() {
                         <div className="border-b border-slate-900/10 pb-3 dark:border-white/10">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-mono text-xs font-bold text-[#E25303] dark:text-[#F09A5A]">
-                              {selectedTicket.id} · {selectedTicket.category}
+                              {selectedTicket.ticketCode ?? selectedTicket.id} · {selectedTicket.category}
                             </span>
                             <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-[#A5A09B]">
                               <CheckCircle2 className="h-3.5 w-3.5" />

@@ -212,6 +212,8 @@ export interface SupportCsatRecord {
 
 export interface SupportTicketRecord {
   id: string;
+  ticketCode?: string;
+  ticketNumber?: number | null;
   userId: string | null;
   senderName: string;
   senderEmail: string;

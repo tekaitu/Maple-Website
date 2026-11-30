@@ -20,7 +20,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
-import {FormEvent, useCallback, useEffect, useMemo, useState} from 'react';
+import {FormEvent, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
 import type {
   AgentTicketView,
@@ -80,6 +80,10 @@ interface CustomerListRow {
   createdAtIso: string;
 }
 
+function toTicketParam(ticketCode: string): string {
+  return ticketCode.replace(/^#/, '');
+}
+
 export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
   const {account, supportAccess, navigateSupport} = usePlatform();
   const [section, setSection] = useState<AgentSection>('tickets');
@@ -95,6 +99,9 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
   const [cannedMessages, setCannedMessages] = useState<SupportCannedMessageDto[]>([]);
   const [tickets, setTickets] = useState<SupportTicketSummaryDto[]>([]);
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
+  const selectedCodeRef = useRef<string | null>(null);
+  selectedCodeRef.current = selectedCode;
+  const detailPanelRef = useRef<HTMLDivElement | null>(null);
   const [selectedTicket, setSelectedTicket] = useState<SupportTicketDetailDto | null>(null);
   const [customerProfile, setCustomerProfile] = useState<SupportCustomerProfileDto | null>(null);
 
@@ -156,32 +163,54 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
     if (searchQuery.trim()) params.set('search', searchQuery.trim());
     if (categoryFilter) params.set('category', categoryFilter);
     if (priorityFilter) params.set('priority', priorityFilter);
-    const res = await mapleApiRequest<{tickets?: SupportTicketSummaryDto[]}>(
-      `/api/v1/support/agent/tickets?${params.toString()}`,
-    );
-    setLoadingList(false);
-    if (res.ok) {
-      const list = res.data.tickets ?? [];
-      setTickets(list);
-      if (list.length > 0 && (!selectedCode || !list.some((t) => t.ticketCode === selectedCode))) {
-        setSelectedCode(list[0].ticketCode);
+    try {
+      const res = await mapleApiRequest<{tickets?: SupportTicketSummaryDto[]}>(
+        `/api/v1/support/agent/tickets?${params.toString()}`,
+      );
+      if (res.ok) {
+        const list = res.data.tickets ?? [];
+        setTickets(list);
+        const current = selectedCodeRef.current;
+        if (list.length > 0 && (!current || !list.some((t) => t.ticketCode === current))) {
+          setSelectedCode(list[0].ticketCode);
+        } else if (list.length === 0) {
+          setSelectedCode(null);
+          setSelectedTicket(null);
+          setCustomerProfile(null);
+        }
+      } else {
+        setError(res.data.error ?? 'Failed to load support queue.');
       }
-    } else {
-      setError(res.data.error ?? 'Failed to load support queue.');
+    } catch {
+      setError('Network error while loading support queue.');
+    } finally {
+      setLoadingList(false);
     }
-  }, [activeView, searchQuery, categoryFilter, priorityFilter, selectedCode]);
+  }, [activeView, searchQuery, categoryFilter, priorityFilter]);
 
   const loadTicketDetail = useCallback(async (ticketCode: string) => {
     setLoadingDetail(true);
-    const res = await mapleApiRequest<{
-      ticket?: SupportTicketDetailDto;
-      customerProfile?: SupportCustomerProfileDto | null;
-    }>(`/api/v1/support/agent/tickets/${encodeURIComponent(ticketCode)}`);
-    setLoadingDetail(false);
-    if (res.ok && res.data.ticket) {
-      setSelectedTicket(res.data.ticket);
-      setCustomerProfile(res.data.customerProfile ?? null);
-      setEscalationReasonInput(res.data.ticket.escalationReason ?? '');
+    setError(null);
+    try {
+      const res = await mapleApiRequest<{
+        ticket?: SupportTicketDetailDto;
+        customerProfile?: SupportCustomerProfileDto | null;
+      }>(`/api/v1/support/agent/tickets/${encodeURIComponent(toTicketParam(ticketCode))}`);
+      if (res.ok && res.data.ticket) {
+        setSelectedTicket(res.data.ticket);
+        setCustomerProfile(res.data.customerProfile ?? null);
+        setEscalationReasonInput(res.data.ticket.escalationReason ?? '');
+      } else {
+        setSelectedTicket(null);
+        setCustomerProfile(null);
+        setError(res.data.error ?? `Unable to open ticket ${ticketCode}.`);
+      }
+    } catch {
+      setSelectedTicket(null);
+      setCustomerProfile(null);
+      setError(`Network error while opening ticket ${ticketCode}.`);
+    } finally {
+      setLoadingDetail(false);
     }
   }, []);
 
@@ -277,7 +306,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
     setNotice(null);
 
     const res = await mapleApiRequest<{ticket?: SupportTicketDetailDto}>(
-      `/api/v1/support/agent/tickets/${encodeURIComponent(selectedTicket.ticketCode)}/reply`,
+      `/api/v1/support/agent/tickets/${encodeURIComponent(toTicketParam(selectedTicket.ticketCode))}/reply`,
       {
         method: 'POST',
         body: JSON.stringify({
@@ -312,7 +341,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
     if (!selectedTicket) return;
     setError(null);
     const res = await mapleApiRequest<{ticket?: SupportTicketDetailDto}>(
-      `/api/v1/support/agent/tickets/${encodeURIComponent(selectedTicket.ticketCode)}`,
+      `/api/v1/support/agent/tickets/${encodeURIComponent(toTicketParam(selectedTicket.ticketCode))}`,
       {
         method: 'PATCH',
         body: JSON.stringify(patch),
@@ -332,7 +361,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
     e.preventDefault();
     if (!selectedTicket || !linkTargetCode.trim()) return;
     const res = await mapleApiRequest<{ticket?: SupportTicketDetailDto}>(
-      `/api/v1/support/agent/tickets/${encodeURIComponent(selectedTicket.ticketCode)}/link`,
+      `/api/v1/support/agent/tickets/${encodeURIComponent(toTicketParam(selectedTicket.ticketCode))}/link`,
       {
         method: 'POST',
         body: JSON.stringify({targetTicketId: linkTargetCode.trim(), linkType}),
@@ -611,7 +640,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                       type="search"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search MAP-ID, user, email, MC…"
+                      placeholder="Search #1, user, email, MC…"
                       className="w-full rounded-xl border border-slate-900/12 bg-slate-50 py-2 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
                     />
                   </div>
@@ -659,7 +688,15 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                         <button
                           key={t.id}
                           type="button"
-                          onClick={() => setSelectedCode(t.ticketCode)}
+                          onClick={() => {
+                            setSelectedCode(t.ticketCode);
+                            if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+                              detailPanelRef.current?.scrollIntoView({
+                                behavior: 'smooth',
+                                block: 'start',
+                              });
+                            }
+                          }}
                           className={`block w-full p-3.5 text-left transition-colors ${
                             isActive
                               ? 'bg-[#FFF3EC] dark:bg-[#202024]'
@@ -691,7 +728,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
               </div>
 
               {/* Ticket Detail & Composer */}
-              <div className="space-y-4 xl:col-span-5">
+              <div ref={detailPanelRef} className="space-y-4 xl:col-span-5">
                 {!selectedTicket || loadingDetail ? (
                   <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-10 text-center text-xs text-slate-500 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#A5A09B]">
                     {loadingDetail ? 'Loading ticket workspace…' : 'Select a ticket from the queue.'}
@@ -724,7 +761,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                             type="button"
                             onClick={() => {
                               void mapleApiRequest(
-                                `/api/v1/support/agent/tickets/${encodeURIComponent(selectedTicket.ticketCode)}`,
+                                `/api/v1/support/agent/tickets/${encodeURIComponent(toTicketParam(selectedTicket.ticketCode))}`,
                                 {method: 'DELETE'},
                               ).then((res) => {
                                 if (res.ok) {
@@ -1311,7 +1348,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                             type="text"
                             value={linkTargetCode}
                             onChange={(e) => setLinkTargetCode(e.target.value)}
-                            placeholder="Target MAP-10002"
+                            placeholder="Target #2"
                             className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1.5 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416]"
                           />
                           <div className="flex gap-2">
@@ -1549,7 +1586,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                         {art.title}
                       </p>
                       <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                        {art.sectionName} · {art.viewsCount} views · {art.helpfulYes} helpful
+                        {art.sectionName} · {art.viewsCount} views
                       </p>
                     </div>
                     <button

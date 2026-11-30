@@ -152,10 +152,11 @@ export function registerStaffAndSupportRoutes(
           emailDelivered: false,
         });
 
+        const displayCode = ticket.ticketCode ?? ticket.id;
         let emailDelivered = false;
         try {
           const mailResult = await sendTicketEmail(config, {
-            ticketId: ticket.id,
+            ticketId: displayCode,
             senderName,
             senderEmail,
             category: ticket.category,
@@ -177,8 +178,8 @@ export function registerStaffAndSupportRoutes(
           emailDelivered,
           supportInbox: config.email.supportInbox,
           message: emailDelivered
-            ? `Support request ${ticket.id} sent to Maple Support (${config.email.supportInbox}).`
-            : `Support request ${ticket.id} saved to our staff queue.`,
+            ? `Support request ${displayCode} sent to Maple Support (${config.email.supportInbox}).`
+            : `Support request ${displayCode} saved to our staff queue.`,
         });
       } catch (error) {
         console.error('Support ticket create error:', error);
@@ -788,7 +789,7 @@ export function registerStaffAndSupportRoutes(
         }
 
         const mailResult = await sendReplyEmail(config, {
-          ticketId: ticket.id,
+          ticketId: ticket.ticketCode ?? ticket.id,
           toEmail: ticket.senderEmail,
           recipientName: ticket.senderName,
           subject: ticket.subject,

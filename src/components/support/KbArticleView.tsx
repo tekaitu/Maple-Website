@@ -1,4 +1,4 @@
-import {ArrowLeft, ArrowRight, Eye, FilePlus2, ThumbsDown, ThumbsUp} from 'lucide-react';
+import {ArrowLeft, ArrowRight, Eye, FilePlus2} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
 import type {SupportKbArticleDetailDto} from '../../types/support';
@@ -10,7 +10,6 @@ export function KbArticleView({slug}: {slug: string}) {
   const [article, setArticle] = useState<SupportKbArticleDetailDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [voting, setVoting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -35,32 +34,6 @@ export function KbArticleView({slug}: {slug: string}) {
       cancelled = true;
     };
   }, [slug]);
-
-  const handleVote = async (vote: 'yes' | 'no') => {
-    if (!article || voting) return;
-    setVoting(true);
-    const res = await mapleApiRequest<{
-      helpfulYes: number;
-      helpfulNo: number;
-      viewerVote: 'yes' | 'no';
-    }>(`/api/v1/support/kb/articles/${encodeURIComponent(article.slug)}/vote`, {
-      method: 'POST',
-      body: JSON.stringify({vote}),
-    });
-    setVoting(false);
-    if (res.ok) {
-      setArticle((prev) =>
-        prev
-          ? {
-              ...prev,
-              helpfulYes: res.data.helpfulYes,
-              helpfulNo: res.data.helpfulNo,
-              viewerVote: res.data.viewerVote,
-            }
-          : prev,
-      );
-    }
-  };
 
   if (loading) {
     return (
@@ -141,45 +114,6 @@ export function KbArticleView({slug}: {slug: string}) {
           </div>
         )}
 
-        {/* Helpfulness Vote */}
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-900/10 bg-slate-50/90 px-5 py-4 dark:border-[#302A27] dark:bg-[#141416]">
-          <div>
-            <p className="text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
-              Was this article helpful?
-            </p>
-            <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
-              {article.helpfulYes} found this helpful · {article.helpfulNo} did not
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={voting}
-              onClick={() => void handleVote('yes')}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors ${
-                article.viewerVote === 'yes'
-                  ? 'border-emerald-600 bg-emerald-600 text-white'
-                  : 'border-slate-900/12 bg-white text-slate-800 hover:border-emerald-600/40 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1]'
-              }`}
-            >
-              <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Yes ({article.helpfulYes})</span>
-            </button>
-            <button
-              type="button"
-              disabled={voting}
-              onClick={() => void handleVote('no')}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors ${
-                article.viewerVote === 'no'
-                  ? 'border-red-600 bg-red-600 text-white'
-                  : 'border-slate-900/12 bg-white text-slate-800 hover:border-red-600/40 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1]'
-              }`}
-            >
-              <ThumbsDown className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>No ({article.helpfulNo})</span>
-            </button>
-          </div>
-        </div>
       </article>
 
       {/* Related Articles */}

@@ -3,11 +3,14 @@ import type {MapleDatabase, SqlExecutor} from './client.ts';
 interface MigrationDefinition {
   version: string;
   name: string;
+  noTransaction?: boolean;
   statements?: (dialect: 'sqlite' | 'postgres') => string[];
   run?: (tx: SqlExecutor) => Promise<void>;
 }
 
 const SUPPORT_TICKETS_EXTRA_COLUMNS: {name: string; ddl: string}[] = [
+  {name: 'ticket_code', ddl: `ticket_code TEXT`},
+  {name: 'ticket_number', ddl: `ticket_number INTEGER`},
   {name: 'priority', ddl: `priority TEXT NOT NULL DEFAULT 'normal'`},
   {name: 'resolved_at', ddl: `resolved_at TEXT`},
   {name: 'closed_at', ddl: `closed_at TEXT`},
@@ -597,7 +600,7 @@ const MIGRATIONS: MigrationDefinition[] = [
     statements: () => [
       `CREATE TABLE IF NOT EXISTS support_ticket_seq (
         seq_key TEXT PRIMARY KEY,
-        next_num INTEGER NOT NULL DEFAULT 10001
+        next_num INTEGER NOT NULL DEFAULT 1
       )`,
       `CREATE TABLE IF NOT EXISTS support_roles (
         slug TEXT PRIMARY KEY,
@@ -966,6 +969,18 @@ const MIGRATIONS: MigrationDefinition[] = [
       `CREATE INDEX IF NOT EXISTS idx_support_cron_runs_started ON support_cron_runs(started_at)`,
     ],
   },
+  {
+    version: '0012',
+    name: 'sequential_ticket_numbers',
+    noTransaction: true,
+    run: async (tx) => {
+      await ensureTableColumns(tx, 'support_tickets', [
+        {name: 'ticket_code', ddl: `ticket_code TEXT`},
+        {name: 'ticket_number', ddl: `ticket_number INTEGER`},
+      ]);
+      await ensureSequentialTicketNumbers(tx, {convertLegacy: true, forceResyncSeq: true});
+    },
+  },
 ];
 
 const SUPPORT_BASE_TABLE_DDL = `CREATE TABLE IF NOT EXISTS support_tickets (
@@ -1093,34 +1108,42 @@ async function ensureTableColumns(
   columns: {name: string; ddl: string; isIntBool?: boolean; defaultVal?: string}[],
 ): Promise<void> {
   if (exec.dialect === 'postgres') {
-    const existingRows = await exec.queryAll<{column_name: string; data_type: string}>(
-      `SELECT column_name, data_type
-       FROM information_schema.columns
-       WHERE table_schema = current_schema() AND table_name = $1`,
-      [tableName],
-    );
-    const colMap = new Map(existingRows.map((r) => [r.column_name, r.data_type]));
-    for (const col of columns) {
-      const existingType = colMap.get(col.name);
-      if (!existingType) {
-        await runSchemaStep(
-          exec,
-          `add_${tableName}_${col.name}`,
-          `ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS ${col.ddl}`,
-        );
-      } else if (col.isIntBool && existingType.toLowerCase() === 'boolean') {
-        const def = col.defaultVal ?? '0';
-        await runSchemaStep(
-          exec,
-          `convert_${tableName}_${col.name}_to_int`,
-          `ALTER TABLE ${tableName}
-           ALTER COLUMN ${col.name} DROP DEFAULT,
-           ALTER COLUMN ${col.name} TYPE INTEGER USING (CASE WHEN ${col.name} THEN 1 ELSE 0 END),
-           ALTER COLUMN ${col.name} SET DEFAULT ${def}`,
-        );
+    try {
+      const existingRows = await exec.queryAll<{column_name: string; data_type: string}>(
+        `SELECT column_name, data_type
+         FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = $1`,
+        [tableName],
+      );
+      const colMap = new Map(existingRows.map((r) => [r.column_name, r.data_type]));
+      for (const col of columns) {
+        const existingType = colMap.get(col.name);
+        if (!existingType) {
+          await runSchemaStep(
+            exec,
+            `add_${tableName}_${col.name}`,
+            `ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS ${col.ddl}`,
+          );
+        } else if (col.isIntBool && existingType.toLowerCase() === 'boolean') {
+          const def = col.defaultVal ?? '0';
+          await runSchemaStep(
+            exec,
+            `convert_${tableName}_${col.name}_to_int`,
+            `ALTER TABLE ${tableName}
+             ALTER COLUMN ${col.name} DROP DEFAULT,
+             ALTER COLUMN ${col.name} TYPE INTEGER USING (CASE WHEN ${col.name} THEN 1 ELSE 0 END),
+             ALTER COLUMN ${col.name} SET DEFAULT ${def}`,
+          );
+        }
       }
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('information_schema')) {
+        throw err;
+      }
+      // Falls through to SQLite PRAGMA inspection when a test harness wraps SQLite with dialect='postgres'.
     }
-    return;
   }
 
   const existingCols = await exec.queryAll<{name: string}>(`PRAGMA table_info(${tableName})`);
@@ -1131,6 +1154,94 @@ async function ensureTableColumns(
         exec,
         `add_${tableName}_${col.name}`,
         `ALTER TABLE ${tableName} ADD COLUMN ${col.ddl}`,
+      );
+    }
+  }
+}
+
+async function ensureSequentialTicketNumbers(
+  exec: SqlExecutor,
+  options: {convertLegacy?: boolean; forceResyncSeq?: boolean} = {},
+): Promise<void> {
+  await runSchemaStep(
+    exec,
+    'create_support_ticket_seq_table',
+    `CREATE TABLE IF NOT EXISTS support_ticket_seq (
+      seq_key TEXT PRIMARY KEY,
+      next_num INTEGER NOT NULL DEFAULT 1
+    )`,
+  );
+  await runSchemaStep(
+    exec,
+    'create_support_tickets_number_idx',
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_support_tickets_number ON support_tickets(ticket_number) WHERE ticket_number IS NOT NULL`,
+  );
+
+  const rows = await exec.queryAll<{
+    id: string;
+    ticket_code: string | null;
+    ticket_number: number | null;
+    created_at: string;
+  }>(`SELECT id, ticket_code, ticket_number, created_at FROM support_tickets ORDER BY created_at ASC, id ASC`);
+
+  let maxNum = 0;
+  const assignedNumbers = new Set<number>();
+  const rowsNeedingNumber: typeof rows = [];
+
+  for (const r of rows) {
+    const existingNum = r.ticket_number !== null && r.ticket_number !== undefined ? Number(r.ticket_number) : NaN;
+    const hasSequentialCode = typeof r.ticket_code === 'string' && /^#[1-9]\d*$/.test(r.ticket_code);
+    if (
+      Number.isInteger(existingNum) &&
+      existingNum > 0 &&
+      !assignedNumbers.has(existingNum) &&
+      (!options.convertLegacy || hasSequentialCode)
+    ) {
+      assignedNumbers.add(existingNum);
+      if (existingNum > maxNum) maxNum = existingNum;
+      if (!hasSequentialCode) {
+        await exec.execute(`UPDATE support_tickets SET ticket_code = $1 WHERE id = $2`, [
+          `#${existingNum}`,
+          r.id,
+        ]);
+      }
+    } else {
+      rowsNeedingNumber.push(r);
+    }
+  }
+
+  for (const r of rowsNeedingNumber) {
+    maxNum += 1;
+    while (assignedNumbers.has(maxNum)) {
+      maxNum += 1;
+    }
+    assignedNumbers.add(maxNum);
+    await exec.execute(
+      `UPDATE support_tickets SET ticket_number = $1, ticket_code = $2 WHERE id = $3`,
+      [maxNum, `#${maxNum}`, r.id],
+    );
+  }
+
+  const desiredNext = Math.max(1, maxNum + 1);
+  if (options.forceResyncSeq) {
+    await exec.execute(
+      `INSERT INTO support_ticket_seq (seq_key, next_num)
+       VALUES ('default', $1)
+       ON CONFLICT (seq_key) DO UPDATE SET next_num = EXCLUDED.next_num`,
+      [desiredNext],
+    );
+  } else {
+    await exec.execute(
+      `INSERT INTO support_ticket_seq (seq_key, next_num) VALUES ('default', $1) ON CONFLICT DO NOTHING`,
+      [desiredNext],
+    );
+    const seqRow = await exec.queryOne<{next_num: number}>(
+      `SELECT next_num FROM support_ticket_seq WHERE seq_key = 'default'`,
+    );
+    if (!seqRow || Number(seqRow.next_num) < desiredNext) {
+      await exec.execute(
+        `UPDATE support_ticket_seq SET next_num = $1 WHERE seq_key = 'default'`,
+        [desiredNext],
       );
     }
   }
@@ -1187,6 +1298,8 @@ async function ensureSupportPlatformSchema(exec: SqlExecutor): Promise<void> {
       await runSchemaStep(exec, `seed_support_rule_${i}`, ruleSeeds[i]);
     }
   }
+
+  await ensureSequentialTicketNumbers(exec, {convertLegacy: true, forceResyncSeq: false});
 }
 
 interface MigrationDefinitionWithTxFlag extends MigrationDefinition {

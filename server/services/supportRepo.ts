@@ -159,18 +159,35 @@ export async function getAllSupportSettings(db: MapleDatabase): Promise<{
   };
 }
 
-export async function generateNextTicketCode(exec: SqlExecutor): Promise<string> {
+export function toTicketUrlSlug(ticketCodeOrId: string): string {
+  const trimmed = ticketCodeOrId.trim();
+  const hashMatch = /^#([1-9]\d*)$/.exec(trimmed);
+  if (hashMatch) return hashMatch[1];
+  return encodeURIComponent(trimmed);
+}
+
+export async function generateNextTicketNumber(
+  exec: SqlExecutor,
+): Promise<{ticketNumber: number; ticketCode: string}> {
   await exec.execute(
-    `INSERT INTO support_ticket_seq (seq_key, next_num) VALUES ('default', 10001) ON CONFLICT DO NOTHING`,
+    `INSERT INTO support_ticket_seq (seq_key, next_num) VALUES ('default', 1) ON CONFLICT DO NOTHING`,
   );
-  const row = await exec.queryOne<{next_num: number}>(
-    `SELECT next_num FROM support_ticket_seq WHERE seq_key = 'default'`,
+  const updated = await exec.queryOne<{next_num: number}>(
+    `UPDATE support_ticket_seq
+     SET next_num = next_num + 1
+     WHERE seq_key = 'default'
+     RETURNING next_num`,
   );
-  const num = Number(row?.next_num ?? 10001);
-  await exec.execute(`UPDATE support_ticket_seq SET next_num = $1 WHERE seq_key = 'default'`, [
-    num + 1,
-  ]);
-  return `MAP-${num}`;
+  const ticketNumber = Math.max(1, Number(updated?.next_num ?? 2) - 1);
+  return {
+    ticketNumber,
+    ticketCode: `#${ticketNumber}`,
+  };
+}
+
+export async function generateNextTicketCode(exec: SqlExecutor): Promise<string> {
+  const allocated = await generateNextTicketNumber(exec);
+  return allocated.ticketCode;
 }
 
 export async function getPublicSupportConfig(db: MapleDatabase) {
@@ -915,6 +932,7 @@ export async function voteOnKbArticle(
 interface TicketRow extends Record<string, unknown> {
   id: string;
   ticket_code: string | null;
+  ticket_number: number | null;
   user_id: string | null;
   sender_name: string;
   sender_email: string;
@@ -993,6 +1011,17 @@ export async function findTicketRowByIdOrCode(
 ): Promise<TicketRow | null> {
   const cleaned = idOrCode.trim();
   if (!cleaned) return null;
+  const numMatch = /^#?([1-9]\d*)$/.exec(cleaned);
+  if (numMatch) {
+    const ticketNum = Number(numMatch[1]);
+    const canonicalCode = `#${ticketNum}`;
+    return db.queryOne<TicketRow>(
+      `SELECT * FROM support_tickets
+       WHERE id = $1 OR ticket_number = $2 OR UPPER(ticket_code) = UPPER($3)
+       LIMIT 1`,
+      [cleaned, ticketNum, canonicalCode],
+    );
+  }
   return db.queryOne<TicketRow>(
     `SELECT * FROM support_tickets WHERE id = $1 OR UPPER(ticket_code) = UPPER($1) LIMIT 1`,
     [cleaned],
@@ -1169,27 +1198,29 @@ export async function createFullSupportTicket(
   let ticketCode = ticketId;
 
   await db.transaction(async (tx) => {
-    ticketCode = await generateNextTicketCode(tx);
+    const allocated = await generateNextTicketNumber(tx);
+    ticketCode = allocated.ticketCode;
 
     await tx.execute(
       `INSERT INTO support_tickets (
-        id, ticket_code, user_id, sender_name, sender_email, category, category_slug,
+        id, ticket_code, ticket_number, user_id, sender_name, sender_email, category, category_slug,
         subcategory_id, subcategory_name, subject, message, status, workflow_status,
         priority, email_delivered, assigned_staff_id, assigned_team_id, assigned_agent_id,
         customer_minecraft_username, customer_maple_handle, dynamic_fields_json, tags_json,
         escalated, inactivity_stage, csat_cancelled, last_customer_reply_at, last_public_activity_at,
         created_at, updated_at
       ) VALUES (
-        $1, $2, $3, $4, $5, $6, $7,
-        $8, $9, $10, $11, 'open', 'new',
-        $12, 0, NULL, $13, NULL,
-        $14, $15, $16, '[]',
-        0, 0, 0, $17, $18,
-        $19, $20
+        $1, $2, $3, $4, $5, $6, $7, $8,
+        $9, $10, $11, $12, 'open', 'new',
+        $13, 0, NULL, $14, NULL,
+        $15, $16, $17, '[]',
+        0, 0, 0, $18, $19,
+        $20, $21
       )`,
       [
         ticketId,
         ticketCode,
+        allocated.ticketNumber,
         account.id,
         input.senderName.trim().slice(0, 80),
         input.senderEmail.trim().slice(0, 200),
@@ -1261,7 +1292,7 @@ export async function createFullSupportTicket(
       customer_name: input.senderName.trim(),
       category_name: categoryName,
       priority,
-      ticket_url: `${config.appUrl}/support/requests/${ticketCode}`,
+      ticket_url: `${config.appUrl}/support/requests/${toTicketUrlSlug(ticketCode)}`,
     },
     dedupeKey: `created_${ticketId}`,
     hook: mailerHooks?.onTemplateEmail,
@@ -1479,6 +1510,10 @@ export async function getTicketDetailForViewer(
   const baseTicket = {
     id: row.id,
     ticketCode: row.ticket_code ?? row.id,
+    ticketNumber:
+      row.ticket_number !== null && row.ticket_number !== undefined
+        ? Number(row.ticket_number)
+        : null,
     userId: row.user_id,
     senderName: row.sender_name,
     senderEmail: row.sender_email,
@@ -1577,6 +1612,10 @@ export async function listCustomerRequests(
     .map((r) => ({
       id: r.id,
       ticketCode: r.ticket_code ?? r.id,
+      ticketNumber:
+        r.ticket_number !== null && r.ticket_number !== undefined
+          ? Number(r.ticket_number)
+          : null,
       subject: r.subject,
       category: r.category,
       categoryName: r.category,
@@ -1734,7 +1773,7 @@ export async function postCustomerReply(
         ticket_id: ticketCode,
         ticket_subject: row.subject,
         customer_name: row.sender_name,
-        ticket_url: `${config.appUrl}/support/requests/${ticketCode}`,
+        ticket_url: `${config.appUrl}/support/requests/${toTicketUrlSlug(ticketCode)}`,
       },
       hook: mailerHooks?.onTemplateEmail,
     });
@@ -1811,7 +1850,7 @@ export async function reopenTicketByCustomer(
       ticket_id: ticketCode,
       ticket_subject: row.subject,
       customer_name: row.sender_name,
-      ticket_url: `${config.appUrl}/support/requests/${ticketCode}`,
+      ticket_url: `${config.appUrl}/support/requests/${toTicketUrlSlug(ticketCode)}`,
     },
     hook: mailerHooks?.onTemplateEmail,
   });
@@ -1947,6 +1986,10 @@ export async function listTicketsForAgentWorkspace(
       return {
         id: r.id,
         ticketCode: r.ticket_code ?? r.id,
+        ticketNumber:
+          r.ticket_number !== null && r.ticket_number !== undefined
+            ? Number(r.ticket_number)
+            : null,
         userId: r.user_id,
         senderName: r.sender_name,
         senderEmail: r.sender_email,
@@ -2217,7 +2260,7 @@ export async function postAgentMessage(
         customer_name: row.sender_name,
         agent_name: `@${input.staff.handle}`,
         reply_message: input.body.trim(),
-        ticket_url: `${config.appUrl}/support/requests/${ticketCode}`,
+        ticket_url: `${config.appUrl}/support/requests/${toTicketUrlSlug(ticketCode)}`,
       },
       hook: mailerHooks?.onTemplateEmail,
     });
@@ -2401,7 +2444,7 @@ export async function updateTicketMetaByAgent(
           ticket_subject: row.subject,
           customer_name: row.sender_name,
           agent_name: `@${input.staff.handle}`,
-          ticket_url: `${config.appUrl}/support/requests/${ticketCode}`,
+          ticket_url: `${config.appUrl}/support/requests/${toTicketUrlSlug(ticketCode)}`,
         },
         hook: mailerHooks?.onTemplateEmail,
       });
@@ -2559,7 +2602,7 @@ export async function getCustomerProfileForAgent(db: MapleDatabase, customerUser
     ),
     db.queryAll<{
       id: string;
-      product_id: string | null;
+      bundle_id: string | null;
       bundle_name: string;
       shards_amount: number;
       amount_cents: number;
@@ -2570,7 +2613,7 @@ export async function getCustomerProfileForAgent(db: MapleDatabase, customerUser
       delivery_status: string;
       created_at: string;
     }>(
-      `SELECT id, product_id, bundle_name, shards_amount, amount_cents, currency, provider, provider_tx_id, status, delivery_status, created_at
+      `SELECT id, bundle_id, bundle_name, shards_amount, amount_cents, currency, provider, provider_tx_id, status, delivery_status, created_at
        FROM payment_records
        WHERE user_id = $1
        ORDER BY created_at DESC LIMIT 25`,
@@ -2578,14 +2621,15 @@ export async function getCustomerProfileForAgent(db: MapleDatabase, customerUser
     ),
     db.queryAll<{
       id: string;
-      item_id: string;
-      source: string;
-      created_at: string;
+      cosmetic_id: string;
+      cosmetic_name: string;
+      source_payment_id: string | null;
+      granted_at: string;
     }>(
-      `SELECT id, item_id, source, created_at
+      `SELECT id, cosmetic_id, cosmetic_name, source_payment_id, granted_at
        FROM owned_cosmetics
        WHERE user_id = $1
-       ORDER BY created_at DESC LIMIT 50`,
+       ORDER BY granted_at DESC LIMIT 50`,
       [customerUserId],
     ),
   ]);
@@ -2640,7 +2684,7 @@ export async function getCustomerProfileForAgent(db: MapleDatabase, customerUser
     })),
     purchases: purchases.map((p) => ({
       id: p.id,
-      productId: p.product_id,
+      productId: p.bundle_id,
       bundleName: p.bundle_name,
       shardsAmount: Number(p.shards_amount ?? 0),
       amountCents: Number(p.amount_cents ?? 0),
@@ -2653,9 +2697,9 @@ export async function getCustomerProfileForAgent(db: MapleDatabase, customerUser
     })),
     ownedCosmetics: cosmetics.map((cos) => ({
       id: cos.id,
-      itemId: cos.item_id,
-      source: cos.source,
-      createdAtIso: cos.created_at,
+      itemId: cos.cosmetic_name || cos.cosmetic_id,
+      source: cos.source_payment_id ? 'purchase' : 'grant',
+      createdAtIso: cos.granted_at,
     })),
   };
 }

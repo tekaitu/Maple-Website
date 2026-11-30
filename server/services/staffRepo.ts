@@ -12,6 +12,7 @@ import {
   type MaplePlusPlanId,
   type MapleUserRole,
 } from './accountRepo.ts';
+import {generateNextTicketNumber} from './supportRepo.ts';
 
 export type PaymentStatus = 'pending' | 'completed' | 'refunded' | 'disputed' | 'failed';
 export type SupportTicketStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
@@ -143,6 +144,8 @@ export interface FinancialAuditLogRecord {
 
 export interface SupportTicketRecord {
   id: string;
+  ticketCode?: string;
+  ticketNumber?: number | null;
   userId: string | null;
   senderName: string;
   senderEmail: string;
@@ -1473,6 +1476,8 @@ export async function listOwnPaymentRecords(
 
 interface SupportTicketRow extends Record<string, unknown> {
   id: string;
+  ticket_code?: string | null;
+  ticket_number?: number | null;
   user_id: string | null;
   sender_name: string;
   sender_email: string;
@@ -1490,6 +1495,8 @@ interface SupportTicketRow extends Record<string, unknown> {
 function mapSupportTicket(row: SupportTicketRow): SupportTicketRecord {
   return {
     id: row.id,
+    ticketCode: row.ticket_code ?? row.id,
+    ticketNumber: row.ticket_number !== undefined && row.ticket_number !== null ? Number(row.ticket_number) : null,
     userId: row.user_id,
     senderName: row.sender_name,
     senderEmail: row.sender_email,
@@ -1520,25 +1527,30 @@ export async function createSupportTicketRecord(
   const id = `TKT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   const nowIso = new Date().toISOString();
 
-  await db.execute(
-    `INSERT INTO support_tickets (
-       id, ticket_code, user_id, sender_name, sender_email, category, category_slug, subject, message,
-       status, workflow_status, priority, email_delivered, assigned_staff_id, staff_reply_note, created_at, updated_at
-     ) VALUES ($1, $1, $2, $3, $4, $5, $6, $7, $8, 'open', 'new', 'normal', $9, NULL, NULL, $10, $11)`,
-    [
-      id,
-      input.userId,
-      input.senderName.trim().slice(0, 80),
-      input.senderEmail.trim().slice(0, 200),
-      input.category.trim().slice(0, 48),
-      input.category.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64),
-      input.subject.trim().slice(0, 140),
-      input.message.trim().slice(0, 4000),
-      input.emailDelivered ? 1 : 0,
-      nowIso,
-      nowIso,
-    ],
-  );
+  await db.transaction(async (tx) => {
+    const allocated = await generateNextTicketNumber(tx);
+    await tx.execute(
+      `INSERT INTO support_tickets (
+         id, ticket_code, ticket_number, user_id, sender_name, sender_email, category, category_slug, subject, message,
+         status, workflow_status, priority, email_delivered, assigned_staff_id, staff_reply_note, created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'open', 'new', 'normal', $11, NULL, NULL, $12, $13)`,
+      [
+        id,
+        allocated.ticketCode,
+        allocated.ticketNumber,
+        input.userId,
+        input.senderName.trim().slice(0, 80),
+        input.senderEmail.trim().slice(0, 200),
+        input.category.trim().slice(0, 48),
+        input.category.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64),
+        input.subject.trim().slice(0, 140),
+        input.message.trim().slice(0, 4000),
+        input.emailDelivered ? 1 : 0,
+        nowIso,
+        nowIso,
+      ],
+    );
+  });
 
   const row = await db.queryOne<SupportTicketRow>(`SELECT * FROM support_tickets WHERE id = $1`, [
     id,
@@ -1584,6 +1596,7 @@ export async function listSupportTicketsForStaff(
       if (statusFilter && normalizeTicketStatus(r.status) !== statusFilter) return false;
       if (!search) return true;
       return (
+        (r.ticket_code ?? '').toLowerCase().includes(search) ||
         r.id.toLowerCase().includes(search) ||
         r.sender_email.toLowerCase().includes(search) ||
         r.sender_name.toLowerCase().includes(search) ||

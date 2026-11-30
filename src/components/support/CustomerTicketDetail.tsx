@@ -48,7 +48,7 @@ export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
     setLoading(true);
     setError(null);
     const res = await mapleApiRequest<{ticket?: SupportTicketDetailDto}>(
-      `/api/v1/support/requests/${encodeURIComponent(ticketId)}`,
+      `/api/v1/support/requests/${encodeURIComponent(ticketId.replace(/^#/, ''))}`,
     );
     if (!res.ok || !res.data.ticket) {
       setError(res.data.error ?? 'Support ticket not found.');
@@ -140,7 +140,7 @@ export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
     setSending(true);
     setError(null);
     const res = await mapleApiRequest<{ticket?: SupportTicketDetailDto}>(
-      `/api/v1/support/requests/${encodeURIComponent(ticket.ticketCode)}/reply`,
+      `/api/v1/support/requests/${encodeURIComponent(ticket.ticketCode.replace(/^#/, ''))}/reply`,
       {
         method: 'POST',
         body: JSON.stringify({
@@ -162,7 +162,7 @@ export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
   const handleReopen = async () => {
     setReopening(true);
     const res = await mapleApiRequest<{ticket?: SupportTicketDetailDto}>(
-      `/api/v1/support/requests/${encodeURIComponent(ticket.ticketCode)}/reopen`,
+      `/api/v1/support/requests/${encodeURIComponent(ticket.ticketCode.replace(/^#/, ''))}/reopen`,
       {method: 'POST'},
     );
     setReopening(false);
@@ -178,7 +178,7 @@ export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
     setSubmittingCsat(true);
     setCsatNotice(null);
     const res = await mapleApiRequest<{ok: boolean; message?: string}>(
-      `/api/v1/support/requests/${encodeURIComponent(ticket.ticketCode)}/csat`,
+      `/api/v1/support/requests/${encodeURIComponent(ticket.ticketCode.replace(/^#/, ''))}/csat`,
       {
         method: 'POST',
         body: JSON.stringify({

@@ -205,7 +205,8 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
       return;
     }
 
-    navigateSupport(`requests/${encodeURIComponent(res.data.ticket.ticketCode)}`);
+    const ticketSlug = res.data.ticket.ticketCode.replace(/^#/, '');
+    navigateSupport(`requests/${encodeURIComponent(ticketSlug)}`);
   };
 
   return (
@@ -275,7 +276,7 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
             Submit a Support Request
           </h1>
           <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
-            Complete both steps to generate a tracked Maple Support ticket (MAP-XXXXX).
+            Complete both steps to generate a tracked Maple Support ticket (#1, #2, ...).
           </p>
         </div>
 

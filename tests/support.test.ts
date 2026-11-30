@@ -204,9 +204,11 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
 
   let custAId = '';
   let ticket1Code = '';
+  let ticket1Id = '';
   let ticket2Code = '';
   let ticket3Code = '';
   let attachment1Id = '';
+  const slug = (code: string) => code.replace(/^#/, '');
 
   await t.test('1. Register users & verify RBAC / Guest / IDOR isolation', async () => {
     // Register Super Admin (matches config.staff.emails)
@@ -328,7 +330,23 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
     assert.ok(attachment1Id.startsWith('att_'));
   });
 
-  await t.test('3. Create dynamic support ticket (MAP-10001), test IDOR, and automation rules', async () => {
+  await t.test('3. Create sequential ticket (#1), open as agent with customer profile, test IDOR, and automation rules', async () => {
+    // Seed a purchase & owned cosmetic for Customer A to prove getCustomerProfileForAgent queries valid columns
+    const nowIso = new Date().toISOString();
+    await db.execute(
+      `INSERT INTO payment_records (
+        id, user_id, player_handle, player_email, bundle_id, bundle_name,
+        shards_amount, amount_cents, currency, provider, status, shards_credited, created_at, updated_at
+      ) VALUES ('pay_test_p1', $1, 'PlayerOne', 'playerone@example.com', 'maple_plus_6m', 'Maple+ 6 Months', 0, 1499, 'USD', 'tebex', 'completed', 0, $2, $2)`,
+      [custAId, nowIso],
+    );
+    await db.execute(
+      `INSERT INTO owned_cosmetics (
+        id, user_id, cosmetic_id, cosmetic_name, source_payment_id, status, granted_at
+      ) VALUES ('cos_test_p1', $1, 'cloak_maple_gold', 'Golden Maple Cloak', 'pay_test_p1', 'active', $2)`,
+      [custAId, nowIso],
+    );
+
     // Admin creates an instant automation rule for store-billing + "refund" keyword
     const createRule = await apiFetch(baseUrl, adminJar, '/api/v1/support/admin/automation-rules', {
       method: 'PUT',
@@ -368,21 +386,48 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
     assert.equal(created.status, 201);
     const ticket = created.json.ticket as Record<string, unknown>;
     ticket1Code = String(ticket.ticketCode);
-    assert.equal(ticket1Code, 'MAP-10001');
+    ticket1Id = String(ticket.id);
+    assert.equal(ticket1Code, '#1');
+    assert.equal(ticket.ticketNumber, 1);
     assert.equal(ticket.priority, 'urgent'); // Set by automation rule!
     assert.equal((ticket.tags as string[]).length, 0); // Internal triage tags remain hidden from customer
     assert.equal(ticket.customerMinecraftUsername, 'PlayerOneMC');
     assert.equal(sentEmails.length, beforeMailCount + 1);
     assert.equal(sentEmails[sentEmails.length - 1].templateKey, 'ticket_created');
 
-    // Agent DOES see the automation-applied tag
-    const agentInspect = await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${ticket1Code}`);
+    // Agent opens ticket #1 via clean numeric slug (`1`), encoded `#1` (`%231`), and internal ID (`TKT-...`)
+    const agentInspect = await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${slug(ticket1Code)}`);
     assert.equal(agentInspect.status, 200);
     const agentTicket = agentInspect.json.ticket as Record<string, unknown>;
+    assert.equal(agentTicket.ticketCode, '#1');
     assert.ok((agentTicket.tags as string[]).includes('billing-review'));
+    const custProfile = agentInspect.json.customerProfile as {
+      purchases: {id: string; productId: string; status: string}[];
+      ownedCosmetics: {id: string; itemId: string; source: string}[];
+    } | null;
+    assert.ok(custProfile, 'customerProfile must load when payment_records and owned_cosmetics exist');
+    assert.equal(custProfile.purchases[0]?.productId, 'maple_plus_6m');
+    assert.equal(custProfile.ownedCosmetics[0]?.itemId, 'Golden Maple Cloak');
+
+    const agentByEncodedHash = await apiFetch(
+      baseUrl,
+      agentJar,
+      `/api/v1/support/agent/tickets/${encodeURIComponent(ticket1Code)}`,
+    );
+    assert.equal(agentByEncodedHash.status, 200);
+    const agentById = await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${ticket1Id}`);
+    assert.equal(agentById.status, 200);
+
+    // Agent updates status & priority cleanly
+    const patchMeta = await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${slug(ticket1Code)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({workflowStatus: 'open', priority: 'high'}),
+    });
+    assert.equal(patchMeta.status, 200);
+    assert.equal((patchMeta.json.ticket as {workflowStatus: string}).workflowStatus, 'open');
 
     // Customer B CANNOT read Customer A's ticket or download attachment (IDOR prevention)
-    const bTicket = await apiFetch(baseUrl, custBJar, `/api/v1/support/requests/${ticket1Code}`);
+    const bTicket = await apiFetch(baseUrl, custBJar, `/api/v1/support/requests/${slug(ticket1Code)}`);
     assert.equal(bTicket.status, 404);
     const bAtt = await apiFetch(baseUrl, custBJar, `/api/v1/support/attachments/${attachment1Id}`);
     assert.equal(bAtt.status, 403);
@@ -399,7 +444,7 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
     const noteRes = await apiFetch(
       baseUrl,
       agentJar,
-      `/api/v1/support/agent/tickets/${ticket1Code}/reply`,
+      `/api/v1/support/agent/tickets/${slug(ticket1Code)}/reply`,
       {
         method: 'POST',
         body: JSON.stringify({
@@ -413,13 +458,13 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
     assert.equal(sentEmails.length, emailCountBefore);
 
     // Agent sees internal note in Agent detail view
-    const agentView = await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${ticket1Code}`);
+    const agentView = await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${slug(ticket1Code)}`);
     assert.equal(agentView.status, 200);
     const agentMsgs = (agentView.json.ticket as {messages: {visibility: string; body: string}[]}).messages;
     assert.ok(agentMsgs.some((m) => m.visibility === 'internal' && m.body.includes('SECRET INTERNAL')));
 
     // Customer A NEVER sees internal note
-    const custView = await apiFetch(baseUrl, custAJar, `/api/v1/support/requests/${ticket1Code}`);
+    const custView = await apiFetch(baseUrl, custAJar, `/api/v1/support/requests/${slug(ticket1Code)}`);
     assert.equal(custView.status, 200);
     const custMsgs = (custView.json.ticket as {messages: {visibility: string; body: string}[]}).messages;
     assert.equal(
@@ -428,7 +473,7 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
     );
 
     // Support Agent lacks tickets.delete permission -> 403
-    const delAttempt = await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${ticket1Code}`, {
+    const delAttempt = await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${slug(ticket1Code)}`, {
       method: 'DELETE',
     });
     assert.equal(delAttempt.status, 403);
@@ -441,7 +486,7 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
     const repRes = await apiFetch(
       baseUrl,
       agentJar,
-      `/api/v1/support/agent/tickets/${ticket1Code}/reply`,
+      `/api/v1/support/agent/tickets/${slug(ticket1Code)}/reply`,
       {
         method: 'POST',
         body: JSON.stringify({
@@ -459,7 +504,7 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
       `SELECT inactivity_next_run_at, inactivity_stage FROM support_tickets WHERE ticket_code = $1`,
       [ticket1Code],
     );
-    await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${ticket1Code}/reply`, {
+    await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${slug(ticket1Code)}/reply`, {
       method: 'POST',
       body: JSON.stringify({visibility: 'internal', body: 'Checking queue timing note.'}),
     });
@@ -531,13 +576,13 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
     const closedReply = await apiFetch(
       baseUrl,
       custAJar,
-      `/api/v1/support/requests/${ticket1Code}/reply`,
+      `/api/v1/support/requests/${slug(ticket1Code)}/reply`,
       {method: 'POST', body: JSON.stringify({body: 'Trying to reply after close.'})},
     );
     assert.equal(closedReply.status, 409);
 
     // Customer submits CSAT 1-5 on Closed ticket + duplicate CSAT rejected
-    const csatOk = await apiFetch(baseUrl, custAJar, `/api/v1/support/requests/${ticket1Code}/csat`, {
+    const csatOk = await apiFetch(baseUrl, custAJar, `/api/v1/support/requests/${slug(ticket1Code)}/csat`, {
       method: 'POST',
       body: JSON.stringify({
         rating: 5,
@@ -547,7 +592,7 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
       }),
     });
     assert.equal(csatOk.status, 201);
-    const csatDup = await apiFetch(baseUrl, custAJar, `/api/v1/support/requests/${ticket1Code}/csat`, {
+    const csatDup = await apiFetch(baseUrl, custAJar, `/api/v1/support/requests/${slug(ticket1Code)}/csat`, {
       method: 'POST',
       body: JSON.stringify({rating: 4, issueResolved: 'yes', agentRating: 4}),
     });
@@ -572,13 +617,14 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
     });
     assert.equal(c2.status, 201);
     ticket2Code = (c2.json.ticket as {ticketCode: string}).ticketCode;
+    assert.equal(ticket2Code, '#2');
 
     // Agent moves ticket #2 to Pending -> Customer replies before 48h -> Timer cancelled!
-    await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${ticket2Code}/reply`, {
+    await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${slug(ticket2Code)}/reply`, {
       method: 'POST',
       body: JSON.stringify({visibility: 'public', targetStatus: 'pending', body: 'Upload latest.log.'}),
     });
-    await apiFetch(baseUrl, custAJar, `/api/v1/support/requests/${ticket2Code}/reply`, {
+    await apiFetch(baseUrl, custAJar, `/api/v1/support/requests/${slug(ticket2Code)}/reply`, {
       method: 'POST',
       body: JSON.stringify({body: 'Here are the extra logs requested.'}),
     });
@@ -590,7 +636,7 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
     assert.equal(t2AfterReply?.inactivity_next_run_at, null);
 
     // Agent manually marks ticket #2 Solved -> schedules 24h CSAT, ZERO inactivity timer
-    await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${ticket2Code}/reply`, {
+    await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${slug(ticket2Code)}/reply`, {
       method: 'POST',
       body: JSON.stringify({visibility: 'public', targetStatus: 'solved', body: 'Issue fixed in 1.21.4 patch.'}),
     });
@@ -621,11 +667,12 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
     });
     assert.equal(c3.status, 201);
     ticket3Code = (c3.json.ticket as {ticketCode: string}).ticketCode;
-    await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${ticket3Code}/reply`, {
+    assert.equal(ticket3Code, '#3');
+    await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${slug(ticket3Code)}/reply`, {
       method: 'POST',
       body: JSON.stringify({visibility: 'public', targetStatus: 'solved', body: 'Try HUD reset.'}),
     });
-    const reopen = await apiFetch(baseUrl, custAJar, `/api/v1/support/requests/${ticket3Code}/reopen`, {
+    const reopen = await apiFetch(baseUrl, custAJar, `/api/v1/support/requests/${slug(ticket3Code)}/reopen`, {
       method: 'POST',
     });
     assert.equal(reopen.status, 200);
@@ -729,6 +776,7 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
       }),
     });
     assert.equal(c4.status, 201);
+    assert.equal((c4.json.ticket as {ticketCode: string}).ticketCode, '#4');
     assert.equal(sentEmails.length, mailCountBefore);
   });
 
@@ -809,7 +857,7 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
     });
     assert.equal(futureCreate.status, 201);
     const futureCode = (futureCreate.json.ticket as {ticketCode: string}).ticketCode;
-    await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${futureCode}/reply`, {
+    await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${slug(futureCode)}/reply`, {
       method: 'POST',
       body: JSON.stringify({
         visibility: 'public',
@@ -901,14 +949,14 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
       Array.from({length: 5}, () =>
         sendSupportTemplateEmail(db, config, {
           templateKey: 'inactivity_reminder_1',
-          ticketId: 'MAP-99999',
+          ticketId: '#99999',
           toEmail: 'playerone@example.com',
           recipientName: 'PlayerOne',
           variables: {
-            ticket_id: 'MAP-99999',
+            ticket_id: '#99999',
             ticket_subject: 'Parallel test',
             customer_name: 'PlayerOne',
-            ticket_url: `${config.appUrl}/support/requests/MAP-99999`,
+            ticket_url: `${config.appUrl}/support/requests/99999`,
           },
           dedupeKey,
           hook: async () => {
@@ -939,7 +987,7 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
       });
       assert.equal(res.status, 201);
       const code = (res.json.ticket as {ticketCode: string}).ticketCode;
-      await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${code}/reply`, {
+      await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${slug(code)}/reply`, {
         method: 'POST',
         body: JSON.stringify({
           visibility: 'public',
@@ -1226,3 +1274,65 @@ test('Maple Support Cron Engine: PostgreSQL dialect compatibility, strict $1..$n
     await pgDialectDb.close();
   }
 });
+
+test('Migration 0012 backfills legacy MAP-* / NULL ticket codes into sequential #1, #2, ... and increments cleanly', async () => {
+  const cfg = buildSupportTestConfig();
+  const db = createDatabase(cfg);
+  try {
+    await runMigrations(db);
+    await ensureSupportSeeded(db);
+
+    // Simulate legacy pre-0012 tickets (MAP-10001 and null ticket_code) created in chronological order
+    await db.execute(
+      `INSERT INTO support_tickets (
+        id, ticket_code, ticket_number, sender_name, sender_email, category, category_slug,
+        subject, message, status, workflow_status, priority, created_at, updated_at
+      ) VALUES
+        ('TKT-LEGACY-1', 'MAP-10001', NULL, 'LegacyOne', 'one@example.com', 'General', 'suggestions-feedback', 'Old Ticket 1', 'Msg 1', 'open', 'open', 'normal', '2026-10-01T10:00:00.000Z', '2026-10-01T10:00:00.000Z'),
+        ('TKT-LEGACY-2', NULL, NULL, 'LegacyTwo', 'two@example.com', 'General', 'suggestions-feedback', 'Old Ticket 2', 'Msg 2', 'open', 'open', 'normal', '2026-10-02T10:00:00.000Z', '2026-10-02T10:00:00.000Z')`,
+    );
+    await db.execute(`DELETE FROM schema_migrations WHERE version = '0012'`);
+    await runMigrations(db);
+
+    const rows = await db.queryAll<{id: string; ticket_code: string; ticket_number: number}>(
+      `SELECT id, ticket_code, ticket_number FROM support_tickets ORDER BY created_at ASC`,
+    );
+    assert.deepEqual(
+      rows.map((r) => ({id: r.id, code: r.ticket_code, num: Number(r.ticket_number)})),
+      [
+        {id: 'TKT-LEGACY-1', code: '#1', num: 1},
+        {id: 'TKT-LEGACY-2', code: '#2', num: 2},
+      ],
+    );
+
+    const {app} = await createMapleApp({config: cfg, db, skipFrontend: true});
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const jar = new CookieJar();
+      await apiFetch(base, jar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({handle: 'SeqTester', email: 'seq@example.com', password: 'SeqPassword!123'}),
+      });
+      const nextRes = await apiFetch(base, jar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'SeqTester',
+          senderEmail: 'seq@example.com',
+          category: 'suggestions-feedback',
+          subject: 'Third sequential ticket',
+          description: 'Checking next ticket receives #3 after backfill.',
+        }),
+      });
+      assert.equal(nextRes.status, 201);
+      assert.equal((nextRes.json.ticket as {ticketCode: string}).ticketCode, '#3');
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  } finally {
+    await db.close();
+  }
+});
+

@@ -1,20 +1,11 @@
 import {
   ArrowRight,
   BookOpen,
-  Bug,
-  CreditCard,
   Eye,
   FilePlus2,
-  FolderKanban,
-  HelpCircle,
   Inbox,
   LifeBuoy,
   Search,
-  Settings2,
-  ShieldCheck,
-  ThumbsUp,
-  UserCheck,
-  Wrench,
 } from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
@@ -29,16 +20,8 @@ interface HelpCenterHomeProps {
   config: PublicSupportConfig | null;
 }
 
-const CATEGORY_ICONS: Record<string, typeof Wrench> = {
-  'technical-support': Wrench,
-  'store-billing': CreditCard,
-  'account-issues': UserCheck,
-  'bug-reports': Bug,
-  'general-help': HelpCircle,
-};
-
-export function HelpCenterHome({config}: HelpCenterHomeProps) {
-  const {account, supportAccess, navigate, navigateSupport} = usePlatform();
+export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
+  const {account, navigate, navigateSupport} = usePlatform();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedKbCategory, setSelectedKbCategory] = useState<string>('');
   const [kbCategories, setKbCategories] = useState<SupportKbCategoryDto[]>([]);
@@ -87,8 +70,6 @@ export function HelpCenterHome({config}: HelpCenterHomeProps) {
         .slice(0, 4),
     [articles],
   );
-
-  const supportCategories = config?.categories ?? [];
 
   return (
     <div className="space-y-10">
@@ -155,90 +136,6 @@ export function HelpCenterHome({config}: HelpCenterHomeProps) {
           </div>
         </div>
 
-        {/* Staff / Admin Console Quick Bar */}
-        {supportAccess.isSupportStaff && (
-          <div className="mt-7 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E25303]/20 bg-[#FFF8F4] px-4 py-3 dark:border-[#302A27] dark:bg-[#141416]">
-            <div className="flex items-center gap-2.5 text-xs">
-              <ShieldCheck className="h-4 w-4 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
-              <span className="font-semibold text-slate-900 dark:text-[#F5F3F1]">
-                Support Staff Access ({supportAccess.roleName ?? 'Support Agent'})
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => navigateSupport('agent')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
-              >
-                <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Agent Workspace</span>
-              </button>
-              {supportAccess.isAdminPanelEligible && (
-                <button
-                  type="button"
-                  onClick={() => navigateSupport('admin')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/15 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#F5F3F1] dark:hover:border-[#E47735]/45"
-                >
-                  <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Support Admin</span>
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* Support Categories (5 Core Workflows) */}
-      <section>
-        <div className="flex items-end justify-between gap-4">
-          <div>
-            <h2 className="font-display text-xl font-bold text-slate-950 dark:text-[#F5F3F1]">
-              Support Categories
-            </h2>
-            <p className="mt-1 text-sm text-slate-600 dark:text-[#A5A09B]">
-              Choose a category to jump straight into a guided support request.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigateSupport('requests/new')}
-            className="text-xs font-semibold text-[#E25303] hover:underline dark:text-[#F09A5A]"
-          >
-            Open New Ticket &rarr;
-          </button>
-        </div>
-
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          {supportCategories.map((cat) => {
-            const Icon = CATEGORY_ICONS[cat.slug] ?? LifeBuoy;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() =>
-                  navigateSupport('requests/new', `?category=${encodeURIComponent(cat.slug)}`)
-                }
-                className="group flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/95 p-5 text-left transition-all hover:border-[#E25303]/45 hover:shadow-md dark:border-[#302A27] dark:bg-[#19191D] dark:hover:border-[#E47735]/55 dark:hover:bg-[#202024]"
-              >
-                <div>
-                  <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#E25303]/15 bg-[#FFF3EC] text-[#E25303] dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F09A5A]">
-                    <Icon className="h-5 w-5" aria-hidden="true" />
-                  </div>
-                  <h3 className="mt-3.5 font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
-                    {cat.name}
-                  </h3>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
-                    {cat.description}
-                  </p>
-                </div>
-                <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[#E25303] group-hover:translate-x-0.5 dark:text-[#F09A5A]">
-                  <span>Get help</span>
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </span>
-              </button>
-            );
-          })}
-        </div>
       </section>
 
       {/* Popular & Recently Updated Articles */}
@@ -327,15 +224,9 @@ export function HelpCenterHome({config}: HelpCenterHomeProps) {
                     </p>
                   </div>
                   <div className="mt-4 flex items-center justify-between text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                    <span className="inline-flex items-center gap-3 tabular-nums">
-                      <span className="inline-flex items-center gap-1">
-                        <Eye className="h-3 w-3" aria-hidden="true" />
-                        {article.viewsCount}
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <ThumbsUp className="h-3 w-3" aria-hidden="true" />
-                        {article.helpfulYes}
-                      </span>
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <Eye className="h-3 w-3" aria-hidden="true" />
+                      {article.viewsCount}
                     </span>
                     <span>Updated {formatShortDateTime(article.updatedAtIso)}</span>
                   </div>
