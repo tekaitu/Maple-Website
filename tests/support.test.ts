@@ -2063,5 +2063,255 @@ test('Support Admin CRUD: Edit & safe-delete Teams (with agent handling), Catego
   }
 });
 
+test('Email templates resolve {{support_team}} to the replying team and work in test previews', async () => {
+  const cfg = buildSupportTestConfig();
+  const db = createDatabase(cfg);
+  try {
+    await runMigrations(db);
+    await ensureSupportSeeded(db);
+
+    const captured: {templateKey: string; html: string; text: string}[] = [];
+    const {app} = await createMapleApp({
+      config: cfg,
+      db,
+      skipFrontend: true,
+      supportTemplateHooks: {
+        onTemplateEmail: async (info) => {
+          captured.push({templateKey: info.templateKey, html: info.html ?? '', text: info.text});
+          return {sent: true, provider: 'smtp'};
+        },
+      },
+    });
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const adminJar = new CookieJar();
+      const agentJar = new CookieJar();
+      const custJar = new CookieJar();
+
+      await apiFetch(base, adminJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'TeamVarAdmin',
+          email: 'supportadmin@mapleclient.net',
+          password: 'AdminPassword!123',
+        }),
+      });
+      await apiFetch(base, agentJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'TechTeamRep',
+          email: 'techrep@example.com',
+          password: 'AgentPassword!123',
+        }),
+      });
+      await apiFetch(base, custJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'TeamVarCust',
+          email: 'teamcust@example.com',
+          password: 'CustPassword!123',
+        }),
+      });
+
+      const saveAgentRes = await apiFetch(base, adminJar, '/api/v1/support/admin/staff', {
+        method: 'PUT',
+        body: JSON.stringify({
+          userIdentifier: 'TechTeamRep',
+          roleSlug: 'support_agent',
+          teamId: 'team_technical',
+          isActive: true,
+        }),
+      });
+      assert.equal(saveAgentRes.status, 200);
+
+      const tplRes = await apiFetch(base, adminJar, '/api/v1/support/admin/email-templates', {
+        method: 'PUT',
+        body: JSON.stringify({
+          templateKey: 'agent_public_reply',
+          subjectTemplate: '[Maple Support · {{ticket_id}}] Reply from {{support_team}}',
+          bodyTemplate:
+            'Hello {{customer_name}},\n\n{{agent_name}} from {{support_team}} replied to your ticket:\n\n{{reply_message}}\n\nReply via the portal if needed.',
+          isEnabled: true,
+        }),
+      });
+      assert.equal(tplRes.status, 200);
+
+      const createRes = await apiFetch(base, custJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'TeamVarCust',
+          senderEmail: 'teamcust@example.com',
+          category: 'account-support',
+          subject: 'Testing replying team variable',
+          description: 'Need a reply from a team agent.',
+        }),
+      });
+      assert.equal(createRes.status, 201);
+      const ticketId = (createRes.json.ticket as {id: string}).id;
+
+      await apiFetch(base, adminJar, `/api/v1/support/agent/tickets/${encodeURIComponent(ticketId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({assignedTeamId: 'team_technical'}),
+      });
+
+      captured.length = 0;
+      const replyRes = await apiFetch(
+        base,
+        agentJar,
+        `/api/v1/support/agent/tickets/${encodeURIComponent(ticketId)}/reply`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            visibility: 'public',
+            body: 'Confirmed from Technical Support.',
+          }),
+        },
+      );
+      assert.equal(replyRes.status, 200);
+
+      const sent = captured.find((c) => c.templateKey === 'agent_public_reply');
+      assert.ok(sent, 'agent_public_reply should fire');
+      assert.ok(sent.html.includes('from Technical Support replied to your ticket'));
+      const box = sent.html.match(/<div data-maple-reply-box="true"[^>]*>([\s\S]*?)<\/div>/);
+      assert.ok(box && box[1].trim() === 'Confirmed from Technical Support.');
+
+      const testRes = await apiFetch(base, adminJar, '/api/v1/support/admin/email-templates/test', {
+        method: 'POST',
+        body: JSON.stringify({
+          templateKey: 'agent_public_reply',
+          toEmail: 'teamcust@example.com',
+          subjectTemplate: '[Test] {{support_team}}',
+          bodyTemplate: 'Hi {{customer_name}},\n\nTeam: {{support_team}}\n\n{{reply_message}}',
+          replyMessage: 'Sample team preview reply.',
+        }),
+      });
+      assert.equal(testRes.status, 200);
+      assert.ok(String(testRes.json.subject).startsWith('[Test] '));
+      assert.ok(String(testRes.json.previewHtml).includes('Team: '));
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  } finally {
+    await db.close();
+  }
+});
+
+test('Knowledge Base categories can be created, edited, synced to Help Center, and safely deleted', async () => {
+  const cfg = buildSupportTestConfig();
+  const db = createDatabase(cfg);
+  try {
+    await runMigrations(db);
+    await ensureSupportSeeded(db);
+
+    const {app} = await createMapleApp({config: cfg, db, skipFrontend: true});
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const adminJar = new CookieJar();
+
+      await apiFetch(base, adminJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'KbAdmin',
+          email: 'supportadmin@mapleclient.net',
+          password: 'AdminPassword!123',
+        }),
+      });
+
+      const createCat = await apiFetch(base, adminJar, '/api/v1/support/admin/kb-categories', {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: 'Shaders & Cosmetics',
+          description: 'Guides for shaders, capes, and cosmetic wings.',
+          sortOrder: 5,
+          isActive: true,
+        }),
+      });
+      assert.equal(createCat.status, 200);
+      const kbCatId = String(createCat.json.id ?? '');
+      assert.ok(kbCatId, 'Created KB category id must be returned');
+      assert.equal(createCat.json.slug, 'shaders-cosmetics');
+
+      const publicKb = await apiFetch(base, adminJar, '/api/v1/support/kb/articles');
+      assert.equal(publicKb.status, 200);
+      assert.ok(
+        (publicKb.json.categories as {id: string; name: string}[]).some(
+          (c) => c.id === kbCatId && c.name === 'Shaders & Cosmetics',
+        ),
+      );
+
+      const editCat = await apiFetch(base, adminJar, '/api/v1/support/admin/kb-categories', {
+        method: 'PUT',
+        body: JSON.stringify({
+          id: kbCatId,
+          name: 'Shaders, Capes & Wings',
+          slug: 'shaders-capes-wings',
+          description: 'Updated visual guide category.',
+          sortOrder: 4,
+          isActive: true,
+        }),
+      });
+      assert.equal(editCat.status, 200);
+      const updatedList = editCat.json.kbCategories as {id: string; name: string; slug: string}[];
+      const updatedEntry = updatedList.find((c) => c.id === kbCatId);
+      assert.ok(updatedEntry);
+      assert.equal(updatedEntry.name, 'Shaders, Capes & Wings');
+      assert.equal(updatedEntry.slug, 'shaders-capes-wings');
+
+      const artRes = await apiFetch(base, adminJar, '/api/v1/support/admin/kb-articles', {
+        method: 'PUT',
+        body: JSON.stringify({
+          title: 'How to equip Iris shaders',
+          content: '## Steps\n\n1. Enable Iris in Maple Mods.',
+          categoryId: kbCatId,
+          sectionName: 'Graphics',
+          status: 'published',
+        }),
+      });
+      assert.equal(artRes.status, 200);
+      const createdArticle = (artRes.json.kbArticles as {id: string; title: string}[]).find(
+        (a) => a.title === 'How to equip Iris shaders',
+      );
+      assert.ok(createdArticle);
+
+      const blockedDel = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/support/admin/kb-categories/${encodeURIComponent(kbCatId)}`,
+        {method: 'DELETE'},
+      );
+      assert.equal(blockedDel.status, 409);
+
+      const delArt = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/support/admin/kb-articles/${encodeURIComponent(createdArticle.id)}`,
+        {method: 'DELETE'},
+      );
+      assert.equal(delArt.status, 200);
+
+      const okDel = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/support/admin/kb-categories/${encodeURIComponent(kbCatId)}`,
+        {method: 'DELETE'},
+      );
+      assert.equal(okDel.status, 200);
+      assert.ok(!(okDel.json.kbCategories as {id: string}[]).some((c) => c.id === kbCatId));
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  } finally {
+    await db.close();
+  }
+});
+
 
 

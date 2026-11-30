@@ -88,6 +88,21 @@ function toBool(v: unknown): boolean {
   return v === true || v === 1 || v === '1';
 }
 
+async function resolveSupportTeamLabel(
+  db: MapleDatabase,
+  ...candidateTeamIds: (string | null | undefined)[]
+): Promise<string> {
+  for (const teamId of candidateTeamIds) {
+    if (!teamId || !teamId.trim()) continue;
+    const row = await db.queryOne<{name: string}>(
+      `SELECT name FROM support_teams WHERE id = $1`,
+      [teamId.trim()],
+    );
+    if (row?.name?.trim()) return row.name.trim();
+  }
+  return 'Maple Support';
+}
+
 export interface AttachmentSettings {
   maxFilesPerUpload: number;
   maxFileSizeBytes: number;
@@ -1362,6 +1377,7 @@ export async function createFullSupportTicket(
   });
 
   // Send New Ticket Confirmation email (non-blocking if SMTP unconfigured)
+  const assignedTeamName = await resolveSupportTeamLabel(db, assignedTeamId);
   const mailRes = await sendSupportTemplateEmail(db, config, {
     templateKey: 'ticket_created',
     ticketId: ticketCode,
@@ -1372,6 +1388,7 @@ export async function createFullSupportTicket(
       ticket_subject: input.subject.trim(),
       customer_name: input.senderName.trim(),
       category_name: categoryName,
+      support_team: assignedTeamName,
       priority,
       ticket_url: `${config.appUrl}/support/requests/${toTicketUrlSlug(ticketCode)}`,
     },
@@ -2330,6 +2347,7 @@ export async function postAgentMessage(
     const ticketCode = row.ticket_code ?? row.id;
     const tplKey: SupportTemplateKey =
       nextStatus === 'solved' ? 'ticket_solved' : 'agent_public_reply';
+    const replyTeamName = await resolveSupportTeamLabel(db, input.staff.teamId, row.assigned_team_id);
     await sendSupportTemplateEmail(db, config, {
       templateKey: tplKey,
       ticketId: ticketCode,
@@ -2340,6 +2358,7 @@ export async function postAgentMessage(
         ticket_subject: row.subject,
         customer_name: row.sender_name,
         agent_name: `@${input.staff.handle}`,
+        support_team: replyTeamName,
         reply_message: input.body.trim(),
         ticket_url: `${config.appUrl}/support/requests/${toTicketUrlSlug(ticketCode)}`,
       },
@@ -2513,6 +2532,7 @@ export async function updateTicketMetaByAgent(
   });
 
   const ticketCode = row.ticket_code ?? row.id;
+  const effectiveTeamName = await resolveSupportTeamLabel(db, nextTeamId, input.staff.teamId);
   if (input.workflowStatus && input.workflowStatus !== currentStatus) {
     if (nextStatus === 'solved' || nextStatus === 'closed') {
       await sendSupportTemplateEmail(db, config, {
@@ -2525,6 +2545,7 @@ export async function updateTicketMetaByAgent(
           ticket_subject: row.subject,
           customer_name: row.sender_name,
           agent_name: `@${input.staff.handle}`,
+          support_team: effectiveTeamName,
           ticket_url: `${config.appUrl}/support/requests/${toTicketUrlSlug(ticketCode)}`,
         },
         hook: mailerHooks?.onTemplateEmail,
@@ -2548,6 +2569,7 @@ export async function updateTicketMetaByAgent(
           ticket_subject: row.subject,
           customer_name: row.sender_name,
           agent_name: `@${assignee.handle}`,
+          support_team: effectiveTeamName,
           priority: nextPriority,
           ticket_url: `${config.appUrl}/support/agent`,
         },

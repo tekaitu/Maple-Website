@@ -1467,23 +1467,73 @@ export async function upsertKbCategory(
     isActive?: boolean;
   },
 ) {
+  const cleanName = input.name.trim().slice(0, 120);
+  if (!cleanName) {
+    return {ok: false as const, status: 400, error: 'Knowledge Base category name is required.'};
+  }
   const nowIso = new Date().toISOString();
   const id = input.id || `kbc_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
-  const slug = slugify(input.slug || input.name) || id;
+  const explicitSlug = typeof input.slug === 'string' && input.slug.trim() ? slugify(input.slug) : '';
+  if (typeof input.slug === 'string' && input.slug.trim() && !explicitSlug) {
+    return {ok: false as const, status: 400, error: 'Category slug must contain letters or numbers.'};
+  }
+  let slug = explicitSlug || slugify(cleanName) || id;
+
+  const existingBySlug = await db.queryOne<{id: string}>(
+    `SELECT id FROM support_kb_categories WHERE slug = $1`,
+    [slug],
+  );
+  if (existingBySlug && existingBySlug.id !== id) {
+    if (explicitSlug) {
+      return {
+        ok: false as const,
+        status: 409,
+        error: `A Knowledge Base category with slug "${slug}" already exists.`,
+      };
+    }
+    slug = `${slug}-${id.slice(-4)}`;
+  }
+
   if (input.id) {
+    const existing = await db.queryOne<{id: string}>(
+      `SELECT id FROM support_kb_categories WHERE id = $1`,
+      [input.id],
+    );
+    if (!existing) {
+      return {ok: false as const, status: 404, error: 'Knowledge Base category not found.'};
+    }
     await db.execute(
-      `UPDATE support_kb_categories SET slug = $1, name = $2, description = $3, sort_order = $4, is_active = $5 WHERE id = $6`,
-      [slug, input.name.trim(), input.description.trim(), Number(input.sortOrder ?? 10), input.isActive === false ? 0 : 1, input.id],
+      `UPDATE support_kb_categories
+       SET slug = $1, name = $2, description = $3, sort_order = $4, is_active = $5, updated_at = $6
+       WHERE id = $7`,
+      [
+        slug,
+        cleanName,
+        input.description.trim().slice(0, 400),
+        Number(input.sortOrder ?? 10),
+        input.isActive === false ? 0 : 1,
+        nowIso,
+        input.id,
+      ],
     );
   } else {
     await db.execute(
-      `INSERT INTO support_kb_categories (id, slug, name, description, sort_order, is_active, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [id, slug, input.name.trim(), input.description.trim(), Number(input.sortOrder ?? 10), input.isActive === false ? 0 : 1, nowIso],
+      `INSERT INTO support_kb_categories (id, slug, name, description, icon_name, sort_order, is_active, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, 'BookOpen', $5, $6, $7, $8)`,
+      [
+        id,
+        slug,
+        cleanName,
+        input.description.trim().slice(0, 400),
+        Number(input.sortOrder ?? 10),
+        input.isActive === false ? 0 : 1,
+        nowIso,
+        nowIso,
+      ],
     );
   }
-  await logAdminAction(db, actor, 'kb_category_saved', 'support_kb_category', id, {name: input.name, slug});
-  return id;
+  await logAdminAction(db, actor, 'kb_category_saved', 'support_kb_category', id, {name: cleanName, slug});
+  return {ok: true as const, id, slug};
 }
 
 export async function deleteKbCategory(
@@ -1491,16 +1541,30 @@ export async function deleteKbCategory(
   actor: ResolvedSupportStaffContext,
   id: string,
 ) {
-  const inUse = await db.queryOne<{id: string}>(
-    `SELECT id FROM support_kb_articles WHERE category_id = $1`,
+  const existing = await db.queryOne<{id: string; name: string}>(
+    `SELECT id, name FROM support_kb_categories WHERE id = $1`,
     [id],
   );
-  if (inUse) {
-    return {ok: false as const, status: 409, error: 'Move or delete Knowledge Base articles in this category before removing it.'};
+  if (!existing) {
+    return {ok: false as const, status: 404, error: 'Knowledge Base category not found.'};
   }
+
+  const countRow = await db.queryOne<{cnt: number | string}>(
+    `SELECT COUNT(*) AS cnt FROM support_kb_articles WHERE category_id = $1`,
+    [id],
+  );
+  const articleCount = Number(countRow?.cnt ?? 0);
+  if (articleCount > 0) {
+    return {
+      ok: false as const,
+      status: 409,
+      error: `Category "${existing.name}" contains ${articleCount} article(s). Reassign or delete those articles before removing it, or mark the category hidden instead.`,
+    };
+  }
+
   await db.execute(`DELETE FROM support_kb_categories WHERE id = $1`, [id]);
-  await logAdminAction(db, actor, 'kb_category_deleted', 'support_kb_category', id);
-  return {ok: true as const};
+  await logAdminAction(db, actor, 'kb_category_deleted', 'support_kb_category', id, {name: existing.name});
+  return {ok: true as const, message: `Knowledge Base category "${existing.name}" deleted.`};
 }
 
 export async function upsertKbArticle(

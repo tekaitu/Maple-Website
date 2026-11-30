@@ -203,7 +203,8 @@ type DeleteResourceTarget =
   | {type: 'team'; id: string; name: string}
   | {type: 'category'; id: string; name: string}
   | {type: 'subcategory'; id: string; name: string}
-  | {type: 'custom_field'; id: string; name: string};
+  | {type: 'custom_field'; id: string; name: string}
+  | {type: 'kb_category'; id: string; name: string};
 
 const REPLY_PLACEHOLDER_REGEX = /\{\{\s*reply_message\s*\}\}/;
 
@@ -349,6 +350,15 @@ export function SupportAdminPanel({
     status: string;
     toEmail: string;
   } | null>(null);
+
+  // KB Categories Editor
+  const [kbCatId, setKbCatId] = useState<string | undefined>(undefined);
+  const [kbCatName, setKbCatName] = useState('');
+  const [kbCatSlug, setKbCatSlug] = useState('');
+  const [kbCatDesc, setKbCatDesc] = useState('');
+  const [kbCatSortOrder, setKbCatSortOrder] = useState('10');
+  const [kbCatActive, setKbCatActive] = useState(true);
+  const [savingKbCategory, setSavingKbCategory] = useState(false);
 
   // KB Editor
   const [kbId, setKbId] = useState<string | undefined>(undefined);
@@ -793,6 +803,8 @@ export function SupportAdminPanel({
       url = `/api/v1/support/admin/categories/${encodeURIComponent(target.id)}`;
     } else if (target.type === 'subcategory') {
       url = `/api/v1/support/admin/subcategories/${encodeURIComponent(target.id)}`;
+    } else if (target.type === 'kb_category') {
+      url = `/api/v1/support/admin/kb-categories/${encodeURIComponent(target.id)}`;
     } else {
       url = `/api/v1/support/admin/custom-fields/${encodeURIComponent(target.id)}`;
     }
@@ -830,6 +842,7 @@ export function SupportAdminPanel({
     if (target.type === 'category' && editingCatId === target.id) resetCategoryForm();
     if (target.type === 'subcategory' && editingSubId === target.id) resetSubcategoryForm();
     if (target.type === 'custom_field' && editingFldId === target.id) resetFieldForm();
+    if (target.type === 'kb_category' && kbCatId === target.id) resetKbCategoryForm();
 
     setDeleteConfirm(null);
     notify(true, res.data.message ?? 'Record updated.');
@@ -976,6 +989,41 @@ export function SupportAdminPanel({
       true,
       `Test "${selectedTplKey}" email processed for ${recipient} (${res.data.status ?? 'logged'}).`,
     );
+    await loadBootstrap();
+  };
+
+  const resetKbCategoryForm = () => {
+    setKbCatId(undefined);
+    setKbCatName('');
+    setKbCatSlug('');
+    setKbCatDesc('');
+    setKbCatSortOrder('10');
+    setKbCatActive(true);
+  };
+
+  const handleSaveKbCategory = async (e: FormEvent) => {
+    e.preventDefault();
+    setSavingKbCategory(true);
+    const wasEdit = Boolean(kbCatId);
+    const res = await mapleApiRequest<{id?: string}>('/api/v1/support/admin/kb-categories', {
+      method: 'PUT',
+      body: JSON.stringify({
+        id: kbCatId,
+        name: kbCatName,
+        slug: kbCatSlug || undefined,
+        description: kbCatDesc,
+        sortOrder: Number.parseInt(kbCatSortOrder, 10) || 10,
+        isActive: kbCatActive,
+      }),
+    });
+    setSavingKbCategory(false);
+    if (!res.ok) return notify(false, res.data.error ?? 'Unable to save Knowledge Base category.');
+    if (res.data.id && !kbCategoryId) {
+      setKbCategoryId(res.data.id);
+    }
+    resetKbCategoryForm();
+    notify(true, wasEdit ? 'Knowledge Base category updated.' : 'Knowledge Base category created.');
+    onConfigChanged?.();
     await loadBootstrap();
   };
 
@@ -2529,8 +2577,8 @@ export function SupportAdminPanel({
               </div>
               <p className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
                 Variables: {'{{ticket_id}}'}, {'{{customer_name}}'}, {'{{ticket_subject}}'},{' '}
-                {'{{ticket_status}}'}, {'{{agent_name}}'}, {'{{reply_message}}'}, {'{{ticket_url}}'},{' '}
-                {'{{csat_survey_url}}'}
+                {'{{ticket_status}}'}, {'{{agent_name}}'}, {'{{support_team}}'}, {'{{reply_message}}'},{' '}
+                {'{{ticket_url}}'}, {'{{csat_survey_url}}'}
               </p>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
@@ -2700,152 +2748,300 @@ export function SupportAdminPanel({
 
       {/* KNOWLEDGE BASE TAB */}
       {tab === 'kb' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <form
-            onSubmit={(e) => void handleSaveKbArticle(e)}
-            className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 lg:col-span-6 dark:border-[#302A27] dark:bg-[#19191D]"
-          >
-            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
-              {kbId ? 'Edit Knowledge Base Article' : 'Publish Knowledge Base Article'}
-            </h2>
-            <input
-              required
-              value={kbTitle}
-              onChange={(e) => setKbTitle(e.target.value)}
-              placeholder="Article title"
-              className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
-            />
-            <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-6">
+          {/* Knowledge Base Categories Management */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <form
+              onSubmit={(e) => void handleSaveKbCategory(e)}
+              className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 lg:col-span-6 dark:border-[#302A27] dark:bg-[#19191D]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                  {kbCatId ? 'Edit Knowledge Base Category' : 'Add Knowledge Base Category'}
+                </h2>
+                {kbCatId && (
+                  <button
+                    type="button"
+                    onClick={resetKbCategoryForm}
+                    className="rounded-md border border-slate-900/12 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
               <input
-                value={kbSlug}
-                onChange={(e) => setKbSlug(e.target.value)}
-                placeholder="Slug (auto if blank)"
-                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                required
+                value={kbCatName}
+                onChange={(e) => setKbCatName(e.target.value)}
+                placeholder="Category name (e.g., Shaders & Cosmetics)"
+                className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
               />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  value={kbCatSlug}
+                  onChange={(e) => setKbCatSlug(e.target.value)}
+                  placeholder="Slug (auto if blank)"
+                  className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={999}
+                  value={kbCatSortOrder}
+                  onChange={(e) => setKbCatSortOrder(e.target.value)}
+                  placeholder="Sort order"
+                  className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              </div>
               <input
-                value={kbSection}
-                onChange={(e) => setKbSection(e.target.value)}
-                placeholder="Section name"
-                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                value={kbCatDesc}
+                onChange={(e) => setKbCatDesc(e.target.value)}
+                placeholder="Short category description shown to staff and help center filters"
+                className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
               />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <MapleSelect
-                id="admin-kb-cat"
-                value={kbCategoryId}
-                onChange={setKbCategoryId}
-                options={data.kbCategories.map((c) => ({value: c.id, label: c.name}))}
-              />
-              <MapleSelect
-                id="admin-kb-status"
-                value={kbStatus}
-                onChange={(v) => setKbStatus(v as 'draft' | 'published')}
-                options={[
-                  {value: 'published', label: 'Published'},
-                  {value: 'draft', label: 'Draft (Hidden)'},
-                ]}
-              />
-            </div>
-            <input
-              value={kbExcerpt}
-              onChange={(e) => setKbExcerpt(e.target.value)}
-              placeholder="Short summary excerpt"
-              className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
-            />
-            <textarea
-              required
-              rows={7}
-              value={kbContent}
-              onChange={(e) => setKbContent(e.target.value)}
-              placeholder="Markdown article body (## Headings, - Lists, ```code blocks```)"
-              className="w-full rounded-lg border border-slate-900/12 bg-slate-50 p-3 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
-            />
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <input
-                value={kbTags}
-                onChange={(e) => setKbTags(e.target.value)}
-                placeholder="Comma tags (install, crash)"
-                className="flex-1 rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
-              />
-              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-[#D2CCC6]">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-[#D2CCC6]">
                 <input
                   type="checkbox"
-                  checked={kbPopular}
-                  onChange={(e) => setKbPopular(e.target.checked)}
+                  checked={kbCatActive}
+                  onChange={(e) => setKbCatActive(e.target.checked)}
                 />
-                <span>Featured Popular</span>
+                <span>Visible on Help Center (active)</span>
               </label>
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="submit"
-                className="rounded-lg bg-[#C65A24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
-              >
-                {kbId ? 'Update Article' : 'Save Article'}
-              </button>
-              {kbId && (
+              <div>
                 <button
-                  type="button"
-                  onClick={() => {
-                    setKbId(undefined);
-                    setKbTitle('');
-                    setKbSlug('');
-                    setKbExcerpt('');
-                    setKbContent('');
-                  }}
-                  className="rounded-lg border border-slate-900/12 px-3 py-2 text-xs font-semibold dark:border-[#302A27] dark:text-[#D2CCC6]"
+                  type="submit"
+                  disabled={savingKbCategory}
+                  className="rounded-lg bg-[#C65A24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F3518] disabled:opacity-60"
                 >
-                  New Article
+                  {savingKbCategory
+                    ? 'Saving…'
+                    : kbCatId
+                      ? 'Save Category Changes'
+                      : 'Add KB Category'}
                 </button>
+              </div>
+            </form>
+
+            <div className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 lg:col-span-6 dark:border-[#302A27] dark:bg-[#19191D]">
+              <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                Knowledge Base Categories ({data.kbCategories.length})
+              </h2>
+              {data.kbCategories.length === 0 ? (
+                <p className="py-4 text-center text-xs text-slate-500 dark:text-[#A5A09B]">
+                  No Knowledge Base categories configured yet. Add one on the left before publishing articles.
+                </p>
+              ) : (
+                <div className="max-h-72 divide-y divide-slate-900/8 overflow-y-auto text-xs dark:divide-[#302A27]">
+                  {data.kbCategories.map((kc) => {
+                    const articleCount = data.kbArticles.filter((a) => a.categoryId === kc.id).length;
+                    return (
+                      <div key={kc.id} className="flex items-start justify-between gap-3 py-2.5">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
+                            {kc.name}
+                            {kc.isActive === false && (
+                              <span className="ml-2 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                                Hidden
+                              </span>
+                            )}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                            <span className="font-mono">{kc.slug}</span> · {articleCount} article
+                            {articleCount === 1 ? '' : 's'}
+                            {kc.description ? ` · ${kc.description}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            aria-label={`Edit KB category ${kc.name}`}
+                            onClick={() => {
+                              setKbCatId(kc.id);
+                              setKbCatName(kc.name);
+                              setKbCatSlug(kc.slug);
+                              setKbCatDesc(kc.description);
+                              setKbCatSortOrder(String(kc.sortOrder ?? 10));
+                              setKbCatActive(kc.isActive !== false);
+                            }}
+                            className="inline-flex items-center gap-1 rounded border border-slate-900/12 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete KB category ${kc.name}`}
+                            onClick={() =>
+                              openDeleteConfirm({type: 'kb_category', id: kc.id, name: kc.name})
+                            }
+                            className="rounded border border-red-500/30 p-1 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
-          </form>
+          </div>
 
-          <div className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 lg:col-span-6 dark:border-[#302A27] dark:bg-[#19191D]">
-            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
-              Articles ({data.kbArticles.length})
-            </h2>
-            <div className="divide-y divide-slate-900/8 dark:divide-[#302A27]">
-              {data.kbArticles.map((art) => (
-                <div key={art.id} className="flex items-start justify-between gap-3 py-3 text-xs">
-                  <div>
-                    <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
-                      {art.title}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                      {art.status.toUpperCase()} · {art.sectionName} · {art.viewsCount} views ·{' '}
-                      {art.helpfulYes} Yes / {art.helpfulNo} No
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setKbId(art.id);
-                        setKbTitle(art.title);
-                        setKbSlug(art.slug);
-                        setKbExcerpt(art.excerpt);
-                        setKbContent(art.content);
-                        setKbCategoryId(art.categoryId);
-                        setKbSection(art.sectionName);
-                        setKbTags(art.tags.join(', '));
-                        setKbStatus(art.status);
-                        setKbPopular(art.isPopular);
-                      }}
-                      className="rounded border border-slate-900/12 px-2 py-1 text-[11px] dark:border-[#302A27] dark:text-[#D2CCC6]"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteKbArticle(art.id)}
-                      className="rounded border border-red-500/30 p-1 text-red-600 dark:text-red-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+          {/* Knowledge Base Articles */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <form
+              onSubmit={(e) => void handleSaveKbArticle(e)}
+              className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 lg:col-span-6 dark:border-[#302A27] dark:bg-[#19191D]"
+            >
+              <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                {kbId ? 'Edit Knowledge Base Article' : 'Publish Knowledge Base Article'}
+              </h2>
+              <input
+                required
+                value={kbTitle}
+                onChange={(e) => setKbTitle(e.target.value)}
+                placeholder="Article title"
+                className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  value={kbSlug}
+                  onChange={(e) => setKbSlug(e.target.value)}
+                  placeholder="Slug (auto if blank)"
+                  className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+                <input
+                  value={kbSection}
+                  onChange={(e) => setKbSection(e.target.value)}
+                  placeholder="Section name"
+                  className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <MapleSelect
+                  id="admin-kb-cat"
+                  value={kbCategoryId}
+                  onChange={setKbCategoryId}
+                  options={data.kbCategories.map((c) => ({
+                    value: c.id,
+                    label: c.isActive === false ? `${c.name} (Hidden)` : c.name,
+                  }))}
+                />
+                <MapleSelect
+                  id="admin-kb-status"
+                  value={kbStatus}
+                  onChange={(v) => setKbStatus(v as 'draft' | 'published')}
+                  options={[
+                    {value: 'published', label: 'Published'},
+                    {value: 'draft', label: 'Draft (Hidden)'},
+                  ]}
+                />
+              </div>
+              <input
+                value={kbExcerpt}
+                onChange={(e) => setKbExcerpt(e.target.value)}
+                placeholder="Short summary excerpt"
+                className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <textarea
+                required
+                rows={7}
+                value={kbContent}
+                onChange={(e) => setKbContent(e.target.value)}
+                placeholder="Markdown article body (## Headings, - Lists, ```code blocks```)"
+                className="w-full rounded-lg border border-slate-900/12 bg-slate-50 p-3 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <input
+                  value={kbTags}
+                  onChange={(e) => setKbTags(e.target.value)}
+                  placeholder="Comma tags (install, crash)"
+                  className="flex-1 rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-[#D2CCC6]">
+                  <input
+                    type="checkbox"
+                    checked={kbPopular}
+                    onChange={(e) => setKbPopular(e.target.checked)}
+                  />
+                  <span>Featured Popular</span>
+                </label>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  className="rounded-lg bg-[#C65A24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
+                >
+                  {kbId ? 'Update Article' : 'Save Article'}
+                </button>
+                {kbId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setKbId(undefined);
+                      setKbTitle('');
+                      setKbSlug('');
+                      setKbExcerpt('');
+                      setKbContent('');
+                    }}
+                    className="rounded-lg border border-slate-900/12 px-3 py-2 text-xs font-semibold dark:border-[#302A27] dark:text-[#D2CCC6]"
+                  >
+                    New Article
+                  </button>
+                )}
+              </div>
+            </form>
+
+            <div className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 lg:col-span-6 dark:border-[#302A27] dark:bg-[#19191D]">
+              <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                Articles ({data.kbArticles.length})
+              </h2>
+              <div className="divide-y divide-slate-900/8 dark:divide-[#302A27]">
+                {data.kbArticles.map((art) => {
+                  const catName =
+                    data.kbCategories.find((c) => c.id === art.categoryId)?.name ?? 'Uncategorized';
+                  return (
+                    <div key={art.id} className="flex items-start justify-between gap-3 py-3 text-xs">
+                      <div>
+                        <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
+                          {art.title}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                          {art.status.toUpperCase()} · {catName} · {art.sectionName} · {art.viewsCount}{' '}
+                          views · {art.helpfulYes} Yes / {art.helpfulNo} No
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setKbId(art.id);
+                            setKbTitle(art.title);
+                            setKbSlug(art.slug);
+                            setKbExcerpt(art.excerpt);
+                            setKbContent(art.content);
+                            setKbCategoryId(art.categoryId);
+                            setKbSection(art.sectionName);
+                            setKbTags(art.tags.join(', '));
+                            setKbStatus(art.status);
+                            setKbPopular(art.isPopular);
+                          }}
+                          className="rounded border border-slate-900/12 px-2 py-1 text-[11px] dark:border-[#302A27] dark:text-[#D2CCC6]"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteKbArticle(art.id)}
+                          className="rounded border border-red-500/30 p-1 text-red-600 dark:text-red-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>
@@ -3161,12 +3357,21 @@ export function SupportAdminPanel({
                   id="delete-resource-dialog-title"
                   className="font-display text-base font-bold text-slate-950 dark:text-[#F5F3F1]"
                 >
-                  Delete {deleteConfirm.target.type.replace('_', ' ')}?
+                  Delete{' '}
+                  {deleteConfirm.target.type === 'kb_category'
+                    ? 'Knowledge Base category'
+                    : deleteConfirm.target.type.replace('_', ' ')}
+                  ?
                 </h3>
                 <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
-                  You selected <span className="font-semibold text-slate-900 dark:text-[#F5F3F1]">{deleteConfirm.target.name}</span>.
-                  If existing support tickets reference this item, Maple Support will safely archive
-                  it instead of deleting it so ticket history remains intact.
+                  You selected{' '}
+                  <span className="font-semibold text-slate-900 dark:text-[#F5F3F1]">
+                    {deleteConfirm.target.name}
+                  </span>
+                  .{' '}
+                  {deleteConfirm.target.type === 'kb_category'
+                    ? 'Categories containing Knowledge Base articles cannot be deleted until those articles are moved or removed.'
+                    : 'If existing support tickets reference this item, Maple Support will safely archive it instead of deleting it so ticket history remains intact.'}
                 </p>
               </div>
               <button

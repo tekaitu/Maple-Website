@@ -78,6 +78,19 @@ function renderEditableParagraphsHtml(
     .join('\n');
 }
 
+async function resolveSupportTeamName(db: MapleDatabase, ticketId: string): Promise<string> {
+  const row = await db.queryOne<{team_name: string | null}>(
+    `SELECT tm.name AS team_name
+     FROM support_tickets tk
+     LEFT JOIN support_teams tm ON tm.id = tk.assigned_team_id
+     WHERE tk.ticket_code = $1 OR tk.id = $1
+     LIMIT 1`,
+    [ticketId],
+  );
+  const name = row?.team_name?.trim();
+  return name || 'Maple Support';
+}
+
 export async function sendSupportTemplateEmail(
   db: MapleDatabase,
   config: ServerConfig,
@@ -161,15 +174,20 @@ export async function sendSupportTemplateEmail(
       ? params.bodyOverride
       : tpl?.body_template ?? `Hello {{customer_name}},\n\nThere is an update on your ticket {{ticket_id}}.`;
 
-  const subject = interpolate(subjectTpl, params.variables);
+  const effectiveVariables: Record<string, string> = {...params.variables};
+  if (typeof effectiveVariables.support_team !== 'string' || !effectiveVariables.support_team.trim()) {
+    effectiveVariables.support_team = await resolveSupportTeamName(db, params.ticketId);
+  }
+
+  const subject = interpolate(subjectTpl, effectiveVariables);
   const appBase = config.appUrl.replace(/\/+$/, '');
   const defaultTicketUrl = `${appBase}/support/requests/${encodeURIComponent(toTicketSlug(params.ticketId))}`;
   const ctaLabel = params.ctaLabel ?? 'View Ticket in Maple Support';
-  const ctaUrl = sanitizeCtaUrl(params.ctaUrl ?? params.variables.ticket_url, defaultTicketUrl);
+  const ctaUrl = sanitizeCtaUrl(params.ctaUrl ?? effectiveVariables.ticket_url, defaultTicketUrl);
 
   const isReplyTemplate =
     params.templateKey === 'agent_public_reply' ||
-    (/\{\{\s*reply_message\s*\}\}/.test(bodyTpl) && typeof params.variables.reply_message === 'string');
+    (/\{\{\s*reply_message\s*\}\}/.test(bodyTpl) && typeof effectiveVariables.reply_message === 'string');
 
   let introParagraph = `Here is the latest update on your Maple Support ticket (${params.ticketId}).`;
   let bodyText: string;
@@ -178,8 +196,8 @@ export async function sendSupportTemplateEmail(
   let afterDetailHtml: string | undefined;
 
   if (isReplyTemplate) {
-    const rawReply = (params.variables.reply_message ?? '').replace(/\r\n/g, '\n').trim();
-    const agentName = (params.variables.agent_name ?? '').trim();
+    const rawReply = (effectiveVariables.reply_message ?? '').replace(/\r\n/g, '\n').trim();
+    const agentName = (effectiveVariables.agent_name ?? '').trim();
     const replyMarkerMatch = /\{\{\s*reply_message\s*\}\}/.exec(bodyTpl);
 
     let aboveText = '';
@@ -194,8 +212,8 @@ export async function sendSupportTemplateEmail(
       const belowRaw = bodyTpl
         .slice(replyMarkerMatch.index + replyMarkerMatch[0].length)
         .replace(/\{\{\s*reply_message\s*\}\}/g, '');
-      aboveText = interpolate(aboveRaw, params.variables).replace(/\r\n/g, '\n').trim();
-      belowText = interpolate(belowRaw, params.variables).replace(/\r\n/g, '\n').trim();
+      aboveText = interpolate(aboveRaw, effectiveVariables).replace(/\r\n/g, '\n').trim();
+      belowText = interpolate(belowRaw, effectiveVariables).replace(/\r\n/g, '\n').trim();
     }
 
     customBodyAboveHtml = aboveText
@@ -215,7 +233,7 @@ export async function sendSupportTemplateEmail(
       `${ctaLabel}: ${ctaUrl}`,
     ].join('\n');
   } else {
-    bodyText = interpolate(bodyTpl, params.variables).replace(/\r\n/g, '\n').trim();
+    bodyText = interpolate(bodyTpl, effectiveVariables).replace(/\r\n/g, '\n').trim();
     const boxText = stripLeadingGreeting(bodyText) || bodyText;
     const safeBoxHtml = escapeHtml(boxText).replaceAll('\n', '<br />');
     detailBlockHtml = `<div style="margin:0 0 22px 0;padding:16px 18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:14px;line-height:1.65;color:#1E293B;">${safeBoxHtml}</div>`;
@@ -276,7 +294,7 @@ export async function sendSupportTemplateEmail(
         subject,
         bodyText,
         html: renderedHtml,
-        variables: params.variables,
+        variables: effectiveVariables,
         dedupeKey: params.dedupeKey,
       });
       status = hookResult.sent ? 'sent' : 'preview';

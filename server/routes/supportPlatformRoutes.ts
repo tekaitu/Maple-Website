@@ -1851,6 +1851,13 @@ export function registerSupportPlatformRoutes(
           typeof body.replyMessage === 'string' && body.replyMessage.trim()
             ? body.replyMessage.trim()
             : 'Thanks for reaching out!\n\nWe checked your Maple account telemetry and confirmed your sync is back online. Please restart Maple Launcher once and reply here if anything else comes up.';
+        const sampleTeamRow = req.supportStaff?.teamId
+          ? await db.queryOne<{name: string}>(`SELECT name FROM support_teams WHERE id = $1`, [
+              req.supportStaff.teamId,
+            ])
+          : await db.queryOne<{name: string}>(
+              `SELECT name FROM support_teams WHERE is_active = 1 ORDER BY name ASC LIMIT 1`,
+            );
         const dispatch = await sendSupportTemplateEmail(db, config, {
           templateKey: templateKey as SupportTemplateKey,
           ticketId: '#1',
@@ -1862,6 +1869,7 @@ export function registerSupportPlatformRoutes(
             ticket_subject: 'Test Maple Support Notification',
             ticket_status: 'open',
             agent_name: `@${req.supportStaff!.handle}`,
+            support_team: sampleTeamRow?.name?.trim() || 'Maple Support Team',
             reply_message: sampleReply,
             ticket_url: `${config.appUrl}/support/requests/1`,
             csat_url: `${config.appUrl}/support/requests/1#csat`,
@@ -1921,7 +1929,7 @@ export function registerSupportPlatformRoutes(
           res.status(400).json({error: 'KB category name is required.'});
           return;
         }
-        await upsertKbCategory(db, req.supportStaff!, {
+        const result = await upsertKbCategory(db, req.supportStaff!, {
           id: typeof body.id === 'string' ? body.id : undefined,
           slug: typeof body.slug === 'string' ? body.slug : undefined,
           name: body.name,
@@ -1929,8 +1937,12 @@ export function registerSupportPlatformRoutes(
           sortOrder: typeof body.sortOrder === 'number' ? body.sortOrder : undefined,
           isActive: body.isActive !== false,
         });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
         const data = await getAdminBootstrapData(db, emailConfigStatus);
-        res.json({kbCategories: data.kbCategories});
+        res.json({id: result.id, slug: result.slug, kbCategories: data.kbCategories});
       } catch (error) {
         console.error('Admin KB category save error:', error);
         res.status(500).json({error: 'Unable to save KB category.'});
@@ -1952,7 +1964,7 @@ export function registerSupportPlatformRoutes(
           return;
         }
         const data = await getAdminBootstrapData(db, emailConfigStatus);
-        res.json({kbCategories: data.kbCategories});
+        res.json({message: result.message, kbCategories: data.kbCategories});
       } catch (error) {
         console.error('Admin KB category delete error:', error);
         res.status(500).json({error: 'Unable to delete KB category.'});
