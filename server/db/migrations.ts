@@ -3,8 +3,207 @@ import type {MapleDatabase, SqlExecutor} from './client.ts';
 interface MigrationDefinition {
   version: string;
   name: string;
-  statements: (dialect: 'sqlite' | 'postgres') => string[];
+  statements?: (dialect: 'sqlite' | 'postgres') => string[];
+  run?: (tx: SqlExecutor) => Promise<void>;
 }
+
+const SUPPORT_TICKETS_EXTRA_COLUMNS: {name: string; ddl: string}[] = [
+  {name: 'priority', ddl: `priority TEXT NOT NULL DEFAULT 'normal'`},
+  {name: 'resolved_at', ddl: `resolved_at TEXT`},
+  {name: 'closed_at', ddl: `closed_at TEXT`},
+  {name: 'sla_due_at', ddl: `sla_due_at TEXT`},
+  {name: 'first_response_at', ddl: `first_response_at TEXT`},
+  {name: 'last_customer_reply_at', ddl: `last_customer_reply_at TEXT`},
+  {name: 'last_staff_reply_at', ddl: `last_staff_reply_at TEXT`},
+];
+
+const SUPPORT_PLATFORM_TABLE_AND_SEED_STATEMENTS: string[] = [
+  `CREATE TABLE IF NOT EXISTS support_articles (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    category TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    body TEXT NOT NULL,
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    is_published INTEGER NOT NULL DEFAULT 1,
+    helpful_yes INTEGER NOT NULL DEFAULT 0,
+    helpful_no INTEGER NOT NULL DEFAULT 0,
+    author_user_id TEXT REFERENCES maple_users(id) ON DELETE SET NULL,
+    author_handle TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS support_ticket_messages (
+    id TEXT PRIMARY KEY,
+    ticket_id TEXT NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+    author_user_id TEXT REFERENCES maple_users(id) ON DELETE SET NULL,
+    author_handle TEXT NOT NULL,
+    author_type TEXT NOT NULL CHECK (author_type IN ('customer', 'agent', 'system')),
+    is_internal_note INTEGER NOT NULL DEFAULT 0,
+    body TEXT NOT NULL,
+    email_sent INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS support_csat_responses (
+    id TEXT PRIMARY KEY,
+    ticket_id TEXT NOT NULL UNIQUE REFERENCES support_tickets(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES maple_users(id) ON DELETE CASCADE,
+    rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 5),
+    comment TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS support_settings (
+    id TEXT PRIMARY KEY,
+    auto_assign_enabled INTEGER NOT NULL DEFAULT 1,
+    default_sla_hours INTEGER NOT NULL DEFAULT 24,
+    auto_close_resolved_days INTEGER NOT NULL DEFAULT 7,
+    csat_enabled INTEGER NOT NULL DEFAULT 1,
+    email_notifications_enabled INTEGER NOT NULL DEFAULT 1,
+    updated_by_user_id TEXT,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS support_agent_permissions (
+    user_id TEXT PRIMARY KEY REFERENCES maple_users(id) ON DELETE CASCADE,
+    can_reply INTEGER NOT NULL DEFAULT 1,
+    can_assign INTEGER NOT NULL DEFAULT 1,
+    can_manage_kb INTEGER NOT NULL DEFAULT 1,
+    can_view_analytics INTEGER NOT NULL DEFAULT 1,
+    can_manage_rules INTEGER NOT NULL DEFAULT 0,
+    can_manage_settings INTEGER NOT NULL DEFAULT 0,
+    is_available_for_assignment INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS support_automation_rules (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    trigger_type TEXT NOT NULL CHECK (trigger_type IN ('ticket_created', 'hourly_sla', 'resolved_idle')),
+    condition_json TEXT NOT NULL,
+    action_json TEXT NOT NULL,
+    last_run_at TEXT,
+    execution_count INTEGER NOT NULL DEFAULT 0,
+    created_by_user_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS support_cron_locks (
+    lock_name TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    locked_until TEXT NOT NULL,
+    last_started_at TEXT NOT NULL,
+    last_completed_at TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS support_cron_runs (
+    id TEXT PRIMARY KEY,
+    trigger_source TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('running', 'completed', 'skipped_duplicate', 'failed')),
+    rules_evaluated INTEGER NOT NULL DEFAULT 0,
+    actions_applied INTEGER NOT NULL DEFAULT 0,
+    retries_attempted INTEGER NOT NULL DEFAULT 0,
+    error_message TEXT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS support_audit_logs (
+    id TEXT PRIMARY KEY,
+    actor_user_id TEXT,
+    actor_handle TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_support_articles_cat_pub ON support_articles(category, is_published)`,
+  `CREATE INDEX IF NOT EXISTS idx_support_messages_ticket_created ON support_ticket_messages(ticket_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_support_tickets_priority ON support_tickets(priority)`,
+  `CREATE INDEX IF NOT EXISTS idx_support_tickets_assigned ON support_tickets(assigned_staff_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_support_audit_logs_created ON support_audit_logs(created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_support_cron_runs_started ON support_cron_runs(started_at)`,
+  `INSERT INTO support_settings (id, auto_assign_enabled, default_sla_hours, auto_close_resolved_days, csat_enabled, email_notifications_enabled, updated_by_user_id, updated_at)
+   VALUES ('default', 1, 24, 7, 1, 1, NULL, '2026-11-01T00:00:00.000Z')
+   ON CONFLICT (id) DO NOTHING`,
+  `INSERT INTO support_articles (id, slug, title, category, summary, body, tags_json, is_published, helpful_yes, helpful_no, author_user_id, author_handle, created_at, updated_at)
+   VALUES (
+     'kb_discord_linking',
+     'link-discord-and-unlock-server-roles',
+     'How to Link Your Discord Account & Sync Server Roles',
+     'Discord Linking',
+     'Connect Discord via /link or your Maple Account security page to unlock Discord Linked and Minecraft Linked server roles automatically.',
+     '1. Sign in to your Maple Account at mapleclient.net/account or run /link inside the official Maple Discord server.\\n2. When linking via Discord OAuth2, review the requested identify and guilds.join permissions so Maple Bot can add you to the official server if needed.\\n3. Once linked, Maple automatically assigns the Discord Linked role. If your Microsoft / Minecraft Java account is also verified, Maple assigns the Minecraft Linked role as well.\\n4. Need to disconnect? Use Account -> Connections -> Unlink or run /unlink in Discord.',
+     '["discord","linking","roles","oauth"]',
+     1, 0, 0, NULL, 'MapleStaff', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z'
+   ) ON CONFLICT (id) DO NOTHING`,
+  `INSERT INTO support_articles (id, slug, title, category, summary, body, tags_json, is_published, helpful_yes, helpful_no, author_user_id, author_handle, created_at, updated_at)
+   VALUES (
+     'kb_microsoft_minecraft_verify',
+     'verify-minecraft-java-via-microsoft',
+     'Verifying Your Minecraft Java Edition Profile',
+     'Account & Login',
+     'Troubleshoot Microsoft sign-in, Xbox Live authentication, and Minecraft Java profile ownership verification.',
+     '1. Open Account -> Connections and choose Connect Microsoft / Minecraft.\\n2. Sign in with the Microsoft account that owns Minecraft: Java Edition.\\n3. Maple verifies Xbox Live XSTS and Minecraft ownership tokens server-side and displays your verified Minecraft skin head across the site.\\n4. Your Minecraft head takes top avatar priority ahead of your Discord avatar and email initial.',
+     '["minecraft","microsoft","oauth","avatar"]',
+     1, 0, 0, NULL, 'MapleStaff', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z'
+   ) ON CONFLICT (id) DO NOTHING`,
+  `INSERT INTO support_articles (id, slug, title, category, summary, body, tags_json, is_published, helpful_yes, helpful_no, author_user_id, author_handle, created_at, updated_at)
+   VALUES (
+     'kb_shards_pricing_tiers',
+     'maple-shards-bundles-and-discount-schedule',
+     'Maple Shards Bundles, Pricing & Launch Discount Windows',
+     'Payments & Maple Shards',
+     'Review official Shards tiers (1,200 to 12,000 Shards) and how the launch discount schedule transitions.',
+     'Maple Shards bundles are offered in four standard tiers:\\n• 1,200 Shards — 7.00 USD base\\n• 3,000 Shards — 17.50 USD base\\n• 6,000 Shards — 34.00 USD base\\n• 12,000 Shards — 65.50 USD base\\n\\nLaunch discount phases start at 40% off, step down to 30% off after 3 days, and move to 20% off after 6 days. If a payment has not credited within 5 minutes, submit a ticket with your Transaction ID and payer email.',
+     '["shards","billing","pricing","discount"]',
+     1, 0, 0, NULL, 'MapleStaff', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z'
+   ) ON CONFLICT (id) DO NOTHING`,
+  `INSERT INTO support_articles (id, slug, title, category, summary, body, tags_json, is_published, helpful_yes, helpful_no, author_user_id, author_handle, created_at, updated_at)
+   VALUES (
+     'kb_password_recovery',
+     'reset-password-and-email-requirements',
+     'Password Requirements & Account Recovery',
+     'Account & Login',
+     'Learn Maple password security rules and what to do if password reset or email verification links expire.',
+     'Every Maple email password requires at least 8 characters and at least one special character (such as !, @, #, $, or %).\\n\\nIf you request a password reset, single-use links remain valid for 30 minutes. Verification links remain valid for 24 hours. Check your spam folder for emails from support@mapleclient.net, or submit a support ticket from your registered email.',
+     '["password","email","security","recovery"]',
+     1, 0, 0, NULL, 'MapleStaff', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z'
+   ) ON CONFLICT (id) DO NOTHING`,
+  `INSERT INTO support_articles (id, slug, title, category, summary, body, tags_json, is_published, helpful_yes, helpful_no, author_user_id, author_handle, created_at, updated_at)
+   VALUES (
+     'kb_beta_launcher_diagnostics',
+     'beta-tester-access-and-launcher-diagnostics',
+     'Beta Tester Access & Client Diagnostics',
+     'Launcher & Client Bug',
+     'How Beta Tester access unlocks launcher downloads and what details to include in client bug reports.',
+     'Beta Tester downloads require active beta access approved by Maple Staff.\\n\\nWhen reporting a launcher crash or FPS/module issue, include your operating system, Minecraft version, Java runtime, and exact steps to reproduce so engineers can triage quickly.',
+     '["beta","launcher","crash","diagnostics"]',
+     1, 0, 0, NULL, 'MapleStaff', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z'
+   ) ON CONFLICT (id) DO NOTHING`,
+  `INSERT INTO support_automation_rules (id, name, description, enabled, trigger_type, condition_json, action_json, last_run_at, execution_count, created_by_user_id, created_at, updated_at)
+   VALUES (
+     'rule_billing_priority',
+     'Prioritize Billing & Payment Inquiries',
+     'Automatically raises payment or chargeback tickets to high priority upon creation.',
+     1,
+     'ticket_created',
+     '{"category":"Payments & Maple Shards","keywords":["chargeback","refund","missing shards","urgent"]}',
+     '{"setPriority":"high","addSystemNote":"Auto-triaged as High priority for payment review."}',
+     NULL, 0, NULL, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z'
+   ) ON CONFLICT (id) DO NOTHING`,
+  `INSERT INTO support_automation_rules (id, name, description, enabled, trigger_type, condition_json, action_json, last_run_at, execution_count, created_by_user_id, created_at, updated_at)
+   VALUES (
+     'rule_sla_escalation',
+     'Escalate Overdue Unresolved Tickets',
+     'Escalates open or in-progress tickets past their SLA target during scheduled support automation runs.',
+     1,
+     'hourly_sla',
+     '{"pastSlaDue":true}',
+     '{"setPriority":"urgent","addSystemNote":"Automated SLA escalation: ticket exceeded target response window."}',
+     NULL, 0, NULL, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z'
+   ) ON CONFLICT (id) DO NOTHING`,
+];
 
 const MIGRATIONS: MigrationDefinition[] = [
   {
@@ -769,6 +968,255 @@ const MIGRATIONS: MigrationDefinition[] = [
   },
 ];
 
+const SUPPORT_BASE_TABLE_DDL = `CREATE TABLE IF NOT EXISTS support_tickets (
+  id TEXT PRIMARY KEY,
+  user_id TEXT REFERENCES maple_users(id) ON DELETE SET NULL,
+  sender_name TEXT NOT NULL,
+  sender_email TEXT NOT NULL,
+  category TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  message TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved', 'closed')),
+  email_delivered INTEGER NOT NULL DEFAULT 0,
+  assigned_staff_id TEXT,
+  staff_reply_note TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)`;
+
+const SUPPORT_TABLE_REQUIRED_COLUMNS: Record<string, {name: string; ddl: string; isIntBool?: boolean; defaultVal?: string}[]> = {
+  support_tickets: SUPPORT_TICKETS_EXTRA_COLUMNS.map((c) => ({...c})),
+  support_articles: [
+    {name: 'slug', ddl: `slug TEXT`},
+    {name: 'title', ddl: `title TEXT NOT NULL DEFAULT ''`},
+    {name: 'category', ddl: `category TEXT NOT NULL DEFAULT 'General Support'`},
+    {name: 'summary', ddl: `summary TEXT NOT NULL DEFAULT ''`},
+    {name: 'body', ddl: `body TEXT NOT NULL DEFAULT ''`},
+    {name: 'tags_json', ddl: `tags_json TEXT NOT NULL DEFAULT '[]'`},
+    {name: 'is_published', ddl: `is_published INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+    {name: 'helpful_yes', ddl: `helpful_yes INTEGER NOT NULL DEFAULT 0`},
+    {name: 'helpful_no', ddl: `helpful_no INTEGER NOT NULL DEFAULT 0`},
+    {name: 'author_user_id', ddl: `author_user_id TEXT`},
+    {name: 'author_handle', ddl: `author_handle TEXT`},
+    {name: 'created_at', ddl: `created_at TEXT NOT NULL DEFAULT '2026-11-01T00:00:00.000Z'`},
+    {name: 'updated_at', ddl: `updated_at TEXT NOT NULL DEFAULT '2026-11-01T00:00:00.000Z'`},
+  ],
+  support_ticket_messages: [
+    {name: 'author_user_id', ddl: `author_user_id TEXT`},
+    {name: 'author_handle', ddl: `author_handle TEXT NOT NULL DEFAULT 'MapleUser'`},
+    {name: 'author_type', ddl: `author_type TEXT NOT NULL DEFAULT 'customer'`},
+    {name: 'is_internal_note', ddl: `is_internal_note INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
+    {name: 'body', ddl: `body TEXT NOT NULL DEFAULT ''`},
+    {name: 'email_sent', ddl: `email_sent INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
+    {name: 'created_at', ddl: `created_at TEXT NOT NULL DEFAULT '2026-11-01T00:00:00.000Z'`},
+  ],
+  support_settings: [
+    {name: 'auto_assign_enabled', ddl: `auto_assign_enabled INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+    {name: 'default_sla_hours', ddl: `default_sla_hours INTEGER NOT NULL DEFAULT 24`},
+    {name: 'auto_close_resolved_days', ddl: `auto_close_resolved_days INTEGER NOT NULL DEFAULT 7`},
+    {name: 'csat_enabled', ddl: `csat_enabled INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+    {name: 'email_notifications_enabled', ddl: `email_notifications_enabled INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+    {name: 'updated_by_user_id', ddl: `updated_by_user_id TEXT`},
+    {name: 'updated_at', ddl: `updated_at TEXT NOT NULL DEFAULT '2026-11-01T00:00:00.000Z'`},
+  ],
+  support_agent_permissions: [
+    {name: 'can_reply', ddl: `can_reply INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+    {name: 'can_assign', ddl: `can_assign INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+    {name: 'can_manage_kb', ddl: `can_manage_kb INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+    {name: 'can_view_analytics', ddl: `can_view_analytics INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+    {name: 'can_manage_rules', ddl: `can_manage_rules INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
+    {name: 'can_manage_settings', ddl: `can_manage_settings INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
+    {name: 'is_available_for_assignment', ddl: `is_available_for_assignment INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+    {name: 'updated_at', ddl: `updated_at TEXT NOT NULL DEFAULT '2026-11-01T00:00:00.000Z'`},
+  ],
+  support_automation_rules: [
+    {name: 'description', ddl: `description TEXT`},
+    {name: 'enabled', ddl: `enabled INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+    {name: 'trigger_type', ddl: `trigger_type TEXT NOT NULL DEFAULT 'ticket_created'`},
+    {name: 'condition_json', ddl: `condition_json TEXT NOT NULL DEFAULT '{}'`},
+    {name: 'action_json', ddl: `action_json TEXT NOT NULL DEFAULT '{}'`},
+    {name: 'last_run_at', ddl: `last_run_at TEXT`},
+    {name: 'execution_count', ddl: `execution_count INTEGER NOT NULL DEFAULT 0`},
+    {name: 'created_by_user_id', ddl: `created_by_user_id TEXT`},
+    {name: 'created_at', ddl: `created_at TEXT NOT NULL DEFAULT '2026-11-01T00:00:00.000Z'`},
+    {name: 'updated_at', ddl: `updated_at TEXT NOT NULL DEFAULT '2026-11-01T00:00:00.000Z'`},
+  ],
+  support_cron_runs: [
+    {name: 'rules_evaluated', ddl: `rules_evaluated INTEGER NOT NULL DEFAULT 0`},
+    {name: 'actions_applied', ddl: `actions_applied INTEGER NOT NULL DEFAULT 0`},
+    {name: 'retries_attempted', ddl: `retries_attempted INTEGER NOT NULL DEFAULT 0`},
+    {name: 'error_message', ddl: `error_message TEXT`},
+    {name: 'started_at', ddl: `started_at TEXT NOT NULL DEFAULT '2026-11-01T00:00:00.000Z'`},
+    {name: 'finished_at', ddl: `finished_at TEXT`},
+  ],
+  support_audit_logs: [
+    {name: 'actor_user_id', ddl: `actor_user_id TEXT`},
+    {name: 'actor_handle', ddl: `actor_handle TEXT NOT NULL DEFAULT 'System'`},
+    {name: 'metadata_json', ddl: `metadata_json TEXT NOT NULL DEFAULT '{}'`},
+    {name: 'created_at', ddl: `created_at TEXT NOT NULL DEFAULT '2026-11-01T00:00:00.000Z'`},
+  ],
+};
+
+function formatDbErrorMeta(err: unknown): string {
+  if (!err || typeof err !== 'object') return String(err);
+  const e = err as {code?: unknown; message?: unknown; detail?: unknown; table?: unknown; column?: unknown};
+  const parts: string[] = [];
+  if (e.code) parts.push(`code=${String(e.code)}`);
+  if (e.table) parts.push(`table=${String(e.table)}`);
+  if (e.column) parts.push(`column=${String(e.column)}`);
+  if (e.message) parts.push(`message=${String(e.message)}`);
+  if (e.detail) parts.push(`detail=${String(e.detail)}`);
+  return parts.join(' ');
+}
+
+async function runSchemaStep(
+  exec: SqlExecutor,
+  label: string,
+  sql: string,
+  options: {fatal?: boolean} = {},
+): Promise<boolean> {
+  try {
+    await exec.execute(sql);
+    return true;
+  } catch (err) {
+    console.error(`[Maple DB] Support schema step "${label}" failed (${formatDbErrorMeta(err)})`);
+    if (options.fatal) {
+      throw err;
+    }
+    return false;
+  }
+}
+
+async function ensureTableColumns(
+  exec: SqlExecutor,
+  tableName: string,
+  columns: {name: string; ddl: string; isIntBool?: boolean; defaultVal?: string}[],
+): Promise<void> {
+  if (exec.dialect === 'postgres') {
+    const existingRows = await exec.queryAll<{column_name: string; data_type: string}>(
+      `SELECT column_name, data_type
+       FROM information_schema.columns
+       WHERE table_schema = current_schema() AND table_name = $1`,
+      [tableName],
+    );
+    const colMap = new Map(existingRows.map((r) => [r.column_name, r.data_type]));
+    for (const col of columns) {
+      const existingType = colMap.get(col.name);
+      if (!existingType) {
+        await runSchemaStep(
+          exec,
+          `add_${tableName}_${col.name}`,
+          `ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS ${col.ddl}`,
+        );
+      } else if (col.isIntBool && existingType.toLowerCase() === 'boolean') {
+        const def = col.defaultVal ?? '0';
+        await runSchemaStep(
+          exec,
+          `convert_${tableName}_${col.name}_to_int`,
+          `ALTER TABLE ${tableName}
+           ALTER COLUMN ${col.name} DROP DEFAULT,
+           ALTER COLUMN ${col.name} TYPE INTEGER USING (CASE WHEN ${col.name} THEN 1 ELSE 0 END),
+           ALTER COLUMN ${col.name} SET DEFAULT ${def}`,
+        );
+      }
+    }
+    return;
+  }
+
+  const existingCols = await exec.queryAll<{name: string}>(`PRAGMA table_info(${tableName})`);
+  const colNames = new Set(existingCols.map((c) => c.name));
+  for (const col of columns) {
+    if (!colNames.has(col.name)) {
+      await runSchemaStep(
+        exec,
+        `add_${tableName}_${col.name}`,
+        `ALTER TABLE ${tableName} ADD COLUMN ${col.ddl}`,
+      );
+    }
+  }
+}
+
+async function ensureSupportPlatformSchema(exec: SqlExecutor): Promise<void> {
+  await runSchemaStep(exec, 'create_support_tickets', SUPPORT_BASE_TABLE_DDL, {fatal: true});
+
+  const tableStatements = SUPPORT_PLATFORM_TABLE_AND_SEED_STATEMENTS.filter((sql) =>
+    sql.trimStart().startsWith('CREATE TABLE'),
+  );
+  for (let i = 0; i < tableStatements.length; i++) {
+    await runSchemaStep(exec, `create_support_table_${i}`, tableStatements[i], {fatal: true});
+  }
+
+  for (const [tableName, columns] of Object.entries(SUPPORT_TABLE_REQUIRED_COLUMNS)) {
+    await ensureTableColumns(exec, tableName, columns);
+  }
+
+  const indexStatements = SUPPORT_PLATFORM_TABLE_AND_SEED_STATEMENTS.filter((sql) =>
+    sql.trimStart().startsWith('CREATE INDEX'),
+  );
+  for (let i = 0; i < indexStatements.length; i++) {
+    await runSchemaStep(exec, `create_support_index_${i}`, indexStatements[i]);
+  }
+
+  const settingsSeed = SUPPORT_PLATFORM_TABLE_AND_SEED_STATEMENTS.find((sql) =>
+    sql.trimStart().startsWith('INSERT INTO support_settings'),
+  );
+  if (settingsSeed) {
+    await runSchemaStep(exec, 'seed_support_settings', settingsSeed);
+  }
+
+  const articleCountRow = await exec.queryOne<{cnt: number | string}>(
+    `SELECT COUNT(*) AS cnt FROM support_articles`,
+  );
+  if (Number(articleCountRow?.cnt ?? 0) === 0) {
+    const articleSeeds = SUPPORT_PLATFORM_TABLE_AND_SEED_STATEMENTS.filter((sql) =>
+      sql.trimStart().startsWith('INSERT INTO support_articles'),
+    );
+    for (let i = 0; i < articleSeeds.length; i++) {
+      await runSchemaStep(exec, `seed_support_article_${i}`, articleSeeds[i]);
+    }
+  }
+
+  const ruleCountRow = await exec.queryOne<{cnt: number | string}>(
+    `SELECT COUNT(*) AS cnt FROM support_automation_rules`,
+  );
+  if (Number(ruleCountRow?.cnt ?? 0) === 0) {
+    const ruleSeeds = SUPPORT_PLATFORM_TABLE_AND_SEED_STATEMENTS.filter((sql) =>
+      sql.trimStart().startsWith('INSERT INTO support_automation_rules'),
+    );
+    for (let i = 0; i < ruleSeeds.length; i++) {
+      await runSchemaStep(exec, `seed_support_rule_${i}`, ruleSeeds[i]);
+    }
+  }
+}
+
+interface MigrationDefinitionWithTxFlag extends MigrationDefinition {
+  noTransaction?: boolean;
+}
+
+const MIGRATIONS_AFTER_0005: MigrationDefinitionWithTxFlag[] = [
+  {
+    version: '0006',
+    name: 'maple_support_platform',
+    noTransaction: true,
+    run: async (tx) => {
+      await ensureSupportPlatformSchema(tx);
+    },
+  },
+  {
+    version: '0007',
+    name: 'maple_support_platform_ensure',
+    noTransaction: true,
+    run: async (tx) => {
+      await ensureSupportPlatformSchema(tx);
+    },
+  },
+];
+
+const ALL_MIGRATIONS: MigrationDefinitionWithTxFlag[] = [
+  ...MIGRATIONS,
+  ...MIGRATIONS_AFTER_0005,
+];
+
 async function ensureMigrationsTable(db: SqlExecutor): Promise<void> {
   await db.execute(
     `CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -787,20 +1235,38 @@ export async function runMigrations(db: MapleDatabase): Promise<string[]> {
   const appliedSet = new Set(existingRows.map((row) => row.version));
   const newlyApplied: string[] = [];
 
-  for (const migration of MIGRATIONS) {
+  for (const migration of ALL_MIGRATIONS) {
     if (appliedSet.has(migration.version)) continue;
-    await db.transaction(async (tx) => {
-      const statements = migration.statements(tx.dialect);
-      for (const sql of statements) {
-        await tx.execute(sql);
+    if (migration.noTransaction) {
+      if (migration.run) {
+        await migration.run(db);
       }
-      await tx.execute(
-        `INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3)`,
+      await db.execute(
+        `INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING`,
         [migration.version, migration.name, new Date().toISOString()],
       );
-    });
+    } else {
+      await db.transaction(async (tx) => {
+        if (migration.run) {
+          await migration.run(tx);
+        } else if (migration.statements) {
+          const statements = migration.statements(tx.dialect);
+          for (const sql of statements) {
+            await tx.execute(sql);
+          }
+        }
+        await tx.execute(
+          `INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3)`,
+          [migration.version, migration.name, new Date().toISOString()],
+        );
+      });
+    }
     newlyApplied.push(`${migration.version}_${migration.name}`);
   }
+
+  // Defensive check: ensure Support Platform schema exists even if another branch/deployment
+  // previously stamped migration version numbers into schema_migrations with partial tables.
+  await ensureSupportPlatformSchema(db);
 
   return newlyApplied;
 }

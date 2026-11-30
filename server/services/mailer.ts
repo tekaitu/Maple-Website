@@ -422,3 +422,40 @@ export async function sendSupportReplyEmail(
     }),
   });
 }
+
+export async function sendSupportStatusUpdateEmail(
+  config: ServerConfig,
+  params: {
+    ticketId: string;
+    toEmail: string;
+    recipientName: string;
+    subject: string;
+    status: string;
+    note?: string;
+    baseUrl: string;
+  },
+): Promise<EmailSendResult> {
+  const safeStatus = escapeHtml(params.status.replaceAll('_', ' '));
+  const safeNote = params.note ? escapeHtml(params.note).replaceAll('\n', '<br />') : '';
+
+  return deliverEmail(config, {
+    to: params.toEmail,
+    subject: `[Maple Support · ${params.ticketId}] Status updated to ${params.status.replaceAll('_', ' ')}`,
+    previewUrl: `${params.baseUrl}/support`,
+    text: `Hello ${params.recipientName},\n\nYour Maple Support ticket ${params.ticketId} (${params.subject}) is now marked "${params.status.replaceAll('_', ' ')}".${params.note ? `\n\n${params.note}` : ''}\n\nVisit ${params.baseUrl}/support to review the conversation or submit satisfaction feedback.`,
+    html: renderOfficialMapleEmail({
+      categoryLabel: `Ticket ${params.ticketId}`,
+      headline: `Support ticket status: ${safeStatus}`,
+      greetingName: params.recipientName,
+      introParagraph: `Your Maple Support ticket (${params.ticketId}) has been updated to "${safeStatus}".`,
+      detailBlockHtml: safeNote
+        ? `<div style="margin:0 0 18px 0;padding:16px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:14px;line-height:1.6;color:#1E293B;">${safeNote}</div>`
+        : undefined,
+      ctaLabel: 'Open Ticket Portal',
+      ctaUrl: `${params.baseUrl}/support`,
+      securityNotice:
+        'If your ticket is resolved, you can rate your support experience directly on the ticket page.',
+    }),
+  });
+}
+

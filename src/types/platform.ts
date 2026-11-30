@@ -169,6 +169,46 @@ export interface TebexCheckoutSessionStatus {
 
 export type PaymentStatus = 'pending' | 'completed' | 'refunded' | 'disputed' | 'failed';
 export type SupportTicketStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+export type SupportTicketPriority = 'low' | 'normal' | 'high' | 'urgent';
+export type AutomationTriggerType = 'ticket_created' | 'hourly_sla' | 'resolved_idle';
+
+export interface KnowledgeArticleRecord {
+  id: string;
+  slug: string;
+  title: string;
+  category: string;
+  summary: string;
+  body: string;
+  tags: string[];
+  isPublished: boolean;
+  helpfulYes: number;
+  helpfulNo: number;
+  authorUserId: string | null;
+  authorHandle: string | null;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+export interface SupportTicketMessageRecord {
+  id: string;
+  ticketId: string;
+  authorUserId: string | null;
+  authorHandle: string;
+  authorType: 'customer' | 'agent' | 'system';
+  isInternalNote: boolean;
+  body: string;
+  emailSent: boolean;
+  createdAtIso: string;
+}
+
+export interface SupportCsatRecord {
+  id: string;
+  ticketId: string;
+  userId: string;
+  rating: number;
+  comment: string | null;
+  createdAtIso: string;
+}
 
 export interface SupportTicketRecord {
   id: string;
@@ -179,11 +219,136 @@ export interface SupportTicketRecord {
   subject: string;
   message: string;
   status: SupportTicketStatus;
+  priority?: SupportTicketPriority;
   emailDelivered: boolean;
   assignedStaffId: string | null;
+  assignedStaffHandle?: string | null;
   staffReplyNote: string | null;
+  slaDueAtIso?: string | null;
+  firstResponseAtIso?: string | null;
+  resolvedAtIso?: string | null;
+  closedAtIso?: string | null;
+  lastCustomerReplyAtIso?: string | null;
+  lastStaffReplyAtIso?: string | null;
+  messageCount?: number;
+  csat?: SupportCsatRecord | null;
   createdAtIso: string;
   updatedAtIso: string;
+}
+
+export interface SupportTicketDetail {
+  ticket: SupportTicketRecord;
+  messages: SupportTicketMessageRecord[];
+  requesterAccount: {
+    id: string;
+    handle: string;
+    email: string | null;
+    role: string;
+    accountStatus: string;
+    shardsBalance: number;
+    betaAccess: boolean;
+    discordUsername: string | null;
+    minecraftUsername: string | null;
+  } | null;
+}
+
+export interface SupportAgentPermissions {
+  canReply: boolean;
+  canAssign: boolean;
+  canManageKb: boolean;
+  canViewAnalytics: boolean;
+  canManageRules: boolean;
+  canManageSettings: boolean;
+  isAvailableForAssignment: boolean;
+}
+
+export interface SupportAgentRecord {
+  userId: string;
+  handle: string;
+  email: string | null;
+  role: MapleUserRole;
+  accountStatus: string;
+  permissions: SupportAgentPermissions;
+  openAssignedCount: number;
+  resolvedCount: number;
+  updatedAtIso: string;
+}
+
+export interface SupportSettingsRecord {
+  id: string;
+  autoAssignEnabled: boolean;
+  defaultSlaHours: number;
+  autoCloseResolvedDays: number;
+  csatEnabled: boolean;
+  emailNotificationsEnabled: boolean;
+  updatedByUserId: string | null;
+  updatedAtIso: string;
+}
+
+export interface SupportAutomationRuleRecord {
+  id: string;
+  name: string;
+  description: string | null;
+  enabled: boolean;
+  triggerType: AutomationTriggerType;
+  condition: {
+    category?: string;
+    keywords?: string[];
+    pastSlaDue?: boolean;
+    idleResolvedDays?: number;
+  };
+  action: {
+    setPriority?: SupportTicketPriority;
+    assignLeastLoaded?: boolean;
+    closeTicket?: boolean;
+    addSystemNote?: string;
+  };
+  lastRunAtIso: string | null;
+  executionCount: number;
+  createdByUserId: string | null;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+export interface SupportCronRunRecord {
+  id: string;
+  triggerSource: string;
+  status: 'running' | 'completed' | 'skipped_duplicate' | 'failed';
+  rulesEvaluated: number;
+  actionsApplied: number;
+  retriesAttempted: number;
+  errorMessage: string | null;
+  startedAtIso: string;
+  finishedAtIso: string | null;
+}
+
+export interface SupportAnalyticsSummary {
+  totalTickets: number;
+  openCount: number;
+  inProgressCount: number;
+  resolvedCount: number;
+  closedCount: number;
+  unassignedCount: number;
+  slaBreachedCount: number;
+  avgFirstResponseHours: number | null;
+  avgResolutionHours: number | null;
+  csatAverage: number | null;
+  csatCount: number;
+  byPriority: Record<SupportTicketPriority, number>;
+  byCategory: {category: string; count: number}[];
+  recentCronRuns: SupportCronRunRecord[];
+}
+
+export interface SupportAuditLogRecord {
+  id: string;
+  actorUserId: string | null;
+  actorHandle: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  summary: string;
+  metadata: Record<string, unknown>;
+  createdAtIso: string;
 }
 
 export interface StaffPaymentRecord {

@@ -1613,14 +1613,14 @@ export async function updateSupportTicketByStaff(
     assignedStaffId?: string | null;
   },
 ): Promise<{ok: true; ticket: SupportTicketRecord} | {ok: false; status: number; error: string}> {
-  const existing = await db.queryOne<SupportTicketRow>(
-    `SELECT * FROM support_tickets WHERE id = $1`,
-    [params.ticketId],
-  );
+  const existing = await db.queryOne<
+    SupportTicketRow & {resolved_at?: string | null; closed_at?: string | null}
+  >(`SELECT * FROM support_tickets WHERE id = $1`, [params.ticketId]);
   if (!existing) {
     return {ok: false, status: 404, error: 'Support ticket not found.'};
   }
 
+  const nowIso = new Date().toISOString();
   const nextStatus = params.status ?? normalizeTicketStatus(existing.status);
   const nextNote =
     params.staffReplyNote !== undefined
@@ -1628,12 +1628,25 @@ export async function updateSupportTicketByStaff(
       : existing.staff_reply_note;
   const nextStaff =
     params.assignedStaffId !== undefined ? params.assignedStaffId : existing.assigned_staff_id;
+  const nextResolvedAt =
+    nextStatus === 'resolved'
+      ? existing.resolved_at ?? nowIso
+      : nextStatus === 'open' || nextStatus === 'in_progress'
+        ? null
+        : (existing.resolved_at ?? null);
+  const nextClosedAt =
+    nextStatus === 'closed'
+      ? existing.closed_at ?? nowIso
+      : nextStatus === 'open' || nextStatus === 'in_progress' || nextStatus === 'resolved'
+        ? null
+        : (existing.closed_at ?? null);
 
   await db.execute(
     `UPDATE support_tickets
-     SET status = $1, staff_reply_note = $2, assigned_staff_id = $3, updated_at = $4
-     WHERE id = $5`,
-    [nextStatus, nextNote, nextStaff, new Date().toISOString(), existing.id],
+     SET status = $1, staff_reply_note = $2, assigned_staff_id = $3,
+         resolved_at = $4, closed_at = $5, updated_at = $6
+     WHERE id = $7`,
+    [nextStatus, nextNote, nextStaff, nextResolvedAt, nextClosedAt, nowIso, existing.id],
   );
 
   const updated = await getSupportTicketById(db, existing.id);
