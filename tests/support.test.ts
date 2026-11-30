@@ -1336,3 +1336,79 @@ test('Migration 0012 backfills legacy MAP-* / NULL ticket codes into sequential 
   }
 });
 
+test('Seeded KB articles start with zero views/votes and migration 0013 resets any legacy fake counts', async () => {
+  const cfg = buildSupportTestConfig();
+  const db = createDatabase(cfg);
+  try {
+    await runMigrations(db);
+    await ensureSupportSeeded(db);
+
+    const {app} = await createMapleApp({config: cfg, db, skipFrontend: true});
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const guestJar = new CookieJar();
+
+      const listBefore = await apiFetch(base, guestJar, '/api/v1/support/kb/articles');
+      assert.equal(listBefore.status, 200);
+      const articles = listBefore.json.articles as {
+        id: string;
+        slug: string;
+        viewsCount: number;
+        helpfulYes: number;
+        helpfulNo: number;
+        isPopular: boolean;
+      }[];
+      assert.ok(articles.length >= 6);
+      for (const art of articles) {
+        assert.equal(art.viewsCount, 0);
+        assert.equal(art.helpfulYes, 0);
+        assert.equal(art.helpfulNo, 0);
+        assert.equal(art.isPopular, false);
+      }
+      assert.equal((listBefore.json.popularArticles as unknown[]).length, 0);
+
+      // Simulate legacy DB with fake hardcoded counts, re-run migration 0013
+      await db.execute(
+        `UPDATE support_kb_articles SET views_count = 4200, helpful_yes = 180, helpful_no = 7, is_popular = 1 WHERE id = 'kba_fps_tuning'`,
+      );
+      await db.execute(`DELETE FROM schema_migrations WHERE version = '0013'`);
+      await runMigrations(db);
+
+      const afterReset = await apiFetch(base, guestJar, '/api/v1/support/kb/articles');
+      const resetArt = (afterReset.json.articles as typeof articles).find((a) => a.id === 'kba_fps_tuning')!;
+      assert.equal(resetArt.viewsCount, 0);
+      assert.equal(resetArt.helpfulYes, 0);
+      assert.equal(resetArt.helpfulNo, 0);
+      assert.equal(resetArt.isPopular, false);
+
+      // Real view and real vote increment accurately
+      const viewed = await apiFetch(
+        base,
+        guestJar,
+        `/api/v1/support/kb/articles/${encodeURIComponent(resetArt.slug)}`,
+      );
+      assert.equal(viewed.status, 200);
+      assert.equal((viewed.json.article as {viewsCount: number}).viewsCount, 1);
+
+      const voted = await apiFetch(
+        base,
+        guestJar,
+        `/api/v1/support/kb/articles/${encodeURIComponent(resetArt.slug)}/vote`,
+        {method: 'POST', body: JSON.stringify({vote: 'yes'})},
+      );
+      assert.equal(voted.status, 200);
+      assert.equal(voted.json.helpfulYes, 1);
+      assert.equal(voted.json.viewerVote, 'yes');
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  } finally {
+    await db.close();
+  }
+});
+
+

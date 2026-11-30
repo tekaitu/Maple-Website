@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
 import {
+  cleanupUserReferencesBeforeDelete,
   getAccountViewByUserId,
   isMaplePlusActive,
   isStaffRole,
@@ -882,6 +883,132 @@ export async function clearPlayerShardsByStaff(
   }
 
   return {ok: true, player: detail, auditLog: txResult.auditLog};
+}
+
+export async function deletePlayerByAdmin(
+  db: MapleDatabase,
+  params: {
+    actorUserId: string;
+    actorHandle: string;
+    actorRole: MapleUserRole;
+    targetUserId: string;
+    reason?: string;
+  },
+): Promise<
+  | {
+      ok: true;
+      deletedUserId: string;
+      deletedHandle: string;
+      discordUserId: string | null;
+      auditLog: AdminAuditLogRecord;
+    }
+  | {ok: false; status: number; error: string}
+> {
+  if (params.actorRole !== 'admin') {
+    return {ok: false, status: 403, error: 'Only administrators can delete user accounts.'};
+  }
+  if (params.targetUserId === params.actorUserId) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'You cannot delete your own account from the admin panel.',
+    };
+  }
+
+  const lockClause = db.dialect === 'postgres' ? ' FOR UPDATE' : '';
+  return db.transaction(async (tx) => {
+    const target = await tx.queryOne<{
+      id: string;
+      handle: string;
+      primary_email_lower: string | null;
+      role: string;
+      shards_balance: number;
+    }>(
+      `SELECT id, handle, primary_email_lower, role, shards_balance
+       FROM maple_users
+       WHERE id = $1${lockClause}`,
+      [params.targetUserId],
+    );
+    if (!target) {
+      return {ok: false as const, status: 404, error: 'Player not found.'};
+    }
+
+    if (normalizeRole(target.role) === 'admin') {
+      const otherAdmins = await tx.queryOne<{cnt: number | string}>(
+        `SELECT COUNT(*) AS cnt FROM maple_users WHERE role = 'admin' AND id <> $1`,
+        [target.id],
+      );
+      if (Number(otherAdmins?.cnt ?? 0) === 0) {
+        return {
+          ok: false as const,
+          status: 400,
+          error: 'Cannot delete the last remaining administrator account.',
+        };
+      }
+    }
+
+    const discordRow = await tx.queryOne<{discord_user_id: string}>(
+      `SELECT discord_user_id FROM linked_discord_identities WHERE user_id = $1`,
+      [target.id],
+    );
+
+    const previousBalance = Math.max(0, Number(target.shards_balance ?? 0));
+    const cleanReason =
+      typeof params.reason === 'string' && params.reason.trim()
+        ? params.reason.trim().slice(0, 500)
+        : 'Account deleted by administrator';
+    const nowIso = new Date().toISOString();
+    const auditId = `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+
+    await cleanupUserReferencesBeforeDelete(tx, {
+      userId: target.id,
+      primaryEmailLower: target.primary_email_lower,
+    });
+
+    await tx.execute(`DELETE FROM maple_users WHERE id = $1`, [target.id]);
+
+    await tx.execute(
+      `INSERT INTO admin_audit_logs (
+         id, actor_user_id, actor_handle, target_user_id, target_handle,
+         action_type, previous_balance, amount_removed, new_balance, reason, created_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        auditId,
+        params.actorUserId,
+        params.actorHandle,
+        target.id,
+        target.handle,
+        'delete_account',
+        previousBalance,
+        previousBalance,
+        0,
+        cleanReason,
+        nowIso,
+      ],
+    );
+
+    const auditLog: AdminAuditLogRecord = {
+      id: auditId,
+      actorUserId: params.actorUserId,
+      actorHandle: params.actorHandle,
+      targetUserId: target.id,
+      targetHandle: target.handle,
+      actionType: 'delete_account',
+      previousBalance,
+      amountRemoved: previousBalance,
+      newBalance: 0,
+      reason: cleanReason,
+      createdAtIso: nowIso,
+    };
+
+    return {
+      ok: true as const,
+      deletedUserId: target.id,
+      deletedHandle: target.handle,
+      discordUserId: discordRow?.discord_user_id ?? null,
+      auditLog,
+    };
+  });
 }
 
 export async function listAdminAuditLogsForStaff(

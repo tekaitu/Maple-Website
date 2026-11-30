@@ -981,6 +981,32 @@ const MIGRATIONS: MigrationDefinition[] = [
       await ensureSequentialTicketNumbers(tx, {convertLegacy: true, forceResyncSeq: true});
     },
   },
+  {
+    version: '0013',
+    name: 'reset_fake_kb_metrics',
+    statements: () => [
+      `UPDATE support_kb_articles
+       SET views_count = 0,
+           is_popular = 0
+       WHERE id IN (
+         'kba_link_minecraft',
+         'kba_fps_tuning',
+         'kba_crash_logs',
+         'kba_store_tebex',
+         'kba_discord_sync',
+         'kba_launcher_install'
+       )`,
+      `UPDATE support_kb_articles
+       SET helpful_yes = (
+             SELECT COUNT(*) FROM support_kb_votes v
+             WHERE v.article_id = support_kb_articles.id AND v.vote = 'yes'
+           ),
+           helpful_no = (
+             SELECT COUNT(*) FROM support_kb_votes v
+             WHERE v.article_id = support_kb_articles.id AND v.vote = 'no'
+           )`,
+    ],
+  },
 ];
 
 const SUPPORT_BASE_TABLE_DDL = `CREATE TABLE IF NOT EXISTS support_tickets (

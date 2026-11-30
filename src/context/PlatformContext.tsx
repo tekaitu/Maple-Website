@@ -106,6 +106,8 @@ interface PlatformContextValue {
   signOut: () => Promise<void>;
   signOutOtherSessions: () => Promise<AuthResult>;
   updateAccountHandle: (nextHandle: string) => Promise<AuthResult>;
+  changeAccountEmail: (input: {newEmail: string; currentPassword?: string}) => Promise<AuthResult>;
+  deleteOwnAccount: (input: {confirmText: string; currentPassword?: string}) => Promise<AuthResult>;
   startOAuthFlow: (provider: 'discord' | 'microsoft', mode: 'login' | 'link') => Promise<AuthResult>;
   unlinkDiscord: () => Promise<AuthResult>;
   unlinkMinecraft: () => Promise<AuthResult>;
@@ -491,6 +493,49 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     return {ok: true};
   }, []);
 
+  const changeAccountEmail = useCallback(
+    async (input: {newEmail: string; currentPassword?: string}): Promise<AuthResult> => {
+      const res = await mapleApiRequest<{
+        account: MapleAccount;
+        emailSent?: boolean;
+        message?: string;
+      }>('/api/v1/account/email', {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      });
+      if (!res.ok) {
+        return {ok: false, error: res.data.error ?? 'Could not update account email.'};
+      }
+      setAccount(res.data.account);
+      return {
+        ok: true,
+        emailSent: res.data.emailSent,
+        message: res.data.message ?? 'Email address updated.',
+      };
+    },
+    [],
+  );
+
+  const deleteOwnAccount = useCallback(
+    async (input: {confirmText: string; currentPassword?: string}): Promise<AuthResult> => {
+      const res = await mapleApiRequest<{ok: boolean; message?: string}>('/api/v1/account', {
+        method: 'DELETE',
+        body: JSON.stringify(input),
+      });
+      if (!res.ok) {
+        return {ok: false, error: res.data.error ?? 'Could not delete account.'};
+      }
+      setAccount(null);
+      setSupportAccess(DEFAULT_SUPPORT_ACCESS);
+      setTransactions([]);
+      return {
+        ok: true,
+        message: res.data.message ?? 'Your Maple Account has been permanently deleted.',
+      };
+    },
+    [],
+  );
+
   const startOAuthFlow = useCallback(
     async (provider: 'discord' | 'microsoft', mode: 'login' | 'link'): Promise<AuthResult> => {
       let startRes: {
@@ -866,6 +911,8 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       signOut,
       signOutOtherSessions,
       updateAccountHandle,
+      changeAccountEmail,
+      deleteOwnAccount,
       startOAuthFlow,
       unlinkDiscord,
       unlinkMinecraft,
@@ -909,6 +956,8 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       signOut,
       signOutOtherSessions,
       updateAccountHandle,
+      changeAccountEmail,
+      deleteOwnAccount,
       startOAuthFlow,
       unlinkDiscord,
       unlinkMinecraft,

@@ -3,9 +3,11 @@ import type {Express, NextFunction, Request, Response} from 'express';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
 import {
+  changeAccountEmail,
   changeOrSetEmailPassword,
   createPasswordResetRequest,
   createSession,
+  deleteOwnAccount,
   issueEmailVerification,
   loginWithEmail,
   registerWithEmail,
@@ -471,6 +473,109 @@ export function registerAuthAndAccountRoutes(
       } catch (error) {
         console.error('Account password update error:', error);
         res.status(500).json({error: 'Unable to update account password.'});
+      }
+    },
+  );
+
+  app.patch(
+    '/api/v1/account/email',
+    csrfMiddleware,
+    authRateLimit,
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {
+          newEmail?: unknown;
+          email?: unknown;
+          currentPassword?: unknown;
+        };
+        const rawEmail =
+          typeof body.newEmail === 'string'
+            ? body.newEmail
+            : typeof body.email === 'string'
+              ? body.email
+              : '';
+        const result = await changeAccountEmail(db, {
+          userId: req.mapleSession!.userId,
+          newEmail: rawEmail,
+          currentPassword:
+            typeof body.currentPassword === 'string' ? body.currentPassword : undefined,
+          currentSessionId: req.mapleSession!.sessionId,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+
+        let emailSent = false;
+        try {
+          const mailRes = await sendVerifyMail(config, {
+            to: result.newEmail,
+            handle: result.account.handle,
+            token: result.verificationToken,
+            baseUrl: resolveRequestBaseUrl(req, config),
+          });
+          emailSent = mailRes.sent;
+        } catch (err) {
+          console.warn('[Maple Auth] Email change verification email failed:', err);
+        }
+
+        res.json({
+          ok: true,
+          account: result.account,
+          emailSent,
+          message: emailSent
+            ? `Email updated to ${result.newEmail}. Check your new inbox to verify it.`
+            : `Email updated to ${result.newEmail}. Verify your new address once email delivery is available.`,
+        });
+      } catch (error) {
+        console.error('Account email change error:', error);
+        res.status(500).json({error: 'Unable to change account email address.'});
+      }
+    },
+  );
+
+  app.delete(
+    '/api/v1/account',
+    csrfMiddleware,
+    authRateLimit,
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {
+          currentPassword?: unknown;
+          confirmText?: unknown;
+        };
+        const result = await deleteOwnAccount(db, {
+          userId: req.mapleSession!.userId,
+          currentPassword:
+            typeof body.currentPassword === 'string' ? body.currentPassword : undefined,
+          confirmText: typeof body.confirmText === 'string' ? body.confirmText : '',
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+
+        if (result.discordUserId) {
+          await removeMapleDiscordRoles(config, {
+            discordUserId: result.discordUserId,
+            removeDiscordLinked: true,
+            removeMinecraftLinked: true,
+            removeMaplePlus: true,
+            fetchImpl: discordFetch,
+          }).catch(() => null);
+        }
+
+        clearAuthCookie(req, res, config, SESSION_COOKIE_NAME);
+        res.json({
+          ok: true,
+          deletedUserId: result.deletedUserId,
+          message: 'Your Maple Account has been permanently deleted.',
+        });
+      } catch (error) {
+        console.error('Account self-delete error:', error);
+        res.status(500).json({error: 'Unable to delete account.'});
       }
     },
   );

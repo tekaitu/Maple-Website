@@ -136,6 +136,12 @@ export function StaffPage() {
   const clearTriggerRef = useRef<HTMLButtonElement | null>(null);
   const clearCancelRef = useRef<HTMLButtonElement | null>(null);
 
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleteConfirmInput, setDeleteConfirmInput] = useState('');
+  const [deleteReasonInput, setDeleteReasonInput] = useState('');
+  const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const deleteCancelRef = useRef<HTMLButtonElement | null>(null);
+
   // Audit logs state
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogRecord[]>([]);
   const [auditSearch, setAuditSearch] = useState('');
@@ -293,6 +299,19 @@ export function StaffPage() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [clearModalOpen, busy]);
+
+  useEffect(() => {
+    if (!deleteModalOpen) return;
+    deleteCancelRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) {
+        setDeleteModalOpen(false);
+        deleteTriggerRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [deleteModalOpen, busy]);
 
   const openPlayerDetail = async (userId: string) => {
     const res = await mapleApiRequest<{player: StaffPlayerDetail}>(
@@ -528,6 +547,47 @@ export function StaffPage() {
       });
       await Promise.all([loadOverview(), loadPlayers(), loadAuditLogs()]);
       await refreshSession();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmDeletePlayer = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selectedPlayer || deleteConfirmInput.trim() !== 'DELETE') return;
+    setBusy(true);
+    setActionFeedback(null);
+    try {
+      const res = await mapleApiRequest<{
+        ok: boolean;
+        deletedUserId: string;
+        deletedHandle: string;
+        auditLog: AdminAuditLogRecord;
+        message?: string;
+      }>(`/api/v1/staff/players/${encodeURIComponent(selectedPlayer.id)}`, {
+        method: 'DELETE',
+        body: JSON.stringify({reason: deleteReasonInput}),
+      });
+      if (!res.ok) {
+        setActionFeedback({
+          ok: false,
+          text: res.data.error ?? 'Could not delete player account.',
+        });
+        return;
+      }
+      setPlayers((prev) => prev.filter((p) => p.id !== res.data.deletedUserId));
+      setSelectedPlayer(null);
+      setAuditLogs((prev) => [res.data.auditLog, ...prev]);
+      setDeleteModalOpen(false);
+      setDeleteConfirmInput('');
+      setDeleteReasonInput('');
+      setActionFeedback({
+        ok: true,
+        text:
+          res.data.message ??
+          `Permanently deleted Maple Account @${res.data.deletedHandle}.`,
+      });
+      await Promise.all([loadOverview(), loadPlayers(), loadAuditLogs()]);
     } finally {
       setBusy(false);
     }
@@ -1737,6 +1797,35 @@ export function StaffPage() {
                             </ul>
                           </div>
                         )}
+
+                        {account.role === 'admin' && selectedPlayer.id !== account.id && (
+                          <div className="rounded-lg border border-red-500/30 bg-red-50/70 p-3 text-xs dark:border-red-400/30 dark:bg-red-950/35">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <p className="font-bold text-red-700 dark:text-red-300">
+                                  Delete Account
+                                </p>
+                                <p className="text-[11px] text-red-900/80 dark:text-red-200/80">
+                                  Permanently removes @{selectedPlayer.handle}, sessions, and links.
+                                </p>
+                              </div>
+                              <button
+                                ref={deleteTriggerRef}
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  setDeleteConfirmInput('');
+                                  setDeleteReasonInput('');
+                                  setDeleteModalOpen(true);
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-400"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Delete Account</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -2292,6 +2381,125 @@ export function StaffPage() {
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{busy ? 'Clearing...' : "Confirm Clear All Maple Leaf's"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {deleteModalOpen && selectedPlayer && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) {
+              setDeleteModalOpen(false);
+              deleteTriggerRef.current?.focus();
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-player-dialog-title"
+            className="w-full max-w-md rounded-2xl border border-red-500/35 bg-white p-6 shadow-2xl dark:border-red-400/35 dark:bg-[#240B03]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300">
+                  <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2
+                    id="delete-player-dialog-title"
+                    className="font-display text-base font-extrabold text-slate-950 dark:text-white"
+                  >
+                    Delete Player Account
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
+                    Target account: <strong className="font-mono">@{selectedPlayer.handle}</strong>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                aria-label="Close delete account dialog"
+                onClick={() => {
+                  setDeleteModalOpen(false);
+                  deleteTriggerRef.current?.focus();
+                }}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-[#A5A09B] dark:hover:bg-[#202024] dark:hover:text-white"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="mt-4 rounded-xl border border-red-500/25 bg-red-50/80 p-3.5 text-xs dark:border-red-400/25 dark:bg-red-950/35">
+              <p className="text-[11px] leading-relaxed text-red-800 dark:text-red-200">
+                This permanently deletes <strong>@{selectedPlayer.handle}</strong>, revokes active
+                sessions, unlinks Discord and Microsoft identities, removes panel access grants,
+                and logs an immutable entry in the admin audit log.
+              </p>
+            </div>
+
+            <form onSubmit={(e) => void handleConfirmDeletePlayer(e)} className="mt-4 space-y-3">
+              <div>
+                <label
+                  htmlFor="delete-player-reason"
+                  className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
+                >
+                  Deletion Reason <span className="font-normal opacity-75">(optional)</span>
+                </label>
+                <input
+                  id="delete-player-reason"
+                  type="text"
+                  maxLength={500}
+                  value={deleteReasonInput}
+                  onChange={(e) => setDeleteReasonInput(e.target.value)}
+                  placeholder="e.g. User GDPR request or duplicate account"
+                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="delete-player-confirm"
+                  className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
+                >
+                  Type <span className="font-mono font-bold text-red-600 dark:text-red-300">DELETE</span> to confirm
+                </label>
+                <input
+                  id="delete-player-confirm"
+                  type="text"
+                  required
+                  value={deleteConfirmInput}
+                  onChange={(e) => setDeleteConfirmInput(e.target.value)}
+                  placeholder="DELETE"
+                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 focus:border-red-500 focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                />
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
+                <button
+                  ref={deleteCancelRef}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setDeleteModalOpen(false);
+                    deleteTriggerRef.current?.focus();
+                  }}
+                  className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy || deleteConfirmInput.trim() !== 'DELETE'}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-400"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{busy ? 'Deleting...' : 'Confirm Delete Account'}</span>
                 </button>
               </div>
             </form>

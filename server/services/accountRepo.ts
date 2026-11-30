@@ -1606,3 +1606,317 @@ export async function revokeMinecraftVerification(
   return updated;
 }
 
+export async function cleanupUserReferencesBeforeDelete(
+  tx: SqlExecutor,
+  params: {userId: string; primaryEmailLower: string | null},
+): Promise<void> {
+  const {userId, primaryEmailLower} = params;
+  const voterKey = `u_${userId}`;
+
+  const votedArticles = await tx.queryAll<{article_id: string}>(
+    `SELECT DISTINCT article_id FROM support_kb_votes WHERE voter_key = $1`,
+    [voterKey],
+  );
+  if (votedArticles.length > 0) {
+    await tx.execute(`DELETE FROM support_kb_votes WHERE voter_key = $1`, [voterKey]);
+    for (const row of votedArticles) {
+      await tx.execute(
+        `UPDATE support_kb_articles
+         SET helpful_yes = (
+               SELECT COUNT(*) FROM support_kb_votes v
+               WHERE v.article_id = support_kb_articles.id AND v.vote = 'yes'
+             ),
+             helpful_no = (
+               SELECT COUNT(*) FROM support_kb_votes v
+               WHERE v.article_id = support_kb_articles.id AND v.vote = 'no'
+             )
+         WHERE id = $1`,
+        [row.article_id],
+      );
+    }
+  }
+
+  await tx.execute(`UPDATE support_tickets SET assigned_staff_id = NULL WHERE assigned_staff_id = $1`, [
+    userId,
+  ]);
+  await tx.execute(`UPDATE support_tickets SET assigned_agent_id = NULL WHERE assigned_agent_id = $1`, [
+    userId,
+  ]);
+  await tx.execute(`UPDATE support_csat_feedback SET agent_user_id = NULL WHERE agent_user_id = $1`, [
+    userId,
+  ]);
+  await tx.execute(
+    `UPDATE support_customer_notes SET author_user_id = NULL WHERE author_user_id = $1`,
+    [userId],
+  );
+  await tx.execute(
+    `UPDATE payment_records SET reviewed_by_user_id = NULL WHERE reviewed_by_user_id = $1`,
+    [userId],
+  );
+  await tx.execute(
+    `UPDATE support_kb_articles SET author_user_id = NULL WHERE author_user_id = $1`,
+    [userId],
+  );
+  await tx.execute(
+    `UPDATE support_automation_rules SET created_by_user_id = NULL WHERE created_by_user_id = $1`,
+    [userId],
+  );
+  await tx.execute(
+    `UPDATE support_canned_messages SET created_by_user_id = NULL WHERE created_by_user_id = $1`,
+    [userId],
+  );
+  await tx.execute(
+    `UPDATE support_email_templates SET updated_by_user_id = NULL WHERE updated_by_user_id = $1`,
+    [userId],
+  );
+  await tx.execute(
+    `UPDATE support_settings SET updated_by_user_id = NULL WHERE updated_by_user_id = $1`,
+    [userId],
+  );
+
+  if (primaryEmailLower) {
+    await tx.execute(`DELETE FROM panel_access_emails WHERE email_lower = $1`, [primaryEmailLower]);
+  }
+}
+
+export async function changeAccountEmail(
+  db: MapleDatabase,
+  input: {
+    userId: string;
+    newEmail: string;
+    currentPassword?: string;
+    currentSessionId?: string;
+  },
+): Promise<
+  | {
+      ok: true;
+      account: AccountView;
+      verificationToken: string;
+      newEmail: string;
+      previousEmail: string | null;
+    }
+  | {ok: false; status: number; error: string}
+> {
+  const newEmail = input.newEmail.trim();
+  const newEmailLower = newEmail.toLowerCase();
+
+  if (!isValidEmail(newEmailLower)) {
+    return {ok: false, status: 400, error: 'Please enter a valid email address.'};
+  }
+
+  const user = await db.queryOne<UserRow>(
+    `SELECT id, handle, primary_email, primary_email_lower, email_verified, role
+     FROM maple_users
+     WHERE id = $1`,
+    [input.userId],
+  );
+  if (!user) {
+    return {ok: false, status: 404, error: 'Maple Account not found.'};
+  }
+
+  if (user.primary_email_lower === newEmailLower) {
+    return {ok: false, status: 400, error: 'That is already your current account email address.'};
+  }
+
+  const emailIdentity = await db.queryOne<AuthIdentityRow>(
+    `SELECT id, user_id, provider, provider_subject, provider_label, password_hash, verified, created_at
+     FROM auth_identities
+     WHERE user_id = $1 AND provider = 'email'`,
+    [input.userId],
+  );
+
+  if (emailIdentity && emailIdentity.password_hash) {
+    if (!input.currentPassword) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Enter your current password to confirm changing your email address.',
+      };
+    }
+    const valid = await verifyPassword(input.currentPassword, emailIdentity.password_hash);
+    if (!valid) {
+      return {ok: false, status: 401, error: 'Current password is incorrect.'};
+    }
+  }
+
+  const conflictingUser = await db.queryOne<{id: string}>(
+    `SELECT id FROM maple_users WHERE primary_email_lower = $1 AND id <> $2`,
+    [newEmailLower, input.userId],
+  );
+  const conflictingIdentity = await db.queryOne<{id: string}>(
+    `SELECT id FROM auth_identities WHERE provider = 'email' AND provider_subject = $1 AND user_id <> $2`,
+    [newEmailLower, input.userId],
+  );
+  if (conflictingUser || conflictingIdentity) {
+    return {
+      ok: false,
+      status: 409,
+      error: 'That email address is already linked to another Maple Account.',
+    };
+  }
+
+  const verificationToken = generateRandomToken(32);
+  const verificationHash = sha256Hex(verificationToken);
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const verifyExpiresIso = new Date(now.getTime() + EMAIL_VERIFY_TTL_MS).toISOString();
+
+  await db.transaction(async (tx) => {
+    await tx.execute(
+      `UPDATE maple_users
+       SET primary_email = $1,
+           primary_email_lower = $2,
+           email_verified = 0,
+           updated_at = $3
+       WHERE id = $4`,
+      [newEmail, newEmailLower, nowIso, input.userId],
+    );
+
+    if (emailIdentity) {
+      await tx.execute(
+        `UPDATE auth_identities
+         SET provider_subject = $1,
+             provider_label = $2,
+             verified = 0,
+             updated_at = $3
+         WHERE id = $4`,
+        [newEmailLower, newEmailLower, nowIso, emailIdentity.id],
+      );
+    }
+
+    await tx.execute(
+      `UPDATE email_verifications
+       SET consumed_at = $1
+       WHERE user_id = $2 AND consumed_at IS NULL`,
+      [nowIso, input.userId],
+    );
+
+    await tx.execute(
+      `INSERT INTO email_verifications (id, user_id, email_lower, token_hash, expires_at, consumed_at, created_at)
+       VALUES ($1, $2, $3, $4, $5, NULL, $6)`,
+      [
+        `ver_${crypto.randomUUID().replace(/-/g, '')}`,
+        input.userId,
+        newEmailLower,
+        verificationHash,
+        verifyExpiresIso,
+        nowIso,
+      ],
+    );
+
+    if (input.currentSessionId) {
+      await tx.execute(
+        `UPDATE sessions SET revoked_at = $1 WHERE user_id = $2 AND id <> $3 AND revoked_at IS NULL`,
+        [nowIso, input.userId, input.currentSessionId],
+      );
+    }
+  });
+
+  const account = await getAccountViewByUserId(db, input.userId);
+  if (!account) {
+    return {ok: false, status: 404, error: 'Maple Account not found.'};
+  }
+
+  return {
+    ok: true,
+    account,
+    verificationToken,
+    newEmail,
+    previousEmail: user.primary_email,
+  };
+}
+
+export async function deleteOwnAccount(
+  db: MapleDatabase,
+  input: {
+    userId: string;
+    currentPassword?: string;
+    confirmText: string;
+  },
+): Promise<
+  | {ok: true; deletedUserId: string; deletedHandle: string; discordUserId: string | null}
+  | {ok: false; status: number; error: string}
+> {
+  if (input.confirmText.trim() !== 'DELETE') {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Type DELETE to confirm permanent account deletion.',
+    };
+  }
+
+  const emailIdentity = await db.queryOne<AuthIdentityRow>(
+    `SELECT id, user_id, provider, provider_subject, provider_label, password_hash, verified, created_at
+     FROM auth_identities
+     WHERE user_id = $1 AND provider = 'email'`,
+    [input.userId],
+  );
+
+  if (emailIdentity && emailIdentity.password_hash) {
+    if (!input.currentPassword) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Enter your current password to confirm deleting your account.',
+      };
+    }
+    const valid = await verifyPassword(input.currentPassword, emailIdentity.password_hash);
+    if (!valid) {
+      return {ok: false, status: 401, error: 'Current password is incorrect.'};
+    }
+  }
+
+  const lockClause = db.dialect === 'postgres' ? ' FOR UPDATE' : '';
+  return db.transaction(async (tx) => {
+    const user = await tx.queryOne<{
+      id: string;
+      handle: string;
+      primary_email_lower: string | null;
+      role: string;
+    }>(
+      `SELECT id, handle, primary_email_lower, role
+       FROM maple_users
+       WHERE id = $1${lockClause}`,
+      [input.userId],
+    );
+    if (!user) {
+      return {ok: false as const, status: 404, error: 'Maple Account not found.'};
+    }
+
+    if (normalizeRole(user.role) === 'admin') {
+      const otherAdminRow = await tx.queryOne<{cnt: number | string}>(
+        `SELECT COUNT(*) AS cnt FROM maple_users WHERE role = 'admin' AND id <> $1`,
+        [user.id],
+      );
+      if (Number(otherAdminRow?.cnt ?? 0) === 0) {
+        return {
+          ok: false as const,
+          status: 400,
+          error:
+            'You are the last administrator account. Assign another admin before deleting your account.',
+        };
+      }
+    }
+
+    const discordRow = await tx.queryOne<{discord_user_id: string}>(
+      `SELECT discord_user_id FROM linked_discord_identities WHERE user_id = $1`,
+      [user.id],
+    );
+
+    await cleanupUserReferencesBeforeDelete(tx, {
+      userId: user.id,
+      primaryEmailLower: user.primary_email_lower,
+    });
+
+    await tx.execute(`DELETE FROM maple_users WHERE id = $1`, [user.id]);
+
+    return {
+      ok: true as const,
+      deletedUserId: user.id,
+      deletedHandle: user.handle,
+      discordUserId: discordRow?.discord_user_id ?? null,
+    };
+  });
+}
+
+

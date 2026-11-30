@@ -8,12 +8,13 @@ import {
   type MapleAccountStatus,
   type MapleUserRole,
 } from '../services/accountRepo.ts';
-import {syncMapleDiscordRoles} from '../services/discordOAuth.ts';
+import {removeMapleDiscordRoles, syncMapleDiscordRoles} from '../services/discordOAuth.ts';
 import {sendSupportReplyEmail, sendSupportTicketEmail} from '../services/mailer.ts';
 import {
   clearPlayerShardsByStaff,
   createPaymentRecordByStaff,
   createSupportTicketRecord,
+  deletePlayerByAdmin,
   getPaymentDetailForStaff,
   getPlayerDetailForStaff,
   getStaffAccessibilityPreferences,
@@ -440,6 +441,52 @@ export function registerStaffAndSupportRoutes(
       } catch (error) {
         console.error('Staff revoke sessions error:', error);
         res.status(500).json({error: 'Unable to revoke player sessions.'});
+      }
+    },
+  );
+
+  app.delete(
+    '/api/v1/staff/players/:userId',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        if (req.mapleSession!.account.role !== 'admin') {
+          res.status(403).json({error: 'Only administrators can delete user accounts.'});
+          return;
+        }
+        const body = (req.body ?? {}) as {reason?: unknown};
+        const reason = typeof body.reason === 'string' ? body.reason : undefined;
+        const result = await deletePlayerByAdmin(db, {
+          actorUserId: req.mapleSession!.userId,
+          actorHandle: req.mapleSession!.account.handle,
+          actorRole: req.mapleSession!.account.role,
+          targetUserId: paramStr(req.params.userId),
+          reason,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        if (result.discordUserId) {
+          await removeMapleDiscordRoles(config, {
+            discordUserId: result.discordUserId,
+            removeDiscordLinked: true,
+            removeMinecraftLinked: true,
+            removeMaplePlus: true,
+          }).catch(() => null);
+        }
+        res.json({
+          ok: true,
+          deletedUserId: result.deletedUserId,
+          deletedHandle: result.deletedHandle,
+          auditLog: result.auditLog,
+          message: `Permanently deleted Maple Account @${result.deletedHandle}.`,
+        });
+      } catch (error) {
+        console.error('Admin delete player error:', error);
+        res.status(500).json({error: 'Unable to delete player account.'});
       }
     },
   );

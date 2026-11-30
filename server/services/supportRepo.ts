@@ -661,8 +661,8 @@ export async function listKbPublic(
 
   const clean = filtered.map(({_score: _s, ...rest}) => rest);
   const popular = [...mapped]
-    .filter((a) => a.isPopular || a.viewsCount > 0)
-    .sort((a, b) => b.viewsCount - a.viewsCount)
+    .filter((a) => a.isPopular || a.viewsCount > 0 || a.helpfulYes > 0)
+    .sort((a, b) => b.viewsCount - a.viewsCount || b.helpfulYes - a.helpfulYes || Number(b.isPopular) - Number(a.isPopular))
     .slice(0, 6)
     .map(({_score: _s, ...rest}) => rest);
 

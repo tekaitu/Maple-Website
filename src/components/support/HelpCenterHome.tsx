@@ -6,6 +6,7 @@ import {
   Inbox,
   LifeBuoy,
   Search,
+  ThumbsUp,
 } from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
@@ -57,8 +58,13 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
   const popularArticles = useMemo(
     () =>
       [...articles]
-        .filter((a) => a.isPopular || a.viewsCount > 0 || true)
-        .sort((a, b) => Number(b.isPopular) - Number(a.isPopular) || b.viewsCount - a.viewsCount)
+        .filter((a) => a.viewsCount > 0 || a.helpfulYes > 0 || a.isPopular)
+        .sort(
+          (a, b) =>
+            b.viewsCount - a.viewsCount ||
+            b.helpfulYes - a.helpfulYes ||
+            Number(b.isPopular) - Number(a.isPopular),
+        )
         .slice(0, 4),
     [articles],
   );
@@ -224,9 +230,15 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
                     </p>
                   </div>
                   <div className="mt-4 flex items-center justify-between text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                    <span className="inline-flex items-center gap-1 tabular-nums">
-                      <Eye className="h-3 w-3" aria-hidden="true" />
-                      {article.viewsCount}
+                    <span className="inline-flex items-center gap-3 tabular-nums">
+                      <span className="inline-flex items-center gap-1">
+                        <Eye className="h-3 w-3" aria-hidden="true" />
+                        {article.viewsCount}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <ThumbsUp className="h-3 w-3" aria-hidden="true" />
+                        {article.helpfulYes}
+                      </span>
                     </span>
                     <span>Updated {formatShortDateTime(article.updatedAtIso)}</span>
                   </div>
@@ -235,60 +247,129 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
             </div>
           )
         ) : (
-          <div className="grid gap-6 lg:grid-cols-2">
-            {/* Popular Articles */}
-            <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-[#302A27] dark:bg-[#19191D]">
-              <h3 className="font-display text-base font-bold text-slate-950 dark:text-[#F5F3F1]">
-                Popular Articles
-              </h3>
-              <div className="mt-4 divide-y divide-slate-900/8 dark:divide-[#302A27]">
-                {popularArticles.map((article) => (
-                  <button
-                    key={article.id}
-                    type="button"
-                    onClick={() => navigateSupport(`articles/${encodeURIComponent(article.slug)}`)}
-                    className="flex w-full items-start justify-between gap-3 py-3 text-left transition-colors hover:text-[#E25303] dark:hover:text-[#F09A5A]"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900 dark:text-[#F5F3F1]">
-                        {article.title}
-                      </p>
-                      <p className="mt-0.5 line-clamp-1 text-xs text-slate-500 dark:text-[#A5A09B]">
-                        {article.excerpt}
-                      </p>
-                    </div>
-                    <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-slate-400 dark:text-[#A5A09B]" />
-                  </button>
-                ))}
+          <div className="space-y-6">
+            <div className="grid gap-6 lg:grid-cols-2">
+              {/* Popular Articles */}
+              <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-[#302A27] dark:bg-[#19191D]">
+                <h3 className="font-display text-base font-bold text-slate-950 dark:text-[#F5F3F1]">
+                  Popular Articles
+                </h3>
+                {popularArticles.length === 0 ? (
+                  <p className="mt-4 text-xs text-slate-500 dark:text-[#A5A09B]">
+                    No article views or helpful votes recorded yet.
+                  </p>
+                ) : (
+                  <div className="mt-4 divide-y divide-slate-900/8 dark:divide-[#302A27]">
+                    {popularArticles.map((article) => (
+                      <button
+                        key={article.id}
+                        type="button"
+                        onClick={() => navigateSupport(`articles/${encodeURIComponent(article.slug)}`)}
+                        className="flex w-full items-start justify-between gap-3 py-3 text-left transition-colors hover:text-[#E25303] dark:hover:text-[#F09A5A]"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900 dark:text-[#F5F3F1]">
+                            {article.title}
+                          </p>
+                          <p className="mt-0.5 line-clamp-1 text-xs text-slate-500 dark:text-[#A5A09B]">
+                            {article.excerpt}
+                          </p>
+                          <p className="mt-1 flex items-center gap-3 text-[11px] text-slate-500 tabular-nums dark:text-[#A5A09B]">
+                            <span className="inline-flex items-center gap-1">
+                              <Eye className="h-3 w-3" aria-hidden="true" />
+                              {article.viewsCount} {article.viewsCount === 1 ? 'view' : 'views'}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <ThumbsUp className="h-3 w-3" aria-hidden="true" />
+                              {article.helpfulYes} helpful
+                            </span>
+                          </p>
+                        </div>
+                        <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-slate-400 dark:text-[#A5A09B]" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Recently Updated Articles */}
+              <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-[#302A27] dark:bg-[#19191D]">
+                <h3 className="font-display text-base font-bold text-slate-950 dark:text-[#F5F3F1]">
+                  Recently Updated Articles
+                </h3>
+                {recentArticles.length === 0 ? (
+                  <p className="mt-4 text-xs text-slate-500 dark:text-[#A5A09B]">
+                    No published help articles yet.
+                  </p>
+                ) : (
+                  <div className="mt-4 divide-y divide-slate-900/8 dark:divide-[#302A27]">
+                    {recentArticles.map((article) => (
+                      <button
+                        key={article.id}
+                        type="button"
+                        onClick={() => navigateSupport(`articles/${encodeURIComponent(article.slug)}`)}
+                        className="flex w-full items-start justify-between gap-3 py-3 text-left transition-colors hover:text-[#E25303] dark:hover:text-[#F09A5A]"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900 dark:text-[#F5F3F1]">
+                            {article.title}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-[#A5A09B]">
+                            {article.sectionName} · {article.viewsCount}{' '}
+                            {article.viewsCount === 1 ? 'view' : 'views'} · Updated{' '}
+                            {formatShortDateTime(article.updatedAtIso)}
+                          </p>
+                        </div>
+                        <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-slate-400 dark:text-[#A5A09B]" />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Recently Updated Articles */}
-            <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-[#302A27] dark:bg-[#19191D]">
-              <h3 className="font-display text-base font-bold text-slate-950 dark:text-[#F5F3F1]">
-                Recently Updated Articles
-              </h3>
-              <div className="mt-4 divide-y divide-slate-900/8 dark:divide-[#302A27]">
-                {recentArticles.map((article) => (
-                  <button
-                    key={article.id}
-                    type="button"
-                    onClick={() => navigateSupport(`articles/${encodeURIComponent(article.slug)}`)}
-                    className="flex w-full items-start justify-between gap-3 py-3 text-left transition-colors hover:text-[#E25303] dark:hover:text-[#F09A5A]"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900 dark:text-[#F5F3F1]">
-                        {article.title}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                        {article.sectionName} · Updated {formatShortDateTime(article.updatedAtIso)}
-                      </p>
-                    </div>
-                    <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-slate-400 dark:text-[#A5A09B]" />
-                  </button>
-                ))}
+            {articles.length > 0 && (
+              <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-[#302A27] dark:bg-[#19191D]">
+                <h3 className="font-display text-base font-bold text-slate-950 dark:text-[#F5F3F1]">
+                  All Guides
+                </h3>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {articles.map((article) => (
+                    <button
+                      key={article.id}
+                      type="button"
+                      onClick={() => navigateSupport(`articles/${encodeURIComponent(article.slug)}`)}
+                      className="flex flex-col justify-between rounded-xl border border-slate-900/10 bg-slate-50/75 p-4 text-left transition-colors hover:border-[#E25303]/45 dark:border-[#302A27] dark:bg-[#141416] dark:hover:border-[#E47735]/50"
+                    >
+                      <div>
+                        <span className="text-[10px] font-semibold tracking-wider text-[#E25303] uppercase dark:text-[#F09A5A]">
+                          {article.sectionName}
+                        </span>
+                        <p className="mt-1 text-sm font-bold text-slate-900 dark:text-[#F5F3F1]">
+                          {article.title}
+                        </p>
+                        <p className="mt-1 line-clamp-2 text-xs text-slate-600 dark:text-[#A5A09B]">
+                          {article.excerpt}
+                        </p>
+                      </div>
+                      <div className="mt-3 flex items-center justify-between text-[11px] text-slate-500 tabular-nums dark:text-[#A5A09B]">
+                        <span className="inline-flex items-center gap-2.5">
+                          <span className="inline-flex items-center gap-1">
+                            <Eye className="h-3 w-3" aria-hidden="true" />
+                            {article.viewsCount}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <ThumbsUp className="h-3 w-3" aria-hidden="true" />
+                            {article.helpfulYes}
+                          </span>
+                        </span>
+                        <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+                      </div>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         )}
       </section>

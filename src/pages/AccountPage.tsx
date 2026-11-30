@@ -15,8 +15,10 @@ import {
   Search,
   Shield,
   ShieldCheck,
+  Trash2,
   Unlink,
   UserPlus,
+  X,
 } from 'lucide-react';
 import {AccountAvatar} from '../components/AccountAvatar';
 import {DiscordIcon, MicrosoftIcon} from '../components/Icons';
@@ -96,6 +98,8 @@ export function AccountPage() {
     signOut,
     signOutOtherSessions,
     updateAccountHandle,
+    changeAccountEmail,
+    deleteOwnAccount,
     startOAuthFlow,
     unlinkDiscord,
     unlinkMinecraft,
@@ -143,6 +147,17 @@ export function AccountPage() {
   const [passwordFeedback, setPasswordFeedback] = useState<{ok: boolean; text: string} | null>(
     null,
   );
+
+  const [newEmailInput, setNewEmailInput] = useState('');
+  const [emailCurPasswordInput, setEmailCurPasswordInput] = useState('');
+  const [emailFeedback, setEmailFeedback] = useState<{ok: boolean; text: string} | null>(null);
+  const [emailBusy, setEmailBusy] = useState(false);
+
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleteConfirmInput, setDeleteConfirmInput] = useState('');
+  const [deleteCurPasswordInput, setDeleteCurPasswordInput] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const [discordCode, setDiscordCode] = useState<{code: string; expiresAtIso: string} | null>(null);
   const [discordCodeBusy, setDiscordCodeBusy] = useState(false);
@@ -446,6 +461,54 @@ export function AccountPage() {
     setNewPasswordInput('');
     setLinkEmailInput('');
     setPasswordFeedback({ok: true, text: res.message ?? 'Password saved.'});
+  };
+
+  const handleEmailChangeSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setEmailFeedback(null);
+    const hasEmailAuth = account?.authProviders.some((p) => p.provider === 'email') ?? false;
+    setEmailBusy(true);
+    try {
+      const res = await changeAccountEmail({
+        newEmail: newEmailInput,
+        currentPassword: hasEmailAuth ? emailCurPasswordInput : undefined,
+      });
+      if (!res.ok) {
+        setEmailFeedback({ok: false, text: res.error ?? 'Could not update email address.'});
+        return;
+      }
+      setNewEmailInput('');
+      setEmailCurPasswordInput('');
+      setEmailFeedback({ok: true, text: res.message ?? 'Account email updated.'});
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  const handleDeleteOwnAccountSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setDeleteError(null);
+    const hasEmailAuth = account?.authProviders.some((p) => p.provider === 'email') ?? false;
+    setDeleteBusy(true);
+    try {
+      const res = await deleteOwnAccount({
+        confirmText: deleteConfirmInput,
+        currentPassword: hasEmailAuth ? deleteCurPasswordInput : undefined,
+      });
+      if (!res.ok) {
+        setDeleteError(res.error ?? 'Could not delete account.');
+        return;
+      }
+      setDeleteModalOpen(false);
+      setDeleteConfirmInput('');
+      setDeleteCurPasswordInput('');
+      setStatusBanner({
+        ok: true,
+        text: res.message ?? 'Your Maple Account has been permanently deleted.',
+      });
+    } finally {
+      setDeleteBusy(false);
+    }
   };
 
   const handleGenerateDiscordCode = async () => {
@@ -1865,6 +1928,64 @@ export function AccountPage() {
                 </form>
 
                 <form
+                  onSubmit={(e) => void handleEmailChangeSubmit(e)}
+                  className="space-y-3 border-t border-slate-900/10 pt-5 dark:border-white/10"
+                >
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-slate-950 dark:text-white">
+                    <Mail className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" />
+                    <span>Change Account Email</span>
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                    Current email:{' '}
+                    <span className="font-semibold text-slate-800 dark:text-white">
+                      {account.email ?? 'None attached'}
+                    </span>
+                    {account.email && (
+                      <span className="ml-1.5 opacity-80">
+                        ({account.emailVerified ? 'verified' : 'unverified'})
+                      </span>
+                    )}
+                    . Changing your email resets verification and sends a link to the new address.
+                  </p>
+                  <input
+                    type="email"
+                    required
+                    value={newEmailInput}
+                    onChange={(e) => setNewEmailInput(e.target.value)}
+                    placeholder="New email address"
+                    className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                  />
+                  {hasEmailAuth && (
+                    <input
+                      type="password"
+                      required
+                      value={emailCurPasswordInput}
+                      onChange={(e) => setEmailCurPasswordInput(e.target.value)}
+                      placeholder="Current password to confirm"
+                      className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                    />
+                  )}
+                  <button
+                    type="submit"
+                    disabled={emailBusy || !newEmailInput.trim()}
+                    className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-50 dark:bg-white dark:text-black"
+                  >
+                    {emailBusy ? 'Updating Email...' : 'Update Email'}
+                  </button>
+                  {emailFeedback && (
+                    <p
+                      className={`text-xs ${
+                        emailFeedback.ok
+                          ? 'text-emerald-700 dark:text-emerald-300'
+                          : 'text-red-600 dark:text-red-400'
+                      }`}
+                    >
+                      {emailFeedback.text}
+                    </p>
+                  )}
+                </form>
+
+                <form
                   onSubmit={(e) => void handlePasswordChangeSubmit(e)}
                   className="space-y-3 border-t border-slate-900/10 pt-5 dark:border-white/10"
                 >
@@ -1980,11 +2101,154 @@ export function AccountPage() {
                     </p>
                   )}
                 </div>
+
+                <div className="rounded-xl border border-red-500/25 bg-red-50/75 p-4 dark:border-red-500/30 dark:bg-red-950/30">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="flex items-center gap-1.5 text-xs font-bold text-red-700 dark:text-red-300">
+                        <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Delete Maple Account</span>
+                      </p>
+                      <p className="mt-1 text-[11px] leading-relaxed text-red-900/80 dark:text-red-200/80">
+                        Permanently removes your Maple Account, active sessions, linked Discord and
+                        Minecraft identities, and Maple Leaf&apos;s balance. This cannot be undone.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteConfirmInput('');
+                        setDeleteCurPasswordInput('');
+                        setDeleteError(null);
+                        setDeleteModalOpen(true);
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Delete Account</span>
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
           </div>
         </div>
       </div>
+
+      {deleteModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deleteBusy) {
+              setDeleteModalOpen(false);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-own-account-title"
+            className="w-full max-w-md rounded-2xl border border-red-500/35 bg-white p-6 shadow-2xl dark:border-red-400/35 dark:bg-[#19191D]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300">
+                  <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h3
+                    id="delete-own-account-title"
+                    className="font-display text-base font-extrabold text-slate-950 dark:text-white"
+                  >
+                    Delete Account Permanently
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
+                    @{account.handle}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                aria-label="Close delete account dialog"
+                onClick={() => setDeleteModalOpen(false)}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:text-[#A5A09B] dark:hover:bg-[#202024]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <p className="mt-4 rounded-xl border border-red-500/25 bg-red-50/80 p-3 text-xs leading-relaxed text-red-900 dark:border-red-400/25 dark:bg-red-950/40 dark:text-red-200">
+              All linked profiles, active sessions, Maple+ status, and Maple Leaf&apos;s balance
+              for <strong>@{account.handle}</strong> will be permanently deleted.
+            </p>
+
+            <form onSubmit={(e) => void handleDeleteOwnAccountSubmit(e)} className="mt-4 space-y-3">
+              {hasEmailAuth && (
+                <div>
+                  <label
+                    htmlFor="delete-own-password"
+                    className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
+                  >
+                    Current Password
+                  </label>
+                  <input
+                    id="delete-own-password"
+                    type="password"
+                    required
+                    value={deleteCurPasswordInput}
+                    onChange={(e) => setDeleteCurPasswordInput(e.target.value)}
+                    placeholder="Enter your current password"
+                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-red-500 focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="delete-own-confirm"
+                  className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
+                >
+                  Type <span className="font-mono font-bold text-red-600 dark:text-red-300">DELETE</span> to confirm
+                </label>
+                <input
+                  id="delete-own-confirm"
+                  type="text"
+                  required
+                  value={deleteConfirmInput}
+                  onChange={(e) => setDeleteConfirmInput(e.target.value)}
+                  placeholder="DELETE"
+                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 focus:border-red-500 focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                />
+              </div>
+
+              {deleteError && (
+                <p className="text-xs font-medium text-red-600 dark:text-red-400">{deleteError}</p>
+              )}
+
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={deleteBusy}
+                  onClick={() => setDeleteModalOpen(false)}
+                  className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={deleteBusy || deleteConfirmInput.trim() !== 'DELETE'}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-400"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{deleteBusy ? 'Deleting...' : 'Permanently Delete Account'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
