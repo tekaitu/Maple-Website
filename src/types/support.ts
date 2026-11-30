@@ -54,6 +54,12 @@ export interface SupportSubcategoryDto {
   isActive?: boolean;
 }
 
+export interface CustomFieldValidationRules {
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+}
+
 export interface SupportCustomFieldDto {
   id: string;
   fieldKey: string;
@@ -65,6 +71,7 @@ export interface SupportCustomFieldDto {
   categoryId: string | null;
   subcategoryId: string | null;
   required: boolean;
+  validation?: CustomFieldValidationRules;
   sortOrder: number;
   isActive?: boolean;
 }

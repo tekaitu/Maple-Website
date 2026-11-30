@@ -1,5 +1,5 @@
 import {BookOpen, FilePlus2, Inbox, LifeBuoy, Settings2, Shield, ShieldCheck} from 'lucide-react';
-import {useEffect, useState} from 'react';
+import {useCallback, useEffect, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import type {PublicSupportConfig} from '../types/support';
 import {AgentWorkspace} from '../components/support/AgentWorkspace';
@@ -14,6 +14,13 @@ export function SupportPage() {
   const {account, route, supportAccess, navigate, navigateSupport} = usePlatform();
   const [config, setConfig] = useState<PublicSupportConfig | null>(null);
 
+  const reloadConfig = useCallback(async () => {
+    const res = await mapleApiRequest<PublicSupportConfig>('/api/v1/support/config');
+    if (res.ok) {
+      setConfig(res.data);
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     void mapleApiRequest<PublicSupportConfig>('/api/v1/support/config').then((res) => {
@@ -24,7 +31,7 @@ export function SupportPage() {
     return () => {
       cancelled = true;
     };
-  }, [account?.id]);
+  }, [account?.id, route.supportView]);
 
   const activeView = route.supportView;
 
@@ -141,7 +148,7 @@ export function SupportPage() {
           <CustomerTicketDetail ticketId={route.supportTicketId ?? ''} />
         )}
         {activeView === 'agent' && <AgentWorkspace config={config} />}
-        {activeView === 'admin' && <SupportAdminPanel />}
+        {activeView === 'admin' && <SupportAdminPanel onConfigChanged={() => void reloadConfig()} />}
       </div>
     </section>
   );

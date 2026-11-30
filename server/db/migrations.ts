@@ -1007,6 +1007,29 @@ const MIGRATIONS: MigrationDefinition[] = [
            )`,
     ],
   },
+  {
+    version: '0014',
+    name: 'email_reply_template_cleanup_and_field_validation',
+    noTransaction: true,
+    run: async (tx) => {
+      await ensureTableColumns(tx, 'support_custom_fields', [
+        {name: 'validation_json', ddl: `validation_json TEXT NOT NULL DEFAULT '{}'`},
+      ]);
+      await runSchemaStep(
+        tx,
+        'cleanup_agent_public_reply_template',
+        `UPDATE support_email_templates
+         SET description = 'Sent to the customer when an agent posts a public reply. Only {{reply_message}} is placed inside the gray reply box.',
+             body_template = '{{reply_message}}'
+         WHERE template_key = 'agent_public_reply'
+           AND (
+             body_template LIKE '%Hello {{customer_name}}%'
+             OR body_template LIKE '%You can view the full conversation%'
+             OR body_template LIKE '%replied to your ticket%'
+           )`,
+      );
+    },
+  },
 ];
 
 const SUPPORT_BASE_TABLE_DDL = `CREATE TABLE IF NOT EXISTS support_tickets (
@@ -1095,6 +1118,9 @@ const SUPPORT_TABLE_REQUIRED_COLUMNS: Record<string, {name: string; ddl: string;
     {name: 'actor_handle', ddl: `actor_handle TEXT NOT NULL DEFAULT 'System'`},
     {name: 'metadata_json', ddl: `metadata_json TEXT NOT NULL DEFAULT '{}'`},
     {name: 'created_at', ddl: `created_at TEXT NOT NULL DEFAULT '2026-11-01T00:00:00.000Z'`},
+  ],
+  support_custom_fields: [
+    {name: 'validation_json', ddl: `validation_json TEXT NOT NULL DEFAULT '{}'`},
   ],
 };
 

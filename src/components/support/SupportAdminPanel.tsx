@@ -8,8 +8,10 @@ import {
   Lock,
   Mail,
   MessageSquarePlus,
+  Pencil,
   Play,
   Plus,
+  Send,
   Settings,
   Shield,
   Sliders,
@@ -17,6 +19,7 @@ import {
   Trash2,
   Users,
   Workflow,
+  X,
 } from 'lucide-react';
 import {FormEvent, useCallback, useEffect, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
@@ -196,7 +199,17 @@ interface AdminBootstrapPayload {
   analytics: SupportAnalyticsDto;
 }
 
-export function SupportAdminPanel() {
+type DeleteResourceTarget =
+  | {type: 'team'; id: string; name: string}
+  | {type: 'category'; id: string; name: string}
+  | {type: 'subcategory'; id: string; name: string}
+  | {type: 'custom_field'; id: string; name: string};
+
+export function SupportAdminPanel({
+  onConfigChanged,
+}: {
+  onConfigChanged?: () => void;
+} = {}) {
   const {account, isLoadingAuth, supportAccess, navigate, navigateSupport} = usePlatform();
   const [tab, setTab] = useState<AdminTab>('overview');
   const [data, setData] = useState<AdminBootstrapPayload | null>(null);
@@ -222,20 +235,62 @@ export function SupportAdminPanel() {
   const [rolePerms, setRolePerms] = useState<string[]>([]);
 
   // Teams / Categories / Subcategories / Custom Fields
+  const [editingTeamId, setEditingTeamId] = useState<string | undefined>(undefined);
   const [teamName, setTeamName] = useState('');
+  const [teamSlug, setTeamSlug] = useState('');
   const [teamDesc, setTeamDesc] = useState('');
+  const [teamDefaultCatSlug, setTeamDefaultCatSlug] = useState('');
+  const [teamActive, setTeamActive] = useState(true);
+  const [savingTeam, setSavingTeam] = useState(false);
+
+  const [editingCatId, setEditingCatId] = useState<string | undefined>(undefined);
   const [catName, setCatName] = useState('');
+  const [catSlug, setCatSlug] = useState('');
   const [catDesc, setCatDesc] = useState('');
   const [catTeamId, setCatTeamId] = useState('');
+  const [catSortOrder, setCatSortOrder] = useState('10');
+  const [catActive, setCatActive] = useState(true);
+  const [savingCategory, setSavingCategory] = useState(false);
+
+  const [editingSubId, setEditingSubId] = useState<string | undefined>(undefined);
   const [subCatId, setSubCatId] = useState('');
   const [subName, setSubName] = useState('');
+  const [subSlug, setSubSlug] = useState('');
   const [subDesc, setSubDesc] = useState('');
   const [subPriority, setSubPriority] = useState('normal');
+  const [subTeamId, setSubTeamId] = useState('');
+  const [subRequiredFields, setSubRequiredFields] = useState<string[]>([]);
+  const [subSortOrder, setSubSortOrder] = useState('10');
+  const [subActive, setSubActive] = useState(true);
+  const [savingSubcategory, setSavingSubcategory] = useState(false);
+
+  const [editingFldId, setEditingFldId] = useState<string | undefined>(undefined);
   const [fldKey, setFldKey] = useState('');
   const [fldLabel, setFldLabel] = useState('');
   const [fldType, setFldType] = useState<'text' | 'textarea' | 'select' | 'checkbox' | 'url' | 'version'>('text');
+  const [fldPlaceholder, setFldPlaceholder] = useState('');
+  const [fldHelpText, setFldHelpText] = useState('');
+  const [fldOptionsText, setFldOptionsText] = useState('');
   const [fldCatId, setFldCatId] = useState('');
+  const [fldSubCatId, setFldSubCatId] = useState('');
   const [fldRequired, setFldRequired] = useState(false);
+  const [fldMinLength, setFldMinLength] = useState('');
+  const [fldMaxLength, setFldMaxLength] = useState('');
+  const [fldPattern, setFldPattern] = useState('');
+  const [fldSortOrder, setFldSortOrder] = useState('10');
+  const [fldActive, setFldActive] = useState(true);
+  const [savingField, setSavingField] = useState(false);
+
+  // Safe Delete Confirmation Dialog
+  const [deleteConfirm, setDeleteConfirm] = useState<{
+    target: DeleteResourceTarget;
+    requiresAgentHandling: boolean;
+    assignedAgentsCount: number;
+    reassignTeamId: string;
+    unassignAgents: boolean;
+    errorMsg: string | null;
+  } | null>(null);
+  const [deletingResource, setDeletingResource] = useState(false);
 
   // Canned + Tags
   const [canId, setCanId] = useState<string | undefined>(undefined);
@@ -264,6 +319,15 @@ export function SupportAdminPanel() {
   const [tplSubject, setTplSubject] = useState('');
   const [tplBody, setTplBody] = useState('');
   const [tplEnabled, setTplEnabled] = useState(true);
+  const [testEmailTo, setTestEmailTo] = useState('');
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
+  const [emailPreview, setEmailPreview] = useState<{
+    templateKey: string;
+    subject: string;
+    html: string;
+    status: string;
+    toEmail: string;
+  } | null>(null);
 
   // KB Editor
   const [kbId, setKbId] = useState<string | undefined>(undefined);
@@ -484,73 +548,268 @@ export function SupportAdminPanel() {
     await loadBootstrap();
   };
 
+  const resetTeamForm = () => {
+    setEditingTeamId(undefined);
+    setTeamName('');
+    setTeamSlug('');
+    setTeamDesc('');
+    setTeamDefaultCatSlug('');
+    setTeamActive(true);
+  };
+
+  const resetCategoryForm = () => {
+    setEditingCatId(undefined);
+    setCatName('');
+    setCatSlug('');
+    setCatDesc('');
+    setCatTeamId('');
+    setCatSortOrder('10');
+    setCatActive(true);
+  };
+
+  const resetSubcategoryForm = (defaultCatId?: string) => {
+    setEditingSubId(undefined);
+    setSubCatId(defaultCatId ?? data.categories[0]?.id ?? '');
+    setSubName('');
+    setSubSlug('');
+    setSubDesc('');
+    setSubPriority('normal');
+    setSubTeamId('');
+    setSubRequiredFields([]);
+    setSubSortOrder('10');
+    setSubActive(true);
+  };
+
+  const resetFieldForm = () => {
+    setEditingFldId(undefined);
+    setFldKey('');
+    setFldLabel('');
+    setFldType('text');
+    setFldPlaceholder('');
+    setFldHelpText('');
+    setFldOptionsText('');
+    setFldCatId('');
+    setFldSubCatId('');
+    setFldRequired(false);
+    setFldMinLength('');
+    setFldMaxLength('');
+    setFldPattern('');
+    setFldSortOrder('10');
+    setFldActive(true);
+  };
+
   const handleSaveTeam = async (e: FormEvent) => {
     e.preventDefault();
+    setSavingTeam(true);
     const res = await mapleApiRequest('/api/v1/support/admin/teams', {
       method: 'PUT',
-      body: JSON.stringify({name: teamName, description: teamDesc, isActive: true}),
+      body: JSON.stringify({
+        id: editingTeamId,
+        slug: editingTeamId && teamSlug.trim() ? teamSlug.trim() : undefined,
+        name: teamName,
+        description: teamDesc,
+        defaultCategorySlug: teamDefaultCatSlug || null,
+        isActive: editingTeamId ? teamActive : true,
+      }),
     });
+    setSavingTeam(false);
     if (!res.ok) return notify(false, res.data.error ?? 'Unable to save team.');
-    setTeamName('');
-    setTeamDesc('');
-    notify(true, 'Support team saved.');
+    const wasEdit = Boolean(editingTeamId);
+    resetTeamForm();
+    notify(true, wasEdit ? 'Support team updated.' : 'Support team created.');
+    onConfigChanged?.();
     await loadBootstrap();
   };
 
   const handleSaveCategory = async (e: FormEvent) => {
     e.preventDefault();
+    setSavingCategory(true);
     const res = await mapleApiRequest('/api/v1/support/admin/categories', {
       method: 'PUT',
       body: JSON.stringify({
+        id: editingCatId,
+        slug: editingCatId && catSlug.trim() ? catSlug.trim() : undefined,
         name: catName,
         description: catDesc,
         defaultTeamId: catTeamId || null,
-        isActive: true,
+        sortOrder: Number.isFinite(Number(catSortOrder)) ? Number(catSortOrder) : 10,
+        isActive: editingCatId ? catActive : true,
       }),
     });
+    setSavingCategory(false);
     if (!res.ok) return notify(false, res.data.error ?? 'Unable to save category.');
-    setCatName('');
-    setCatDesc('');
-    notify(true, 'Support category saved.');
+    const wasEdit = Boolean(editingCatId);
+    resetCategoryForm();
+    notify(true, wasEdit ? 'Support category updated.' : 'Support category created.');
+    onConfigChanged?.();
     await loadBootstrap();
   };
 
   const handleSaveSubcategory = async (e: FormEvent) => {
     e.preventDefault();
+    if (!subCatId) {
+      return notify(false, 'Please select a parent category.');
+    }
+    setSavingSubcategory(true);
     const res = await mapleApiRequest('/api/v1/support/admin/subcategories', {
       method: 'PUT',
       body: JSON.stringify({
+        id: editingSubId,
         categoryId: subCatId,
+        slug: editingSubId && subSlug.trim() ? subSlug.trim() : undefined,
         name: subName,
         description: subDesc,
         defaultPriority: subPriority,
-        isActive: true,
+        defaultTeamId: subTeamId || null,
+        requiredFields: subRequiredFields,
+        sortOrder: Number.isFinite(Number(subSortOrder)) ? Number(subSortOrder) : 10,
+        isActive: editingSubId ? subActive : true,
       }),
     });
+    setSavingSubcategory(false);
     if (!res.ok) return notify(false, res.data.error ?? 'Unable to save subcategory.');
-    setSubName('');
-    setSubDesc('');
-    notify(true, 'Subcategory added.');
+    const wasEdit = Boolean(editingSubId);
+    resetSubcategoryForm();
+    notify(true, wasEdit ? 'Subcategory updated.' : 'Subcategory added.');
+    onConfigChanged?.();
     await loadBootstrap();
   };
 
   const handleSaveCustomField = async (e: FormEvent) => {
     e.preventDefault();
+    const parsedOptions = fldOptionsText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const pipeIdx = line.indexOf('|');
+        if (pipeIdx === -1) {
+          return {value: line, label: line};
+        }
+        const val = line.slice(0, pipeIdx).trim();
+        const lbl = line.slice(pipeIdx + 1).trim();
+        return {value: val || lbl, label: lbl || val};
+      });
+
+    if (fldType === 'select' && parsedOptions.length === 0) {
+      return notify(false, 'Dropdown fields require at least one option (one per line).');
+    }
+
+    const validation: {minLength?: number; maxLength?: number; pattern?: string} = {};
+    if (fldMinLength.trim() && Number.isFinite(Number(fldMinLength))) {
+      validation.minLength = Number(fldMinLength);
+    }
+    if (fldMaxLength.trim() && Number.isFinite(Number(fldMaxLength))) {
+      validation.maxLength = Number(fldMaxLength);
+    }
+    if (fldPattern.trim()) {
+      validation.pattern = fldPattern.trim();
+    }
+
+    setSavingField(true);
     const res = await mapleApiRequest('/api/v1/support/admin/custom-fields', {
       method: 'PUT',
       body: JSON.stringify({
+        id: editingFldId,
         fieldKey: fldKey,
         label: fldLabel,
         fieldType: fldType,
+        placeholder: fldPlaceholder,
+        helpText: fldHelpText,
+        options: parsedOptions,
         categoryId: fldCatId || null,
+        subcategoryId: fldSubCatId || null,
         required: fldRequired,
-        isActive: true,
+        validation,
+        sortOrder: Number.isFinite(Number(fldSortOrder)) ? Number(fldSortOrder) : 10,
+        isActive: editingFldId ? fldActive : true,
       }),
     });
+    setSavingField(false);
     if (!res.ok) return notify(false, res.data.error ?? 'Unable to save custom field.');
-    setFldKey('');
-    setFldLabel('');
-    notify(true, 'Custom field created.');
+    const wasEdit = Boolean(editingFldId);
+    resetFieldForm();
+    notify(true, wasEdit ? 'Custom field updated.' : 'Custom field created.');
+    onConfigChanged?.();
+    await loadBootstrap();
+  };
+
+  const openDeleteConfirm = (target: DeleteResourceTarget) => {
+    const assignedAgentsCount =
+      target.type === 'team' ? data.agents.filter((ag) => ag.teamId === target.id).length : 0;
+    const altTeam =
+      target.type === 'team'
+        ? data.teams.find((t) => t.id !== target.id && t.isActive !== false)
+        : undefined;
+    setDeleteConfirm({
+      target,
+      requiresAgentHandling: assignedAgentsCount > 0,
+      assignedAgentsCount,
+      reassignTeamId: altTeam?.id ?? '',
+      unassignAgents: assignedAgentsCount > 0 && !altTeam,
+      errorMsg: null,
+    });
+  };
+
+  const executeConfirmedDelete = async () => {
+    if (!deleteConfirm) return;
+    const {target} = deleteConfirm;
+    setDeletingResource(true);
+    setDeleteConfirm((prev) => (prev ? {...prev, errorMsg: null} : null));
+
+    let url = '';
+    const init: RequestInit = {method: 'DELETE'};
+    if (target.type === 'team') {
+      url = `/api/v1/support/admin/teams/${encodeURIComponent(target.id)}`;
+      init.body = JSON.stringify({
+        reassignTeamId: deleteConfirm.unassignAgents ? null : deleteConfirm.reassignTeamId || null,
+        unassignAgents: deleteConfirm.unassignAgents,
+      });
+    } else if (target.type === 'category') {
+      url = `/api/v1/support/admin/categories/${encodeURIComponent(target.id)}`;
+    } else if (target.type === 'subcategory') {
+      url = `/api/v1/support/admin/subcategories/${encodeURIComponent(target.id)}`;
+    } else {
+      url = `/api/v1/support/admin/custom-fields/${encodeURIComponent(target.id)}`;
+    }
+
+    const res = await mapleApiRequest<{
+      mode?: 'deleted' | 'archived';
+      message?: string;
+      code?: string;
+      dependencies?: {assignedAgents?: number};
+    }>(url, init);
+    setDeletingResource(false);
+
+    if (!res.ok) {
+      if (res.data.code === 'TEAM_HAS_AGENTS') {
+        const count = res.data.dependencies?.assignedAgents ?? deleteConfirm.assignedAgentsCount;
+        setDeleteConfirm((prev) =>
+          prev
+            ? {
+                ...prev,
+                requiresAgentHandling: true,
+                assignedAgentsCount: count,
+                errorMsg: res.data.error ?? 'Handle assigned agents before deleting this team.',
+              }
+            : null,
+        );
+        return;
+      }
+      setDeleteConfirm((prev) =>
+        prev ? {...prev, errorMsg: res.data.error ?? 'Delete request failed.'} : null,
+      );
+      return;
+    }
+
+    if (target.type === 'team' && editingTeamId === target.id) resetTeamForm();
+    if (target.type === 'category' && editingCatId === target.id) resetCategoryForm();
+    if (target.type === 'subcategory' && editingSubId === target.id) resetSubcategoryForm();
+    if (target.type === 'custom_field' && editingFldId === target.id) resetFieldForm();
+
+    setDeleteConfirm(null);
+    notify(true, res.data.message ?? 'Record updated.');
+    onConfigChanged?.();
     await loadBootstrap();
   };
 
@@ -654,6 +913,43 @@ export function SupportAdminPanel() {
     });
     if (!res.ok) return notify(false, res.data.error ?? 'Unable to save email template.');
     notify(true, `Email template "${selectedTplKey}" updated.`);
+    await loadBootstrap();
+  };
+
+  const handleSendTestEmail = async () => {
+    const recipient = testEmailTo.trim() || account.email || '';
+    if (!recipient) {
+      return notify(false, 'Enter a recipient email address to send a test email.');
+    }
+    setSendingTestEmail(true);
+    const res = await mapleApiRequest<{
+      status?: string;
+      subject?: string;
+      previewHtml?: string;
+    }>('/api/v1/support/admin/email-templates/test', {
+      method: 'POST',
+      body: JSON.stringify({
+        templateKey: selectedTplKey,
+        toEmail: recipient,
+      }),
+    });
+    setSendingTestEmail(false);
+    if (!res.ok) {
+      return notify(false, res.data.error ?? 'Unable to dispatch test email.');
+    }
+    if (res.data.previewHtml) {
+      setEmailPreview({
+        templateKey: selectedTplKey,
+        subject: res.data.subject ?? tplSubject,
+        html: res.data.previewHtml,
+        status: res.data.status ?? 'sent',
+        toEmail: recipient,
+      });
+    }
+    notify(
+      true,
+      `Test "${selectedTplKey}" email processed for ${recipient} (${res.data.status ?? 'logged'}).`,
+    );
     await loadBootstrap();
   };
 
@@ -1104,11 +1400,23 @@ export function SupportAdminPanel() {
       {/* TEAMS, CATEGORIES, SUBCATEGORIES, CUSTOM FIELDS TAB */}
       {tab === 'structure' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {/* A. Support Teams */}
           <div className="space-y-4 rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
-            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
-              Support Teams ({data.teams.length})
-            </h2>
-            <form onSubmit={(e) => void handleSaveTeam(e)} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                Support Teams ({data.teams.length})
+              </h2>
+              {editingTeamId && (
+                <button
+                  type="button"
+                  onClick={resetTeamForm}
+                  className="rounded-md border border-slate-900/12 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
+            <form onSubmit={(e) => void handleSaveTeam(e)} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <input
                 required
                 value={teamName}
@@ -1116,33 +1424,124 @@ export function SupportAdminPanel() {
                 placeholder="Team name"
                 className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
               />
+              <MapleSelect
+                id="admin-team-default-cat"
+                value={teamDefaultCatSlug}
+                onChange={setTeamDefaultCatSlug}
+                options={[
+                  {value: '', label: 'Default category (optional)'},
+                  ...data.categories.map((c) => ({value: c.slug, label: c.name})),
+                ]}
+              />
+              {editingTeamId && (
+                <input
+                  value={teamSlug}
+                  onChange={(e) => setTeamSlug(e.target.value)}
+                  placeholder="Team slug"
+                  className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs sm:col-span-2 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              )}
               <input
                 value={teamDesc}
                 onChange={(e) => setTeamDesc(e.target.value)}
-                placeholder="Description"
-                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                placeholder="Team description"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs sm:col-span-2 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
               />
+              {editingTeamId && (
+                <label className="inline-flex items-center gap-2 text-xs text-slate-700 sm:col-span-2 dark:text-[#D2CCC6]">
+                  <input
+                    type="checkbox"
+                    checked={teamActive}
+                    onChange={(e) => setTeamActive(e.target.checked)}
+                  />
+                  <span>Team is active</span>
+                </label>
+              )}
               <button
                 type="submit"
-                className="rounded-lg bg-[#C65A24] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
+                disabled={savingTeam}
+                className="rounded-lg bg-[#C65A24] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8F3518] disabled:opacity-60 sm:col-span-2"
               >
-                Add Team
+                {savingTeam ? 'Saving…' : editingTeamId ? 'Save Team Changes' : 'Add Team'}
               </button>
             </form>
-            <div className="divide-y divide-slate-900/8 text-xs dark:divide-[#302A27]">
-              {data.teams.map((tm) => (
-                <div key={tm.id} className="py-2">
-                  <span className="font-semibold text-slate-950 dark:text-[#F5F3F1]">{tm.name}</span>{' '}
-                  <span className="text-slate-500 dark:text-[#A5A09B]">— {tm.description}</span>
-                </div>
-              ))}
-            </div>
+            {data.teams.length === 0 ? (
+              <p className="py-4 text-center text-xs text-slate-500 dark:text-[#A5A09B]">
+                No support teams configured yet.
+              </p>
+            ) : (
+              <div className="max-h-72 divide-y divide-slate-900/8 overflow-y-auto text-xs dark:divide-[#302A27]">
+                {data.teams.map((tm) => {
+                  const agentCount = data.agents.filter((ag) => ag.teamId === tm.id).length;
+                  return (
+                    <div key={tm.id} className="flex items-start justify-between gap-3 py-2.5">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
+                          {tm.name}{' '}
+                          <span className="font-mono text-[11px] font-normal text-slate-500 dark:text-[#A5A09B]">
+                            /{tm.slug}
+                          </span>
+                          {!tm.isActive && (
+                            <span className="ml-2 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                              Archived
+                            </span>
+                          )}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                          {agentCount} agent{agentCount === 1 ? '' : 's'}
+                          {tm.defaultCategorySlug ? ` · Default: ${tm.defaultCategorySlug}` : ''}
+                          {tm.description ? ` · ${tm.description}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-label={`Edit team ${tm.name}`}
+                          onClick={() => {
+                            setEditingTeamId(tm.id);
+                            setTeamName(tm.name);
+                            setTeamSlug(tm.slug);
+                            setTeamDesc(tm.description);
+                            setTeamDefaultCatSlug(tm.defaultCategorySlug ?? '');
+                            setTeamActive(tm.isActive);
+                          }}
+                          className="inline-flex items-center gap-1 rounded border border-slate-900/12 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete team ${tm.name}`}
+                          onClick={() => openDeleteConfirm({type: 'team', id: tm.id, name: tm.name})}
+                          className="rounded border border-red-500/30 p-1 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
+          {/* B. Support Categories */}
           <div className="space-y-4 rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
-            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
-              Ticket Categories ({data.categories.length})
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                Ticket Categories ({data.categories.length})
+              </h2>
+              {editingCatId && (
+                <button
+                  type="button"
+                  onClick={resetCategoryForm}
+                  className="rounded-md border border-slate-900/12 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
             <form onSubmit={(e) => void handleSaveCategory(e)} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <input
                 required
@@ -1157,8 +1556,25 @@ export function SupportAdminPanel() {
                 onChange={setCatTeamId}
                 options={[
                   {value: '', label: 'Default team (none)'},
-                  ...data.teams.map((t) => ({value: t.id, label: t.name})),
+                  ...data.teams.filter((t) => t.isActive !== false || t.id === catTeamId).map((t) => ({value: t.id, label: t.name})),
                 ]}
+              />
+              {editingCatId && (
+                <input
+                  value={catSlug}
+                  onChange={(e) => setCatSlug(e.target.value)}
+                  placeholder="Category slug"
+                  className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              )}
+              <input
+                type="number"
+                value={catSortOrder}
+                onChange={(e) => setCatSortOrder(e.target.value)}
+                placeholder="Sort order (10)"
+                className={`rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] ${
+                  editingCatId ? '' : 'sm:col-span-2'
+                }`}
               />
               <input
                 value={catDesc}
@@ -1166,27 +1582,104 @@ export function SupportAdminPanel() {
                 placeholder="Category description"
                 className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs sm:col-span-2 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
               />
+              {editingCatId && (
+                <label className="inline-flex items-center gap-2 text-xs text-slate-700 sm:col-span-2 dark:text-[#D2CCC6]">
+                  <input
+                    type="checkbox"
+                    checked={catActive}
+                    onChange={(e) => setCatActive(e.target.checked)}
+                  />
+                  <span>Visible to customers (active)</span>
+                </label>
+              )}
               <button
                 type="submit"
-                className="rounded-lg bg-[#C65A24] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8F3518] sm:col-span-2"
+                disabled={savingCategory}
+                className="rounded-lg bg-[#C65A24] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8F3518] disabled:opacity-60 sm:col-span-2"
               >
-                Add Category
+                {savingCategory ? 'Saving…' : editingCatId ? 'Save Category Changes' : 'Add Category'}
               </button>
             </form>
-            <div className="divide-y divide-slate-900/8 text-xs dark:divide-[#302A27]">
-              {data.categories.map((c) => (
-                <div key={c.id} className="py-2">
-                  <span className="font-semibold text-slate-950 dark:text-[#F5F3F1]">{c.name}</span>{' '}
-                  <span className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">/{c.slug}</span>
-                </div>
-              ))}
-            </div>
+            {data.categories.length === 0 ? (
+              <p className="py-4 text-center text-xs text-slate-500 dark:text-[#A5A09B]">
+                No ticket categories configured yet.
+              </p>
+            ) : (
+              <div className="max-h-72 divide-y divide-slate-900/8 overflow-y-auto text-xs dark:divide-[#302A27]">
+                {data.categories.map((c) => {
+                  const teamNameMatch = c.defaultTeamId
+                    ? data.teams.find((t) => t.id === c.defaultTeamId)?.name
+                    : null;
+                  return (
+                    <div key={c.id} className="flex items-start justify-between gap-3 py-2.5">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
+                          {c.name}{' '}
+                          <span className="font-mono text-[11px] font-normal text-slate-500 dark:text-[#A5A09B]">
+                            /{c.slug}
+                          </span>
+                          {c.isActive === false && (
+                            <span className="ml-2 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                              Archived
+                            </span>
+                          )}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                          Order {c.sortOrder}
+                          {teamNameMatch ? ` · Team: ${teamNameMatch}` : ''}
+                          {c.description ? ` · ${c.description}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-label={`Edit category ${c.name}`}
+                          onClick={() => {
+                            setEditingCatId(c.id);
+                            setCatName(c.name);
+                            setCatSlug(c.slug);
+                            setCatDesc(c.description);
+                            setCatTeamId(c.defaultTeamId ?? '');
+                            setCatSortOrder(String(c.sortOrder ?? 10));
+                            setCatActive(c.isActive !== false);
+                          }}
+                          className="inline-flex items-center gap-1 rounded border border-slate-900/12 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete category ${c.name}`}
+                          onClick={() => openDeleteConfirm({type: 'category', id: c.id, name: c.name})}
+                          className="rounded border border-red-500/30 p-1 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
+          {/* C. Subcategories */}
           <div className="space-y-4 rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
-            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
-              Subcategories ({data.subcategories.length})
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                Subcategories ({data.subcategories.length})
+              </h2>
+              {editingSubId && (
+                <button
+                  type="button"
+                  onClick={() => resetSubcategoryForm()}
+                  className="rounded-md border border-slate-900/12 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
             <form onSubmit={(e) => void handleSaveSubcategory(e)} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <MapleSelect
                 id="admin-sub-cat"
@@ -1207,33 +1700,178 @@ export function SupportAdminPanel() {
                 placeholder="Subcategory name"
                 className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
               />
+              <MapleSelect
+                id="admin-sub-team"
+                value={subTeamId}
+                onChange={setSubTeamId}
+                options={[
+                  {value: '', label: 'Inherit category team'},
+                  ...data.teams.filter((t) => t.isActive !== false || t.id === subTeamId).map((t) => ({value: t.id, label: t.name})),
+                ]}
+              />
+              {editingSubId && (
+                <input
+                  value={subSlug}
+                  onChange={(e) => setSubSlug(e.target.value)}
+                  placeholder="Subcategory slug"
+                  className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+              )}
+              <input
+                type="number"
+                value={subSortOrder}
+                onChange={(e) => setSubSortOrder(e.target.value)}
+                placeholder="Sort order (10)"
+                className={`rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] ${
+                  editingSubId ? '' : 'sm:col-span-2'
+                }`}
+              />
               <input
                 value={subDesc}
                 onChange={(e) => setSubDesc(e.target.value)}
-                placeholder="Description"
-                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                placeholder="Subcategory description"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs sm:col-span-2 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
               />
+              {data.customFields.length > 0 && (
+                <div className="space-y-1 sm:col-span-2">
+                  <p className="text-[11px] font-semibold text-slate-600 dark:text-[#A5A09B]">
+                    Require custom fields for this subcategory:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {data.customFields
+                      .filter((f) => f.isActive !== false || subRequiredFields.includes(f.fieldKey))
+                      .map((f) => {
+                        const checked = subRequiredFields.includes(f.fieldKey);
+                        return (
+                          <label
+                            key={f.id}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-slate-900/10 bg-slate-50 px-2 py-1 text-[11px] text-slate-700 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#D2CCC6]"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                setSubRequiredFields((prev) =>
+                                  e.target.checked
+                                    ? Array.from(new Set([...prev, f.fieldKey]))
+                                    : prev.filter((k) => k !== f.fieldKey),
+                                )
+                              }
+                            />
+                            <span className="font-mono">{f.fieldKey}</span>
+                          </label>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+              {editingSubId && (
+                <label className="inline-flex items-center gap-2 text-xs text-slate-700 sm:col-span-2 dark:text-[#D2CCC6]">
+                  <input
+                    type="checkbox"
+                    checked={subActive}
+                    onChange={(e) => setSubActive(e.target.checked)}
+                  />
+                  <span>Visible to customers (active)</span>
+                </label>
+              )}
               <button
                 type="submit"
-                className="rounded-lg bg-[#C65A24] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8F3518] sm:col-span-2"
+                disabled={savingSubcategory}
+                className="rounded-lg bg-[#C65A24] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8F3518] disabled:opacity-60 sm:col-span-2"
               >
-                Add Subcategory
+                {savingSubcategory
+                  ? 'Saving…'
+                  : editingSubId
+                    ? 'Save Subcategory Changes'
+                    : 'Add Subcategory'}
               </button>
             </form>
-            <div className="max-h-56 divide-y divide-slate-900/8 overflow-y-auto text-xs dark:divide-[#302A27]">
-              {data.subcategories.map((s) => (
-                <div key={s.id} className="flex justify-between py-2">
-                  <span className="font-semibold text-slate-950 dark:text-[#F5F3F1]">{s.name}</span>
-                  <span className="text-slate-500 dark:text-[#A5A09B]">{s.defaultPriority}</span>
-                </div>
-              ))}
-            </div>
+            {data.subcategories.length === 0 ? (
+              <p className="py-4 text-center text-xs text-slate-500 dark:text-[#A5A09B]">
+                No subcategories configured yet.
+              </p>
+            ) : (
+              <div className="max-h-72 divide-y divide-slate-900/8 overflow-y-auto text-xs dark:divide-[#302A27]">
+                {data.subcategories.map((s) => {
+                  const parentName =
+                    data.categories.find((c) => c.id === s.categoryId)?.name ?? 'Unknown Category';
+                  return (
+                    <div key={s.id} className="flex items-start justify-between gap-3 py-2.5">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
+                          {s.name}{' '}
+                          <span className="font-normal text-slate-500 dark:text-[#A5A09B]">
+                            ({parentName})
+                          </span>
+                          {s.isActive === false && (
+                            <span className="ml-2 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                              Archived
+                            </span>
+                          )}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                          Priority: {s.defaultPriority}
+                          {s.requiredFields.length > 0
+                            ? ` · Required: ${s.requiredFields.join(', ')}`
+                            : ''}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-label={`Edit subcategory ${s.name}`}
+                          onClick={() => {
+                            setEditingSubId(s.id);
+                            setSubCatId(s.categoryId);
+                            setSubName(s.name);
+                            setSubSlug(s.slug);
+                            setSubDesc(s.description);
+                            setSubPriority(s.defaultPriority);
+                            setSubTeamId(s.defaultTeamId ?? '');
+                            setSubRequiredFields(s.requiredFields ?? []);
+                            setSubSortOrder(String(s.sortOrder ?? 10));
+                            setSubActive(s.isActive !== false);
+                          }}
+                          className="inline-flex items-center gap-1 rounded border border-slate-900/12 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete subcategory ${s.name}`}
+                          onClick={() =>
+                            openDeleteConfirm({type: 'subcategory', id: s.id, name: s.name})
+                          }
+                          className="rounded border border-red-500/30 p-1 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
+          {/* D. Dynamic Form Fields */}
           <div className="space-y-4 rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
-            <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
-              Dynamic Form Fields ({data.customFields.length})
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                Dynamic Form Fields ({data.customFields.length})
+              </h2>
+              {editingFldId && (
+                <button
+                  type="button"
+                  onClick={resetFieldForm}
+                  className="rounded-md border border-slate-900/12 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
             <form onSubmit={(e) => void handleSaveCustomField(e)} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <input
                 required
@@ -1265,37 +1903,199 @@ export function SupportAdminPanel() {
               <MapleSelect
                 id="admin-fld-cat"
                 value={fldCatId}
-                onChange={setFldCatId}
+                onChange={(val) => {
+                  setFldCatId(val);
+                  if (val && fldSubCatId) {
+                    const sub = data.subcategories.find((s) => s.id === fldSubCatId);
+                    if (sub && sub.categoryId !== val) {
+                      setFldSubCatId('');
+                    }
+                  }
+                }}
                 options={[
                   {value: '', label: 'All categories'},
                   ...data.categories.map((c) => ({value: c.id, label: c.name})),
                 ]}
               />
-              <label className="inline-flex items-center gap-2 text-xs text-slate-700 sm:col-span-2 dark:text-[#D2CCC6]">
-                <input
-                  type="checkbox"
-                  checked={fldRequired}
-                  onChange={(e) => setFldRequired(e.target.checked)}
+              <MapleSelect
+                id="admin-fld-subcat"
+                value={fldSubCatId}
+                onChange={setFldSubCatId}
+                options={[
+                  {value: '', label: 'All subcategories'},
+                  ...data.subcategories
+                    .filter((s) => !fldCatId || s.categoryId === fldCatId)
+                    .map((s) => ({value: s.id, label: s.name})),
+                ]}
+              />
+              <input
+                type="number"
+                value={fldSortOrder}
+                onChange={(e) => setFldSortOrder(e.target.value)}
+                placeholder="Sort order (10)"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <input
+                value={fldPlaceholder}
+                onChange={(e) => setFldPlaceholder(e.target.value)}
+                placeholder="Placeholder text (optional)"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              <input
+                value={fldHelpText}
+                onChange={(e) => setFldHelpText(e.target.value)}
+                placeholder="Help text shown below input (optional)"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+              {fldType === 'select' && (
+                <textarea
+                  rows={3}
+                  value={fldOptionsText}
+                  onChange={(e) => setFldOptionsText(e.target.value)}
+                  placeholder={'Dropdown options (one per line, value | Label):\nwindows_11 | Windows 11\nmacos | macOS'}
+                  className="rounded-lg border border-slate-900/12 bg-slate-50 p-2.5 font-mono text-xs sm:col-span-2 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
                 />
-                <span>Required field when displayed</span>
-              </label>
+              )}
+              {(fldType === 'text' || fldType === 'textarea' || fldType === 'version' || fldType === 'url') && (
+                <div className="grid grid-cols-3 gap-2 sm:col-span-2">
+                  <input
+                    type="number"
+                    min={0}
+                    value={fldMinLength}
+                    onChange={(e) => setFldMinLength(e.target.value)}
+                    placeholder="Min chars"
+                    className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    value={fldMaxLength}
+                    onChange={(e) => setFldMaxLength(e.target.value)}
+                    placeholder="Max chars"
+                    className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                  />
+                  <input
+                    value={fldPattern}
+                    onChange={(e) => setFldPattern(e.target.value)}
+                    placeholder="Regex pattern"
+                    className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                  />
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
+                <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-[#D2CCC6]">
+                  <input
+                    type="checkbox"
+                    checked={fldRequired}
+                    onChange={(e) => setFldRequired(e.target.checked)}
+                  />
+                  <span>Required field when displayed</span>
+                </label>
+                {editingFldId && (
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-[#D2CCC6]">
+                    <input
+                      type="checkbox"
+                      checked={fldActive}
+                      onChange={(e) => setFldActive(e.target.checked)}
+                    />
+                    <span>Active on customer form</span>
+                  </label>
+                )}
+              </div>
               <button
                 type="submit"
-                className="rounded-lg bg-[#C65A24] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8F3518] sm:col-span-2"
+                disabled={savingField}
+                className="rounded-lg bg-[#C65A24] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8F3518] disabled:opacity-60 sm:col-span-2"
               >
-                Add Custom Field
+                {savingField ? 'Saving…' : editingFldId ? 'Save Field Changes' : 'Add Custom Field'}
               </button>
             </form>
-            <div className="max-h-56 divide-y divide-slate-900/8 overflow-y-auto text-xs dark:divide-[#302A27]">
-              {data.customFields.map((f) => (
-                <div key={f.id} className="flex justify-between py-2">
-                  <span className="font-semibold text-slate-950 dark:text-[#F5F3F1]">{f.label}</span>
-                  <span className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                    {f.fieldKey} · {f.fieldType}{f.required ? ' · required' : ''}
-                  </span>
-                </div>
-              ))}
-            </div>
+            {data.customFields.length === 0 ? (
+              <p className="py-4 text-center text-xs text-slate-500 dark:text-[#A5A09B]">
+                No dynamic custom fields configured yet.
+              </p>
+            ) : (
+              <div className="max-h-72 divide-y divide-slate-900/8 overflow-y-auto text-xs dark:divide-[#302A27]">
+                {data.customFields.map((f) => {
+                  const catLabel = f.categoryId
+                    ? data.categories.find((c) => c.id === f.categoryId)?.name ?? f.categoryId
+                    : 'All categories';
+                  const subLabel = f.subcategoryId
+                    ? data.subcategories.find((s) => s.id === f.subcategoryId)?.name
+                    : null;
+                  const valRules = [
+                    f.validation?.minLength ? `min ${f.validation.minLength}` : null,
+                    f.validation?.maxLength ? `max ${f.validation.maxLength}` : null,
+                    f.validation?.pattern ? 'regex' : null,
+                  ].filter(Boolean);
+                  return (
+                    <div key={f.id} className="flex items-start justify-between gap-3 py-2.5">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
+                          {f.label}{' '}
+                          {f.isActive === false && (
+                            <span className="ml-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                              Archived
+                            </span>
+                          )}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                          {f.fieldKey} · {f.fieldType}
+                          {f.required ? ' · required' : ''}
+                          {valRules.length > 0 ? ` · ${valRules.join(', ')}` : ''} · {catLabel}
+                          {subLabel ? ` / ${subLabel}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-label={`Edit custom field ${f.label}`}
+                          onClick={() => {
+                            setEditingFldId(f.id);
+                            setFldKey(f.fieldKey);
+                            setFldLabel(f.label);
+                            setFldType(f.fieldType);
+                            setFldPlaceholder(f.placeholder ?? '');
+                            setFldHelpText(f.helpText ?? '');
+                            setFldOptionsText(
+                              (f.options ?? [])
+                                .map((o) => (o.value === o.label ? o.value : `${o.value} | ${o.label}`))
+                                .join('\n'),
+                            );
+                            setFldCatId(f.categoryId ?? '');
+                            setFldSubCatId(f.subcategoryId ?? '');
+                            setFldRequired(Boolean(f.required));
+                            setFldMinLength(
+                              f.validation?.minLength !== undefined ? String(f.validation.minLength) : '',
+                            );
+                            setFldMaxLength(
+                              f.validation?.maxLength !== undefined ? String(f.validation.maxLength) : '',
+                            );
+                            setFldPattern(f.validation?.pattern ?? '');
+                            setFldSortOrder(String(f.sortOrder ?? 10));
+                            setFldActive(f.isActive !== false);
+                          }}
+                          className="inline-flex items-center gap-1 rounded border border-slate-900/12 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete custom field ${f.label}`}
+                          onClick={() =>
+                            openDeleteConfirm({type: 'custom_field', id: f.id, name: f.label})
+                          }
+                          className="rounded border border-red-500/30 p-1 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1726,14 +2526,63 @@ export function SupportAdminPanel() {
                   className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 p-3 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
                 />
               </div>
-              <button
-                type="submit"
-                className="rounded-lg bg-[#C65A24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
-              >
-                Save Email Template
-              </button>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <button
+                  type="submit"
+                  className="rounded-lg bg-[#C65A24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
+                >
+                  Save Email Template
+                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="email"
+                    value={testEmailTo}
+                    onChange={(e) => setTestEmailTo(e.target.value)}
+                    placeholder={account.email ?? 'recipient@example.com'}
+                    className="w-56 rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                  />
+                  <button
+                    type="button"
+                    disabled={sendingTestEmail}
+                    onClick={() => void handleSendTestEmail()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/15 bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-200 disabled:opacity-60 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#F5F3F1] dark:hover:bg-[#28282D]"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>{sendingTestEmail ? 'Sending Test…' : 'Send Test & Preview'}</span>
+                  </button>
+                </div>
+              </div>
             </form>
           </div>
+
+          {emailPreview && (
+            <div className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                    Rendered Email Preview: {emailPreview.subject}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                    Template: <span className="font-mono">{emailPreview.templateKey}</span> · Recipient:{' '}
+                    {emailPreview.toEmail} · Status: {emailPreview.status}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEmailPreview(null)}
+                  className="rounded-md border border-slate-900/12 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:border-[#302A27] dark:text-[#D2CCC6]"
+                >
+                  Close Preview
+                </button>
+              </div>
+              <iframe
+                title="Rendered Maple Support Email Preview"
+                srcDoc={emailPreview.html}
+                sandbox=""
+                className="h-[560px] w-full rounded-lg border border-slate-900/12 bg-white dark:border-[#302A27]"
+              />
+            </div>
+          )}
 
           <div className="rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
             <h3 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
@@ -2214,6 +3063,117 @@ export function SupportAdminPanel() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      )}
+      {deleteConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-resource-dialog-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-md space-y-4 rounded-xl border border-slate-900/15 bg-white p-5 shadow-xl dark:border-[#302A27] dark:bg-[#19191D]">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3
+                  id="delete-resource-dialog-title"
+                  className="font-display text-base font-bold text-slate-950 dark:text-[#F5F3F1]"
+                >
+                  Delete {deleteConfirm.target.type.replace('_', ' ')}?
+                </h3>
+                <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
+                  You selected <span className="font-semibold text-slate-900 dark:text-[#F5F3F1]">{deleteConfirm.target.name}</span>.
+                  If existing support tickets reference this item, Maple Support will safely archive
+                  it instead of deleting it so ticket history remains intact.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close confirmation dialog"
+                onClick={() => !deletingResource && setDeleteConfirm(null)}
+                className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:text-[#A5A09B] dark:hover:bg-[#202024]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {deleteConfirm.target.type === 'team' && deleteConfirm.requiresAgentHandling && (
+              <div className="space-y-3 rounded-lg border border-amber-500/35 bg-amber-50/70 p-3 text-xs dark:bg-amber-950/25">
+                <p className="font-semibold text-amber-900 dark:text-amber-200">
+                  {deleteConfirm.assignedAgentsCount} staff agent(s) are currently assigned to this team.
+                </p>
+                {data.teams.some((t) => t.id !== deleteConfirm.target.id && t.isActive !== false) && (
+                  <label className="flex items-start gap-2 text-slate-800 dark:text-[#D2CCC6]">
+                    <input
+                      type="radio"
+                      name="team-agent-handling"
+                      checked={!deleteConfirm.unassignAgents}
+                      onChange={() =>
+                        setDeleteConfirm((prev) => (prev ? {...prev, unassignAgents: false} : null))
+                      }
+                    />
+                    <div className="flex-1 space-y-1.5">
+                      <span className="font-semibold">Reassign agents &amp; open tickets to another team</span>
+                      {!deleteConfirm.unassignAgents && (
+                        <MapleSelect
+                          id="confirm-reassign-team"
+                          value={deleteConfirm.reassignTeamId}
+                          onChange={(val) =>
+                            setDeleteConfirm((prev) => (prev ? {...prev, reassignTeamId: val} : null))
+                          }
+                          options={data.teams
+                            .filter((t) => t.id !== deleteConfirm.target.id && t.isActive !== false)
+                            .map((t) => ({value: t.id, label: t.name}))}
+                        />
+                      )}
+                    </div>
+                  </label>
+                )}
+                <label className="flex items-center gap-2 text-slate-800 dark:text-[#D2CCC6]">
+                  <input
+                    type="radio"
+                    name="team-agent-handling"
+                    checked={deleteConfirm.unassignAgents}
+                    onChange={() =>
+                      setDeleteConfirm((prev) => (prev ? {...prev, unassignAgents: true} : null))
+                    }
+                  />
+                  <span>Unassign agents from this team</span>
+                </label>
+              </div>
+            )}
+
+            {deleteConfirm.errorMsg && (
+              <div className="rounded-lg border border-red-500/35 bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/35 dark:text-red-300">
+                {deleteConfirm.errorMsg}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deletingResource}
+                onClick={() => setDeleteConfirm(null)}
+                className="rounded-lg border border-slate-900/15 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={
+                  deletingResource ||
+                  (deleteConfirm.target.type === 'team' &&
+                    deleteConfirm.requiresAgentHandling &&
+                    !deleteConfirm.unassignAgents &&
+                    !deleteConfirm.reassignTeamId)
+                }
+                onClick={() => void executeConfirmedDelete()}
+                className="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {deletingResource ? 'Processing…' : 'Confirm Delete'}
+              </button>
             </div>
           </div>
         </div>

@@ -180,6 +180,10 @@ export async function getAdminBootstrapData(
       categoryId: f.category_id ? String(f.category_id) : null,
       subcategoryId: f.subcategory_id ? String(f.subcategory_id) : null,
       required: toBool(f.required),
+      validation: parseJson<{minLength?: number; maxLength?: number; pattern?: string}>(
+        f.validation_json,
+        {},
+      ),
       sortOrder: Number(f.sort_order),
       isActive: toBool(f.is_active),
     })),
@@ -505,40 +509,185 @@ export async function deleteSupportRole(
 export async function upsertTeam(
   db: MapleDatabase,
   actor: ResolvedSupportStaffContext,
-  input: {id?: string; name: string; description: string; defaultCategorySlug?: string | null; isActive?: boolean},
+  input: {
+    id?: string;
+    slug?: string;
+    name: string;
+    description: string;
+    defaultCategorySlug?: string | null;
+    isActive?: boolean;
+  },
 ) {
+  const cleanName = input.name.trim();
+  if (cleanName.length < 2 || cleanName.length > 80) {
+    return {ok: false as const, status: 400, error: 'Team name must be between 2 and 80 characters.'};
+  }
   const nowIso = new Date().toISOString();
-  const id = input.id || `team_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
-  const slug = slugify(input.name) || id;
+  const id = input.id?.trim() || `team_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const slug = slugify(input.slug || cleanName) || id;
+
+  if (input.id) {
+    const existing = await db.queryOne<{id: string}>(
+      `SELECT id FROM support_teams WHERE id = $1`,
+      [id],
+    );
+    if (!existing) {
+      return {ok: false as const, status: 404, error: 'Support team not found.'};
+    }
+  }
+
+  const slugOwner = await db.queryOne<{id: string}>(
+    `SELECT id FROM support_teams WHERE slug = $1`,
+    [slug],
+  );
+  if (slugOwner && slugOwner.id !== id) {
+    return {ok: false as const, status: 409, error: `A support team with slug "${slug}" already exists.`};
+  }
+
+  const defaultCatSlug = input.defaultCategorySlug?.trim() || null;
+  if (defaultCatSlug) {
+    const catExists = await db.queryOne<{id: string}>(
+      `SELECT id FROM support_categories WHERE slug = $1`,
+      [defaultCatSlug],
+    );
+    if (!catExists) {
+      return {ok: false as const, status: 400, error: 'Selected default category does not exist.'};
+    }
+  }
+
   if (input.id) {
     await db.execute(
       `UPDATE support_teams SET slug = $1, name = $2, description = $3, default_category_slug = $4, is_active = $5, updated_at = $6 WHERE id = $7`,
-      [slug, input.name.trim(), input.description.trim(), input.defaultCategorySlug ?? null, input.isActive === false ? 0 : 1, nowIso, input.id],
+      [slug, cleanName, input.description.trim().slice(0, 300), defaultCatSlug, input.isActive === false ? 0 : 1, nowIso, id],
     );
   } else {
     await db.execute(
       `INSERT INTO support_teams (id, slug, name, description, default_category_slug, is_active, created_at, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [id, slug, input.name.trim(), input.description.trim(), input.defaultCategorySlug ?? null, input.isActive === false ? 0 : 1, nowIso, nowIso],
+      [id, slug, cleanName, input.description.trim().slice(0, 300), defaultCatSlug, input.isActive === false ? 0 : 1, nowIso, nowIso],
     );
   }
-  await logAdminAction(db, actor, 'support_team_saved', 'support_team', id, {name: input.name});
-  return id;
+  await logAdminAction(db, actor, 'support_team_saved', 'support_team', id, {name: cleanName, slug});
+  return {ok: true as const, id};
 }
 
 export async function deleteTeam(
   db: MapleDatabase,
   actor: ResolvedSupportStaffContext,
   id: string,
+  options?: {reassignTeamId?: string | null; unassignAgents?: boolean},
 ) {
+  const existing = await db.queryOne<{id: string; name: string}>(
+    `SELECT id, name FROM support_teams WHERE id = $1`,
+    [id],
+  );
+  if (!existing) {
+    return {ok: false as const, status: 404, error: 'Support team not found.'};
+  }
+
+  const [agentRow, totalTicketRow, openTicketRow, catRow, subRow] = await Promise.all([
+    db.queryOne<{cnt: number | string}>(
+      `SELECT COUNT(*) AS cnt FROM support_staff_members WHERE team_id = $1`,
+      [id],
+    ),
+    db.queryOne<{cnt: number | string}>(
+      `SELECT COUNT(*) AS cnt FROM support_tickets WHERE assigned_team_id = $1`,
+      [id],
+    ),
+    db.queryOne<{cnt: number | string}>(
+      `SELECT COUNT(*) AS cnt FROM support_tickets WHERE assigned_team_id = $1 AND workflow_status NOT IN ('solved', 'closed')`,
+      [id],
+    ),
+    db.queryOne<{cnt: number | string}>(
+      `SELECT COUNT(*) AS cnt FROM support_categories WHERE default_team_id = $1`,
+      [id],
+    ),
+    db.queryOne<{cnt: number | string}>(
+      `SELECT COUNT(*) AS cnt FROM support_subcategories WHERE default_team_id = $1`,
+      [id],
+    ),
+  ]);
+
+  const dependencies = {
+    assignedAgents: Number(agentRow?.cnt ?? 0),
+    totalTickets: Number(totalTicketRow?.cnt ?? 0),
+    openTickets: Number(openTicketRow?.cnt ?? 0),
+    defaultCategories: Number(catRow?.cnt ?? 0),
+    defaultSubcategories: Number(subRow?.cnt ?? 0),
+  };
+
+  const reassignTeamId = options?.reassignTeamId?.trim() || null;
+  if (reassignTeamId) {
+    if (reassignTeamId === id) {
+      return {ok: false as const, status: 400, error: 'Cannot reassign members to the same team being removed.'};
+    }
+    const targetTeam = await db.queryOne<{id: string; is_active: number | boolean}>(
+      `SELECT id, is_active FROM support_teams WHERE id = $1`,
+      [reassignTeamId],
+    );
+    if (!targetTeam || !toBool(targetTeam.is_active)) {
+      return {ok: false as const, status: 400, error: 'Selected replacement support team must exist and be active.'};
+    }
+  }
+
+  if (dependencies.assignedAgents > 0 && !reassignTeamId && options?.unassignAgents !== true) {
+    return {
+      ok: false as const,
+      status: 409,
+      code: 'TEAM_HAS_AGENTS',
+      error: `Team "${existing.name}" has ${dependencies.assignedAgents} assigned agent(s). Reassign them to another team or choose to unassign them first.`,
+      dependencies,
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const mode = dependencies.totalTickets > 0 ? ('archived' as const) : ('deleted' as const);
+
   await db.transaction(async (tx) => {
-    await tx.execute(`UPDATE support_staff_members SET team_id = NULL WHERE team_id = $1`, [id]);
-    await tx.execute(`UPDATE support_categories SET default_team_id = NULL WHERE default_team_id = $1`, [id]);
-    await tx.execute(`UPDATE support_subcategories SET default_team_id = NULL WHERE default_team_id = $1`, [id]);
-    await tx.execute(`UPDATE support_tickets SET assigned_team_id = NULL WHERE assigned_team_id = $1`, [id]);
-    await tx.execute(`DELETE FROM support_teams WHERE id = $1`, [id]);
+    await tx.execute(
+      `UPDATE support_staff_members SET team_id = $1, updated_at = $2 WHERE team_id = $3`,
+      [reassignTeamId, nowIso, id],
+    );
+    await tx.execute(
+      `UPDATE support_categories SET default_team_id = $1, updated_at = $2 WHERE default_team_id = $3`,
+      [reassignTeamId, nowIso, id],
+    );
+    await tx.execute(
+      `UPDATE support_subcategories SET default_team_id = $1, updated_at = $2 WHERE default_team_id = $3`,
+      [reassignTeamId, nowIso, id],
+    );
+    if (reassignTeamId && dependencies.openTickets > 0) {
+      await tx.execute(
+        `UPDATE support_tickets SET assigned_team_id = $1, updated_at = $2 WHERE assigned_team_id = $3 AND workflow_status NOT IN ('solved', 'closed')`,
+        [reassignTeamId, nowIso, id],
+      );
+    }
+    if (mode === 'archived') {
+      await tx.execute(
+        `UPDATE support_teams SET is_active = 0, updated_at = $1 WHERE id = $2`,
+        [nowIso, id],
+      );
+    } else {
+      await tx.execute(`DELETE FROM support_teams WHERE id = $1`, [id]);
+    }
   });
-  await logAdminAction(db, actor, 'support_team_deleted', 'support_team', id);
+
+  await logAdminAction(db, actor, mode === 'archived' ? 'support_team_archived' : 'support_team_deleted', 'support_team', id, {
+    teamName: existing.name,
+    reassignTeamId,
+    unassignAgents: Boolean(options?.unassignAgents),
+    dependencies,
+  });
+
+  return {
+    ok: true as const,
+    mode,
+    dependencies,
+    message:
+      mode === 'archived'
+        ? `Team "${existing.name}" was archived because ${dependencies.totalTickets} ticket(s) reference its history.`
+        : `Team "${existing.name}" permanently deleted.`,
+  };
 }
 
 export async function upsertCategory(
@@ -555,26 +704,60 @@ export async function upsertCategory(
     isActive?: boolean;
   },
 ) {
+  const cleanName = input.name.trim();
+  if (cleanName.length < 2 || cleanName.length > 80) {
+    return {ok: false as const, status: 400, error: 'Category name must be between 2 and 80 characters.'};
+  }
   const nowIso = new Date().toISOString();
-  const id = input.id || `cat_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
-  const slug = slugify(input.slug || input.name) || id;
+  const id = input.id?.trim() || `cat_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const slug = slugify(input.slug || cleanName) || id;
   const iconName = (input.iconName || 'LifeBuoy').trim().slice(0, 48) || 'LifeBuoy';
+
+  if (input.id) {
+    const existing = await db.queryOne<{id: string}>(
+      `SELECT id FROM support_categories WHERE id = $1`,
+      [id],
+    );
+    if (!existing) {
+      return {ok: false as const, status: 404, error: 'Support category not found.'};
+    }
+  }
+
+  const slugOwner = await db.queryOne<{id: string}>(
+    `SELECT id FROM support_categories WHERE slug = $1`,
+    [slug],
+  );
+  if (slugOwner && slugOwner.id !== id) {
+    return {ok: false as const, status: 409, error: `A category with slug "${slug}" already exists.`};
+  }
+
+  const defaultTeamId = input.defaultTeamId?.trim() || null;
+  if (defaultTeamId) {
+    const teamExists = await db.queryOne<{id: string}>(
+      `SELECT id FROM support_teams WHERE id = $1`,
+      [defaultTeamId],
+    );
+    if (!teamExists) {
+      return {ok: false as const, status: 400, error: 'Selected default team does not exist.'};
+    }
+  }
+
   if (input.id) {
     await db.execute(
       `UPDATE support_categories
        SET slug = $1, name = $2, description = $3, icon_name = $4, default_team_id = $5, sort_order = $6, is_active = $7, updated_at = $8
        WHERE id = $9`,
-      [slug, input.name.trim(), input.description.trim(), iconName, input.defaultTeamId ?? null, Number(input.sortOrder ?? 10), input.isActive === false ? 0 : 1, nowIso, input.id],
+      [slug, cleanName, input.description.trim().slice(0, 300), iconName, defaultTeamId, Number(input.sortOrder ?? 10), input.isActive === false ? 0 : 1, nowIso, id],
     );
   } else {
     await db.execute(
       `INSERT INTO support_categories (id, slug, name, description, icon_name, default_team_id, sort_order, is_active, created_at, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-      [id, slug, input.name.trim(), input.description.trim(), iconName, input.defaultTeamId ?? null, Number(input.sortOrder ?? 10), input.isActive === false ? 0 : 1, nowIso, nowIso],
+      [id, slug, cleanName, input.description.trim().slice(0, 300), iconName, defaultTeamId, Number(input.sortOrder ?? 10), input.isActive === false ? 0 : 1, nowIso, nowIso],
     );
   }
-  await logAdminAction(db, actor, 'support_category_saved', 'support_category', id, {name: input.name, slug});
-  return id;
+  await logAdminAction(db, actor, 'support_category_saved', 'support_category', id, {name: cleanName, slug});
+  return {ok: true as const, id};
 }
 
 export async function deleteCategory(
@@ -582,12 +765,78 @@ export async function deleteCategory(
   actor: ResolvedSupportStaffContext,
   id: string,
 ) {
-  await db.transaction(async (tx) => {
-    await tx.execute(`DELETE FROM support_subcategories WHERE category_id = $1`, [id]);
-    await tx.execute(`UPDATE support_custom_fields SET category_id = NULL WHERE category_id = $1`, [id]);
-    await tx.execute(`DELETE FROM support_categories WHERE id = $1`, [id]);
-  });
-  await logAdminAction(db, actor, 'support_category_deleted', 'support_category', id);
+  const existing = await db.queryOne<{id: string; slug: string; name: string}>(
+    `SELECT id, slug, name FROM support_categories WHERE id = $1`,
+    [id],
+  );
+  if (!existing) {
+    return {ok: false as const, status: 404, error: 'Support category not found.'};
+  }
+
+  const [ticketRow, subRow] = await Promise.all([
+    db.queryOne<{cnt: number | string}>(
+      `SELECT COUNT(*) AS cnt
+       FROM support_tickets
+       WHERE category_slug = $1
+          OR category = $2
+          OR subcategory_id IN (SELECT id FROM support_subcategories WHERE category_id = $3)`,
+      [existing.slug, existing.name, id],
+    ),
+    db.queryOne<{cnt: number | string}>(
+      `SELECT COUNT(*) AS cnt FROM support_subcategories WHERE category_id = $1`,
+      [id],
+    ),
+  ]);
+
+  const ticketCount = Number(ticketRow?.cnt ?? 0);
+  const subcategoryCount = Number(subRow?.cnt ?? 0);
+  const nowIso = new Date().toISOString();
+  const mode = ticketCount > 0 ? ('archived' as const) : ('deleted' as const);
+
+  if (mode === 'archived') {
+    await db.transaction(async (tx) => {
+      await tx.execute(
+        `UPDATE support_categories SET is_active = 0, updated_at = $1 WHERE id = $2`,
+        [nowIso, id],
+      );
+      await tx.execute(
+        `UPDATE support_subcategories SET is_active = 0, updated_at = $1 WHERE category_id = $2`,
+        [nowIso, id],
+      );
+    });
+  } else {
+    await db.transaction(async (tx) => {
+      await tx.execute(
+        `UPDATE support_custom_fields
+         SET category_id = NULL, subcategory_id = NULL, updated_at = $1
+         WHERE category_id = $2
+            OR subcategory_id IN (SELECT id FROM support_subcategories WHERE category_id = $2)`,
+        [nowIso, id],
+      );
+      await tx.execute(`DELETE FROM support_subcategories WHERE category_id = $1`, [id]);
+      await tx.execute(`DELETE FROM support_categories WHERE id = $1`, [id]);
+    });
+  }
+
+  await logAdminAction(
+    db,
+    actor,
+    mode === 'archived' ? 'support_category_archived' : 'support_category_deleted',
+    'support_category',
+    id,
+    {name: existing.name, ticketCount, subcategoryCount},
+  );
+
+  return {
+    ok: true as const,
+    mode,
+    ticketCount,
+    subcategoryCount,
+    message:
+      mode === 'archived'
+        ? `Category "${existing.name}" is referenced by ${ticketCount} ticket(s), so it and its subcategories were archived to preserve ticket history.`
+        : `Category "${existing.name}" permanently deleted.`,
+  };
 }
 
 export async function upsertSubcategory(
@@ -596,6 +845,7 @@ export async function upsertSubcategory(
   input: {
     id?: string;
     categoryId: string;
+    slug?: string;
     name: string;
     description: string;
     defaultPriority?: string;
@@ -605,26 +855,82 @@ export async function upsertSubcategory(
     isActive?: boolean;
   },
 ) {
+  const cleanName = input.name.trim();
+  if (cleanName.length < 2 || cleanName.length > 80) {
+    return {ok: false as const, status: 400, error: 'Subcategory name must be between 2 and 80 characters.'};
+  }
+  const parentCat = await db.queryOne<{id: string}>(
+    `SELECT id FROM support_categories WHERE id = $1`,
+    [input.categoryId],
+  );
+  if (!parentCat) {
+    return {ok: false as const, status: 404, error: 'Parent support category not found.'};
+  }
+
   const nowIso = new Date().toISOString();
-  const id = input.id || `sub_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
-  const slug = slugify(input.name) || id;
+  const id = input.id?.trim() || `sub_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const slug = slugify(input.slug || cleanName) || id;
+
+  if (input.id) {
+    const existing = await db.queryOne<{id: string}>(
+      `SELECT id FROM support_subcategories WHERE id = $1`,
+      [id],
+    );
+    if (!existing) {
+      return {ok: false as const, status: 404, error: 'Subcategory not found.'};
+    }
+  }
+
+  const slugOwner = await db.queryOne<{id: string}>(
+    `SELECT id FROM support_subcategories WHERE category_id = $1 AND slug = $2`,
+    [input.categoryId, slug],
+  );
+  if (slugOwner && slugOwner.id !== id) {
+    return {ok: false as const, status: 409, error: `A subcategory with slug "${slug}" already exists in this category.`};
+  }
+
+  const validPriorities = new Set(['low', 'normal', 'high', 'urgent']);
+  const defaultPriority = validPriorities.has(String(input.defaultPriority))
+    ? String(input.defaultPriority)
+    : 'normal';
+
+  const defaultTeamId = input.defaultTeamId?.trim() || null;
+  if (defaultTeamId) {
+    const teamExists = await db.queryOne<{id: string}>(
+      `SELECT id FROM support_teams WHERE id = $1`,
+      [defaultTeamId],
+    );
+    if (!teamExists) {
+      return {ok: false as const, status: 400, error: 'Selected default team does not exist.'};
+    }
+  }
+
+  const cleanRequiredFields = Array.from(
+    new Set(
+      (input.requiredFields ?? [])
+        .map((k) => k.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_'))
+        .filter(Boolean),
+    ),
+  );
+
   if (input.id) {
     await db.execute(
       `UPDATE support_subcategories
-       SET category_id = $1, name = $2, description = $3, default_priority = $4, default_team_id = $5,
-           required_fields_json = $6, sort_order = $7, is_active = $8, updated_at = $9
-       WHERE id = $10`,
+       SET category_id = $1, slug = $2, name = $3, description = $4, default_priority = $5, default_team_id = $6,
+           required_fields_json = $7, sort_order = $8, is_active = $9, updated_at = $10
+       WHERE id = $11`,
       [
         input.categoryId,
-        input.name.trim(),
-        input.description.trim(),
-        input.defaultPriority ?? 'normal',
-        input.defaultTeamId ?? null,
-        JSON.stringify(input.requiredFields ?? []),
+        slug,
+        cleanName,
+        input.description.trim().slice(0, 300),
+        defaultPriority,
+        defaultTeamId,
+        JSON.stringify(cleanRequiredFields),
         Number(input.sortOrder ?? 10),
         input.isActive === false ? 0 : 1,
         nowIso,
-        input.id,
+        id,
       ],
     );
   } else {
@@ -635,11 +941,11 @@ export async function upsertSubcategory(
         id,
         input.categoryId,
         slug,
-        input.name.trim(),
-        input.description.trim(),
-        input.defaultPriority ?? 'normal',
-        input.defaultTeamId ?? null,
-        JSON.stringify(input.requiredFields ?? []),
+        cleanName,
+        input.description.trim().slice(0, 300),
+        defaultPriority,
+        defaultTeamId,
+        JSON.stringify(cleanRequiredFields),
         Number(input.sortOrder ?? 10),
         input.isActive === false ? 0 : 1,
         nowIso,
@@ -647,8 +953,56 @@ export async function upsertSubcategory(
       ],
     );
   }
-  await logAdminAction(db, actor, 'support_subcategory_saved', 'support_subcategory', id, {name: input.name});
-  return id;
+  await logAdminAction(db, actor, 'support_subcategory_saved', 'support_subcategory', id, {
+    name: cleanName,
+    categoryId: input.categoryId,
+    slug,
+  });
+  return {ok: true as const, id};
+}
+
+function normalizeFieldValidation(raw: unknown): {
+  ok: true;
+  value: {minLength?: number; maxLength?: number; pattern?: string};
+} | {ok: false; error: string} {
+  if (!raw || typeof raw !== 'object') return {ok: true, value: {}};
+  const v = raw as {minLength?: unknown; maxLength?: unknown; pattern?: unknown};
+  const out: {minLength?: number; maxLength?: number; pattern?: string} = {};
+
+  if (v.minLength !== undefined && v.minLength !== null && v.minLength !== '') {
+    const num = Number(v.minLength);
+    if (!Number.isFinite(num) || num < 0 || num > 8000) {
+      return {ok: false, error: 'Minimum length must be between 0 and 8000.'};
+    }
+    out.minLength = Math.floor(num);
+  }
+
+  if (v.maxLength !== undefined && v.maxLength !== null && v.maxLength !== '') {
+    const num = Number(v.maxLength);
+    if (!Number.isFinite(num) || num < 1 || num > 8000) {
+      return {ok: false, error: 'Maximum length must be between 1 and 8000.'};
+    }
+    out.maxLength = Math.floor(num);
+  }
+
+  if (out.minLength !== undefined && out.maxLength !== undefined && out.minLength > out.maxLength) {
+    return {ok: false, error: 'Minimum length cannot exceed maximum length.'};
+  }
+
+  if (typeof v.pattern === 'string' && v.pattern.trim()) {
+    const pattern = v.pattern.trim();
+    if (pattern.length > 200) {
+      return {ok: false, error: 'Validation pattern must be 200 characters or fewer.'};
+    }
+    try {
+      new RegExp(pattern);
+    } catch {
+      return {ok: false, error: 'Validation pattern is not a valid regular expression.'};
+    }
+    out.pattern = pattern;
+  }
+
+  return {ok: true, value: out};
 }
 
 export async function upsertCustomField(
@@ -665,62 +1019,156 @@ export async function upsertCustomField(
     categoryId?: string | null;
     subcategoryId?: string | null;
     required?: boolean;
+    validation?: {minLength?: number; maxLength?: number; pattern?: string};
     sortOrder?: number;
     isActive?: boolean;
   },
 ) {
-  const nowIso = new Date().toISOString();
-  const id = input.id || `fld_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
-  const key = input.fieldKey.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_');
-
-  if (input.id) {
-    await db.execute(
-      `UPDATE support_custom_fields
-       SET label = $1, field_type = $2, placeholder = $3, help_text = $4, options_json = $5,
-           category_id = $6, subcategory_id = $7, required = $8, sort_order = $9, is_active = $10, updated_at = $11
-       WHERE id = $12`,
-      [
-        input.label.trim(),
-        input.fieldType,
-        input.placeholder ?? '',
-        input.helpText ?? '',
-        JSON.stringify(input.options ?? []),
-        input.categoryId || null,
-        input.subcategoryId || null,
-        input.required ? 1 : 0,
-        Number(input.sortOrder ?? 10),
-        input.isActive === false ? 0 : 1,
-        nowIso,
-        input.id,
-      ],
-    );
-  } else {
-    await db.execute(
-      `INSERT INTO support_custom_fields (id, field_key, label, field_type, placeholder, help_text, options_json, category_id, subcategory_id, required, sort_order, is_active, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-      [
-        id,
-        key,
-        input.label.trim(),
-        input.fieldType,
-        input.placeholder ?? '',
-        input.helpText ?? '',
-        JSON.stringify(input.options ?? []),
-        input.categoryId || null,
-        input.subcategoryId || null,
-        input.required ? 1 : 0,
-        Number(input.sortOrder ?? 10),
-        input.isActive === false ? 0 : 1,
-        nowIso,
-        nowIso,
-      ],
-    );
+  const cleanLabel = input.label.trim();
+  if (cleanLabel.length < 1 || cleanLabel.length > 80) {
+    return {ok: false as const, status: 400, error: 'Field label must be between 1 and 80 characters.'};
   }
+  const key = input.fieldKey
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 64);
+  if (key.length < 2) {
+    return {ok: false as const, status: 400, error: 'Field key must contain at least 2 letters or numbers.'};
+  }
+
+  const nowIso = new Date().toISOString();
+  const id = input.id?.trim() || `fld_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+
+  let previousFieldKey: string | null = null;
+  if (input.id) {
+    const existing = await db.queryOne<{id: string; field_key: string}>(
+      `SELECT id, field_key FROM support_custom_fields WHERE id = $1`,
+      [id],
+    );
+    if (!existing) {
+      return {ok: false as const, status: 404, error: 'Custom field not found.'};
+    }
+    previousFieldKey = existing.field_key;
+  }
+
+  const keyOwner = await db.queryOne<{id: string}>(
+    `SELECT id FROM support_custom_fields WHERE field_key = $1`,
+    [key],
+  );
+  if (keyOwner && keyOwner.id !== id) {
+    return {ok: false as const, status: 409, error: `A custom field with key "${key}" already exists.`};
+  }
+
+  const cleanOptions = (input.options ?? [])
+    .map((opt) => ({
+      value: String(opt?.value ?? '').trim().slice(0, 80),
+      label: String(opt?.label ?? opt?.value ?? '').trim().slice(0, 100),
+    }))
+    .filter((opt) => opt.value.length > 0 && opt.label.length > 0);
+
+  if (input.fieldType === 'select' && cleanOptions.length === 0) {
+    return {ok: false as const, status: 400, error: 'Select dropdown fields must define at least one option.'};
+  }
+
+  const categoryId = input.categoryId?.trim() || null;
+  if (categoryId) {
+    const catExists = await db.queryOne<{id: string}>(
+      `SELECT id FROM support_categories WHERE id = $1`,
+      [categoryId],
+    );
+    if (!catExists) {
+      return {ok: false as const, status: 400, error: 'Selected category does not exist.'};
+    }
+  }
+
+  const subcategoryId = input.subcategoryId?.trim() || null;
+  if (subcategoryId) {
+    const subExists = await db.queryOne<{id: string; category_id: string}>(
+      `SELECT id, category_id FROM support_subcategories WHERE id = $1`,
+      [subcategoryId],
+    );
+    if (!subExists) {
+      return {ok: false as const, status: 400, error: 'Selected subcategory does not exist.'};
+    }
+  }
+
+  const validationRes = normalizeFieldValidation(input.validation);
+  if (!validationRes.ok) {
+    return {ok: false as const, status: 400, error: validationRes.error};
+  }
+
+  await db.transaction(async (tx) => {
+    if (input.id) {
+      await tx.execute(
+        `UPDATE support_custom_fields
+         SET field_key = $1, label = $2, field_type = $3, placeholder = $4, help_text = $5, options_json = $6,
+             category_id = $7, subcategory_id = $8, required = $9, validation_json = $10, sort_order = $11, is_active = $12, updated_at = $13
+         WHERE id = $14`,
+        [
+          key,
+          cleanLabel,
+          input.fieldType,
+          (input.placeholder ?? '').slice(0, 160),
+          (input.helpText ?? '').slice(0, 300),
+          JSON.stringify(cleanOptions),
+          categoryId,
+          subcategoryId,
+          input.required ? 1 : 0,
+          JSON.stringify(validationRes.value),
+          Number(input.sortOrder ?? 10),
+          input.isActive === false ? 0 : 1,
+          nowIso,
+          id,
+        ],
+      );
+
+      if (previousFieldKey && previousFieldKey !== key) {
+        const subRows = await tx.queryAll<{id: string; required_fields_json: string}>(
+          `SELECT id, required_fields_json FROM support_subcategories`,
+        );
+        for (const sr of subRows) {
+          const arr = parseJson<string[]>(sr.required_fields_json, []);
+          if (arr.includes(previousFieldKey)) {
+            const nextArr = Array.from(new Set(arr.map((item) => (item === previousFieldKey ? key : item))));
+            await tx.execute(
+              `UPDATE support_subcategories SET required_fields_json = $1, updated_at = $2 WHERE id = $3`,
+              [JSON.stringify(nextArr), nowIso, sr.id],
+            );
+          }
+        }
+      }
+    } else {
+      await tx.execute(
+        `INSERT INTO support_custom_fields (id, field_key, label, field_type, placeholder, help_text, options_json, category_id, subcategory_id, required, validation_json, sort_order, is_active, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+        [
+          id,
+          key,
+          cleanLabel,
+          input.fieldType,
+          (input.placeholder ?? '').slice(0, 160),
+          (input.helpText ?? '').slice(0, 300),
+          JSON.stringify(cleanOptions),
+          categoryId,
+          subcategoryId,
+          input.required ? 1 : 0,
+          JSON.stringify(validationRes.value),
+          Number(input.sortOrder ?? 10),
+          input.isActive === false ? 0 : 1,
+          nowIso,
+          nowIso,
+        ],
+      );
+    }
+  });
+
   await logAdminAction(db, actor, 'support_custom_field_saved', 'support_custom_field', id, {
     fieldKey: key,
-    label: input.label,
+    label: cleanLabel,
   });
-  return id;
+  return {ok: true as const, id};
 }
 
 export async function upsertCannedMessage(
@@ -871,11 +1319,54 @@ export async function deleteSubcategory(
   actor: ResolvedSupportStaffContext,
   id: string,
 ) {
-  await db.transaction(async (tx) => {
-    await tx.execute(`UPDATE support_custom_fields SET subcategory_id = NULL WHERE subcategory_id = $1`, [id]);
-    await tx.execute(`DELETE FROM support_subcategories WHERE id = $1`, [id]);
-  });
-  await logAdminAction(db, actor, 'support_subcategory_deleted', 'support_subcategory', id);
+  const existing = await db.queryOne<{id: string; name: string}>(
+    `SELECT id, name FROM support_subcategories WHERE id = $1`,
+    [id],
+  );
+  if (!existing) {
+    return {ok: false as const, status: 404, error: 'Subcategory not found.'};
+  }
+
+  const ticketRow = await db.queryOne<{cnt: number | string}>(
+    `SELECT COUNT(*) AS cnt FROM support_tickets WHERE subcategory_id = $1`,
+    [id],
+  );
+  const ticketCount = Number(ticketRow?.cnt ?? 0);
+  const nowIso = new Date().toISOString();
+  const mode = ticketCount > 0 ? ('archived' as const) : ('deleted' as const);
+
+  if (mode === 'archived') {
+    await db.execute(
+      `UPDATE support_subcategories SET is_active = 0, updated_at = $1 WHERE id = $2`,
+      [nowIso, id],
+    );
+  } else {
+    await db.transaction(async (tx) => {
+      await tx.execute(
+        `UPDATE support_custom_fields SET subcategory_id = NULL, updated_at = $1 WHERE subcategory_id = $2`,
+        [nowIso, id],
+      );
+      await tx.execute(`DELETE FROM support_subcategories WHERE id = $1`, [id]);
+    });
+  }
+
+  await logAdminAction(
+    db,
+    actor,
+    mode === 'archived' ? 'support_subcategory_archived' : 'support_subcategory_deleted',
+    'support_subcategory',
+    id,
+    {name: existing.name, ticketCount},
+  );
+  return {
+    ok: true as const,
+    mode,
+    ticketCount,
+    message:
+      mode === 'archived'
+        ? `Subcategory "${existing.name}" is referenced by ${ticketCount} ticket(s), so it was archived to preserve ticket history.`
+        : `Subcategory "${existing.name}" permanently deleted.`,
+  };
 }
 
 export async function deleteCustomField(
@@ -883,8 +1374,76 @@ export async function deleteCustomField(
   actor: ResolvedSupportStaffContext,
   id: string,
 ) {
-  await db.execute(`DELETE FROM support_custom_fields WHERE id = $1`, [id]);
-  await logAdminAction(db, actor, 'support_custom_field_deleted', 'support_custom_field', id);
+  const existing = await db.queryOne<{id: string; field_key: string; label: string}>(
+    `SELECT id, field_key, label FROM support_custom_fields WHERE id = $1`,
+    [id],
+  );
+  if (!existing) {
+    return {ok: false as const, status: 404, error: 'Custom field not found.'};
+  }
+
+  const ticketRows = await db.queryAll<{dynamic_fields_json: string}>(
+    `SELECT dynamic_fields_json FROM support_tickets WHERE dynamic_fields_json IS NOT NULL AND dynamic_fields_json != '{}'`,
+  );
+  let ticketRefCount = 0;
+  for (const row of ticketRows) {
+    const parsed = parseJson<Record<string, unknown>>(row.dynamic_fields_json, {});
+    if (
+      Object.prototype.hasOwnProperty.call(parsed, existing.field_key) &&
+      parsed[existing.field_key] !== null &&
+      parsed[existing.field_key] !== undefined &&
+      String(parsed[existing.field_key]).trim() !== ''
+    ) {
+      ticketRefCount += 1;
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const mode = ticketRefCount > 0 ? ('archived' as const) : ('deleted' as const);
+
+  await db.transaction(async (tx) => {
+    const subRows = await tx.queryAll<{id: string; required_fields_json: string}>(
+      `SELECT id, required_fields_json FROM support_subcategories`,
+    );
+    for (const sr of subRows) {
+      const arr = parseJson<string[]>(sr.required_fields_json, []);
+      if (arr.includes(existing.field_key)) {
+        const nextArr = arr.filter((k) => k !== existing.field_key);
+        await tx.execute(
+          `UPDATE support_subcategories SET required_fields_json = $1, updated_at = $2 WHERE id = $3`,
+          [JSON.stringify(nextArr), nowIso, sr.id],
+        );
+      }
+    }
+
+    if (mode === 'archived') {
+      await tx.execute(
+        `UPDATE support_custom_fields SET is_active = 0, required = 0, updated_at = $1 WHERE id = $2`,
+        [nowIso, id],
+      );
+    } else {
+      await tx.execute(`DELETE FROM support_custom_fields WHERE id = $1`, [id]);
+    }
+  });
+
+  await logAdminAction(
+    db,
+    actor,
+    mode === 'archived' ? 'support_custom_field_archived' : 'support_custom_field_deleted',
+    'support_custom_field',
+    id,
+    {fieldKey: existing.field_key, label: existing.label, ticketRefCount},
+  );
+
+  return {
+    ok: true as const,
+    mode,
+    ticketRefCount,
+    message:
+      mode === 'archived'
+        ? `Custom field "${existing.label}" has been submitted on ${ticketRefCount} ticket(s), so it was archived instead of permanently deleted.`
+        : `Custom field "${existing.label}" permanently deleted.`,
+  };
 }
 
 export async function deleteTag(

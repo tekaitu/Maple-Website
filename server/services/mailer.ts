@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import nodemailer from 'nodemailer';
 import type {ServerConfig} from '../config/env.ts';
 
@@ -14,6 +16,27 @@ export function escapeHtml(text: string): string {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+}
+
+function resolveSafeLogoUrl(logoUrl?: string): string {
+  const trimmed = (logoUrl ?? '').trim();
+  if (
+    trimmed &&
+    !/[\s<>"'`]/.test(trimmed) &&
+    (/^https?:\/\//i.test(trimmed) || /^\/[^/]/.test(trimmed) || /^cid:/i.test(trimmed))
+  ) {
+    return trimmed;
+  }
+  return '/favicon-64x64.png';
+}
+
+function resolveLogoAssetPath(): string | null {
+  try {
+    const candidate = path.resolve(process.cwd(), 'public', 'favicon-64x64.png');
+    return fs.existsSync(candidate) ? candidate : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function deliverEmail(
@@ -58,13 +81,35 @@ export async function deliverEmail(
       socketTimeout: 15000,
     });
 
+    const logoAssetPath = resolveLogoAssetPath();
+    let htmlToSend = params.html;
+    const attachments: {
+      filename: string;
+      path: string;
+      cid: string;
+      contentDisposition: 'inline';
+    }[] = [];
+    if (logoAssetPath && htmlToSend.includes('favicon-64x64.png')) {
+      htmlToSend = htmlToSend.replace(
+        /src="(?:https?:\/\/[^"]*)?\/favicon-64x64\.png"/gi,
+        'src="cid:maple-logo@mapleclient.net"',
+      );
+      attachments.push({
+        filename: 'maple-logo.png',
+        path: logoAssetPath,
+        cid: 'maple-logo@mapleclient.net',
+        contentDisposition: 'inline',
+      });
+    }
+
     await transporter.sendMail({
       from: config.email.from,
       to: params.to,
       replyTo: params.replyTo,
       subject: params.subject,
       text: params.text,
-      html: params.html,
+      html: htmlToSend,
+      attachments: attachments.length > 0 ? attachments : undefined,
     });
     return {sent: true, provider: 'smtp'};
   }
@@ -96,6 +141,7 @@ export function renderOfficialMapleEmail(params: {
   expiryNotice?: string;
   securityNotice: string;
   detailBlockHtml?: string;
+  logoUrl?: string;
 }): string {
   const safeCategory = escapeHtml(params.categoryLabel);
   const safeHeadline = escapeHtml(params.headline);
@@ -105,6 +151,7 @@ export function renderOfficialMapleEmail(params: {
   const safeCtaLabel = params.ctaLabel ? escapeHtml(params.ctaLabel) : '';
   const safeCtaUrl = params.ctaUrl ? escapeHtml(params.ctaUrl) : '';
   const safeExpiry = params.expiryNotice ? escapeHtml(params.expiryNotice) : '';
+  const safeLogoUrl = escapeHtml(resolveSafeLogoUrl(params.logoUrl));
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -126,8 +173,8 @@ export function renderOfficialMapleEmail(params: {
                     <td valign="middle">
                       <table role="presentation" cellpadding="0" cellspacing="0">
                         <tr>
-                          <td valign="middle" style="width:32px;height:32px;background-color:#E25303;border-radius:8px;text-align:center;font-weight:800;font-size:17px;color:#FFFFFF;line-height:32px;">
-                            M
+                          <td valign="middle" style="width:36px;height:36px;background-color:#2A1208;border:1px solid #5B2912;border-radius:8px;text-align:center;vertical-align:middle;padding:4px;">
+                            <img src="${safeLogoUrl}" alt="Maple Client" width="28" height="28" style="display:block;width:28px;height:28px;border:0;outline:none;text-decoration:none;border-radius:4px;" />
                           </td>
                           <td valign="middle" style="padding-left:12px;">
                             <div style="font-size:15px;font-weight:800;letter-spacing:0.06em;color:#FFFFFF;text-transform:uppercase;line-height:1.2;">
@@ -159,9 +206,11 @@ export function renderOfficialMapleEmail(params: {
                   Hello <strong style="color:#0F172A;">${safeGreeting}</strong>,
                 </p>
 
-                <p style="margin:0 0 24px 0;font-size:15px;line-height:1.6;color:#334155;">
+                <p style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#334155;">
                   ${safeIntro}
                 </p>
+
+                ${params.detailBlockHtml ?? ''}
 
                 ${
                   safeCtaUrl && safeCtaLabel
@@ -176,8 +225,6 @@ export function renderOfficialMapleEmail(params: {
                       </table>`
                     : ''
                 }
-
-                ${params.detailBlockHtml ?? ''}
 
                 ${
                   safeExpiry
@@ -234,7 +281,8 @@ export async function sendVerificationEmail(
   config: ServerConfig,
   params: {to: string; handle: string; token: string; baseUrl: string},
 ): Promise<EmailSendResult> {
-  const verifyUrl = `${params.baseUrl}/account?verify_token=${encodeURIComponent(params.token)}`;
+  const baseUrl = params.baseUrl.replace(/\/+$/, '');
+  const verifyUrl = `${baseUrl}/account?verify_token=${encodeURIComponent(params.token)}`;
 
   return deliverEmail(config, {
     to: params.to,
@@ -256,6 +304,7 @@ export async function sendVerificationEmail(
       'Maple Client Account & Security Team · https://mapleclient.net · support@mapleclient.net',
     ].join('\n'),
     html: renderOfficialMapleEmail({
+      logoUrl: `${baseUrl}/favicon-64x64.png`,
       categoryLabel: 'Email Verification',
       headline: 'Verify your Maple Account email',
       greetingName: `@${params.handle}`,
@@ -274,7 +323,8 @@ export async function sendPasswordResetEmail(
   config: ServerConfig,
   params: {to: string; handle: string; token: string; baseUrl: string},
 ): Promise<EmailSendResult> {
-  const resetUrl = `${params.baseUrl}/account?reset_token=${encodeURIComponent(params.token)}`;
+  const baseUrl = params.baseUrl.replace(/\/+$/, '');
+  const resetUrl = `${baseUrl}/account?reset_token=${encodeURIComponent(params.token)}`;
 
   return deliverEmail(config, {
     to: params.to,
@@ -296,6 +346,7 @@ export async function sendPasswordResetEmail(
       'Maple Client Account & Security Team · https://mapleclient.net · support@mapleclient.net',
     ].join('\n'),
     html: renderOfficialMapleEmail({
+      logoUrl: `${baseUrl}/favicon-64x64.png`,
       categoryLabel: 'Account Security',
       headline: 'Reset your Maple Account password',
       greetingName: `@${params.handle}`,
@@ -323,6 +374,7 @@ export async function sendSupportTicketEmail(
     baseUrl: string;
   },
 ): Promise<{inboxSent: boolean; confirmationSent: boolean; provider: 'smtp' | 'unconfigured'}> {
+  const baseUrl = params.baseUrl.replace(/\/+$/, '');
   const safeName = escapeHtml(params.senderName);
   const safeEmail = escapeHtml(params.senderEmail);
   const safeCat = escapeHtml(params.category);
@@ -334,14 +386,15 @@ export async function sendSupportTicketEmail(
     to: config.email.supportInbox,
     replyTo: params.senderEmail,
     subject: `[Maple Support ${params.ticketId}] [${params.category}] ${params.subject}`,
-    previewUrl: `${params.baseUrl}/staff`,
+    previewUrl: `${baseUrl}/staff`,
     text: `New Maple Support Ticket ${params.ticketId}\nFrom: ${params.senderName} <${params.senderEmail}>\nMaple Handle: ${params.accountHandle ? `@${params.accountHandle}` : 'Guest'}\nCategory: ${params.category}\nSubject: ${params.subject}\n\n${params.message}`,
     html: renderOfficialMapleEmail({
+      logoUrl: `${baseUrl}/favicon-64x64.png`,
       categoryLabel: `Support Queue · ${params.ticketId}`,
       headline: `New Support Request (${params.ticketId})`,
       greetingName: 'Maple Support Staff',
       introParagraph: `${params.senderName} submitted a new request under ${params.category}. Reply directly to this email to reach ${params.senderEmail}.`,
-      detailBlockHtml: `<div style="margin:0 0 18px 0;padding:16px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:13px;line-height:1.6;color:#1E293B;">
+      detailBlockHtml: `<div style="margin:0 0 22px 0;padding:16px 18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:13px;line-height:1.6;color:#1E293B;">
         <div style="margin-bottom:8px;"><strong>From:</strong> ${safeName} (${safeEmail})</div>
         <div style="margin-bottom:8px;"><strong>Maple Handle:</strong> ${safeHandle}</div>
         <div style="margin-bottom:12px;"><strong>Category:</strong> ${safeCat} · <strong>Subject:</strong> ${safeSubj}</div>
@@ -356,19 +409,20 @@ export async function sendSupportTicketEmail(
     const confirmRes = await deliverEmail(config, {
       to: params.senderEmail,
       subject: `[Maple Support · ${params.ticketId}] We received your request`,
-      previewUrl: `${params.baseUrl}/support`,
+      previewUrl: `${baseUrl}/support`,
       text: `Hello ${params.senderName},\n\nWe received your support request (${params.ticketId}) under "${params.category}".\nSubject: ${params.subject}\n\nOur support team will reply to this email address shortly.`,
       html: renderOfficialMapleEmail({
+        logoUrl: `${baseUrl}/favicon-64x64.png`,
         categoryLabel: `Support Ticket · ${params.ticketId}`,
         headline: `We received your support request`,
         greetingName: params.senderName,
         introParagraph: `Thank you for contacting Maple Support. Your ticket (${params.ticketId}) under "${params.category}" is now in our staff queue, and we will reply directly to ${params.senderEmail}.`,
-        detailBlockHtml: `<div style="margin:0 0 18px 0;padding:14px 16px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:13px;line-height:1.5;color:#334155;">
+        detailBlockHtml: `<div style="margin:0 0 22px 0;padding:14px 16px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:13px;line-height:1.5;color:#334155;">
           <strong>Subject:</strong> ${safeSubj}<br />
           <strong>Ticket ID:</strong> <span style="font-family:'SFMono-Regular',Consolas,monospace;color:#0F172A;">${escapeHtml(params.ticketId)}</span>
         </div>`,
-        ctaLabel: 'View Support Center',
-        ctaUrl: `${params.baseUrl}/support`,
+        ctaLabel: 'View Ticket in Maple Support',
+        ctaUrl: `${baseUrl}/support`,
         securityNotice:
           'You can reply directly to this thread or check ticket status anytime while signed into your Maple Account.',
       }),
@@ -396,31 +450,41 @@ export async function sendSupportReplyEmail(
     staffHandle: string;
     baseUrl: string;
   },
+  customSender?: (payload: {
+    to: string;
+    subject: string;
+    html: string;
+    text: string;
+    previewUrl: string;
+  }) => Promise<EmailSendResult> | EmailSendResult,
 ): Promise<EmailSendResult> {
-  const safeReply = escapeHtml(params.replyMessage).replaceAll('\n', '<br />');
-  const safeStaff = escapeHtml(params.staffHandle);
-
-  return deliverEmail(config, {
+  const baseUrl = params.baseUrl.replace(/\/+$/, '');
+  const cleanReply = params.replyMessage.replace(/\r\n/g, '\n').trim();
+  const safeReply = escapeHtml(cleanReply).replaceAll('\n', '<br />');
+  const ticketSlug = params.ticketId.trim().replace(/^#/, '') || params.ticketId.trim();
+  const ticketUrl = `${baseUrl}/support/requests/${encodeURIComponent(ticketSlug)}`;
+  const mailPayload = {
     to: params.toEmail,
     subject: `Re: [Maple Support · ${params.ticketId}] ${params.subject}`,
-    previewUrl: `${params.baseUrl}/support`,
-    text: `Hello ${params.recipientName},\n\nReply from Maple Staff (@${params.staffHandle}) regarding ticket ${params.ticketId}:\n\n${params.replyMessage}`,
+    previewUrl: ticketUrl,
+    text: `Hello ${params.recipientName},\n\nYour support request (${params.ticketId}) has received a new reply from Maple Staff (@${params.staffHandle}).\n\n${cleanReply}\n\nView Ticket in Maple Support: ${ticketUrl}`,
     html: renderOfficialMapleEmail({
-      categoryLabel: `Support Update · ${params.ticketId}`,
-      headline: `Maple Support replied to your ticket`,
+      logoUrl: `${baseUrl}/favicon-64x64.png`,
+      categoryLabel: `Support Ticket · ${params.ticketId}`,
+      headline: `Re: [Maple Support · ${params.ticketId}] ${params.subject}`,
       greetingName: params.recipientName,
-      introParagraph: `Maple Staff (@${params.staffHandle}) posted an update on your ticket (${params.ticketId}):`,
-      detailBlockHtml: `<div style="margin:0 0 18px 0;padding:16px;background-color:#FFF7F2;border:1px solid #F4D3BE;border-radius:10px;font-size:14px;line-height:1.65;color:#1E293B;">
-        <div style="font-size:11px;font-weight:700;color:#9A3412;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px;">
-          Staff Response · @${safeStaff}
-        </div>
-        ${safeReply}
-      </div>`,
-      ctaLabel: 'Open Support Center',
-      ctaUrl: `${params.baseUrl}/support`,
-      securityNotice: 'Reply directly to this email if you need any further assistance.',
+      introParagraph: `Your support request (${params.ticketId}) has received a new reply from Maple Staff (@${params.staffHandle}).`,
+      detailBlockHtml: `<div data-maple-reply-box="true" style="margin:0 0 22px 0;padding:16px 18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:14px;line-height:1.65;color:#1E293B;">${safeReply}</div>`,
+      ctaLabel: 'View Ticket in Maple Support',
+      ctaUrl: ticketUrl,
+      securityNotice: 'Reply directly to this email or open your ticket in Maple Support if you need further assistance.',
     }),
-  });
+  };
+
+  if (customSender) {
+    return customSender(mailPayload);
+  }
+  return deliverEmail(config, mailPayload);
 }
 
 export async function sendSupportStatusUpdateEmail(
@@ -435,24 +499,28 @@ export async function sendSupportStatusUpdateEmail(
     baseUrl: string;
   },
 ): Promise<EmailSendResult> {
+  const baseUrl = params.baseUrl.replace(/\/+$/, '');
   const safeStatus = escapeHtml(params.status.replaceAll('_', ' '));
-  const safeNote = params.note ? escapeHtml(params.note).replaceAll('\n', '<br />') : '';
+  const safeNote = params.note ? escapeHtml(params.note.replace(/\r\n/g, '\n').trim()).replaceAll('\n', '<br />') : '';
+  const ticketSlug = params.ticketId.trim().replace(/^#/, '') || params.ticketId.trim();
+  const ticketUrl = `${baseUrl}/support/requests/${encodeURIComponent(ticketSlug)}`;
 
   return deliverEmail(config, {
     to: params.toEmail,
     subject: `[Maple Support · ${params.ticketId}] Status updated to ${params.status.replaceAll('_', ' ')}`,
-    previewUrl: `${params.baseUrl}/support`,
-    text: `Hello ${params.recipientName},\n\nYour Maple Support ticket ${params.ticketId} (${params.subject}) is now marked "${params.status.replaceAll('_', ' ')}".${params.note ? `\n\n${params.note}` : ''}\n\nVisit ${params.baseUrl}/support to review the conversation or submit satisfaction feedback.`,
+    previewUrl: ticketUrl,
+    text: `Hello ${params.recipientName},\n\nYour Maple Support ticket ${params.ticketId} (${params.subject}) is now marked "${params.status.replaceAll('_', ' ')}".${params.note ? `\n\n${params.note}` : ''}\n\nVisit ${ticketUrl} to review the conversation or submit satisfaction feedback.`,
     html: renderOfficialMapleEmail({
-      categoryLabel: `Ticket ${params.ticketId}`,
+      logoUrl: `${baseUrl}/favicon-64x64.png`,
+      categoryLabel: `Support Ticket · ${params.ticketId}`,
       headline: `Support ticket status: ${safeStatus}`,
       greetingName: params.recipientName,
       introParagraph: `Your Maple Support ticket (${params.ticketId}) has been updated to "${safeStatus}".`,
       detailBlockHtml: safeNote
-        ? `<div style="margin:0 0 18px 0;padding:16px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:14px;line-height:1.6;color:#1E293B;">${safeNote}</div>`
+        ? `<div style="margin:0 0 22px 0;padding:16px 18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:14px;line-height:1.6;color:#1E293B;">${safeNote}</div>`
         : undefined,
-      ctaLabel: 'Open Ticket Portal',
-      ctaUrl: `${params.baseUrl}/support`,
+      ctaLabel: 'View Ticket in Maple Support',
+      ctaUrl: ticketUrl,
       securityNotice:
         'If your ticket is resolved, you can rate your support experience directly on the ticket page.',
     }),

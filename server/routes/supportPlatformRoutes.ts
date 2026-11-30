@@ -1322,6 +1322,7 @@ export function registerSupportPlatformRoutes(
       try {
         const body = (req.body ?? {}) as {
           id?: unknown;
+          slug?: unknown;
           name?: unknown;
           description?: unknown;
           defaultCategorySlug?: unknown;
@@ -1331,16 +1332,23 @@ export function registerSupportPlatformRoutes(
           res.status(400).json({error: 'Team name is required.'});
           return;
         }
-        await upsertTeam(db, req.supportStaff!, {
-          id: typeof body.id === 'string' ? body.id : undefined,
+        const result = await upsertTeam(db, req.supportStaff!, {
+          id: typeof body.id === 'string' && body.id.trim() ? body.id : undefined,
+          slug: typeof body.slug === 'string' && body.slug.trim() ? body.slug : undefined,
           name: body.name,
           description: typeof body.description === 'string' ? body.description : '',
           defaultCategorySlug:
-            typeof body.defaultCategorySlug === 'string' ? body.defaultCategorySlug : null,
+            typeof body.defaultCategorySlug === 'string' && body.defaultCategorySlug.trim()
+              ? body.defaultCategorySlug
+              : null,
           isActive: body.isActive !== false,
         });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
         const data = await getAdminBootstrapData(db, emailConfigStatus);
-        res.json({teams: data.teams});
+        res.json({id: result.id, teams: data.teams});
       } catch (error) {
         console.error('Admin team save error:', error);
         res.status(500).json({error: 'Unable to save team.'});
@@ -1356,9 +1364,34 @@ export function registerSupportPlatformRoutes(
     requirePerm('admin.teams'),
     async (req: SupportAuthedRequest, res: Response) => {
       try {
-        await deleteTeam(db, req.supportStaff!, paramStr(req.params.id));
+        const body = (req.body ?? {}) as {
+          reassignTeamId?: unknown;
+          unassignAgents?: unknown;
+        };
+        const result = await deleteTeam(db, req.supportStaff!, paramStr(req.params.id), {
+          reassignTeamId:
+            typeof body.reassignTeamId === 'string' && body.reassignTeamId.trim()
+              ? body.reassignTeamId.trim()
+              : null,
+          unassignAgents: body.unassignAgents === true,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({
+            error: result.error,
+            code: 'code' in result ? result.code : undefined,
+            dependencies: 'dependencies' in result ? result.dependencies : undefined,
+          });
+          return;
+        }
         const data = await getAdminBootstrapData(db, emailConfigStatus);
-        res.json({teams: data.teams});
+        res.json({
+          mode: result.mode,
+          message: result.message,
+          dependencies: result.dependencies,
+          teams: data.teams,
+          categories: data.categories,
+          subcategories: data.subcategories,
+        });
       } catch (error) {
         console.error('Admin team delete error:', error);
         res.status(500).json({error: 'Unable to delete team.'});
@@ -1388,18 +1421,25 @@ export function registerSupportPlatformRoutes(
           res.status(400).json({error: 'Category name is required.'});
           return;
         }
-        await upsertCategory(db, req.supportStaff!, {
-          id: typeof body.id === 'string' ? body.id : undefined,
-          slug: typeof body.slug === 'string' ? body.slug : undefined,
+        const result = await upsertCategory(db, req.supportStaff!, {
+          id: typeof body.id === 'string' && body.id.trim() ? body.id : undefined,
+          slug: typeof body.slug === 'string' && body.slug.trim() ? body.slug : undefined,
           name: body.name,
           description: typeof body.description === 'string' ? body.description : '',
           iconName: typeof body.iconName === 'string' ? body.iconName : undefined,
-          defaultTeamId: typeof body.defaultTeamId === 'string' ? body.defaultTeamId : null,
+          defaultTeamId:
+            typeof body.defaultTeamId === 'string' && body.defaultTeamId.trim()
+              ? body.defaultTeamId
+              : null,
           sortOrder: typeof body.sortOrder === 'number' ? body.sortOrder : undefined,
           isActive: body.isActive !== false,
         });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
         const data = await getAdminBootstrapData(db, emailConfigStatus);
-        res.json({categories: data.categories});
+        res.json({id: result.id, categories: data.categories});
       } catch (error) {
         console.error('Admin category save error:', error);
         res.status(500).json({error: 'Unable to save category.'});
@@ -1415,9 +1455,20 @@ export function registerSupportPlatformRoutes(
     requirePerm('admin.categories'),
     async (req: SupportAuthedRequest, res: Response) => {
       try {
-        await deleteCategory(db, req.supportStaff!, paramStr(req.params.id));
+        const result = await deleteCategory(db, req.supportStaff!, paramStr(req.params.id));
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
         const data = await getAdminBootstrapData(db, emailConfigStatus);
-        res.json({categories: data.categories, subcategories: data.subcategories});
+        res.json({
+          mode: result.mode,
+          message: result.message,
+          ticketCount: result.ticketCount,
+          categories: data.categories,
+          subcategories: data.subcategories,
+          customFields: data.customFields,
+        });
       } catch (error) {
         console.error('Admin category delete error:', error);
         res.status(500).json({error: 'Unable to delete category.'});
@@ -1436,6 +1487,7 @@ export function registerSupportPlatformRoutes(
         const body = (req.body ?? {}) as {
           id?: unknown;
           categoryId?: unknown;
+          slug?: unknown;
           name?: unknown;
           description?: unknown;
           defaultPriority?: unknown;
@@ -1444,25 +1496,33 @@ export function registerSupportPlatformRoutes(
           sortOrder?: unknown;
           isActive?: unknown;
         };
-        if (typeof body.categoryId !== 'string' || typeof body.name !== 'string' || !body.name.trim()) {
+        if (typeof body.categoryId !== 'string' || !body.categoryId.trim() || typeof body.name !== 'string' || !body.name.trim()) {
           res.status(400).json({error: 'categoryId and subcategory name are required.'});
           return;
         }
-        await upsertSubcategory(db, req.supportStaff!, {
-          id: typeof body.id === 'string' ? body.id : undefined,
+        const result = await upsertSubcategory(db, req.supportStaff!, {
+          id: typeof body.id === 'string' && body.id.trim() ? body.id : undefined,
           categoryId: body.categoryId,
+          slug: typeof body.slug === 'string' && body.slug.trim() ? body.slug : undefined,
           name: body.name,
           description: typeof body.description === 'string' ? body.description : '',
           defaultPriority: typeof body.defaultPriority === 'string' ? body.defaultPriority : 'normal',
-          defaultTeamId: typeof body.defaultTeamId === 'string' ? body.defaultTeamId : null,
+          defaultTeamId:
+            typeof body.defaultTeamId === 'string' && body.defaultTeamId.trim()
+              ? body.defaultTeamId
+              : null,
           requiredFields: Array.isArray(body.requiredFields)
             ? body.requiredFields.filter((f): f is string => typeof f === 'string')
             : [],
           sortOrder: typeof body.sortOrder === 'number' ? body.sortOrder : undefined,
           isActive: body.isActive !== false,
         });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
         const data = await getAdminBootstrapData(db, emailConfigStatus);
-        res.json({subcategories: data.subcategories});
+        res.json({id: result.id, subcategories: data.subcategories});
       } catch (error) {
         console.error('Admin subcategory save error:', error);
         res.status(500).json({error: 'Unable to save subcategory.'});
@@ -1478,9 +1538,19 @@ export function registerSupportPlatformRoutes(
     requirePerm('admin.categories'),
     async (req: SupportAuthedRequest, res: Response) => {
       try {
-        await deleteSubcategory(db, req.supportStaff!, paramStr(req.params.id));
+        const result = await deleteSubcategory(db, req.supportStaff!, paramStr(req.params.id));
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
         const data = await getAdminBootstrapData(db, emailConfigStatus);
-        res.json({subcategories: data.subcategories});
+        res.json({
+          mode: result.mode,
+          message: result.message,
+          ticketCount: result.ticketCount,
+          subcategories: data.subcategories,
+          customFields: data.customFields,
+        });
       } catch (error) {
         console.error('Admin subcategory delete error:', error);
         res.status(500).json({error: 'Unable to delete subcategory.'});
@@ -1507,6 +1577,7 @@ export function registerSupportPlatformRoutes(
           categoryId?: unknown;
           subcategoryId?: unknown;
           required?: unknown;
+          validation?: unknown;
           sortOrder?: unknown;
           isActive?: unknown;
         };
@@ -1518,8 +1589,8 @@ export function registerSupportPlatformRoutes(
         const fieldType = validTypes.includes(body.fieldType as (typeof validTypes)[number])
           ? (body.fieldType as (typeof validTypes)[number])
           : 'text';
-        await upsertCustomField(db, req.supportStaff!, {
-          id: typeof body.id === 'string' ? body.id : undefined,
+        const result = await upsertCustomField(db, req.supportStaff!, {
+          id: typeof body.id === 'string' && body.id.trim() ? body.id : undefined,
           fieldKey: body.fieldKey,
           label: body.label,
           fieldType,
@@ -1528,14 +1599,26 @@ export function registerSupportPlatformRoutes(
           options: Array.isArray(body.options)
             ? (body.options as {value: string; label: string}[])
             : [],
-          categoryId: typeof body.categoryId === 'string' ? body.categoryId : null,
-          subcategoryId: typeof body.subcategoryId === 'string' ? body.subcategoryId : null,
+          categoryId:
+            typeof body.categoryId === 'string' && body.categoryId.trim() ? body.categoryId : null,
+          subcategoryId:
+            typeof body.subcategoryId === 'string' && body.subcategoryId.trim()
+              ? body.subcategoryId
+              : null,
           required: Boolean(body.required),
+          validation:
+            body.validation && typeof body.validation === 'object'
+              ? (body.validation as {minLength?: number; maxLength?: number; pattern?: string})
+              : undefined,
           sortOrder: typeof body.sortOrder === 'number' ? body.sortOrder : 10,
           isActive: body.isActive !== false,
         });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
         const data = await getAdminBootstrapData(db, emailConfigStatus);
-        res.json({customFields: data.customFields});
+        res.json({id: result.id, customFields: data.customFields, subcategories: data.subcategories});
       } catch (error) {
         console.error('Admin custom field save error:', error);
         res.status(500).json({error: 'Unable to save custom field.'});
@@ -1551,9 +1634,19 @@ export function registerSupportPlatformRoutes(
     requirePerm('admin.fields'),
     async (req: SupportAuthedRequest, res: Response) => {
       try {
-        await deleteCustomField(db, req.supportStaff!, paramStr(req.params.id));
+        const result = await deleteCustomField(db, req.supportStaff!, paramStr(req.params.id));
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
         const data = await getAdminBootstrapData(db, emailConfigStatus);
-        res.json({customFields: data.customFields});
+        res.json({
+          mode: result.mode,
+          message: result.message,
+          ticketRefCount: result.ticketRefCount,
+          customFields: data.customFields,
+          subcategories: data.subcategories,
+        });
       } catch (error) {
         console.error('Admin custom field delete error:', error);
         res.status(500).json({error: 'Unable to delete custom field.'});
@@ -1730,7 +1823,7 @@ export function registerSupportPlatformRoutes(
     requirePerm('admin.templates'),
     async (req: SupportAuthedRequest, res: Response) => {
       try {
-        const body = (req.body ?? {}) as {templateKey?: unknown; toEmail?: unknown};
+        const body = (req.body ?? {}) as {templateKey?: unknown; toEmail?: unknown; replyMessage?: unknown};
         const templateKey = typeof body.templateKey === 'string' ? body.templateKey : '';
         const toEmail =
           typeof body.toEmail === 'string' && body.toEmail.trim()
@@ -1748,6 +1841,10 @@ export function registerSupportPlatformRoutes(
           res.status(404).json({error: 'Email template not found.'});
           return;
         }
+        const sampleReply =
+          typeof body.replyMessage === 'string' && body.replyMessage.trim()
+            ? body.replyMessage.trim()
+            : 'Thanks for reaching out!\n\nWe checked your Maple account telemetry and confirmed your sync is back online. Please restart Maple Launcher once and reply here if anything else comes up.';
         const dispatch = await sendSupportTemplateEmail(db, config, {
           templateKey: templateKey as SupportTemplateKey,
           ticketId: '#1',
@@ -1759,15 +1856,15 @@ export function registerSupportPlatformRoutes(
             ticket_subject: 'Test Maple Support Notification',
             ticket_status: 'open',
             agent_name: `@${req.supportStaff!.handle}`,
-            reply_message: 'This is a sample reply triggered from Maple Support Admin Email Templates.',
-            ticket_url: `${config.appUrl}/support/requests`,
-            csat_url: `${config.appUrl}/support/requests`,
-            csat_survey_url: `${config.appUrl}/support/requests`,
+            reply_message: sampleReply,
+            ticket_url: `${config.appUrl}/support/requests/1`,
+            csat_url: `${config.appUrl}/support/requests/1#csat`,
+            csat_survey_url: `${config.appUrl}/support/requests/1#csat`,
             category_name: 'Account Support',
             priority: 'normal',
           },
-          ctaLabel: 'Open Maple Support',
-          ctaUrl: `${config.appUrl}/support`,
+          ctaLabel: 'View Ticket in Maple Support',
+          ctaUrl: `${config.appUrl}/support/requests/1`,
           hook: supportTemplateHooks?.onTemplateEmail,
         });
         await logAdminAction(db, req.supportStaff!, 'email_template_test_sent', 'support_email_template', templateKey, {
@@ -1775,7 +1872,14 @@ export function registerSupportPlatformRoutes(
           status: dispatch.status,
         });
         const data = await getAdminBootstrapData(db, emailConfigStatus);
-        res.json({status: dispatch.status, logId: dispatch.logId, emailLogs: data.emailLogs});
+        res.json({
+          status: dispatch.status,
+          logId: dispatch.logId,
+          subject: dispatch.subject,
+          previewHtml: dispatch.html,
+          previewText: dispatch.text,
+          emailLogs: data.emailLogs,
+        });
       } catch (error) {
         console.error('Admin test email error:', error);
         res.status(500).json({error: 'Unable to dispatch test email.'});

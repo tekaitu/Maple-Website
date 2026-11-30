@@ -8,6 +8,7 @@ import {runMigrations} from '../server/db/migrations.ts';
 import {processScheduledSupportWorkflows} from '../server/services/supportEngine.ts';
 import {ensureSupportSeeded} from '../server/services/supportSeed.ts';
 import {sendSupportTemplateEmail} from '../server/services/supportMailer.ts';
+import {sendSupportReplyEmail} from '../server/services/mailer.ts';
 import {acquireSupportCronLock, releaseSupportCronLock} from '../server/services/supportEngine.ts';
 import type {MapleDatabase, SqlParam} from '../server/db/client.ts';
 
@@ -1410,5 +1411,577 @@ test('Seeded KB articles start with zero views/votes and migration 0013 resets a
     await db.close();
   }
 });
+
+test('Support reply email renders ONLY agent reply in gray box, uses Maple logo asset, and preserves full layout', async () => {
+  const cfg = buildSupportTestConfig();
+  const db = createDatabase(cfg);
+  try {
+    await runMigrations(db);
+    await ensureSupportSeeded(db);
+
+    // Simulate legacy bloated template row and re-verify migration 0014 cleans it up
+    await db.execute(
+      `UPDATE support_email_templates
+       SET body_template = 'Hello {{customer_name}},\n\n{{agent_name}} replied to your ticket:\n\n"{{reply_message}}"\n\nYou can view the full conversation at:\n{{ticket_url}}'
+       WHERE template_key = 'agent_public_reply'`,
+    );
+    await db.execute(`DELETE FROM schema_migrations WHERE version = '0014'`);
+    await runMigrations(db);
+
+    const cleanedTpl = await db.queryOne<{body_template: string}>(
+      `SELECT body_template FROM support_email_templates WHERE template_key = 'agent_public_reply'`,
+    );
+    assert.equal(cleanedTpl?.body_template, '{{reply_message}}');
+
+    const capturedTemplates: {
+      templateKey: string;
+      subject: string;
+      html: string;
+      text: string;
+    }[] = [];
+
+    const {app} = await createMapleApp({
+      config: cfg,
+      db,
+      skipFrontend: true,
+      supportTemplateHooks: {
+        onTemplateEmail: async (info) => {
+          capturedTemplates.push({
+            templateKey: info.templateKey,
+            subject: info.subject,
+            html: info.html ?? '',
+            text: info.text,
+          });
+          return {sent: true, provider: 'smtp'};
+        },
+      },
+    });
+
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const adminJar = new CookieJar();
+      const customerJar = new CookieJar();
+
+      await apiFetch(base, adminJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'EmailAdmin',
+          email: 'supportadmin@mapleclient.net',
+          password: 'AdminPassword!123',
+        }),
+      });
+      await apiFetch(base, customerJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'EmailCustomer',
+          email: 'emailcust@example.com',
+          password: 'CustPassword!123',
+        }),
+      });
+
+      const createRes = await apiFetch(base, customerJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'EmailCustomer',
+          senderEmail: 'emailcust@example.com',
+          category: 'account-support',
+          subject: 'Need assistance linking account',
+          description: 'Please check my account status when you have a moment.',
+        }),
+      });
+      assert.equal(createRes.status, 201);
+      const ticketId = (createRes.json.ticket as {id: string}).id;
+
+      // Agent replies with a multiline message containing HTML characters
+      const rawAgentReply = 'Hi there! Line one of the fix.\n\nSecond line with <script>safe</script> & details.';
+      const replyRes = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/support/agent/tickets/${encodeURIComponent(ticketId)}/reply`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            visibility: 'public',
+            body: rawAgentReply,
+          }),
+        },
+      );
+      assert.equal(replyRes.status, 200);
+
+      const replyDispatch = capturedTemplates.find((c) => c.templateKey === 'agent_public_reply');
+      assert.ok(replyDispatch, 'agent_public_reply should be dispatched');
+
+      // Also test Admin Test Email endpoint output
+      const testRes = await apiFetch(base, adminJar, '/api/v1/support/admin/email-templates/test', {
+        method: 'POST',
+        body: JSON.stringify({
+          templateKey: 'agent_public_reply',
+          toEmail: 'emailcust@example.com',
+          replyMessage: rawAgentReply,
+        }),
+      });
+      assert.equal(testRes.status, 200);
+      const previewHtml = String(testRes.json.previewHtml ?? '');
+      assert.ok(previewHtml.length > 200);
+
+      for (const html of [replyDispatch.html, previewHtml]) {
+        // 1. Uses real Maple logo asset, NOT orange 'M' badge
+        assert.match(html, /<img[^>]+src="http:\/\/127\.0\.0\.1:3000\/favicon-64x64\.png"/);
+        assert.doesNotMatch(html, />\s*M\s*<\/div>/);
+
+        // 2. Gray reply box exists and contains ONLY escaped multiline reply
+        const boxMatch = html.match(/<div data-maple-reply-box="true"[^>]*>([\s\S]*?)<\/div>/);
+        assert.ok(boxMatch, 'Gray reply box must be rendered');
+        const boxInner = boxMatch[1];
+        assert.ok(boxInner.includes('Hi there! Line one of the fix.<br /><br />Second line with &lt;script&gt;safe&lt;/script&gt; &amp; details.'));
+        assert.doesNotMatch(boxInner, /Hello/i);
+        assert.doesNotMatch(boxInner, /EmailCustomer|@EmailAdmin/i);
+        assert.doesNotMatch(boxInner, /support request has been updated/i);
+        assert.doesNotMatch(boxInner, /View Ticket in Maple Support/i);
+        assert.doesNotMatch(boxInner, /Ticket #/i);
+        assert.doesNotMatch(boxInner, /<script>/i);
+
+        // Reply text appears exactly once in the email
+        assert.equal(html.split('Line one of the fix.').length - 1, 1);
+
+        // 3. Correct outer section ordering
+        const idxLogo = html.indexOf('/favicon-64x64.png');
+        const idxSubject = html.indexOf('<h1');
+        const idxGreeting = html.indexOf('Hello <strong');
+        const idxNotice = html.indexOf('has received a new reply');
+        const idxBox = html.indexOf('data-maple-reply-box="true"');
+        const idxButton = html.indexOf('View Ticket in Maple Support');
+        const idxFallback = html.indexOf('Button not working? Copy and paste this link:');
+        const idxSecurity = html.indexOf('You can reply directly in Maple Support');
+
+        assert.ok(idxLogo > -1 && idxLogo < idxSubject);
+        assert.ok(idxSubject < idxGreeting);
+        assert.ok(idxGreeting < idxNotice);
+        assert.ok(idxNotice < idxBox);
+        assert.ok(idxBox < idxButton);
+        assert.ok(idxButton < idxFallback);
+        assert.ok(idxFallback < idxSecurity);
+      }
+
+      // Non-reply events (e.g. ticket_created) still dispatch cleanly
+      const createdDispatch = capturedTemplates.find((c) => c.templateKey === 'ticket_created');
+      assert.ok(createdDispatch && createdDispatch.html.includes('View Ticket in Maple Support'));
+
+      // Direct helper sendSupportReplyEmail also obeys gray-box rule
+      let directHtml = '';
+      await sendSupportReplyEmail(
+        cfg,
+        {
+          toEmail: 'direct@example.com',
+          recipientName: 'DirectPlayer',
+          ticketId: '#42',
+          subject: 'Direct helper check',
+          staffHandle: 'DirectMod',
+          replyMessage: 'Direct line 1\nDirect line 2',
+          baseUrl: 'http://127.0.0.1:3000',
+        },
+        async (p) => {
+          directHtml = p.html;
+          return {sent: true, provider: 'smtp'};
+        },
+      );
+      const directBox = directHtml.match(/<div data-maple-reply-box="true"[^>]*>([\s\S]*?)<\/div>/);
+      assert.ok(directBox);
+      assert.equal(directBox[1].trim(), 'Direct line 1<br />Direct line 2');
+      assert.ok(directHtml.includes('/favicon-64x64.png'));
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  } finally {
+    await db.close();
+  }
+});
+
+test('Support Admin CRUD: Edit & safe-delete Teams (with agent handling), Categories, Subcategories, Dynamic Fields & customer form sync', async () => {
+  const cfg = buildSupportTestConfig();
+  const db = createDatabase(cfg);
+  try {
+    await runMigrations(db);
+    await ensureSupportSeeded(db);
+
+    const {app} = await createMapleApp({config: cfg, db, skipFrontend: true});
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const adminJar = new CookieJar();
+      const agentJar = new CookieJar();
+      const custJar = new CookieJar();
+
+      await apiFetch(base, adminJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'CrudAdmin',
+          email: 'supportadmin@mapleclient.net',
+          password: 'AdminPassword!123',
+        }),
+      });
+      const agentReg = await apiFetch(base, agentJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'CrudAgent',
+          email: 'crudagent@example.com',
+          password: 'AgentPassword!123',
+        }),
+      });
+      const agentUserId = (agentReg.json.account as {id: string}).id;
+
+      await apiFetch(base, custJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'CrudCustomer',
+          email: 'crudcust@example.com',
+          password: 'CustPassword!123',
+        }),
+      });
+
+      // Unauthenticated / non-admin cannot access admin CRUD
+      const forbiddenDelete = await apiFetch(base, custJar, '/api/v1/support/admin/teams/team_general', {
+        method: 'DELETE',
+      });
+      assert.equal(forbiddenDelete.status, 403);
+
+      // A. Support Teams: Create, Edit, Handle Agents Before Safe Delete / Archive
+      const tCreate = await apiFetch(base, adminJar, '/api/v1/support/admin/teams', {
+        method: 'PUT',
+        body: JSON.stringify({name: 'QA Triage Squad', description: 'Initial QA team'}),
+      });
+      assert.equal(tCreate.status, 200);
+      const teamId = String(tCreate.json.id);
+
+      const tBackup = await apiFetch(base, adminJar, '/api/v1/support/admin/teams', {
+        method: 'PUT',
+        body: JSON.stringify({name: 'Escalation Backup', description: 'Backup team'}),
+      });
+      const backupTeamId = String(tBackup.json.id);
+
+      const tEdit = await apiFetch(base, adminJar, '/api/v1/support/admin/teams', {
+        method: 'PUT',
+        body: JSON.stringify({
+          id: teamId,
+          name: 'QA Triage Unit',
+          description: 'Updated QA triage unit',
+          defaultCategorySlug: 'technical-support',
+          isActive: true,
+        }),
+      });
+      assert.equal(tEdit.status, 200);
+      const editedTeam = (tEdit.json.teams as {id: string; name: string; defaultCategorySlug?: string}[]).find(
+        (t) => t.id === teamId,
+      );
+      assert.equal(editedTeam?.name, 'QA Triage Unit');
+      assert.equal(editedTeam?.defaultCategorySlug, 'technical-support');
+
+      // Assign agent to teamId
+      const assignAgent = await apiFetch(base, adminJar, '/api/v1/support/admin/staff', {
+        method: 'PUT',
+        body: JSON.stringify({
+          userIdentifier: 'CrudAgent',
+          roleSlug: 'support_agent',
+          teamId,
+          isActive: true,
+        }),
+      });
+      assert.equal(assignAgent.status, 200);
+
+      // Deleting a team with assigned agents MUST return 409 TEAM_HAS_AGENTS unless reassigned/unassigned
+      const blockedDelete = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/support/admin/teams/${encodeURIComponent(teamId)}`,
+        {method: 'DELETE'},
+      );
+      assert.equal(blockedDelete.status, 409);
+      assert.equal(blockedDelete.json.code, 'TEAM_HAS_AGENTS');
+
+      // B. Support Categories + C. Subcategories + D. Dynamic Form Fields
+      const cCreate = await apiFetch(base, adminJar, '/api/v1/support/admin/categories', {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: 'Modpack Compatibility',
+          description: 'Compatibility issues',
+          defaultTeamId: teamId,
+          sortOrder: 5,
+        }),
+      });
+      assert.equal(cCreate.status, 200);
+      const catId = String(cCreate.json.id);
+
+      const cEdit = await apiFetch(base, adminJar, '/api/v1/support/admin/categories', {
+        method: 'PUT',
+        body: JSON.stringify({
+          id: catId,
+          name: 'Modpack & Shader Compatibility',
+          description: 'Updated compatibility description',
+          defaultTeamId: teamId,
+          sortOrder: 3,
+        }),
+      });
+      assert.equal(cEdit.status, 200);
+
+      const sCreate = await apiFetch(base, adminJar, '/api/v1/support/admin/subcategories', {
+        method: 'PUT',
+        body: JSON.stringify({
+          categoryId: catId,
+          name: 'Shader Pack Issue',
+          description: 'Shader compilation issue',
+          defaultPriority: 'high',
+        }),
+      });
+      assert.equal(sCreate.status, 200);
+      const subId = String(sCreate.json.id);
+
+      const fSelectCreate = await apiFetch(base, adminJar, '/api/v1/support/admin/custom-fields', {
+        method: 'PUT',
+        body: JSON.stringify({
+          fieldKey: 'shader_loader',
+          label: 'Shader Loader',
+          fieldType: 'select',
+          options: [{value: 'iris', label: 'Iris'}],
+          categoryId: catId,
+          subcategoryId: subId,
+          required: true,
+        }),
+      });
+      assert.equal(fSelectCreate.status, 200);
+      const fldSelectId = String(fSelectCreate.json.id);
+
+      // Edit custom field options, label, and validation
+      const fSelectEdit = await apiFetch(base, adminJar, '/api/v1/support/admin/custom-fields', {
+        method: 'PUT',
+        body: JSON.stringify({
+          id: fldSelectId,
+          fieldKey: 'shader_loader',
+          label: 'Graphics / Shader Loader',
+          fieldType: 'select',
+          options: [
+            {value: 'iris', label: 'Iris Shaders'},
+            {value: 'sodium', label: 'Sodium Core'},
+          ],
+          categoryId: catId,
+          subcategoryId: subId,
+          required: true,
+        }),
+      });
+      assert.equal(fSelectEdit.status, 200);
+
+      const fTextCreate = await apiFetch(base, adminJar, '/api/v1/support/admin/custom-fields', {
+        method: 'PUT',
+        body: JSON.stringify({
+          fieldKey: 'shader_build_code',
+          label: 'Shader Build Code',
+          fieldType: 'text',
+          categoryId: catId,
+          required: true,
+          validation: {minLength: 4, maxLength: 20, pattern: '^MAP-[0-9]+$'},
+        }),
+      });
+      assert.equal(fTextCreate.status, 200);
+      const fldTextId = String(fTextCreate.json.id);
+
+      // Edit subcategory & bind requiredFields
+      const sEdit = await apiFetch(base, adminJar, '/api/v1/support/admin/subcategories', {
+        method: 'PUT',
+        body: JSON.stringify({
+          id: subId,
+          categoryId: catId,
+          name: 'Iris & Shader Pack Crash',
+          description: 'Updated shader subcategory',
+          defaultPriority: 'urgent',
+          requiredFields: ['shader_loader', 'shader_build_code'],
+        }),
+      });
+      assert.equal(sEdit.status, 200);
+
+      // Customer public config reflects updated category, subcategory, and custom fields
+      const pubCfg = await apiFetch(base, custJar, '/api/v1/support/config');
+      assert.equal(pubCfg.status, 200);
+      const pubCats = pubCfg.json.categories as {id: string; name: string}[];
+      const pubSubs = pubCfg.json.subcategories as {id: string; name: string; defaultPriority: string}[];
+      const pubFields = pubCfg.json.customFields as {
+        id: string;
+        fieldKey: string;
+        label: string;
+        validation?: {minLength?: number; pattern?: string};
+      }[];
+      assert.equal(pubCats.find((c) => c.id === catId)?.name, 'Modpack & Shader Compatibility');
+      assert.equal(pubSubs.find((s) => s.id === subId)?.name, 'Iris & Shader Pack Crash');
+      const liveSelect = pubFields.find((f) => f.id === fldSelectId);
+      const liveText = pubFields.find((f) => f.id === fldTextId);
+      assert.equal(liveSelect?.label, 'Graphics / Shader Loader');
+      assert.equal(liveText?.validation?.pattern, '^MAP-[0-9]+$');
+
+      // Validation rejects invalid pattern / option on customer ticket submission
+      const invalidTicket = await apiFetch(base, custJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'CrudCustomer',
+          senderEmail: 'crudcust@example.com',
+          category: 'modpack-shader-compatibility',
+          subcategoryId: subId,
+          subject: 'Testing dynamic field validation',
+          description: 'Testing pattern rejection on customer ticket creation.',
+          dynamicFields: {
+            shader_loader: 'iris',
+            shader_build_code: 'BADCODE',
+          },
+        }),
+      });
+      assert.equal(invalidTicket.status, 400);
+
+      // Valid submission succeeds & binds ticket to teamId, category, subcategory, and dynamicFields
+      const validTicket = await apiFetch(base, custJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'CrudCustomer',
+          senderEmail: 'crudcust@example.com',
+          category: 'modpack-shader-compatibility',
+          subcategoryId: subId,
+          subject: 'Shader crash on Iris load',
+          description: 'Full shader crash reproducer with valid dynamic fields.',
+          dynamicFields: {
+            shader_loader: 'iris',
+            shader_build_code: 'MAP-4021',
+          },
+        }),
+      });
+      assert.equal(validTicket.status, 201);
+      const ticketId = (validTicket.json.ticket as {id: string}).id;
+
+      // Safe Delete Team with Reassignment to backupTeamId:
+      // Team was assigned to the open ticket, so it archives (mode: 'archived') while reassigning agent & open ticket to backupTeamId!
+      const deleteTeamRes = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/support/admin/teams/${encodeURIComponent(teamId)}`,
+        {
+          method: 'DELETE',
+          body: JSON.stringify({reassignTeamId: backupTeamId}),
+        },
+      );
+      assert.equal(deleteTeamRes.status, 200);
+      assert.equal(deleteTeamRes.json.mode, 'archived');
+
+      const staffRow = await db.queryOne<{team_id: string | null}>(
+        `SELECT team_id FROM support_staff_members WHERE user_id = $1`,
+        [agentUserId],
+      );
+      assert.equal(staffRow?.team_id, backupTeamId);
+
+      // Unused team deletes cleanly with mode: 'deleted'
+      const unusedTeam = await apiFetch(base, adminJar, '/api/v1/support/admin/teams', {
+        method: 'PUT',
+        body: JSON.stringify({name: 'Disposable Temp Team', description: 'No tickets'}),
+      });
+      const unusedTeamDel = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/support/admin/teams/${encodeURIComponent(String(unusedTeam.json.id))}`,
+        {method: 'DELETE'},
+      );
+      assert.equal(unusedTeamDel.status, 200);
+      assert.equal(unusedTeamDel.json.mode, 'deleted');
+
+      // Delete used dynamic field -> archives safely, customer config hides it, ticket detail retains dynamicFields
+      const delFieldRes = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/support/admin/custom-fields/${encodeURIComponent(fldTextId)}`,
+        {method: 'DELETE'},
+      );
+      assert.equal(delFieldRes.status, 200);
+      assert.equal(delFieldRes.json.mode, 'archived');
+
+      // Delete used subcategory & category -> both archive cleanly instead of breaking historical ticket
+      const delSubRes = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/support/admin/subcategories/${encodeURIComponent(subId)}`,
+        {method: 'DELETE'},
+      );
+      assert.equal(delSubRes.status, 200);
+      assert.equal(delSubRes.json.mode, 'archived');
+
+      const delCatRes = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/support/admin/categories/${encodeURIComponent(catId)}`,
+        {method: 'DELETE'},
+      );
+      assert.equal(delCatRes.status, 200);
+      assert.equal(delCatRes.json.mode, 'archived');
+
+      // Verify customer config hides archived records
+      const pubAfter = await apiFetch(base, custJar, '/api/v1/support/config');
+      assert.ok(!(pubAfter.json.categories as {id: string}[]).some((c) => c.id === catId));
+      assert.ok(!(pubAfter.json.subcategories as {id: string}[]).some((s) => s.id === subId));
+      assert.ok(!(pubAfter.json.customFields as {id: string}[]).some((f) => f.id === fldTextId));
+
+      // Verify historical ticket still loads completely with original metadata & dynamicFields
+      const ticketAfter = await apiFetch(
+        base,
+        custJar,
+        `/api/v1/support/requests/${encodeURIComponent(ticketId)}`,
+      );
+      assert.equal(ticketAfter.status, 200);
+      const tDetail = ticketAfter.json.ticket as {
+        categoryName: string;
+        subcategoryName: string;
+        dynamicFields: Record<string, unknown>;
+      };
+      assert.equal(tDetail.categoryName, 'Modpack & Shader Compatibility');
+      assert.equal(tDetail.subcategoryName, 'Iris & Shader Pack Crash');
+      assert.equal(tDetail.dynamicFields.shader_build_code, 'MAP-4021');
+      assert.equal(tDetail.dynamicFields.shader_loader, 'iris');
+
+      // Unused category + subcategory + custom field permanently delete (mode: 'deleted')
+      const unusedCat = await apiFetch(base, adminJar, '/api/v1/support/admin/categories', {
+        method: 'PUT',
+        body: JSON.stringify({name: 'Disposable Cat', description: 'Zero tickets'}),
+      });
+      const unusedField = await apiFetch(base, adminJar, '/api/v1/support/admin/custom-fields', {
+        method: 'PUT',
+        body: JSON.stringify({
+          fieldKey: 'disposable_note',
+          label: 'Disposable Note',
+          fieldType: 'text',
+          categoryId: unusedCat.json.id,
+        }),
+      });
+      const delUnusedField = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/support/admin/custom-fields/${encodeURIComponent(String(unusedField.json.id))}`,
+        {method: 'DELETE'},
+      );
+      assert.equal(delUnusedField.status, 200);
+      assert.equal(delUnusedField.json.mode, 'deleted');
+
+      const delUnusedCat = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/support/admin/categories/${encodeURIComponent(String(unusedCat.json.id))}`,
+        {method: 'DELETE'},
+      );
+      assert.equal(delUnusedCat.status, 200);
+      assert.equal(delUnusedCat.json.mode, 'deleted');
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  } finally {
+    await db.close();
+  }
+});
+
 
 

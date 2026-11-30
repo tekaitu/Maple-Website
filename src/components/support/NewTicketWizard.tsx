@@ -341,11 +341,15 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
                   {applicableCustomFields.map((field) => {
                     const val = dynamicFields[field.fieldKey];
                     const isWide = field.fieldType === 'textarea';
+                    const isRequired =
+                      field.required || (activeSubcategory?.requiredFields ?? []).includes(field.fieldKey);
+                    const minLen = field.validation?.minLength;
+                    const maxLen = field.validation?.maxLength;
                     return (
                       <div key={field.id} className={isWide ? 'sm:col-span-2' : ''}>
                         <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
                           {field.label}
-                          {field.required && <span className="ml-1 text-red-500">*</span>}
+                          {isRequired && <span className="ml-1 text-red-500">*</span>}
                         </label>
                         {field.fieldType === 'select' ? (
                           <div className="mt-1.5">
@@ -364,6 +368,8 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
                         ) : field.fieldType === 'textarea' ? (
                           <textarea
                             rows={3}
+                            minLength={minLen}
+                            maxLength={maxLen}
                             value={typeof val === 'string' ? val : ''}
                             onChange={(e) =>
                               setDynamicFields((prev) => ({
@@ -391,6 +397,8 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
                         ) : (
                           <input
                             type={field.fieldType === 'url' ? 'url' : 'text'}
+                            minLength={minLen}
+                            maxLength={maxLen}
                             value={typeof val === 'string' ? val : ''}
                             onChange={(e) =>
                               setDynamicFields((prev) => ({
@@ -421,9 +429,50 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
                   for (const f of applicableCustomFields) {
                     const isReq =
                       f.required || (activeSubcategory?.requiredFields ?? []).includes(f.fieldKey);
-                    if (isReq && !String(dynamicFields[f.fieldKey] ?? '').trim()) {
+                    if (f.fieldType === 'checkbox') {
+                      if (isReq && !Boolean(dynamicFields[f.fieldKey])) {
+                        setError(`Please confirm "${f.label}" before continuing.`);
+                        return;
+                      }
+                      continue;
+                    }
+                    const valStr = String(dynamicFields[f.fieldKey] ?? '').trim();
+                    if (isReq && !valStr) {
                       setError(`Please fill in "${f.label}" before continuing.`);
                       return;
+                    }
+                    if (valStr) {
+                      if (f.fieldType === 'url') {
+                        try {
+                          const parsed = new URL(valStr);
+                          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+                            setError(`"${f.label}" must be a valid http(s) URL.`);
+                            return;
+                          }
+                        } catch {
+                          setError(`"${f.label}" must be a valid http(s) URL.`);
+                          return;
+                        }
+                      }
+                      const rules = f.validation;
+                      if (typeof rules?.minLength === 'number' && valStr.length < rules.minLength) {
+                        setError(`"${f.label}" must be at least ${rules.minLength} characters.`);
+                        return;
+                      }
+                      if (typeof rules?.maxLength === 'number' && valStr.length > rules.maxLength) {
+                        setError(`"${f.label}" must be ${rules.maxLength} characters or fewer.`);
+                        return;
+                      }
+                      if (typeof rules?.pattern === 'string' && rules.pattern.trim()) {
+                        try {
+                          if (!new RegExp(rules.pattern.trim()).test(valStr)) {
+                            setError(`"${f.label}" does not match the required format.`);
+                            return;
+                          }
+                        } catch {
+                          // Skip malformed pattern
+                        }
+                      }
                     }
                   }
                   setError(null);

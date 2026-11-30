@@ -225,6 +225,7 @@ export async function getPublicSupportConfig(db: MapleDatabase) {
       category_id: string | null;
       subcategory_id: string | null;
       required: number | boolean;
+      validation_json: string | null;
       sort_order: number;
       is_active: number | boolean;
     }>(`SELECT * FROM support_custom_fields WHERE is_active = 1 ORDER BY sort_order ASC, label ASC`),
@@ -288,6 +289,10 @@ export async function getPublicSupportConfig(db: MapleDatabase) {
       categoryId: f.category_id,
       subcategoryId: f.subcategory_id,
       required: toBool(f.required),
+      validation: parseJson<{minLength?: number; maxLength?: number; pattern?: string}>(
+        f.validation_json,
+        {},
+      ),
       sortOrder: Number(f.sort_order),
     })),
     statuses: statuses.map((s) => ({
@@ -1111,32 +1116,52 @@ export async function createFullSupportTicket(
   const assignedTeamId = subRow?.default_team_id ?? catRow?.default_team_id ?? 'team_general';
   const priority = input.priority ?? normalizePriority(subRow?.default_priority);
 
-  // Validate required custom fields for selected category/subcategory
+  // Validate required & custom dynamic fields for selected category/subcategory
   const customFieldRows = await db.queryAll<{
     field_key: string;
     label: string;
+    field_type: string;
+    options_json: string;
     category_id: string | null;
     subcategory_id: string | null;
     required: number | boolean;
-  }>(`SELECT field_key, label, category_id, subcategory_id, required FROM support_custom_fields WHERE is_active = 1`);
+    validation_json: string | null;
+  }>(
+    `SELECT field_key, label, field_type, options_json, category_id, subcategory_id, required, validation_json
+     FROM support_custom_fields
+     WHERE is_active = 1`,
+  );
+
+  const isFieldApplicable = (cf: (typeof customFieldRows)[number]) => {
+    if (cf.subcategory_id && subRow) return cf.subcategory_id === subRow.id;
+    if (cf.category_id && catRow && !cf.subcategory_id) return cf.category_id === catRow.id;
+    return !cf.category_id && !cf.subcategory_id;
+  };
+
+  const applicableFields = customFieldRows.filter(isFieldApplicable);
+  const fieldByKey = new Map(applicableFields.map((cf) => [cf.field_key, cf]));
 
   const requiredSet = new Set<string>(parseJson<string[]>(subRow?.required_fields_json, []));
-  for (const cf of customFieldRows) {
+  for (const cf of applicableFields) {
     if (toBool(cf.required)) {
-      if (
-        (cf.subcategory_id && subRow && cf.subcategory_id === subRow.id) ||
-        (!cf.subcategory_id && cf.category_id && catRow && cf.category_id === catRow.id)
-      ) {
-        requiredSet.add(cf.field_key);
-      }
+      requiredSet.add(cf.field_key);
     }
   }
 
   const dynamicFields: Record<string, string> = {};
   if (input.dynamicFields && typeof input.dynamicFields === 'object') {
     for (const [k, v] of Object.entries(input.dynamicFields)) {
-      if (v !== undefined && v !== null && String(v).trim()) {
-        dynamicFields[k] = String(v).trim().slice(0, 8000);
+      if (v === undefined || v === null) continue;
+      const meta = fieldByKey.get(k);
+      if (meta?.field_type === 'checkbox') {
+        if (v === true || String(v).trim().toLowerCase() === 'true' || String(v).trim().toLowerCase() === 'yes') {
+          dynamicFields[k] = 'true';
+        }
+        continue;
+      }
+      const strVal = String(v).trim();
+      if (strVal) {
+        dynamicFields[k] = strVal.slice(0, 8000);
       }
     }
   }
@@ -1190,6 +1215,62 @@ export async function createFullSupportTicket(
     if (!dynamicFields[reqKey]) {
       const label = customFieldRows.find((f) => f.field_key === reqKey)?.label ?? reqKey;
       return {ok: false, status: 400, error: `Please complete the required field: ${label}.`};
+    }
+  }
+
+  for (const cf of applicableFields) {
+    const val = dynamicFields[cf.field_key];
+    if (!val) continue;
+
+    if (cf.field_type === 'select') {
+      const opts = parseJson<{value: string; label: string}[]>(cf.options_json, []);
+      if (opts.length > 0 && !opts.some((o) => o.value === val)) {
+        return {ok: false, status: 400, error: `Invalid selection for "${cf.label}".`};
+      }
+    }
+
+    if (cf.field_type === 'url') {
+      try {
+        const parsed = new URL(val);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return {ok: false, status: 400, error: `"${cf.label}" must be a valid http(s) URL.`};
+        }
+      } catch {
+        return {ok: false, status: 400, error: `"${cf.label}" must be a valid http(s) URL.`};
+      }
+    }
+
+    const rules = parseJson<{minLength?: number; maxLength?: number; pattern?: string}>(
+      cf.validation_json,
+      {},
+    );
+    if (typeof rules.minLength === 'number' && val.length < rules.minLength) {
+      return {
+        ok: false,
+        status: 400,
+        error: `"${cf.label}" must be at least ${rules.minLength} characters.`,
+      };
+    }
+    if (typeof rules.maxLength === 'number' && val.length > rules.maxLength) {
+      return {
+        ok: false,
+        status: 400,
+        error: `"${cf.label}" must be ${rules.maxLength} characters or fewer.`,
+      };
+    }
+    if (typeof rules.pattern === 'string' && rules.pattern.trim()) {
+      try {
+        const regex = new RegExp(rules.pattern.trim());
+        if (!regex.test(val)) {
+          return {
+            ok: false,
+            status: 400,
+            error: `"${cf.label}" does not match the required format.`,
+          };
+        }
+      } catch {
+        // Ignore malformed legacy regex safely
+      }
     }
   }
 

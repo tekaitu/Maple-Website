@@ -533,9 +533,9 @@ export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
       id: 'tpl_agent_public_reply',
       key: 'agent_public_reply',
       name: 'Public Agent Reply',
-      description: 'Sent to the customer when an agent posts a public reply.',
+      description: 'Sent to the customer when an agent posts a public reply. Only {{reply_message}} is placed inside the gray reply box.',
       subject: 'Re: [Maple Support · {{ticket_id}}] {{ticket_subject}}',
-      body: 'Hello {{customer_name}},\n\n{{agent_name}} from Maple Support replied to your ticket {{ticket_id}}:\n\n{{reply_message}}\n\nYou can view the full conversation and reply inside Maple Support.',
+      body: '{{reply_message}}',
     },
     {
       id: 'tpl_ticket_solved',
