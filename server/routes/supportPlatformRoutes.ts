@@ -1516,15 +1516,23 @@ export function registerSupportPlatformRoutes(
     async (req: SupportAuthedRequest, res: Response) => {
       try {
         const summary = await processScheduledSupportWorkflows(db, config, {
+          triggerSource: 'admin_manual',
           mailerHooks: supportTemplateHooks,
         });
+        if (summary.skippedConcurrent) {
+          res.status(409).json({
+            error: 'Another support automation run is already in progress.',
+            summary,
+          });
+          return;
+        }
         await logAdminAction(
           db,
           req.supportStaff!,
           'scheduled_workflows_manual_tick',
           'support_engine',
-          'tick',
-          summary,
+          summary.runId,
+          {...summary},
         );
         const data = await getAdminBootstrapData(db);
         res.json({summary, automationRuns: data.automationRuns, emailLogs: data.emailLogs});
@@ -1878,42 +1886,72 @@ export function registerSupportPlatformRoutes(
   // Automated Support Engine Cron Endpoint (Serverless / Vercel & Local)
   // --------------------------------------------------------------------------
 
+  const timingSafeCronTokenMatch = (expectedSecret: string, providedToken: string): boolean => {
+    const expectedHash = crypto.createHash('sha256').update(expectedSecret, 'utf8').digest();
+    const providedHash = crypto.createHash('sha256').update(providedToken, 'utf8').digest();
+    return crypto.timingSafeEqual(expectedHash, providedHash);
+  };
+
   const handleCronRun = async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
-      const cronSecret = config.support?.cronSecret;
+      const cronSecret = config.support?.cronSecret?.trim() ?? '';
       const authHeader = req.headers.authorization ?? '';
-      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader);
+      const token = bearerMatch ? bearerMatch[1].trim() : '';
 
-      let authorized = false;
-      if (cronSecret && token) {
-        const expected = Buffer.from(cronSecret, 'utf8');
-        const provided = Buffer.from(token, 'utf8');
-        if (expected.length === provided.length && crypto.timingSafeEqual(expected, provided)) {
-          authorized = true;
-        }
-      }
+      const authorized = Boolean(
+        cronSecret && token && timingSafeCronTokenMatch(cronSecret, token),
+      );
 
       if (!authorized) {
-        const rawCookie = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-        const session = await resolveSession(db, rawCookie);
-        const staff = await resolveSupportStaffContext(db, session?.account);
-        if (staff.isSupportStaff && hasSupportPermission(staff, 'admin.automations')) {
-          authorized = true;
-        }
-      }
-
-      if (!authorized) {
-        res.status(401).json({error: 'Unauthorized cron execution.'});
+        console.warn(
+          JSON.stringify({
+            event: 'support_cron_unauthorized',
+            method: req.method,
+            hasAuthHeader: Boolean(authHeader),
+            secretConfigured: Boolean(cronSecret),
+          }),
+        );
+        res.status(401).json({ok: false, error: 'Unauthorized cron execution.'});
         return;
       }
 
       const summary = await processScheduledSupportWorkflows(db, config, {
+        triggerSource: 'cron_http',
         mailerHooks: supportTemplateHooks,
       });
-      res.json({ok: true, summary});
+
+      if (summary.skippedConcurrent) {
+        res.status(409).json({
+          ok: false,
+          status: 'skipped_concurrent',
+          runId: summary.runId,
+          error: 'Another support automation run is already in progress.',
+          summary,
+        });
+        return;
+      }
+
+      if (summary.errorsCount > 0) {
+        res.status(207).json({
+          ok: true,
+          status: 'partial_failure',
+          runId: summary.runId,
+          summary,
+        });
+        return;
+      }
+
+      res.status(200).json({
+        ok: true,
+        status: 'completed',
+        runId: summary.runId,
+        summary,
+      });
     } catch (error) {
       console.error('Support cron error:', error);
-      res.status(500).json({error: 'Unable to run scheduled support workflows.'});
+      res.status(500).json({ok: false, error: 'Unable to run scheduled support workflows.'});
     }
   };
 

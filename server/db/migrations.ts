@@ -744,6 +744,29 @@ const MIGRATIONS: MigrationDefinition[] = [
       )`,
     ],
   },
+  {
+    version: '0011',
+    name: 'support_cron_reliability',
+    statements: () => [
+      `CREATE TABLE IF NOT EXISTS support_cron_locks (
+        lock_name TEXT PRIMARY KEY,
+        owner_token TEXT NOT NULL,
+        locked_until TEXT NOT NULL,
+        acquired_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS support_cron_runs (
+        id TEXT PRIMARY KEY,
+        trigger_source TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('running', 'completed', 'partial_failure', 'skipped_concurrent', 'failed')),
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        duration_ms INTEGER,
+        summary_json TEXT NOT NULL DEFAULT '{}',
+        errors_json TEXT NOT NULL DEFAULT '[]'
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_support_cron_runs_started ON support_cron_runs(started_at)`,
+    ],
+  },
 ];
 
 async function ensureMigrationsTable(db: SqlExecutor): Promise<void> {

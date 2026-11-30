@@ -71,7 +71,9 @@ if (isEntryPoint) {
         console.info(`Maple server listening on http://0.0.0.0:${config.port} (${config.nodeEnv})`);
       });
       const interval = setInterval(() => {
-        void processScheduledSupportWorkflows(db, config).catch((err) => {
+        void processScheduledSupportWorkflows(db, config, {
+          triggerSource: 'local_interval',
+        }).catch((err) => {
           console.warn('[Maple Support Scheduler] Tick error:', err);
         });
       }, 5 * 60 * 1000);

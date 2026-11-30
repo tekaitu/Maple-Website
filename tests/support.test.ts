@@ -7,6 +7,9 @@ import {createDatabase} from '../server/db/client.ts';
 import {runMigrations} from '../server/db/migrations.ts';
 import {processScheduledSupportWorkflows} from '../server/services/supportEngine.ts';
 import {ensureSupportSeeded} from '../server/services/supportSeed.ts';
+import {sendSupportTemplateEmail} from '../server/services/supportMailer.ts';
+import {acquireSupportCronLock, releaseSupportCronLock} from '../server/services/supportEngine.ts';
+import type {MapleDatabase, SqlParam} from '../server/db/client.ts';
 
 function buildSupportTestConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
   return {
@@ -156,6 +159,7 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
   await runMigrations(db);
   await ensureSupportSeeded(db);
 
+  let transientFailTicketOnce: string | null = null;
   const supportTemplateHooks = {
     onTemplateEmail: async (info: {
       templateKey: string;
@@ -163,8 +167,12 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
       ticketId?: string;
       subject: string;
     }) => {
+      if (transientFailTicketOnce && info.ticketId === transientFailTicketOnce) {
+        transientFailTicketOnce = null;
+        throw new Error('Simulated transient SMTP timeout');
+      }
       sentEmails.push(info);
-      return {delivered: true, provider: 'test-hook'};
+      return {sent: true, provider: 'smtp' as const};
     },
   };
 
@@ -724,18 +732,497 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
     assert.equal(sentEmails.length, mailCountBefore);
   });
 
-  await t.test('8. CSV formula injection sanitization & Cron Bearer Secret protection', async () => {
+  await t.test('8. CSV formula injection sanitization & Strict Cron Bearer Secret authentication', async () => {
     const csvRes = await apiFetch(baseUrl, adminJar, '/api/v1/support/admin/reports/csv');
     assert.equal(csvRes.status, 200);
     assert.match(csvRes.text, /Ticket Code/);
-    // Ensure formula characters aren't emitted unquoted without leading apostrophe if inside formula field
+
+    // Missing Authorization header -> 401
     const unauthCron = await apiFetch(baseUrl, guestJar, '/api/v1/support/cron/run');
     assert.equal(unauthCron.status, 401);
 
-    const authCron = await apiFetch(baseUrl, null, '/api/v1/support/cron/run', {
+    // Wrong Bearer secret -> 401 (both GET & POST)
+    const wrongGet = await apiFetch(baseUrl, null, '/api/v1/support/cron/run', {
+      headers: {Authorization: 'Bearer wrong-secret-token'},
+    });
+    assert.equal(wrongGet.status, 401);
+
+    const wrongPost = await apiFetch(baseUrl, null, '/api/v1/support/cron/run', {
+      method: 'POST',
+      headers: {Authorization: 'Bearer short'},
+    });
+    assert.equal(wrongPost.status, 401);
+
+    // Malformed Authorization scheme -> 401
+    const basicScheme = await apiFetch(baseUrl, null, '/api/v1/support/cron/run', {
+      headers: {Authorization: `Basic ${config.support!.cronSecret}`},
+    });
+    assert.equal(basicScheme.status, 401);
+
+    // Even an authenticated admin session cookie WITHOUT Bearer secret must be rejected -> 401
+    const adminCookieOnly = await apiFetch(baseUrl, adminJar, '/api/v1/support/cron/run', {
+      method: 'POST',
+    });
+    assert.equal(adminCookieOnly.status, 401);
+
+    // Valid Bearer secret on both GET and POST -> 200 + Cache-Control: no-store
+    const authGet = await apiFetch(baseUrl, null, '/api/v1/support/cron/run', {
       headers: {Authorization: `Bearer ${config.support!.cronSecret}`},
     });
-    assert.equal(authCron.status, 200);
-    assert.equal(authCron.json.ok, true);
+    assert.equal(authGet.status, 200);
+    assert.equal(authGet.json.ok, true);
+    assert.equal(authGet.headers.get('cache-control'), 'no-store');
+
+    const authPost = await apiFetch(baseUrl, null, '/api/v1/support/cron/run', {
+      method: 'POST',
+      headers: {Authorization: `Bearer ${config.support!.cronSecret}`},
+    });
+    assert.equal(authPost.status, 200);
+    assert.equal(authPost.json.ok, true);
+    assert.equal((authPost.json.summary as {triggerSource: string}).triggerSource, 'cron_http');
+
+    // Empty / unset cronSecret -> 401 fail-closed
+    const savedSecret = config.support!.cronSecret;
+    config.support!.cronSecret = undefined;
+    try {
+      const noSecretRes = await apiFetch(baseUrl, null, '/api/v1/support/cron/run', {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${savedSecret}`},
+      });
+      assert.equal(noSecretRes.status, 401);
+    } finally {
+      config.support!.cronSecret = savedSecret;
+    }
   });
+
+  await t.test('9. External scheduler due-job gating, duplicate execution idempotency & execution logs (SQLite)', async () => {
+    // Create a pending ticket whose next due time is far in the future -> external scheduler must NOT touch it
+    const futureCreate = await apiFetch(baseUrl, custAJar, '/api/v1/support/requests', {
+      method: 'POST',
+      body: JSON.stringify({
+        senderName: 'PlayerOne',
+        senderEmail: 'playerone@example.com',
+        category: 'suggestions-feedback',
+        subject: 'Future reminder window ticket',
+        description: 'Testing that only due jobs are processed.',
+      }),
+    });
+    assert.equal(futureCreate.status, 201);
+    const futureCode = (futureCreate.json.ticket as {ticketCode: string}).ticketCode;
+    await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${futureCode}/reply`, {
+      method: 'POST',
+      body: JSON.stringify({
+        visibility: 'public',
+        targetStatus: 'pending',
+        body: 'Waiting for customer confirmation.',
+      }),
+    });
+
+    const beforeEmails = sentEmails.length;
+    // Trigger external scheduler via HTTP immediately -> not yet due (48h hasn't elapsed)
+    const cronImmediate = await apiFetch(baseUrl, null, '/api/v1/support/cron/run', {
+      method: 'POST',
+      headers: {Authorization: `Bearer ${config.support!.cronSecret}`},
+    });
+    assert.equal(cronImmediate.status, 200);
+    const immSummary = cronImmediate.json.summary as {inactivityReminder1Sent: number};
+    assert.equal(immSummary.inactivityReminder1Sent, 0);
+    assert.equal(sentEmails.length, beforeEmails);
+
+    // Backdate inactivity_next_run_at so it IS due right now
+    const anchorIso = new Date(Date.now() - 49 * 3_600_000).toISOString();
+    const pastDueIso = new Date(Date.now() - 3_600_000).toISOString();
+    await db.execute(
+      `UPDATE support_tickets
+       SET last_agent_reply_at = $1,
+           inactivity_stage = 0,
+           inactivity_next_run_at = $2
+       WHERE ticket_code = $3`,
+      [anchorIso, pastDueIso, futureCode],
+    );
+
+    // First external scheduler trigger processes the due job
+    const cronRun1 = await apiFetch(baseUrl, null, '/api/v1/support/cron/run', {
+      method: 'POST',
+      headers: {Authorization: `Bearer ${config.support!.cronSecret}`},
+    });
+    assert.equal(cronRun1.status, 200);
+    assert.equal((cronRun1.json.summary as {inactivityReminder1Sent: number}).inactivityReminder1Sent, 1);
+    assert.equal(sentEmails.length, beforeEmails + 1);
+
+    // Immediate duplicate external scheduler trigger -> idempotent (0 new emails)
+    const cronRun2 = await apiFetch(baseUrl, null, '/api/v1/support/cron/run', {
+      method: 'POST',
+      headers: {Authorization: `Bearer ${config.support!.cronSecret}`},
+    });
+    assert.equal(cronRun2.status, 200);
+    assert.equal((cronRun2.json.summary as {inactivityReminder1Sent: number}).inactivityReminder1Sent, 0);
+    assert.equal(sentEmails.length, beforeEmails + 1);
+
+    // Execution history is persisted in support_cron_runs
+    const runs = await db.queryAll<{trigger_source: string; status: string}>(
+      `SELECT trigger_source, status FROM support_cron_runs WHERE trigger_source = 'cron_http'`,
+    );
+    assert.ok(runs.length >= 2);
+    assert.ok(runs.every((r) => r.status === 'completed'));
+  });
+
+  await t.test('10. Concurrent execution locking (HTTP 409) & Atomic Email Deduplication', async () => {
+    // Hold the distributed lock to simulate an active worker
+    const externalOwner = 'worker_active_sim';
+    const acquired = await acquireSupportCronLock(db, externalOwner, 60_000);
+    assert.equal(acquired, true);
+
+    // Competing lock attempt fails immediately
+    const secondAcquire = await acquireSupportCronLock(db, 'worker_competing_sim', 60_000);
+    assert.equal(secondAcquire, false);
+
+    // HTTP cron endpoint returns 409 Conflict when locked
+    const lockedRes = await apiFetch(baseUrl, null, '/api/v1/support/cron/run', {
+      method: 'POST',
+      headers: {Authorization: `Bearer ${config.support!.cronSecret}`},
+    });
+    assert.equal(lockedRes.status, 409);
+    assert.equal(lockedRes.json.ok, false);
+    assert.equal(lockedRes.json.status, 'skipped_concurrent');
+
+    // Release lock -> subsequent call succeeds
+    await releaseSupportCronLock(db, externalOwner);
+    const unlockedRes = await apiFetch(baseUrl, null, '/api/v1/support/cron/run', {
+      method: 'POST',
+      headers: {Authorization: `Bearer ${config.support!.cronSecret}`},
+    });
+    assert.equal(unlockedRes.status, 200);
+
+    // Parallel email dispatches with identical dedupeKey -> at most 1 email delivered
+    let parallelSendCount = 0;
+    const dedupeKey = `parallel_dedupe_${Date.now()}`;
+    const parallelResults = await Promise.all(
+      Array.from({length: 5}, () =>
+        sendSupportTemplateEmail(db, config, {
+          templateKey: 'inactivity_reminder_1',
+          ticketId: 'MAP-99999',
+          toEmail: 'playerone@example.com',
+          recipientName: 'PlayerOne',
+          variables: {
+            ticket_id: 'MAP-99999',
+            ticket_subject: 'Parallel test',
+            customer_name: 'PlayerOne',
+            ticket_url: `${config.appUrl}/support/requests/MAP-99999`,
+          },
+          dedupeKey,
+          hook: async () => {
+            await new Promise((r) => setTimeout(r, 15));
+            parallelSendCount++;
+            return {sent: true, provider: 'smtp'};
+          },
+        }),
+      ),
+    );
+    assert.equal(parallelSendCount, 1);
+    assert.equal(parallelResults.filter((r) => r.status === 'sent').length, 1);
+    assert.equal(parallelResults.filter((r) => r.status === 'skipped').length, 4);
+  });
+
+  await t.test('11. Partial failure isolation & automatic recovery on subsequent tick', async () => {
+    // Create two tickets that will both be due at T_rec + 48h
+    const createTicket = async (subj: string) => {
+      const res = await apiFetch(baseUrl, custAJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'PlayerOne',
+          senderEmail: 'playerone@example.com',
+          category: 'suggestions-feedback',
+          subject: subj,
+          description: 'Testing partial failure isolation and retry recovery.',
+        }),
+      });
+      assert.equal(res.status, 201);
+      const code = (res.json.ticket as {ticketCode: string}).ticketCode;
+      await apiFetch(baseUrl, agentJar, `/api/v1/support/agent/tickets/${code}/reply`, {
+        method: 'POST',
+        body: JSON.stringify({
+          visibility: 'public',
+          targetStatus: 'pending',
+          body: 'Checking details.',
+        }),
+      });
+      return code;
+    };
+
+    const failTicketCode = await createTicket('Transient SMTP failure ticket A');
+    const okTicketCode = await createTicket('Healthy delivery ticket B');
+
+    const anchorIso = '2026-12-10T00:00:00.000Z';
+    const dueIso = '2026-12-12T00:00:00.000Z';
+    const tickNow = new Date('2026-12-12T00:05:00.000Z');
+
+    for (const code of [failTicketCode, okTicketCode]) {
+      await db.execute(
+        `UPDATE support_tickets
+         SET last_agent_reply_at = $1,
+             inactivity_stage = 0,
+             inactivity_next_run_at = $2
+         WHERE ticket_code = $3`,
+        [anchorIso, dueIso, code],
+      );
+    }
+
+    let failOnce = true;
+    const deliveredDuringRecovery: string[] = [];
+    const partialRes = await processScheduledSupportWorkflows(db, config, {
+      triggerSource: 'cron_http',
+      nowOverride: tickNow,
+      mailerHooks: {
+        onTemplateEmail: async (ev) => {
+          if (ev.ticketId === failTicketCode && failOnce) {
+            failOnce = false;
+            throw new Error('Simulated transient SMTP timeout');
+          }
+          deliveredDuringRecovery.push(ev.ticketId);
+          return {sent: true, provider: 'smtp'};
+        },
+      },
+    });
+
+    // Ticket B succeeded while Ticket A failed cleanly without aborting Ticket B
+    const relevantPartial = deliveredDuringRecovery.filter(
+      (id) => id === failTicketCode || id === okTicketCode,
+    );
+    assert.equal(partialRes.errorsCount, 1);
+    assert.equal(partialRes.errors[0].ticketCode, failTicketCode);
+    assert.ok(partialRes.inactivityReminder1Sent >= 1);
+    assert.deepEqual(relevantPartial, [okTicketCode]);
+
+    // Ticket A stayed at stage 0; Ticket B advanced to stage 1
+    const rowA = await db.queryOne<{inactivity_stage: number}>(
+      `SELECT inactivity_stage FROM support_tickets WHERE ticket_code = $1`,
+      [failTicketCode],
+    );
+    const rowB = await db.queryOne<{inactivity_stage: number}>(
+      `SELECT inactivity_stage FROM support_tickets WHERE ticket_code = $1`,
+      [okTicketCode],
+    );
+    assert.equal(rowA?.inactivity_stage, 0);
+    assert.equal(rowB?.inactivity_stage, 1);
+
+    // Next cron run automatically recovers Ticket A AND does NOT double-send Ticket B!
+    const recoveryRes = await processScheduledSupportWorkflows(db, config, {
+      triggerSource: 'cron_http',
+      nowOverride: new Date('2026-12-12T00:10:00.000Z'),
+      mailerHooks: {
+        onTemplateEmail: async (ev) => {
+          deliveredDuringRecovery.push(ev.ticketId);
+          return {sent: true, provider: 'smtp'};
+        },
+      },
+    });
+    assert.equal(recoveryRes.errorsCount, 0);
+    assert.equal(recoveryRes.inactivityReminder1Sent, 1);
+    const relevantAfter = deliveredDuringRecovery.filter(
+      (id) => id === failTicketCode || id === okTicketCode,
+    );
+    assert.deepEqual(relevantAfter, [okTicketCode, failTicketCode]);
+
+    const rowAAfter = await db.queryOne<{inactivity_stage: number}>(
+      `SELECT inactivity_stage FROM support_tickets WHERE ticket_code = $1`,
+      [failTicketCode],
+    );
+    assert.equal(rowAAfter?.inactivity_stage, 1);
+
+    // Also verify HTTP 207 partial_failure and recovery directly over /api/v1/support/cron/run
+    const httpFailCode = await createTicket('HTTP 207 transient failure ticket');
+    const pastAnchor = new Date(Date.now() - 49 * 3_600_000).toISOString();
+    const pastDue = new Date(Date.now() - 3_600_000).toISOString();
+    await db.execute(
+      `UPDATE support_tickets
+       SET last_agent_reply_at = $1,
+           inactivity_stage = 0,
+           inactivity_next_run_at = $2
+       WHERE ticket_code = $3`,
+      [pastAnchor, pastDue, httpFailCode],
+    );
+    transientFailTicketOnce = httpFailCode;
+    const httpPartialRes = await apiFetch(baseUrl, null, '/api/v1/support/cron/run', {
+      method: 'POST',
+      headers: {Authorization: `Bearer ${config.support!.cronSecret}`},
+    });
+    assert.equal(httpPartialRes.status, 207);
+    assert.equal(httpPartialRes.json.status, 'partial_failure');
+
+    // Subsequent HTTP call recovers cleanly -> 200 completed
+    const httpRecoveryRes = await apiFetch(baseUrl, null, '/api/v1/support/cron/run', {
+      method: 'POST',
+      headers: {Authorization: `Bearer ${config.support!.cronSecret}`},
+    });
+    assert.equal(httpRecoveryRes.status, 200);
+    assert.equal(httpRecoveryRes.json.status, 'completed');
+    assert.equal((httpRecoveryRes.json.summary as {inactivityReminder1Sent: number}).inactivityReminder1Sent, 1);
+  });
+});
+
+test('Maple Support Cron Engine: PostgreSQL dialect compatibility, strict $1..$n bindings, locking & timelines', async () => {
+  const baseCfg = buildSupportTestConfig();
+  const backingDb = createDatabase(baseCfg);
+
+  const validatePostgresSqlAndParams = (sql: string, params: SqlParam[] = []) => {
+    assert.equal(/\?/.test(sql), false, `PostgreSQL SQL must not use raw ? placeholders: ${sql}`);
+    assert.equal(/INSERT\s+OR\s+/i.test(sql), false, `PostgreSQL SQL must not use SQLite INSERT OR syntax: ${sql}`);
+    assert.equal(/AUTOINCREMENT/i.test(sql), false, `PostgreSQL SQL must not use AUTOINCREMENT: ${sql}`);
+    const matches = Array.from(sql.matchAll(/\$(\d+)/g)).map((m) => Number.parseInt(m[1], 10));
+    const maxIndex = matches.length > 0 ? Math.max(...matches) : 0;
+    assert.equal(
+      maxIndex,
+      params.length,
+      `PostgreSQL parameter count mismatch (max $${maxIndex} vs ${params.length} params) in: ${sql}`,
+    );
+    for (let i = 1; i <= maxIndex; i++) {
+      assert.ok(matches.includes(i), `Missing positional parameter $${i} in PostgreSQL SQL: ${sql}`);
+    }
+  };
+
+  const pgDialectDb: MapleDatabase = {
+    dialect: 'postgres',
+    async queryAll<T extends Record<string, unknown>>(sql: string, params: SqlParam[] = []): Promise<T[]> {
+      validatePostgresSqlAndParams(sql, params);
+      return backingDb.queryAll<T>(sql, params);
+    },
+    async queryOne<T extends Record<string, unknown>>(sql: string, params: SqlParam[] = []): Promise<T | null> {
+      validatePostgresSqlAndParams(sql, params);
+      return backingDb.queryOne<T>(sql, params);
+    },
+    async execute(sql: string, params: SqlParam[] = []): Promise<{rowCount: number}> {
+      validatePostgresSqlAndParams(sql, params);
+      return backingDb.execute(sql, params);
+    },
+    async transaction<T>(fn: (tx: Parameters<MapleDatabase['transaction']>[0] extends (tx: infer U) => unknown ? U : never) => Promise<T>): Promise<T> {
+      return backingDb.transaction(async (innerTx) => {
+        return fn({
+          dialect: 'postgres',
+          async queryAll<R extends Record<string, unknown>>(sql: string, params: SqlParam[] = []): Promise<R[]> {
+            validatePostgresSqlAndParams(sql, params);
+            return innerTx.queryAll<R>(sql, params);
+          },
+          async queryOne<R extends Record<string, unknown>>(sql: string, params: SqlParam[] = []): Promise<R | null> {
+            validatePostgresSqlAndParams(sql, params);
+            return innerTx.queryOne<R>(sql, params);
+          },
+          async execute(sql: string, params: SqlParam[] = []): Promise<{rowCount: number}> {
+            validatePostgresSqlAndParams(sql, params);
+            return innerTx.execute(sql, params);
+          },
+        });
+      });
+    },
+    async close(): Promise<void> {
+      await backingDb.close();
+    },
+  };
+
+  try {
+    await runMigrations(pgDialectDb);
+    await ensureSupportSeeded(pgDialectDb);
+
+    // Seed ticket & test full inactivity + CSAT timelines under dialect === 'postgres'
+    const t0 = new Date('2026-12-15T00:00:00.000Z');
+    const dueR1 = new Date(t0.getTime() + 48 * 3_600_000).toISOString();
+    await pgDialectDb.execute(
+      `INSERT INTO maple_users (id, handle, handle_lower, primary_email, primary_email_lower, email_verified, created_at, updated_at)
+       VALUES ('pg_user_1', 'PgPlayer', 'pgplayer', 'pgplayer@example.com', 'pgplayer@example.com', 1, $1, $1)`,
+      [t0.toISOString()],
+    );
+    await pgDialectDb.execute(
+      `INSERT INTO support_tickets (
+        id, ticket_code, user_id, sender_name, sender_email, category, category_slug,
+        subject, message, status, workflow_status, priority, last_agent_reply_at,
+        inactivity_stage, inactivity_next_run_at, created_at, updated_at
+      ) VALUES (
+        'pg_tkt_1', 'MAP-PG01', 'pg_user_1', 'PgPlayer', 'pgplayer@example.com', 'General', 'suggestions-feedback',
+        'Postgres timeline check', 'Testing PG dialect compatibility', 'in_progress', 'pending', 'normal',
+        $1, 0, $2, $1, $1
+      )`,
+      [t0.toISOString(), dueR1],
+    );
+
+    const pgSent: string[] = [];
+    const pgHook = {
+      onTemplateEmail: async (ev: {templateKey: string}) => {
+        pgSent.push(ev.templateKey);
+        return {sent: true, provider: 'smtp' as const};
+      },
+    };
+
+    // Lease lock behavior under postgres dialect
+    assert.equal(await acquireSupportCronLock(pgDialectDb, 'pg_owner_1', 30_000), true);
+    assert.equal(await acquireSupportCronLock(pgDialectDb, 'pg_owner_2', 30_000), false);
+    const lockedSkipped = await processScheduledSupportWorkflows(pgDialectDb, baseCfg, {
+      triggerSource: 'cron_http',
+      nowOverride: new Date(t0.getTime() + 48 * 3_600_000 + 1000),
+      mailerHooks: pgHook,
+    });
+    assert.equal(lockedSkipped.skippedConcurrent, true);
+    assert.equal(pgSent.length, 0);
+    await releaseSupportCronLock(pgDialectDb, 'pg_owner_1');
+
+    // +48h Reminder #1 -> +24h Reminder #2 -> +24h Auto-Solve -> +72h Auto-Close under postgres dialect
+    const s1 = await processScheduledSupportWorkflows(pgDialectDb, baseCfg, {
+      triggerSource: 'cron_http',
+      nowOverride: new Date(t0.getTime() + 48 * 3_600_000 + 1000),
+      mailerHooks: pgHook,
+    });
+    assert.equal(s1.inactivityReminder1Sent, 1);
+
+    const s2 = await processScheduledSupportWorkflows(pgDialectDb, baseCfg, {
+      triggerSource: 'cron_http',
+      nowOverride: new Date(t0.getTime() + 72 * 3_600_000 + 1000),
+      mailerHooks: pgHook,
+    });
+    assert.equal(s2.inactivityReminder2Sent, 1);
+
+    const s3 = await processScheduledSupportWorkflows(pgDialectDb, baseCfg, {
+      triggerSource: 'cron_http',
+      nowOverride: new Date(t0.getTime() + 96 * 3_600_000 + 1000),
+      mailerHooks: pgHook,
+    });
+    assert.equal(s3.inactivityAutoSolved, 1);
+
+    const s4 = await processScheduledSupportWorkflows(pgDialectDb, baseCfg, {
+      triggerSource: 'cron_http',
+      nowOverride: new Date(t0.getTime() + 168 * 3_600_000 + 1000),
+      mailerHooks: pgHook,
+    });
+    assert.equal(s4.inactivityAutoClosed, 1);
+
+    assert.deepEqual(pgSent, [
+      'inactivity_reminder_1',
+      'inactivity_reminder_2',
+      'inactivity_auto_solved',
+      'ticket_closed',
+    ]);
+
+    // +24h CSAT under postgres dialect
+    const solvedAtIso = '2026-12-20T00:00:00.000Z';
+    const csatDueIso = '2026-12-21T00:00:00.000Z';
+    await pgDialectDb.execute(
+      `INSERT INTO support_tickets (
+        id, ticket_code, user_id, sender_name, sender_email, category, category_slug,
+        subject, message, status, workflow_status, priority, solved_at, solved_reason,
+        csat_due_at, csat_cancelled, created_at, updated_at
+      ) VALUES (
+        'pg_tkt_2', 'MAP-PG02', 'pg_user_1', 'PgPlayer', 'pgplayer@example.com', 'General', 'suggestions-feedback',
+        'Postgres CSAT check', 'Testing PG CSAT', 'resolved', 'solved', 'normal',
+        $1, 'agent_solved', $2, 0, $1, $1
+      )`,
+      [solvedAtIso, csatDueIso],
+    );
+    const csatRun = await processScheduledSupportWorkflows(pgDialectDb, baseCfg, {
+      triggerSource: 'cron_http',
+      nowOverride: new Date('2026-12-21T00:01:00.000Z'),
+      mailerHooks: pgHook,
+    });
+    assert.equal(csatRun.csatSent, 1);
+    assert.equal(pgSent[pgSent.length - 1], 'csat_request');
+  } finally {
+    await pgDialectDb.close();
+  }
 });

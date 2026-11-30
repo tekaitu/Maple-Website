@@ -63,12 +63,18 @@ export async function sendSupportTemplateEmail(
   }
 
   if (params.dedupeKey) {
-    const existing = await db.queryOne<{id: string}>(
-      `SELECT id FROM support_email_logs WHERE dedupe_key = $1`,
+    const existing = await db.queryOne<{id: string; status: string}>(
+      `SELECT id, status FROM support_email_logs WHERE dedupe_key = $1`,
       [params.dedupeKey],
     );
     if (existing) {
-      return {status: 'skipped', logId: existing.id};
+      if (existing.status !== 'failed') {
+        return {status: 'skipped', logId: existing.id};
+      }
+      await db.execute(
+        `UPDATE support_email_logs SET dedupe_key = NULL WHERE id = $1 AND status = 'failed'`,
+        [existing.id],
+      );
     }
   }
 
@@ -102,6 +108,31 @@ export async function sendSupportTemplateEmail(
   const bodyText = interpolate(bodyTpl, params.variables);
   const safeBodyHtml = escapeHtml(bodyText).replaceAll('\n', '<br />');
   const logId = `emlog_${crypto.randomUUID().replace(/-/g, '')}`;
+
+  const claimResult = await db.execute(
+    `INSERT INTO support_email_logs (
+      id, ticket_id, template_key, recipient_email, subject, status, provider, error_message, dedupe_key, created_at, sent_at
+    ) VALUES ($1, $2, $3, $4, $5, 'queued', $6, NULL, $7, $8, NULL)
+    ON CONFLICT DO NOTHING`,
+    [
+      logId,
+      params.ticketId,
+      params.templateKey,
+      params.toEmail,
+      subject.slice(0, 300),
+      config.email.provider,
+      params.dedupeKey ?? null,
+      nowIso,
+    ],
+  );
+
+  if (params.dedupeKey && claimResult.rowCount === 0) {
+    const winningRow = await db.queryOne<{id: string}>(
+      `SELECT id FROM support_email_logs WHERE dedupe_key = $1`,
+      [params.dedupeKey],
+    );
+    return {status: 'skipped', logId: winningRow?.id ?? ''};
+  }
 
   let status: 'sent' | 'preview' | 'failed' = 'preview';
   let provider = config.email.provider;
@@ -149,25 +180,27 @@ export async function sendSupportTemplateEmail(
     errorMessage = err instanceof Error ? err.message.slice(0, 500) : 'Email delivery error';
   }
 
-  await db.execute(
-    `INSERT INTO support_email_logs (
-      id, ticket_id, template_key, recipient_email, subject, status, provider, error_message, dedupe_key, created_at, sent_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-    ON CONFLICT DO NOTHING`,
-    [
-      logId,
-      params.ticketId,
-      params.templateKey,
-      params.toEmail,
-      subject.slice(0, 300),
-      status,
-      provider,
-      errorMessage,
-      params.dedupeKey ?? null,
-      nowIso,
-      sentAt,
-    ],
-  );
+  if (status === 'failed') {
+    await db.execute(
+      `UPDATE support_email_logs
+       SET status = 'failed',
+           provider = $1,
+           error_message = $2,
+           dedupe_key = NULL
+       WHERE id = $3`,
+      [provider, errorMessage, logId],
+    );
+  } else {
+    await db.execute(
+      `UPDATE support_email_logs
+       SET status = $1,
+           provider = $2,
+           error_message = NULL,
+           sent_at = $3
+       WHERE id = $4`,
+      [status, provider, sentAt, logId],
+    );
+  }
 
   return {status, logId};
 }
