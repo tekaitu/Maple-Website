@@ -25,6 +25,7 @@ import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
 import type {
   AgentTicketView,
   PublicSupportConfig,
+  SupportAgentIconDto,
   SupportAgentWithStatsDto,
   SupportAnalyticsDto,
   SupportAttachmentDto,
@@ -39,8 +40,10 @@ import type {
 import {MapleSelect} from '../MapleSelect';
 import {SafeArticleContent} from './SafeArticleContent';
 import {
+  AgentIconAvatar,
   formatBytes,
   formatShortDateTime,
+  MAPLE_SUPPORT_LOGO_URL,
   PriorityBadge,
   uploadSupportAttachment,
   WorkflowStatusBadge,
@@ -130,11 +133,18 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
   const [newCustomerTag, setNewCustomerTag] = useState('');
   const [escalationReasonInput, setEscalationReasonInput] = useState('');
 
+  // Agent Profile Icon Picker state
+  const [availableIcons, setAvailableIcons] = useState<SupportAgentIconDto[]>([]);
+  const [showIconPicker, setShowIconPicker] = useState(false);
+  const [savingIcon, setSavingIcon] = useState(false);
+  const [myIconId, setMyIconId] = useState<string | null>(supportAccess.avatarIconId ?? null);
+  const [myIconUrl, setMyIconUrl] = useState<string | null>(supportAccess.avatarIconUrl ?? null);
+
   const permissions = useMemo(() => new Set(supportAccess.permissions), [supportAccess.permissions]);
   const hasPerm = (p: string) => permissions.has(p) || supportAccess.roleSlug === 'owner';
 
   const loadOverviewAndMacros = useCallback(async () => {
-    const [ovRes, canRes] = await Promise.all([
+    const [ovRes, canRes, iconsRes] = await Promise.all([
       mapleApiRequest<{
         viewCounts: Record<string, number>;
         analytics: SupportAnalyticsDto;
@@ -144,17 +154,27 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
       mapleApiRequest<{cannedMessages: SupportCannedMessageDto[]}>(
         '/api/v1/support/agent/canned-messages',
       ),
+      mapleApiRequest<{icons: SupportAgentIconDto[]}>('/api/v1/support/agent/icons'),
     ]);
     if (ovRes.ok) {
       setViewCounts(ovRes.data.viewCounts ?? {});
       setAnalytics(ovRes.data.analytics ?? null);
-      setAgents(ovRes.data.agents ?? []);
+      const nextAgents = ovRes.data.agents ?? [];
+      setAgents(nextAgents);
+      const selfAgent = account ? nextAgents.find((a) => a.userId === account.id) : undefined;
+      if (selfAgent) {
+        setMyIconId(selfAgent.avatarIconId ?? null);
+        setMyIconUrl(selfAgent.avatarIconUrl ?? null);
+      }
       setTeams(ovRes.data.teams ?? []);
     }
     if (canRes.ok) {
       setCannedMessages(canRes.data.cannedMessages ?? []);
     }
-  }, []);
+    if (iconsRes.ok) {
+      setAvailableIcons(iconsRes.data.icons ?? []);
+    }
+  }, [account]);
 
   const loadTicketQueue = useCallback(async () => {
     setLoadingList(true);
@@ -274,9 +294,12 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
     const macro = cannedMessages.find((c) => c.id === cannedId);
     if (!macro || !selectedTicket) return;
     const interpolated = macro.body
-      .replaceAll('{{customer_name}}', selectedTicket.customerMapleHandle ? `@${selectedTicket.customerMapleHandle}` : selectedTicket.senderName)
+      .replaceAll(
+        '{{customer_name}}',
+        (selectedTicket.customerMapleHandle ?? selectedTicket.senderName).replace(/^@+/, ''),
+      )
       .replaceAll('{{ticket_id}}', selectedTicket.ticketCode)
-      .replaceAll('{{agent_name}}', `@${account.handle}`)
+      .replaceAll('{{agent_name}}', account.handle.replace(/^@+/, ''))
       .replaceAll('{{ticket_subject}}', selectedTicket.subject);
 
     setVisibility(macro.visibility);
@@ -418,6 +441,31 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
     }
   };
 
+  const handleSelectProfileIcon = async (iconId: string | null) => {
+    setSavingIcon(true);
+    setError(null);
+    const res = await mapleApiRequest<{
+      avatarIconId?: string | null;
+      avatarIconUrl?: string | null;
+    }>('/api/v1/support/agent/profile-icon', {
+      method: 'PUT',
+      body: JSON.stringify({iconId}),
+    });
+    setSavingIcon(false);
+    if (!res.ok) {
+      setError(res.data.error ?? 'Could not update your profile icon.');
+      return;
+    }
+    setMyIconId(res.data.avatarIconId ?? null);
+    setMyIconUrl(res.data.avatarIconUrl ?? null);
+    setShowIconPicker(false);
+    setNotice(iconId ? 'Your agent profile icon has been updated.' : 'Your agent profile icon was cleared.');
+    void loadOverviewAndMacros();
+    if (selectedCode) {
+      void loadTicketDetail(selectedCode);
+    }
+  };
+
   const navItems: {id: AgentSection; label: string; icon: typeof Inbox}[] = [
     {id: 'overview', label: 'Overview', icon: FolderKanban},
     {id: 'tickets', label: 'Tickets & Views', icon: Inbox},
@@ -434,20 +482,31 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
       {/* Top Workspace Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-900/10 bg-white/95 px-5 py-3.5 dark:border-[#302A27] dark:bg-[#19191D]">
         <div className="flex items-center gap-3">
-          <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFF0E6] text-[#E25303] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]">
-            <FolderKanban className="h-5 w-5" />
-          </div>
+          <AgentIconAvatar
+            iconUrl={myIconUrl ?? MAPLE_SUPPORT_LOGO_URL}
+            name={account.handle}
+            size="md"
+          />
           <div>
             <h1 className="font-display text-lg font-extrabold text-slate-950 dark:text-[#F5F3F1]">
               Maple Support — Agent Workspace
             </h1>
             <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
-              Signed in as @{account.handle} · {supportAccess.roleName ?? 'Support Agent'}
+              Signed in as {account.handle.replace(/^@+/, '')} · {supportAccess.roleName ?? 'Support Agent'}
+              {supportAccess.teamName ? ` (${supportAccess.teamName})` : ''}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowIconPicker((prev) => !prev)}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6] dark:hover:bg-[#28282D]"
+          >
+            <AgentIconAvatar iconUrl={myIconUrl} name={account.handle} size="sm" />
+            <span>Profile Icon</span>
+          </button>
           <div className="w-32">
             <MapleSelect
               value={
@@ -481,6 +540,68 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
           )}
         </div>
       </div>
+
+      {showIconPicker && (
+        <div className="rounded-2xl border border-[#C65A24]/30 bg-white/95 p-4 dark:border-[#C65A24]/40 dark:bg-[#19191D]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                Choose Your Agent Profile Icon
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                Appears next to your first name in customer support emails and ticket replies.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowIconPicker(false)}
+              className="rounded-lg border border-slate-900/12 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:border-[#302A27] dark:text-[#D2CCC6]"
+            >
+              Close
+            </button>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={savingIcon}
+              onClick={() => void handleSelectProfileIcon(null)}
+              className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                !myIconId
+                  ? 'border-[#C65A24] bg-[#FFF0E6] text-[#B44100] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]'
+                  : 'border-slate-900/12 bg-slate-50 text-slate-700 hover:border-[#C65A24]/40 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#D2CCC6]'
+              }`}
+            >
+              <AgentIconAvatar iconUrl={null} name={account.handle} size="sm" />
+              <span>Initial Monogram</span>
+            </button>
+            {availableIcons.map((ic) => (
+              <button
+                key={ic.id}
+                type="button"
+                disabled={savingIcon}
+                onClick={() => void handleSelectProfileIcon(ic.id)}
+                className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                  myIconId === ic.id
+                    ? 'border-[#C65A24] bg-[#FFF0E6] text-[#B44100] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]'
+                    : 'border-slate-900/12 bg-slate-50 text-slate-700 hover:border-[#C65A24]/40 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#D2CCC6]'
+                }`}
+              >
+                <img
+                  src={ic.imageUrl}
+                  alt={ic.name}
+                  className="h-7 w-7 rounded-lg object-cover"
+                />
+                <span>{ic.name}</span>
+              </button>
+            ))}
+            {availableIcons.length === 0 && (
+              <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
+                No icons uploaded yet. Support Admins can add icons under Support Admin &rarr; Staff &amp; RBAC.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-xl border border-red-500/35 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700 dark:bg-red-950/45 dark:text-red-300">
@@ -715,7 +836,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                           </p>
                           <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-[#A5A09B]">
                             <span className="truncate">
-                              {t.customerMapleHandle ? `@${t.customerMapleHandle}` : t.senderName}
+                              {(t.customerMapleHandle ?? t.senderName).replace(/^@+/, '')}
                               {t.customerMinecraftUsername ? ` (${t.customerMinecraftUsername})` : ''}
                             </span>
                             <PriorityBadge priority={t.priority} />
@@ -851,7 +972,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                                     {value: '', label: 'Unassigned'},
                                     ...agents.map((a) => ({
                                       value: a.userId,
-                                      label: `@${a.handle} (${a.availability})`,
+                                      label: `${a.handle.replace(/^@+/, '')} (${a.availability})`,
                                     })),
                                   ]}
                                 />
@@ -979,9 +1100,28 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-2">
+                                {(msg.authorRole === 'agent' || msg.authorRole === 'system') && (
+                                  <AgentIconAvatar
+                                    iconUrl={
+                                      msg.authorRole === 'agent'
+                                        ? (msg.authorIconUrl ?? MAPLE_SUPPORT_LOGO_URL)
+                                        : MAPLE_SUPPORT_LOGO_URL
+                                    }
+                                    name={msg.authorFirstName || msg.authorName}
+                                    size="sm"
+                                  />
+                                )}
                                 <span className="text-xs font-bold text-slate-950 dark:text-[#F5F3F1]">
-                                  {msg.authorName}
+                                  {(msg.authorRole === 'agent'
+                                    ? msg.authorFirstName || msg.authorName
+                                    : msg.authorName
+                                  ).replace(/^@+/, '')}
                                 </span>
+                                {msg.authorRole === 'agent' && msg.authorTeamName && (
+                                  <span className="text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
+                                    ({msg.authorTeamName})
+                                  </span>
+                                )}
                                 {isInternal ? (
                                   <span className="inline-flex items-center gap-1 rounded bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold text-white uppercase">
                                     <Lock className="h-2.5 w-2.5" /> Internal Note (Private)
@@ -1097,6 +1237,14 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                         }
                         className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2.5 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
                       />
+                      {visibility === 'public' && (
+                        <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                          Auto-signature appended automatically:{' '}
+                          <span className="font-mono">
+                            Maple Support, {account.handle.replace(/^@+/, '')}
+                          </span>
+                        </p>
+                      )}
 
                       {composerAttachments.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
@@ -1210,7 +1358,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                         <div className="flex justify-between gap-2">
                           <dt className="text-slate-500 dark:text-[#A5A09B]">Maple Handle</dt>
                           <dd className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
-                            {customerProfile ? `@${customerProfile.handle}` : selectedTicket.senderName}
+                            {(customerProfile ? customerProfile.handle : selectedTicket.senderName).replace(/^@+/, '')}
                           </dd>
                         </div>
                         <div className="flex justify-between gap-2">
@@ -1311,7 +1459,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                                 >
                                   <p className="text-slate-800 dark:text-[#F5F3F1]">{n.note}</p>
                                   <p className="mt-0.5 text-[10px] text-slate-500 dark:text-[#A5A09B]">
-                                    @{n.authorHandle} · {formatShortDateTime(n.createdAtIso)}
+                                    {n.authorHandle.replace(/^@+/, '')} · {formatShortDateTime(n.createdAtIso)}
                                   </p>
                                 </div>
                               ))}
@@ -1445,7 +1593,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                   <tbody className="divide-y divide-slate-900/6 dark:divide-[#302A27]">
                     {customers.map((c) => (
                       <tr key={c.userId} className="hover:bg-slate-50 dark:hover:bg-[#202024]">
-                        <td className="px-3 py-2.5 font-semibold">@{c.handle}</td>
+                        <td className="px-3 py-2.5 font-semibold">{c.handle.replace(/^@+/, '')}</td>
                         <td className="px-3 py-2.5 font-mono text-[11px]">{c.email ?? '—'}</td>
                         <td className="px-3 py-2.5 font-mono">{c.minecraftUsername ?? '—'}</td>
                         <td className="px-3 py-2.5">{c.maplePlus ? 'Active' : 'Standard'}</td>
@@ -1467,12 +1615,14 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFF0E6] font-display text-sm font-extrabold text-[#E25303] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]">
-                        {ag.handle.slice(0, 2).toUpperCase()}
-                      </div>
+                      <AgentIconAvatar
+                        iconUrl={ag.avatarIconUrl}
+                        name={ag.handle}
+                        size="md"
+                      />
                       <div>
                         <p className="text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
-                          @{ag.handle}
+                          {ag.handle.replace(/^@+/, '')}
                         </p>
                         <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
                           {ag.supportRoleName}

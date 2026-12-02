@@ -8,6 +8,8 @@ import {
   processScheduledSupportWorkflows,
 } from '../services/supportEngine.ts';
 import {
+  createAgentIcon,
+  deleteAgentIcon,
   deleteCategory,
   deleteCustomField,
   deleteKbCategory,
@@ -16,8 +18,11 @@ import {
   deleteTag,
   deleteTeam,
   getAdminBootstrapData,
+  getAgentIconBinary,
+  listAgentIcons,
   removeStaffAssignment,
   saveRolePermissions,
+  updateAgentIcon,
   updateEmailTemplate,
   updateSupportSettingsGroup,
   upsertAutomationRule,
@@ -31,6 +36,7 @@ import {
   upsertTeam,
   type AdminEmailConfigStatus,
 } from '../services/supportAdminRepo.ts';
+import {extractFirstName, stripLeadingAt} from '../services/mailer.ts';
 import {
   sendSupportTemplateEmail,
   type SupportTemplateKey,
@@ -60,6 +66,7 @@ import {
   postCustomerReply,
   reopenTicketByCustomer,
   saveValidatedAttachment,
+  setAgentAvatarIcon,
   submitCsatFeedback,
   updateTicketMetaByAgent,
   linkOrMergeTickets,
@@ -160,6 +167,11 @@ export function registerSupportPlatformRoutes(
       const staff = await resolveSupportStaffContext(db, session?.account);
       const publicConfig = await getPublicSupportConfig(db);
 
+      const staffTeamName =
+        staff.teamId
+          ? publicConfig.teams.find((t) => t.id === staff.teamId)?.name ?? null
+          : null;
+
       res.json({
         ...publicConfig,
         viewerStaff: {
@@ -168,7 +180,10 @@ export function registerSupportPlatformRoutes(
           roleSlug: staff.roleSlug,
           roleName: staff.roleName,
           teamId: staff.teamId,
+          teamName: staffTeamName,
           availability: staff.availability,
+          avatarIconId: staff.avatarIconId,
+          avatarIconUrl: staff.avatarIconUrl,
           permissions: Array.from(staff.permissions),
         },
       });
@@ -317,6 +332,23 @@ export function registerSupportPlatformRoutes(
     }
   });
 
+  app.get('/api/v1/support/icons/:id/image', async (req: Request, res: Response) => {
+    try {
+      const binary = await getAgentIconBinary(db, paramStr(req.params.id));
+      if (!binary) {
+        res.status(404).json({error: 'Agent icon image not found.'});
+        return;
+      }
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Content-Type', binary.mimeType);
+      res.send(binary.content);
+    } catch (error) {
+      console.error('Support icon fetch error:', error);
+      res.status(500).json({error: 'Unable to load icon.'});
+    }
+  });
+
   // --------------------------------------------------------------------------
   // Customer Ticket Portal (/support/requests*)
   // --------------------------------------------------------------------------
@@ -394,7 +426,6 @@ export function registerSupportPlatformRoutes(
             subcategoryId: typeof body.subcategoryId === 'string' ? body.subcategoryId : null,
             subject,
             description,
-            priority: typeof body.priority === 'string' ? normalizePriority(body.priority) : undefined,
             dynamicFields:
               body.dynamicFields && typeof body.dynamicFields === 'object'
                 ? (body.dynamicFields as Record<string, unknown>)
@@ -1114,6 +1145,56 @@ export function registerSupportPlatformRoutes(
       } catch (error) {
         console.error('Agent availability error:', error);
         res.status(500).json({error: 'Unable to update availability.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/support/agent/icons',
+    requireSession,
+    requireSupportStaff,
+    async (_req: SupportAuthedRequest, res: Response) => {
+      try {
+        const icons = await listAgentIcons(db, {activeOnly: true});
+        res.json({icons});
+      } catch (error) {
+        console.error('Agent icons list error:', error);
+        res.status(500).json({error: 'Unable to load support agent icons.'});
+      }
+    },
+  );
+
+  app.put(
+    '/api/v1/support/agent/profile-icon',
+    csrfMiddleware,
+    requireSession,
+    requireSupportStaff,
+    async (req: SupportAuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {iconId?: unknown};
+        const iconId =
+          body.iconId === null || body.iconId === ''
+            ? null
+            : typeof body.iconId === 'string'
+              ? body.iconId
+              : undefined;
+        if (iconId === undefined) {
+          res.status(400).json({error: 'iconId must be a string or null.'});
+          return;
+        }
+        const result = await setAgentAvatarIcon(db, req.supportStaff!, iconId);
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({
+          ok: true,
+          avatarIconId: result.avatarIconId,
+          avatarIconUrl: result.avatarIconUrl,
+        });
+      } catch (error) {
+        console.error('Agent profile icon update error:', error);
+        res.status(500).json({error: 'Unable to update agent profile icon.'});
       }
     },
   );
@@ -1858,17 +1939,21 @@ export function registerSupportPlatformRoutes(
           : await db.queryOne<{name: string}>(
               `SELECT name FROM support_teams WHERE is_active = 1 ORDER BY name ASC LIMIT 1`,
             );
+        const cleanTestHandle = stripLeadingAt(req.supportStaff!.handle);
         const dispatch = await sendSupportTemplateEmail(db, config, {
           templateKey: templateKey as SupportTemplateKey,
           ticketId: '#1',
           toEmail,
-          recipientName: `@${req.supportStaff!.handle}`,
+          recipientName: cleanTestHandle,
           variables: {
             ticket_id: '#1',
-            customer_name: `@${req.supportStaff!.handle}`,
+            customer_name: cleanTestHandle,
             ticket_subject: 'Test Maple Support Notification',
             ticket_status: 'open',
-            agent_name: `@${req.supportStaff!.handle}`,
+            agent_name: cleanTestHandle,
+            agent_first_name: extractFirstName(cleanTestHandle),
+            agent_icon_id: req.supportStaff!.avatarIconId ?? '',
+            agent_icon_url: req.supportStaff!.avatarIconUrl ?? '',
             support_team: sampleTeamRow?.name?.trim() || 'Maple Support Team',
             reply_message: sampleReply,
             ticket_url: `${config.appUrl}/support/requests/1`,
@@ -2133,6 +2218,132 @@ export function registerSupportPlatformRoutes(
       } catch (error) {
         console.error('Admin settings save error:', error);
         res.status(500).json({error: 'Unable to update support settings.'});
+      }
+    },
+  );
+
+  // Admin Agent Profile Icon Gallery Management
+  const requireIconAdminPerm = (
+    req: SupportAuthedRequest,
+    res: Response,
+    next: NextFunction,
+  ): void => {
+    const staff = req.supportStaff;
+    if (
+      !staff ||
+      (!hasSupportPermission(staff, 'admin.settings') &&
+        !hasSupportPermission(staff, 'admin.roles'))
+    ) {
+      res.status(403).json({error: 'Missing admin icon management permissions.'});
+      return;
+    }
+    next();
+  };
+
+  app.get(
+    '/api/v1/support/admin/icons',
+    requireSession,
+    requireSupportStaff,
+    requireAdminPanel,
+    requireIconAdminPerm,
+    async (_req: SupportAuthedRequest, res: Response) => {
+      try {
+        const agentIcons = await listAgentIcons(db);
+        res.json({agentIcons});
+      } catch (error) {
+        console.error('Admin icons list error:', error);
+        res.status(500).json({error: 'Unable to load agent profile icons.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/support/admin/icons',
+    csrfMiddleware,
+    uploadLimit,
+    requireSession,
+    requireSupportStaff,
+    requireAdminPanel,
+    requireIconAdminPerm,
+    async (req: SupportAuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {
+          name?: unknown;
+          mimeType?: unknown;
+          contentBase64?: unknown;
+          imageUrl?: unknown;
+          isActive?: unknown;
+        };
+        if (typeof body.name !== 'string' || !body.name.trim()) {
+          res.status(400).json({error: 'Icon name is required.'});
+          return;
+        }
+        const created = await createAgentIcon(db, req.supportStaff!, {
+          name: body.name,
+          mimeType: typeof body.mimeType === 'string' ? body.mimeType : undefined,
+          contentBase64: typeof body.contentBase64 === 'string' ? body.contentBase64 : undefined,
+          imageUrl: typeof body.imageUrl === 'string' ? body.imageUrl : undefined,
+          isActive: body.isActive !== false,
+        });
+        if (!created.ok) {
+          res.status(created.status).json({error: created.error});
+          return;
+        }
+        const agentIcons = await listAgentIcons(db);
+        res.status(201).json({icon: created.icon, agentIcons});
+      } catch (error) {
+        console.error('Admin icon create error:', error);
+        res.status(500).json({error: 'Unable to create agent profile icon.'});
+      }
+    },
+  );
+
+  app.patch(
+    '/api/v1/support/admin/icons/:id',
+    csrfMiddleware,
+    requireSession,
+    requireSupportStaff,
+    requireAdminPanel,
+    requireIconAdminPerm,
+    async (req: SupportAuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {name?: unknown; isActive?: unknown};
+        const updated = await updateAgentIcon(db, req.supportStaff!, paramStr(req.params.id), {
+          name: typeof body.name === 'string' ? body.name : undefined,
+          isActive: typeof body.isActive === 'boolean' ? body.isActive : undefined,
+        });
+        if (!updated.ok) {
+          res.status(updated.status).json({error: updated.error});
+          return;
+        }
+        const agentIcons = await listAgentIcons(db);
+        res.json({agentIcons});
+      } catch (error) {
+        console.error('Admin icon update error:', error);
+        res.status(500).json({error: 'Unable to update agent profile icon.'});
+      }
+    },
+  );
+
+  app.delete(
+    '/api/v1/support/admin/icons/:id',
+    csrfMiddleware,
+    requireSession,
+    requireSupportStaff,
+    requireAdminPanel,
+    requireIconAdminPerm,
+    async (req: SupportAuthedRequest, res: Response) => {
+      try {
+        const deleted = await deleteAgentIcon(db, req.supportStaff!, paramStr(req.params.id));
+        if (!deleted.ok) {
+          res.status(deleted.status).json({error: deleted.error});
+          return;
+        }
+        const agentIcons = await listAgentIcons(db);
+        res.json({ok: true, agentIcons});
+      } catch (error) {
+        console.error('Admin icon delete error:', error);
+        res.status(500).json({error: 'Unable to delete agent profile icon.'});
       }
     },
   );

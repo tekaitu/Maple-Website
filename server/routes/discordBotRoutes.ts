@@ -1,7 +1,15 @@
+import crypto from 'node:crypto';
 import type {Express, NextFunction, Request, Response} from 'express';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
 import {resolveSession} from '../services/accountRepo.ts';
+import {
+  createPunishment,
+  listPunishments,
+  normalizePunishmentPlatform,
+  normalizePunishmentType,
+  type EvidenceInput,
+} from '../services/punishmentsRepo.ts';
 import {
   handleDiscordInteraction,
   verifyDiscordRequestSignature,
@@ -44,6 +52,44 @@ function resolveTrustedLinkBaseUrl(req: Request, config: ServerConfig): string {
     return `${proto}://${host}`;
   }
   return config.appUrl;
+}
+
+function verifyDiscordBotSecret(req: Request, secret: string): boolean {
+  if (!secret || !secret.trim()) return false;
+  const auth = req.header('Authorization') ?? '';
+  if (!auth.startsWith('Bearer ')) return false;
+  const token = auth.slice('Bearer '.length).trim();
+  if (!token) return false;
+  const providedDigest = crypto.createHash('sha256').update(token).digest();
+  const expectedDigest = crypto.createHash('sha256').update(secret).digest();
+  return crypto.timingSafeEqual(providedDigest, expectedDigest);
+}
+
+function parseDiscordPunishmentEvidences(raw: unknown): EvidenceInput[] {
+  if (!Array.isArray(raw)) return [];
+  const results: EvidenceInput[] = [];
+  for (const item of raw.slice(0, 10)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const evType =
+      obj.evidenceType === 'image' ||
+      obj.evidenceType === 'log' ||
+      obj.evidenceType === 'url' ||
+      obj.evidenceType === 'note'
+        ? obj.evidenceType
+        : null;
+    if (!evType) continue;
+    results.push({
+      evidenceType: evType,
+      title: typeof obj.title === 'string' ? obj.title : undefined,
+      url: typeof obj.url === 'string' ? obj.url : undefined,
+      note: typeof obj.note === 'string' ? obj.note : undefined,
+      originalName: typeof obj.originalName === 'string' ? obj.originalName : undefined,
+      mimeType: typeof obj.mimeType === 'string' ? obj.mimeType : undefined,
+      contentBase64: typeof obj.contentBase64 === 'string' ? obj.contentBase64 : undefined,
+    });
+  }
+  return results;
 }
 
 export function registerDiscordBotRoutes(
@@ -158,4 +204,98 @@ export function registerDiscordBotRoutes(
       }
     },
   );
+
+  // Discord Bot cross-platform punishment endpoints
+  app.get('/api/v1/discord/bot/punishments', async (req: Request, res: Response) => {
+    try {
+      if (!verifyDiscordBotSecret(req, config.discord.botSecret ?? '')) {
+        res.status(401).json({error: 'Unauthorized.'});
+        return;
+      }
+      const punishments = await listPunishments(db, {
+        platform: typeof req.query.platform === 'string' ? req.query.platform : undefined,
+        status: typeof req.query.status === 'string' ? req.query.status : undefined,
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+        discordId: typeof req.query.discordId === 'string' ? req.query.discordId : undefined,
+        targetUserId: typeof req.query.userId === 'string' ? req.query.userId : undefined,
+        minecraftUuid: typeof req.query.minecraftUuid === 'string' ? req.query.minecraftUuid : undefined,
+      });
+      res.json({punishments});
+    } catch (error) {
+      console.error('Discord bot punishments list error:', error);
+      res.status(500).json({error: 'Unable to load Discord punishments.'});
+    }
+  });
+
+  app.post('/api/v1/discord/bot/punishments', async (req: Request, res: Response) => {
+    try {
+      if (!verifyDiscordBotSecret(req, config.discord.botSecret ?? '')) {
+        res.status(401).json({error: 'Unauthorized.'});
+        return;
+      }
+      const body = (req.body ?? {}) as {
+        targetIdentifier?: unknown;
+        targetUserId?: unknown;
+        targetDiscordId?: unknown;
+        targetDiscordUsername?: unknown;
+        targetMinecraftUuid?: unknown;
+        targetMinecraftUsername?: unknown;
+        punishmentType?: unknown;
+        platform?: unknown;
+        reasons?: unknown;
+        reasonText?: unknown;
+        durationMinutes?: unknown;
+        issuedByHandle?: unknown;
+        evidences?: unknown;
+      };
+      const punishmentType = normalizePunishmentType(body.punishmentType);
+      const platform = normalizePunishmentPlatform(body.platform ?? 'discord');
+      if (!punishmentType || !platform) {
+        res.status(400).json({error: 'Valid punishmentType and platform are required.'});
+        return;
+      }
+      const actorHandle =
+        typeof body.issuedByHandle === 'string' && body.issuedByHandle.trim()
+          ? body.issuedByHandle.trim()
+          : 'MapleDiscordBot';
+      const result = await createPunishment(
+        db,
+        {userId: null, handle: actorHandle},
+        {
+          targetIdentifier:
+            typeof body.targetIdentifier === 'string' ? body.targetIdentifier : undefined,
+          targetUserId: typeof body.targetUserId === 'string' ? body.targetUserId : null,
+          targetDiscordId: typeof body.targetDiscordId === 'string' ? body.targetDiscordId : null,
+          targetDiscordUsername:
+            typeof body.targetDiscordUsername === 'string' ? body.targetDiscordUsername : null,
+          targetMinecraftUuid:
+            typeof body.targetMinecraftUuid === 'string' ? body.targetMinecraftUuid : null,
+          targetMinecraftUsername:
+            typeof body.targetMinecraftUsername === 'string' ? body.targetMinecraftUsername : null,
+          punishmentType,
+          platform,
+          reasons: Array.isArray(body.reasons)
+            ? body.reasons.filter((r): r is string => typeof r === 'string')
+            : [],
+          reasonText: typeof body.reasonText === 'string' ? body.reasonText : '',
+          durationMinutes:
+            body.durationMinutes === null || body.durationMinutes === undefined || body.durationMinutes === ''
+              ? null
+              : Number(body.durationMinutes),
+          evidences: parseDiscordPunishmentEvidences(body.evidences),
+        },
+      );
+      if (!result.ok) {
+        res.status(result.status).json({error: result.error});
+        return;
+      }
+      res.status(201).json({
+        punishment: result.punishment,
+        linkedPunishments: result.linkedPunishments,
+      });
+    } catch (error) {
+      console.error('Discord bot create punishment error:', error);
+      res.status(500).json({error: 'Unable to record Discord punishment.'});
+    }
+  });
 }

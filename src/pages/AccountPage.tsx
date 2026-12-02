@@ -24,9 +24,9 @@ import {AccountAvatar} from '../components/AccountAvatar';
 import {DiscordIcon, MicrosoftIcon} from '../components/Icons';
 import {MapleAccountIcon, MaplePlusBadge} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
-import {AuthResult, usePlatform} from '../context/PlatformContext';
+import {AuthResult, mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {AccountSubPage} from '../lib/router';
-import {DiscordBotLinkSessionInfo} from '../types/platform';
+import {DiscordBotLinkSessionInfo, PunishmentRecordDto} from '../types/platform';
 
 const ACCOUNT_TABS: {id: AccountSubPage; label: string; icon: typeof LayoutDashboard}[] = [
   {id: 'overview', label: 'Overview', icon: LayoutDashboard},
@@ -176,6 +176,26 @@ export function AccountPage() {
   const [mcLookupResult, setMcLookupResult] = useState<MojangLookupResult | null>(null);
   const [mcLookupError, setMcLookupError] = useState<string | null>(null);
   const [mcLookupLoading, setMcLookupLoading] = useState(false);
+
+  const [accountPunishments, setAccountPunishments] = useState<PunishmentRecordDto[]>([]);
+
+  useEffect(() => {
+    if (!account) {
+      setAccountPunishments([]);
+      return;
+    }
+    let cancelled = false;
+    void mapleApiRequest<{punishments: PunishmentRecordDto[]}>('/api/v1/account/punishments').then(
+      (res) => {
+        if (!cancelled && res.ok) {
+          setAccountPunishments(res.data.punishments ?? []);
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [account?.id]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -635,7 +655,7 @@ export function AccountPage() {
                     )}
                     <div>
                       <p className="font-bold text-slate-950 dark:text-white">
-                        Sign in to finish linking Discord (@{botLinkSession.discordUsername})
+                        Sign in to finish linking Discord ({botLinkSession.discordUsername})
                       </p>
                       <p className="mt-0.5 text-slate-600 dark:text-[#A5A09B]">
                         Single-use Maple Bot linking session active until{' '}
@@ -1012,9 +1032,9 @@ export function AccountPage() {
                     <p className="mt-0.5 text-sm font-bold text-slate-950 dark:text-white">
                       {botLinkSession.discordGlobalName}{' '}
                       <span className="text-xs font-normal text-slate-600 dark:text-[#A5A09B]">
-                        (@{botLinkSession.discordUsername})
+                        ({botLinkSession.discordUsername})
                       </span>{' '}
-                      → Maple Account <span className="text-[#E25303] dark:text-[#F09A5A]">@{account.handle}</span>
+                      → Maple Account <span className="text-[#E25303] dark:text-[#F09A5A]">{account.handle}</span>
                     </p>
                     <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
                       {botLinkSession.alreadyLinkedToAnotherAccount
@@ -1117,7 +1137,7 @@ export function AccountPage() {
                 <h1 className="font-display text-xl font-extrabold text-slate-950 dark:text-white">
                   {account.linkedMinecraft
                     ? account.linkedMinecraft.currentUsername
-                    : `@${account.handle}`}
+                    : account.handle}
                 </h1>
                 <MapleAccountIcon
                   isMaplePlus={Boolean(account.maplePlus || account.maplePlusActive)}
@@ -1125,7 +1145,7 @@ export function AccountPage() {
                 />
                 {account.linkedMinecraft && (
                   <span className="font-mono text-xs font-medium text-slate-500 dark:text-[#A5A09B]">
-                    @{account.handle}
+                    {account.handle}
                   </span>
                 )}
               </div>
@@ -1270,7 +1290,7 @@ export function AccountPage() {
                             />
                           )}
                           <span className="text-sm font-bold text-slate-950 dark:text-white">
-                            @{account.linkedDiscord.username}
+                            {account.linkedDiscord.username}
                           </span>
                           <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                         </div>
@@ -1323,6 +1343,71 @@ export function AccountPage() {
                     </div>
                   </dl>
                 </div>
+
+                {accountPunishments.length > 0 && (
+                  <div className="rounded-2xl border border-amber-500/30 bg-white/95 p-6 dark:border-amber-400/25 dark:bg-[#19191D]/90">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="font-display text-base font-bold text-slate-950 dark:text-white">
+                          Moderation &amp; Linked Punishment History
+                        </h2>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
+                          Linked across Discord, Maple Client, and Website accounts.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => navigateSupport('requests/new')}
+                        className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
+                      >
+                        Appeal via Support
+                      </button>
+                    </div>
+                    <div className="mt-4 space-y-2.5">
+                      {accountPunishments.map((pun) => (
+                        <div
+                          key={pun.id}
+                          className="rounded-xl border border-slate-900/10 bg-slate-50 p-3.5 text-xs dark:border-white/10 dark:bg-[#141416]"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono font-bold text-[#E25303] dark:text-[#F09A5A]">
+                                {pun.punishmentCode}
+                              </span>
+                              <span className="rounded bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-slate-700 dark:bg-[#202024] dark:text-[#D2CCC6]">
+                                {pun.platform}
+                              </span>
+                              <span className="font-semibold capitalize text-slate-950 dark:text-white">
+                                {pun.punishmentType.replace('_', ' ')}
+                              </span>
+                            </div>
+                            <span
+                              className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                                pun.status === 'active'
+                                  ? 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300'
+                                  : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+                              }`}
+                            >
+                              {pun.status}
+                            </span>
+                          </div>
+                          <p className="mt-1.5 text-slate-700 dark:text-[#D2CCC6]">
+                            {pun.reasons.length > 0 ? pun.reasons.join(', ') : ''}
+                            {pun.reasons.length > 0 && pun.reasonText ? ' — ' : ''}
+                            {pun.reasonText}
+                          </p>
+                          <p className="mt-1 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                            Issued {new Date(pun.createdAtIso).toLocaleDateString()}
+                            {pun.expiresAtIso
+                              ? ` · Expires ${new Date(pun.expiresAtIso).toLocaleDateString()}`
+                              : ''}
+                            {pun.revokedReason ? ` · ${pun.revokedReason}` : ''}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1710,7 +1795,7 @@ export function AccountPage() {
                           <p className="mt-0.5 flex items-center gap-1.5 text-sm font-bold text-slate-950 dark:text-white">
                             <span>{account.linkedDiscord.globalName}</span>
                             <span className="text-xs font-normal text-slate-500 dark:text-[#A5A09B]">
-                              (@{account.linkedDiscord.username})
+                              ({account.linkedDiscord.username})
                             </span>
                             <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                           </p>
@@ -1895,7 +1980,7 @@ export function AccountPage() {
                     htmlFor="update-handle"
                     className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
                   >
-                    Update Maple Handle (currently @{account.handle})
+                    Update Maple Handle (currently {account.handle})
                   </label>
                   <div className="flex flex-wrap gap-2">
                     <input
@@ -2164,7 +2249,7 @@ export function AccountPage() {
                     Delete Account Permanently
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
-                    @{account.handle}
+                    {account.handle}
                   </p>
                 </div>
               </div>
@@ -2181,7 +2266,7 @@ export function AccountPage() {
 
             <p className="mt-4 rounded-xl border border-red-500/25 bg-red-50/80 p-3 text-xs leading-relaxed text-red-900 dark:border-red-400/25 dark:bg-red-950/40 dark:text-red-200">
               All linked profiles, active sessions, Maple+ status, and Maple Leaf&apos;s balance
-              for <strong>@{account.handle}</strong> will be permanently deleted.
+              for <strong>{account.handle}</strong> will be permanently deleted.
             </p>
 
             <form onSubmit={(e) => void handleDeleteOwnAccountSubmit(e)} className="mt-4 space-y-3">

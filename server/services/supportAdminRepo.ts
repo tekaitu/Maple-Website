@@ -61,6 +61,7 @@ export async function getAdminBootstrapData(
     csatFeedback,
     auditLogs,
     settings,
+    agentIcons,
   ] = await Promise.all([
     db.queryAll<Record<string, unknown>>(`SELECT * FROM support_roles ORDER BY priority_order ASC`),
     db.queryAll<Record<string, unknown>>(`SELECT * FROM support_teams ORDER BY name ASC`),
@@ -98,6 +99,7 @@ export async function getAdminBootstrapData(
     ),
     db.queryAll<Record<string, unknown>>(`SELECT * FROM support_audit_logs ORDER BY created_at DESC LIMIT 120`),
     getAllSupportSettings(db),
+    listAgentIcons(db),
   ]);
 
   const kbAttsByArticle = new Map<
@@ -341,6 +343,7 @@ export async function getAdminBootstrapData(
     })),
     emailConfig: emailConfigStatus ?? null,
     settings,
+    agentIcons,
   };
 }
 
@@ -1689,7 +1692,7 @@ export async function upsertKbArticle(
         input.status,
         input.isPopular ? 1 : 0,
         actor.userId,
-        `@${actor.handle}`,
+        actor.handle.replace(/^@+/, ''),
         input.status === 'published' ? nowIso : null,
         nowIso,
         nowIso,
@@ -1735,4 +1738,249 @@ export async function updateSupportSettingsGroup(
     [settingKey, JSON.stringify(value), actor.userId, nowIso],
   );
   await logAdminAction(db, actor, 'support_settings_updated', 'support_settings', settingKey, value);
+}
+
+// ============================================================================
+// Support Agent Profile Icon Gallery
+// ============================================================================
+
+export interface SupportAgentIconRecord {
+  id: string;
+  name: string;
+  mimeType: string;
+  imageUrl: string;
+  isActive: boolean;
+  createdAtIso: string;
+}
+
+const ALLOWED_ICON_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+const MAX_ICON_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB
+
+function detectImageMagicMime(buf: Buffer): 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif' | null {
+  if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    return 'image/png';
+  }
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    buf.length >= 6 &&
+    (buf.subarray(0, 6).toString('ascii') === 'GIF89a' ||
+      buf.subarray(0, 6).toString('ascii') === 'GIF87a')
+  ) {
+    return 'image/gif';
+  }
+  if (
+    buf.length >= 12 &&
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+export async function listAgentIcons(
+  db: MapleDatabase,
+  options: {activeOnly?: boolean} = {},
+): Promise<SupportAgentIconRecord[]> {
+  const rows = await db
+    .queryAll<{
+      id: string;
+      name: string;
+      mime_type: string;
+      content_base64: string | null;
+      image_url: string | null;
+      is_active: number | boolean;
+      created_at: string;
+    }>(
+      options.activeOnly
+        ? `SELECT id, name, mime_type, content_base64, image_url, is_active, created_at
+           FROM support_agent_icons
+           WHERE is_active = 1
+           ORDER BY created_at ASC`
+        : `SELECT id, name, mime_type, content_base64, image_url, is_active, created_at
+           FROM support_agent_icons
+           ORDER BY created_at ASC`,
+    )
+    .catch(() => []);
+
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    mimeType: row.mime_type || 'image/png',
+    imageUrl: row.content_base64
+      ? `/api/v1/support/icons/${row.id}/image`
+      : row.image_url || '/assets/aistudio/image_efa849ab.png',
+    isActive: toBool(row.is_active),
+    createdAtIso: row.created_at,
+  }));
+}
+
+export async function createAgentIcon(
+  db: MapleDatabase,
+  actor: ResolvedSupportStaffContext,
+  input: {
+    name: string;
+    mimeType?: string;
+    contentBase64?: string;
+    imageUrl?: string;
+    isActive?: boolean;
+  },
+): Promise<{ok: true; icon: SupportAgentIconRecord} | {ok: false; status: number; error: string}> {
+  const cleanName = input.name.trim().slice(0, 64);
+  if (cleanName.length < 2) {
+    return {ok: false, status: 400, error: 'Icon name must be at least 2 characters.'};
+  }
+
+  let storedBase64: string | null = null;
+  let storedMime = 'image/png';
+  let storedUrl: string | null = null;
+
+  if (typeof input.contentBase64 === 'string' && input.contentBase64.trim()) {
+    const cleaned = input.contentBase64.replace(/^data:[^;]+;base64,/i, '').trim();
+    const buf = Buffer.from(cleaned, 'base64');
+    if (buf.length === 0) {
+      return {ok: false, status: 400, error: 'Uploaded icon image is empty.'};
+    }
+    if (buf.length > MAX_ICON_SIZE_BYTES) {
+      return {ok: false, status: 413, error: 'Agent icon image must be 2 MB or smaller.'};
+    }
+    const detectedMime = detectImageMagicMime(buf);
+    if (!detectedMime || !ALLOWED_ICON_MIMES.has(detectedMime)) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Only valid PNG, JPG, WEBP, or GIF images are allowed for agent icons.',
+      };
+    }
+    storedMime = detectedMime;
+    storedBase64 = buf.toString('base64');
+  } else if (typeof input.imageUrl === 'string' && input.imageUrl.trim()) {
+    const rawUrl = input.imageUrl.trim();
+    if (/[\s<>"'`]/.test(rawUrl)) {
+      return {ok: false, status: 400, error: 'Invalid icon image URL.'};
+    }
+    if (!rawUrl.startsWith('/assets/') && !/^https:\/\//i.test(rawUrl)) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Icon URL must start with https:// or /assets/.',
+      };
+    }
+    storedUrl = rawUrl.slice(0, 500);
+  } else {
+    return {ok: false, status: 400, error: 'Upload an image file or provide an https:// image URL.'};
+  }
+
+  const id = `icon_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const nowIso = new Date().toISOString();
+  const isActive = input.isActive === false ? 0 : 1;
+
+  await db.execute(
+    `INSERT INTO support_agent_icons (
+      id, name, mime_type, content_base64, image_url, is_active, created_by_user_id, created_at, updated_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [id, cleanName, storedMime, storedBase64, storedUrl, isActive, actor.userId, nowIso, nowIso],
+  );
+
+  const imageUrl = storedBase64 ? `/api/v1/support/icons/${id}/image` : storedUrl!;
+  await logAdminAction(db, actor, 'agent_icon_created', 'support_agent_icon', id, {
+    name: cleanName,
+    source: storedBase64 ? 'upload' : 'url',
+  });
+
+  return {
+    ok: true,
+    icon: {
+      id,
+      name: cleanName,
+      mimeType: storedMime,
+      imageUrl,
+      isActive: isActive === 1,
+      createdAtIso: nowIso,
+    },
+  };
+}
+
+export async function updateAgentIcon(
+  db: MapleDatabase,
+  actor: ResolvedSupportStaffContext,
+  iconId: string,
+  input: {name?: string; isActive?: boolean},
+): Promise<{ok: true} | {ok: false; status: number; error: string}> {
+  const existing = await db.queryOne<{id: string; name: string; is_active: number | boolean}>(
+    `SELECT id, name, is_active FROM support_agent_icons WHERE id = $1`,
+    [iconId],
+  );
+  if (!existing) {
+    return {ok: false, status: 404, error: 'Agent icon not found.'};
+  }
+
+  const nextName =
+    typeof input.name === 'string' && input.name.trim().length >= 2
+      ? input.name.trim().slice(0, 64)
+      : existing.name;
+  const nextActive =
+    typeof input.isActive === 'boolean' ? (input.isActive ? 1 : 0) : toBool(existing.is_active) ? 1 : 0;
+
+  await db.execute(
+    `UPDATE support_agent_icons SET name = $1, is_active = $2, updated_at = $3 WHERE id = $4`,
+    [nextName, nextActive, new Date().toISOString(), iconId],
+  );
+
+  await logAdminAction(db, actor, 'agent_icon_updated', 'support_agent_icon', iconId, {
+    name: nextName,
+    isActive: nextActive === 1,
+  });
+
+  return {ok: true};
+}
+
+export async function deleteAgentIcon(
+  db: MapleDatabase,
+  actor: ResolvedSupportStaffContext,
+  iconId: string,
+): Promise<{ok: true} | {ok: false; status: number; error: string}> {
+  const existing = await db.queryOne<{id: string; name: string}>(
+    `SELECT id, name FROM support_agent_icons WHERE id = $1`,
+    [iconId],
+  );
+  if (!existing) {
+    return {ok: false, status: 404, error: 'Agent icon not found.'};
+  }
+
+  const nowIso = new Date().toISOString();
+  await db.transaction(async (tx) => {
+    await tx.execute(
+      `UPDATE support_staff_members
+       SET avatar_icon_id = NULL, avatar_icon_url = NULL, updated_at = $1
+       WHERE avatar_icon_id = $2`,
+      [nowIso, iconId],
+    );
+    await tx.execute(`DELETE FROM support_agent_icons WHERE id = $1`, [iconId]);
+  });
+
+  await logAdminAction(db, actor, 'agent_icon_deleted', 'support_agent_icon', iconId, {
+    name: existing.name,
+  });
+
+  return {ok: true};
+}
+
+export async function getAgentIconBinary(
+  db: MapleDatabase,
+  iconId: string,
+): Promise<{mimeType: string; content: Buffer} | null> {
+  const row = await db.queryOne<{mime_type: string; content_base64: string | null}>(
+    `SELECT mime_type, content_base64 FROM support_agent_icons WHERE id = $1`,
+    [iconId],
+  );
+  if (!row || !row.content_base64) return null;
+  const content = Buffer.from(row.content_base64, 'base64');
+  if (!content.length) return null;
+  return {
+    mimeType: row.mime_type || 'image/png',
+    content,
+  };
 }

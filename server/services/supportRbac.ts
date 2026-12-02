@@ -154,6 +154,8 @@ export interface ResolvedSupportStaffContext {
   teamId: string | null;
   availability: 'online' | 'offline' | 'away';
   signatureText: string | null;
+  avatarIconId: string | null;
+  avatarIconUrl: string | null;
   permissions: Set<SupportPermission>;
 }
 
@@ -172,6 +174,8 @@ export async function resolveSupportStaffContext(
       teamId: null,
       availability: 'offline',
       signatureText: null,
+      avatarIconId: null,
+      avatarIconUrl: null,
       permissions: new Set(),
     };
   }
@@ -183,14 +187,34 @@ export async function resolveSupportStaffContext(
       team_id: string | null;
       availability: string;
       signature_text: string | null;
+      avatar_icon_id?: string | null;
+      avatar_icon_url?: string | null;
       is_active: number | boolean;
     }>(
-      `SELECT user_id, role_slug, team_id, availability, signature_text, is_active
+      `SELECT user_id, role_slug, team_id, availability, signature_text, avatar_icon_id, avatar_icon_url, is_active
        FROM support_staff_members
        WHERE user_id = $1`,
       [account.id],
     )
-    .catch(() => null);
+    .catch(async () =>
+      db
+        .queryOne<{
+          user_id: string;
+          role_slug: string;
+          team_id: string | null;
+          availability: string;
+          signature_text: string | null;
+          avatar_icon_id?: string | null;
+          avatar_icon_url?: string | null;
+          is_active: number | boolean;
+        }>(
+          `SELECT user_id, role_slug, team_id, availability, signature_text, is_active
+           FROM support_staff_members
+           WHERE user_id = $1`,
+          [account.id],
+        )
+        .catch(() => null),
+    );
 
   let effectiveRoleSlug: string | null = null;
   const memberActive = memberRow
@@ -218,6 +242,8 @@ export async function resolveSupportStaffContext(
       teamId: null,
       availability: 'offline',
       signatureText: null,
+      avatarIconId: null,
+      avatarIconUrl: null,
       permissions: new Set(),
     };
   }
@@ -278,6 +304,8 @@ export async function resolveSupportStaffContext(
     teamId: memberRow?.team_id ?? null,
     availability,
     signatureText: memberRow?.signature_text ?? null,
+    avatarIconId: memberRow?.avatar_icon_id ?? null,
+    avatarIconUrl: memberRow?.avatar_icon_url ?? null,
     permissions: permSet,
   };
 }

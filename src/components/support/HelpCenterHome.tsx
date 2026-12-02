@@ -4,7 +4,6 @@ import {
   Eye,
   FilePlus2,
   Inbox,
-  LifeBuoy,
   Search,
   ThumbsUp,
 } from 'lucide-react';
@@ -15,7 +14,7 @@ import type {
   SupportKbArticleSummaryDto,
   SupportKbCategoryDto,
 } from '../../types/support';
-import {formatShortDateTime} from './SupportBadges';
+import {formatShortDate, MAPLE_SUPPORT_LOGO_URL} from './SupportBadges';
 
 interface HelpCenterHomeProps {
   config: PublicSupportConfig | null;
@@ -83,7 +82,11 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
       <section className="relative overflow-hidden rounded-2xl border border-[#E25303]/15 bg-white/95 p-6 shadow-xs sm:p-10 dark:border-[#302A27] dark:bg-[#19191D]">
         <div className="mx-auto max-w-3xl text-center">
           <div className="inline-flex items-center gap-2 text-xs font-bold tracking-wider text-[#E25303] uppercase dark:text-[#F09A5A]">
-            <LifeBuoy className="h-4 w-4" aria-hidden="true" />
+            <img
+              src={MAPLE_SUPPORT_LOGO_URL}
+              alt="Maple Support"
+              className="h-5 w-5 rounded-md object-cover"
+            />
             <span>Maple Help Center</span>
           </div>
           <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl dark:text-[#F5F3F1]">
@@ -240,7 +243,7 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
                         {article.helpfulYes}
                       </span>
                     </span>
-                    <span>Updated {formatShortDateTime(article.updatedAtIso)}</span>
+                    <span>Updated {formatShortDate(article.updatedAtIso)}</span>
                   </div>
                 </button>
               ))}
@@ -317,7 +320,7 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
                           <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-[#A5A09B]">
                             {article.sectionName} · {article.viewsCount}{' '}
                             {article.viewsCount === 1 ? 'view' : 'views'} · Updated{' '}
-                            {formatShortDateTime(article.updatedAtIso)}
+                            {formatShortDate(article.updatedAtIso)}
                           </p>
                         </div>
                         <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-slate-400 dark:text-[#A5A09B]" />

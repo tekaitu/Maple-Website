@@ -1,7 +1,18 @@
 import crypto from 'node:crypto';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
-import {deliverEmail, escapeHtml, renderOfficialMapleEmail} from './mailer.ts';
+import {
+  buildSupportReplyGrayBoxHtml,
+  deliverEmail,
+  escapeHtml,
+  extractFirstName,
+  formatEmailReplyTimestamp,
+  renderMapleCtaButtonHtml,
+  renderOfficialMapleEmail,
+  resolveSafeAssetOrHttpUrl,
+  stripLeadingAt,
+} from './mailer.ts';
+import type {EmailInlineAttachment} from './mailer.ts';
 
 export type SupportTemplateKey =
   | 'ticket_created'
@@ -30,6 +41,9 @@ export type SupportTemplateHook = (
   event: SupportTemplateDispatchEvent,
 ) => Promise<{sent: boolean; provider?: 'smtp' | 'unconfigured'}> | {sent: boolean; provider?: 'smtp' | 'unconfigured'};
 
+const BUTTON_TOKEN_REGEX = /\{\{\s*(?:button|action_button)\s*\}\}/g;
+const BUTTON_TOKEN_SENTINEL = '__MAPLE_CTA_BUTTON_SLOT__';
+
 function interpolate(template: string, variables: Record<string, string>): string {
   return template.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_match, key: string) => {
     return Object.prototype.hasOwnProperty.call(variables, key) ? variables[key] : '';
@@ -57,6 +71,7 @@ function renderEditableParagraphsHtml(
   text: string,
   highlightName?: string,
   lastMarginBottomPx = 20,
+  inlineButtonHtml?: string,
 ): string {
   const normalized = text.replace(/\r\n/g, '\n').trim();
   if (!normalized) return '';
@@ -68,10 +83,25 @@ function renderEditableParagraphsHtml(
 
   return blocks
     .map((block, index) => {
+      if (inlineButtonHtml && block === BUTTON_TOKEN_SENTINEL) {
+        return inlineButtonHtml;
+      }
       const marginBottom = index === blocks.length - 1 ? lastMarginBottomPx : 14;
       let html = escapeHtml(block).replaceAll('\n', '<br />');
       if (index === 0 && safeHighlight && /^(?:hello|hi|hey|dear)\s+/i.test(block) && html.includes(safeHighlight)) {
         html = html.replace(safeHighlight, `<strong style="color:#0F172A;">${safeHighlight}</strong>`);
+      }
+      if (inlineButtonHtml && html.includes(BUTTON_TOKEN_SENTINEL)) {
+        const parts = html.split(BUTTON_TOKEN_SENTINEL);
+        return parts
+          .map((part, pIdx) => {
+            const pHtml = part.trim()
+              ? `<p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;color:#334155;">${part.replace(/^(?:<br \/>)+|(?:<br \/>)+$/g, '')}</p>`
+              : '';
+            return pIdx < parts.length - 1 ? `${pHtml}\n${inlineButtonHtml}` : pHtml;
+          })
+          .filter(Boolean)
+          .join('\n');
       }
       return `<p style="margin:0 0 ${marginBottom}px 0;font-size:15px;line-height:1.6;color:#334155;">${html}</p>`;
     })
@@ -89,6 +119,47 @@ async function resolveSupportTeamName(db: MapleDatabase, ticketId: string): Prom
   );
   const name = row?.team_name?.trim();
   return name || 'Maple Support';
+}
+
+function absolutizeIconUrl(rawUrl: string | null | undefined, appBase: string): string | null {
+  const safe = resolveSafeAssetOrHttpUrl(rawUrl);
+  if (!safe) return null;
+  if (safe.startsWith('/') && !safe.startsWith('//')) {
+    return `${appBase}${safe}`;
+  }
+  return safe;
+}
+
+async function resolveInlineAgentIconAttachment(
+  db: MapleDatabase,
+  iconUrlOrId: string | null | undefined,
+): Promise<{cidUrl: string; attachment: EmailInlineAttachment} | null> {
+  if (!iconUrlOrId) return null;
+  const iconMatch = iconUrlOrId.match(/\/api\/v1\/support\/icons\/([^/?#]+)\/image/);
+  const iconId = iconMatch ? decodeURIComponent(iconMatch[1]) : iconUrlOrId.startsWith('icon_') ? iconUrlOrId : null;
+  if (!iconId) return null;
+
+  const row = await db
+    .queryOne<{mime_type: string; content_base64: string | null}>(
+      `SELECT mime_type, content_base64 FROM support_agent_icons WHERE id = $1`,
+      [iconId],
+    )
+    .catch(() => null);
+  if (!row?.content_base64) return null;
+
+  const buf = Buffer.from(row.content_base64, 'base64');
+  if (!buf.length) return null;
+  const ext = row.mime_type === 'image/jpeg' ? 'jpg' : row.mime_type === 'image/webp' ? 'webp' : row.mime_type === 'image/gif' ? 'gif' : 'png';
+  const cid = 'maple-agent-icon@mapleclient.net';
+  return {
+    cidUrl: `cid:${cid}`,
+    attachment: {
+      filename: `agent-icon.${ext}`,
+      content: buf,
+      cid,
+      contentType: row.mime_type || 'image/png',
+    },
+  };
 }
 
 export async function sendSupportTemplateEmail(
@@ -174,39 +245,62 @@ export async function sendSupportTemplateEmail(
       ? params.bodyOverride
       : tpl?.body_template ?? `Hello {{customer_name}},\n\nThere is an update on your ticket {{ticket_id}}.`;
 
-  const effectiveVariables: Record<string, string> = {...params.variables};
+  const appBase = config.appUrl.replace(/\/+$/, '');
+  const cleanRecipientName = stripLeadingAt(params.recipientName);
+  const cleanAgentName = stripLeadingAt(params.variables.agent_name ?? '');
+  const agentFirstName = extractFirstName(params.variables.agent_first_name || cleanAgentName);
+  const replyTime = (params.variables.reply_time ?? '').trim() || formatEmailReplyTimestamp(nowIso);
+
+  const effectiveVariables: Record<string, string> = {
+    ...params.variables,
+    customer_name: stripLeadingAt(params.variables.customer_name || cleanRecipientName),
+    ...(cleanAgentName ? {agent_name: cleanAgentName, agent_first_name: agentFirstName} : {agent_first_name: agentFirstName}),
+    reply_time: replyTime,
+  };
   if (typeof effectiveVariables.support_team !== 'string' || !effectiveVariables.support_team.trim()) {
     effectiveVariables.support_team = await resolveSupportTeamName(db, params.ticketId);
   }
 
-  const subject = interpolate(subjectTpl, effectiveVariables);
-  const appBase = config.appUrl.replace(/\/+$/, '');
   const defaultTicketUrl = `${appBase}/support/requests/${encodeURIComponent(toTicketSlug(params.ticketId))}`;
   const ctaLabel = params.ctaLabel ?? 'View Ticket in Maple Support';
   const ctaUrl = sanitizeCtaUrl(params.ctaUrl ?? effectiveVariables.ticket_url, defaultTicketUrl);
+  const ctaButtonHtml = renderMapleCtaButtonHtml(ctaLabel, ctaUrl);
+  const hasInlineButtonPlaceholder = BUTTON_TOKEN_REGEX.test(bodyTpl);
+  BUTTON_TOKEN_REGEX.lastIndex = 0;
 
+  // Populate button/action_button variables for interpolation in editable sections
+  effectiveVariables.button = BUTTON_TOKEN_SENTINEL;
+  effectiveVariables.action_button = BUTTON_TOKEN_SENTINEL;
+
+  const subject = interpolate(subjectTpl, effectiveVariables);
   const isReplyTemplate =
     params.templateKey === 'agent_public_reply' ||
     (/\{\{\s*reply_message\s*\}\}/.test(bodyTpl) && typeof effectiveVariables.reply_message === 'string');
+
+  const previewAgentIconUrl = absolutizeIconUrl(effectiveVariables.agent_icon_url, appBase);
+  const inlineIconData = await resolveInlineAgentIconAttachment(
+    db,
+    effectiveVariables.agent_icon_id || effectiveVariables.agent_icon_url,
+  );
 
   let introParagraph = `Here is the latest update on your Maple Support ticket (${params.ticketId}).`;
   let bodyText: string;
   let detailBlockHtml: string;
   let customBodyAboveHtml: string | undefined;
   let afterDetailHtml: string | undefined;
+  let omitBottomCta = false;
 
   if (isReplyTemplate) {
     const rawReply = (effectiveVariables.reply_message ?? '').replace(/\r\n/g, '\n').trim();
-    const agentName = (effectiveVariables.agent_name ?? '').trim();
     const replyMarkerMatch = /\{\{\s*reply_message\s*\}\}/.exec(bodyTpl);
 
     let aboveText = '';
     let belowText = '';
     if (bodyTpl.trim() === '{{reply_message}}' || !replyMarkerMatch) {
-      const defaultIntro = agentName
-        ? `Your support request (${params.ticketId}) has received a new reply from ${agentName} on Maple Support.`
+      const defaultIntro = cleanAgentName
+        ? `Your support request (${params.ticketId}) has received a new reply from ${cleanAgentName} on Maple Support.`
         : `Your support request (${params.ticketId}) has received a new reply from our support team.`;
-      aboveText = `Hello ${params.recipientName},\n\n${defaultIntro}`;
+      aboveText = `Hello ${cleanRecipientName},\n\n${defaultIntro}`;
     } else {
       const aboveRaw = bodyTpl.slice(0, replyMarkerMatch.index);
       const belowRaw = bodyTpl
@@ -216,40 +310,70 @@ export async function sendSupportTemplateEmail(
       belowText = interpolate(belowRaw, effectiveVariables).replace(/\r\n/g, '\n').trim();
     }
 
+    if (hasInlineButtonPlaceholder) {
+      omitBottomCta = true;
+    }
+
     customBodyAboveHtml = aboveText
-      ? renderEditableParagraphsHtml(aboveText, params.recipientName, 20)
+      ? renderEditableParagraphsHtml(aboveText, cleanRecipientName, 20, ctaButtonHtml)
       : '';
     afterDetailHtml = belowText
-      ? renderEditableParagraphsHtml(belowText, undefined, 20)
+      ? renderEditableParagraphsHtml(belowText, undefined, 20, ctaButtonHtml)
       : undefined;
 
-    const safeReplyHtml = escapeHtml(rawReply).replaceAll('\n', '<br />');
-    detailBlockHtml = `<div data-maple-reply-box="true" style="margin:0 0 22px 0;padding:16px 18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:14px;line-height:1.65;color:#1E293B;">${safeReplyHtml}</div>`;
+    detailBlockHtml = buildSupportReplyGrayBoxHtml({
+      agentName: cleanAgentName || 'Maple Support',
+      agentFirstName,
+      teamName: effectiveVariables.support_team,
+      replyTime,
+      agentIconUrl: previewAgentIconUrl,
+      replyMessage: rawReply,
+    });
+
+    const abovePlain = aboveText.replaceAll(BUTTON_TOKEN_SENTINEL, `${ctaLabel}: ${ctaUrl}`);
+    const belowPlain = belowText.replaceAll(BUTTON_TOKEN_SENTINEL, `${ctaLabel}: ${ctaUrl}`);
     bodyText = [
-      ...(aboveText ? [aboveText, ''] : []),
+      ...(abovePlain ? [abovePlain, ''] : []),
+      `${agentFirstName} (${effectiveVariables.support_team}) · ${replyTime}`,
       rawReply,
-      ...(belowText ? ['', belowText] : []),
-      '',
-      `${ctaLabel}: ${ctaUrl}`,
+      ...(belowPlain ? ['', belowPlain] : []),
+      ...(omitBottomCta ? [] : ['', `${ctaLabel}: ${ctaUrl}`]),
     ].join('\n');
   } else {
-    bodyText = interpolate(bodyTpl, effectiveVariables).replace(/\r\n/g, '\n').trim();
-    const boxText = stripLeadingGreeting(bodyText) || bodyText;
-    const safeBoxHtml = escapeHtml(boxText).replaceAll('\n', '<br />');
-    detailBlockHtml = `<div style="margin:0 0 22px 0;padding:16px 18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:14px;line-height:1.65;color:#1E293B;">${safeBoxHtml}</div>`;
+    const interpolatedRaw = interpolate(bodyTpl, effectiveVariables).replace(/\r\n/g, '\n').trim();
+    const boxRaw = stripLeadingGreeting(interpolatedRaw) || interpolatedRaw;
+    if (hasInlineButtonPlaceholder) {
+      omitBottomCta = true;
+      const parts = boxRaw.split(BUTTON_TOKEN_SENTINEL);
+      detailBlockHtml = parts
+        .map((segment, idx) => {
+          const cleanSeg = segment.trim();
+          const boxHtml = cleanSeg
+            ? `<div style="margin:0 0 22px 0;padding:16px 18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:14px;line-height:1.65;color:#1E293B;">${escapeHtml(cleanSeg).replaceAll('\n', '<br />')}</div>`
+            : '';
+          return idx < parts.length - 1 ? `${boxHtml}\n${ctaButtonHtml}` : boxHtml;
+        })
+        .filter(Boolean)
+        .join('\n');
+    } else {
+      const safeBoxHtml = escapeHtml(boxRaw).replaceAll('\n', '<br />');
+      detailBlockHtml = `<div style="margin:0 0 22px 0;padding:16px 18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:14px;line-height:1.65;color:#1E293B;">${safeBoxHtml}</div>`;
+    }
+    bodyText = interpolatedRaw.replaceAll(BUTTON_TOKEN_SENTINEL, `${ctaLabel}: ${ctaUrl}`);
   }
 
   const renderedHtml = renderOfficialMapleEmail({
-    logoUrl: `${appBase}/favicon-64x64.png`,
+    logoUrl: `${appBase}/assets/aistudio/image_efa849ab.png`,
     categoryLabel: `Support Ticket · ${params.ticketId}`,
     headline: subject,
-    greetingName: params.recipientName,
+    greetingName: cleanRecipientName,
     introParagraph,
     customBodyAboveHtml,
     detailBlockHtml,
     afterDetailHtml,
     ctaLabel,
     ctaUrl,
+    omitBottomCta,
     securityNotice: 'You can reply directly in Maple Support or reply to this email thread if you need additional help.',
   });
 
@@ -301,13 +425,20 @@ export async function sendSupportTemplateEmail(
       provider = hookResult.provider ?? 'smtp';
       if (hookResult.sent) sentAt = new Date().toISOString();
     } else {
+      let smtpHtml = renderedHtml;
+      const inlineAttachments: EmailInlineAttachment[] = [];
+      if (inlineIconData && previewAgentIconUrl && smtpHtml.includes(previewAgentIconUrl)) {
+        smtpHtml = smtpHtml.replaceAll(previewAgentIconUrl, inlineIconData.cidUrl);
+        inlineAttachments.push(inlineIconData.attachment);
+      }
       const mailRes = await deliverEmail(config, {
         to: params.toEmail,
         replyTo: config.email.supportInbox,
         subject,
         text: bodyText,
         previewUrl: ctaUrl,
-        html: renderedHtml,
+        html: smtpHtml,
+        inlineAttachments,
       });
       provider = mailRes.provider;
       status = mailRes.sent ? 'sent' : 'preview';

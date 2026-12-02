@@ -116,13 +116,25 @@ export interface SupportSettingsMap {
   };
 }
 
+export interface SupportAgentIconDto {
+  id: string;
+  name: string;
+  mimeType: string;
+  imageUrl: string;
+  isActive: boolean;
+  createdAtIso: string;
+}
+
 export interface SupportViewerStaffSummary {
   isSupportStaff: boolean;
   isAdminPanelEligible: boolean;
   roleSlug: string | null;
   roleName: string | null;
   teamId: string | null;
+  teamName?: string | null;
   availability: 'online' | 'offline' | 'away';
+  avatarIconId?: string | null;
+  avatarIconUrl?: string | null;
   permissions: string[];
 }
 
@@ -155,6 +167,9 @@ export interface SupportMessageDto {
   ticketId: string;
   authorUserId: string | null;
   authorName: string;
+  authorFirstName?: string;
+  authorTeamName?: string | null;
+  authorIconUrl?: string | null;
   authorRole: 'customer' | 'agent' | 'system';
   visibility: 'public' | 'internal';
   body: string;
@@ -276,6 +291,8 @@ export interface SupportAgentWithStatsDto {
   availability: 'online' | 'offline' | 'away';
   isActive: boolean;
   signatureText: string | null;
+  avatarIconId?: string | null;
+  avatarIconUrl?: string | null;
   activeTicketsCount: number;
   openCount: number;
   pendingCount: number;

@@ -119,6 +119,14 @@ export function registerAuthAndAccountRoutes(
         getStoreCatalogCapabilities(db, config),
         resolveSupportStaffContext(db, session?.account),
       ]);
+      const staffTeamRow =
+        supportStaff.isSupportStaff && supportStaff.teamId
+          ? await db
+              .queryOne<{name: string}>(`SELECT name FROM support_teams WHERE id = $1`, [
+                supportStaff.teamId,
+              ])
+              .catch(() => null)
+          : null;
 
       res.json({
         account: session?.account ?? null,
@@ -128,7 +136,10 @@ export function registerAuthAndAccountRoutes(
           roleSlug: supportStaff.roleSlug,
           roleName: supportStaff.roleName,
           teamId: supportStaff.teamId,
+          teamName: staffTeamRow?.name ?? null,
           availability: supportStaff.availability,
+          avatarIconId: supportStaff.avatarIconId,
+          avatarIconUrl: supportStaff.avatarIconUrl,
           permissions: Array.from(supportStaff.permissions),
         },
         transactions: payments.map((p) => {

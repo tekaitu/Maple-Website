@@ -15,7 +15,6 @@ import type {
   PublicSupportConfig,
   SupportAttachmentDto,
   SupportTicketDetailDto,
-  TicketPriority,
 } from '../../types/support';
 import {MapleSelect} from '../MapleSelect';
 import {formatBytes, uploadSupportAttachment} from './SupportBadges';
@@ -41,7 +40,6 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
   const [selectedSubcategoryId, setSelectedSubcategoryId] = useState<string>('');
   const [senderName, setSenderName] = useState('');
   const [senderEmail, setSenderEmail] = useState('');
-  const [priority, setPriority] = useState<TicketPriority>('normal');
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [dynamicFields, setDynamicFields] = useState<Record<string, unknown>>({});
@@ -191,7 +189,6 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
         senderEmail,
         category: activeCategory.slug,
         subcategoryId: activeSubcategory?.id ?? null,
-        priority,
         subject,
         description,
         dynamicFields,
@@ -249,7 +246,7 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
         <div className="flex items-center gap-2.5 text-xs">
           <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
           <span className="font-semibold text-slate-900 dark:text-[#F5F3F1]">
-            Verified Account: @{account.handle}
+            Verified Account: {account.handle.replace(/^@+/, '')}
           </span>
           {account.linkedMinecraft && (
             <span className="rounded border border-slate-900/10 bg-slate-50 px-2 py-0.5 font-mono text-[11px] text-slate-700 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#D2CCC6]">
@@ -486,7 +483,7 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
           </div>
         ) : (
           <div className="space-y-5">
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
                   Your Name
@@ -512,25 +509,6 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
                   placeholder="you@example.com"
                   className="mt-1.5 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:focus:border-[#E47735]"
                 />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
-                  Urgency
-                </label>
-                <div className="mt-1.5">
-                  <MapleSelect
-                    value={priority}
-                    onChange={(v) => setPriority(v as TicketPriority)}
-                    aria-label="Ticket priority"
-                    options={[
-                      {value: 'low', label: 'Low'},
-                      {value: 'normal', label: 'Normal'},
-                      {value: 'high', label: 'High'},
-                      {value: 'urgent', label: 'Urgent'},
-                    ]}
-                  />
-                </div>
               </div>
             </div>
 

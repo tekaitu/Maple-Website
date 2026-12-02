@@ -52,7 +52,7 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use('/api/v1/support/attachments', express.json({limit: '6mb'}));
+  const largeUploadParser = express.json({limit: '6mb'});
   const defaultJsonParser = express.json({
     limit: '256kb',
     verify: (req, _res, buf) => {
@@ -60,9 +60,19 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
       (req as unknown as TebexRawBodyRequest).rawBodyBuffer = buf;
     },
   });
+  const isLargeJsonUploadPath = (req: express.Request): boolean => {
+    if (req.method !== 'POST' && req.method !== 'PUT') return false;
+    if (req.path === '/api/v1/support/attachments') return true;
+    if (req.path === '/api/v1/support/admin/icons') return true;
+    if (req.path === '/api/v1/staff/punishments') return true;
+    if (req.path === '/api/v1/discord/bot/punishments') return true;
+    if (req.path === '/api/v1/client/punishments') return true;
+    if (/^\/api\/v1\/staff\/punishments\/[^/]+\/evidences$/.test(req.path)) return true;
+    return false;
+  };
   app.use((req, res, next) => {
-    if (req.path === '/api/v1/support/attachments' && req.method === 'POST') {
-      next();
+    if (isLargeJsonUploadPath(req)) {
+      largeUploadParser(req, res, next);
       return;
     }
     defaultJsonParser(req, res, next);

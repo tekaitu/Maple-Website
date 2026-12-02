@@ -1453,7 +1453,7 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
             templateKey: info.templateKey,
             subject: info.subject,
             html: info.html ?? '',
-            text: info.text,
+            text: info.bodyText,
           });
           return {sent: true, provider: 'smtp'};
         },
@@ -1532,15 +1532,17 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
 
       for (const html of [replyDispatch.html, previewHtml]) {
         // 1. Uses real Maple logo asset centered directly on the header without a square box
-        assert.match(html, /<img[^>]+src="http:\/\/127\.0\.0\.1:3000\/favicon-64x64\.png"[^>]*margin:0 auto/);
+        assert.match(html, /<img[^>]+src="http:\/\/127\.0\.0\.1:3000\/assets\/aistudio\/image_efa849ab\.png"[^>]*margin:0 auto/);
         assert.doesNotMatch(html, /background-color:#2A1208|border:1px solid #5B2912/i);
         assert.doesNotMatch(html, />\s*M\s*<\/div>/);
 
-        // 2. Gray reply box exists and contains ONLY escaped multiline reply
+        // 2. Gray reply box exists with agent first name, team, UTC timestamp, and escaped multiline reply
         const boxMatch = html.match(/<div data-maple-reply-box="true"[^>]*>([\s\S]*?)<\/div>/);
         assert.ok(boxMatch, 'Gray reply box must be rendered');
         const boxInner = boxMatch[1];
         assert.ok(boxInner.includes('Hi there! Line one of the fix.<br /><br />Second line with &lt;script&gt;safe&lt;/script&gt; &amp; details.'));
+        assert.ok(boxInner.includes('EmailAdmin'));
+        assert.ok(boxInner.includes('UTC'));
         assert.doesNotMatch(boxInner, /Hello/i);
         assert.doesNotMatch(boxInner, /EmailCustomer|@EmailAdmin/i);
         assert.doesNotMatch(boxInner, /support request/i);
@@ -1553,7 +1555,7 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
         assert.equal(html.split('Line one of the fix.').length - 1, 1);
 
         // 3. Correct outer section ordering (above -> gray box -> below -> CTA -> fallback -> security)
-        const idxLogo = html.indexOf('/favicon-64x64.png');
+        const idxLogo = html.indexOf('/assets/aistudio/image_efa849ab.png');
         const idxSubject = html.indexOf('<h1');
         const idxGreeting = html.indexOf('Hello <strong');
         const idxNotice = html.indexOf('has received a new reply');
@@ -1573,19 +1575,24 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
         assert.ok(idxFallback < idxSecurity);
       }
 
+      // Auto-signature appended cleanly to stored public reply body
+      assert.match(replyDispatch.text, /Maple Support,\nEmailAdmin/);
+
       // Non-reply events (e.g. ticket_created) still dispatch cleanly
       const createdDispatch = capturedTemplates.find((c) => c.templateKey === 'ticket_created');
       assert.ok(createdDispatch && createdDispatch.html.includes('View Ticket in Maple Support'));
 
-      // 4. Admin customizes text ABOVE and BELOW {{reply_message}} and previews + sends a real reply
+      // 4. Admin customizes text ABOVE and BELOW {{reply_message}} and places {{button}} inline
       const customBodyTemplate = [
         'Hi {{customer_name}},',
         '',
-        'Custom intro above box for {{ticket_id}} from {{agent_name}}:',
+        'Custom intro above box for {{ticket_id}} from {{agent_first_name}}:',
         '',
         '{{reply_message}}',
         '',
-        'Custom closing note below the gray reply box.',
+        '{{button}}',
+        '',
+        'Custom closing note below the inline button.',
       ].join('\n');
 
       const updateTplRes = await apiFetch(base, adminJar, '/api/v1/support/admin/email-templates', {
@@ -1619,16 +1626,19 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
 
       const customBox = customDispatch.html.match(/<div data-maple-reply-box="true"[^>]*>([\s\S]*?)<\/div>/);
       assert.ok(customBox);
-      assert.equal(customBox[1].trim(), customReplyText);
+      assert.ok(customBox[1].includes(customReplyText));
+      assert.ok(customBox[1].includes('Maple Support,<br />EmailAdmin'));
       assert.doesNotMatch(customBox[1], /Custom intro above box|Custom closing note/i);
+      // {{button}} should render once inline, before the closing note, with no duplicate bottom CTA
+      assert.equal(customDispatch.html.split('View Ticket in Maple Support').length - 1, 1);
 
       const idxCustomAbove = customDispatch.html.indexOf('Custom intro above box for');
       const idxCustomBox = customDispatch.html.indexOf('data-maple-reply-box="true"');
-      const idxCustomBelow = customDispatch.html.indexOf('Custom closing note below the gray reply box.');
       const idxCustomBtn = customDispatch.html.indexOf('View Ticket in Maple Support');
+      const idxCustomBelow = customDispatch.html.indexOf('Custom closing note below the inline button.');
       assert.ok(idxCustomAbove > -1 && idxCustomAbove < idxCustomBox);
-      assert.ok(idxCustomBox < idxCustomBelow);
-      assert.ok(idxCustomBelow < idxCustomBtn);
+      assert.ok(idxCustomBox < idxCustomBtn);
+      assert.ok(idxCustomBtn < idxCustomBelow);
 
       // Live draft overrides in Test & Preview endpoint also render above/below immediately
       const draftTestRes = await apiFetch(base, adminJar, '/api/v1/support/admin/email-templates/test', {
@@ -1645,7 +1655,7 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
       const draftHtml = String(draftTestRes.json.previewHtml ?? '');
       const draftBox = draftHtml.match(/<div data-maple-reply-box="true"[^>]*>([\s\S]*?)<\/div>/);
       assert.ok(draftBox);
-      assert.equal(draftBox[1].trim(), 'Draft reply message line.');
+      assert.ok(draftBox[1].includes('Draft reply message line.'));
       assert.ok(draftHtml.indexOf('Draft above text.') < draftHtml.indexOf('data-maple-reply-box="true"'));
       assert.ok(draftHtml.indexOf('data-maple-reply-box="true"') < draftHtml.indexOf('Draft below text.'));
 
@@ -1669,8 +1679,9 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
       );
       const directBox = directHtml.match(/<div data-maple-reply-box="true"[^>]*>([\s\S]*?)<\/div>/);
       assert.ok(directBox);
-      assert.equal(directBox[1].trim(), 'Direct line 1<br />Direct line 2');
-      assert.ok(directHtml.includes('/favicon-64x64.png'));
+      assert.ok(directBox[1].includes('Direct line 1<br />Direct line 2'));
+      assert.ok(directBox[1].includes('DirectMod'));
+      assert.ok(directHtml.includes('/assets/aistudio/image_efa849ab.png'));
       assert.doesNotMatch(directHtml, /background-color:#2A1208|border:1px solid #5B2912/i);
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
@@ -2177,7 +2188,9 @@ test('Email templates resolve {{support_team}} to the replying team and work in 
       assert.ok(sent, 'agent_public_reply should fire');
       assert.ok(sent.html.includes('from Technical Support replied to your ticket'));
       const box = sent.html.match(/<div data-maple-reply-box="true"[^>]*>([\s\S]*?)<\/div>/);
-      assert.ok(box && box[1].trim() === 'Confirmed from Technical Support.');
+      assert.ok(box && box[1].includes('Confirmed from Technical Support.'));
+      assert.ok(box && box[1].includes('TechTeamRep'));
+      assert.ok(box && box[1].includes('Technical Support'));
 
       const testRes = await apiFetch(base, adminJar, '/api/v1/support/admin/email-templates/test', {
         method: 'POST',
@@ -2305,6 +2318,445 @@ test('Knowledge Base categories can be created, edited, synced to Help Center, a
       );
       assert.equal(okDel.status, 200);
       assert.ok(!(okDel.json.kbCategories as {id: string}[]).some((c) => c.id === kbCatId));
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  } finally {
+    await db.close();
+  }
+});
+
+test('Agent Profile Icons Gallery, agent picker, gray reply box metadata, and ignored customer priority work end-to-end', async () => {
+  const cfg = buildSupportTestConfig();
+  const db = createDatabase(cfg);
+  try {
+    await runMigrations(db);
+    await ensureSupportSeeded(db);
+
+    const captured: {templateKey: string; html: string; text: string}[] = [];
+    const {app} = await createMapleApp({
+      config: cfg,
+      db,
+      skipFrontend: true,
+      supportTemplateHooks: {
+        onTemplateEmail: async (info) => {
+          captured.push({templateKey: info.templateKey, html: info.html ?? '', text: info.text});
+          return {sent: true, provider: 'smtp'};
+        },
+      },
+    });
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const adminJar = new CookieJar();
+      const agentJar = new CookieJar();
+      const custJar = new CookieJar();
+
+      await apiFetch(base, adminJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'IconAdmin',
+          email: 'supportadmin@mapleclient.net',
+          password: 'AdminPassword!123',
+        }),
+      });
+      const agentReg = await apiFetch(base, agentJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'Dreamy.Dreamush',
+          email: 'dreamy@example.com',
+          password: 'AgentPassword!123',
+        }),
+      });
+      assert.equal(agentReg.status, 201);
+      await apiFetch(base, custJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'PriorityCust',
+          email: 'prio@example.com',
+          password: 'CustPassword!123',
+        }),
+      });
+
+      const staffAdd = await apiFetch(base, adminJar, '/api/v1/support/admin/staff', {
+        method: 'PUT',
+        body: JSON.stringify({
+          userIdentifier: 'Dreamy.Dreamush',
+          roleSlug: 'support_agent',
+          teamId: 'team_technical',
+          isActive: true,
+        }),
+      });
+      assert.equal(staffAdd.status, 200);
+
+      // Spoofed/non-image upload is rejected
+      const badUpload = await apiFetch(base, adminJar, '/api/v1/support/admin/icons', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'Spoof SVG',
+          mimeType: 'image/png',
+          contentBase64: Buffer.from('<svg></svg>').toString('base64'),
+        }),
+      });
+      assert.equal(badUpload.status, 400);
+
+      // Valid PNG upload succeeds
+      const pngBytes = Buffer.from([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+      ]);
+      const iconUpload = await apiFetch(base, adminJar, '/api/v1/support/admin/icons', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'Frog Headset',
+          mimeType: 'image/png',
+          contentBase64: pngBytes.toString('base64'),
+        }),
+      });
+      assert.equal(iconUpload.status, 201);
+      const createdIcon = iconUpload.json.icon as {id: string; imageUrl: string; name: string};
+      assert.ok(createdIcon.id.startsWith('icon_'));
+
+      // Agent selects icon
+      const agentIcons = await apiFetch(base, agentJar, '/api/v1/support/agent/icons');
+      assert.equal(agentIcons.status, 200);
+      assert.ok((agentIcons.json.icons as {id: string}[]).some((i) => i.id === createdIcon.id));
+
+      const pickRes = await apiFetch(base, agentJar, '/api/v1/support/agent/profile-icon', {
+        method: 'PUT',
+        body: JSON.stringify({iconId: createdIcon.id}),
+      });
+      assert.equal(pickRes.status, 200);
+      assert.equal(pickRes.json.avatarIconId, createdIcon.id);
+
+      // Customer attempts to force urgent priority on general feedback -> server ignores customer priority
+      const custReq = await apiFetch(base, custJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'PriorityCust',
+          senderEmail: 'prio@example.com',
+          category: 'suggestions-feedback',
+          priority: 'urgent',
+          subject: 'Just a friendly feature idea',
+          description: 'Customer passed urgent priority which should be ignored.',
+        }),
+      });
+      assert.equal(custReq.status, 201);
+      const tkt = custReq.json.ticket as {id: string; priority: string};
+      assert.notEqual(tkt.priority, 'urgent');
+
+      // Agent sends public reply -> gray box shows icon, First Name ("Dreamy"), team, UTC time, and auto-signature
+      captured.length = 0;
+      const replyRes = await apiFetch(
+        base,
+        agentJar,
+        `/api/v1/support/agent/tickets/${encodeURIComponent(tkt.id)}/reply`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            visibility: 'public',
+            body: 'This is how the icon looks in the email!',
+          }),
+        },
+      );
+      assert.equal(replyRes.status, 200);
+
+      const emailEv = captured.find((c) => c.templateKey === 'agent_public_reply');
+      assert.ok(emailEv);
+      const box = emailEv.html.match(/<div data-maple-reply-box="true"[^>]*>([\s\S]*?)<\/div>/);
+      assert.ok(box);
+      assert.ok(box[1].includes(createdIcon.imageUrl));
+      assert.ok(box[1].includes('Dreamy'));
+      assert.ok(box[1].includes('Technical Support'));
+      assert.ok(box[1].includes('UTC'));
+      assert.ok(box[1].includes('Maple Support,<br />Dreamy.Dreamush'));
+
+      // Deleting icon clears agent's avatar_icon_id
+      const delIcon = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/support/admin/icons/${encodeURIComponent(createdIcon.id)}`,
+        {method: 'DELETE'},
+      );
+      assert.equal(delIcon.status, 200);
+      const staffRow = await db.queryOne<{avatar_icon_id: string | null}>(
+        `SELECT avatar_icon_id FROM support_staff_members WHERE user_id = (SELECT id FROM maple_users WHERE handle = 'Dreamy.Dreamush')`,
+      );
+      assert.equal(staffRow?.avatar_icon_id, null);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  } finally {
+    await db.close();
+  }
+});
+
+test('Cross-Platform Linked Punishments sync Discord, Maple Client & Website with magic-byte evidences and ban sync', async () => {
+  const cfg = buildSupportTestConfig({
+    discord: {
+      clientId: null,
+      clientSecret: null,
+      publicKey: null,
+      redirectUri: 'http://127.0.0.1/api/auth/discord/callback',
+      configured: false,
+      botSecret: 'punishment-sync-secret-123456',
+      botToken: null,
+      guildId: '1569124808476856412',
+      discordLinkedRoleId: null,
+      minecraftLinkedRoleId: null,
+      maplePlusRoleId: null,
+      guildJoinConfigured: false,
+      botInteractionsConfigured: false,
+    },
+  });
+  const db = createDatabase(cfg);
+  try {
+    await runMigrations(db);
+    await ensureSupportSeeded(db);
+
+    const {app} = await createMapleApp({config: cfg, db, skipFrontend: true});
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const adminJar = new CookieJar();
+      const targetJar = new CookieJar();
+      const outsiderJar = new CookieJar();
+
+      await apiFetch(base, adminJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'PunishAdmin',
+          email: 'supportadmin@mapleclient.net',
+          password: 'AdminPassword!123',
+        }),
+      });
+      const targetReg = await apiFetch(base, targetJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'PunishTarget',
+          email: 'punishtarget@example.com',
+          password: 'TargetPassword!123',
+        }),
+      });
+      const targetUserId = (targetReg.json.account as {id: string}).id;
+
+      await apiFetch(base, outsiderJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'PunishOutsider',
+          email: 'outsider@example.com',
+          password: 'OutsiderPassword!123',
+        }),
+      });
+
+      // Link Discord + Minecraft rows directly for target to verify full identity linkage
+      const nowIso = new Date().toISOString();
+      await db.execute(
+        `INSERT INTO linked_discord_identities (id, user_id, discord_user_id, username, global_name, avatar_url, linked_at, updated_at)
+         VALUES ('ld_test_1', $1, '999888777666555444', 'target_dc', 'TargetDC', NULL, $2, $2)`,
+        [targetUserId, nowIso],
+      );
+      await db.execute(
+        `INSERT INTO linked_minecraft_identities (id, user_id, microsoft_subject, minecraft_uuid, current_username, skin_url, skin_variant, ownership_verified, verified_at, updated_at)
+         VALUES ('lm_test_1', $1, 'msa_test_1', '12345678-1234-4321-abcd-1234567890ef', 'TargetIGN', 'https://example.com/skin.png', 'classic', 1, $2, $2)`,
+        [targetUserId, nowIso],
+      );
+
+      // Staff candidate search finds linked Maple + Discord + Minecraft profile
+      const lookupRes = await apiFetch(
+        base,
+        adminJar,
+        '/api/v1/staff/punishments/resolve-target?q=TargetIGN',
+      );
+      assert.equal(lookupRes.status, 200);
+      const candidates = lookupRes.json.candidates as {userId: string; discordId: string; minecraftUuid: string}[];
+      assert.equal(candidates.length, 1);
+      assert.equal(candidates[0].userId, targetUserId);
+      assert.equal(candidates[0].discordId, '999888777666555444');
+
+      // 1. Staff creates Website punishment with PNG + Note evidence
+      const pngBytes = Buffer.from([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+      ]);
+      const createWeb = await apiFetch(base, adminJar, '/api/v1/staff/punishments', {
+        method: 'POST',
+        body: JSON.stringify({
+          targetIdentifier: 'PunishTarget',
+          punishmentType: 'warning',
+          platform: 'website',
+          reasons: ['Chat Abuse / Harassment'],
+          reasonText: 'First offense warning in support portal.',
+          evidences: [
+            {
+              evidenceType: 'image',
+              title: 'Chat Screenshot',
+              dataUrl: `data:image/png;base64,${pngBytes.toString('base64')}`,
+              originalName: 'proof.png',
+            },
+            {
+              evidenceType: 'note',
+              title: 'Staff Observation',
+              note: 'Verified message timestamps.',
+            },
+          ],
+        }),
+      });
+      assert.equal(createWeb.status, 201);
+      const webPun = createWeb.json.punishment as {
+        id: string;
+        punishmentCode: string;
+        linkGroupId: string;
+        evidences: {id: string; evidenceType: string; downloadUrl: string | null}[];
+      };
+      assert.equal(webPun.punishmentCode, '#P-1');
+      assert.equal(webPun.evidences.length, 2);
+
+      // Evidence image authorization & nosniff header
+      const imgEv = webPun.evidences.find((e) => e.evidenceType === 'image')!;
+      const unauthEv = await fetch(`${base}${imgEv.downloadUrl}`);
+      assert.equal(unauthEv.status, 401);
+      const outsiderEv = await apiFetch(base, outsiderJar, imgEv.downloadUrl!);
+      assert.equal(outsiderEv.status, 403);
+      const targetEvRes = await apiFetch(base, targetJar, imgEv.downloadUrl!);
+      assert.equal(targetEvRes.status, 200);
+      assert.equal(targetEvRes.headers.get('x-content-type-options'), 'nosniff');
+
+      // 2. Client & Discord Bot require Bearer secret
+      const noSecretClient = await apiFetch(base, null, '/api/v1/client/punishments', {
+        method: 'POST',
+        body: JSON.stringify({
+          targetMinecraftUuid: '12345678-1234-4321-abcd-1234567890ef',
+          punishmentType: 'temp_ban',
+          reasonText: 'Unauthorized attempt',
+        }),
+      });
+      assert.equal(noSecretClient.status, 401);
+
+      const createClient = await apiFetch(base, null, '/api/v1/client/punishments', {
+        method: 'POST',
+        headers: {Authorization: 'Bearer punishment-sync-secret-123456'},
+        body: JSON.stringify({
+          targetMinecraftUuid: '12345678-1234-4321-abcd-1234567890ef',
+          punishmentType: 'temp_ban',
+          platform: 'client',
+          reasons: ['Unfair Advantage / Cheating'],
+          reasonText: 'Flagged by anti-cheat.',
+          durationMinutes: 60,
+        }),
+      });
+      assert.equal(createClient.status, 201);
+      const clientPun = createClient.json.punishment as {linkGroupId: string; punishmentCode: string};
+      assert.equal(clientPun.punishmentCode, '#P-2');
+      assert.equal(clientPun.linkGroupId, webPun.linkGroupId);
+
+      // 3. Discord Bot issues perm_ban using Discord ID -> auto-links to same linkGroupId and suspends/bans Maple account
+      const createDiscord = await apiFetch(base, null, '/api/v1/discord/bot/punishments', {
+        method: 'POST',
+        headers: {Authorization: 'Bearer punishment-sync-secret-123456'},
+        body: JSON.stringify({
+          targetDiscordId: '999888777666555444',
+          punishmentType: 'perm_ban',
+          platform: 'discord',
+          reasons: ['Ban Evasion'],
+          reasonText: 'Alt discord account banned across network.',
+        }),
+      });
+      assert.equal(createDiscord.status, 201);
+      const dcPun = createDiscord.json.punishment as {
+        id: string;
+        punishmentCode: string;
+        linkGroupId: string;
+      };
+      assert.equal(dcPun.punishmentCode, '#P-3');
+      assert.equal(dcPun.linkGroupId, webPun.linkGroupId);
+      assert.equal((createDiscord.json.linkedPunishments as unknown[]).length, 3);
+
+      // Client temp_ban suspended the Maple account while linking Discord perm_ban into the same group
+      const suspendedUserRow = await db.queryOne<{account_status: string}>(
+        `SELECT account_status FROM maple_users WHERE id = $1`,
+        [targetUserId],
+      );
+      assert.equal(suspendedUserRow?.account_status, 'suspended');
+
+      // Discord Bot & Client GET endpoints list all 3 linked punishments
+      const botList = await apiFetch(
+        base,
+        null,
+        '/api/v1/discord/bot/punishments?discordId=999888777666555444',
+        {headers: {Authorization: 'Bearer punishment-sync-secret-123456'}},
+      );
+      assert.equal(botList.status, 200);
+      assert.equal((botList.json.punishments as unknown[]).length, 3);
+
+      // 4. Website perm_ban upgrades account_status to 'banned' and links into the same linkGroupId
+      const createWebsiteBan = await apiFetch(base, adminJar, '/api/v1/staff/punishments', {
+        method: 'POST',
+        body: JSON.stringify({
+          targetUserId,
+          punishmentType: 'perm_ban',
+          platform: 'website',
+          reasons: ['Ban Evasion'],
+          reasonText: 'Confirmed website ban sync.',
+        }),
+      });
+      assert.equal(createWebsiteBan.status, 201);
+      const webBan = createWebsiteBan.json.punishment as {id: string; punishmentCode: string; linkGroupId: string};
+      assert.equal(webBan.punishmentCode, '#P-4');
+      assert.equal(webBan.linkGroupId, webPun.linkGroupId);
+
+      const bannedUserRow = await db.queryOne<{account_status: string}>(
+        `SELECT account_status FROM maple_users WHERE id = $1`,
+        [targetUserId],
+      );
+      assert.equal(bannedUserRow?.account_status, 'banned');
+
+      // Revoking active website + client bans restores maple_users.account_status to active
+      const clientPunFull = createClient.json.punishment as {id: string};
+      const revokeWeb = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/staff/punishments/${encodeURIComponent(webBan.id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({status: 'revoked', reason: 'Verified appeal approved.'}),
+        },
+      );
+      assert.equal(revokeWeb.status, 200);
+      const revokeClient = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/staff/punishments/${encodeURIComponent(clientPunFull.id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({status: 'revoked', reason: 'Client ban lifted on appeal.'}),
+        },
+      );
+      assert.equal(revokeClient.status, 200);
+
+      const restoredUserRow = await db.queryOne<{account_status: string}>(
+        `SELECT account_status FROM maple_users WHERE id = $1`,
+        [targetUserId],
+      );
+      assert.equal(restoredUserRow?.account_status, 'active');
+
+      // Target player logs back in after appeal and sees all 4 linked punishments on /api/v1/account/punishments
+      const freshTargetJar = new CookieJar();
+      const loginAgain = await apiFetch(base, freshTargetJar, '/api/v1/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: 'punishtarget@example.com',
+          password: 'TargetPassword!123',
+        }),
+      });
+      assert.equal(loginAgain.status, 200);
+      const playerHistory = await apiFetch(base, freshTargetJar, '/api/v1/account/punishments');
+      assert.equal(playerHistory.status, 200);
+      assert.equal((playerHistory.json.punishments as unknown[]).length, 4);
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }

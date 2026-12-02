@@ -59,6 +59,50 @@ export function PriorityBadge({priority}: {priority: TicketPriority}) {
   );
 }
 
+export const MAPLE_SUPPORT_LOGO_URL = '/assets/aistudio/image_efa849ab.png';
+
+export function AgentIconAvatar({
+  iconUrl,
+  name,
+  size = 'sm',
+}: {
+  iconUrl?: string | null;
+  name: string;
+  size?: 'sm' | 'md';
+}) {
+  const cleanName = name.replace(/^@+/, '').trim() || 'M';
+  const initial = cleanName.charAt(0).toUpperCase();
+  const dimClass = size === 'md' ? 'h-9 w-9 text-xs' : 'h-6 w-6 text-[10px]';
+  if (iconUrl) {
+    return (
+      <img
+        src={iconUrl}
+        alt={cleanName}
+        className={`${dimClass} shrink-0 rounded-lg border border-slate-900/10 object-cover dark:border-[#302A27]`}
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className={`${dimClass} inline-flex shrink-0 items-center justify-center rounded-lg bg-[#C65A24] font-bold text-white`}
+    >
+      {initial}
+    </span>
+  );
+}
+
+export function formatShortDate(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
 export function formatShortDateTime(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);

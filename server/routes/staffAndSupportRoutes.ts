@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type {Express, NextFunction, Request, Response} from 'express';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
@@ -10,6 +11,21 @@ import {
 } from '../services/accountRepo.ts';
 import {removeMapleDiscordRoles, syncMapleDiscordRoles} from '../services/discordOAuth.ts';
 import {sendSupportReplyEmail, sendSupportTicketEmail} from '../services/mailer.ts';
+import {
+  addPunishmentEvidence,
+  createPunishment,
+  getPunishmentDetail,
+  getPunishmentEvidenceBinary,
+  listPunishments,
+  listPunishmentsForAccount,
+  normalizePunishmentPlatform,
+  normalizePunishmentStatus,
+  normalizePunishmentType,
+  PUNISHMENT_PRESET_REASONS,
+  resolveTargetCandidates,
+  updatePunishmentStatus,
+  type EvidenceInput,
+} from '../services/punishmentsRepo.ts';
 import {
   clearPlayerShardsByStaff,
   createPaymentRecordByStaff,
@@ -64,6 +80,49 @@ function resolveBaseUrl(req: Request, config: ServerConfig): string {
 function paramStr(value: string | string[] | undefined): string {
   if (Array.isArray(value)) return value[0] ?? '';
   return value ?? '';
+}
+
+function verifyBearerBotSecret(req: Request, secret: string): boolean {
+  if (!secret || !secret.trim()) return false;
+  const auth = req.header('Authorization') ?? '';
+  if (!auth.startsWith('Bearer ')) return false;
+  const token = auth.slice('Bearer '.length).trim();
+  if (!token) return false;
+  const providedDigest = crypto.createHash('sha256').update(token).digest();
+  const expectedDigest = crypto.createHash('sha256').update(secret).digest();
+  return crypto.timingSafeEqual(providedDigest, expectedDigest);
+}
+
+function parseEvidenceList(raw: unknown): EvidenceInput[] {
+  if (!Array.isArray(raw)) return [];
+  const results: EvidenceInput[] = [];
+  for (const item of raw.slice(0, 10)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const evType =
+      obj.evidenceType === 'image' ||
+      obj.evidenceType === 'log' ||
+      obj.evidenceType === 'url' ||
+      obj.evidenceType === 'note'
+        ? obj.evidenceType
+        : null;
+    if (!evType) continue;
+    results.push({
+      evidenceType: evType,
+      title: typeof obj.title === 'string' ? obj.title : undefined,
+      url: typeof obj.url === 'string' ? obj.url : undefined,
+      note: typeof obj.note === 'string' ? obj.note : undefined,
+      originalName: typeof obj.originalName === 'string' ? obj.originalName : undefined,
+      mimeType: typeof obj.mimeType === 'string' ? obj.mimeType : undefined,
+      contentBase64:
+        typeof obj.contentBase64 === 'string'
+          ? obj.contentBase64
+          : typeof obj.dataUrl === 'string'
+            ? obj.dataUrl
+            : undefined,
+    });
+  }
+  return results;
 }
 
 export function registerStaffAndSupportRoutes(
@@ -416,7 +475,7 @@ export function registerStaffAndSupportRoutes(
           ok: true,
           player: result.player,
           auditLog: result.auditLog,
-          message: `Cleared ${result.auditLog.amountRemoved.toLocaleString()} Maple Leaf's from @${result.auditLog.targetHandle}.`,
+          message: `Cleared ${result.auditLog.amountRemoved.toLocaleString()} Maple Leaf's from ${result.auditLog.targetHandle}.`,
         });
       } catch (error) {
         console.error('Staff clear shards error:', error);
@@ -482,7 +541,7 @@ export function registerStaffAndSupportRoutes(
           deletedUserId: result.deletedUserId,
           deletedHandle: result.deletedHandle,
           auditLog: result.auditLog,
-          message: `Permanently deleted Maple Account @${result.deletedHandle}.`,
+          message: `Permanently deleted Maple Account ${result.deletedHandle}.`,
         });
       } catch (error) {
         console.error('Admin delete player error:', error);
@@ -872,4 +931,346 @@ export function registerStaffAndSupportRoutes(
       }
     },
   );
+
+  // Cross-Platform Punishments (Staff Panel)
+  app.get(
+    '/api/v1/staff/punishments',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const punishments = await listPunishments(db, {
+          platform: typeof req.query.platform === 'string' ? req.query.platform : undefined,
+          punishmentType:
+            typeof req.query.punishmentType === 'string' ? req.query.punishmentType : undefined,
+          status: typeof req.query.status === 'string' ? req.query.status : undefined,
+          search: typeof req.query.search === 'string' ? req.query.search : undefined,
+          linkGroupId: typeof req.query.linkGroupId === 'string' ? req.query.linkGroupId : undefined,
+        });
+        res.json({punishments, presetReasons: PUNISHMENT_PRESET_REASONS});
+      } catch (error) {
+        console.error('Staff punishments list error:', error);
+        res.status(500).json({error: 'Unable to load punishments.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/staff/punishments/resolve-target',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const q = typeof req.query.q === 'string' ? req.query.q : '';
+        const candidates = await resolveTargetCandidates(db, q);
+        res.json({candidates});
+      } catch (error) {
+        console.error('Staff punishment target lookup error:', error);
+        res.status(500).json({error: 'Unable to resolve target player.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/punishments',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {
+          targetIdentifier?: unknown;
+          targetUserId?: unknown;
+          targetDiscordId?: unknown;
+          targetDiscordUsername?: unknown;
+          targetMinecraftUuid?: unknown;
+          targetMinecraftUsername?: unknown;
+          punishmentType?: unknown;
+          platform?: unknown;
+          reasons?: unknown;
+          reasonText?: unknown;
+          durationMinutes?: unknown;
+          evidences?: unknown;
+        };
+
+        const punishmentType = normalizePunishmentType(body.punishmentType);
+        const platform = normalizePunishmentPlatform(body.platform);
+        if (!punishmentType) {
+          res.status(400).json({error: 'Select a valid punishment type.'});
+          return;
+        }
+        if (!platform) {
+          res.status(400).json({error: 'Select a valid platform (discord, client, or website).'});
+          return;
+        }
+
+        const reasons = Array.isArray(body.reasons)
+          ? body.reasons.filter((r): r is string => typeof r === 'string')
+          : [];
+        const reasonText = typeof body.reasonText === 'string' ? body.reasonText : '';
+        const durationMinutes =
+          body.durationMinutes === null || body.durationMinutes === undefined || body.durationMinutes === ''
+            ? null
+            : Number(body.durationMinutes);
+
+        const result = await createPunishment(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          {
+            targetIdentifier:
+              typeof body.targetIdentifier === 'string' ? body.targetIdentifier : undefined,
+            targetUserId: typeof body.targetUserId === 'string' ? body.targetUserId : null,
+            targetDiscordId: typeof body.targetDiscordId === 'string' ? body.targetDiscordId : null,
+            targetDiscordUsername:
+              typeof body.targetDiscordUsername === 'string' ? body.targetDiscordUsername : null,
+            targetMinecraftUuid:
+              typeof body.targetMinecraftUuid === 'string' ? body.targetMinecraftUuid : null,
+            targetMinecraftUsername:
+              typeof body.targetMinecraftUsername === 'string' ? body.targetMinecraftUsername : null,
+            punishmentType,
+            platform,
+            reasons,
+            reasonText,
+            durationMinutes,
+            evidences: parseEvidenceList(body.evidences),
+          },
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.status(201).json({
+          punishment: result.punishment,
+          linkedPunishments: result.linkedPunishments,
+        });
+      } catch (error) {
+        console.error('Staff create punishment error:', error);
+        res.status(500).json({error: 'Unable to issue punishment.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/staff/punishments/:id',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const detail = await getPunishmentDetail(db, paramStr(req.params.id));
+        if (!detail) {
+          res.status(404).json({error: 'Punishment record not found.'});
+          return;
+        }
+        res.json(detail);
+      } catch (error) {
+        console.error('Staff punishment detail error:', error);
+        res.status(500).json({error: 'Unable to load punishment detail.'});
+      }
+    },
+  );
+
+  app.patch(
+    '/api/v1/staff/punishments/:id',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {status?: unknown; reason?: unknown};
+        const status = normalizePunishmentStatus(body.status);
+        if (!status) {
+          res.status(400).json({error: 'Invalid punishment status.'});
+          return;
+        }
+        const result = await updatePunishmentStatus(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          paramStr(req.params.id),
+          {
+            status,
+            reason: typeof body.reason === 'string' ? body.reason : undefined,
+          },
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({punishment: result.punishment});
+      } catch (error) {
+        console.error('Staff update punishment status error:', error);
+        res.status(500).json({error: 'Unable to update punishment status.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/punishments/:id/evidences',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const parsed = parseEvidenceList([req.body]);
+        if (parsed.length === 0) {
+          res.status(400).json({error: 'Select a valid evidence type (image, log, url, or note).'});
+          return;
+        }
+        const result = await addPunishmentEvidence(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          paramStr(req.params.id),
+          parsed[0],
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.status(201).json({punishment: result.punishment});
+      } catch (error) {
+        console.error('Staff add punishment evidence error:', error);
+        res.status(500).json({error: 'Unable to attach punishment evidence.'});
+      }
+    },
+  );
+
+  app.get(
+    [
+      '/api/v1/punishments/evidences/:evidenceId/file',
+      '/api/v1/staff/punishments/evidences/:evidenceId/file',
+    ],
+    async (req: Request, res: Response) => {
+      try {
+        const rawToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+        const session = await resolveSession(db, rawToken);
+        const result = await getPunishmentEvidenceBinary(
+          db,
+          paramStr(req.params.evidenceId),
+          session
+            ? {
+                userId: session.userId,
+                isStaff: isStaffRole(session.account.role),
+                account: session.account,
+              }
+            : null,
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        res.setHeader('Content-Type', result.mimeType);
+        res.setHeader('Content-Disposition', `inline; filename="${result.originalName}"`);
+        res.send(result.content);
+      } catch (error) {
+        console.error('Punishment evidence binary error:', error);
+        res.status(500).json({error: 'Unable to load punishment evidence file.'});
+      }
+    },
+  );
+
+  // Authenticated player punishments view
+  app.get('/api/v1/account/punishments', requireSession, async (req: AuthedRequest, res: Response) => {
+    try {
+      const punishments = await listPunishmentsForAccount(db, req.mapleSession!.account);
+      res.json({punishments});
+    } catch (error) {
+      console.error('Account punishments error:', error);
+      res.status(500).json({error: 'Unable to load account punishment history.'});
+    }
+  });
+
+  // External Maple Client punishment sync endpoints (Bearer bot/client secret)
+  app.get('/api/v1/client/punishments', async (req: Request, res: Response) => {
+    try {
+      if (!verifyBearerBotSecret(req, config.discord.botSecret ?? '')) {
+        res.status(401).json({error: 'Unauthorized.'});
+        return;
+      }
+      const punishments = await listPunishments(db, {
+        platform: typeof req.query.platform === 'string' ? req.query.platform : undefined,
+        status: typeof req.query.status === 'string' ? req.query.status : undefined,
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+        targetUserId: typeof req.query.userId === 'string' ? req.query.userId : undefined,
+        discordId: typeof req.query.discordId === 'string' ? req.query.discordId : undefined,
+        minecraftUuid: typeof req.query.minecraftUuid === 'string' ? req.query.minecraftUuid : undefined,
+      });
+      res.json({punishments});
+    } catch (error) {
+      console.error('Client punishments list error:', error);
+      res.status(500).json({error: 'Unable to load client punishments.'});
+    }
+  });
+
+  app.post('/api/v1/client/punishments', async (req: Request, res: Response) => {
+    try {
+      if (!verifyBearerBotSecret(req, config.discord.botSecret ?? '')) {
+        res.status(401).json({error: 'Unauthorized.'});
+        return;
+      }
+      const body = (req.body ?? {}) as {
+        targetIdentifier?: unknown;
+        targetUserId?: unknown;
+        targetDiscordId?: unknown;
+        targetDiscordUsername?: unknown;
+        targetMinecraftUuid?: unknown;
+        targetMinecraftUsername?: unknown;
+        punishmentType?: unknown;
+        platform?: unknown;
+        reasons?: unknown;
+        reasonText?: unknown;
+        durationMinutes?: unknown;
+        issuedByHandle?: unknown;
+        evidences?: unknown;
+      };
+      const punishmentType = normalizePunishmentType(body.punishmentType);
+      const platform = normalizePunishmentPlatform(body.platform ?? 'client');
+      if (!punishmentType || !platform) {
+        res.status(400).json({error: 'Valid punishmentType and platform are required.'});
+        return;
+      }
+      const actorHandle =
+        typeof body.issuedByHandle === 'string' && body.issuedByHandle.trim()
+          ? body.issuedByHandle.trim()
+          : 'MapleClientSystem';
+      const result = await createPunishment(
+        db,
+        {userId: null, handle: actorHandle},
+        {
+          targetIdentifier:
+            typeof body.targetIdentifier === 'string' ? body.targetIdentifier : undefined,
+          targetUserId: typeof body.targetUserId === 'string' ? body.targetUserId : null,
+          targetDiscordId: typeof body.targetDiscordId === 'string' ? body.targetDiscordId : null,
+          targetDiscordUsername:
+            typeof body.targetDiscordUsername === 'string' ? body.targetDiscordUsername : null,
+          targetMinecraftUuid:
+            typeof body.targetMinecraftUuid === 'string' ? body.targetMinecraftUuid : null,
+          targetMinecraftUsername:
+            typeof body.targetMinecraftUsername === 'string' ? body.targetMinecraftUsername : null,
+          punishmentType,
+          platform,
+          reasons: Array.isArray(body.reasons)
+            ? body.reasons.filter((r): r is string => typeof r === 'string')
+            : [],
+          reasonText: typeof body.reasonText === 'string' ? body.reasonText : '',
+          durationMinutes:
+            body.durationMinutes === null || body.durationMinutes === undefined || body.durationMinutes === ''
+              ? null
+              : Number(body.durationMinutes),
+          evidences: parseEvidenceList(body.evidences),
+        },
+      );
+      if (!result.ok) {
+        res.status(result.status).json({error: result.error});
+        return;
+      }
+      res.status(201).json({
+        punishment: result.punishment,
+        linkedPunishments: result.linkedPunishments,
+      });
+    } catch (error) {
+      console.error('Client create punishment error:', error);
+      res.status(500).json({error: 'Unable to record client punishment.'});
+    }
+  });
 }

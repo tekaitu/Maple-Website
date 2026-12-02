@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Download,
   FolderKanban,
+  ImagePlus,
   Lock,
   Mail,
   MessageSquarePlus,
@@ -24,6 +25,7 @@ import {
 import {FormEvent, useCallback, useEffect, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
 import type {
+  SupportAgentIconDto,
   SupportAgentWithStatsDto,
   SupportAnalyticsDto,
   SupportCannedMessageDto,
@@ -37,7 +39,7 @@ import type {
   SupportTeamDto,
 } from '../../types/support';
 import {MapleSelect} from '../MapleSelect';
-import {formatBytes, formatShortDateTime} from './SupportBadges';
+import {AgentIconAvatar, formatBytes, formatShortDateTime} from './SupportBadges';
 
 type AdminTab =
   | 'overview'
@@ -196,6 +198,7 @@ interface AdminBootstrapPayload {
   auditLogs: AuditLogDto[];
   settings: BackendSettingsPayload;
   agents: SupportAgentWithStatsDto[];
+  agentIcons: SupportAgentIconDto[];
   analytics: SupportAnalyticsDto;
 }
 
@@ -253,6 +256,14 @@ export function SupportAdminPanel({
   const [roleName, setRoleName] = useState('');
   const [roleDesc, setRoleDesc] = useState('');
   const [rolePerms, setRolePerms] = useState<string[]>([]);
+
+  // Agent Profile Icons Gallery
+  const [iconName, setIconName] = useState('');
+  const [iconImageUrl, setIconImageUrl] = useState('');
+  const [iconUploadBase64, setIconUploadBase64] = useState('');
+  const [iconUploadMime, setIconUploadMime] = useState('');
+  const [iconUploadPreview, setIconUploadPreview] = useState('');
+  const [savingIcon, setSavingIcon] = useState(false);
 
   // Teams / Categories / Subcategories / Custom Fields
   const [editingTeamId, setEditingTeamId] = useState<string | undefined>(undefined);
@@ -579,6 +590,83 @@ export function SupportAdminPanel({
       return;
     }
     notify(true, `Permissions updated for role "${roleName}".`);
+    await loadBootstrap();
+  };
+
+  const handleSelectIconFile = async (file: File | null) => {
+    if (!file) return;
+    const result = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => reject(new Error('Could not read image file.'));
+      reader.readAsDataURL(file);
+    }).catch(() => '');
+    if (!result) {
+      notify(false, 'Unable to read selected image file.');
+      return;
+    }
+    const commaIdx = result.indexOf(',');
+    setIconUploadBase64(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+    setIconUploadMime(file.type || 'image/png');
+    setIconUploadPreview(result);
+    if (!iconName.trim()) {
+      setIconName(file.name.replace(/\.[^.]+$/, '').slice(0, 60));
+    }
+  };
+
+  const handleAddAgentIcon = async (e: FormEvent) => {
+    e.preventDefault();
+    setSavingIcon(true);
+    const payload = iconUploadBase64
+      ? {
+          name: iconName.trim(),
+          contentBase64: iconUploadBase64,
+          mimeType: iconUploadMime || 'image/png',
+        }
+      : {
+          name: iconName.trim(),
+          imageUrl: iconImageUrl.trim(),
+        };
+    const res = await mapleApiRequest('/api/v1/support/admin/icons', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    setSavingIcon(false);
+    if (!res.ok) {
+      notify(false, res.data.error ?? 'Could not add agent profile icon.');
+      return;
+    }
+    setIconName('');
+    setIconImageUrl('');
+    setIconUploadBase64('');
+    setIconUploadMime('');
+    setIconUploadPreview('');
+    notify(true, 'Agent profile icon added to gallery.');
+    await loadBootstrap();
+  };
+
+  const handleToggleAgentIcon = async (ic: SupportAgentIconDto) => {
+    const res = await mapleApiRequest(`/api/v1/support/admin/icons/${encodeURIComponent(ic.id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({isActive: !ic.isActive}),
+    });
+    if (!res.ok) {
+      notify(false, res.data.error ?? 'Could not update icon status.');
+      return;
+    }
+    notify(true, `Icon "${ic.name}" ${!ic.isActive ? 'activated' : 'disabled'}.`);
+    await loadBootstrap();
+  };
+
+  const handleDeleteAgentIcon = async (ic: SupportAgentIconDto) => {
+    const res = await mapleApiRequest(`/api/v1/support/admin/icons/${encodeURIComponent(ic.id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      notify(false, res.data.error ?? 'Could not remove icon.');
+      return;
+    }
+    notify(true, `Removed icon "${ic.name}".`);
     await loadBootstrap();
   };
 
@@ -1105,7 +1193,7 @@ export function SupportAdminPanel({
             Support Console &amp; Automation Engine
           </h1>
           <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
-            Role: {supportAccess.roleName ?? account.role} · Signed in as @{account.handle}
+            Role: {supportAccess.roleName ?? account.role} · Signed in as {account.handle.replace(/^@+/, '')}
           </p>
         </div>
 
@@ -1239,7 +1327,7 @@ export function SupportAdminPanel({
                     className="flex items-center justify-between gap-2 border-b border-slate-900/8 pb-2 last:border-b-0 dark:border-[#302A27]"
                   >
                     <div className="min-w-0 truncate text-slate-800 dark:text-[#D2CCC6]">
-                      <span className="font-semibold">@{log.actorHandle}</span> · {log.action} ·{' '}
+                      <span className="font-semibold">{log.actorHandle.replace(/^@+/, '')}</span> · {log.action} ·{' '}
                       <span className="font-mono text-[11px]">{log.targetId}</span>
                     </div>
                     <span className="shrink-0 font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#A5A09B]">
@@ -1272,7 +1360,7 @@ export function SupportAdminPanel({
                   required
                   value={staffIdentifier}
                   onChange={(e) => setStaffIdentifier(e.target.value)}
-                  placeholder="@handle or user@example.com"
+                  placeholder="handle or user@example.com"
                   className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#C65A24] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
                 />
               </div>
@@ -1359,16 +1447,19 @@ export function SupportAdminPanel({
               <div className="mt-3 divide-y divide-slate-900/8 dark:divide-[#302A27]">
                 {data.agents.map((ag) => (
                   <div key={ag.userId} className="flex items-center justify-between py-2.5 text-xs">
-                    <div>
-                      <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
-                        @{ag.handle}{' '}
-                        <span className="font-normal text-slate-500 dark:text-[#A5A09B]">
-                          · {ag.supportRoleName} · {ag.teamName ?? 'No Team'}
-                        </span>
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                        {ag.availability} · {ag.activeTicketsCount} active · {ag.solvedCount} solved
-                      </p>
+                    <div className="flex items-center gap-2.5">
+                      <AgentIconAvatar iconUrl={ag.avatarIconUrl} name={ag.handle} size="sm" />
+                      <div>
+                        <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
+                          {ag.handle.replace(/^@+/, '')}{' '}
+                          <span className="font-normal text-slate-500 dark:text-[#A5A09B]">
+                            · {ag.supportRoleName} · {ag.teamName ?? 'No Team'}
+                          </span>
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                          {ag.availability} · {ag.activeTicketsCount} active · {ag.solvedCount} solved
+                        </p>
+                      </div>
                     </div>
                     <button
                       type="button"
@@ -1468,6 +1559,128 @@ export function SupportAdminPanel({
               Save Role Permissions
             </button>
           </form>
+
+          {/* Agent Profile Icons Gallery */}
+          <div className="space-y-4 rounded-xl border border-slate-900/10 bg-white p-5 lg:col-span-12 dark:border-[#302A27] dark:bg-[#19191D]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="flex items-center gap-2 font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                  <ImagePlus className="h-4 w-4 text-[#C65A24] dark:text-[#F09A5A]" />
+                  <span>Agent Profile Icons Gallery ({(data.agentIcons ?? []).length})</span>
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
+                  Upload PNG/JPG/WEBP/GIF icons or paste an image URL. Support agents can choose one from this gallery for emails and ticket replies.
+                </p>
+              </div>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleAddAgentIcon(e)}
+              className="grid grid-cols-1 gap-3 rounded-xl border border-slate-900/10 bg-slate-50/70 p-4 md:grid-cols-12 dark:border-[#302A27] dark:bg-[#141416]"
+            >
+              <div className="md:col-span-3">
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                  Icon Name
+                </label>
+                <input
+                  required
+                  value={iconName}
+                  onChange={(e) => setIconName(e.target.value)}
+                  placeholder="e.g., Froggy Support"
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1]"
+                />
+              </div>
+              <div className="md:col-span-4">
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                  Image URL (or upload file)
+                </label>
+                <input
+                  value={iconImageUrl}
+                  onChange={(e) => {
+                    setIconImageUrl(e.target.value);
+                    if (e.target.value.trim()) {
+                      setIconUploadBase64('');
+                      setIconUploadPreview('');
+                    }
+                  }}
+                  placeholder="https://... or /assets/..."
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1]"
+                />
+              </div>
+              <div className="flex items-end gap-2 md:col-span-3">
+                <label className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-900/15 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#D2CCC6]">
+                  {iconUploadPreview && (
+                    <img
+                      src={iconUploadPreview}
+                      alt="Selected preview"
+                      className="h-5 w-5 rounded object-cover"
+                    />
+                  )}
+                  <span>{iconUploadPreview ? 'Change File' : 'Upload PNG/JPG/WEBP'}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    onChange={(e) => {
+                      void handleSelectIconFile(e.target.files?.[0] ?? null);
+                      e.currentTarget.value = '';
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+              <div className="flex items-end md:col-span-2">
+                <button
+                  type="submit"
+                  disabled={savingIcon || (!iconUploadBase64 && !iconImageUrl.trim())}
+                  className="w-full rounded-lg bg-[#C65A24] px-3 py-2 text-xs font-semibold text-white hover:bg-[#8F3518] disabled:opacity-60"
+                >
+                  {savingIcon ? 'Adding…' : 'Add Icon'}
+                </button>
+              </div>
+            </form>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+              {(data.agentIcons ?? []).map((ic) => (
+                <div
+                  key={ic.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-900/10 bg-slate-50/70 p-3 dark:border-[#302A27] dark:bg-[#141416]"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <img
+                      src={ic.imageUrl}
+                      alt={ic.name}
+                      className="h-10 w-10 shrink-0 rounded-lg border border-slate-900/10 object-cover dark:border-[#302A27]"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-bold text-slate-950 dark:text-[#F5F3F1]">
+                        {ic.name}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                        {ic.isActive ? 'Active' : 'Disabled'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleAgentIcon(ic)}
+                      className="rounded border border-slate-900/12 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-white dark:border-[#302A27] dark:text-[#D2CCC6]"
+                    >
+                      {ic.isActive ? 'Disable' : 'Enable'}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete icon ${ic.name}`}
+                      onClick={() => void handleDeleteAgentIcon(ic)}
+                      className="rounded border border-red-500/30 p-1 text-red-600 hover:bg-red-50 dark:text-red-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 
@@ -2577,8 +2790,9 @@ export function SupportAdminPanel({
               </div>
               <p className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
                 Variables: {'{{ticket_id}}'}, {'{{customer_name}}'}, {'{{ticket_subject}}'},{' '}
-                {'{{ticket_status}}'}, {'{{agent_name}}'}, {'{{support_team}}'}, {'{{reply_message}}'},{' '}
-                {'{{ticket_url}}'}, {'{{csat_survey_url}}'}
+                {'{{ticket_status}}'}, {'{{agent_name}}'}, {'{{agent_first_name}}'},{' '}
+                {'{{support_team}}'}, {'{{reply_time}}'}, {'{{reply_message}}'},{' '}
+                {'{{button}}'} / {'{{action_button}}'}, {'{{ticket_url}}'}, {'{{csat_survey_url}}'}
               </p>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
@@ -2620,7 +2834,7 @@ export function SupportAdminPanel({
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
-                      Only the actual reply written by the support agent will appear inside the gray box. Edit the text above or below using the fields around it.
+                      Automatically renders the gray card with the agent&apos;s selected icon, first name, team, UTC time, and public reply (with auto-signature). Place {'{{button}}'} anywhere above or below to position the action CTA button.
                     </p>
                   </div>
                   <div>
@@ -3301,7 +3515,8 @@ export function SupportAdminPanel({
                       <p className="mt-1 text-slate-600 dark:text-[#D2CCC6]">{row.feedbackText}</p>
                     )}
                     <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                      Customer: @{row.customerHandle ?? 'user'} · Agent: @{row.agentHandle ?? 'unassigned'} ·{' '}
+                      Customer: {(row.customerHandle ?? 'user').replace(/^@+/, '')} · Agent:{' '}
+                      {(row.agentHandle ?? 'unassigned').replace(/^@+/, '')} ·{' '}
                       {formatShortDateTime(row.createdAtIso)}
                     </p>
                   </div>
@@ -3327,7 +3542,7 @@ export function SupportAdminPanel({
                 <tbody className="divide-y divide-slate-900/8 dark:divide-[#302A27]">
                   {data.auditLogs.map((log) => (
                     <tr key={log.id} className="text-slate-800 dark:text-[#D2CCC6]">
-                      <td className="py-2 pr-4 font-semibold">@{log.actorHandle}</td>
+                      <td className="py-2 pr-4 font-semibold">{log.actorHandle.replace(/^@+/, '')}</td>
                       <td className="py-2 pr-4">{log.action}</td>
                       <td className="py-2 pr-4 font-mono text-[11px]">
                         {log.targetType} / {log.targetId}

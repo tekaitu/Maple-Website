@@ -9,6 +9,11 @@ import {
   type ResolvedSupportStaffContext,
 } from './supportRbac.ts';
 import {
+  extractFirstName,
+  formatEmailReplyTimestamp,
+  stripLeadingAt,
+} from './mailer.ts';
+import {
   sendSupportTemplateEmail,
   type SupportTemplateHook,
   type SupportTemplateKey,
@@ -1016,6 +1021,9 @@ export interface TicketMessageView {
   authorUserId: string | null;
   authorName: string;
   authorHandle: string | null;
+  authorFirstName?: string;
+  authorTeamName?: string | null;
+  authorIconUrl?: string | null;
   authorType: 'customer' | 'agent' | 'system';
   authorRole: 'customer' | 'agent' | 'system';
   visibility: 'public' | 'internal';
@@ -1129,7 +1137,8 @@ export async function createFullSupportTicket(
   const categoryName = catRow?.name ?? input.categoryIdOrSlug;
   const categorySlug = catRow?.slug ?? input.categoryIdOrSlug.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const assignedTeamId = subRow?.default_team_id ?? catRow?.default_team_id ?? 'team_general';
-  const priority = input.priority ?? normalizePriority(subRow?.default_priority);
+  // Customer priority selection is disabled; derive solely from subcategory default / automations
+  const priority = normalizePriority(subRow?.default_priority);
 
   // Validate required & custom dynamic fields for selected category/subcategory
   const customFieldRows = await db.queryAll<{
@@ -1367,7 +1376,7 @@ export async function createFullSupportTicket(
     await appendTicketActivity(tx, {
       ticketId,
       actorUserId: account.id,
-      actorName: `@${account.handle}`,
+      actorName: stripLeadingAt(account.handle),
       activityType: 'ticket_created',
       visibility: 'public',
       summary: `Ticket ${ticketCode} created under ${categoryName}${subRow ? ` · ${subRow.name}` : ''}`,
@@ -1471,30 +1480,64 @@ export async function getTicketDetailForViewer(
     };
   };
 
+  const [staffMemberRows, supportTeamRows] = await Promise.all([
+    db
+      .queryAll<{user_id: string; team_id: string | null; avatar_icon_url?: string | null}>(
+        `SELECT user_id, team_id, avatar_icon_url FROM support_staff_members`,
+      )
+      .catch(() => []),
+    db.queryAll<{id: string; name: string}>(`SELECT id, name FROM support_teams`).catch(() => []),
+  ]);
+  const teamNameById = new Map(supportTeamRows.map((t) => [t.id, t.name]));
+  const staffMetaByUserId = new Map(
+    staffMemberRows.map((m) => [
+      m.user_id,
+      {
+        teamName: m.team_id ? teamNameById.get(m.team_id) ?? null : null,
+        avatarIconUrl: m.avatar_icon_url ?? null,
+      },
+    ]),
+  );
+
   // Backfill legacy ticket initial message if ticket was created via legacy /api/v1/support/tickets
   const messages: TicketMessageView[] =
     msgRows.length > 0
-      ? msgRows.map((m) => ({
-          id: m.id,
-          ticketId: m.ticket_id,
-          authorUserId: m.author_user_id,
-          authorName: m.author_name,
-          authorHandle: m.author_handle,
-          authorType: m.author_type,
-          authorRole: m.author_type,
-          visibility: m.visibility,
-          body: m.body,
-          attachments: parseJson<Partial<AttachmentRef>[]>(m.attachments_json, []).map(normalizeAttRef),
-          isAutomated: toBool(m.is_automated),
-          createdAtIso: m.created_at,
-        }))
+      ? msgRows.map((m) => {
+          const cleanName = stripLeadingAt(m.author_name);
+          const cleanHandle = m.author_handle ? stripLeadingAt(m.author_handle) : null;
+          const staffMeta =
+            m.author_type === 'agent' && m.author_user_id
+              ? staffMetaByUserId.get(m.author_user_id)
+              : undefined;
+          return {
+            id: m.id,
+            ticketId: m.ticket_id,
+            authorUserId: m.author_user_id,
+            authorName: cleanName,
+            authorHandle: cleanHandle,
+            authorFirstName: extractFirstName(cleanHandle || cleanName),
+            authorTeamName:
+              m.author_type === 'agent' ? staffMeta?.teamName ?? 'Maple Support' : null,
+            authorIconUrl: m.author_type === 'agent' ? staffMeta?.avatarIconUrl ?? null : null,
+            authorType: m.author_type,
+            authorRole: m.author_type,
+            visibility: m.visibility,
+            body: m.body,
+            attachments: parseJson<Partial<AttachmentRef>[]>(m.attachments_json, []).map(normalizeAttRef),
+            isAutomated: toBool(m.is_automated),
+            createdAtIso: m.created_at,
+          };
+        })
       : [
           {
             id: `legacy_${row.id}`,
             ticketId: row.id,
             authorUserId: row.user_id,
-            authorName: row.sender_name,
-            authorHandle: row.customer_maple_handle,
+            authorName: stripLeadingAt(row.sender_name),
+            authorHandle: row.customer_maple_handle ? stripLeadingAt(row.customer_maple_handle) : null,
+            authorFirstName: extractFirstName(row.customer_maple_handle || row.sender_name),
+            authorTeamName: null,
+            authorIconUrl: null,
             authorType: 'customer',
             authorRole: 'customer',
             visibility: 'public',
@@ -1512,6 +1555,9 @@ export async function getTicketDetailForViewer(
       authorUserId: row.assigned_staff_id,
       authorName: 'Maple Support',
       authorHandle: null,
+      authorFirstName: 'Maple',
+      authorTeamName: 'Maple Support',
+      authorIconUrl: null,
       authorType: 'agent',
       authorRole: 'agent',
       visibility: 'public',
@@ -1850,12 +1896,12 @@ export async function postCustomerReply(
     await appendTicketActivity(tx, {
       ticketId: row.id,
       actorUserId: account.id,
-      actorName: `@${account.handle}`,
+      actorName: stripLeadingAt(account.handle),
       activityType: wasSolved ? 'ticket_reopened' : 'customer_replied',
       visibility: 'public',
       summary: wasSolved
-        ? `@${account.handle} replied and reopened the ticket`
-        : `@${account.handle} added a customer reply`,
+        ? `${stripLeadingAt(account.handle)} replied and reopened the ticket`
+        : `${stripLeadingAt(account.handle)} added a customer reply`,
       createdAtIso: nowIso,
     });
   });
@@ -1930,7 +1976,7 @@ export async function reopenTicketByCustomer(
     await appendTicketActivity(tx, {
       ticketId: row.id,
       actorUserId: userId,
-      actorName: row.customer_maple_handle ? `@${row.customer_maple_handle}` : row.sender_name,
+      actorName: row.customer_maple_handle ? stripLeadingAt(row.customer_maple_handle) : stripLeadingAt(row.sender_name),
       activityType: 'ticket_reopened',
       visibility: 'public',
       summary: 'Ticket reopened by customer',
@@ -2016,7 +2062,7 @@ export async function submitCsatFeedback(
     await appendTicketActivity(tx, {
       ticketId: row.id,
       actorUserId: input.userId,
-      actorName: row.customer_maple_handle ? `@${row.customer_maple_handle}` : row.sender_name,
+      actorName: row.customer_maple_handle ? stripLeadingAt(row.customer_maple_handle) : stripLeadingAt(row.sender_name),
       activityType: 'csat_submitted',
       visibility: 'public',
       summary: `Customer submitted ${rating}/5 satisfaction feedback`,
@@ -2251,6 +2297,14 @@ export async function postAgentMessage(
     }
   }
 
+  const cleanAgentHandle = stripLeadingAt(input.staff.handle);
+  const rawTrimmedBody = input.body.trim().slice(0, 7900);
+  const autoSignature = `Maple Support,\n${cleanAgentHandle}`;
+  const finalBody =
+    isPublic && !rawTrimmedBody.endsWith(autoSignature)
+      ? `${rawTrimmedBody}\n\n${autoSignature}`.slice(0, 8000)
+      : rawTrimmedBody;
+
   await db.transaction(async (tx) => {
     const msgId = `msg_${crypto.randomUUID().replace(/-/g, '')}`;
     await tx.execute(
@@ -2262,10 +2316,10 @@ export async function postAgentMessage(
         msgId,
         row.id,
         input.staff.userId,
-        `@${input.staff.handle}`,
-        input.staff.handle,
+        cleanAgentHandle,
+        cleanAgentHandle,
         input.visibility,
-        input.body.trim().slice(0, 8000),
+        finalBody,
         JSON.stringify(verifiedAttachments),
         nowIso,
         nowIso,
@@ -2312,7 +2366,7 @@ export async function postAgentMessage(
           nextStatus,
           mapWorkflowToLegacyStatus(nextStatus),
           input.staff.userId,
-          input.body.trim().slice(0, 2000),
+          finalBody.slice(0, 2000),
           nowIso,
           solvedAt,
           solvedReason,
@@ -2332,12 +2386,12 @@ export async function postAgentMessage(
     await appendTicketActivity(tx, {
       ticketId: row.id,
       actorUserId: input.staff.userId,
-      actorName: `@${input.staff.handle}`,
+      actorName: cleanAgentHandle,
       activityType: isPublic ? 'agent_public_reply' : 'internal_note_added',
       visibility: isPublic ? 'public' : 'internal',
       summary: isPublic
-        ? `@${input.staff.handle} replied (${nextStatus})`
-        : `@${input.staff.handle} added an internal note`,
+        ? `${cleanAgentHandle} replied (${nextStatus})`
+        : `${cleanAgentHandle} added an internal note`,
       createdAtIso: nowIso,
     });
   });
@@ -2348,6 +2402,7 @@ export async function postAgentMessage(
     const tplKey: SupportTemplateKey =
       nextStatus === 'solved' ? 'ticket_solved' : 'agent_public_reply';
     const replyTeamName = await resolveSupportTeamLabel(db, input.staff.teamId, row.assigned_team_id);
+    const agentFirstName = extractFirstName(cleanAgentHandle);
     await sendSupportTemplateEmail(db, config, {
       templateKey: tplKey,
       ticketId: ticketCode,
@@ -2356,10 +2411,14 @@ export async function postAgentMessage(
       variables: {
         ticket_id: ticketCode,
         ticket_subject: row.subject,
-        customer_name: row.sender_name,
-        agent_name: `@${input.staff.handle}`,
+        customer_name: stripLeadingAt(row.sender_name),
+        agent_name: cleanAgentHandle,
+        agent_first_name: agentFirstName,
+        agent_icon_id: input.staff.avatarIconId ?? '',
+        agent_icon_url: input.staff.avatarIconUrl ?? '',
+        reply_time: formatEmailReplyTimestamp(nowIso),
         support_team: replyTeamName,
-        reply_message: input.body.trim(),
+        reply_message: finalBody,
         ticket_url: `${config.appUrl}/support/requests/${toTicketUrlSlug(ticketCode)}`,
       },
       hook: mailerHooks?.onTemplateEmail,
@@ -2519,13 +2578,14 @@ export async function updateTicketMetaByAgent(
     if (nextEscalated !== toBool(row.escalated)) changes.push(nextEscalated ? 'escalated' : 'cleared escalation');
 
     if (changes.length > 0) {
+      const cleanActorHandle = stripLeadingAt(input.staff.handle);
       await appendTicketActivity(tx, {
         ticketId: row.id,
         actorUserId: input.staff.userId,
-        actorName: `@${input.staff.handle}`,
+        actorName: cleanActorHandle,
         activityType: 'ticket_updated',
         visibility: input.escalated !== undefined ? 'internal' : 'public',
-        summary: `@${input.staff.handle}: ${changes.join(', ')}`,
+        summary: `${cleanActorHandle}: ${changes.join(', ')}`,
         createdAtIso: nowIso,
       });
     }
@@ -2533,6 +2593,7 @@ export async function updateTicketMetaByAgent(
 
   const ticketCode = row.ticket_code ?? row.id;
   const effectiveTeamName = await resolveSupportTeamLabel(db, nextTeamId, input.staff.teamId);
+  const cleanStaffHandle = stripLeadingAt(input.staff.handle);
   if (input.workflowStatus && input.workflowStatus !== currentStatus) {
     if (nextStatus === 'solved' || nextStatus === 'closed') {
       await sendSupportTemplateEmail(db, config, {
@@ -2543,8 +2604,9 @@ export async function updateTicketMetaByAgent(
         variables: {
           ticket_id: ticketCode,
           ticket_subject: row.subject,
-          customer_name: row.sender_name,
-          agent_name: `@${input.staff.handle}`,
+          customer_name: stripLeadingAt(row.sender_name),
+          agent_name: cleanStaffHandle,
+          agent_first_name: extractFirstName(cleanStaffHandle),
           support_team: effectiveTeamName,
           ticket_url: `${config.appUrl}/support/requests/${toTicketUrlSlug(ticketCode)}`,
         },
@@ -2559,16 +2621,18 @@ export async function updateTicketMetaByAgent(
       [nextAgentId],
     );
     if (assignee?.primary_email) {
+      const cleanAssigneeHandle = stripLeadingAt(assignee.handle);
       await sendSupportTemplateEmail(db, config, {
         templateKey: 'ticket_assigned',
         ticketId: ticketCode,
         toEmail: assignee.primary_email,
-        recipientName: `@${assignee.handle}`,
+        recipientName: cleanAssigneeHandle,
         variables: {
           ticket_id: ticketCode,
           ticket_subject: row.subject,
-          customer_name: row.sender_name,
-          agent_name: `@${assignee.handle}`,
+          customer_name: stripLeadingAt(row.sender_name),
+          agent_name: cleanAssigneeHandle,
+          agent_first_name: extractFirstName(cleanAssigneeHandle),
           support_team: effectiveTeamName,
           priority: nextPriority,
           ticket_url: `${config.appUrl}/support/agent`,
@@ -2633,7 +2697,7 @@ export async function linkOrMergeTickets(
       await appendTicketActivity(tx, {
         ticketId: source.id,
         actorUserId: input.staff.userId,
-        actorName: `@${input.staff.handle}`,
+        actorName: stripLeadingAt(input.staff.handle),
         activityType: 'ticket_merged',
         visibility: 'public',
         summary: `Merged into ${target.ticket_code ?? target.id}`,
@@ -2642,7 +2706,7 @@ export async function linkOrMergeTickets(
       await appendTicketActivity(tx, {
         ticketId: target.id,
         actorUserId: input.staff.userId,
-        actorName: `@${input.staff.handle}`,
+        actorName: stripLeadingAt(input.staff.handle),
         activityType: 'ticket_merged_in',
         visibility: 'internal',
         summary: `Ticket ${source.ticket_code ?? source.id} merged into this ticket`,
@@ -2652,7 +2716,7 @@ export async function linkOrMergeTickets(
       await appendTicketActivity(tx, {
         ticketId: source.id,
         actorUserId: input.staff.userId,
-        actorName: `@${input.staff.handle}`,
+        actorName: stripLeadingAt(input.staff.handle),
         activityType: 'ticket_linked',
         visibility: 'internal',
         summary: `Linked ${input.linkType} ticket ${target.ticket_code ?? target.id}`,
@@ -2823,6 +2887,8 @@ export async function listAgentsWithStats(db: MapleDatabase) {
       availability: string;
       max_concurrent_tickets: number;
       signature_text: string | null;
+      avatar_icon_id?: string | null;
+      avatar_icon_url?: string | null;
       is_active: number | boolean;
     }>(`SELECT * FROM support_staff_members`),
     db.queryAll<{id: string; name: string}>(`SELECT id, name FROM support_teams`),
@@ -2934,10 +3000,86 @@ export async function listAgentsWithStats(db: MapleDatabase) {
       workload,
       workloadLevel: workload,
       signatureText: member?.signature_text ?? null,
+      avatarIconId: member?.avatar_icon_id ?? null,
+      avatarIconUrl: member?.avatar_icon_url ?? null,
     });
   }
 
   return results;
+}
+
+export async function setAgentAvatarIcon(
+  db: MapleDatabase,
+  staff: ResolvedSupportStaffContext,
+  iconId: string | null,
+): Promise<
+  | {ok: true; avatarIconId: string | null; avatarIconUrl: string | null}
+  | {ok: false; status: number; error: string}
+> {
+  let resolvedIconId: string | null = null;
+  let resolvedIconUrl: string | null = null;
+
+  if (iconId && iconId.trim()) {
+    const iconRow = await db.queryOne<{
+      id: string;
+      content_base64: string | null;
+      image_url: string | null;
+      is_active: number | boolean;
+    }>(
+      `SELECT id, content_base64, image_url, is_active FROM support_agent_icons WHERE id = $1`,
+      [iconId.trim()],
+    );
+    if (!iconRow) {
+      return {ok: false, status: 404, error: 'Selected icon was not found.'};
+    }
+    if (!toBool(iconRow.is_active)) {
+      return {ok: false, status: 400, error: 'Selected icon is currently disabled.'};
+    }
+    resolvedIconId = iconRow.id;
+    resolvedIconUrl = iconRow.content_base64
+      ? `/api/v1/support/icons/${iconRow.id}/image`
+      : iconRow.image_url || '/assets/aistudio/image_efa849ab.png';
+  }
+
+  const nowIso = new Date().toISOString();
+  const existing = await db.queryOne<{user_id: string}>(
+    `SELECT user_id FROM support_staff_members WHERE user_id = $1`,
+    [staff.userId],
+  );
+  if (existing) {
+    await db.execute(
+      `UPDATE support_staff_members
+       SET avatar_icon_id = $1, avatar_icon_url = $2, updated_at = $3
+       WHERE user_id = $4`,
+      [resolvedIconId, resolvedIconUrl, nowIso, staff.userId],
+    );
+  } else {
+    await db.execute(
+      `INSERT INTO support_staff_members (user_id, role_slug, team_id, availability, max_concurrent_tickets, signature_text, avatar_icon_id, avatar_icon_url, is_active, assigned_at, updated_at)
+       VALUES ($1, $2, $3, $4, 25, $5, $6, $7, 1, $8, $9)`,
+      [
+        staff.userId,
+        staff.roleSlug ?? 'support_agent',
+        staff.teamId,
+        staff.availability ?? 'online',
+        staff.signatureText ?? null,
+        resolvedIconId,
+        resolvedIconUrl,
+        nowIso,
+        nowIso,
+      ],
+    );
+  }
+
+  await logAdminAction(db, staff, 'agent_profile_icon_updated', 'support_staff', staff.userId, {
+    avatarIconId: resolvedIconId,
+  });
+
+  return {
+    ok: true,
+    avatarIconId: resolvedIconId,
+    avatarIconUrl: resolvedIconUrl,
+  };
 }
 
 export async function getSupportAnalytics(

@@ -527,15 +527,15 @@ export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
       name: 'New Ticket Confirmation',
       description: 'Sent to the customer when a new support ticket is created.',
       subject: '[Maple Support · {{ticket_id}}] We received your request: {{ticket_subject}}',
-      body: 'Hello {{customer_name}},\n\nWe have received your support request {{ticket_id}} under {{category_name}}.\nSubject: {{ticket_subject}}\n\nOur support team will review your ticket and reply here and by email shortly.',
+      body: 'Hello {{customer_name}},\n\nWe have received your support request {{ticket_id}} under {{category_name}}.\nSubject: {{ticket_subject}}\n\nOur support team will review your ticket and reply here and by email shortly.\n\n{{button}}',
     },
     {
       id: 'tpl_agent_public_reply',
       key: 'agent_public_reply',
       name: 'Public Agent Reply',
-      description: 'Sent to the customer when an agent posts a public reply. Text above {{reply_message}} renders above the gray reply box, only {{reply_message}} renders inside the gray box, and text below renders underneath.',
+      description: 'Sent to the customer when an agent posts a public reply. Text above {{reply_message}} renders above the gray reply box, {{reply_message}} renders inside the gray box with agent details, and {{button}} places the action button anywhere.',
       subject: 'Re: [Maple Support · {{ticket_id}}] {{ticket_subject}}',
-      body: 'Hello {{customer_name}},\n\nYour support request ({{ticket_id}}) has received a new reply from {{agent_name}} on Maple Support.\n\n{{reply_message}}\n\nNeed to add more details? Click the button below to view your ticket and respond.',
+      body: 'Hello {{customer_name}},\n\nYour support request ({{ticket_id}}) has received a new reply from {{agent_name}} on Maple Support.\n\n{{reply_message}}\n\nNeed to add more details? Click the button below to view your ticket and respond.\n\n{{button}}',
     },
     {
       id: 'tpl_ticket_solved',
@@ -543,7 +543,7 @@ export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
       name: 'Ticket Marked Solved',
       description: 'Sent when an agent marks a ticket as Solved.',
       subject: '[Maple Support · {{ticket_id}}] Your ticket has been marked Solved',
-      body: 'Hello {{customer_name}},\n\nYour Maple Support ticket {{ticket_id}} ("{{ticket_subject}}") has been marked as Solved by {{agent_name}}.\n\nIf you still need help, simply reply to reopen the ticket.',
+      body: 'Hello {{customer_name}},\n\nYour Maple Support ticket {{ticket_id}} ("{{ticket_subject}}") has been marked as Solved by {{agent_name}}.\n\nIf you still need help, simply reply to reopen the ticket.\n\n{{button}}',
     },
     {
       id: 'tpl_ticket_reopened',
@@ -551,7 +551,7 @@ export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
       name: 'Ticket Reopened',
       description: 'Sent when a solved ticket is reopened by the customer.',
       subject: '[Maple Support · {{ticket_id}}] Ticket reopened',
-      body: 'Hello {{customer_name}},\n\nYour support ticket {{ticket_id}} ("{{ticket_subject}}") has been reopened and returned to our support queue.',
+      body: 'Hello {{customer_name}},\n\nYour support ticket {{ticket_id}} ("{{ticket_subject}}") has been reopened and returned to our support queue.\n\n{{button}}',
     },
     {
       id: 'tpl_ticket_closed',
@@ -559,7 +559,7 @@ export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
       name: 'Ticket Closed',
       description: 'Sent when a ticket transitions to Closed.',
       subject: '[Maple Support · {{ticket_id}}] Ticket closed',
-      body: 'Hello {{customer_name}},\n\nYour support ticket {{ticket_id}} ("{{ticket_subject}}") is now Closed. Feel free to open a new request anytime if a new issue comes up.',
+      body: 'Hello {{customer_name}},\n\nYour support ticket {{ticket_id}} ("{{ticket_subject}}") is now Closed. Feel free to open a new request anytime if a new issue comes up.\n\n{{button}}',
     },
     {
       id: 'tpl_ticket_assigned',
@@ -567,7 +567,7 @@ export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
       name: 'Agent Assignment Notification',
       description: 'Sent to an assigned agent when a ticket is routed to them.',
       subject: '[Maple Support · {{ticket_id}}] Ticket assigned to you ({{priority}})',
-      body: 'Hello {{agent_name}},\n\nTicket {{ticket_id}} ("{{ticket_subject}}") from {{customer_name}} has been assigned to you.',
+      body: 'Hello {{agent_name}},\n\nTicket {{ticket_id}} ("{{ticket_subject}}") from {{customer_name}} has been assigned to you.\n\n{{button}}',
     },
     {
       id: 'tpl_inactivity_1',
@@ -575,7 +575,7 @@ export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
       name: 'Pending Inactivity Reminder #1 (48h)',
       description: 'Sent 48 hours after a ticket enters Pending with no customer reply.',
       subject: '[Maple Support · {{ticket_id}}] Reminder: Waiting on your reply',
-      body: 'Hello {{customer_name}},\n\nWe are checking in on your Maple Support ticket {{ticket_id}} ("{{ticket_subject}}"). Our team requested an update 48 hours ago and is waiting on your reply so we can continue helping you.',
+      body: 'Hello {{customer_name}},\n\nWe are checking in on your Maple Support ticket {{ticket_id}} ("{{ticket_subject}}"). Our team requested an update 48 hours ago and is waiting on your reply so we can continue helping you.\n\n{{button}}',
     },
     {
       id: 'tpl_inactivity_2',
@@ -583,7 +583,7 @@ export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
       name: 'Pending Inactivity Reminder #2 (72h)',
       description: 'Sent 24 hours after the first inactivity reminder.',
       subject: '[Maple Support · {{ticket_id}}] Final reminder before auto-solve',
-      body: 'Hello {{customer_name}},\n\nThis is a follow-up reminder for your pending ticket {{ticket_id}} ("{{ticket_subject}}"). If we do not hear back within 24 hours, the ticket will automatically be marked as Solved.',
+      body: 'Hello {{customer_name}},\n\nThis is a follow-up reminder for your pending ticket {{ticket_id}} ("{{ticket_subject}}"). If we do not hear back within 24 hours, the ticket will automatically be marked as Solved.\n\n{{button}}',
     },
     {
       id: 'tpl_inactivity_solved',
@@ -591,7 +591,7 @@ export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
       name: 'Pending Auto-Solved Notice (96h)',
       description: 'Sent when a pending ticket is automatically solved due to customer inactivity.',
       subject: '[Maple Support · {{ticket_id}}] Automatically marked Solved due to inactivity',
-      body: 'Hello {{customer_name}},\n\nBecause we did not receive a reply on {{ticket_id}} ("{{ticket_subject}}"), we have marked it as Solved for now. If you still need assistance, open the ticket to reopen it.',
+      body: 'Hello {{customer_name}},\n\nBecause we did not receive a reply on {{ticket_id}} ("{{ticket_subject}}"), we have marked it as Solved for now. If you still need assistance, open the ticket to reopen it.\n\n{{button}}',
     },
     {
       id: 'tpl_csat_request',
@@ -599,7 +599,7 @@ export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
       name: 'Customer Satisfaction Feedback (CSAT)',
       description: 'Sent 24 hours after a ticket is marked Solved unless reopened.',
       subject: '[Maple Support · {{ticket_id}}] How did we do?',
-      body: 'Hello {{customer_name}},\n\nThank you for contacting Maple Support about "{{ticket_subject}}" ({{ticket_id}}). We would love a quick rating on how your support experience went.',
+      body: 'Hello {{customer_name}},\n\nThank you for contacting Maple Support about "{{ticket_subject}}" ({{ticket_id}}). We would love a quick rating on how your support experience went.\n\n{{button}}',
     },
   ];
 
@@ -611,6 +611,13 @@ export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
       [t.id, t.key, t.name, t.description, t.subject, t.body, nowIso],
     );
   }
+
+  await db.execute(
+    `INSERT INTO support_agent_icons (id, name, mime_type, content_base64, image_url, is_active, created_by_user_id, created_at, updated_at)
+     VALUES ($1, $2, 'image/png', NULL, $3, 1, NULL, $4, $4)
+     ON CONFLICT (id) DO NOTHING`,
+    ['icon_maple_mascot', 'Maple Mascot', '/assets/aistudio/image_efa849ab.png', nowIso],
+  );
 
   const kbCategories = [
     {

@@ -16,8 +16,10 @@ import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
 import type {SupportAttachmentDto, SupportTicketDetailDto} from '../../types/support';
 import {SafeArticleContent} from './SafeArticleContent';
 import {
+  AgentIconAvatar,
   formatBytes,
   formatShortDateTime,
+  MAPLE_SUPPORT_LOGO_URL,
   PriorityBadge,
   uploadSupportAttachment,
   WorkflowStatusBadge,
@@ -275,9 +277,27 @@ export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
+                      {(isAgent || isSystem) && (
+                        <AgentIconAvatar
+                          iconUrl={
+                            isAgent
+                              ? (msg.authorIconUrl ?? MAPLE_SUPPORT_LOGO_URL)
+                              : MAPLE_SUPPORT_LOGO_URL
+                          }
+                          name={msg.authorFirstName || msg.authorName}
+                          size="sm"
+                        />
+                      )}
                       <span className="text-xs font-bold text-slate-950 dark:text-[#F5F3F1]">
-                        {msg.authorName}
+                        {isAgent
+                          ? (msg.authorFirstName || msg.authorName).replace(/^@+/, '')
+                          : msg.authorName.replace(/^@+/, '')}
                       </span>
+                      {isAgent && msg.authorTeamName && (
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
+                          ({msg.authorTeamName})
+                        </span>
+                      )}
                       <span
                         className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
                           isAgent
@@ -592,7 +612,9 @@ export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
               <div className="flex justify-between gap-2">
                 <dt className="text-slate-500 dark:text-[#A5A09B]">Assigned Agent</dt>
                 <dd className="font-semibold text-slate-900 dark:text-[#F5F3F1]">
-                  {ticket.assignedAgentHandle ? `@${ticket.assignedAgentHandle}` : 'Pending assignment'}
+                  {ticket.assignedAgentHandle
+                    ? ticket.assignedAgentHandle.replace(/^@+/, '')
+                    : 'Pending assignment'}
                 </dd>
               </div>
               <div className="flex justify-between gap-2">

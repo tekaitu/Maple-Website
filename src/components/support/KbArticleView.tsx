@@ -3,7 +3,7 @@ import {useEffect, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
 import type {SupportKbArticleDetailDto} from '../../types/support';
 import {SafeArticleContent} from './SafeArticleContent';
-import {formatShortDateTime} from './SupportBadges';
+import {formatShortDate} from './SupportBadges';
 
 const recentArticleFetches = new Map<
   string,
@@ -136,9 +136,7 @@ export function KbArticleView({slug}: {slug: string}) {
             {article.sectionName}
           </span>
           <span>·</span>
-          <span>By {article.authorName}</span>
-          <span>·</span>
-          <span>Updated {formatShortDateTime(article.updatedAtIso)}</span>
+          <span>Updated {formatShortDate(article.updatedAtIso)}</span>
           <span>·</span>
           <span className="inline-flex items-center gap-1 tabular-nums">
             <Eye className="h-3.5 w-3.5" aria-hidden="true" />

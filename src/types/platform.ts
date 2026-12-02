@@ -139,8 +139,60 @@ export interface SupportAccessSummary {
   roleSlug: string | null;
   roleName: string | null;
   teamId: string | null;
+  teamName?: string | null;
   availability: 'online' | 'offline' | 'away';
+  avatarIconId?: string | null;
+  avatarIconUrl?: string | null;
   permissions: string[];
+}
+
+export type PunishmentType = 'warning' | 'mute' | 'kick' | 'temp_ban' | 'perm_ban';
+export type PunishmentPlatform = 'discord' | 'client' | 'website';
+export type PunishmentStatus = 'active' | 'expired' | 'revoked' | 'appealed';
+
+export interface PunishmentEvidenceDto {
+  id: string;
+  punishmentId: string;
+  evidenceType: 'image' | 'log' | 'url' | 'note';
+  title: string;
+  url: string | null;
+  note: string | null;
+  originalName: string | null;
+  mimeType: string | null;
+  sizeBytes: number | null;
+  downloadUrl: string | null;
+  addedByHandle: string;
+  createdAtIso: string;
+}
+
+export interface PunishmentRecordDto {
+  id: string;
+  punishmentNumber: number | null;
+  punishmentCode: string;
+  linkGroupId: string;
+  targetUserId: string | null;
+  targetHandle: string | null;
+  targetEmail: string | null;
+  targetDiscordId: string | null;
+  targetDiscordUsername: string | null;
+  targetMinecraftUuid: string | null;
+  targetMinecraftUsername: string | null;
+  punishmentType: PunishmentType;
+  platform: PunishmentPlatform;
+  reasons: string[];
+  reasonText: string;
+  durationMinutes: number | null;
+  expiresAtIso: string | null;
+  status: PunishmentStatus;
+  issuedByUserId: string | null;
+  issuedByHandle: string;
+  revokedByHandle: string | null;
+  revokedReason: string | null;
+  revokedAtIso: string | null;
+  createdAtIso: string;
+  updatedAtIso: string;
+  evidences: PunishmentEvidenceDto[];
+  linkedRecordsCount?: number;
 }
 
 export interface PlatformCapabilities {
