@@ -1,5 +1,6 @@
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
+import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
 
 export type DiscordGuildJoinStatus =
   | 'joined'
@@ -592,21 +593,30 @@ export async function syncMapleDiscordRoles(
     return outcome;
   }
 
-  const mcLink = await db.queryOne<{ownership_verified: number | boolean}>(
-    `SELECT ownership_verified FROM linked_minecraft_identities WHERE user_id = $1`,
+  const mcLink = await db.queryOne<{
+    minecraft_uuid: string;
+    ownership_verified: number | boolean;
+  }>(
+    `SELECT minecraft_uuid, ownership_verified FROM linked_minecraft_identities WHERE user_id = $1`,
     [userId],
   );
   const minecraftOwnershipVerified = Boolean(mcLink && toBoolFlag(mcLink.ownership_verified));
 
-  const userRow = await db.queryOne<{
-    maple_plus: number | boolean;
-    maple_plus_expires_at: string | null;
-  }>(`SELECT maple_plus, maple_plus_expires_at FROM maple_users WHERE id = $1`, [userId]);
-  const hasMaplePlusFlag = Boolean(userRow && toBoolFlag(userRow.maple_plus));
-  const maplePlusActive = Boolean(
-    hasMaplePlusFlag &&
-      (!userRow?.maple_plus_expires_at || Date.parse(userRow.maple_plus_expires_at) > Date.now()),
-  );
+  let maplePlusActive = false;
+  if (minecraftOwnershipVerified && mcLink?.minecraft_uuid) {
+    const mcEnt = await db.queryOne<{
+      maple_plus: number | boolean;
+      maple_plus_expires_at: string | null;
+    }>(
+      `SELECT maple_plus, maple_plus_expires_at FROM minecraft_entitlements WHERE minecraft_uuid = $1`,
+      [normalizeMinecraftUuid(mcLink.minecraft_uuid)],
+    );
+    const hasMaplePlusFlag = Boolean(mcEnt && toBoolFlag(mcEnt.maple_plus));
+    maplePlusActive = Boolean(
+      hasMaplePlusFlag &&
+        (!mcEnt?.maple_plus_expires_at || Date.parse(mcEnt.maple_plus_expires_at) > Date.now()),
+    );
+  }
 
   const roleIds = await resolveMapleDiscordRoleIds(config, fetchImpl);
   outcome.attempted = Boolean(
@@ -695,5 +705,28 @@ export async function syncMapleDiscordRoles(
   }
 
   return outcome;
+}
+
+export async function syncMapleDiscordRolesByMinecraftUuid(
+  db: MapleDatabase,
+  config: ServerConfig,
+  minecraftUuid: string,
+  options: {fetchImpl?: typeof fetch} = {},
+): Promise<DiscordRoleSyncOutcome> {
+  const normUuid = normalizeMinecraftUuid(minecraftUuid);
+  const mcLink = await db.queryOne<{user_id: string}>(
+    `SELECT user_id FROM linked_minecraft_identities WHERE minecraft_uuid = $1 AND ownership_verified = 1`,
+    [normUuid],
+  );
+  if (!mcLink) {
+    return {
+      attempted: false,
+      discordLinkedAssigned: false,
+      minecraftLinkedAssigned: false,
+      maplePlusAssigned: false,
+      errors: [],
+    };
+  }
+  return syncMapleDiscordRoles(db, config, mcLink.user_id, options);
 }
 

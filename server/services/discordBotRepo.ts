@@ -29,6 +29,7 @@ type SnapshotQueryRow = {
   role: string;
   account_status: string;
   beta_access: number | boolean;
+  maple_plus: number | boolean | null;
   maple_plus_expires_at: string | null;
   shards_balance: number;
   pending_shards_balance: number;
@@ -474,10 +475,11 @@ export async function getDiscordLinkedAccountSnapshot(
        u.email_verified AS email_verified,
        u.role AS role,
        u.account_status AS account_status,
-       u.beta_access AS beta_access,
-       u.maple_plus_expires_at AS maple_plus_expires_at,
-       u.shards_balance AS shards_balance,
-       u.pending_shards_balance AS pending_shards_balance,
+       COALESCE(me.beta_access, 0) AS beta_access,
+       me.maple_plus AS maple_plus,
+       me.maple_plus_expires_at AS maple_plus_expires_at,
+       COALESCE(me.shards_balance, 0) AS shards_balance,
+       COALESCE(me.pending_shards_balance, 0) AS pending_shards_balance,
        u.created_at AS user_created_at,
        d.discord_user_id AS discord_user_id,
        d.username AS discord_username,
@@ -493,6 +495,7 @@ export async function getDiscordLinkedAccountSnapshot(
      FROM linked_discord_identities d
      INNER JOIN maple_users u ON u.id = d.user_id
      LEFT JOIN linked_minecraft_identities m ON m.user_id = u.id
+     LEFT JOIN minecraft_entitlements me ON me.minecraft_uuid = m.minecraft_uuid AND m.ownership_verified = 1
      WHERE d.discord_user_id = $1`,
     [discordUserId],
   );
@@ -500,9 +503,12 @@ export async function getDiscordLinkedAccountSnapshot(
   if (!row) return null;
 
   const guildMemberVerified = toBool(row.guild_member_verified);
-  const maplePlusExpiresAtIso = row.maple_plus_expires_at ?? null;
+  const minecraftVerified = Boolean(row.minecraft_username && toBool(row.minecraft_verified));
+  const maplePlusExpiresAtIso = minecraftVerified ? (row.maple_plus_expires_at ?? null) : null;
   const maplePlusActive = Boolean(
-    maplePlusExpiresAtIso && Date.parse(maplePlusExpiresAtIso) > Date.now(),
+    minecraftVerified &&
+      toBool(row.maple_plus) &&
+      (!maplePlusExpiresAtIso || Date.parse(maplePlusExpiresAtIso) > Date.now()),
   );
   return {
     userId: row.user_id,
@@ -510,11 +516,11 @@ export async function getDiscordLinkedAccountSnapshot(
     emailVerified: toBool(row.email_verified),
     role: normalizeRole(row.role),
     accountStatus: normalizeStatus(row.account_status),
-    betaAccess: toBool(row.beta_access),
+    betaAccess: minecraftVerified && toBool(row.beta_access),
     maplePlusActive,
-    maplePlusExpiresAtIso,
-    shardsBalance: Number(row.shards_balance ?? 0),
-    pendingShardsBalance: Number(row.pending_shards_balance ?? 0),
+    maplePlusExpiresAtIso: maplePlusActive ? maplePlusExpiresAtIso : null,
+    shardsBalance: minecraftVerified ? Number(row.shards_balance ?? 0) : 0,
+    pendingShardsBalance: minecraftVerified ? Number(row.pending_shards_balance ?? 0) : 0,
     userCreatedAtIso: row.user_created_at,
     discordUserId: row.discord_user_id,
     discordUsername: row.discord_username,
@@ -526,7 +532,7 @@ export async function getDiscordLinkedAccountSnapshot(
     guildJoinStatus: normalizeGuildJoinStatus(row.guild_join_status, guildMemberVerified),
     minecraftUsername: row.minecraft_username ?? null,
     minecraftUuid: row.minecraft_uuid ?? null,
-    minecraftVerified: Boolean(row.minecraft_username && toBool(row.minecraft_verified)),
+    minecraftVerified,
   };
 }
 
@@ -554,14 +560,17 @@ export async function getDiscordLinkedRewardsSnapshot(
   const account = await getDiscordLinkedAccountSnapshot(db, discordUserId);
   if (!account) return null;
 
-  const paymentRows = await db.queryAll<RewardPaymentRow>(
-    `SELECT id, bundle_id, bundle_name, shards_amount, provider, status, shards_credited, notes, created_at
-     FROM payment_records
-     WHERE user_id = $1 AND status = 'completed'
-     ORDER BY created_at DESC
-     LIMIT 5`,
-    [account.userId],
-  );
+  const paymentRows =
+    account.minecraftVerified && account.minecraftUuid
+      ? await db.queryAll<RewardPaymentRow>(
+          `SELECT id, bundle_id, bundle_name, shards_amount, provider, status, shards_credited, notes, created_at
+           FROM payment_records
+           WHERE minecraft_uuid = $1 AND status = 'completed'
+           ORDER BY created_at DESC
+           LIMIT 5`,
+          [account.minecraftUuid.trim().toLowerCase().replace(/-/g, '')],
+        )
+      : [];
 
   const recentCredits: DiscordLinkedRewardGrant[] = paymentRows.map((row) => ({
     id: row.id,

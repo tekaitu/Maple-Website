@@ -267,6 +267,13 @@ export function StorePage({onExternalAction}: StorePageProps) {
       return;
     }
 
+    if (!account.linkedMinecraft?.ownershipVerifiedViaMicrosoft) {
+      setCheckoutError(
+        'Connect and verify your Minecraft: Java Edition account via Microsoft first so purchases anchor directly to your Minecraft UUID.',
+      );
+      return;
+    }
+
     const bundle = MAPLE_SHARDS_BUNDLES.find((b) => b.id === bundleId);
     setBusyBundleId(bundleId);
     const res = await startStoreCheckout(bundleId);

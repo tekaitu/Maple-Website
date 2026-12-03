@@ -1256,6 +1256,639 @@ async function ensureExtendedIconsAndPunishmentsSchema(exec: SqlExecutor): Promi
   );
 }
 
+async function ensureUuidEcosystemSchema(exec: SqlExecutor): Promise<void> {
+  await ensureTableColumns(exec, 'maple_users', [
+    {name: 'maple_account_completed', ddl: `maple_account_completed INTEGER NOT NULL DEFAULT 0`},
+    {name: 'maple_account_completed_at', ddl: `maple_account_completed_at TEXT`},
+    {name: 'synced_settings_json', ddl: `synced_settings_json TEXT`},
+  ]);
+
+  await runSchemaStep(
+    exec,
+    'create_minecraft_entitlements',
+    `CREATE TABLE IF NOT EXISTS minecraft_entitlements (
+      minecraft_uuid TEXT PRIMARY KEY,
+      current_username TEXT,
+      skin_url TEXT,
+      skin_variant TEXT DEFAULT 'classic',
+      beta_access INTEGER NOT NULL DEFAULT 0,
+      maple_plus INTEGER NOT NULL DEFAULT 0,
+      maple_plus_plan_id TEXT,
+      maple_plus_expires_at TEXT,
+      shards_balance INTEGER NOT NULL DEFAULT 0,
+      pending_shards_balance INTEGER NOT NULL DEFAULT 0,
+      synced_settings_json TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    {fatal: true},
+  );
+
+  await runSchemaStep(
+    exec,
+    'create_minecraft_shards_ledger',
+    `CREATE TABLE IF NOT EXISTS minecraft_shards_ledger (
+      id TEXT PRIMARY KEY,
+      minecraft_uuid TEXT NOT NULL REFERENCES minecraft_entitlements(minecraft_uuid),
+      initiated_by_user_id TEXT REFERENCES maple_users(id) ON DELETE SET NULL,
+      payment_record_id TEXT REFERENCES payment_records(id) ON DELETE SET NULL,
+      entry_type TEXT NOT NULL,
+      delta_shards INTEGER NOT NULL,
+      balance_after INTEGER NOT NULL,
+      reference_id TEXT NOT NULL,
+      description TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`,
+    {fatal: true},
+  );
+  await runSchemaStep(
+    exec,
+    'create_minecraft_shards_ledger_idx',
+    `CREATE INDEX IF NOT EXISTS idx_mc_shards_ledger_uuid ON minecraft_shards_ledger(minecraft_uuid, created_at DESC)`,
+  );
+
+  await runSchemaStep(
+    exec,
+    'create_minecraft_maple_plus_subscriptions',
+    `CREATE TABLE IF NOT EXISTS minecraft_maple_plus_subscriptions (
+      id TEXT PRIMARY KEY,
+      minecraft_uuid TEXT NOT NULL REFERENCES minecraft_entitlements(minecraft_uuid),
+      initiated_by_user_id TEXT REFERENCES maple_users(id) ON DELETE SET NULL,
+      plan_id TEXT NOT NULL,
+      tebex_recurring_reference TEXT UNIQUE,
+      initial_transaction_id TEXT UNIQUE,
+      latest_transaction_id TEXT,
+      payment_record_id TEXT REFERENCES payment_records(id) ON DELETE SET NULL,
+      status TEXT NOT NULL,
+      started_at TEXT NOT NULL,
+      current_period_end TEXT NOT NULL,
+      cancelled_at TEXT,
+      ended_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    {fatal: true},
+  );
+  await runSchemaStep(
+    exec,
+    'create_minecraft_maple_plus_subs_idx',
+    `CREATE INDEX IF NOT EXISTS idx_mc_maple_plus_subs_uuid ON minecraft_maple_plus_subscriptions(minecraft_uuid, status)`,
+  );
+
+  await runSchemaStep(
+    exec,
+    'create_minecraft_maple_plus_tx_grants',
+    `CREATE TABLE IF NOT EXISTS minecraft_maple_plus_tx_grants (
+      transaction_id TEXT PRIMARY KEY,
+      subscription_id TEXT NOT NULL REFERENCES minecraft_maple_plus_subscriptions(id) ON DELETE CASCADE,
+      minecraft_uuid TEXT NOT NULL REFERENCES minecraft_entitlements(minecraft_uuid),
+      plan_id TEXT NOT NULL,
+      duration_days INTEGER NOT NULL,
+      grant_type TEXT NOT NULL,
+      revoked INTEGER NOT NULL DEFAULT 0,
+      revoked_at TEXT,
+      created_at TEXT NOT NULL
+    )`,
+    {fatal: true},
+  );
+
+  await runSchemaStep(
+    exec,
+    'create_minecraft_owned_cosmetics',
+    `CREATE TABLE IF NOT EXISTS minecraft_owned_cosmetics (
+      id TEXT PRIMARY KEY,
+      minecraft_uuid TEXT NOT NULL REFERENCES minecraft_entitlements(minecraft_uuid),
+      cosmetic_id TEXT NOT NULL,
+      cosmetic_name TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'cosmetic',
+      equipped INTEGER NOT NULL DEFAULT 0,
+      texture_url TEXT,
+      source_payment_id TEXT,
+      tebex_transaction_id TEXT,
+      status TEXT NOT NULL DEFAULT 'active',
+      granted_at TEXT NOT NULL,
+      revoked_at TEXT,
+      UNIQUE (minecraft_uuid, cosmetic_id)
+    )`,
+    {fatal: true},
+  );
+  await runSchemaStep(
+    exec,
+    'create_minecraft_owned_cosmetics_idx',
+    `CREATE INDEX IF NOT EXISTS idx_mc_owned_cosmetics_uuid ON minecraft_owned_cosmetics(minecraft_uuid, status)`,
+  );
+
+  await runSchemaStep(
+    exec,
+    'create_identity_ownership_audit_logs',
+    `CREATE TABLE IF NOT EXISTS identity_ownership_audit_logs (
+      id TEXT PRIMARY KEY,
+      event_type TEXT NOT NULL,
+      user_id TEXT REFERENCES maple_users(id) ON DELETE SET NULL,
+      minecraft_uuid TEXT,
+      microsoft_subject TEXT,
+      username TEXT,
+      actor_user_id TEXT,
+      details_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL
+    )`,
+    {fatal: true},
+  );
+  await runSchemaStep(
+    exec,
+    'create_identity_audit_uuid_idx',
+    `CREATE INDEX IF NOT EXISTS idx_identity_audit_uuid ON identity_ownership_audit_logs(minecraft_uuid, created_at DESC)`,
+  );
+  await runSchemaStep(
+    exec,
+    'create_identity_audit_user_idx',
+    `CREATE INDEX IF NOT EXISTS idx_identity_audit_user ON identity_ownership_audit_logs(user_id, created_at DESC)`,
+  );
+
+  await runSchemaStep(
+    exec,
+    'create_legacy_pending_entitlement_claims',
+    `CREATE TABLE IF NOT EXISTS legacy_pending_entitlement_claims (
+      id TEXT PRIMARY KEY,
+      source_user_id TEXT NOT NULL REFERENCES maple_users(id) ON DELETE CASCADE,
+      claim_type TEXT NOT NULL CHECK (claim_type IN ('shards', 'maple_plus', 'cosmetic', 'beta_access')),
+      shards_amount INTEGER NOT NULL DEFAULT 0,
+      pending_shards_amount INTEGER NOT NULL DEFAULT 0,
+      maple_plus_plan_id TEXT,
+      maple_plus_expires_at TEXT,
+      cosmetic_id TEXT,
+      cosmetic_name TEXT,
+      source_payment_id TEXT,
+      source_recurring_ref TEXT,
+      status TEXT NOT NULL DEFAULT 'pending_claim' CHECK (status IN ('pending_claim', 'claimed', 'cancelled')),
+      claimed_minecraft_uuid TEXT,
+      claimed_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    {fatal: true},
+  );
+  await runSchemaStep(
+    exec,
+    'create_legacy_claims_user_idx',
+    `CREATE INDEX IF NOT EXISTS idx_legacy_claims_user ON legacy_pending_entitlement_claims(source_user_id, status)`,
+  );
+
+  await runSchemaStep(
+    exec,
+    'create_launcher_sessions',
+    `CREATE TABLE IF NOT EXISTS launcher_sessions (
+      id TEXT PRIMARY KEY,
+      family_id TEXT NOT NULL,
+      minecraft_uuid TEXT NOT NULL,
+      minecraft_username TEXT NOT NULL,
+      user_id TEXT REFERENCES maple_users(id) ON DELETE SET NULL,
+      access_token_hash TEXT NOT NULL UNIQUE,
+      refresh_token_hash TEXT NOT NULL UNIQUE,
+      access_expires_at TEXT NOT NULL,
+      refresh_expires_at TEXT NOT NULL,
+      rotated_from_id TEXT,
+      revoked_at TEXT,
+      revoke_reason TEXT,
+      device_label TEXT,
+      ip_address TEXT,
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL
+    )`,
+    {fatal: true},
+  );
+  await runSchemaStep(
+    exec,
+    'create_launcher_sessions_uuid_idx',
+    `CREATE INDEX IF NOT EXISTS idx_launcher_sessions_uuid ON launcher_sessions(minecraft_uuid, revoked_at)`,
+  );
+  await runSchemaStep(
+    exec,
+    'create_launcher_sessions_family_idx',
+    `CREATE INDEX IF NOT EXISTS idx_launcher_sessions_family ON launcher_sessions(family_id)`,
+  );
+
+  await ensureTableColumns(exec, 'tebex_checkout_sessions', [
+    {name: 'minecraft_uuid', ddl: `minecraft_uuid TEXT`},
+    {name: 'initiated_by_user_id', ddl: `initiated_by_user_id TEXT`},
+  ]);
+  await ensureTableColumns(exec, 'payment_records', [
+    {name: 'minecraft_uuid', ddl: `minecraft_uuid TEXT`},
+    {name: 'initiated_by_user_id', ddl: `initiated_by_user_id TEXT`},
+  ]);
+  await ensureTableColumns(exec, 'tebex_webhook_events', [
+    {name: 'minecraft_uuid', ddl: `minecraft_uuid TEXT`},
+  ]);
+  await ensureTableColumns(exec, 'financial_audit_logs', [
+    {name: 'minecraft_uuid', ddl: `minecraft_uuid TEXT`},
+  ]);
+  await ensureTableColumns(exec, 'support_tickets', [
+    {name: 'customer_minecraft_uuid', ddl: `customer_minecraft_uuid TEXT`},
+  ]);
+}
+
+export async function backfillUuidEcosystemData(exec: SqlExecutor): Promise<void> {
+  const nowIso = new Date().toISOString();
+
+  // 1. Mark pre-existing email-registered, staff/admin, or ticket-owning users as completed Maple Accounts.
+  await exec.execute(
+    `UPDATE maple_users
+     SET maple_account_completed = 1,
+         maple_account_completed_at = COALESCE(maple_account_completed_at, created_at, $1)
+     WHERE maple_account_completed = 0
+       AND (
+         role IN ('admin', 'staff', 'moderator')
+         OR EXISTS (
+           SELECT 1 FROM auth_identities ai
+           WHERE ai.user_id = maple_users.id AND ai.provider = 'email'
+         )
+         OR EXISTS (
+           SELECT 1 FROM support_tickets st
+           WHERE st.user_id = maple_users.id
+         )
+       )`,
+    [nowIso],
+  );
+
+  // 2. Migrate verified Minecraft users into canonical UUID-centric entitlement tables.
+  type VerifiedUserRow = {
+    user_id: string;
+    minecraft_uuid: string;
+    current_username: string;
+    skin_url: string | null;
+    skin_variant: string | null;
+    beta_access: number | boolean;
+    maple_plus: number | boolean;
+    maple_plus_plan_id: string | null;
+    maple_plus_expires_at: string | null;
+    shards_balance: number;
+    pending_shards_balance: number;
+    synced_settings_json: string | null;
+    created_at: string;
+  };
+
+  const verifiedUsers = await exec.queryAll<VerifiedUserRow>(
+    `SELECT
+       u.id AS user_id,
+       m.minecraft_uuid,
+       m.current_username,
+       m.skin_url,
+       m.skin_variant,
+       u.beta_access,
+       u.maple_plus,
+       u.maple_plus_plan_id,
+       u.maple_plus_expires_at,
+       u.shards_balance,
+       u.pending_shards_balance,
+       u.synced_settings_json,
+       u.created_at
+     FROM linked_minecraft_identities m
+     INNER JOIN maple_users u ON u.id = m.user_id
+     WHERE m.ownership_verified = 1`,
+  );
+
+  for (const row of verifiedUsers) {
+    const mcUuid = row.minecraft_uuid.trim().toLowerCase().replace(/-/g, '');
+    if (!/^[0-9a-f]{32}$/.test(mcUuid)) continue;
+
+    await exec.execute(
+      `INSERT INTO minecraft_entitlements (
+         minecraft_uuid, current_username, skin_url, skin_variant,
+         beta_access, maple_plus, maple_plus_plan_id, maple_plus_expires_at,
+         shards_balance, pending_shards_balance, synced_settings_json, created_at, updated_at
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+       ON CONFLICT (minecraft_uuid) DO NOTHING`,
+      [
+        mcUuid,
+        row.current_username,
+        row.skin_url,
+        row.skin_variant ?? 'classic',
+        row.beta_access === true || row.beta_access === 1 ? 1 : 0,
+        row.maple_plus === true || row.maple_plus === 1 ? 1 : 0,
+        row.maple_plus_plan_id,
+        row.maple_plus_expires_at,
+        Number(row.shards_balance ?? 0),
+        Number(row.pending_shards_balance ?? 0),
+        row.synced_settings_json,
+        row.created_at || nowIso,
+        nowIso,
+      ],
+    );
+
+    const ledgerRows = await exec.queryAll<{
+      id: string;
+      payment_record_id: string | null;
+      entry_type: string;
+      delta_shards: number;
+      balance_after: number;
+      reference_id: string;
+      description: string;
+      created_at: string;
+    }>(
+      `SELECT id, payment_record_id, entry_type, delta_shards, balance_after, reference_id, description, created_at
+       FROM shards_ledger
+       WHERE user_id = $1`,
+      [row.user_id],
+    );
+    for (const l of ledgerRows) {
+      await exec.execute(
+        `INSERT INTO minecraft_shards_ledger (
+           id, minecraft_uuid, initiated_by_user_id, payment_record_id,
+           entry_type, delta_shards, balance_after, reference_id, description, created_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          l.id,
+          mcUuid,
+          row.user_id,
+          l.payment_record_id,
+          l.entry_type,
+          Number(l.delta_shards),
+          Number(l.balance_after),
+          l.reference_id,
+          l.description,
+          l.created_at,
+        ],
+      );
+    }
+
+    const subRows = await exec.queryAll<{
+      id: string;
+      plan_id: string;
+      tebex_recurring_reference: string | null;
+      initial_transaction_id: string | null;
+      latest_transaction_id: string | null;
+      payment_record_id: string | null;
+      status: string;
+      started_at: string;
+      current_period_end: string;
+      cancelled_at: string | null;
+      ended_at: string | null;
+      created_at: string;
+      updated_at: string;
+    }>(
+      `SELECT id, plan_id, tebex_recurring_reference, initial_transaction_id, latest_transaction_id,
+              payment_record_id, status, started_at, current_period_end, cancelled_at, ended_at, created_at, updated_at
+       FROM maple_plus_subscriptions
+       WHERE user_id = $1`,
+      [row.user_id],
+    );
+    for (const s of subRows) {
+      await exec.execute(
+        `INSERT INTO minecraft_maple_plus_subscriptions (
+           id, minecraft_uuid, initiated_by_user_id, plan_id, tebex_recurring_reference,
+           initial_transaction_id, latest_transaction_id, payment_record_id,
+           status, started_at, current_period_end, cancelled_at, ended_at, created_at, updated_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          s.id,
+          mcUuid,
+          row.user_id,
+          s.plan_id,
+          s.tebex_recurring_reference,
+          s.initial_transaction_id,
+          s.latest_transaction_id,
+          s.payment_record_id,
+          s.status,
+          s.started_at,
+          s.current_period_end,
+          s.cancelled_at,
+          s.ended_at,
+          s.created_at,
+          s.updated_at,
+        ],
+      );
+    }
+
+    const txGrantRows = await exec.queryAll<{
+      transaction_id: string;
+      subscription_id: string;
+      plan_id: string;
+      duration_days: number;
+      grant_type: string;
+      revoked: number | boolean;
+      revoked_at: string | null;
+      created_at: string;
+    }>(
+      `SELECT transaction_id, subscription_id, plan_id, duration_days, grant_type, revoked, revoked_at, created_at
+       FROM maple_plus_tx_grants
+       WHERE user_id = $1`,
+      [row.user_id],
+    );
+    for (const tg of txGrantRows) {
+      await exec.execute(
+        `INSERT INTO minecraft_maple_plus_tx_grants (
+           transaction_id, subscription_id, minecraft_uuid, plan_id,
+           duration_days, grant_type, revoked, revoked_at, created_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         ON CONFLICT (transaction_id) DO NOTHING`,
+        [
+          tg.transaction_id,
+          tg.subscription_id,
+          mcUuid,
+          tg.plan_id,
+          Number(tg.duration_days),
+          tg.grant_type,
+          tg.revoked === true || tg.revoked === 1 ? 1 : 0,
+          tg.revoked_at,
+          tg.created_at,
+        ],
+      );
+    }
+
+    const cosmeticRows = await exec.queryAll<{
+      id: string;
+      cosmetic_id: string;
+      cosmetic_name: string;
+      source_payment_id: string | null;
+      tebex_transaction_id: string | null;
+      status: string;
+      granted_at: string;
+      revoked_at: string | null;
+    }>(
+      `SELECT id, cosmetic_id, cosmetic_name, source_payment_id, tebex_transaction_id, status, granted_at, revoked_at
+       FROM owned_cosmetics
+       WHERE user_id = $1`,
+      [row.user_id],
+    );
+    for (const c of cosmeticRows) {
+      await exec.execute(
+        `INSERT INTO minecraft_owned_cosmetics (
+           id, minecraft_uuid, cosmetic_id, cosmetic_name, kind, equipped,
+           texture_url, source_payment_id, tebex_transaction_id, status, granted_at, revoked_at
+         )
+         VALUES ($1, $2, $3, $4, 'cosmetic', 0, NULL, $5, $6, $7, $8, $9)
+         ON CONFLICT (minecraft_uuid, cosmetic_id) DO NOTHING`,
+        [
+          c.id,
+          mcUuid,
+          c.cosmetic_id,
+          c.cosmetic_name,
+          c.source_payment_id,
+          c.tebex_transaction_id,
+          c.status,
+          c.granted_at,
+          c.revoked_at,
+        ],
+      );
+    }
+
+    await exec.execute(
+      `UPDATE payment_records
+       SET minecraft_uuid = COALESCE(minecraft_uuid, $1),
+           initiated_by_user_id = COALESCE(initiated_by_user_id, user_id)
+       WHERE user_id = $2`,
+      [mcUuid, row.user_id],
+    );
+    await exec.execute(
+      `UPDATE tebex_checkout_sessions
+       SET minecraft_uuid = COALESCE(minecraft_uuid, $1),
+           initiated_by_user_id = COALESCE(initiated_by_user_id, user_id)
+       WHERE user_id = $2`,
+      [mcUuid, row.user_id],
+    );
+    await exec.execute(
+      `UPDATE tebex_webhook_events
+       SET minecraft_uuid = COALESCE(minecraft_uuid, $1)
+       WHERE user_id = $2`,
+      [mcUuid, row.user_id],
+    );
+    await exec.execute(
+      `UPDATE financial_audit_logs
+       SET minecraft_uuid = COALESCE(minecraft_uuid, $1)
+       WHERE user_id = $2`,
+      [mcUuid, row.user_id],
+    );
+    await exec.execute(
+      `UPDATE support_tickets
+       SET customer_minecraft_uuid = COALESCE(customer_minecraft_uuid, $1)
+       WHERE user_id = $2`,
+      [mcUuid, row.user_id],
+    );
+  }
+
+  // 3. Stamp initiated_by_user_id on remaining payment_records & checkout sessions cleanly.
+  await exec.execute(
+    `UPDATE payment_records SET initiated_by_user_id = COALESCE(initiated_by_user_id, user_id) WHERE user_id IS NOT NULL`,
+  );
+  await exec.execute(
+    `UPDATE tebex_checkout_sessions SET initiated_by_user_id = COALESCE(initiated_by_user_id, user_id) WHERE user_id IS NOT NULL`,
+  );
+
+  // 4. Quarantine unlinked users' legacy entitlements into legacy_pending_entitlement_claims
+  // so they are NEVER discarded and can be safely redeemed strictly by source_user_id when linking a verified Minecraft UUID.
+  type UnlinkedEntitlementRow = {
+    id: string;
+    beta_access: number | boolean;
+    maple_plus: number | boolean;
+    maple_plus_plan_id: string | null;
+    maple_plus_expires_at: string | null;
+    shards_balance: number;
+    pending_shards_balance: number;
+  };
+  const unlinkedUsers = await exec.queryAll<UnlinkedEntitlementRow>(
+    `SELECT u.id, u.beta_access, u.maple_plus, u.maple_plus_plan_id, u.maple_plus_expires_at,
+            u.shards_balance, u.pending_shards_balance
+     FROM maple_users u
+     WHERE NOT EXISTS (
+       SELECT 1 FROM linked_minecraft_identities m
+       WHERE m.user_id = u.id AND m.ownership_verified = 1
+     )
+     AND (
+       u.shards_balance > 0
+       OR u.pending_shards_balance > 0
+       OR u.beta_access = 1
+       OR u.maple_plus = 1
+       OR (u.maple_plus_expires_at IS NOT NULL AND u.maple_plus_expires_at > $1)
+     )`,
+    [nowIso],
+  );
+
+  for (const u of unlinkedUsers) {
+    if (Number(u.shards_balance ?? 0) > 0 || Number(u.pending_shards_balance ?? 0) > 0) {
+      await exec.execute(
+        `INSERT INTO legacy_pending_entitlement_claims (
+           id, source_user_id, claim_type, shards_amount, pending_shards_amount,
+           status, created_at, updated_at
+         )
+         VALUES ($1, $2, 'shards', $3, $4, 'pending_claim', $5, $5)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          `lclm_shards_${u.id}`,
+          u.id,
+          Number(u.shards_balance ?? 0),
+          Number(u.pending_shards_balance ?? 0),
+          nowIso,
+        ],
+      );
+    }
+
+    const hasFuturePlus = Boolean(
+      u.maple_plus_expires_at && Date.parse(u.maple_plus_expires_at) > Date.now(),
+    );
+    if (hasFuturePlus || u.maple_plus === true || u.maple_plus === 1) {
+      await exec.execute(
+        `INSERT INTO legacy_pending_entitlement_claims (
+           id, source_user_id, claim_type, maple_plus_plan_id, maple_plus_expires_at,
+           status, created_at, updated_at
+         )
+         VALUES ($1, $2, 'maple_plus', $3, $4, 'pending_claim', $5, $5)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          `lclm_plus_${u.id}`,
+          u.id,
+          u.maple_plus_plan_id,
+          u.maple_plus_expires_at,
+          nowIso,
+        ],
+      );
+    }
+
+    if (u.beta_access === true || u.beta_access === 1) {
+      await exec.execute(
+        `INSERT INTO legacy_pending_entitlement_claims (
+           id, source_user_id, claim_type, status, created_at, updated_at
+         )
+         VALUES ($1, $2, 'beta_access', 'pending_claim', $3, $3)
+         ON CONFLICT (id) DO NOTHING`,
+        [`lclm_beta_${u.id}`, u.id, nowIso],
+      );
+    }
+  }
+
+  const unlinkedCosmetics = await exec.queryAll<{
+    id: string;
+    user_id: string;
+    cosmetic_id: string;
+    cosmetic_name: string;
+    source_payment_id: string | null;
+  }>(
+    `SELECT c.id, c.user_id, c.cosmetic_id, c.cosmetic_name, c.source_payment_id
+     FROM owned_cosmetics c
+     WHERE c.status = 'active'
+       AND NOT EXISTS (
+         SELECT 1 FROM linked_minecraft_identities m
+         WHERE m.user_id = c.user_id AND m.ownership_verified = 1
+       )`,
+  );
+  for (const c of unlinkedCosmetics) {
+    await exec.execute(
+      `INSERT INTO legacy_pending_entitlement_claims (
+         id, source_user_id, claim_type, cosmetic_id, cosmetic_name, source_payment_id,
+         status, created_at, updated_at
+       )
+       VALUES ($1, $2, 'cosmetic', $3, $4, $5, 'pending_claim', $6, $6)
+       ON CONFLICT (id) DO NOTHING`,
+      [`lclm_cos_${c.id}`, c.user_id, c.cosmetic_id, c.cosmetic_name, c.source_payment_id, nowIso],
+    );
+  }
+}
+
 interface MigrationDefinitionWithTxFlag extends MigrationDefinition {
   noTransaction?: boolean;
 }
@@ -1275,6 +1908,15 @@ const MIGRATIONS_AFTER_0005: MigrationDefinitionWithTxFlag[] = [
     noTransaction: true,
     run: async (tx) => {
       await ensureSupportPlatformSchema(tx);
+    },
+  },
+  {
+    version: '0017',
+    name: 'uuid_centric_ecosystem_architecture',
+    noTransaction: true,
+    run: async (tx) => {
+      await ensureUuidEcosystemSchema(tx);
+      await backfillUuidEcosystemData(tx);
     },
   },
 ];
@@ -1331,9 +1973,10 @@ export async function runMigrations(db: MapleDatabase): Promise<string[]> {
     newlyApplied.push(`${migration.version}_${migration.name}`);
   }
 
-  // Defensive check: ensure Support Platform schema exists even if another branch/deployment
+  // Defensive check: ensure Support Platform & UUID Ecosystem schemas exist even if another branch/deployment
   // previously stamped migration version numbers into schema_migrations with partial tables.
   await ensureSupportPlatformSchema(db);
+  await ensureUuidEcosystemSchema(db);
 
   return newlyApplied;
 }

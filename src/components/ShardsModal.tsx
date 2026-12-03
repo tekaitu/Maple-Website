@@ -80,6 +80,13 @@ export function ShardsModal() {
       return;
     }
 
+    if (!account.linkedMinecraft?.ownershipVerifiedViaMicrosoft) {
+      setCheckoutError(
+        'Connect your verified Minecraft: Java Edition account via Microsoft first so Shards credit directly to your Minecraft UUID.',
+      );
+      return;
+    }
+
     const bundle = MAPLE_SHARDS_BUNDLES.find((b) => b.id === bundleId);
     setBusyBundleId(bundleId);
     const res = await startStoreCheckout(bundleId);
@@ -129,7 +136,7 @@ export function ShardsModal() {
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-[#6B3E26] dark:text-[#D9B8A6]">
-                Cosmetic store currency · Delivered automatically after Tebex confirmation
+                Cosmetic store currency · Delivered automatically to your verified Minecraft UUID
               </p>
             </div>
           </div>
@@ -154,17 +161,23 @@ export function ShardsModal() {
                 aria-hidden="true"
               />
               {account ? (
-                <p className="text-xs text-[#6B3E26] dark:text-[#D9B8A6]">
-                  <span className="font-semibold text-slate-900 dark:text-white">
-                    {account.linkedMinecraft?.currentUsername ?? `@${account.handle}`}
-                  </span>
-                  <span className="mx-1.5" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="font-mono font-extrabold tabular-nums text-[#E25303] dark:text-amber-300">
-                    {account.shardsBalance.toLocaleString()} Maple Leaf&apos;s
-                  </span>
-                </p>
+                account.linkedMinecraft?.ownershipVerifiedViaMicrosoft ? (
+                  <p className="text-xs text-[#6B3E26] dark:text-[#D9B8A6]">
+                    <span className="font-semibold text-slate-900 dark:text-white">
+                      {account.linkedMinecraft.currentUsername}
+                    </span>
+                    <span className="mx-1.5" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="font-mono font-extrabold tabular-nums text-[#E25303] dark:text-amber-300">
+                      {account.shardsBalance.toLocaleString()} Maple Leaf&apos;s
+                    </span>
+                  </p>
+                ) : (
+                  <p className="text-xs text-[#6B3E26] dark:text-[#D9B8A6]">
+                    Connect Minecraft via Microsoft before purchasing.
+                  </p>
+                )
               ) : (
                 <p className="text-xs text-[#6B3E26] dark:text-[#D9B8A6]">
                   Sign in to your Maple Account before purchasing a bundle.
@@ -176,11 +189,26 @@ export function ShardsModal() {
               type="button"
               onClick={() => {
                 closeShardsModal();
-                navigate('account', account ? 'wallet' : 'overview', '', account ? '' : '?returnTo=/store');
+                navigate(
+                  'account',
+                  account
+                    ? account.linkedMinecraft?.ownershipVerifiedViaMicrosoft
+                      ? 'wallet'
+                      : 'minecraft'
+                    : 'overview',
+                  '',
+                  account ? '' : '?returnTo=/store',
+                );
               }}
               className="inline-flex items-center gap-1 text-xs font-bold whitespace-nowrap text-[#E25303] transition-colors hover:text-[#C74602] dark:text-amber-300 dark:hover:text-amber-200"
             >
-              <span>{account ? 'Open Wallet' : 'Sign In'}</span>
+              <span>
+                {!account
+                  ? 'Sign In'
+                  : account.linkedMinecraft?.ownershipVerifiedViaMicrosoft
+                    ? 'Open Wallet'
+                    : 'Connect Minecraft'}
+              </span>
               <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>

@@ -10,6 +10,8 @@ import {
   verifyPassword,
 } from '../utils/crypto.ts';
 
+import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
+
 export type MapleUserRole = 'player' | 'moderator' | 'staff' | 'admin';
 export type MapleAccountStatus = 'active' | 'suspended' | 'banned';
 export type MaplePlusPlanId = '3m' | '6m' | '12m';
@@ -62,6 +64,8 @@ export interface AccountView {
   handle: string;
   email: string | null;
   emailVerified: boolean;
+  mapleAccountCompleted: boolean;
+  mapleAccountCompletedAtIso: string | null;
   role: MapleUserRole;
   accountStatus: MapleAccountStatus;
   betaAccess: boolean;
@@ -101,8 +105,19 @@ export interface AccountView {
   ownedCosmetics: {
     cosmeticId: string;
     cosmeticName: string;
+    kind: string;
+    equipped: boolean;
+    textureUrl: string | null;
     grantedAtIso: string;
   }[];
+  pendingLegacyClaims: {
+    count: number;
+    totalShards: number;
+    totalPendingShards: number;
+    hasMaplePlus: boolean;
+    betaAccess: boolean;
+    cosmeticsCount: number;
+  };
 }
 
 interface UserRow extends Record<string, unknown> {
@@ -112,6 +127,8 @@ interface UserRow extends Record<string, unknown> {
   primary_email: string | null;
   primary_email_lower: string | null;
   email_verified: number | boolean;
+  maple_account_completed?: number | boolean;
+  maple_account_completed_at?: string | null;
   role: string;
   account_status: string;
   beta_access: number | boolean;
@@ -277,12 +294,97 @@ export async function resolveEmailGrantedRole(
   return isStaffRole(normalized) ? normalized : null;
 }
 
+export async function ensureMinecraftEntitlementRow(
+  exec: SqlExecutor,
+  params: {
+    minecraftUuid: string;
+    username?: string | null;
+    skinUrl?: string | null;
+    skinVariant?: 'classic' | 'slim' | string | null;
+    nowIso?: string;
+  },
+): Promise<string> {
+  const normalizedUuid = normalizeMinecraftUuid(params.minecraftUuid);
+  const nowIso = params.nowIso ?? new Date().toISOString();
+  await exec.execute(
+    `INSERT INTO minecraft_entitlements (
+       minecraft_uuid, current_username, skin_url, skin_variant,
+       beta_access, maple_plus, maple_plus_plan_id, maple_plus_expires_at,
+       shards_balance, pending_shards_balance, created_at, updated_at
+     )
+     VALUES ($1, $2, $3, $4, 0, 0, NULL, NULL, 0, 0, $5, $5)
+     ON CONFLICT (minecraft_uuid) DO NOTHING`,
+    [
+      normalizedUuid,
+      params.username ?? null,
+      params.skinUrl ?? null,
+      params.skinVariant ?? 'classic',
+      nowIso,
+    ],
+  );
+  if (params.username || params.skinUrl || params.skinVariant) {
+    await exec.execute(
+      `UPDATE minecraft_entitlements
+       SET current_username = COALESCE($1, current_username),
+           skin_url = COALESCE($2, skin_url),
+           skin_variant = COALESCE($3, skin_variant),
+           updated_at = $4
+       WHERE minecraft_uuid = $5`,
+      [
+        params.username ?? null,
+        params.skinUrl ?? null,
+        params.skinVariant ?? null,
+        nowIso,
+        normalizedUuid,
+      ],
+    );
+  }
+  return normalizedUuid;
+}
+
+export async function logIdentityOwnershipAudit(
+  exec: SqlExecutor,
+  params: {
+    eventType: string;
+    userId?: string | null;
+    minecraftUuid?: string | null;
+    microsoftSubject?: string | null;
+    username?: string | null;
+    actorUserId?: string | null;
+    details?: Record<string, unknown>;
+  },
+): Promise<void> {
+  const id = `ida_${crypto.randomUUID().replace(/-/g, '')}`;
+  const nowIso = new Date().toISOString();
+  await exec
+    .execute(
+      `INSERT INTO identity_ownership_audit_logs (
+         id, event_type, user_id, minecraft_uuid, microsoft_subject,
+         username, actor_user_id, details_json, created_at
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        id,
+        params.eventType,
+        params.userId ?? null,
+        params.minecraftUuid ? normalizeMinecraftUuid(params.minecraftUuid) : null,
+        params.microsoftSubject ?? null,
+        params.username ?? null,
+        params.actorUserId ?? null,
+        JSON.stringify(params.details ?? {}),
+        nowIso,
+      ],
+    )
+    .catch(() => null);
+}
+
 export async function getAccountViewByUserId(
   exec: SqlExecutor,
   userId: string,
 ): Promise<AccountView | null> {
   const user = await exec.queryOne<UserRow>(
     `SELECT id, handle, handle_lower, primary_email, primary_email_lower, email_verified,
+            maple_account_completed, maple_account_completed_at,
             role, account_status, beta_access, maple_plus, maple_plus_plan_id, maple_plus_expires_at,
             shards_balance, pending_shards_balance, created_at, updated_at
      FROM maple_users
@@ -316,32 +418,109 @@ export async function getAccountViewByUserId(
     [userId],
   );
 
-  const ownedCosmeticsRows = await exec
-    .queryAll<{cosmetic_id: string; cosmetic_name: string; granted_at: string}>(
-      `SELECT cosmetic_id, cosmetic_name, granted_at
-       FROM owned_cosmetics
-       WHERE user_id = $1 AND status = 'active'
-       ORDER BY granted_at DESC`,
+  const verifiedMcUuid =
+    minecraftLink && toBool(minecraftLink.ownership_verified)
+      ? normalizeMinecraftUuid(minecraftLink.minecraft_uuid)
+      : null;
+
+  const mcEnt = verifiedMcUuid
+    ? await exec
+        .queryOne<{
+          beta_access: number | boolean;
+          maple_plus: number | boolean;
+          maple_plus_plan_id: string | null;
+          maple_plus_expires_at: string | null;
+          shards_balance: number;
+          pending_shards_balance: number;
+        }>(
+          `SELECT beta_access, maple_plus, maple_plus_plan_id, maple_plus_expires_at,
+                  shards_balance, pending_shards_balance
+           FROM minecraft_entitlements
+           WHERE minecraft_uuid = $1`,
+          [verifiedMcUuid],
+        )
+        .catch(() => null)
+    : null;
+
+  const ownedCosmeticsRows = verifiedMcUuid
+    ? await exec
+        .queryAll<{
+          cosmetic_id: string;
+          cosmetic_name: string;
+          kind: string;
+          equipped: number | boolean;
+          texture_url: string | null;
+          granted_at: string;
+        }>(
+          `SELECT cosmetic_id, cosmetic_name, kind, equipped, texture_url, granted_at
+           FROM minecraft_owned_cosmetics
+           WHERE minecraft_uuid = $1 AND status = 'active'
+           ORDER BY granted_at DESC`,
+          [verifiedMcUuid],
+        )
+        .catch(() => [])
+    : [];
+
+  const pendingClaimRows = await exec
+    .queryAll<{
+      claim_type: string;
+      shards_amount: number;
+      pending_shards_amount: number;
+      maple_plus_expires_at: string | null;
+    }>(
+      `SELECT claim_type, shards_amount, pending_shards_amount, maple_plus_expires_at
+       FROM legacy_pending_entitlement_claims
+       WHERE source_user_id = $1 AND status = 'pending_claim'`,
       [userId],
     )
     .catch(() => []);
 
+  let pendingShardsSum = 0;
+  let pendingPendingShardsSum = 0;
+  let pendingHasMaplePlus = false;
+  let pendingBetaAccess = false;
+  let pendingCosmeticsCount = 0;
+  for (const row of pendingClaimRows) {
+    if (row.claim_type === 'shards') {
+      pendingShardsSum += Number(row.shards_amount ?? 0);
+      pendingPendingShardsSum += Number(row.pending_shards_amount ?? 0);
+    } else if (row.claim_type === 'maple_plus') {
+      if (!row.maple_plus_expires_at || Date.parse(row.maple_plus_expires_at) > Date.now()) {
+        pendingHasMaplePlus = true;
+      }
+    } else if (row.claim_type === 'beta_access') {
+      pendingBetaAccess = true;
+    } else if (row.claim_type === 'cosmetic') {
+      pendingCosmeticsCount += 1;
+    }
+  }
+
   const discordGuildVerified = discordLink ? toBool(discordLink.guild_member_verified) : false;
-  const maplePlusActive = isMaplePlusActive(user.maple_plus_expires_at, user.maple_plus);
-  const maplePlusPlanId = maplePlusActive ? normalizeMaplePlusPlanId(user.maple_plus_plan_id) : null;
+  const maplePlusActive = mcEnt
+    ? isMaplePlusActive(mcEnt.maple_plus_expires_at, mcEnt.maple_plus)
+    : false;
+  const maplePlusPlanId =
+    maplePlusActive && mcEnt ? normalizeMaplePlusPlanId(mcEnt.maple_plus_plan_id) : null;
+
+  const hasEmailAuth = authIdentities.some((a) => a.provider === 'email');
+  const resolvedRole = normalizeRole(user.role);
+  const completedFlag =
+    toBool(user.maple_account_completed) || hasEmailAuth || isStaffRole(resolvedRole);
 
   return {
     id: user.id,
     handle: user.handle,
     email: user.primary_email,
     emailVerified: toBool(user.email_verified),
-    role: normalizeRole(user.role),
+    mapleAccountCompleted: completedFlag,
+    mapleAccountCompletedAtIso: user.maple_account_completed_at ?? null,
+    role: resolvedRole,
     accountStatus: normalizeStatus(user.account_status),
-    betaAccess: toBool(user.beta_access),
+    betaAccess: mcEnt ? toBool(mcEnt.beta_access) : false,
     maplePlus: maplePlusActive,
     maplePlusActive,
     maplePlusPlanId,
-    maplePlusExpiresAtIso: maplePlusActive ? user.maple_plus_expires_at : null,
+    maplePlusExpiresAtIso: maplePlusActive && mcEnt ? mcEnt.maple_plus_expires_at : null,
     createdAtIso: user.created_at,
     authProviders: authIdentities.map((row) => ({
       provider: row.provider,
@@ -368,7 +547,7 @@ export async function getAccountViewByUserId(
       : null,
     linkedMinecraft: minecraftLink
       ? {
-          minecraftUuid: minecraftLink.minecraft_uuid,
+          minecraftUuid: normalizeMinecraftUuid(minecraftLink.minecraft_uuid),
           currentUsername: minecraftLink.current_username,
           skinPreviewUrl: minecraftLink.skin_url,
           skinVariant: minecraftLink.skin_variant === 'slim' ? 'slim' : 'classic',
@@ -376,13 +555,24 @@ export async function getAccountViewByUserId(
           ownershipVerifiedViaMicrosoft: toBool(minecraftLink.ownership_verified),
         }
       : null,
-    shardsBalance: Number(user.shards_balance ?? 0),
-    pendingShardsBalance: Number(user.pending_shards_balance ?? 0),
+    shardsBalance: mcEnt ? Number(mcEnt.shards_balance ?? 0) : 0,
+    pendingShardsBalance: mcEnt ? Number(mcEnt.pending_shards_balance ?? 0) : 0,
     ownedCosmetics: ownedCosmeticsRows.map((c) => ({
       cosmeticId: c.cosmetic_id,
       cosmeticName: c.cosmetic_name,
+      kind: c.kind || 'cosmetic',
+      equipped: toBool(c.equipped),
+      textureUrl: c.texture_url ?? null,
       grantedAtIso: c.granted_at,
     })),
+    pendingLegacyClaims: {
+      count: pendingClaimRows.length,
+      totalShards: pendingShardsSum,
+      totalPendingShards: pendingPendingShardsSum,
+      hasMaplePlus: pendingHasMaplePlus,
+      betaAccess: pendingBetaAccess,
+      cosmeticsCount: pendingCosmeticsCount,
+    },
   };
 }
 
@@ -529,8 +719,8 @@ export async function registerWithEmail(
   const userId = generateUserId();
   await db.transaction(async (tx) => {
     await tx.execute(
-      `INSERT INTO maple_users (id, handle, handle_lower, primary_email, primary_email_lower, email_verified, role, account_status, beta_access, shards_balance, pending_shards_balance, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, 0, $6, 'active', 0, 0, 0, $7, $8)`,
+      `INSERT INTO maple_users (id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, maple_account_completed_at, role, account_status, beta_access, shards_balance, pending_shards_balance, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, 0, 1, $7, $6, 'active', 0, 0, 0, $7, $8)`,
       [userId, handle, handle.toLowerCase(), email, emailLower, initialRole, nowIso, nowIso],
     );
 
@@ -1218,9 +1408,10 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
   | {ok: true; userId: string; account: AccountView; createdAccount: boolean}
   | {ok: false; status: number; error: string}
 > {
+  const normalizedUuid = normalizeMinecraftUuid(params.minecraftUuid);
   const existingByUuid = await db.queryOne<MinecraftLinkRow>(
     `SELECT id, user_id, minecraft_uuid, microsoft_subject FROM linked_minecraft_identities WHERE minecraft_uuid = $1`,
-    [params.minecraftUuid],
+    [normalizedUuid],
   );
   const existingByMsSubject = await db.queryOne<MinecraftLinkRow>(
     `SELECT id, user_id, minecraft_uuid, microsoft_subject FROM linked_minecraft_identities WHERE microsoft_subject = $1`,
@@ -1244,6 +1435,15 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
       };
     }
     if (existingOwnerId && existingOwnerId !== params.sessionUserId) {
+      await logIdentityOwnershipAudit(db, {
+        eventType: 'unauthorized_reassignment_blocked',
+        userId: params.sessionUserId,
+        minecraftUuid: normalizedUuid,
+        microsoftSubject: params.microsoftSubject,
+        username: params.username,
+        actorUserId: params.sessionUserId,
+        details: {existingOwnerId, mode: 'link'},
+      });
       return {
         ok: false,
         status: 409,
@@ -1255,7 +1455,22 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
       `SELECT id, minecraft_uuid FROM linked_minecraft_identities WHERE user_id = $1`,
       [params.sessionUserId],
     );
-    if (userMinecraft && userMinecraft.minecraft_uuid !== params.minecraftUuid) {
+    if (
+      userMinecraft &&
+      normalizeMinecraftUuid(userMinecraft.minecraft_uuid) !== normalizedUuid
+    ) {
+      await logIdentityOwnershipAudit(db, {
+        eventType: 'unauthorized_reassignment_blocked',
+        userId: params.sessionUserId,
+        minecraftUuid: normalizedUuid,
+        microsoftSubject: params.microsoftSubject,
+        username: params.username,
+        actorUserId: params.sessionUserId,
+        details: {
+          existingLinkedUuid: normalizeMinecraftUuid(userMinecraft.minecraft_uuid),
+          mode: 'link',
+        },
+      });
       return {
         ok: false,
         status: 409,
@@ -1286,7 +1501,7 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
             `mc_${crypto.randomUUID().replace(/-/g, '')}`,
             params.sessionUserId,
             params.microsoftSubject,
-            params.minecraftUuid,
+            normalizedUuid,
             params.username,
             params.skinUrl,
             params.skinVariant,
@@ -1295,6 +1510,14 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
           ],
         );
       }
+
+      await ensureMinecraftEntitlementRow(tx, {
+        minecraftUuid: normalizedUuid,
+        username: params.username,
+        skinUrl: params.skinUrl,
+        skinVariant: params.skinVariant,
+        nowIso,
+      });
 
       const userHasMsAuth = await tx.queryOne<{id: string}>(
         `SELECT id FROM auth_identities WHERE user_id = $1 AND provider = 'microsoft'`,
@@ -1324,6 +1547,16 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
           ],
         );
       }
+
+      await logIdentityOwnershipAudit(tx, {
+        eventType: 'minecraft_verified_link',
+        userId: params.sessionUserId,
+        minecraftUuid: normalizedUuid,
+        microsoftSubject: params.microsoftSubject,
+        username: params.username,
+        actorUserId: params.sessionUserId,
+        details: {mode: 'link'},
+      });
     });
 
     const account = await getAccountViewByUserId(db, params.sessionUserId);
@@ -1332,6 +1565,20 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
   }
 
   // mode === 'login': resolve any Maple Account already linked with this Minecraft or Microsoft account; never auto-merge solely by email
+  // If Microsoft subject resolved to user B while Minecraft UUID already belongs to user A, protect existing UUID ownership.
+  if (
+    existingByUuid &&
+    existingByMsSubject &&
+    existingByUuid.user_id !== existingByMsSubject.user_id
+  ) {
+    return {
+      ok: false,
+      status: 409,
+      error:
+        'Identity conflict detected between Microsoft and Minecraft links. Please sign in with email and resolve linked identities.',
+    };
+  }
+
   let targetUserId = existingOwnerId;
   const createdAccount = !targetUserId;
 
@@ -1340,8 +1587,8 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
       targetUserId = generateUserId();
       const handle = await generateUniqueHandleFromSeed(tx, params.username);
       await tx.execute(
-        `INSERT INTO maple_users (id, handle, handle_lower, primary_email, primary_email_lower, email_verified, shards_balance, pending_shards_balance, created_at, updated_at)
-         VALUES ($1, $2, $3, NULL, NULL, 0, 0, 0, $4, $5)`,
+        `INSERT INTO maple_users (id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, maple_account_completed_at, shards_balance, pending_shards_balance, created_at, updated_at)
+         VALUES ($1, $2, $3, NULL, NULL, 0, 0, NULL, 0, 0, $4, $5)`,
         [targetUserId, handle, handle.toLowerCase(), nowIso, nowIso],
       );
     }
@@ -1362,7 +1609,6 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
           [params.username, nowIso, authBySubject.id],
         );
       } else {
-        // An empty Microsoft-only stub row existed under this subject while Minecraft UUID resolved to targetUserId.
         const stubHasLinks = await tx.queryOne<{cnt: number | string}>(
           `SELECT (
              (SELECT COUNT(*) FROM auth_identities WHERE user_id = $1 AND provider != 'microsoft') +
@@ -1415,7 +1661,7 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
           `mc_${crypto.randomUUID().replace(/-/g, '')}`,
           targetUserId,
           params.microsoftSubject,
-          params.minecraftUuid,
+          normalizedUuid,
           params.username,
           params.skinUrl,
           params.skinVariant,
@@ -1423,7 +1669,7 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
           nowIso,
         ],
       );
-    } else {
+    } else if (normalizeMinecraftUuid(linkRow.minecraft_uuid) === normalizedUuid) {
       const canSyncSubject =
         !existingByMsSubject || existingByMsSubject.user_id === targetUserId;
       await tx.execute(
@@ -1439,7 +1685,32 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
           targetUserId,
         ],
       );
+    } else {
+      throw new Error('MINECRAFT_UUID_MISMATCH');
     }
+
+    await ensureMinecraftEntitlementRow(tx, {
+      minecraftUuid: normalizedUuid,
+      username: params.username,
+      skinUrl: params.skinUrl,
+      skinVariant: params.skinVariant,
+      nowIso,
+    });
+
+    await logIdentityOwnershipAudit(tx, {
+      eventType: createdAccount ? 'microsoft_login_created_uncompleted' : 'microsoft_login_verified',
+      userId: targetUserId,
+      minecraftUuid: normalizedUuid,
+      microsoftSubject: params.microsoftSubject,
+      username: params.username,
+      actorUserId: targetUserId,
+      details: {createdAccount},
+    });
+  }).catch((err: unknown) => {
+    if (err instanceof Error && err.message === 'MINECRAFT_UUID_MISMATCH') {
+      return 'MISMATCH' as const;
+    }
+    throw err;
   });
 
   if (!targetUserId) {
@@ -1447,7 +1718,435 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
   }
   const account = await getAccountViewByUserId(db, targetUserId);
   if (!account) return {ok: false, status: 404, error: 'Maple Account not found.'};
+  if (
+    account.linkedMinecraft &&
+    normalizeMinecraftUuid(account.linkedMinecraft.minecraftUuid) !== normalizedUuid
+  ) {
+    return {
+      ok: false,
+      status: 409,
+      error:
+        'This Microsoft sign-in resolved to a Maple Account already linked to a different Minecraft UUID. Purchases are never transferred across UUIDs automatically.',
+    };
+  }
   return {ok: true, userId: targetUserId, account, createdAccount};
+}
+
+export async function completeMapleAccount(
+  db: MapleDatabase,
+  input: {
+    userId: string;
+    handle?: string;
+    email: string;
+    password: string;
+    staffEmails?: string[];
+  },
+): Promise<
+  | {ok: true; account: AccountView; verificationToken: string | null}
+  | {ok: false; status: number; error: string}
+> {
+  const email = input.email.trim();
+  const emailLower = email.toLowerCase();
+  if (!isValidEmail(emailLower)) {
+    return {ok: false, status: 400, error: 'Please enter a valid email address.'};
+  }
+
+  const passwordCheck = validatePasswordPolicy(input.password);
+  if (!passwordCheck.ok) {
+    return {ok: false, status: 400, error: passwordCheck.error};
+  }
+
+  const lockClause = db.dialect === 'postgres' ? ' FOR UPDATE' : '';
+  let verificationToken: string | null = null;
+
+  const outcome = await db.transaction(async (tx) => {
+    const user = await tx.queryOne<UserRow>(
+      `SELECT id, handle, handle_lower, primary_email, primary_email_lower, email_verified,
+              maple_account_completed, role, account_status
+       FROM maple_users
+       WHERE id = $1${lockClause}`,
+      [input.userId],
+    );
+    if (!user) {
+      return {ok: false as const, status: 404, error: 'Maple Account not found.'};
+    }
+
+    let nextHandle = user.handle;
+    if (input.handle && input.handle.trim()) {
+      const candidate = normalizeHandle(input.handle);
+      if (!isValidHandle(candidate)) {
+        return {
+          ok: false as const,
+          status: 400,
+          error:
+            'Handle must be 3–24 characters using letters, numbers, underscores, hyphens, or periods.',
+        };
+      }
+      if (candidate.toLowerCase() !== user.handle_lower) {
+        const dupHandle = await tx.queryOne<{id: string}>(
+          `SELECT id FROM maple_users WHERE handle_lower = $1 AND id <> $2`,
+          [candidate.toLowerCase(), user.id],
+        );
+        if (dupHandle) {
+          return {ok: false as const, status: 409, error: 'That Maple handle is already taken.'};
+        }
+      }
+      nextHandle = candidate;
+    }
+
+    const dupEmailUser = await tx.queryOne<{id: string}>(
+      `SELECT id FROM maple_users WHERE primary_email_lower = $1 AND id <> $2`,
+      [emailLower, user.id],
+    );
+    const dupEmailAuth = await tx.queryOne<{id: string}>(
+      `SELECT id FROM auth_identities WHERE provider = 'email' AND provider_subject = $1 AND user_id <> $2`,
+      [emailLower, user.id],
+    );
+    if (dupEmailUser || dupEmailAuth) {
+      return {
+        ok: false as const,
+        status: 409,
+        error: 'An account with this email address already exists.',
+      };
+    }
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const passwordHash = await hashPassword(input.password);
+    const grantedRole = await resolveEmailGrantedRole(tx, emailLower, input.staffEmails);
+    const nextRole: MapleUserRole =
+      grantedRole && !isStaffRole(normalizeRole(user.role))
+        ? grantedRole
+        : normalizeRole(user.role);
+    const emailChanged = user.primary_email_lower !== emailLower;
+    const nextEmailVerified = emailChanged ? 0 : toBool(user.email_verified) ? 1 : 0;
+
+    await tx.execute(
+      `UPDATE maple_users
+       SET handle = $1,
+           handle_lower = $2,
+           primary_email = $3,
+           primary_email_lower = $4,
+           email_verified = $5,
+           role = $6,
+           maple_account_completed = 1,
+           maple_account_completed_at = COALESCE(maple_account_completed_at, $7),
+           updated_at = $7
+       WHERE id = $8`,
+      [
+        nextHandle,
+        nextHandle.toLowerCase(),
+        email,
+        emailLower,
+        nextEmailVerified,
+        nextRole,
+        nowIso,
+        user.id,
+      ],
+    );
+
+    const existingEmailAuth = await tx.queryOne<{id: string}>(
+      `SELECT id FROM auth_identities WHERE user_id = $1 AND provider = 'email'`,
+      [user.id],
+    );
+    if (existingEmailAuth) {
+      await tx.execute(
+        `UPDATE auth_identities
+         SET provider_subject = $1, provider_label = $1, password_hash = $2, verified = $3, updated_at = $4
+         WHERE id = $5`,
+        [emailLower, passwordHash, nextEmailVerified, nowIso, existingEmailAuth.id],
+      );
+    } else {
+      await tx.execute(
+        `INSERT INTO auth_identities (id, user_id, provider, provider_subject, provider_label, password_hash, verified, created_at, updated_at)
+         VALUES ($1, $2, 'email', $3, $3, $4, 0, $5, $6)`,
+        [`auth_${crypto.randomUUID().replace(/-/g, '')}`, user.id, emailLower, passwordHash, nowIso, nowIso],
+      );
+    }
+
+    if (nextEmailVerified === 0) {
+      verificationToken = generateRandomToken(32);
+      const verificationHash = sha256Hex(verificationToken);
+      const verifyExpiresIso = new Date(now.getTime() + EMAIL_VERIFY_TTL_MS).toISOString();
+      await tx.execute(
+        `UPDATE email_verifications SET consumed_at = $1 WHERE user_id = $2 AND consumed_at IS NULL`,
+        [nowIso, user.id],
+      );
+      await tx.execute(
+        `INSERT INTO email_verifications (id, user_id, email_lower, token_hash, expires_at, consumed_at, created_at)
+         VALUES ($1, $2, $3, $4, $5, NULL, $6)`,
+        [
+          `ver_${crypto.randomUUID().replace(/-/g, '')}`,
+          user.id,
+          emailLower,
+          verificationHash,
+          verifyExpiresIso,
+          nowIso,
+        ],
+      );
+    }
+
+    await logIdentityOwnershipAudit(tx, {
+      eventType: 'maple_account_completed',
+      userId: user.id,
+      actorUserId: user.id,
+      details: {handle: nextHandle, emailDomain: emailLower.split('@')[1] ?? ''},
+    });
+
+    return {ok: true as const};
+  });
+
+  if (!outcome.ok) return outcome;
+  const account = await getAccountViewByUserId(db, input.userId);
+  if (!account) return {ok: false, status: 404, error: 'Maple Account not found.'};
+  return {ok: true, account, verificationToken};
+}
+
+export async function claimLegacyEntitlementsForUser(
+  db: MapleDatabase,
+  userId: string,
+): Promise<
+  | {
+      ok: true;
+      claimedCount: number;
+      minecraftUuid: string;
+      account: AccountView;
+    }
+  | {ok: false; status: number; error: string}
+> {
+  const lockClause = db.dialect === 'postgres' ? ' FOR UPDATE' : '';
+  const txResult = await db.transaction(async (tx) => {
+    const linkRow = await tx.queryOne<{
+      minecraft_uuid: string;
+      current_username: string;
+      skin_url: string;
+      skin_variant: string;
+      ownership_verified: number | boolean;
+    }>(
+      `SELECT minecraft_uuid, current_username, skin_url, skin_variant, ownership_verified
+       FROM linked_minecraft_identities
+       WHERE user_id = $1`,
+      [userId],
+    );
+    if (!linkRow || !toBool(linkRow.ownership_verified)) {
+      return {
+        ok: false as const,
+        status: 403,
+        error:
+          'Link and verify your Minecraft: Java Edition account via Microsoft before claiming legacy purchases.',
+      };
+    }
+
+    const mcUuid = await ensureMinecraftEntitlementRow(tx, {
+      minecraftUuid: linkRow.minecraft_uuid,
+      username: linkRow.current_username,
+      skinUrl: linkRow.skin_url,
+      skinVariant: linkRow.skin_variant,
+    });
+
+    const claims = await tx.queryAll<{
+      id: string;
+      source_user_id: string;
+      claim_type: 'shards' | 'maple_plus' | 'cosmetic' | 'beta_access';
+      shards_amount: number;
+      pending_shards_amount: number;
+      maple_plus_plan_id: string | null;
+      maple_plus_expires_at: string | null;
+      cosmetic_id: string | null;
+      cosmetic_name: string | null;
+      source_payment_id: string | null;
+    }>(
+      `SELECT id, source_user_id, claim_type, shards_amount, pending_shards_amount,
+              maple_plus_plan_id, maple_plus_expires_at, cosmetic_id, cosmetic_name, source_payment_id
+       FROM legacy_pending_entitlement_claims
+       WHERE source_user_id = $1 AND status = 'pending_claim'${lockClause}`,
+      [userId],
+    );
+
+    if (claims.length === 0) {
+      return {ok: true as const, claimedCount: 0, minecraftUuid: mcUuid};
+    }
+
+    const ent = await tx.queryOne<{
+      shards_balance: number;
+      pending_shards_balance: number;
+      maple_plus: number | boolean;
+      maple_plus_plan_id: string | null;
+      maple_plus_expires_at: string | null;
+      beta_access: number | boolean;
+    }>(
+      `SELECT shards_balance, pending_shards_balance, maple_plus, maple_plus_plan_id, maple_plus_expires_at, beta_access
+       FROM minecraft_entitlements
+       WHERE minecraft_uuid = $1${lockClause}`,
+      [mcUuid],
+    );
+
+    let nextShards = Number(ent?.shards_balance ?? 0);
+    let nextPendingShards = Number(ent?.pending_shards_balance ?? 0);
+    let nextBeta = toBool(ent?.beta_access);
+    let nextPlusPlan = ent?.maple_plus_plan_id ?? null;
+    let nextPlusExpires = ent?.maple_plus_expires_at ?? null;
+    let nextPlusActive = isMaplePlusActive(nextPlusExpires, ent?.maple_plus);
+
+    const nowIso = new Date().toISOString();
+    let claimedCount = 0;
+
+    for (const c of claims) {
+      const updated = await tx.execute(
+        `UPDATE legacy_pending_entitlement_claims
+         SET status = 'claimed', claimed_minecraft_uuid = $1, claimed_at = $2, updated_at = $2
+         WHERE id = $3 AND source_user_id = $4 AND status = 'pending_claim'`,
+        [mcUuid, nowIso, c.id, userId],
+      );
+      if (updated.rowCount !== 1) continue;
+      claimedCount += 1;
+
+      if (c.claim_type === 'shards') {
+        const delta = Number(c.shards_amount ?? 0);
+        const pendingDelta = Number(c.pending_shards_amount ?? 0);
+        nextShards += delta;
+        nextPendingShards += pendingDelta;
+        if (delta !== 0) {
+          await tx.execute(
+            `INSERT INTO minecraft_shards_ledger (
+               id, minecraft_uuid, initiated_by_user_id, payment_record_id,
+               entry_type, delta_shards, balance_after, reference_id, description, created_at
+             )
+             VALUES ($1, $2, $3, NULL, 'legacy_claim', $4, $5, $6, $7, $8)`,
+            [
+              `mcled_${crypto.randomUUID().replace(/-/g, '')}`,
+              mcUuid,
+              userId,
+              delta,
+              nextShards,
+              c.id,
+              'Redeemed pre-migration legacy Maple Shards balance',
+              nowIso,
+            ],
+          );
+        }
+      } else if (c.claim_type === 'maple_plus') {
+        const currentMs = nextPlusExpires ? Date.parse(nextPlusExpires) : 0;
+        const claimMs = c.maple_plus_expires_at ? Date.parse(c.maple_plus_expires_at) : 0;
+        if (claimMs > Date.now() && claimMs > currentMs) {
+          nextPlusExpires = c.maple_plus_expires_at;
+          nextPlusPlan = c.maple_plus_plan_id ?? nextPlusPlan ?? '3m';
+          nextPlusActive = true;
+        }
+      } else if (c.claim_type === 'beta_access') {
+        nextBeta = true;
+      } else if (c.claim_type === 'cosmetic' && c.cosmetic_id && c.cosmetic_name) {
+        await tx.execute(
+          `INSERT INTO minecraft_owned_cosmetics (
+             id, minecraft_uuid, cosmetic_id, cosmetic_name, kind, equipped,
+             texture_url, source_payment_id, tebex_transaction_id, status, granted_at, revoked_at
+           )
+           VALUES ($1, $2, $3, $4, 'cosmetic', 0, NULL, $5, NULL, 'active', $6, NULL)
+           ON CONFLICT (minecraft_uuid, cosmetic_id) DO UPDATE SET status = 'active', revoked_at = NULL`,
+          [
+            `mcos_${crypto.randomUUID().replace(/-/g, '')}`,
+            mcUuid,
+            c.cosmetic_id,
+            c.cosmetic_name,
+            c.source_payment_id,
+            nowIso,
+          ],
+        );
+      }
+    }
+
+    await tx.execute(
+      `UPDATE minecraft_entitlements
+       SET shards_balance = $1,
+           pending_shards_balance = $2,
+           beta_access = $3,
+           maple_plus = $4,
+           maple_plus_plan_id = $5,
+           maple_plus_expires_at = $6,
+           updated_at = $7
+       WHERE minecraft_uuid = $8`,
+      [
+        nextShards,
+        nextPendingShards,
+        nextBeta ? 1 : 0,
+        nextPlusActive ? 1 : 0,
+        nextPlusPlan,
+        nextPlusExpires,
+        nowIso,
+        mcUuid,
+      ],
+    );
+
+    if (claimedCount > 0) {
+      await tx.execute(
+        `UPDATE maple_users
+         SET shards_balance = 0, pending_shards_balance = 0, beta_access = 0,
+             maple_plus = 0, maple_plus_plan_id = NULL, maple_plus_expires_at = NULL, updated_at = $1
+         WHERE id = $2`,
+        [nowIso, userId],
+      );
+      await logIdentityOwnershipAudit(tx, {
+        eventType: 'legacy_claims_redeemed',
+        userId,
+        minecraftUuid: mcUuid,
+        actorUserId: userId,
+        details: {claimedCount},
+      });
+    }
+
+    return {ok: true as const, claimedCount, minecraftUuid: mcUuid};
+  });
+
+  if (!txResult.ok) return txResult;
+  const account = await getAccountViewByUserId(db, userId);
+  if (!account) return {ok: false, status: 404, error: 'Maple Account not found.'};
+  return {
+    ok: true,
+    claimedCount: txResult.claimedCount,
+    minecraftUuid: txResult.minecraftUuid,
+    account,
+  };
+}
+
+export async function equipCosmeticForMinecraftUuid(
+  db: MapleDatabase,
+  minecraftUuid: string,
+  cosmeticId: string,
+  equipped: boolean,
+): Promise<{ok: true} | {ok: false; status: number; error: string}> {
+  const normalizedUuid = normalizeMinecraftUuid(minecraftUuid);
+  const target = await db.queryOne<{id: string; kind: string; status: string}>(
+    `SELECT id, kind, status
+     FROM minecraft_owned_cosmetics
+     WHERE minecraft_uuid = $1 AND cosmetic_id = $2`,
+    [normalizedUuid, cosmeticId],
+  );
+  if (!target || target.status !== 'active') {
+    return {
+      ok: false,
+      status: 404,
+      error: 'This cosmetic is not owned by the verified Minecraft account.',
+    };
+  }
+
+  await db.transaction(async (tx) => {
+    if (equipped && target.kind) {
+      await tx.execute(
+        `UPDATE minecraft_owned_cosmetics
+         SET equipped = 0
+         WHERE minecraft_uuid = $1 AND kind = $2 AND status = 'active'`,
+        [normalizedUuid, target.kind],
+      );
+    }
+    await tx.execute(
+      `UPDATE minecraft_owned_cosmetics
+       SET equipped = $1
+       WHERE id = $2`,
+      [equipped ? 1 : 0, target.id],
+    );
+  });
+
+  return {ok: true};
 }
 
 export async function signInWithMicrosoftIdentityOnly(
@@ -1475,8 +2174,8 @@ export async function signInWithMicrosoftIdentityOnly(
       const seed = params.microsoftLabel.split('@')[0] || 'MaplePlayer';
       const handle = await generateUniqueHandleFromSeed(tx, seed);
       await tx.execute(
-        `INSERT INTO maple_users (id, handle, handle_lower, primary_email, primary_email_lower, email_verified, shards_balance, pending_shards_balance, created_at, updated_at)
-         VALUES ($1, $2, $3, NULL, NULL, 0, 0, 0, $4, $5)`,
+        `INSERT INTO maple_users (id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, shards_balance, pending_shards_balance, created_at, updated_at)
+         VALUES ($1, $2, $3, NULL, NULL, 0, 0, 0, 0, $4, $5)`,
         [targetUserId, handle, handle.toLowerCase(), nowIso, nowIso],
       );
     }
@@ -1567,7 +2266,23 @@ export async function unlinkMinecraftIdentity(
     };
   }
 
+  const existingMc = await db.queryOne<{minecraft_uuid: string; current_username: string}>(
+    `SELECT minecraft_uuid, current_username FROM linked_minecraft_identities WHERE user_id = $1`,
+    [userId],
+  );
+
   await db.transaction(async (tx) => {
+    if (existingMc) {
+      await logIdentityOwnershipAudit(tx, {
+        eventType: 'minecraft_unlinked',
+        userId,
+        minecraftUuid: existingMc.minecraft_uuid,
+        username: existingMc.current_username,
+        actorUserId: userId,
+        details: {entitlementsPreservedOnUuid: true},
+      });
+    }
+    await tx.execute(`UPDATE launcher_sessions SET user_id = NULL WHERE user_id = $1`, [userId]);
     await tx.execute(`DELETE FROM linked_minecraft_identities WHERE user_id = $1`, [userId]);
     await tx.execute(`DELETE FROM auth_identities WHERE user_id = $1 AND provider = 'microsoft'`, [
       userId,
@@ -1603,6 +2318,14 @@ export async function revokeMinecraftVerification(
     );
     if (res.rowCount > 0) updated = true;
   }
+  if (updated) {
+    await logIdentityOwnershipAudit(db, {
+      eventType: 'minecraft_ownership_revoked',
+      userId: params.userId ?? null,
+      microsoftSubject: params.microsoftSubject ?? null,
+      actorUserId: params.userId ?? null,
+    });
+  }
   return updated;
 }
 
@@ -1612,6 +2335,43 @@ export async function cleanupUserReferencesBeforeDelete(
 ): Promise<void> {
   const {userId, primaryEmailLower} = params;
   const voterKey = `u_${userId}`;
+
+  const mcRow = await tx.queryOne<{minecraft_uuid: string; current_username: string}>(
+    `SELECT minecraft_uuid, current_username FROM linked_minecraft_identities WHERE user_id = $1`,
+    [userId],
+  );
+  await logIdentityOwnershipAudit(tx, {
+    eventType: 'maple_account_deleted',
+    userId: null,
+    minecraftUuid: mcRow?.minecraft_uuid ?? null,
+    username: mcRow?.current_username ?? null,
+    details: {deletedUserId: userId, uuidEntitlementsPreserved: Boolean(mcRow)},
+  });
+
+  await tx.execute(
+    `UPDATE minecraft_shards_ledger SET initiated_by_user_id = NULL WHERE initiated_by_user_id = $1`,
+    [userId],
+  );
+  await tx.execute(
+    `UPDATE minecraft_maple_plus_subscriptions SET initiated_by_user_id = NULL WHERE initiated_by_user_id = $1`,
+    [userId],
+  );
+  await tx.execute(
+    `UPDATE launcher_sessions SET user_id = NULL WHERE user_id = $1`,
+    [userId],
+  );
+  await tx.execute(
+    `UPDATE identity_ownership_audit_logs SET user_id = NULL WHERE user_id = $1`,
+    [userId],
+  );
+  await tx.execute(
+    `UPDATE payment_records SET initiated_by_user_id = NULL WHERE initiated_by_user_id = $1`,
+    [userId],
+  );
+  await tx.execute(
+    `UPDATE tebex_checkout_sessions SET initiated_by_user_id = NULL WHERE initiated_by_user_id = $1`,
+    [userId],
+  );
 
   const votedArticles = await tx.queryAll<{article_id: string}>(
     `SELECT DISTINCT article_id FROM support_kb_votes WHERE voter_key = $1`,

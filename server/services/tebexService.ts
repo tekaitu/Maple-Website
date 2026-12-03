@@ -2,10 +2,12 @@ import crypto from 'node:crypto';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase, SqlExecutor} from '../db/client.ts';
 import {
+  ensureMinecraftEntitlementRow,
   getAccountViewByUserId,
   MAPLE_PLUS_PLAN_CONFIG,
   type MaplePlusPlanId,
 } from './accountRepo.ts';
+import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
 import {sha256Hex} from '../utils/crypto.ts';
 
 export type MapleProductType = 'shards_bundle' | 'maple_plus' | 'cosmetic';
@@ -169,11 +171,13 @@ export function computeCheckoutAssocSignature(
   params: {
     checkoutSessionId: string;
     userId: string;
+    minecraftUuid: string;
     productId: string;
     tebexPackageId: string;
   },
 ): string {
-  const payload = `${params.checkoutSessionId}:${params.userId}:${params.productId}:${params.tebexPackageId}`;
+  const normUuid = normalizeMinecraftUuid(params.minecraftUuid);
+  const payload = `${params.checkoutSessionId}:${params.userId}:${normUuid}:${params.productId}:${params.tebexPackageId}`;
   return crypto.createHmac('sha256', sessionSecret).update(payload, 'utf8').digest('hex');
 }
 
@@ -213,6 +217,7 @@ async function appendFinancialAuditLog(
     actorType: 'user' | 'tebex_webhook' | 'staff' | 'system';
     actorId?: string | null;
     userId?: string | null;
+    minecraftUuid?: string | null;
     paymentRecordId?: string | null;
     tebexTransactionId?: string | null;
     tebexWebhookId?: string | null;
@@ -225,12 +230,13 @@ async function appendFinancialAuditLog(
   },
 ): Promise<void> {
   const id = `faud_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`;
+  const normMcUuid = params.minecraftUuid ? normalizeMinecraftUuid(params.minecraftUuid) : null;
   await exec.execute(
     `INSERT INTO financial_audit_logs (
-       id, event_type, source, actor_type, actor_id, user_id, payment_record_id,
+       id, event_type, source, actor_type, actor_id, user_id, minecraft_uuid, payment_record_id,
        tebex_transaction_id, tebex_webhook_id, product_id, tebex_package_id,
        amount_cents, currency, details_json, created_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
     [
       id,
       params.eventType,
@@ -238,6 +244,7 @@ async function appendFinancialAuditLog(
       params.actorType,
       params.actorId ?? null,
       params.userId ?? null,
+      normMcUuid && /^[0-9a-f]{32}$/.test(normMcUuid) ? normMcUuid : null,
       params.paymentRecordId ?? null,
       params.tebexTransactionId ?? null,
       params.tebexWebhookId ?? null,
@@ -315,10 +322,23 @@ export async function createTebexCheckoutSession(
     };
   }
 
+  const verifiedMcUuid = account.linkedMinecraft?.ownershipVerifiedViaMicrosoft
+    ? normalizeMinecraftUuid(account.linkedMinecraft.minecraftUuid)
+    : '';
+  if (!/^[0-9a-f]{32}$/.test(verifiedMcUuid)) {
+    return {
+      ok: false,
+      status: 403,
+      error:
+        'Link and verify your Minecraft: Java Edition account via Microsoft before purchasing Minecraft entitlements or subscriptions.',
+    };
+  }
+
   const checkoutSessionId = `chk_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
   const assocSig = computeCheckoutAssocSignature(config.sessionSecret, {
     checkoutSessionId,
     userId: account.id,
+    minecraftUuid: verifiedMcUuid,
     productId: product.id,
     tebexPackageId,
   });
@@ -340,6 +360,7 @@ export async function createTebexCheckoutSession(
     custom: {
       maple_checkout_id: checkoutSessionId,
       maple_user_id: account.id,
+      maple_minecraft_uuid: verifiedMcUuid,
       maple_product_id: product.id,
       maple_assoc_sig: assocSig,
     },
@@ -441,14 +462,23 @@ export async function createTebexCheckoutSession(
 
   const nowIso = new Date().toISOString();
   await db.transaction(async (tx) => {
+    await ensureMinecraftEntitlementRow(tx, {
+      minecraftUuid: verifiedMcUuid,
+      username: account.linkedMinecraft?.currentUsername ?? null,
+      skinUrl: account.linkedMinecraft?.skinUrl ?? null,
+      skinVariant: account.linkedMinecraft?.skinVariant ?? 'classic',
+    });
+
     await tx.execute(
       `INSERT INTO tebex_checkout_sessions (
-         id, user_id, product_id, product_type, tebex_package_id, tebex_basket_ident,
-         checkout_url, expected_amount_cents, currency, verification_token_hash, status,
-         created_at, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'USD', $9, 'created', $10, $11)`,
+         id, user_id, minecraft_uuid, initiated_by_user_id, product_id, product_type,
+         tebex_package_id, tebex_basket_ident, checkout_url, expected_amount_cents,
+         currency, verification_token_hash, status, created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'USD', $11, 'created', $12, $13)`,
       [
         checkoutSessionId,
+        account.id,
+        verifiedMcUuid,
         account.id,
         product.id,
         product.productType,
@@ -468,6 +498,7 @@ export async function createTebexCheckoutSession(
       actorType: 'user',
       actorId: account.id,
       userId: account.id,
+      minecraftUuid: verifiedMcUuid,
       productId: product.id,
       tebexPackageId,
       amountCents: product.priceCents,
@@ -475,6 +506,7 @@ export async function createTebexCheckoutSession(
       details: {
         checkoutSessionId,
         basketIdent,
+        minecraftUuid: verifiedMcUuid,
         minecraftUsername: account.linkedMinecraft?.currentUsername ?? null,
       },
       createdAt: nowIso,
@@ -689,6 +721,8 @@ function extractPaymentDetails(subject: Record<string, unknown>, fallbackId: str
 
 interface VerifiedSessionMatch {
   userId: string;
+  initiatedByUserId: string;
+  minecraftUuid: string;
   product: MapleStoreProductDef;
   checkoutSessionId: string;
   tebexPackageId: string;
@@ -702,25 +736,31 @@ async function resolveVerifiedCheckoutSession(
 ): Promise<{ok: true; match: VerifiedSessionMatch} | {ok: false; reason: string}> {
   const customCheckoutId = asString(details.custom.maple_checkout_id);
   const customUserId = asString(details.custom.maple_user_id);
+  const customMcUuidRaw = asString(details.custom.maple_minecraft_uuid);
+  const customMcUuid = customMcUuidRaw ? normalizeMinecraftUuid(customMcUuidRaw) : '';
   const customSig = asString(details.custom.maple_assoc_sig);
 
-  if (!customCheckoutId || !customUserId || !customSig) {
+  if (!customCheckoutId || !customUserId || !customSig || !/^[0-9a-f]{32}$/.test(customMcUuid)) {
     return {
       ok: false,
-      reason: 'Missing Maple checkout association metadata (maple_checkout_id, maple_user_id, or signature).',
+      reason:
+        'Missing or invalid Maple checkout association metadata (maple_checkout_id, maple_user_id, maple_minecraft_uuid, or signature).',
     };
   }
 
   const sessionRow = await exec.queryOne<{
     id: string;
     user_id: string;
+    minecraft_uuid: string | null;
+    initiated_by_user_id: string | null;
     product_id: string;
     product_type: MapleProductType;
     tebex_package_id: string;
     tebex_basket_ident: string;
     verification_token_hash: string;
   }>(
-    `SELECT id, user_id, product_id, product_type, tebex_package_id, tebex_basket_ident, verification_token_hash
+    `SELECT id, user_id, minecraft_uuid, initiated_by_user_id, product_id, product_type,
+            tebex_package_id, tebex_basket_ident, verification_token_hash
      FROM tebex_checkout_sessions
      WHERE id = $1`,
     [customCheckoutId],
@@ -737,9 +777,18 @@ async function resolveVerifiedCheckoutSession(
     };
   }
 
+  const sessionMcUuid = sessionRow.minecraft_uuid ? normalizeMinecraftUuid(sessionRow.minecraft_uuid) : '';
+  if (!/^[0-9a-f]{32}$/.test(sessionMcUuid) || sessionMcUuid !== customMcUuid) {
+    return {
+      ok: false,
+      reason: `Minecraft UUID mismatch on checkout session ${customCheckoutId}.`,
+    };
+  }
+
   const expectedSig = computeCheckoutAssocSignature(config.sessionSecret, {
     checkoutSessionId: sessionRow.id,
     userId: sessionRow.user_id,
+    minecraftUuid: sessionMcUuid,
     productId: sessionRow.product_id,
     tebexPackageId: sessionRow.tebex_package_id,
   });
@@ -750,7 +799,7 @@ async function resolveVerifiedCheckoutSession(
   ) {
     return {
       ok: false,
-      reason: `Cryptographic account association check failed for session ${customCheckoutId}.`,
+      reason: `Cryptographic Minecraft UUID association check failed for session ${customCheckoutId}.`,
     };
   }
 
@@ -784,6 +833,8 @@ async function resolveVerifiedCheckoutSession(
     ok: true,
     match: {
       userId: sessionRow.user_id,
+      initiatedByUserId: sessionRow.initiated_by_user_id ?? sessionRow.user_id,
+      minecraftUuid: sessionMcUuid,
       product,
       checkoutSessionId: sessionRow.id,
       tebexPackageId: sessionRow.tebex_package_id,
@@ -792,17 +843,22 @@ async function resolveVerifiedCheckoutSession(
   };
 }
 
-async function syncUserMaplePlusAggregate(exec: SqlExecutor, userId: string, nowIso: string): Promise<void> {
+async function syncMinecraftMaplePlusAggregate(
+  exec: SqlExecutor,
+  minecraftUuid: string,
+  nowIso: string,
+): Promise<void> {
+  const normUuid = normalizeMinecraftUuid(minecraftUuid);
   const subs = await exec.queryAll<{
     plan_id: MaplePlusPlanId;
     status: string;
     current_period_end: string;
   }>(
     `SELECT plan_id, status, current_period_end
-     FROM maple_plus_subscriptions
-     WHERE user_id = $1 AND status IN ('active', 'cancel_pending')
+     FROM minecraft_maple_plus_subscriptions
+     WHERE minecraft_uuid = $1 AND status IN ('active', 'cancel_pending')
      ORDER BY current_period_end DESC`,
-    [userId],
+    [normUuid],
   );
 
   const nowMs = Date.now();
@@ -813,17 +869,17 @@ async function syncUserMaplePlusAggregate(exec: SqlExecutor, userId: string, now
 
   if (activeSub) {
     await exec.execute(
-      `UPDATE maple_users
+      `UPDATE minecraft_entitlements
        SET maple_plus = 1, maple_plus_plan_id = $1, maple_plus_expires_at = $2, updated_at = $3
-       WHERE id = $4`,
-      [activeSub.plan_id, activeSub.current_period_end, nowIso, userId],
+       WHERE minecraft_uuid = $4`,
+      [activeSub.plan_id, activeSub.current_period_end, nowIso, normUuid],
     );
   } else {
     await exec.execute(
-      `UPDATE maple_users
+      `UPDATE minecraft_entitlements
        SET maple_plus = 0, maple_plus_expires_at = $1, updated_at = $2
-       WHERE id = $3`,
-      [nowIso, nowIso, userId],
+       WHERE minecraft_uuid = $3`,
+      [nowIso, nowIso, normUuid],
     );
   }
 }
@@ -831,7 +887,8 @@ async function syncUserMaplePlusAggregate(exec: SqlExecutor, userId: string, now
 async function applyMaplePlusGrantOnce(
   exec: SqlExecutor,
   params: {
-    userId: string;
+    minecraftUuid: string;
+    initiatedByUserId: string | null;
     planId: MaplePlusPlanId;
     durationDays: number;
     transactionId: string;
@@ -841,18 +898,22 @@ async function applyMaplePlusGrantOnce(
     nowIso: string;
   },
 ): Promise<{applied: boolean; periodEndIso: string}> {
+  const normUuid = await ensureMinecraftEntitlementRow(exec, {
+    minecraftUuid: params.minecraftUuid,
+  });
+
   const existingGrant = await exec.queryOne<{
     transaction_id: string;
     subscription_id: string;
   }>(
-    `SELECT transaction_id, subscription_id FROM maple_plus_tx_grants WHERE transaction_id = $1`,
+    `SELECT transaction_id, subscription_id FROM minecraft_maple_plus_tx_grants WHERE transaction_id = $1`,
     [params.transactionId],
   );
 
   if (existingGrant) {
     if (params.recurringReference) {
       await exec.execute(
-        `UPDATE maple_plus_subscriptions
+        `UPDATE minecraft_maple_plus_subscriptions
          SET tebex_recurring_reference = COALESCE(tebex_recurring_reference, $1), updated_at = $2
          WHERE id = $3`,
         [params.recurringReference, params.nowIso, existingGrant.subscription_id],
@@ -864,25 +925,25 @@ async function applyMaplePlusGrantOnce(
         [params.recurringReference, params.nowIso, params.paymentRecordId],
       );
     }
-    const userRow = await exec.queryOne<{maple_plus_expires_at: string | null}>(
-      `SELECT maple_plus_expires_at FROM maple_users WHERE id = $1`,
-      [params.userId],
+    const entRow = await exec.queryOne<{maple_plus_expires_at: string | null}>(
+      `SELECT maple_plus_expires_at FROM minecraft_entitlements WHERE minecraft_uuid = $1`,
+      [normUuid],
     );
-    return {applied: false, periodEndIso: userRow?.maple_plus_expires_at ?? params.nowIso};
+    return {applied: false, periodEndIso: entRow?.maple_plus_expires_at ?? params.nowIso};
   }
 
-  const userRow = await exec.queryOne<{
+  const entRow = await exec.queryOne<{
     maple_plus: number | boolean;
     maple_plus_expires_at: string | null;
   }>(
-    `SELECT maple_plus, maple_plus_expires_at FROM maple_users WHERE id = $1`,
-    [params.userId],
+    `SELECT maple_plus, maple_plus_expires_at FROM minecraft_entitlements WHERE minecraft_uuid = $1`,
+    [normUuid],
   );
 
   const nowMs = Date.now();
   const currentExpiryMs =
-    userRow?.maple_plus && userRow.maple_plus_expires_at
-      ? Date.parse(userRow.maple_plus_expires_at)
+    entRow?.maple_plus && entRow.maple_plus_expires_at
+      ? Date.parse(entRow.maple_plus_expires_at)
       : 0;
   const baseMs = Number.isFinite(currentExpiryMs) && currentExpiryMs > nowMs ? currentExpiryMs : nowMs;
   const nextExpiryIso = new Date(baseMs + params.durationDays * 86_400_000).toISOString();
@@ -890,13 +951,13 @@ async function applyMaplePlusGrantOnce(
   let subId: string | null = null;
   if (params.recurringReference) {
     const existingSub = await exec.queryOne<{id: string}>(
-      `SELECT id FROM maple_plus_subscriptions WHERE tebex_recurring_reference = $1`,
+      `SELECT id FROM minecraft_maple_plus_subscriptions WHERE tebex_recurring_reference = $1`,
       [params.recurringReference],
     );
     if (existingSub) {
       subId = existingSub.id;
       await exec.execute(
-        `UPDATE maple_plus_subscriptions
+        `UPDATE minecraft_maple_plus_subscriptions
          SET status = 'active', latest_transaction_id = $1, current_period_end = $2,
              cancelled_at = NULL, ended_at = NULL, updated_at = $3
          WHERE id = $4`,
@@ -907,7 +968,7 @@ async function applyMaplePlusGrantOnce(
 
   if (!subId && params.grantType === 'initial') {
     const existingInitialSub = await exec.queryOne<{id: string}>(
-      `SELECT id FROM maple_plus_subscriptions WHERE initial_transaction_id = $1`,
+      `SELECT id FROM minecraft_maple_plus_subscriptions WHERE initial_transaction_id = $1`,
       [params.transactionId],
     );
     if (existingInitialSub) {
@@ -918,14 +979,15 @@ async function applyMaplePlusGrantOnce(
   if (!subId) {
     subId = `mpsub_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`;
     await exec.execute(
-      `INSERT INTO maple_plus_subscriptions (
-         id, user_id, plan_id, tebex_recurring_reference, initial_transaction_id,
-         latest_transaction_id, payment_record_id, status, started_at, current_period_end,
-         created_at, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', $8, $9, $10, $11)`,
+      `INSERT INTO minecraft_maple_plus_subscriptions (
+         id, minecraft_uuid, initiated_by_user_id, plan_id, tebex_recurring_reference,
+         initial_transaction_id, latest_transaction_id, payment_record_id, status,
+         started_at, current_period_end, created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'active', $9, $10, $11, $12)`,
       [
         subId,
-        params.userId,
+        normUuid,
+        params.initiatedByUserId,
         params.planId,
         params.recurringReference,
         params.transactionId,
@@ -940,13 +1002,13 @@ async function applyMaplePlusGrantOnce(
   }
 
   await exec.execute(
-    `INSERT INTO maple_plus_tx_grants (
-       transaction_id, subscription_id, user_id, plan_id, duration_days, grant_type, revoked, created_at
+    `INSERT INTO minecraft_maple_plus_tx_grants (
+       transaction_id, subscription_id, minecraft_uuid, plan_id, duration_days, grant_type, revoked, created_at
      ) VALUES ($1, $2, $3, $4, $5, $6, 0, $7)`,
     [
       params.transactionId,
       subId,
-      params.userId,
+      normUuid,
       params.planId,
       params.durationDays,
       params.grantType,
@@ -955,10 +1017,10 @@ async function applyMaplePlusGrantOnce(
   );
 
   await exec.execute(
-    `UPDATE maple_users
+    `UPDATE minecraft_entitlements
      SET maple_plus = 1, maple_plus_plan_id = $1, maple_plus_expires_at = $2, updated_at = $3
-     WHERE id = $4`,
-    [params.planId, nextExpiryIso, params.nowIso, params.userId],
+     WHERE minecraft_uuid = $4`,
+    [params.planId, nextExpiryIso, params.nowIso, normUuid],
   );
 
   return {applied: true, periodEndIso: nextExpiryIso};
@@ -976,6 +1038,7 @@ export async function processTebexWebhook(
   status: number;
   body: Record<string, unknown>;
   affectedUserId?: string | null;
+  affectedMinecraftUuid?: string | null;
 }> {
   if (config.tebex.verifyWebhookIp) {
     const ip = (params.sourceIp ?? '').trim();
@@ -1082,9 +1145,12 @@ export async function processTebexWebhook(
     };
   }
 
+  const lockClause = db.dialect === 'postgres' ? ' FOR UPDATE' : '';
+
   try {
     const details = extractPaymentDetails(subject, webhookId);
     let affectedUserId: string | null = null;
+    let affectedMinecraftUuid: string | null = null;
     let finalStatus: 'processed' | 'ignored_duplicate' | 'unmatched_account' = 'processed';
     let paymentRecordId: string | null = null;
     let errorMessage: string | null = null;
@@ -1107,24 +1173,44 @@ export async function processTebexWebhook(
           return;
         }
 
-        const {userId, product, checkoutSessionId, tebexPackageId, basketIdent} = assoc.match;
-        affectedUserId = userId;
+        const {
+          userId,
+          initiatedByUserId,
+          minecraftUuid,
+          product,
+          checkoutSessionId,
+          tebexPackageId,
+          basketIdent,
+        } = assoc.match;
+        affectedMinecraftUuid = minecraftUuid;
         const txId = details.transactionId ?? webhookId;
 
-        const userRow = await tx.queryOne<{
+        await ensureMinecraftEntitlementRow(tx, {minecraftUuid});
+
+        // Initiating Maple user may have unlinked or deleted their web account after checkout started;
+        // entitlements MUST still be credited to the canonical Minecraft UUID!
+        const initiatorRow = await tx.queryOne<{
           id: string;
           handle: string;
           primary_email: string | null;
+        }>(`SELECT id, handle, primary_email FROM maple_users WHERE id = $1`, [initiatedByUserId]);
+
+        const linkedUserRow = await tx.queryOne<{user_id: string}>(
+          `SELECT user_id FROM linked_minecraft_identities WHERE minecraft_uuid = $1 AND ownership_verified = 1`,
+          [minecraftUuid],
+        );
+        affectedUserId = linkedUserRow?.user_id ?? initiatorRow?.id ?? null;
+
+        const mcEntRow = await tx.queryOne<{
+          minecraft_uuid: string;
+          current_username: string | null;
           shards_balance: number;
         }>(
-          `SELECT id, handle, primary_email, shards_balance FROM maple_users WHERE id = $1`,
-          [userId],
+          `SELECT minecraft_uuid, current_username, shards_balance
+           FROM minecraft_entitlements
+           WHERE minecraft_uuid = $1${lockClause}`,
+          [minecraftUuid],
         );
-        if (!userRow) {
-          finalStatus = 'unmatched_account';
-          errorMessage = 'Associated Maple user account no longer exists.';
-          return;
-        }
 
         const existingPayment = await tx.queryOne<{
           id: string;
@@ -1147,7 +1233,8 @@ export async function processTebexWebhook(
             product.durationDays
           ) {
             const grantRes = await applyMaplePlusGrantOnce(tx, {
-              userId,
+              minecraftUuid,
+              initiatedByUserId: initiatorRow?.id ?? null,
               planId: product.maplePlusPlanId,
               durationDays: product.durationDays,
               transactionId: txId,
@@ -1177,28 +1264,33 @@ export async function processTebexWebhook(
         const newPaymentId = `pay_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
         paymentRecordId = newPaymentId;
         const effectiveAmountCents = details.amountCents > 0 ? details.amountCents : product.priceCents;
+        const recordHandle =
+          mcEntRow?.current_username ?? initiatorRow?.handle ?? minecraftUuid.slice(0, 12);
+        const recordEmail = details.payerEmail ?? initiatorRow?.primary_email ?? null;
 
         await tx.execute(
           `INSERT INTO payment_records (
-             id, user_id, player_handle, player_email, bundle_id, bundle_name,
-             shards_amount, amount_cents, currency, provider, provider_tx_id,
+             id, user_id, minecraft_uuid, initiated_by_user_id, player_handle, player_email,
+             bundle_id, bundle_name, shards_amount, amount_cents, currency, provider, provider_tx_id,
              payer_email, payment_method, status, shards_credited, notes,
              reviewed_by_user_id, verification_source, delivery_status,
              tebex_basket_ident, tebex_package_id, tebex_recurring_reference,
              delivered_at, created_at, updated_at
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'tebex', $10, $11, $12, 'completed', $13, $14, NULL, 'tebex_webhook', 'delivered', $15, $16, $17, $18, $19, $20)`,
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'tebex', $12, $13, $14, 'completed', $15, $16, NULL, 'tebex_webhook', 'delivered', $17, $18, $19, $20, $21, $22)`,
           [
             newPaymentId,
-            userRow.id,
-            userRow.handle,
-            userRow.primary_email,
+            initiatorRow?.id ?? null,
+            minecraftUuid,
+            initiatorRow?.id ?? null,
+            recordHandle,
+            initiatorRow?.primary_email ?? null,
             product.id,
             product.name,
             product.shardsAmount,
             effectiveAmountCents,
             details.currency,
             txId,
-            details.payerEmail ?? userRow.primary_email,
+            recordEmail,
             details.paymentMethod,
             product.productType === 'shards_bundle' ? 1 : 0,
             `Verified via Tebex webhook (${eventType})`,
@@ -1220,20 +1312,21 @@ export async function processTebexWebhook(
         );
 
         if (product.productType === 'shards_bundle') {
-          const nextBalance = Number(userRow.shards_balance ?? 0) + product.shardsAmount;
+          const nextBalance = Number(mcEntRow?.shards_balance ?? 0) + product.shardsAmount;
           await tx.execute(
-            `UPDATE maple_users SET shards_balance = $1, updated_at = $2 WHERE id = $3`,
-            [nextBalance, nowIso, userRow.id],
+            `UPDATE minecraft_entitlements SET shards_balance = $1, updated_at = $2 WHERE minecraft_uuid = $3`,
+            [nextBalance, nowIso, minecraftUuid],
           );
 
           await tx.execute(
-            `INSERT INTO shards_ledger (
-               id, user_id, payment_record_id, entry_type, delta_shards, balance_after,
-               reference_id, description, created_at
-             ) VALUES ($1, $2, $3, 'tebex_purchase', $4, $5, $6, $7, $8)`,
+            `INSERT INTO minecraft_shards_ledger (
+               id, minecraft_uuid, initiated_by_user_id, payment_record_id, entry_type,
+               delta_shards, balance_after, reference_id, description, created_at
+             ) VALUES ($1, $2, $3, $4, 'tebex_purchase', $5, $6, $7, $8, $9)`,
             [
-              `sled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
-              userRow.id,
+              `mcled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+              minecraftUuid,
+              initiatorRow?.id ?? null,
               newPaymentId,
               product.shardsAmount,
               nextBalance,
@@ -1247,7 +1340,8 @@ export async function processTebexWebhook(
             eventType: 'shards_credited',
             source: 'tebex_webhook',
             actorType: 'tebex_webhook',
-            userId: userRow.id,
+            userId: initiatorRow?.id ?? userId,
+            minecraftUuid,
             paymentRecordId: newPaymentId,
             tebexTransactionId: txId,
             tebexWebhookId: webhookId,
@@ -1255,7 +1349,7 @@ export async function processTebexWebhook(
             tebexPackageId,
             amountCents: effectiveAmountCents,
             currency: details.currency,
-            details: {shardsCredited: product.shardsAmount, balanceAfter: nextBalance},
+            details: {shardsCredited: product.shardsAmount, balanceAfter: nextBalance, minecraftUuid},
             createdAt: nowIso,
           });
         } else if (
@@ -1264,7 +1358,8 @@ export async function processTebexWebhook(
           product.durationDays
         ) {
           const grantRes = await applyMaplePlusGrantOnce(tx, {
-            userId: userRow.id,
+            minecraftUuid,
+            initiatedByUserId: initiatorRow?.id ?? null,
             planId: product.maplePlusPlanId,
             durationDays: product.durationDays,
             transactionId: txId,
@@ -1278,7 +1373,8 @@ export async function processTebexWebhook(
             eventType: 'maple_plus_activated',
             source: 'tebex_webhook',
             actorType: 'tebex_webhook',
-            userId: userRow.id,
+            userId: initiatorRow?.id ?? userId,
+            minecraftUuid,
             paymentRecordId: newPaymentId,
             tebexTransactionId: txId,
             tebexWebhookId: webhookId,
@@ -1290,20 +1386,21 @@ export async function processTebexWebhook(
               planId: product.maplePlusPlanId,
               recurringReference: details.recurringReference,
               periodEndIso: grantRes.periodEndIso,
+              minecraftUuid,
             },
             createdAt: nowIso,
           });
         } else if (product.productType === 'cosmetic' && product.cosmeticId) {
           await tx.execute(
-            `INSERT INTO owned_cosmetics (
-               id, user_id, cosmetic_id, cosmetic_name, source_payment_id,
-               tebex_transaction_id, status, granted_at
-             ) VALUES ($1, $2, $3, $4, $5, $6, 'active', $7)
-             ON CONFLICT (user_id, cosmetic_id) DO UPDATE
+            `INSERT INTO minecraft_owned_cosmetics (
+               id, minecraft_uuid, cosmetic_id, cosmetic_name, kind, equipped,
+               texture_url, source_payment_id, tebex_transaction_id, status, granted_at, revoked_at
+             ) VALUES ($1, $2, $3, $4, 'cosmetic', 0, NULL, $5, $6, 'active', $7, NULL)
+             ON CONFLICT (minecraft_uuid, cosmetic_id) DO UPDATE
                SET status = 'active', revoked_at = NULL`,
             [
-              `cosm_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
-              userRow.id,
+              `mcos_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+              minecraftUuid,
               product.cosmeticId,
               product.name,
               newPaymentId,
@@ -1316,7 +1413,8 @@ export async function processTebexWebhook(
             eventType: 'cosmetic_granted',
             source: 'tebex_webhook',
             actorType: 'tebex_webhook',
-            userId: userRow.id,
+            userId: initiatorRow?.id ?? userId,
+            minecraftUuid,
             paymentRecordId: newPaymentId,
             tebexTransactionId: txId,
             tebexWebhookId: webhookId,
@@ -1324,7 +1422,7 @@ export async function processTebexWebhook(
             tebexPackageId,
             amountCents: effectiveAmountCents,
             currency: details.currency,
-            details: {cosmeticId: product.cosmeticId},
+            details: {cosmeticId: product.cosmeticId, minecraftUuid},
             createdAt: nowIso,
           });
         }
@@ -1338,12 +1436,13 @@ export async function processTebexWebhook(
 
         const sub = await tx.queryOne<{
           id: string;
-          user_id: string;
+          minecraft_uuid: string;
+          initiated_by_user_id: string | null;
           plan_id: MaplePlusPlanId;
           payment_record_id: string | null;
         }>(
-          `SELECT id, user_id, plan_id, payment_record_id
-           FROM maple_plus_subscriptions
+          `SELECT id, minecraft_uuid, initiated_by_user_id, plan_id, payment_record_id
+           FROM minecraft_maple_plus_subscriptions
            WHERE tebex_recurring_reference = $1`,
           [recurringRef],
         );
@@ -1354,22 +1453,31 @@ export async function processTebexWebhook(
           return;
         }
 
-        affectedUserId = sub.user_id;
+        const mcUuid = normalizeMinecraftUuid(sub.minecraft_uuid);
+        affectedMinecraftUuid = mcUuid;
+
+        const linkedUserRow = await tx.queryOne<{user_id: string}>(
+          `SELECT user_id FROM linked_minecraft_identities WHERE minecraft_uuid = $1 AND ownership_verified = 1`,
+          [mcUuid],
+        );
+        affectedUserId = linkedUserRow?.user_id ?? sub.initiated_by_user_id;
+
         const plan = MAPLE_PLUS_PLAN_CONFIG[sub.plan_id];
         const renewalTxId = details.transactionId ?? `ren_${webhookId}`;
-        const userRow = await tx.queryOne<{
-          id: string;
-          handle: string;
-          primary_email: string | null;
-        }>(`SELECT id, handle, primary_email FROM maple_users WHERE id = $1`, [sub.user_id]);
-        if (!userRow) {
-          finalStatus = 'unmatched_account';
-          errorMessage = 'Subscriber account not found.';
-          return;
-        }
+
+        const mcEntRow = await tx.queryOne<{current_username: string | null}>(
+          `SELECT current_username FROM minecraft_entitlements WHERE minecraft_uuid = $1`,
+          [mcUuid],
+        );
+        const userRow = sub.initiated_by_user_id
+          ? await tx.queryOne<{id: string; handle: string; primary_email: string | null}>(
+              `SELECT id, handle, primary_email FROM maple_users WHERE id = $1`,
+              [sub.initiated_by_user_id],
+            )
+          : null;
 
         const existingGrant = await tx.queryOne<{transaction_id: string}>(
-          `SELECT transaction_id FROM maple_plus_tx_grants WHERE transaction_id = $1`,
+          `SELECT transaction_id FROM minecraft_maple_plus_tx_grants WHERE transaction_id = $1`,
           [renewalTxId],
         );
         if (existingGrant) {
@@ -1383,23 +1491,25 @@ export async function processTebexWebhook(
 
         await tx.execute(
           `INSERT INTO payment_records (
-             id, user_id, player_handle, player_email, bundle_id, bundle_name,
-             shards_amount, amount_cents, currency, provider, provider_tx_id,
+             id, user_id, minecraft_uuid, initiated_by_user_id, player_handle, player_email,
+             bundle_id, bundle_name, shards_amount, amount_cents, currency, provider, provider_tx_id,
              payer_email, payment_method, status, shards_credited, notes,
              reviewed_by_user_id, verification_source, delivery_status,
              tebex_recurring_reference, delivered_at, created_at, updated_at
-           ) VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8, 'tebex', $9, $10, $11, 'completed', 0, $12, NULL, 'tebex_webhook', 'delivered', $13, $14, $15, $16)`,
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, $10, 'tebex', $11, $12, $13, 'completed', 0, $14, NULL, 'tebex_webhook', 'delivered', $15, $16, $17, $18)`,
           [
             renewPayId,
-            userRow.id,
-            userRow.handle,
-            userRow.primary_email,
+            userRow?.id ?? null,
+            mcUuid,
+            userRow?.id ?? null,
+            mcEntRow?.current_username ?? userRow?.handle ?? mcUuid.slice(0, 12),
+            userRow?.primary_email ?? null,
             `maple-plus-${plan.id}`,
             plan.bundleName,
             amountCents,
             details.currency,
             renewalTxId,
-            details.payerEmail ?? userRow.primary_email,
+            details.payerEmail ?? userRow?.primary_email ?? null,
             details.paymentMethod,
             `Maple+ renewal (${recurringRef})`,
             recurringRef,
@@ -1410,7 +1520,8 @@ export async function processTebexWebhook(
         );
 
         const grantRes = await applyMaplePlusGrantOnce(tx, {
-          userId: userRow.id,
+          minecraftUuid: mcUuid,
+          initiatedByUserId: userRow?.id ?? null,
           planId: plan.id,
           durationDays: plan.durationDays,
           transactionId: renewalTxId,
@@ -1424,14 +1535,15 @@ export async function processTebexWebhook(
           eventType: 'maple_plus_renewed',
           source: 'tebex_webhook',
           actorType: 'tebex_webhook',
-          userId: userRow.id,
+          userId: userRow?.id ?? null,
+          minecraftUuid: mcUuid,
           paymentRecordId: renewPayId,
           tebexTransactionId: renewalTxId,
           tebexWebhookId: webhookId,
           productId: `maple-plus-${plan.id}`,
           amountCents,
           currency: details.currency,
-          details: {recurringReference: recurringRef, periodEndIso: grantRes.periodEndIso},
+          details: {recurringReference: recurringRef, periodEndIso: grantRes.periodEndIso, minecraftUuid: mcUuid},
           createdAt: nowIso,
         });
       } else if (eventType === 'recurring-payment.cancellation.requested') {
@@ -1441,8 +1553,15 @@ export async function processTebexWebhook(
           errorMessage = 'Missing recurring payment reference.';
           return;
         }
-        const sub = await tx.queryOne<{id: string; user_id: string; payment_record_id: string | null}>(
-          `SELECT id, user_id, payment_record_id FROM maple_plus_subscriptions WHERE tebex_recurring_reference = $1`,
+        const sub = await tx.queryOne<{
+          id: string;
+          minecraft_uuid: string;
+          initiated_by_user_id: string | null;
+          payment_record_id: string | null;
+        }>(
+          `SELECT id, minecraft_uuid, initiated_by_user_id, payment_record_id
+           FROM minecraft_maple_plus_subscriptions
+           WHERE tebex_recurring_reference = $1`,
           [recurringRef],
         );
         if (!sub) {
@@ -1450,10 +1569,11 @@ export async function processTebexWebhook(
           errorMessage = `No subscription found for recurring reference ${recurringRef}.`;
           return;
         }
-        affectedUserId = sub.user_id;
+        affectedMinecraftUuid = sub.minecraft_uuid;
+        affectedUserId = sub.initiated_by_user_id;
         paymentRecordId = sub.payment_record_id;
         await tx.execute(
-          `UPDATE maple_plus_subscriptions
+          `UPDATE minecraft_maple_plus_subscriptions
            SET status = 'cancel_pending', cancelled_at = COALESCE(cancelled_at, $1), updated_at = $2
            WHERE id = $3 AND status = 'active'`,
           [nowIso, nowIso, sub.id],
@@ -1462,7 +1582,8 @@ export async function processTebexWebhook(
           eventType: 'maple_plus_cancel_requested',
           source: 'tebex_webhook',
           actorType: 'tebex_webhook',
-          userId: sub.user_id,
+          userId: sub.initiated_by_user_id,
+          minecraftUuid: sub.minecraft_uuid,
           paymentRecordId: sub.payment_record_id,
           tebexWebhookId: webhookId,
           details: {recurringReference: recurringRef},
@@ -1475,8 +1596,15 @@ export async function processTebexWebhook(
           errorMessage = 'Missing recurring payment reference.';
           return;
         }
-        const sub = await tx.queryOne<{id: string; user_id: string; payment_record_id: string | null}>(
-          `SELECT id, user_id, payment_record_id FROM maple_plus_subscriptions WHERE tebex_recurring_reference = $1`,
+        const sub = await tx.queryOne<{
+          id: string;
+          minecraft_uuid: string;
+          initiated_by_user_id: string | null;
+          payment_record_id: string | null;
+        }>(
+          `SELECT id, minecraft_uuid, initiated_by_user_id, payment_record_id
+           FROM minecraft_maple_plus_subscriptions
+           WHERE tebex_recurring_reference = $1`,
           [recurringRef],
         );
         if (!sub) {
@@ -1484,10 +1612,11 @@ export async function processTebexWebhook(
           errorMessage = `No subscription found for recurring reference ${recurringRef}.`;
           return;
         }
-        affectedUserId = sub.user_id;
+        affectedMinecraftUuid = sub.minecraft_uuid;
+        affectedUserId = sub.initiated_by_user_id;
         paymentRecordId = sub.payment_record_id;
         await tx.execute(
-          `UPDATE maple_plus_subscriptions
+          `UPDATE minecraft_maple_plus_subscriptions
            SET status = 'active', cancelled_at = NULL, updated_at = $1
            WHERE id = $2 AND status = 'cancel_pending'`,
           [nowIso, sub.id],
@@ -1496,7 +1625,8 @@ export async function processTebexWebhook(
           eventType: 'maple_plus_cancel_aborted',
           source: 'tebex_webhook',
           actorType: 'tebex_webhook',
-          userId: sub.user_id,
+          userId: sub.initiated_by_user_id,
+          minecraftUuid: sub.minecraft_uuid,
           paymentRecordId: sub.payment_record_id,
           tebexWebhookId: webhookId,
           details: {recurringReference: recurringRef},
@@ -1509,8 +1639,15 @@ export async function processTebexWebhook(
           errorMessage = 'Missing recurring payment reference.';
           return;
         }
-        const sub = await tx.queryOne<{id: string; user_id: string; payment_record_id: string | null}>(
-          `SELECT id, user_id, payment_record_id FROM maple_plus_subscriptions WHERE tebex_recurring_reference = $1`,
+        const sub = await tx.queryOne<{
+          id: string;
+          minecraft_uuid: string;
+          initiated_by_user_id: string | null;
+          payment_record_id: string | null;
+        }>(
+          `SELECT id, minecraft_uuid, initiated_by_user_id, payment_record_id
+           FROM minecraft_maple_plus_subscriptions
+           WHERE tebex_recurring_reference = $1`,
           [recurringRef],
         );
         if (!sub) {
@@ -1518,20 +1655,22 @@ export async function processTebexWebhook(
           errorMessage = `No subscription found for recurring reference ${recurringRef}.`;
           return;
         }
-        affectedUserId = sub.user_id;
+        affectedMinecraftUuid = sub.minecraft_uuid;
+        affectedUserId = sub.initiated_by_user_id;
         paymentRecordId = sub.payment_record_id;
         await tx.execute(
-          `UPDATE maple_plus_subscriptions
+          `UPDATE minecraft_maple_plus_subscriptions
            SET status = 'ended', ended_at = COALESCE(ended_at, $1), updated_at = $2
            WHERE id = $3`,
           [nowIso, nowIso, sub.id],
         );
-        await syncUserMaplePlusAggregate(tx, sub.user_id, nowIso);
+        await syncMinecraftMaplePlusAggregate(tx, sub.minecraft_uuid, nowIso);
         await appendFinancialAuditLog(tx, {
           eventType: 'maple_plus_ended',
           source: 'tebex_webhook',
           actorType: 'tebex_webhook',
-          userId: sub.user_id,
+          userId: sub.initiated_by_user_id,
+          minecraftUuid: sub.minecraft_uuid,
           paymentRecordId: sub.payment_record_id,
           tebexWebhookId: webhookId,
           details: {recurringReference: recurringRef},
@@ -1554,6 +1693,8 @@ export async function processTebexWebhook(
         const payments = await tx.queryAll<{
           id: string;
           user_id: string | null;
+          minecraft_uuid: string | null;
+          initiated_by_user_id: string | null;
           bundle_id: string;
           shards_amount: number;
           amount_cents: number;
@@ -1563,7 +1704,7 @@ export async function processTebexWebhook(
           delivery_status: string;
           tebex_recurring_reference: string | null;
         }>(
-          `SELECT id, user_id, bundle_id, shards_amount, amount_cents, currency,
+          `SELECT id, user_id, minecraft_uuid, initiated_by_user_id, bundle_id, shards_amount, amount_cents, currency,
                   status, shards_credited, delivery_status, tebex_recurring_reference
            FROM payment_records
            WHERE provider = 'tebex' AND provider_tx_id = $1`,
@@ -1578,14 +1719,26 @@ export async function processTebexWebhook(
 
         for (const pay of payments) {
           paymentRecordId = pay.id;
-          affectedUserId = pay.user_id;
+          let targetMcUuid = pay.minecraft_uuid ? normalizeMinecraftUuid(pay.minecraft_uuid) : null;
+          if (!targetMcUuid && (pay.user_id || pay.initiated_by_user_id)) {
+            const linked = await tx.queryOne<{minecraft_uuid: string}>(
+              `SELECT minecraft_uuid FROM linked_minecraft_identities WHERE user_id = $1 AND ownership_verified = 1`,
+              [pay.user_id ?? pay.initiated_by_user_id],
+            );
+            if (linked?.minecraft_uuid) {
+              targetMcUuid = normalizeMinecraftUuid(linked.minecraft_uuid);
+            }
+          }
+          affectedMinecraftUuid = targetMcUuid;
+          affectedUserId = pay.user_id ?? pay.initiated_by_user_id;
 
           if (eventType === 'payment.dispute.closed') {
             await appendFinancialAuditLog(tx, {
               eventType: 'dispute_closed',
               source: 'tebex_webhook',
               actorType: 'tebex_webhook',
-              userId: pay.user_id,
+              userId: affectedUserId,
+              minecraftUuid: targetMcUuid,
               paymentRecordId: pay.id,
               tebexTransactionId: txId,
               tebexWebhookId: webhookId,
@@ -1613,29 +1766,31 @@ export async function processTebexWebhook(
               [nowIso, txId],
             );
 
-            if (pay.user_id && pay.shards_amount > 0 && !pay.shards_credited) {
-              const userRow = await tx.queryOne<{shards_balance: number}>(
-                `SELECT shards_balance FROM maple_users WHERE id = $1`,
-                [pay.user_id],
+            if (targetMcUuid && pay.shards_amount > 0 && !pay.shards_credited) {
+              await ensureMinecraftEntitlementRow(tx, {minecraftUuid: targetMcUuid});
+              const mcRow = await tx.queryOne<{shards_balance: number}>(
+                `SELECT shards_balance FROM minecraft_entitlements WHERE minecraft_uuid = $1${lockClause}`,
+                [targetMcUuid],
               );
-              if (userRow) {
-                const restoredBalance = Number(userRow.shards_balance ?? 0) + pay.shards_amount;
+              if (mcRow) {
+                const restoredBalance = Number(mcRow.shards_balance ?? 0) + pay.shards_amount;
                 await tx.execute(
-                  `UPDATE maple_users SET shards_balance = $1, updated_at = $2 WHERE id = $3`,
-                  [restoredBalance, nowIso, pay.user_id],
+                  `UPDATE minecraft_entitlements SET shards_balance = $1, updated_at = $2 WHERE minecraft_uuid = $3`,
+                  [restoredBalance, nowIso, targetMcUuid],
                 );
                 await tx.execute(
                   `UPDATE payment_records SET shards_credited = 1, updated_at = $1 WHERE id = $2`,
                   [nowIso, pay.id],
                 );
                 await tx.execute(
-                  `INSERT INTO shards_ledger (
-                     id, user_id, payment_record_id, entry_type, delta_shards, balance_after,
-                     reference_id, description, created_at
-                   ) VALUES ($1, $2, $3, 'dispute_won_restore', $4, $5, $6, $7, $8)`,
+                  `INSERT INTO minecraft_shards_ledger (
+                     id, minecraft_uuid, initiated_by_user_id, payment_record_id, entry_type,
+                     delta_shards, balance_after, reference_id, description, created_at
+                   ) VALUES ($1, $2, $3, $4, 'dispute_won_restore', $5, $6, $7, $8, $9)`,
                   [
-                    `sled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
-                    pay.user_id,
+                    `mcled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+                    targetMcUuid,
+                    affectedUserId,
                     pay.id,
                     pay.shards_amount,
                     restoredBalance,
@@ -1647,23 +1802,23 @@ export async function processTebexWebhook(
               }
             }
 
-            if (pay.user_id && pay.bundle_id.startsWith('maple-plus-')) {
+            if (targetMcUuid && pay.bundle_id.startsWith('maple-plus-')) {
               await tx.execute(
-                `UPDATE maple_plus_subscriptions
+                `UPDATE minecraft_maple_plus_subscriptions
                  SET status = 'active', ended_at = NULL, updated_at = $1
                  WHERE (payment_record_id = $2 OR initial_transaction_id = $3) AND status = 'disputed'`,
                 [nowIso, pay.id, txId],
               );
               await tx.execute(
-                `UPDATE maple_plus_tx_grants SET revoked = 0, revoked_at = NULL WHERE transaction_id = $1`,
+                `UPDATE minecraft_maple_plus_tx_grants SET revoked = 0, revoked_at = NULL WHERE transaction_id = $1`,
                 [txId],
               );
-              await syncUserMaplePlusAggregate(tx, pay.user_id, nowIso);
+              await syncMinecraftMaplePlusAggregate(tx, targetMcUuid, nowIso);
             }
 
-            if (pay.user_id) {
+            if (targetMcUuid) {
               await tx.execute(
-                `UPDATE owned_cosmetics
+                `UPDATE minecraft_owned_cosmetics
                  SET status = 'active', revoked_at = NULL
                  WHERE source_payment_id = $1 AND status = 'revoked'`,
                 [pay.id],
@@ -1674,7 +1829,8 @@ export async function processTebexWebhook(
               eventType: 'dispute_won',
               source: 'tebex_webhook',
               actorType: 'tebex_webhook',
-              userId: pay.user_id,
+              userId: affectedUserId,
+              minecraftUuid: targetMcUuid,
               paymentRecordId: pay.id,
               tebexTransactionId: txId,
               tebexWebhookId: webhookId,
@@ -1724,31 +1880,32 @@ export async function processTebexWebhook(
             [targetStatus, nowIso, txId],
           );
 
-          if (pay.user_id && pay.shards_amount > 0 && wasCredited) {
-            const userRow = await tx.queryOne<{shards_balance: number}>(
-              `SELECT shards_balance FROM maple_users WHERE id = $1`,
-              [pay.user_id],
+          if (targetMcUuid && pay.shards_amount > 0 && wasCredited) {
+            const mcRow = await tx.queryOne<{shards_balance: number}>(
+              `SELECT shards_balance FROM minecraft_entitlements WHERE minecraft_uuid = $1${lockClause}`,
+              [targetMcUuid],
             );
-            if (userRow) {
-              const currentBal = Number(userRow.shards_balance ?? 0);
+            if (mcRow) {
+              const currentBal = Number(mcRow.shards_balance ?? 0);
               const nextBal = Math.max(0, currentBal - pay.shards_amount);
               const actualDelta = nextBal - currentBal;
               await tx.execute(
-                `UPDATE maple_users SET shards_balance = $1, updated_at = $2 WHERE id = $3`,
-                [nextBal, nowIso, pay.user_id],
+                `UPDATE minecraft_entitlements SET shards_balance = $1, updated_at = $2 WHERE minecraft_uuid = $3`,
+                [nextBal, nowIso, targetMcUuid],
               );
               await tx.execute(
                 `UPDATE payment_records SET shards_credited = 0, updated_at = $1 WHERE id = $2`,
                 [nowIso, pay.id],
               );
               await tx.execute(
-                `INSERT INTO shards_ledger (
-                   id, user_id, payment_record_id, entry_type, delta_shards, balance_after,
-                   reference_id, description, created_at
-                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+                `INSERT INTO minecraft_shards_ledger (
+                   id, minecraft_uuid, initiated_by_user_id, payment_record_id, entry_type,
+                   delta_shards, balance_after, reference_id, description, created_at
+                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
                 [
-                  `sled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
-                  pay.user_id,
+                  `mcled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+                  targetMcUuid,
+                  affectedUserId,
                   pay.id,
                   ledgerType,
                   actualDelta,
@@ -1761,23 +1918,23 @@ export async function processTebexWebhook(
             }
           }
 
-          if (pay.user_id && pay.bundle_id.startsWith('maple-plus-')) {
+          if (targetMcUuid && pay.bundle_id.startsWith('maple-plus-')) {
             await tx.execute(
-              `UPDATE maple_plus_subscriptions
+              `UPDATE minecraft_maple_plus_subscriptions
                SET status = $1, ended_at = COALESCE(ended_at, $2), updated_at = $2
                WHERE payment_record_id = $3 OR initial_transaction_id = $4 OR latest_transaction_id = $4`,
               [targetStatus, nowIso, pay.id, txId],
             );
             await tx.execute(
-              `UPDATE maple_plus_tx_grants SET revoked = 1, revoked_at = COALESCE(revoked_at, $1) WHERE transaction_id = $2`,
+              `UPDATE minecraft_maple_plus_tx_grants SET revoked = 1, revoked_at = COALESCE(revoked_at, $1) WHERE transaction_id = $2`,
               [nowIso, txId],
             );
-            await syncUserMaplePlusAggregate(tx, pay.user_id, nowIso);
+            await syncMinecraftMaplePlusAggregate(tx, targetMcUuid, nowIso);
           }
 
-          if (pay.user_id) {
+          if (targetMcUuid) {
             await tx.execute(
-              `UPDATE owned_cosmetics
+              `UPDATE minecraft_owned_cosmetics
                SET status = 'revoked', revoked_at = COALESCE(revoked_at, $1)
                WHERE source_payment_id = $2 AND status = 'active'`,
               [nowIso, pay.id],
@@ -1788,14 +1945,15 @@ export async function processTebexWebhook(
             eventType: auditEventType,
             source: 'tebex_webhook',
             actorType: 'tebex_webhook',
-            userId: pay.user_id,
+            userId: affectedUserId,
+            minecraftUuid: targetMcUuid,
             paymentRecordId: pay.id,
             tebexTransactionId: txId,
             tebexWebhookId: webhookId,
             productId: pay.bundle_id,
             amountCents: pay.amount_cents,
             currency: pay.currency,
-            details: {shardsReversed: wasCredited ? pay.shards_amount : 0},
+            details: {shardsReversed: wasCredited ? pay.shards_amount : 0, minecraftUuid: targetMcUuid},
             createdAt: nowIso,
           });
         }
@@ -1819,16 +1977,18 @@ export async function processTebexWebhook(
              tebex_recurring_reference = $3,
              tebex_basket_ident = $4,
              user_id = $5,
-             payment_record_id = $6,
-             error_message = $7,
-             processed_at = $8
-         WHERE webhook_id = $9`,
+             minecraft_uuid = $6,
+             payment_record_id = $7,
+             error_message = $8,
+             processed_at = $9
+         WHERE webhook_id = $10`,
         [
           finalStatus,
           details.transactionId,
           details.recurringReference,
           details.basketIdent,
           affectedUserId,
+          affectedMinecraftUuid,
           paymentRecordId,
           errorMessage,
           nowIso,
@@ -1845,6 +2005,7 @@ export async function processTebexWebhook(
         webhookId,
       },
       affectedUserId,
+      affectedMinecraftUuid,
     };
   } catch (error) {
     const errMsg = error instanceof Error ? error.message : 'Unexpected webhook processing error';

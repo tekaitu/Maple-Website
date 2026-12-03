@@ -1271,3 +1271,26 @@ export async function listPunishmentsForAccount(
   const filtered = rows.filter((r) => groupIds.has(r.link_group_id));
   return hydratePunishmentRows(db, filtered);
 }
+
+export async function listPunishmentsByMinecraftUuid(
+  db: MapleDatabase,
+  rawMinecraftUuid: string,
+): Promise<PunishmentRecordDto[]> {
+  const normalized = rawMinecraftUuid.trim().toLowerCase().replace(/-/g, '');
+  if (!/^[0-9a-f]{32}$/.test(normalized)) {
+    return [];
+  }
+  const rows = await db.queryAll<RawPunishmentRow>(
+    `SELECT * FROM maple_punishments
+     WHERE LOWER(REPLACE(COALESCE(target_minecraft_uuid, ''), '-', '')) = $1
+     ORDER BY created_at DESC
+     LIMIT 100`,
+    [normalized],
+  );
+  const hydrated = await hydratePunishmentRows(db, rows);
+  return hydrated.map((item) => ({
+    ...item,
+    targetEmail: null,
+  }));
+}
+

@@ -55,6 +55,14 @@ export function MaplePlusModal() {
       return;
     }
 
+    if (!account.linkedMinecraft?.ownershipVerifiedViaMicrosoft) {
+      setFeedback({
+        ok: false,
+        text: 'Connect your verified Minecraft: Java Edition account via Microsoft first so Maple+ binds cleanly to your Minecraft UUID.',
+      });
+      return;
+    }
+
     if (!planCheckoutAvailable) {
       setFeedback({
         ok: false,

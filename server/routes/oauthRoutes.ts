@@ -572,17 +572,32 @@ export function registerOAuthRoutes(
           redirectUri: stateCheck.redirectUri,
         });
 
-        // Linking Minecraft strictly requires verified Minecraft Java ownership
-        if (stateCheck.mode === 'link' && !outcome.minecraft.ok) {
-          if (/does not own Minecraft: Java Edition/i.test(outcome.minecraft.reason) && stateCheck.userId) {
-            const revoked = await revokeMinecraftVerification(db, {
-              userId: stateCheck.userId,
-              microsoftSubject: outcome.microsoftSubject,
-            });
-            if (revoked) {
-              await syncMapleDiscordRoles(db, config, stateCheck.userId, {
-                fetchImpl: discordFetch,
-              }).catch(() => null);
+        // Both Microsoft sign-in and linking strictly require verified Minecraft: Java Edition ownership.
+        if (!outcome.minecraft.ok) {
+          if (/does not own Minecraft: Java Edition/i.test(outcome.minecraft.reason)) {
+            if (stateCheck.userId) {
+              const revoked = await revokeMinecraftVerification(db, {
+                userId: stateCheck.userId,
+                microsoftSubject: outcome.microsoftSubject,
+              });
+              if (revoked) {
+                await syncMapleDiscordRoles(db, config, stateCheck.userId, {
+                  fetchImpl: discordFetch,
+                }).catch(() => null);
+              }
+            } else if (outcome.microsoftSubject) {
+              const existingMcLink = await db.queryOne<{user_id: string}>(
+                `SELECT user_id FROM linked_minecraft_identities WHERE microsoft_subject = $1`,
+                [outcome.microsoftSubject],
+              );
+              const revoked = await revokeMinecraftVerification(db, {
+                microsoftSubject: outcome.microsoftSubject,
+              });
+              if (revoked && existingMcLink?.user_id) {
+                await syncMapleDiscordRoles(db, config, existingMcLink.user_id, {
+                  fetchImpl: discordFetch,
+                }).catch(() => null);
+              }
             }
           }
           res
@@ -592,61 +607,8 @@ export function registerOAuthRoutes(
               renderPopupResultHtml({
                 ok: false,
                 provider: 'microsoft',
-                mode: 'link',
+                mode: stateCheck.mode,
                 error: outcome.minecraft.reason,
-              }),
-            );
-          return;
-        }
-
-        // Microsoft login without Java ownership signs into Microsoft identity ONLY, never claiming Minecraft ownership
-        if (!outcome.minecraft.ok) {
-          const msLogin = await signInWithMicrosoftIdentityOnly(db, {
-            microsoftSubject: outcome.microsoftSubject,
-            microsoftLabel: outcome.microsoftLabel,
-          });
-          if (!msLogin.ok) {
-            res
-              .status(msLogin.status)
-              .type('html')
-              .send(
-                renderPopupResultHtml({
-                  ok: false,
-                  provider: 'microsoft',
-                  mode: 'login',
-                  error: msLogin.error,
-                }),
-              );
-            return;
-          }
-
-          if (/does not own Minecraft: Java Edition/i.test(outcome.minecraft.reason)) {
-            const revoked = await revokeMinecraftVerification(db, {
-              userId: msLogin.userId,
-              microsoftSubject: outcome.microsoftSubject,
-            });
-            if (revoked) {
-              await syncMapleDiscordRoles(db, config, msLogin.userId, {
-                fetchImpl: discordFetch,
-              }).catch(() => null);
-            }
-          }
-
-          const session = await createSession(db, msLogin.userId, {
-            userAgent: req.headers['user-agent'],
-            ipAddress: req.ip,
-          });
-          setAuthCookie(req, res, config, SESSION_COOKIE_NAME, session.token, SESSION_TTL_SECONDS);
-
-          res
-            .status(200)
-            .type('html')
-            .send(
-              renderPopupResultHtml({
-                ok: true,
-                provider: 'microsoft',
-                mode: 'login',
-                notice: `Signed in with Microsoft. Minecraft Java ownership was not verified: ${outcome.minecraft.reason}`,
               }),
             );
           return;

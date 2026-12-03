@@ -100,6 +100,9 @@ export function AccountPage() {
     updateAccountHandle,
     changeAccountEmail,
     deleteOwnAccount,
+    completeMapleAccount,
+    claimLegacyEntitlements,
+    equipCosmetic,
     startOAuthFlow,
     unlinkDiscord,
     unlinkMinecraft,
@@ -176,6 +179,13 @@ export function AccountPage() {
   const [mcLookupResult, setMcLookupResult] = useState<MojangLookupResult | null>(null);
   const [mcLookupError, setMcLookupError] = useState<string | null>(null);
   const [mcLookupLoading, setMcLookupLoading] = useState(false);
+
+  const [completeHandleInput, setCompleteHandleInput] = useState('');
+  const [completeEmailInput, setCompleteEmailInput] = useState('');
+  const [completePasswordInput, setCompletePasswordInput] = useState('');
+  const [completeBusy, setCompleteBusy] = useState(false);
+  const [claimBusy, setClaimBusy] = useState(false);
+  const [cosmeticBusyId, setCosmeticBusyId] = useState<string | null>(null);
 
   const [accountPunishments, setAccountPunishments] = useState<PunishmentRecordDto[]>([]);
 
@@ -1122,6 +1132,126 @@ export function AccountPage() {
           </div>
         )}
 
+        {account.mapleAccountCompleted === false && (
+          <div className="mb-5 rounded-2xl border border-[#E25303]/30 bg-[#FFF8F3] p-5 text-xs dark:border-[#C65A24]/40 dark:bg-[#24130A]">
+            <p className="font-display text-sm font-bold text-slate-950 dark:text-white">
+              Complete Your Maple Account
+            </p>
+            <p className="mt-1 text-slate-600 dark:text-[#D2CCC6]">
+              You signed in with Microsoft. Finish configuring your Maple Account handle, email, and
+              password to unlock opening new Support Tickets. Your Minecraft purchases stay safely
+              anchored to your verified Minecraft UUID.
+            </p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setCompleteBusy(true);
+                void completeMapleAccount({
+                  handle: completeHandleInput.trim() || account.handle.replace(/^@+/, ''),
+                  email: completeEmailInput.trim() || account.email || undefined,
+                  password: completePasswordInput,
+                }).then((res) => {
+                  setCompleteBusy(false);
+                  setStatusBanner({
+                    ok: res.ok,
+                    text: res.ok
+                      ? (res.message ?? 'Maple Account completed.')
+                      : (res.error ?? 'Could not complete Maple Account.'),
+                  });
+                  if (res.ok) {
+                    setCompletePasswordInput('');
+                  }
+                });
+              }}
+              className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-4"
+            >
+              <input
+                type="text"
+                placeholder={`Handle (${account.handle.replace(/^@+/, '')})`}
+                value={completeHandleInput}
+                onChange={(e) => setCompleteHandleInput(e.target.value)}
+                className="rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+              />
+              <input
+                type="email"
+                required={!account.email}
+                placeholder={account.email ?? 'Support email address'}
+                value={completeEmailInput}
+                onChange={(e) => setCompleteEmailInput(e.target.value)}
+                className="rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+              />
+              <input
+                type="password"
+                required
+                minLength={8}
+                placeholder="Password (8+ chars & symbol)"
+                value={completePasswordInput}
+                onChange={(e) => setCompletePasswordInput(e.target.value)}
+                className="rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+              />
+              <button
+                type="submit"
+                disabled={completeBusy}
+                className="rounded-xl bg-[#E25303] px-4 py-2 font-semibold text-white hover:bg-[#C74602] disabled:opacity-60 dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+              >
+                {completeBusy ? 'Completing...' : 'Complete Account'}
+              </button>
+            </form>
+          </div>
+        )}
+
+        {account.pendingLegacyClaims && account.pendingLegacyClaims.count > 0 && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-50 p-4 text-xs text-amber-950 dark:border-amber-400/35 dark:bg-amber-950/35 dark:text-amber-100">
+            <div>
+              <p className="font-bold">
+                Pending Legacy Purchases Ready to Claim ({account.pendingLegacyClaims.count})
+              </p>
+              <p className="mt-0.5 opacity-90">
+                Preserved entitlements:{' '}
+                {account.pendingLegacyClaims.totalShards > 0
+                  ? `${account.pendingLegacyClaims.totalShards.toLocaleString()} Maple Leaf's `
+                  : ''}
+                {account.pendingLegacyClaims.hasMaplePlus ? '· Maple+ ' : ''}
+                {account.pendingLegacyClaims.cosmeticsCount > 0
+                  ? `· ${account.pendingLegacyClaims.cosmeticsCount} cosmetic(s) `
+                  : ''}
+                {account.pendingLegacyClaims.betaAccess ? '· Beta Access' : ''}
+              </p>
+            </div>
+            {account.linkedMinecraft?.ownershipVerifiedViaMicrosoft ? (
+              <button
+                type="button"
+                disabled={claimBusy}
+                onClick={() => {
+                  setClaimBusy(true);
+                  void claimLegacyEntitlements().then((res) => {
+                    setClaimBusy(false);
+                    setStatusBanner({
+                      ok: res.ok,
+                      text: res.ok
+                        ? (res.message ?? 'Claimed legacy entitlements.')
+                        : (res.error ?? 'Could not claim legacy entitlements.'),
+                    });
+                  });
+                }}
+                className="rounded-xl bg-[#E25303] px-3.5 py-2 font-semibold text-white hover:bg-[#C74602] disabled:opacity-60"
+              >
+                {claimBusy
+                  ? 'Claiming...'
+                  : `Claim to ${account.linkedMinecraft.currentUsername}`}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate('account', 'minecraft')}
+                className="rounded-xl bg-[#E25303] px-3.5 py-2 font-semibold text-white hover:bg-[#C74602]"
+              >
+                Connect Minecraft to Claim
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Signed-In Player Header */}
         <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-900/10 bg-white/95 p-5 shadow-xs sm:flex-row sm:items-center dark:border-white/[0.12] dark:bg-[#19191D]/90">
           <div className="flex items-center gap-3.5">
@@ -1471,19 +1601,37 @@ export function AccountPage() {
                     </p>
                   ) : (
                     <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {account.ownedCosmetics.map((cosmetic) => (
-                        <div
-                          key={cosmetic.cosmeticId}
-                          className="flex items-center justify-between rounded-xl border border-slate-900/10 bg-slate-50 px-3.5 py-2.5 text-xs dark:border-white/10 dark:bg-[#141416]"
-                        >
-                          <span className="font-semibold text-slate-950 dark:text-white">
-                            {cosmetic.cosmeticName}
-                          </span>
-                          <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
-                            ACTIVE
-                          </span>
-                        </div>
-                      ))}
+                      {account.ownedCosmetics.map((cosmetic) => {
+                        const isEquipped = Boolean(cosmetic.equipped);
+                        const isBusy = cosmeticBusyId === cosmetic.cosmeticId;
+                        return (
+                          <div
+                            key={cosmetic.cosmeticId}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-slate-900/10 bg-slate-50 px-3.5 py-2.5 text-xs dark:border-white/10 dark:bg-[#141416]"
+                          >
+                            <span className="font-semibold text-slate-950 dark:text-white">
+                              {cosmetic.cosmeticName}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => {
+                                setCosmeticBusyId(cosmetic.cosmeticId);
+                                void equipCosmetic(cosmetic.cosmeticId, !isEquipped).then(() => {
+                                  setCosmeticBusyId(null);
+                                });
+                              }}
+                              className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-bold transition-colors disabled:opacity-60 ${
+                                isEquipped
+                                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                  : 'border border-slate-900/15 bg-white text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]'
+                              }`}
+                            >
+                              {isBusy ? 'SAVING' : isEquipped ? 'EQUIPPED' : 'EQUIP'}
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

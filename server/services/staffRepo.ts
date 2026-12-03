@@ -3,6 +3,7 @@ import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
 import {
   cleanupUserReferencesBeforeDelete,
+  ensureMinecraftEntitlementRow,
   getAccountViewByUserId,
   isMaplePlusActive,
   isStaffRole,
@@ -13,6 +14,7 @@ import {
   type MaplePlusPlanId,
   type MapleUserRole,
 } from './accountRepo.ts';
+import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
 import {generateNextTicketNumber} from './supportRepo.ts';
 
 export type PaymentStatus = 'pending' | 'completed' | 'refunded' | 'disputed' | 'failed';
@@ -85,6 +87,8 @@ export interface StaffPlayerDetail extends StaffPlayerSummary {
 export interface StaffPaymentRecord {
   id: string;
   userId: string | null;
+  minecraftUuid: string | null;
+  initiatedByUserId: string | null;
   playerHandle: string;
   playerEmail: string | null;
   bundleId: string;
@@ -297,24 +301,33 @@ export async function getStaffOverview(db: MapleDatabase): Promise<StaffOverview
     active_players: number | string;
     suspended_players: number | string;
     banned_players: number | string;
-    beta_testers: number | string;
-    total_shards: number | string;
   }>(
     `SELECT
        COUNT(*) AS total_players,
        SUM(CASE WHEN account_status = 'active' THEN 1 ELSE 0 END) AS active_players,
        SUM(CASE WHEN account_status = 'suspended' THEN 1 ELSE 0 END) AS suspended_players,
-       SUM(CASE WHEN account_status = 'banned' THEN 1 ELSE 0 END) AS banned_players,
-       SUM(CASE WHEN beta_access = 1 THEN 1 ELSE 0 END) AS beta_testers,
-       COALESCE(SUM(shards_balance), 0) AS total_shards
+       SUM(CASE WHEN account_status = 'banned' THEN 1 ELSE 0 END) AS banned_players
      FROM maple_users`,
+  );
+
+  const mcEntAgg = await db.queryOne<{
+    beta_testers: number | string;
+    total_shards: number | string;
+    maple_plus_count: number | string;
+  }>(
+    `SELECT
+       SUM(CASE WHEN beta_access = 1 THEN 1 ELSE 0 END) AS beta_testers,
+       COALESCE(SUM(shards_balance), 0) AS total_shards,
+       SUM(CASE WHEN maple_plus = 1 AND (maple_plus_expires_at IS NULL OR maple_plus_expires_at > $1) THEN 1 ELSE 0 END) AS maple_plus_count
+     FROM minecraft_entitlements`,
+    [new Date().toISOString()],
   );
 
   const discordCount = await db.queryOne<{cnt: number | string}>(
     `SELECT COUNT(*) AS cnt FROM linked_discord_identities`,
   );
   const mcCount = await db.queryOne<{cnt: number | string}>(
-    `SELECT COUNT(*) AS cnt FROM linked_minecraft_identities`,
+    `SELECT COUNT(*) AS cnt FROM linked_minecraft_identities WHERE ownership_verified = 1`,
   );
 
   const paymentAgg = await db.queryOne<{
@@ -356,27 +369,22 @@ export async function getStaffOverview(db: MapleDatabase): Promise<StaffOverview
      FROM support_tickets`,
   );
 
-  const maplePlusCount = await db.queryOne<{cnt: number | string}>(
-    `SELECT COUNT(*) AS cnt FROM maple_users WHERE maple_plus = 1 AND (maple_plus_expires_at IS NULL OR maple_plus_expires_at > $1)`,
-    [new Date().toISOString()],
-  );
-
   return {
     totalPlayers: Number(userCounts?.total_players ?? 0),
     activePlayers: Number(userCounts?.active_players ?? 0),
     suspendedPlayers: Number(userCounts?.suspended_players ?? 0),
     bannedPlayers: Number(userCounts?.banned_players ?? 0),
-    betaTesters: Number(userCounts?.beta_testers ?? 0),
+    betaTesters: Number(mcEntAgg?.beta_testers ?? 0),
     discordLinkedCount: Number(discordCount?.cnt ?? 0),
     minecraftLinkedCount: Number(mcCount?.cnt ?? 0),
     totalPaymentsCount: Number(paymentAgg?.total_count ?? 0),
     completedPaymentsCount: Number(paymentAgg?.completed_count ?? 0),
     pendingPaymentsCount: Number(paymentAgg?.pending_count ?? 0),
     completedRevenueCents: Number(paymentAgg?.revenue_cents ?? 0),
-    totalShardsIssued: Number(userCounts?.total_shards ?? 0),
+    totalShardsIssued: Number(mcEntAgg?.total_shards ?? 0),
     openTicketsCount: Number(ticketAgg?.open_count ?? 0),
     inProgressTicketsCount: Number(ticketAgg?.in_progress_count ?? 0),
-    maplePlusSubscribersCount: Number(maplePlusCount?.cnt ?? 0),
+    maplePlusSubscribersCount: Number(mcEntAgg?.maple_plus_count ?? 0),
   };
 }
 
@@ -439,14 +447,20 @@ export async function listPlayersForStaff(
   const rows = await db.queryAll<PlayerSummaryRow>(
     `SELECT
        u.id, u.handle, u.primary_email, u.email_verified, u.role, u.account_status,
-       u.beta_access, u.maple_plus, u.maple_plus_plan_id, u.maple_plus_expires_at,
-       u.shards_balance, u.pending_shards_balance, u.created_at, u.updated_at, u.staff_note,
+       COALESCE(me.beta_access, 0) AS beta_access,
+       COALESCE(me.maple_plus, 0) AS maple_plus,
+       me.maple_plus_plan_id AS maple_plus_plan_id,
+       me.maple_plus_expires_at AS maple_plus_expires_at,
+       COALESCE(me.shards_balance, 0) AS shards_balance,
+       COALESCE(me.pending_shards_balance, 0) AS pending_shards_balance,
+       u.created_at, u.updated_at, u.staff_note,
        d.username AS discord_username, d.discord_user_id, d.guild_member_verified,
        m.current_username AS minecraft_username, m.minecraft_uuid,
        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > $1) AS active_sessions_count
      FROM maple_users u
      LEFT JOIN linked_discord_identities d ON d.user_id = u.id
-     LEFT JOIN linked_minecraft_identities m ON m.user_id = u.id
+     LEFT JOIN linked_minecraft_identities m ON m.user_id = u.id AND m.ownership_verified = 1
+     LEFT JOIN minecraft_entitlements me ON me.minecraft_uuid = m.minecraft_uuid
      ORDER BY u.created_at DESC
      LIMIT 250`,
     [nowIso],
@@ -480,14 +494,20 @@ export async function getPlayerDetailForStaff(
   const row = await db.queryOne<PlayerSummaryRow>(
     `SELECT
        u.id, u.handle, u.primary_email, u.email_verified, u.role, u.account_status,
-       u.beta_access, u.maple_plus, u.maple_plus_plan_id, u.maple_plus_expires_at,
-       u.shards_balance, u.pending_shards_balance, u.created_at, u.updated_at, u.staff_note,
+       COALESCE(me.beta_access, 0) AS beta_access,
+       COALESCE(me.maple_plus, 0) AS maple_plus,
+       me.maple_plus_plan_id AS maple_plus_plan_id,
+       me.maple_plus_expires_at AS maple_plus_expires_at,
+       COALESCE(me.shards_balance, 0) AS shards_balance,
+       COALESCE(me.pending_shards_balance, 0) AS pending_shards_balance,
+       u.created_at, u.updated_at, u.staff_note,
        d.username AS discord_username, d.discord_user_id, d.guild_member_verified,
        m.current_username AS minecraft_username, m.minecraft_uuid,
        (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > $1) AS active_sessions_count
      FROM maple_users u
      LEFT JOIN linked_discord_identities d ON d.user_id = u.id
-     LEFT JOIN linked_minecraft_identities m ON m.user_id = u.id
+     LEFT JOIN linked_minecraft_identities m ON m.user_id = u.id AND m.ownership_verified = 1
+     LEFT JOIN minecraft_entitlements me ON me.minecraft_uuid = m.minecraft_uuid
      WHERE u.id = $2`,
     [nowIso, userId],
   );
@@ -504,10 +524,20 @@ export async function getPlayerDetailForStaff(
     [userId],
   );
 
-  const paymentRows = await db.queryAll<PaymentRecordRow>(
-    `SELECT * FROM payment_records WHERE user_id = $1 ORDER BY created_at DESC LIMIT 25`,
-    [userId],
-  );
+  const verifiedUuid = row.minecraft_uuid ? normalizeMinecraftUuid(row.minecraft_uuid) : null;
+  const paymentRows = verifiedUuid
+    ? await db.queryAll<PaymentRecordRow>(
+        `SELECT * FROM payment_records
+         WHERE minecraft_uuid = $1 OR user_id = $2 OR initiated_by_user_id = $2
+         ORDER BY created_at DESC LIMIT 25`,
+        [verifiedUuid, userId],
+      )
+    : await db.queryAll<PaymentRecordRow>(
+        `SELECT * FROM payment_records
+         WHERE user_id = $1 OR initiated_by_user_id = $1
+         ORDER BY created_at DESC LIMIT 25`,
+        [userId],
+      );
 
   const ticketRows = await db.queryAll<SupportTicketRow>(
     `SELECT * FROM support_tickets WHERE user_id = $1 ORDER BY created_at DESC LIMIT 25`,
@@ -540,6 +570,7 @@ export async function updatePlayerByStaff(
     actorUserId: string;
     actorRole: MapleUserRole;
     targetUserId: string;
+    targetMinecraftUuid?: string;
     role?: MapleUserRole;
     accountStatus?: MapleAccountStatus;
     betaAccess?: boolean;
@@ -555,15 +586,9 @@ export async function updatePlayerByStaff(
     primary_email: string | null;
     role: string;
     account_status: string;
-    beta_access: number | boolean;
-    maple_plus: number | boolean;
-    maple_plus_plan_id: string | null;
-    maple_plus_expires_at: string | null;
-    shards_balance: number;
     staff_note: string | null;
   }>(
-    `SELECT id, handle, primary_email, role, account_status, beta_access,
-            maple_plus, maple_plus_plan_id, maple_plus_expires_at, shards_balance, staff_note
+    `SELECT id, handle, primary_email, role, account_status, staff_note
      FROM maple_users WHERE id = $1`,
     [params.targetUserId],
   );
@@ -595,56 +620,51 @@ export async function updatePlayerByStaff(
     return {ok: false, status: 400, error: "Maple Leaf's adjustment cannot exceed 1,000,000 per action."};
   }
 
+  const touchesMcEntitlements =
+    params.betaAccess !== undefined || params.maplePlusAction !== undefined || delta !== 0;
+
+  let targetMcUuid: string | null = null;
+  if (params.targetMinecraftUuid?.trim()) {
+    const candidate = normalizeMinecraftUuid(params.targetMinecraftUuid);
+    if (!/^[0-9a-f]{32}$/.test(candidate)) {
+      return {ok: false, status: 400, error: 'Invalid target Minecraft UUID format.'};
+    }
+    targetMcUuid = candidate;
+  } else {
+    const linkedMc = await db.queryOne<{minecraft_uuid: string; ownership_verified: number | boolean}>(
+      `SELECT minecraft_uuid, ownership_verified FROM linked_minecraft_identities WHERE user_id = $1`,
+      [target.id],
+    );
+    if (linkedMc && toBool(linkedMc.ownership_verified)) {
+      targetMcUuid = normalizeMinecraftUuid(linkedMc.minecraft_uuid);
+    }
+  }
+
+  if (touchesMcEntitlements && !targetMcUuid) {
+    return {
+      ok: false,
+      status: 400,
+      error:
+        'A verified Minecraft UUID is required before modifying Shards, Maple+, or Beta Access.',
+    };
+  }
+
   const nextRole = params.role ?? normalizeRole(target.role);
   const nextStatus = params.accountStatus ?? normalizeAccountStatus(target.account_status);
-  const nextBeta = params.betaAccess !== undefined ? (params.betaAccess ? 1 : 0) : (toBool(target.beta_access) ? 1 : 0);
   const nextNote =
     params.staffNote !== undefined
       ? (params.staffNote ? params.staffNote.trim().slice(0, 1000) : null)
       : target.staff_note;
-  const nextBalance = Math.max(0, Number(target.shards_balance ?? 0) + delta);
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
-
-  let nextMaplePlus = toBool(target.maple_plus) ? 1 : 0;
-  let nextMaplePlusPlanId = target.maple_plus_plan_id;
-  let nextMaplePlusExpiresAt = target.maple_plus_expires_at;
-  if (params.maplePlusAction === 'revoke') {
-    nextMaplePlus = 0;
-    nextMaplePlusPlanId = null;
-    nextMaplePlusExpiresAt = null;
-  } else if (
-    params.maplePlusAction === 'grant_3m' ||
-    params.maplePlusAction === 'grant_6m' ||
-    params.maplePlusAction === 'grant_12m'
-  ) {
-    const planKey = params.maplePlusAction.replace('grant_', '') as MaplePlusPlanId;
-    const plan = MAPLE_PLUS_PLAN_CONFIG[planKey];
-    const currentExpiryMs = target.maple_plus_expires_at ? Date.parse(target.maple_plus_expires_at) : 0;
-    const baseMs = Number.isFinite(currentExpiryMs) && currentExpiryMs > nowMs ? currentExpiryMs : nowMs;
-    nextMaplePlus = 1;
-    nextMaplePlusPlanId = plan.id;
-    nextMaplePlusExpiresAt = new Date(baseMs + plan.durationDays * 86_400_000).toISOString();
-  }
+  const lockClause = db.dialect === 'postgres' ? ' FOR UPDATE' : '';
 
   await db.transaction(async (tx) => {
     await tx.execute(
       `UPDATE maple_users
-       SET role = $1, account_status = $2, beta_access = $3, staff_note = $4,
-           shards_balance = $5, maple_plus = $6, maple_plus_plan_id = $7, maple_plus_expires_at = $8, updated_at = $9
-       WHERE id = $10`,
-      [
-        nextRole,
-        nextStatus,
-        nextBeta,
-        nextNote,
-        nextBalance,
-        nextMaplePlus,
-        nextMaplePlusPlanId,
-        nextMaplePlusExpiresAt,
-        nowIso,
-        target.id,
-      ],
+       SET role = $1, account_status = $2, staff_note = $3, updated_at = $4
+       WHERE id = $5`,
+      [nextRole, nextStatus, nextNote, nowIso, target.id],
     );
 
     if (nextStatus !== 'active') {
@@ -652,90 +672,159 @@ export async function updatePlayerByStaff(
         `UPDATE sessions SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL`,
         [nowIso, target.id],
       );
+      await tx.execute(
+        `UPDATE launcher_sessions
+         SET revoked_at = $1, revoke_reason = 'account_status_changed'
+         WHERE user_id = $2 AND revoked_at IS NULL`,
+        [nowIso, target.id],
+      );
     }
 
-    if (delta !== 0) {
-      const paymentId = `pay_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-      const cleanReason =
-        (params.shardsReason ?? '').trim().slice(0, 300) || 'Manual staff balance adjustment';
-      await tx.execute(
-        `INSERT INTO payment_records (
-           id, user_id, player_handle, player_email, bundle_id, bundle_name,
-           shards_amount, amount_cents, currency, provider, provider_tx_id,
-           payer_email, payment_method, status, shards_credited,
-           verification_source, delivery_status, delivered_at,
-           notes, reviewed_by_user_id, created_at, updated_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 'NONE', 'staff_adjustment', NULL, NULL, 'staff_panel', 'completed', 1, 'staff_manual', 'delivered', $8, $9, $10, $11, $12)`,
-        [
-          paymentId,
-          target.id,
-          target.handle,
-          target.primary_email,
-          delta >= 0 ? 'staff-grant' : 'staff-deduct',
-          delta >= 0 ? "Staff Maple Leaf's Grant" : "Staff Maple Leaf's Adjustment",
-          delta,
-          nowIso,
-          cleanReason,
-          params.actorUserId,
-          nowIso,
-          nowIso,
-        ],
+    if (touchesMcEntitlements && targetMcUuid) {
+      await ensureMinecraftEntitlementRow(tx, {minecraftUuid: targetMcUuid});
+      const ent = await tx.queryOne<{
+        beta_access: number | boolean;
+        maple_plus: number | boolean;
+        maple_plus_plan_id: string | null;
+        maple_plus_expires_at: string | null;
+        shards_balance: number;
+      }>(
+        `SELECT beta_access, maple_plus, maple_plus_plan_id, maple_plus_expires_at, shards_balance
+         FROM minecraft_entitlements
+         WHERE minecraft_uuid = $1${lockClause}`,
+        [targetMcUuid],
       );
-      const actualDelta = nextBalance - Number(target.shards_balance ?? 0);
+
+      const prevBalance = Number(ent?.shards_balance ?? 0);
+      const nextBalance = Math.max(0, prevBalance + delta);
+      const nextBeta = params.betaAccess !== undefined ? (params.betaAccess ? 1 : 0) : (toBool(ent?.beta_access) ? 1 : 0);
+
+      let nextMaplePlus = toBool(ent?.maple_plus) ? 1 : 0;
+      let nextMaplePlusPlanId = ent?.maple_plus_plan_id ?? null;
+      let nextMaplePlusExpiresAt = ent?.maple_plus_expires_at ?? null;
+      if (params.maplePlusAction === 'revoke') {
+        nextMaplePlus = 0;
+        nextMaplePlusPlanId = null;
+        nextMaplePlusExpiresAt = null;
+      } else if (
+        params.maplePlusAction === 'grant_3m' ||
+        params.maplePlusAction === 'grant_6m' ||
+        params.maplePlusAction === 'grant_12m'
+      ) {
+        const planKey = params.maplePlusAction.replace('grant_', '') as MaplePlusPlanId;
+        const plan = MAPLE_PLUS_PLAN_CONFIG[planKey];
+        const currentExpiryMs = ent?.maple_plus_expires_at ? Date.parse(ent.maple_plus_expires_at) : 0;
+        const baseMs = Number.isFinite(currentExpiryMs) && currentExpiryMs > nowMs ? currentExpiryMs : nowMs;
+        nextMaplePlus = 1;
+        nextMaplePlusPlanId = plan.id;
+        nextMaplePlusExpiresAt = new Date(baseMs + plan.durationDays * 86_400_000).toISOString();
+      }
+
       await tx.execute(
-        `INSERT INTO shards_ledger (
-           id, user_id, payment_record_id, entry_type, delta_shards, balance_after,
-           reference_id, description, created_at
-         ) VALUES ($1, $2, $3, 'staff_adjustment', $4, $5, $6, $7, $8)`,
+        `UPDATE minecraft_entitlements
+         SET beta_access = $1, shards_balance = $2, maple_plus = $3,
+             maple_plus_plan_id = $4, maple_plus_expires_at = $5, updated_at = $6
+         WHERE minecraft_uuid = $7`,
         [
-          `sled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
-          target.id,
-          paymentId,
-          actualDelta,
+          nextBeta,
           nextBalance,
-          paymentId,
-          cleanReason,
+          nextMaplePlus,
+          nextMaplePlusPlanId,
+          nextMaplePlusExpiresAt,
           nowIso,
+          targetMcUuid,
         ],
       );
-      await tx.execute(
-        `INSERT INTO financial_audit_logs (
-           id, event_type, source, actor_type, actor_id, user_id, payment_record_id,
-           product_id, amount_cents, currency, details_json, created_at
-         ) VALUES ($1, 'staff_shards_adjusted', 'staff_manual', 'staff', $2, $3, $4, $5, 0, 'NONE', $6, $7)`,
-        [
-          `faud_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`,
-          params.actorUserId,
-          target.id,
-          paymentId,
-          delta >= 0 ? 'staff-grant' : 'staff-deduct',
-          JSON.stringify({requestedDelta: delta, actualDelta, balanceAfter: nextBalance, reason: cleanReason}),
-          nowIso,
-        ],
-      );
-    }
 
-    if (params.maplePlusAction) {
-      await tx.execute(
-        `INSERT INTO financial_audit_logs (
-           id, event_type, source, actor_type, actor_id, user_id,
-           product_id, amount_cents, currency, details_json, created_at
-         ) VALUES ($1, $2, 'staff_manual', 'staff', $3, $4, $5, 0, 'NONE', $6, $7)`,
-        [
-          `faud_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`,
-          params.maplePlusAction === 'revoke' ? 'staff_maple_plus_revoked' : 'staff_maple_plus_granted',
-          params.actorUserId,
-          target.id,
-          nextMaplePlusPlanId ? `maple-plus-${nextMaplePlusPlanId}` : 'maple-plus',
-          JSON.stringify({
-            action: params.maplePlusAction,
-            maplePlusActive: nextMaplePlus === 1,
-            planId: nextMaplePlusPlanId,
-            expiresAtIso: nextMaplePlusExpiresAt,
-          }),
-          nowIso,
-        ],
-      );
+      if (delta !== 0) {
+        const paymentId = `pay_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        const cleanReason =
+          (params.shardsReason ?? '').trim().slice(0, 300) || 'Manual staff balance adjustment';
+        await tx.execute(
+          `INSERT INTO payment_records (
+             id, user_id, minecraft_uuid, initiated_by_user_id, player_handle, player_email,
+             bundle_id, bundle_name, shards_amount, amount_cents, currency, provider, provider_tx_id,
+             payer_email, payment_method, status, shards_credited,
+             verification_source, delivery_status, delivered_at,
+             notes, reviewed_by_user_id, created_at, updated_at
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, 'NONE', 'staff_adjustment', NULL, NULL, 'staff_panel', 'completed', 1, 'staff_manual', 'delivered', $10, $11, $12, $13, $14)`,
+          [
+            paymentId,
+            target.id,
+            targetMcUuid,
+            target.id,
+            target.handle,
+            target.primary_email,
+            delta >= 0 ? 'staff-grant' : 'staff-deduct',
+            delta >= 0 ? "Staff Maple Leaf's Grant" : "Staff Maple Leaf's Adjustment",
+            delta,
+            nowIso,
+            cleanReason,
+            params.actorUserId,
+            nowIso,
+            nowIso,
+          ],
+        );
+        const actualDelta = nextBalance - prevBalance;
+        await tx.execute(
+          `INSERT INTO minecraft_shards_ledger (
+             id, minecraft_uuid, initiated_by_user_id, payment_record_id, entry_type,
+             delta_shards, balance_after, reference_id, description, created_at
+           ) VALUES ($1, $2, $3, $4, 'staff_adjustment', $5, $6, $7, $8, $9)`,
+          [
+            `mcled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+            targetMcUuid,
+            params.actorUserId,
+            paymentId,
+            actualDelta,
+            nextBalance,
+            paymentId,
+            cleanReason,
+            nowIso,
+          ],
+        );
+        await tx.execute(
+          `INSERT INTO financial_audit_logs (
+             id, event_type, source, actor_type, actor_id, user_id, minecraft_uuid, payment_record_id,
+             product_id, amount_cents, currency, details_json, created_at
+           ) VALUES ($1, 'staff_shards_adjusted', 'staff_manual', 'staff', $2, $3, $4, $5, $6, 0, 'NONE', $7, $8)`,
+          [
+            `faud_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`,
+            params.actorUserId,
+            target.id,
+            targetMcUuid,
+            paymentId,
+            delta >= 0 ? 'staff-grant' : 'staff-deduct',
+            JSON.stringify({requestedDelta: delta, actualDelta, balanceAfter: nextBalance, reason: cleanReason, minecraftUuid: targetMcUuid}),
+            nowIso,
+          ],
+        );
+      }
+
+      if (params.maplePlusAction) {
+        await tx.execute(
+          `INSERT INTO financial_audit_logs (
+             id, event_type, source, actor_type, actor_id, user_id, minecraft_uuid,
+             product_id, amount_cents, currency, details_json, created_at
+           ) VALUES ($1, $2, 'staff_manual', 'staff', $3, $4, $5, $6, 0, 'NONE', $7, $8)`,
+          [
+            `faud_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`,
+            params.maplePlusAction === 'revoke' ? 'staff_maple_plus_revoked' : 'staff_maple_plus_granted',
+            params.actorUserId,
+            target.id,
+            targetMcUuid,
+            nextMaplePlusPlanId ? `maple-plus-${nextMaplePlusPlanId}` : 'maple-plus',
+            JSON.stringify({
+              action: params.maplePlusAction,
+              maplePlusActive: nextMaplePlus === 1,
+              planId: nextMaplePlusPlanId,
+              expiresAtIso: nextMaplePlusExpiresAt,
+              minecraftUuid: targetMcUuid,
+            }),
+            nowIso,
+          ],
+        );
+      }
     }
   });
 
@@ -753,9 +842,16 @@ export async function revokePlayerSessionsByStaff(
   ]);
   if (!exists) return {ok: false, status: 404, error: 'Player not found.'};
 
+  const nowIso = new Date().toISOString();
   await db.execute(
     `UPDATE sessions SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL`,
-    [new Date().toISOString(), targetUserId],
+    [nowIso, targetUserId],
+  );
+  await db.execute(
+    `UPDATE launcher_sessions
+     SET revoked_at = $1, revoke_reason = 'staff_revoked'
+     WHERE user_id = $2 AND revoked_at IS NULL`,
+    [nowIso, targetUserId],
   );
   return {ok: true};
 }
@@ -812,16 +908,38 @@ export async function clearPlayerShardsByStaff(
     const target = await tx.queryOne<{
       id: string;
       handle: string;
-      shards_balance: number;
     }>(
-      `SELECT id, handle, shards_balance FROM maple_users WHERE id = $1${lockClause}`,
+      `SELECT id, handle FROM maple_users WHERE id = $1${lockClause}`,
       [params.targetUserId],
     );
     if (!target) {
       return {ok: false as const, status: 404, error: 'Player not found.'};
     }
 
-    const previousBalance = Math.max(0, Number(target.shards_balance ?? 0));
+    const linkedMc = await tx.queryOne<{
+      minecraft_uuid: string;
+      ownership_verified: number | boolean;
+    }>(
+      `SELECT minecraft_uuid, ownership_verified FROM linked_minecraft_identities WHERE user_id = $1`,
+      [target.id],
+    );
+    if (!linkedMc || !toBool(linkedMc.ownership_verified)) {
+      return {
+        ok: false as const,
+        status: 400,
+        error: 'Player does not have a verified Minecraft account linked.',
+      };
+    }
+
+    const mcUuid = await ensureMinecraftEntitlementRow(tx, {
+      minecraftUuid: linkedMc.minecraft_uuid,
+    });
+    const mcEnt = await tx.queryOne<{shards_balance: number}>(
+      `SELECT shards_balance FROM minecraft_entitlements WHERE minecraft_uuid = $1${lockClause}`,
+      [mcUuid],
+    );
+
+    const previousBalance = Math.max(0, Number(mcEnt?.shards_balance ?? 0));
     const amountRemoved = previousBalance;
     const newBalance = 0;
     const nowIso = new Date().toISOString();
@@ -832,9 +950,27 @@ export async function clearPlayerShardsByStaff(
     const auditId = `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
     await tx.execute(
-      `UPDATE maple_users SET shards_balance = 0, updated_at = $1 WHERE id = $2`,
-      [nowIso, target.id],
+      `UPDATE minecraft_entitlements SET shards_balance = 0, updated_at = $1 WHERE minecraft_uuid = $2`,
+      [nowIso, mcUuid],
     );
+
+    if (amountRemoved > 0) {
+      await tx.execute(
+        `INSERT INTO minecraft_shards_ledger (
+           id, minecraft_uuid, initiated_by_user_id, payment_record_id, entry_type,
+           delta_shards, balance_after, reference_id, description, created_at
+         ) VALUES ($1, $2, $3, NULL, 'staff_adjustment', $4, 0, $5, $6, $7)`,
+        [
+          `mcled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+          mcUuid,
+          params.actorUserId,
+          -amountRemoved,
+          auditId,
+          cleanReason ?? 'Staff cleared Maple Leaf balance',
+          nowIso,
+        ],
+      );
+    }
 
     await tx.execute(
       `INSERT INTO admin_audit_logs (
@@ -922,9 +1058,8 @@ export async function deletePlayerByAdmin(
       handle: string;
       primary_email_lower: string | null;
       role: string;
-      shards_balance: number;
     }>(
-      `SELECT id, handle, primary_email_lower, role, shards_balance
+      `SELECT id, handle, primary_email_lower, role
        FROM maple_users
        WHERE id = $1${lockClause}`,
       [params.targetUserId],
@@ -952,7 +1087,15 @@ export async function deletePlayerByAdmin(
       [target.id],
     );
 
-    const previousBalance = Math.max(0, Number(target.shards_balance ?? 0));
+    const mcEntRow = await tx.queryOne<{shards_balance: number}>(
+      `SELECT me.shards_balance
+       FROM linked_minecraft_identities m
+       INNER JOIN minecraft_entitlements me ON me.minecraft_uuid = m.minecraft_uuid
+       WHERE m.user_id = $1 AND m.ownership_verified = 1`,
+      [target.id],
+    );
+
+    const previousBalance = Math.max(0, Number(mcEntRow?.shards_balance ?? 0));
     const cleanReason =
       typeof params.reason === 'string' && params.reason.trim()
         ? params.reason.trim().slice(0, 500)
@@ -980,8 +1123,8 @@ export async function deletePlayerByAdmin(
         target.handle,
         'delete_account',
         previousBalance,
-        previousBalance,
         0,
+        previousBalance,
         cleanReason,
         nowIso,
       ],
@@ -995,8 +1138,8 @@ export async function deletePlayerByAdmin(
       targetHandle: target.handle,
       actionType: 'delete_account',
       previousBalance,
-      amountRemoved: previousBalance,
-      newBalance: 0,
+      amountRemoved: 0,
+      newBalance: previousBalance,
       reason: cleanReason,
       createdAtIso: nowIso,
     };
@@ -1045,6 +1188,8 @@ export async function listAdminAuditLogsForStaff(
 interface PaymentRecordRow extends Record<string, unknown> {
   id: string;
   user_id: string | null;
+  minecraft_uuid?: string | null;
+  initiated_by_user_id?: string | null;
   player_handle: string;
   player_email: string | null;
   bundle_id: string;
@@ -1077,6 +1222,8 @@ function mapPaymentRecord(row: PaymentRecordRow): StaffPaymentRecord {
   return {
     id: row.id,
     userId: row.user_id,
+    minecraftUuid: row.minecraft_uuid ?? null,
+    initiatedByUserId: row.initiated_by_user_id ?? row.user_id ?? null,
     playerHandle: row.player_handle,
     playerEmail: row.player_email,
     bundleId: row.bundle_id,
@@ -1159,9 +1306,10 @@ export async function createPaymentRecordByStaff(
     notes?: string;
   },
 ): Promise<{ok: true; payment: StaffPaymentRecord} | {ok: false; status: number; error: string}> {
-  const ident = params.playerIdentifier.trim().replace(/^@+/, '').toLowerCase();
+  const rawIdent = params.playerIdentifier.trim();
+  const ident = rawIdent.replace(/^@+/, '').toLowerCase();
   if (!ident) {
-    return {ok: false, status: 400, error: 'Enter the player handle, email, or user ID.'};
+    return {ok: false, status: 400, error: 'Enter the player handle, email, user ID, or Minecraft UUID.'};
   }
 
   const normalizedProvider = (params.provider || 'manual_grant').trim().toLowerCase();
@@ -1180,19 +1328,59 @@ export async function createPaymentRecordByStaff(
     };
   }
 
-  const user = await db.queryOne<{
+  let user = await db.queryOne<{
     id: string;
     handle: string;
     primary_email: string | null;
-    shards_balance: number;
   }>(
-    `SELECT id, handle, primary_email, shards_balance
+    `SELECT id, handle, primary_email
      FROM maple_users
      WHERE id = $1 OR handle_lower = $2 OR primary_email_lower = $2`,
-    [params.playerIdentifier.trim(), ident],
+    [rawIdent, ident],
   );
-  if (!user) {
-    return {ok: false, status: 404, error: 'Player account not found for that handle or email.'};
+
+  let targetMcUuid: string | null = null;
+  const candidateUuid = normalizeMinecraftUuid(rawIdent);
+  if (/^[0-9a-f]{32}$/.test(candidateUuid)) {
+    const mcEnt = await db.queryOne<{minecraft_uuid: string; current_username: string | null}>(
+      `SELECT minecraft_uuid, current_username FROM minecraft_entitlements WHERE minecraft_uuid = $1`,
+      [candidateUuid],
+    );
+    const linked = await db.queryOne<{user_id: string}>(
+      `SELECT user_id FROM linked_minecraft_identities WHERE minecraft_uuid = $1 AND ownership_verified = 1`,
+      [candidateUuid],
+    );
+    if (linked) {
+      user = await db.queryOne<{id: string; handle: string; primary_email: string | null}>(
+        `SELECT id, handle, primary_email FROM maple_users WHERE id = $1`,
+        [linked.user_id],
+      );
+    }
+    if (mcEnt || linked) {
+      targetMcUuid = candidateUuid;
+    }
+  }
+
+  if (!user && !targetMcUuid) {
+    return {ok: false, status: 404, error: 'Player account not found for that handle, email, or Minecraft UUID.'};
+  }
+
+  if (!targetMcUuid && user) {
+    const linked = await db.queryOne<{minecraft_uuid: string; ownership_verified: number | boolean}>(
+      `SELECT minecraft_uuid, ownership_verified FROM linked_minecraft_identities WHERE user_id = $1`,
+      [user.id],
+    );
+    if (linked && toBool(linked.ownership_verified)) {
+      targetMcUuid = normalizeMinecraftUuid(linked.minecraft_uuid);
+    }
+  }
+
+  if (!targetMcUuid) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'A verified Minecraft UUID is required before recording Minecraft Shards payments.',
+    };
   }
 
   const shardsAmount = Math.trunc(params.shardsAmount);
@@ -1217,21 +1405,36 @@ export async function createPaymentRecordByStaff(
         : 'pending';
   const cleanBundleId = params.bundleId.trim().slice(0, 64) || 'custom-bundle';
   const cleanBundleName = params.bundleName.trim().slice(0, 80) || "Maple Leaf's Bundle";
+  const lockClause = db.dialect === 'postgres' ? ' FOR UPDATE' : '';
 
   await db.transaction(async (tx) => {
+    const normUuid = await ensureMinecraftEntitlementRow(tx, {minecraftUuid: targetMcUuid!});
+    const mcEnt = await tx.queryOne<{
+      minecraft_uuid: string;
+      current_username: string | null;
+      shards_balance: number;
+    }>(
+      `SELECT minecraft_uuid, current_username, shards_balance
+       FROM minecraft_entitlements
+       WHERE minecraft_uuid = $1${lockClause}`,
+      [normUuid],
+    );
+
     await tx.execute(
       `INSERT INTO payment_records (
-         id, user_id, player_handle, player_email, bundle_id, bundle_name,
-         shards_amount, amount_cents, currency, provider, provider_tx_id,
+         id, user_id, minecraft_uuid, initiated_by_user_id, player_handle, player_email,
+         bundle_id, bundle_name, shards_amount, amount_cents, currency, provider, provider_tx_id,
          payer_email, payment_method, status, shards_credited,
          verification_source, delivery_status, delivered_at,
          notes, reviewed_by_user_id, created_at, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'staff_manual', $16, $17, $18, $19, $20, $21)`,
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 'staff_manual', $18, $19, $20, $21, $22, $23)`,
       [
         id,
-        user.id,
-        user.handle,
-        user.primary_email,
+        user?.id ?? null,
+        normUuid,
+        user?.id ?? params.actorUserId,
+        mcEnt?.current_username ?? user?.handle ?? normUuid.slice(0, 12),
+        user?.primary_email ?? null,
         cleanBundleId,
         cleanBundleName,
         shardsAmount,
@@ -1253,21 +1456,22 @@ export async function createPaymentRecordByStaff(
     );
 
     if (shouldCredit) {
-      const currentBal = Number(user.shards_balance ?? 0);
+      const currentBal = Number(mcEnt?.shards_balance ?? 0);
       const nextBalance = Math.max(0, currentBal + shardsAmount);
       const actualDelta = nextBalance - currentBal;
       await tx.execute(
-        `UPDATE maple_users SET shards_balance = $1, updated_at = $2 WHERE id = $3`,
-        [nextBalance, nowIso, user.id],
+        `UPDATE minecraft_entitlements SET shards_balance = $1, updated_at = $2 WHERE minecraft_uuid = $3`,
+        [nextBalance, nowIso, normUuid],
       );
       await tx.execute(
-        `INSERT INTO shards_ledger (
-           id, user_id, payment_record_id, entry_type, delta_shards, balance_after,
-           reference_id, description, created_at
-         ) VALUES ($1, $2, $3, 'staff_adjustment', $4, $5, $6, $7, $8)`,
+        `INSERT INTO minecraft_shards_ledger (
+           id, minecraft_uuid, initiated_by_user_id, payment_record_id, entry_type,
+           delta_shards, balance_after, reference_id, description, created_at
+         ) VALUES ($1, $2, $3, $4, 'staff_adjustment', $5, $6, $7, $8, $9)`,
         [
-          `sled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
-          user.id,
+          `mcled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+          normUuid,
+          user?.id ?? params.actorUserId,
           id,
           actualDelta,
           nextBalance,
@@ -1280,13 +1484,14 @@ export async function createPaymentRecordByStaff(
 
     await tx.execute(
       `INSERT INTO financial_audit_logs (
-         id, event_type, source, actor_type, actor_id, user_id, payment_record_id,
+         id, event_type, source, actor_type, actor_id, user_id, minecraft_uuid, payment_record_id,
          tebex_transaction_id, product_id, amount_cents, currency, details_json, created_at
-       ) VALUES ($1, 'staff_manual_payment_created', 'staff_manual', 'staff', $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+       ) VALUES ($1, 'staff_manual_payment_created', 'staff_manual', 'staff', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
       [
         `faud_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`,
         params.actorUserId,
-        user.id,
+        user?.id ?? null,
+        normUuid,
         id,
         params.providerTxId?.trim().slice(0, 120) || null,
         cleanBundleId,
@@ -1297,6 +1502,7 @@ export async function createPaymentRecordByStaff(
           status: params.status,
           shardsAmount,
           credited: shouldCredit === 1,
+          minecraftUuid: normUuid,
         }),
         nowIso,
       ],
@@ -1334,35 +1540,57 @@ export async function updatePaymentStatusByStaff(
     };
   }
 
+  let targetMcUuid = existing.minecraft_uuid ? normalizeMinecraftUuid(existing.minecraft_uuid) : null;
+  if (!targetMcUuid && existing.user_id) {
+    const linked = await db.queryOne<{minecraft_uuid: string; ownership_verified: number | boolean}>(
+      `SELECT minecraft_uuid, ownership_verified FROM linked_minecraft_identities WHERE user_id = $1`,
+      [existing.user_id],
+    );
+    if (linked && toBool(linked.ownership_verified)) {
+      targetMcUuid = normalizeMinecraftUuid(linked.minecraft_uuid);
+    }
+  }
+
   const nowIso = new Date().toISOString();
   const wasCredited = toBool(existing.shards_credited);
   const shardsAmount = Number(existing.shards_amount ?? 0);
   const nextCredited = params.status === 'completed';
+  const lockClause = db.dialect === 'postgres' ? ' FOR UPDATE' : '';
+
+  if (shardsAmount > 0 && !wasCredited && nextCredited && !targetMcUuid) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'A verified Minecraft UUID is required to deliver Shards for this payment.',
+    };
+  }
 
   await db.transaction(async (tx) => {
     let updatedCreditFlag = wasCredited ? 1 : 0;
 
-    if (existing.user_id && shardsAmount > 0) {
-      const userRow = await tx.queryOne<{shards_balance: number}>(
-        `SELECT shards_balance FROM maple_users WHERE id = $1`,
-        [existing.user_id],
+    if (targetMcUuid && shardsAmount > 0) {
+      await ensureMinecraftEntitlementRow(tx, {minecraftUuid: targetMcUuid});
+      const mcRow = await tx.queryOne<{shards_balance: number}>(
+        `SELECT shards_balance FROM minecraft_entitlements WHERE minecraft_uuid = $1${lockClause}`,
+        [targetMcUuid],
       );
-      if (userRow) {
-        const currentBal = Number(userRow.shards_balance ?? 0);
+      if (mcRow) {
+        const currentBal = Number(mcRow.shards_balance ?? 0);
         if (!wasCredited && nextCredited) {
           const nextBal = Math.max(0, currentBal + shardsAmount);
           await tx.execute(
-            `UPDATE maple_users SET shards_balance = $1, updated_at = $2 WHERE id = $3`,
-            [nextBal, nowIso, existing.user_id],
+            `UPDATE minecraft_entitlements SET shards_balance = $1, updated_at = $2 WHERE minecraft_uuid = $3`,
+            [nextBal, nowIso, targetMcUuid],
           );
           await tx.execute(
-            `INSERT INTO shards_ledger (
-               id, user_id, payment_record_id, entry_type, delta_shards, balance_after,
-               reference_id, description, created_at
-             ) VALUES ($1, $2, $3, 'staff_adjustment', $4, $5, $6, $7, $8)`,
+            `INSERT INTO minecraft_shards_ledger (
+               id, minecraft_uuid, initiated_by_user_id, payment_record_id, entry_type,
+               delta_shards, balance_after, reference_id, description, created_at
+             ) VALUES ($1, $2, $3, $4, 'staff_adjustment', $5, $6, $7, $8, $9)`,
             [
-              `sled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
-              existing.user_id,
+              `mcled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+              targetMcUuid,
+              params.actorUserId,
               existing.id,
               nextBal - currentBal,
               nextBal,
@@ -1378,17 +1606,18 @@ export async function updatePaymentStatusByStaff(
         ) {
           const nextBal = Math.max(0, currentBal - shardsAmount);
           await tx.execute(
-            `UPDATE maple_users SET shards_balance = $1, updated_at = $2 WHERE id = $3`,
-            [nextBal, nowIso, existing.user_id],
+            `UPDATE minecraft_entitlements SET shards_balance = $1, updated_at = $2 WHERE minecraft_uuid = $3`,
+            [nextBal, nowIso, targetMcUuid],
           );
           await tx.execute(
-            `INSERT INTO shards_ledger (
-               id, user_id, payment_record_id, entry_type, delta_shards, balance_after,
-               reference_id, description, created_at
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            `INSERT INTO minecraft_shards_ledger (
+               id, minecraft_uuid, initiated_by_user_id, payment_record_id, entry_type,
+               delta_shards, balance_after, reference_id, description, created_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
             [
-              `sled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
-              existing.user_id,
+              `mcled_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+              targetMcUuid,
+              params.actorUserId,
               existing.id,
               params.status === 'refunded' ? 'refund_reversal' : 'dispute_hold',
               nextBal - currentBal,
@@ -1415,17 +1644,19 @@ export async function updatePaymentStatusByStaff(
        SET status = $1,
            shards_credited = $2,
            delivery_status = $3,
-           delivered_at = CASE WHEN $1 = 'completed' THEN COALESCE(delivered_at, $4) ELSE delivered_at END,
-           refunded_at = CASE WHEN $1 = 'refunded' THEN COALESCE(refunded_at, $4) ELSE refunded_at END,
-           disputed_at = CASE WHEN $1 = 'disputed' THEN COALESCE(disputed_at, $4) ELSE disputed_at END,
-           notes = $5,
-           reviewed_by_user_id = $6,
-           updated_at = $4
-       WHERE id = $7`,
+           minecraft_uuid = COALESCE(minecraft_uuid, $4),
+           delivered_at = CASE WHEN $1 = 'completed' THEN COALESCE(delivered_at, $5) ELSE delivered_at END,
+           refunded_at = CASE WHEN $1 = 'refunded' THEN COALESCE(refunded_at, $5) ELSE refunded_at END,
+           disputed_at = CASE WHEN $1 = 'disputed' THEN COALESCE(disputed_at, $5) ELSE disputed_at END,
+           notes = $6,
+           reviewed_by_user_id = $7,
+           updated_at = $5
+       WHERE id = $8`,
       [
         params.status,
         updatedCreditFlag,
         nextDeliveryStatus,
+        targetMcUuid,
         nowIso,
         params.notes !== undefined ? (params.notes.trim().slice(0, 500) || null) : existing.notes,
         params.actorUserId,
@@ -1435,13 +1666,14 @@ export async function updatePaymentStatusByStaff(
 
     await tx.execute(
       `INSERT INTO financial_audit_logs (
-         id, event_type, source, actor_type, actor_id, user_id, payment_record_id,
+         id, event_type, source, actor_type, actor_id, user_id, minecraft_uuid, payment_record_id,
          tebex_transaction_id, product_id, tebex_package_id, amount_cents, currency, details_json, created_at
-       ) VALUES ($1, 'staff_payment_status_changed', 'staff_panel', 'staff', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+       ) VALUES ($1, 'staff_payment_status_changed', 'staff_panel', 'staff', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [
         `faud_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`,
         params.actorUserId,
         existing.user_id,
+        targetMcUuid,
         existing.id,
         existing.provider_tx_id,
         existing.bundle_id,
@@ -1452,6 +1684,7 @@ export async function updatePaymentStatusByStaff(
           previousStatus: existing.status,
           nextStatus: params.status,
           verificationSource: existing.verification_source ?? 'staff_manual',
+          minecraftUuid: targetMcUuid,
         }),
         nowIso,
       ],
@@ -1593,11 +1826,23 @@ export async function listFinancialAuditLogsForStaff(
 export async function listOwnPaymentRecords(
   db: MapleDatabase,
   userId: string,
+  verifiedMinecraftUuid?: string | null,
 ): Promise<StaffPaymentRecord[]> {
-  const rows = await db.queryAll<PaymentRecordRow>(
-    `SELECT * FROM payment_records WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`,
-    [userId],
-  );
+  const normUuid = verifiedMinecraftUuid ? normalizeMinecraftUuid(verifiedMinecraftUuid) : null;
+  const rows =
+    normUuid && /^[0-9a-f]{32}$/.test(normUuid)
+      ? await db.queryAll<PaymentRecordRow>(
+          `SELECT * FROM payment_records
+           WHERE minecraft_uuid = $1
+           ORDER BY created_at DESC LIMIT 50`,
+          [normUuid],
+        )
+      : await db.queryAll<PaymentRecordRow>(
+          `SELECT * FROM payment_records
+           WHERE (user_id = $1 OR initiated_by_user_id = $1) AND minecraft_uuid IS NULL
+           ORDER BY created_at DESC LIMIT 50`,
+          [userId],
+        );
   return rows.map(mapPaymentRecord);
 }
 
@@ -1656,11 +1901,31 @@ export async function createSupportTicketRecord(
 
   await db.transaction(async (tx) => {
     const allocated = await generateNextTicketNumber(tx);
+    let verifiedMcUuid: string | null = null;
+    let verifiedMcUsername: string | null = null;
+    if (input.userId) {
+      const mcLink = await tx.queryOne<{
+        minecraft_uuid: string;
+        current_username: string;
+        ownership_verified: number | boolean;
+      }>(
+        `SELECT minecraft_uuid, current_username, ownership_verified
+         FROM linked_minecraft_identities
+         WHERE user_id = $1`,
+        [input.userId],
+      );
+      if (mcLink && toBool(mcLink.ownership_verified)) {
+        verifiedMcUuid = normalizeMinecraftUuid(mcLink.minecraft_uuid);
+        verifiedMcUsername = mcLink.current_username;
+      }
+    }
+
     await tx.execute(
       `INSERT INTO support_tickets (
          id, ticket_code, ticket_number, user_id, sender_name, sender_email, category, category_slug, subject, message,
-         status, workflow_status, priority, email_delivered, assigned_staff_id, staff_reply_note, created_at, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'open', 'new', 'normal', $11, NULL, NULL, $12, $13)`,
+         status, workflow_status, priority, email_delivered, assigned_staff_id, staff_reply_note,
+         customer_minecraft_uuid, customer_minecraft_username, created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'open', 'new', 'normal', $11, NULL, NULL, $12, $13, $14, $15)`,
       [
         id,
         allocated.ticketCode,
@@ -1673,6 +1938,8 @@ export async function createSupportTicketRecord(
         input.subject.trim().slice(0, 140),
         input.message.trim().slice(0, 4000),
         input.emailDelivered ? 1 : 0,
+        verifiedMcUuid,
+        verifiedMcUsername,
         nowIso,
         nowIso,
       ],

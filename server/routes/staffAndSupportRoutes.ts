@@ -9,7 +9,11 @@ import {
   type MapleAccountStatus,
   type MapleUserRole,
 } from '../services/accountRepo.ts';
-import {removeMapleDiscordRoles, syncMapleDiscordRoles} from '../services/discordOAuth.ts';
+import {
+  removeMapleDiscordRoles,
+  syncMapleDiscordRoles,
+  syncMapleDiscordRolesByMinecraftUuid,
+} from '../services/discordOAuth.ts';
 import {sendSupportReplyEmail, sendSupportTicketEmail} from '../services/mailer.ts';
 import {
   addPunishmentEvidence,
@@ -58,7 +62,11 @@ import {
 } from '../services/staffRepo.ts';
 import {SESSION_COOKIE_NAME} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
-import {createRequireSessionMiddleware, type AuthedRequest} from './authRoutes.ts';
+import {
+  createRequireCompletedMapleAccountMiddleware,
+  createRequireSessionMiddleware,
+  type AuthedRequest,
+} from './authRoutes.ts';
 
 export interface SupportMailerHooks {
   sendSupportTicket?: typeof sendSupportTicketEmail;
@@ -139,6 +147,7 @@ export function registerStaffAndSupportRoutes(
   const sendReplyEmail = deps.supportMailerHooks?.sendSupportReply ?? sendSupportReplyEmail;
 
   const requireSession = createRequireSessionMiddleware(db);
+  const requireCompletedMapleAccount = createRequireCompletedMapleAccountMiddleware();
 
   const requireStaff = (req: AuthedRequest, res: Response, next: NextFunction): void => {
     const account = req.mapleSession?.account;
@@ -155,12 +164,13 @@ export function registerStaffAndSupportRoutes(
     keyPrefix: 'maple-support',
   });
 
-  // Authenticated Support submission (guests rejected with 401)
+  // Authenticated Support submission (guests rejected with 401; incomplete Maple Accounts rejected with 403)
   app.post(
     '/api/v1/support/tickets',
     csrfMiddleware,
     supportRateLimit,
     requireSession,
+    requireCompletedMapleAccount,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as {
@@ -395,6 +405,7 @@ export function registerStaffAndSupportRoutes(
           staffNote?: unknown;
           shardsDelta?: unknown;
           shardsReason?: unknown;
+          targetMinecraftUuid?: unknown;
         };
 
         const allowedRoles: MapleUserRole[] = ['player', 'moderator', 'staff', 'admin'];
@@ -422,6 +433,8 @@ export function registerStaffAndSupportRoutes(
           actorUserId: req.mapleSession!.userId,
           actorRole: req.mapleSession!.account.role,
           targetUserId: paramStr(req.params.userId),
+          targetMinecraftUuid:
+            typeof body.targetMinecraftUuid === 'string' ? body.targetMinecraftUuid : undefined,
           role,
           accountStatus,
           betaAccess: typeof body.betaAccess === 'boolean' ? body.betaAccess : undefined,
@@ -439,8 +452,16 @@ export function registerStaffAndSupportRoutes(
           return;
         }
 
-        if (maplePlusAction && result.player.discordUserId) {
-          await syncMapleDiscordRoles(db, config, result.player.id).catch(() => null);
+        if (maplePlusAction) {
+          if (result.player.minecraftUuid) {
+            await syncMapleDiscordRolesByMinecraftUuid(
+              db,
+              config,
+              result.player.minecraftUuid,
+            ).catch(() => null);
+          } else if (result.player.discordUserId) {
+            await syncMapleDiscordRoles(db, config, result.player.id).catch(() => null);
+          }
         }
 
         res.json({player: result.player});

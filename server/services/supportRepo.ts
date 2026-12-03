@@ -1306,21 +1306,24 @@ export async function createFullSupportTicket(
     const allocated = await generateNextTicketNumber(tx);
     ticketCode = allocated.ticketCode;
 
+    const verifiedMcUuid =
+      account.linkedMinecraft?.ownershipVerifiedViaMicrosoft ? account.linkedMinecraft.minecraftUuid : null;
+
     await tx.execute(
       `INSERT INTO support_tickets (
         id, ticket_code, ticket_number, user_id, sender_name, sender_email, category, category_slug,
         subcategory_id, subcategory_name, subject, message, status, workflow_status,
         priority, email_delivered, assigned_staff_id, assigned_team_id, assigned_agent_id,
-        customer_minecraft_username, customer_maple_handle, dynamic_fields_json, tags_json,
+        customer_minecraft_username, customer_minecraft_uuid, customer_maple_handle, dynamic_fields_json, tags_json,
         escalated, inactivity_stage, csat_cancelled, last_customer_reply_at, last_public_activity_at,
         created_at, updated_at
       ) VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8,
         $9, $10, $11, $12, 'open', 'new',
         $13, 0, NULL, $14, NULL,
-        $15, $16, $17, '[]',
-        0, 0, 0, $18, $19,
-        $20, $21
+        $15, $16, $17, $18, '[]',
+        0, 0, 0, $19, $20,
+        $21, $22
       )`,
       [
         ticketId,
@@ -1338,6 +1341,7 @@ export async function createFullSupportTicket(
         priority,
         assignedTeamId,
         account.linkedMinecraft?.currentUsername ?? null,
+        verifiedMcUuid,
         account.handle,
         JSON.stringify(dynamicFields),
         nowIso,
@@ -2736,7 +2740,10 @@ export async function getCustomerProfileForAgent(db: MapleDatabase, customerUser
   const account = await getAccountViewByUserId(db, customerUserId);
   if (!account) return null;
 
-  const [tickets, notes, tagRow, csatRows, purchases, cosmetics] = await Promise.all([
+  const verifiedMcUuid =
+    account.linkedMinecraft?.ownershipVerifiedViaMicrosoft ? account.linkedMinecraft.minecraftUuid : null;
+
+  const [tickets, notes, tagRow, csatRows, purchases, uuidCosmetics, legacyCosmetics] = await Promise.all([
     db.queryAll<TicketRow>(
       `SELECT * FROM support_tickets WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`,
       [customerUserId],
@@ -2780,12 +2787,32 @@ export async function getCustomerProfileForAgent(db: MapleDatabase, customerUser
       delivery_status: string;
       created_at: string;
     }>(
-      `SELECT id, bundle_id, bundle_name, shards_amount, amount_cents, currency, provider, provider_tx_id, status, delivery_status, created_at
-       FROM payment_records
-       WHERE user_id = $1
-       ORDER BY created_at DESC LIMIT 25`,
-      [customerUserId],
+      verifiedMcUuid
+        ? `SELECT id, bundle_id, bundle_name, shards_amount, amount_cents, currency, provider, provider_tx_id, status, delivery_status, created_at
+           FROM payment_records
+           WHERE minecraft_uuid = $1 OR user_id = $2 OR initiated_by_user_id = $2
+           ORDER BY created_at DESC LIMIT 25`
+        : `SELECT id, bundle_id, bundle_name, shards_amount, amount_cents, currency, provider, provider_tx_id, status, delivery_status, created_at
+           FROM payment_records
+           WHERE user_id = $1 OR initiated_by_user_id = $1
+           ORDER BY created_at DESC LIMIT 25`,
+      verifiedMcUuid ? [verifiedMcUuid, customerUserId] : [customerUserId],
     ),
+    verifiedMcUuid
+      ? db.queryAll<{
+          id: string;
+          cosmetic_id: string;
+          cosmetic_name: string;
+          source_payment_id: string | null;
+          granted_at: string;
+        }>(
+          `SELECT id, cosmetic_id, cosmetic_name, source_payment_id, granted_at
+           FROM minecraft_owned_cosmetics
+           WHERE minecraft_uuid = $1
+           ORDER BY granted_at DESC LIMIT 50`,
+          [verifiedMcUuid],
+        )
+      : Promise.resolve([]),
     db.queryAll<{
       id: string;
       cosmetic_id: string;
@@ -2800,6 +2827,13 @@ export async function getCustomerProfileForAgent(db: MapleDatabase, customerUser
       [customerUserId],
     ),
   ]);
+
+  const seenCosmeticIds = new Set<string>();
+  const cosmetics = [...uuidCosmetics, ...legacyCosmetics].filter((cos) => {
+    if (seenCosmeticIds.has(cos.cosmetic_id)) return false;
+    seenCosmeticIds.add(cos.cosmetic_id);
+    return true;
+  });
 
   const mappedTickets = tickets.map((t) => ({
     id: t.id,

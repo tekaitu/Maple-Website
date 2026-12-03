@@ -5,9 +5,12 @@ import type {MapleDatabase} from '../db/client.ts';
 import {
   changeAccountEmail,
   changeOrSetEmailPassword,
+  claimLegacyEntitlementsForUser,
+  completeMapleAccount,
   createPasswordResetRequest,
   createSession,
   deleteOwnAccount,
+  equipCosmeticForMinecraftUuid,
   issueEmailVerification,
   loginWithEmail,
   registerWithEmail,
@@ -84,6 +87,27 @@ export function createRequireSessionMiddleware(db: MapleDatabase) {
   };
 }
 
+export function createRequireCompletedMapleAccountMiddleware() {
+  return (req: AuthedRequest, res: Response, next: NextFunction): void => {
+    const account = req.mapleSession?.account;
+    if (!account) {
+      res
+        .status(401)
+        .json({error: 'Authentication required. Please sign in to your Maple Account.'});
+      return;
+    }
+    if (!account.mapleAccountCompleted) {
+      res.status(403).json({
+        code: 'MAPLE_ACCOUNT_INCOMPLETE',
+        error:
+          'Complete your Maple Account (add an email and password in Account Settings) before opening new Support Tickets.',
+      });
+      return;
+    }
+    next();
+  };
+}
+
 export function registerAuthAndAccountRoutes(
   app: Express,
   deps: {
@@ -114,7 +138,13 @@ export function registerAuthAndAccountRoutes(
         clearAuthCookie(req, res, config, SESSION_COOKIE_NAME);
       }
 
-      const payments = session ? await listOwnPaymentRecords(db, session.userId) : [];
+      const verifiedMcUuid =
+        session?.account.linkedMinecraft?.ownershipVerifiedViaMicrosoft
+          ? session.account.linkedMinecraft.minecraftUuid
+          : null;
+      const payments = session
+        ? await listOwnPaymentRecords(db, session.userId, verifiedMcUuid)
+        : [];
       const [tebexCapabilities, supportStaff] = await Promise.all([
         getStoreCatalogCapabilities(db, config),
         resolveSupportStaffContext(db, session?.account),
@@ -587,6 +617,138 @@ export function registerAuthAndAccountRoutes(
       } catch (error) {
         console.error('Account self-delete error:', error);
         res.status(500).json({error: 'Unable to delete account.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/account/complete',
+    csrfMiddleware,
+    authRateLimit,
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {
+          handle?: unknown;
+          email?: unknown;
+          password?: unknown;
+        };
+        const result = await completeMapleAccount(db, {
+          userId: req.mapleSession!.userId,
+          handle: typeof body.handle === 'string' ? body.handle : undefined,
+          email: typeof body.email === 'string' ? body.email : '',
+          password: typeof body.password === 'string' ? body.password : '',
+          staffEmails: config.staff.emails,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+
+        let emailSent = false;
+        if (result.verificationToken && result.account.email) {
+          try {
+            const mailRes = await sendVerifyMail(config, {
+              to: result.account.email,
+              handle: result.account.handle,
+              token: result.verificationToken,
+              baseUrl: resolveRequestBaseUrl(req, config),
+            });
+            emailSent = mailRes.sent;
+          } catch (err) {
+            console.warn('[Maple Auth] Completion verification email failed:', err);
+          }
+        }
+
+        res.json({
+          ok: true,
+          account: result.account,
+          emailSent,
+          message: emailSent
+            ? 'Maple Account completed. Check your inbox to verify your email address.'
+            : 'Maple Account completed. You can now open Support Tickets and manage full account settings.',
+        });
+      } catch (error) {
+        console.error('Complete Maple Account error:', error);
+        res.status(500).json({error: 'Unable to complete Maple Account.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/account/claims/legacy',
+    csrfMiddleware,
+    authRateLimit,
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const claimed = await claimLegacyEntitlementsForUser(db, req.mapleSession!.userId);
+        if (!claimed.ok) {
+          res.status(claimed.status).json({error: claimed.error});
+          return;
+        }
+
+        if (claimed.claimedCount > 0) {
+          await syncMapleDiscordRoles(db, config, req.mapleSession!.userId, {
+            fetchImpl: discordFetch,
+          }).catch(() => null);
+        }
+
+        res.json({
+          ok: true,
+          claimedCount: claimed.claimedCount,
+          minecraftUuid: claimed.minecraftUuid,
+          account: claimed.account,
+          message:
+            claimed.claimedCount > 0
+              ? `Claimed ${claimed.claimedCount} legacy entitlement(s) onto Minecraft UUID ${claimed.minecraftUuid}.`
+              : 'No pending legacy entitlements found to claim.',
+        });
+      } catch (error) {
+        console.error('Legacy entitlement claim error:', error);
+        res.status(500).json({error: 'Unable to claim legacy entitlements.'});
+      }
+    },
+  );
+
+  app.patch(
+    '/api/v1/account/cosmetics/equip',
+    csrfMiddleware,
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const account = req.mapleSession!.account;
+        if (!account.linkedMinecraft?.ownershipVerifiedViaMicrosoft) {
+          res.status(403).json({
+            error: 'Link and verify a Minecraft: Java Edition account before managing cosmetics.',
+          });
+          return;
+        }
+        const body = (req.body ?? {}) as {cosmeticId?: unknown; equipped?: unknown};
+        const cosmeticId = typeof body.cosmeticId === 'string' ? body.cosmeticId.trim() : '';
+        if (!cosmeticId) {
+          res.status(400).json({error: 'cosmeticId is required.'});
+          return;
+        }
+        const equipped = body.equipped !== false;
+        const equipRes = await equipCosmeticForMinecraftUuid(
+          db,
+          account.linkedMinecraft.minecraftUuid,
+          cosmeticId,
+          equipped,
+        );
+        if (!equipRes.ok) {
+          res.status(equipRes.status).json({error: equipRes.error});
+          return;
+        }
+        const refreshed = await resolveSession(
+          db,
+          req.cookies?.[SESSION_COOKIE_NAME] as string | undefined,
+        );
+        res.json({ok: true, account: refreshed?.account ?? account});
+      } catch (error) {
+        console.error('Cosmetic equip error:', error);
+        res.status(500).json({error: 'Unable to update cosmetic equip state.'});
       }
     },
   );

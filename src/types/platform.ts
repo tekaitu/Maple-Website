@@ -113,6 +113,8 @@ export interface MapleAccount {
   handle: string;
   email: string | null;
   emailVerified: boolean;
+  mapleAccountCompleted?: boolean;
+  mapleAccountCompletedAtIso?: string | null;
   role: MapleUserRole;
   accountStatus: MapleAccountStatus;
   betaAccess: boolean;
@@ -129,8 +131,19 @@ export interface MapleAccount {
   ownedCosmetics?: {
     cosmeticId: string;
     cosmeticName: string;
+    kind?: string;
+    equipped?: boolean;
+    textureUrl?: string | null;
     grantedAtIso: string;
   }[];
+  pendingLegacyClaims?: {
+    count: number;
+    totalShards: number;
+    totalPendingShards: number;
+    hasMaplePlus: boolean;
+    betaAccess: boolean;
+    cosmeticsCount: number;
+  };
 }
 
 export interface SupportAccessSummary {

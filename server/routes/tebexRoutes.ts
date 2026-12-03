@@ -1,7 +1,10 @@
 import type {Express, NextFunction, Request, Response} from 'express';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
-import {syncMapleDiscordRoles} from '../services/discordOAuth.ts';
+import {
+  syncMapleDiscordRoles,
+  syncMapleDiscordRolesByMinecraftUuid,
+} from '../services/discordOAuth.ts';
 import {
   createTebexCheckoutSession,
   getCheckoutSessionStatusForUser,
@@ -194,7 +197,11 @@ export function registerTebexRoutes(
         sourceIp: extractClientIp(req),
       });
 
-      if (result.affectedUserId) {
+      if (result.affectedMinecraftUuid) {
+        await syncMapleDiscordRolesByMinecraftUuid(db, config, result.affectedMinecraftUuid, {
+          fetchImpl: discordFetch,
+        }).catch(() => null);
+      } else if (result.affectedUserId) {
         await syncMapleDiscordRoles(db, config, result.affectedUserId, {
           fetchImpl: discordFetch,
         }).catch(() => null);

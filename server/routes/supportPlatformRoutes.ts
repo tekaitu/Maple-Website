@@ -76,7 +76,11 @@ import {
 } from '../services/supportRepo.ts';
 import {SESSION_COOKIE_NAME} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
-import {createRequireSessionMiddleware, type AuthedRequest} from './authRoutes.ts';
+import {
+  createRequireCompletedMapleAccountMiddleware,
+  createRequireSessionMiddleware,
+  type AuthedRequest,
+} from './authRoutes.ts';
 
 interface SupportAuthedRequest extends AuthedRequest {
   supportStaff?: ResolvedSupportStaffContext;
@@ -106,6 +110,7 @@ export function registerSupportPlatformRoutes(
 ): void {
   const {config, db, csrfMiddleware, supportTemplateHooks} = deps;
   const requireSession = createRequireSessionMiddleware(db);
+  const requireCompletedMapleAccount = createRequireCompletedMapleAccountMiddleware();
 
   const requireSupportStaff = async (
     req: SupportAuthedRequest,
@@ -371,6 +376,7 @@ export function registerSupportPlatformRoutes(
     csrfMiddleware,
     ticketCreateLimit,
     requireSession,
+    requireCompletedMapleAccount,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as {

@@ -24,7 +24,7 @@ interface NewTicketWizardProps {
 }
 
 export function NewTicketWizard({config}: NewTicketWizardProps) {
-  const {account, isLoadingAuth, navigate, navigateSupport} = usePlatform();
+  const {account, isLoadingAuth, completeMapleAccount, navigate, navigateSupport} = usePlatform();
 
   const initialCategoryFromQuery = useMemo(() => {
     try {
@@ -47,11 +47,18 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [completeHandle, setCompleteHandle] = useState('');
+  const [completeEmail, setCompleteEmail] = useState('');
+  const [completePassword, setCompletePassword] = useState('');
+  const [completingAccount, setCompletingAccount] = useState(false);
+  const [completeError, setCompleteError] = useState<string | null>(null);
 
   useEffect(() => {
     if (account) {
       setSenderName((prev) => prev || account.handle);
       setSenderEmail((prev) => prev || account.email || '');
+      setCompleteHandle((prev) => prev || account.handle.replace(/^@+/, ''));
+      setCompleteEmail((prev) => prev || account.email || '');
     }
   }, [account]);
 
@@ -134,6 +141,113 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
             <span>Back to Help Center</span>
           </button>
         </div>
+      </div>
+    );
+  }
+
+  const handleCompleteMapleAccount = async (e: FormEvent) => {
+    e.preventDefault();
+    setCompleteError(null);
+    setCompletingAccount(true);
+    const res = await completeMapleAccount({
+      handle: completeHandle.trim() || undefined,
+      email: completeEmail.trim(),
+      password: completePassword,
+    });
+    setCompletingAccount(false);
+    if (!res.ok) {
+      setCompleteError(res.error ?? 'Could not complete your Maple Account.');
+      return;
+    }
+    setCompletePassword('');
+  };
+
+  if (account.mapleAccountCompleted === false) {
+    return (
+      <div className="mx-auto max-w-xl rounded-2xl border border-slate-900/10 bg-white/95 p-7 dark:border-[#302A27] dark:bg-[#19191D]">
+        <div className="flex items-start gap-3">
+          <ShieldCheck className="mt-0.5 h-7 w-7 shrink-0 text-[#E25303] dark:text-[#F09A5A]" />
+          <div>
+            <h1 className="font-display text-xl font-bold text-slate-950 dark:text-[#F5F3F1]">
+              Complete Your Maple Account to Open New Tickets
+            </h1>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
+              You signed in with Microsoft. Complete your Maple Account profile with a reply email
+              and password so our support team can securely verify your Maple identity and notify
+              you of replies. Your Help Center browsing and existing tickets remain available.
+            </p>
+          </div>
+        </div>
+
+        {completeError && (
+          <div className="mt-4 flex items-start gap-2 rounded-xl border border-red-500/35 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:bg-red-950/45 dark:text-red-300">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{completeError}</span>
+          </div>
+        )}
+
+        <form onSubmit={(e) => void handleCompleteMapleAccount(e)} className="mt-5 space-y-3.5">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+              Maple Handle
+            </label>
+            <input
+              type="text"
+              required
+              minLength={3}
+              maxLength={24}
+              value={completeHandle}
+              onChange={(e) => setCompleteHandle(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+              Support &amp; Account Email
+            </label>
+            <input
+              type="email"
+              required
+              value={completeEmail}
+              onChange={(e) => setCompleteEmail(e.target.value)}
+              placeholder="you@example.com"
+              className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+              Account Password
+            </label>
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={completePassword}
+              onChange={(e) => setCompletePassword(e.target.value)}
+              placeholder="At least 8 characters + 1 special symbol"
+              className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => navigateSupport()}
+              className="rounded-xl border border-slate-900/12 bg-white px-4 py-2 text-xs font-semibold text-slate-700 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6]"
+            >
+              Back to Help Center
+            </button>
+            <button
+              type="submit"
+              disabled={completingAccount}
+              className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-60 dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+            >
+              {completingAccount ? 'Completing Account…' : 'Complete Maple Account & Continue'}
+            </button>
+          </div>
+        </form>
       </div>
     );
   }

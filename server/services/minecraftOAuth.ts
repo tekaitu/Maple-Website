@@ -189,6 +189,68 @@ export async function exchangeMicrosoftCodeForToken(
   };
 }
 
+export function normalizeMinecraftUuid(raw: string): string {
+  return raw.trim().toLowerCase().replace(/-/g, '');
+}
+
+export async function verifyMinecraftAccessTokenWithMojang(
+  minecraftAccessToken: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<MinecraftVerificationOutcome> {
+  const token = minecraftAccessToken.trim();
+  if (token.length < 6) {
+    return {ok: false, reason: 'A valid Minecraft Services access token is required.'};
+  }
+
+  const profileRes = await fetchImpl('https://api.minecraftservices.com/minecraft/profile', {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(10000),
+  });
+
+  if (profileRes.status === 401 || profileRes.status === 403) {
+    return {
+      ok: false,
+      reason: 'Minecraft Services token is invalid or expired. Sign in with Microsoft again.',
+    };
+  }
+
+  if (profileRes.status === 404) {
+    return {
+      ok: false,
+      reason:
+        'This Microsoft account does not own Minecraft: Java Edition (no Mojang Java profile found).',
+    };
+  }
+
+  const profileData = (await profileRes.json().catch(() => ({}))) as MinecraftProfileResponse;
+  const normalizedUuid = profileData.id ? normalizeMinecraftUuid(profileData.id) : '';
+  if (!profileRes.ok || !/^[0-9a-f]{32}$/.test(normalizedUuid) || !profileData.name) {
+    return {
+      ok: false,
+      reason:
+        profileData.errorMessage || 'Could not verify Minecraft: Java Edition profile ownership.',
+    };
+  }
+
+  const activeSkin =
+    profileData.skins?.find((s) => s.state === 'ACTIVE') ?? profileData.skins?.[0];
+  const skinVariant = activeSkin?.variant?.toLowerCase() === 'slim' ? 'slim' : 'classic';
+  const skinUrl = `https://mc-heads.net/avatar/${encodeURIComponent(normalizedUuid)}/96`;
+
+  return {
+    ok: true,
+    profile: {
+      minecraftUuid: normalizedUuid,
+      username: profileData.name,
+      skinUrl,
+      skinVariant,
+    },
+  };
+}
+
 async function verifyMinecraftJavaOwnershipWithContext(
   microsoftAccessToken: string,
 ): Promise<{outcome: MinecraftVerificationOutcome; xblUhs: string | null}> {
@@ -281,51 +343,9 @@ async function verifyMinecraftJavaOwnershipWithContext(
   }
 
   // 4. Verify live Minecraft: Java Edition profile ownership
-  const profileRes = await fetch('https://api.minecraftservices.com/minecraft/profile', {
-    headers: {
-      Authorization: `Bearer ${mcAuthData.access_token}`,
-    },
-    signal: AbortSignal.timeout(10000),
-  });
-
-  if (profileRes.status === 404) {
-    return {
-      outcome: {
-        ok: false,
-        reason:
-          'This Microsoft account does not own Minecraft: Java Edition (no Mojang Java profile found).',
-      },
-      xblUhs: xstsUhs,
-    };
-  }
-
-  const profileData = (await profileRes.json().catch(() => ({}))) as MinecraftProfileResponse;
-  if (!profileRes.ok || !profileData.id || !profileData.name) {
-    return {
-      outcome: {
-        ok: false,
-        reason:
-          profileData.errorMessage || 'Could not verify Minecraft: Java Edition profile ownership.',
-      },
-      xblUhs: xstsUhs,
-    };
-  }
-
-  const activeSkin =
-    profileData.skins?.find((s) => s.state === 'ACTIVE') ?? profileData.skins?.[0];
-  const skinVariant = activeSkin?.variant?.toLowerCase() === 'slim' ? 'slim' : 'classic';
-  const skinUrl = `https://mc-heads.net/avatar/${encodeURIComponent(profileData.id)}/96`;
-
+  const outcome = await verifyMinecraftAccessTokenWithMojang(mcAuthData.access_token);
   return {
-    outcome: {
-      ok: true,
-      profile: {
-        minecraftUuid: profileData.id,
-        username: profileData.name,
-        skinUrl,
-        skinVariant,
-      },
-    },
+    outcome,
     xblUhs: xstsUhs,
   };
 }

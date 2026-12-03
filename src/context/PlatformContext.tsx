@@ -108,6 +108,13 @@ interface PlatformContextValue {
   updateAccountHandle: (nextHandle: string) => Promise<AuthResult>;
   changeAccountEmail: (input: {newEmail: string; currentPassword?: string}) => Promise<AuthResult>;
   deleteOwnAccount: (input: {confirmText: string; currentPassword?: string}) => Promise<AuthResult>;
+  completeMapleAccount: (input: {
+    handle?: string;
+    email?: string;
+    password?: string;
+  }) => Promise<AuthResult>;
+  claimLegacyEntitlements: () => Promise<AuthResult>;
+  equipCosmetic: (cosmeticId: string, equipped: boolean) => Promise<AuthResult>;
   startOAuthFlow: (provider: 'discord' | 'microsoft', mode: 'login' | 'link') => Promise<AuthResult>;
   unlinkDiscord: () => Promise<AuthResult>;
   unlinkMinecraft: () => Promise<AuthResult>;
@@ -755,6 +762,66 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     return {ok: true, message: 'Microsoft / Minecraft identity disconnected.'};
   }, []);
 
+  const completeMapleAccount = useCallback(
+    async (input: {handle?: string; email?: string; password?: string}): Promise<AuthResult> => {
+      const res = await mapleApiRequest<{
+        account?: MapleAccount;
+        message?: string;
+        emailSent?: boolean;
+      }>('/api/v1/account/complete', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+      if (!res.ok || !res.data.account) {
+        return {ok: false, error: res.data.error ?? 'Could not complete Maple Account setup.'};
+      }
+      setAccount(res.data.account);
+      return {
+        ok: true,
+        message: res.data.message ?? 'Maple Account completed.',
+        emailSent: res.data.emailSent,
+      };
+    },
+    [],
+  );
+
+  const claimLegacyEntitlements = useCallback(async (): Promise<AuthResult> => {
+    const res = await mapleApiRequest<{
+      account?: MapleAccount;
+      claimedCount?: number;
+      message?: string;
+    }>('/api/v1/account/claims/legacy', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    if (!res.ok || !res.data.account) {
+      return {ok: false, error: res.data.error ?? 'Could not claim legacy purchases.'};
+    }
+    setAccount(res.data.account);
+    return {
+      ok: true,
+      message: res.data.message ?? 'Legacy purchases claimed to your verified Minecraft UUID.',
+    };
+  }, []);
+
+  const equipCosmetic = useCallback(
+    async (cosmeticId: string, equipped: boolean): Promise<AuthResult> => {
+      const res = await mapleApiRequest<{account?: MapleAccount}>(
+        '/api/v1/account/cosmetics/equip',
+        {
+          method: 'PATCH',
+          body: JSON.stringify({cosmeticId, equipped}),
+        },
+      );
+      if (!res.ok || !res.data.account) {
+        return {ok: false, error: res.data.error ?? 'Could not update cosmetic equip state.'};
+      }
+      setAccount(res.data.account);
+      return {ok: true};
+    },
+    [],
+  );
+
   const createDiscordLinkCode = useCallback(async () => {
     const res = await mapleApiRequest<DiscordLinkCodeResult>('/api/v1/discord/link-code', {
       method: 'POST',
@@ -913,6 +980,9 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       updateAccountHandle,
       changeAccountEmail,
       deleteOwnAccount,
+      completeMapleAccount,
+      claimLegacyEntitlements,
+      equipCosmetic,
       startOAuthFlow,
       unlinkDiscord,
       unlinkMinecraft,
@@ -958,6 +1028,9 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       updateAccountHandle,
       changeAccountEmail,
       deleteOwnAccount,
+      completeMapleAccount,
+      claimLegacyEntitlements,
+      equipCosmetic,
       startOAuthFlow,
       unlinkDiscord,
       unlinkMinecraft,

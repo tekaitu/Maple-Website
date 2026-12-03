@@ -22,6 +22,7 @@ export interface CreateMapleAppOptions {
   oauthOverrides?: OAuthProviderOverrides;
   discordFetch?: typeof fetch;
   tebexFetch?: typeof fetch;
+  minecraftFetch?: typeof fetch;
 }
 
 export async function createMapleApp(options: CreateMapleAppOptions = {}): Promise<{
@@ -38,6 +39,7 @@ export async function createMapleApp(options: CreateMapleAppOptions = {}): Promi
     oauthOverrides: options.oauthOverrides,
     discordFetch: options.discordFetch,
     tebexFetch: options.tebexFetch,
+    minecraftFetch: options.minecraftFetch,
   });
 
   if (!options.skipFrontend) {

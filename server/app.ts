@@ -11,6 +11,7 @@ import {registerAuthAndAccountRoutes} from './routes/authRoutes.ts';
 import type {MailerHooks} from './routes/authRoutes.ts';
 import {registerDiscordBotRoutes} from './routes/discordBotRoutes.ts';
 import type {RawBodyRequest} from './routes/discordBotRoutes.ts';
+import {registerLauncherRoutes} from './routes/launcherRoutes.ts';
 import {registerOAuthRoutes} from './routes/oauthRoutes.ts';
 import type {OAuthProviderOverrides} from './routes/oauthRoutes.ts';
 import {registerStaffAndSupportRoutes} from './routes/staffAndSupportRoutes.ts';
@@ -33,6 +34,7 @@ export interface CreateMapleApiOptions {
   oauthOverrides?: OAuthProviderOverrides;
   discordFetch?: typeof fetch;
   tebexFetch?: typeof fetch;
+  minecraftFetch?: typeof fetch;
 }
 
 export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Promise<{
@@ -141,6 +143,12 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     csrfMiddleware,
     tebexFetch: options.tebexFetch,
     discordFetch: options.discordFetch,
+  });
+  registerLauncherRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
+    minecraftFetch: options.minecraftFetch,
   });
 
   return {app, config, db};

@@ -10,6 +10,7 @@ import {loadServerConfig, normalizeMicrosoftScope} from '../server/config/env.ts
 import type {ServerConfig} from '../server/config/env.ts';
 import {createDatabase} from '../server/db/client.ts';
 import {runMigrations} from '../server/db/migrations.ts';
+import {linkOrSignInWithMicrosoftAndMinecraft} from '../server/services/accountRepo.ts';
 import {
   DISCORD_SLASH_COMMANDS,
   registerDiscordSlashCommands,
@@ -869,14 +870,12 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         msJar,
         `/api/auth/microsoft/callback?code=ms_only&state=${encodeURIComponent(st)}`,
       );
-      assert.equal(cb.status, 200);
-      assert.match(cb.text, /Minecraft Java ownership was not verified/i);
+      assert.equal(cb.status, 400);
+      assert.match(cb.text, /Minecraft Java|does not own Minecraft/i);
 
       const me = await apiFetch(u, msJar, '/api/v1/auth/me');
-      const acct = me.json.account as Record<string, unknown>;
-      assert.equal(acct.linkedMinecraft, null);
-      const authProviders = acct.authProviders as {provider: string}[];
-      assert.equal(authProviders.some((p) => p.provider === 'microsoft'), true);
+      assert.equal(me.status, 200);
+      assert.equal(me.json.account, null);
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
       await msOnlyDb.close();
@@ -1045,6 +1044,18 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       });
       assert.equal(adminReg.status, 201);
       assert.equal((adminReg.json.account as {role: string}).role, 'admin');
+
+      // Link verified Minecraft identity to TargetPlayer (canonical UUID entitlement owner)
+      const mcLinkTarget = await linkOrSignInWithMicrosoftAndMinecraft(opsDb, {
+        mode: 'link',
+        sessionUserId: targetUserId,
+        microsoftSubject: 'ms-sub-target-19',
+        minecraftUuid: '11111111111111111111111111111119',
+        username: 'TargetPlayer',
+        skinUrl: 'https://mc-heads.net/avatar/11111111111111111111111111111119/96',
+        skinVariant: 'classic',
+      });
+      assert.equal(mcLinkTarget.ok, true);
 
       // Staff records payment & verifies balance auto-credited, then refunds & verifies balance restored
       const payCreate = await apiFetch(u, adminJar, '/api/v1/staff/payments', {
@@ -1886,6 +1897,17 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         body: JSON.stringify({token: capturedVerifyToken}),
       });
       assert.equal(verEmailRes.status, 200);
+      const slashUserId = (verEmailRes.json.account as {id: string}).id;
+      const mcLinkSlash = await linkOrSignInWithMicrosoftAndMinecraft(botDb, {
+        mode: 'link',
+        sessionUserId: slashUserId,
+        microsoftSubject: 'ms-sub-slash-24',
+        minecraftUuid: '24242424242424242424242424242424',
+        username: 'SlashPlayer',
+        skinUrl: 'https://mc-heads.net/avatar/24242424242424242424242424242424/96',
+        skinVariant: 'classic',
+      });
+      assert.equal(mcLinkSlash.ok, true);
 
       const adminJar = new CookieJar();
       await apiFetch(u, adminJar, '/api/v1/auth/register', {
@@ -2335,6 +2357,16 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     });
     assert.equal(playerReg.status, 201);
     const targetUserId = (playerReg.json.account as {id: string}).id;
+    const mcLinkWallet = await linkOrSignInWithMicrosoftAndMinecraft(db, {
+      mode: 'link',
+      sessionUserId: targetUserId,
+      microsoftSubject: 'ms-sub-wallet-26',
+      minecraftUuid: '26262626262626262626262626262626',
+      username: 'TargetWalletUser',
+      skinUrl: 'https://mc-heads.net/avatar/26262626262626262626262626262626/96',
+      skinVariant: 'classic',
+    });
+    assert.equal(mcLinkWallet.ok, true);
 
     const grantRes = await apiFetch(baseUrl, adminJar, '/api/v1/staff/payments', {
       method: 'POST',
@@ -2777,6 +2809,17 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         completedPaymentsCount: number;
       };
 
+      const mcLink29 = await linkOrSignInWithMicrosoftAndMinecraft(db, {
+        mode: 'link',
+        sessionUserId: playerUserId,
+        microsoftSubject: 'ms-sub-normal-29',
+        minecraftUuid: '29292929292929292929292929292929',
+        username: 'NormalPlayer',
+        skinUrl: 'https://mc-heads.net/avatar/29292929292929292929292929292929/96',
+        skinVariant: 'classic',
+      });
+      assert.equal(mcLink29.ok, true);
+
       const staffGrantPlus = await apiFetch(
         url,
         rootJar,
@@ -3038,6 +3081,24 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         body: JSON.stringify({productId: 'bundle-3000'}),
       });
       assert.equal(unmappedRes.status, 503);
+
+      // Unverified buyer cannot start Tebex checkout (403), then succeeds once MC Java ownership is verified
+      const unlinkedCheckout = await apiFetch(url, buyerJar, '/api/v1/store/checkout', {
+        method: 'POST',
+        body: JSON.stringify({productId: 'bundle-1200'}),
+      });
+      assert.equal(unlinkedCheckout.status, 403);
+
+      const buyerMcLink = await linkOrSignInWithMicrosoftAndMinecraft(db, {
+        mode: 'link',
+        sessionUserId: buyerId,
+        microsoftSubject: 'ms-sub-buyer-30',
+        minecraftUuid: '30303030303030303030303030303030',
+        username: 'TebexBuyer',
+        skinUrl: 'https://mc-heads.net/avatar/30303030303030303030303030303030/96',
+        skinVariant: 'classic',
+      });
+      assert.equal(buyerMcLink.ok, true);
 
       // 3. Valid Headless API basket creation for bundle-1200
       const shardCheckout = await apiFetch(url, buyerJar, '/api/v1/store/checkout', {
@@ -3412,6 +3473,17 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         }),
       });
       assert.equal(regRes.status, 201);
+      const buyer4Id = (regRes.json.account as {id: string}).id;
+      const buyer4McLink = await linkOrSignInWithMicrosoftAndMinecraft(db, {
+        mode: 'link',
+        sessionUserId: buyer4Id,
+        microsoftSubject: 'ms-sub-buyer-31',
+        minecraftUuid: '31313131313131313131313131313131',
+        username: 'ShardsBuyer4',
+        skinUrl: 'https://mc-heads.net/avatar/31313131313131313131313131313131/96',
+        skinVariant: 'classic',
+      });
+      assert.equal(buyer4McLink.ok, true);
 
       // 3. Each bundle creates a real Tebex checkout URL with the exact mapped package ID and grants 0 shards pre-webhook
       let expectedTotalShards = 0;
