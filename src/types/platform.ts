@@ -160,13 +160,66 @@ export interface SupportAccessSummary {
 }
 
 export type PunishmentType = 'warning' | 'mute' | 'kick' | 'temp_ban' | 'perm_ban';
-export type PunishmentPlatform = 'discord' | 'client' | 'website';
+export type PunishmentPlatform = 'discord' | 'client' | 'website' | 'support';
 export type PunishmentStatus = 'active' | 'expired' | 'revoked' | 'appealed';
+export type PunishmentEvidenceType =
+  | 'file'
+  | 'image'
+  | 'text'
+  | 'video'
+  | 'link'
+  | 'log'
+  | 'url'
+  | 'note';
+
+export interface PunishmentEscalationStep {
+  offenseNumber: number;
+  punishmentType: PunishmentType;
+  durationMinutes: number | null;
+  label: string;
+}
+
+export interface PunishmentReasonDto {
+  id: string;
+  platform: PunishmentPlatform;
+  label: string;
+  description: string;
+  escalationSteps: PunishmentEscalationStep[];
+  sortOrder: number;
+  isActive: boolean;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+export interface EscalationPreviewResult {
+  reasonId: string;
+  reasonLabel: string;
+  platform: PunishmentPlatform;
+  priorOffensesCount: number;
+  nextOffenseNumber: number;
+  recommendedPunishmentType: PunishmentType;
+  recommendedDurationMinutes: number | null;
+  recommendedLabel: string;
+  matchedStep: PunishmentEscalationStep | null;
+}
+
+export interface PunishmentTargetCandidate {
+  userId: string | null;
+  handle: string | null;
+  email: string | null;
+  accountStatus: string | null;
+  discordId: string | null;
+  discordUsername: string | null;
+  minecraftUuid: string | null;
+  minecraftUsername: string | null;
+  existingLinkGroupId?: string | null;
+  priorPunishmentsCount: number;
+}
 
 export interface PunishmentEvidenceDto {
   id: string;
   punishmentId: string;
-  evidenceType: 'image' | 'log' | 'url' | 'note';
+  evidenceType: PunishmentEvidenceType;
   title: string;
   url: string | null;
   note: string | null;
@@ -192,6 +245,8 @@ export interface PunishmentRecordDto {
   targetMinecraftUsername: string | null;
   punishmentType: PunishmentType;
   platform: PunishmentPlatform;
+  reasonId: string | null;
+  offenseNumber: number;
   reasons: string[];
   reasonText: string;
   durationMinutes: number | null;

@@ -1,4 +1,5 @@
 import type {MapleDatabase} from '../db/client.ts';
+import {SEEDED_AGENT_PFP_ICONS} from '../db/migrations.ts';
 import {DEFAULT_SUPPORT_ROLES} from './supportRbac.ts';
 
 export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
@@ -533,9 +534,9 @@ export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
       id: 'tpl_agent_public_reply',
       key: 'agent_public_reply',
       name: 'Public Agent Reply',
-      description: 'Sent to the customer when an agent posts a public reply. Text above {{reply_message}} renders above the gray reply box, {{reply_message}} renders inside the gray box with agent details, and {{button}} places the action button anywhere.',
+      description: 'Compact reply email without buttons. Text above {{reply_message}} renders above the gray reply box, and {{reply_message}} renders inside the gray box with the agent PFP, name, team, and UTC time at the bottom.',
       subject: 'Re: [Maple Support · {{ticket_id}}] {{ticket_subject}}',
-      body: 'Hello {{customer_name}},\n\nYour support request ({{ticket_id}}) has received a new reply from {{agent_name}} on Maple Support.\n\n{{reply_message}}\n\nNeed to add more details? Click the button below to view your ticket and respond.\n\n{{button}}',
+      body: 'Hello {{customer_name}},\n\nYou have a new reply on your ticket ({{ticket_id}}):\n\n{{reply_message}}\n\nReply directly to this email if you need anything else.',
     },
     {
       id: 'tpl_ticket_solved',
@@ -612,12 +613,14 @@ export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
     );
   }
 
-  await db.execute(
-    `INSERT INTO support_agent_icons (id, name, mime_type, content_base64, image_url, is_active, created_by_user_id, created_at, updated_at)
-     VALUES ($1, $2, 'image/png', NULL, $3, 1, NULL, $4, $4)
-     ON CONFLICT (id) DO NOTHING`,
-    ['icon_maple_mascot', 'Maple Mascot', '/assets/aistudio/image_efa849ab.png', nowIso],
-  );
+  for (const icon of SEEDED_AGENT_PFP_ICONS) {
+    await db.execute(
+      `INSERT INTO support_agent_icons (id, name, mime_type, content_base64, image_url, is_active, created_by_user_id, created_at, updated_at)
+       VALUES ($1, $2, 'image/png', NULL, $3, 1, NULL, $4, $4)
+       ON CONFLICT (id) DO NOTHING`,
+      [icon.id, icon.name, icon.imageUrl, nowIso],
+    );
+  }
 
   const kbCategories = [
     {

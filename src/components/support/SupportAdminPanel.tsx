@@ -2827,14 +2827,14 @@ export function SupportAdminPanel({
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-[#A5A09B]">
                         <Lock className="h-3.5 w-3.5 text-[#C65A24]" />
-                        Gray Message Box · <span className="font-mono text-[#C65A24]">{'{{reply_message}}'}</span>
+                        Compact Gray Reply Box · <span className="font-mono text-[#C65A24]">{'{{reply_message}}'}</span>
                       </span>
                       <span className="text-[11px] font-medium text-slate-500 dark:text-[#8E8983]">
-                        Locked to agent reply only
+                        No CTA buttons · Compact width
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
-                      Automatically renders the gray card with the agent&apos;s selected icon, first name, team, UTC time, and public reply (with auto-signature). Place {'{{button}}'} anywhere above or below to position the action CTA button.
+                      Renders the agent&apos;s public reply inside a gray box with their PFP avatar, first name, support team, and UTC time placed at the end of the gray box. Reply emails stay compact and never show action buttons.
                     </p>
                   </div>
                   <div>
@@ -2849,7 +2849,7 @@ export function SupportAdminPanel({
                         setTplReplyBelow(nextBelow);
                         setTplBody(composeReplyTemplate(tplReplyAbove, nextBelow));
                       }}
-                      placeholder="Need to add more details? Click the button below to view your ticket and respond."
+                      placeholder="Reply directly to this email if you need anything else."
                       className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 p-3 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
                     />
                   </div>

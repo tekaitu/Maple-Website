@@ -59,7 +59,7 @@ export function PriorityBadge({priority}: {priority: TicketPriority}) {
   );
 }
 
-export const MAPLE_SUPPORT_LOGO_URL = '/assets/aistudio/image_efa849ab.png';
+export const MAPLE_SUPPORT_LOGO_URL = '/assets/aistudio/cirrus-logo.png';
 
 export function AgentIconAvatar({
   iconUrl,
@@ -73,12 +73,15 @@ export function AgentIconAvatar({
   const cleanName = name.replace(/^@+/, '').trim() || 'M';
   const initial = cleanName.charAt(0).toUpperCase();
   const dimClass = size === 'md' ? 'h-9 w-9 text-xs' : 'h-6 w-6 text-[10px]';
+  const isBrandLogoMark = iconUrl === MAPLE_SUPPORT_LOGO_URL;
   if (iconUrl) {
     return (
       <img
         src={iconUrl}
         alt={cleanName}
-        className={`${dimClass} shrink-0 rounded-lg border border-slate-900/10 object-cover dark:border-[#302A27]`}
+        className={`${dimClass} shrink-0 rounded-lg border border-slate-900/10 ${
+          isBrandLogoMark ? 'bg-[#1D0902] object-contain p-1' : 'object-cover'
+        } dark:border-[#302A27]`}
       />
     );
   }

@@ -6,6 +6,7 @@ import {resolveSession} from '../services/accountRepo.ts';
 import {
   createPunishment,
   listPunishments,
+  normalizePunishmentEvidenceType,
   normalizePunishmentPlatform,
   normalizePunishmentType,
   type EvidenceInput,
@@ -71,13 +72,7 @@ function parseDiscordPunishmentEvidences(raw: unknown): EvidenceInput[] {
   for (const item of raw.slice(0, 10)) {
     if (!item || typeof item !== 'object') continue;
     const obj = item as Record<string, unknown>;
-    const evType =
-      obj.evidenceType === 'image' ||
-      obj.evidenceType === 'log' ||
-      obj.evidenceType === 'url' ||
-      obj.evidenceType === 'note'
-        ? obj.evidenceType
-        : null;
+    const evType = normalizePunishmentEvidenceType(obj.evidenceType);
     if (!evType) continue;
     results.push({
       evidenceType: evType,
@@ -236,12 +231,15 @@ export function registerDiscordBotRoutes(
       const body = (req.body ?? {}) as {
         targetIdentifier?: unknown;
         targetUserId?: unknown;
+        targetEmail?: unknown;
         targetDiscordId?: unknown;
         targetDiscordUsername?: unknown;
         targetMinecraftUuid?: unknown;
         targetMinecraftUsername?: unknown;
         punishmentType?: unknown;
         platform?: unknown;
+        reasonId?: unknown;
+        useEscalation?: unknown;
         reasons?: unknown;
         reasonText?: unknown;
         durationMinutes?: unknown;
@@ -250,8 +248,9 @@ export function registerDiscordBotRoutes(
       };
       const punishmentType = normalizePunishmentType(body.punishmentType);
       const platform = normalizePunishmentPlatform(body.platform ?? 'discord');
-      if (!punishmentType || !platform) {
-        res.status(400).json({error: 'Valid punishmentType and platform are required.'});
+      const reasonId = typeof body.reasonId === 'string' && body.reasonId.trim() ? body.reasonId.trim() : null;
+      if ((!punishmentType && !reasonId) || !platform) {
+        res.status(400).json({error: 'Valid punishmentType (or reasonId) and platform are required.'});
         return;
       }
       const actorHandle =
@@ -265,6 +264,7 @@ export function registerDiscordBotRoutes(
           targetIdentifier:
             typeof body.targetIdentifier === 'string' ? body.targetIdentifier : undefined,
           targetUserId: typeof body.targetUserId === 'string' ? body.targetUserId : null,
+          targetEmail: typeof body.targetEmail === 'string' ? body.targetEmail : null,
           targetDiscordId: typeof body.targetDiscordId === 'string' ? body.targetDiscordId : null,
           targetDiscordUsername:
             typeof body.targetDiscordUsername === 'string' ? body.targetDiscordUsername : null,
@@ -274,6 +274,8 @@ export function registerDiscordBotRoutes(
             typeof body.targetMinecraftUsername === 'string' ? body.targetMinecraftUsername : null,
           punishmentType,
           platform,
+          reasonId,
+          useEscalation: body.useEscalation !== false,
           reasons: Array.isArray(body.reasons)
             ? body.reasons.filter((r): r is string => typeof r === 'string')
             : [],

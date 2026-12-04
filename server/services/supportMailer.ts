@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
 import {
@@ -136,30 +138,83 @@ async function resolveInlineAgentIconAttachment(
 ): Promise<{cidUrl: string; attachment: EmailInlineAttachment} | null> {
   if (!iconUrlOrId) return null;
   const iconMatch = iconUrlOrId.match(/\/api\/v1\/support\/icons\/([^/?#]+)\/image/);
-  const iconId = iconMatch ? decodeURIComponent(iconMatch[1]) : iconUrlOrId.startsWith('icon_') ? iconUrlOrId : null;
-  if (!iconId) return null;
+  const iconId = iconMatch
+    ? decodeURIComponent(iconMatch[1])
+    : iconUrlOrId.startsWith('icon_')
+      ? iconUrlOrId
+      : null;
 
-  const row = await db
-    .queryOne<{mime_type: string; content_base64: string | null}>(
-      `SELECT mime_type, content_base64 FROM support_agent_icons WHERE id = $1`,
-      [iconId],
-    )
-    .catch(() => null);
-  if (!row?.content_base64) return null;
+  let localAssetPathHint: string | null = null;
+  if (iconId) {
+    const row = await db
+      .queryOne<{mime_type: string; content_base64: string | null; image_url: string | null}>(
+        `SELECT mime_type, content_base64, image_url FROM support_agent_icons WHERE id = $1`,
+        [iconId],
+      )
+      .catch(() => null);
+    if (row?.content_base64) {
+      const buf = Buffer.from(row.content_base64, 'base64');
+      if (buf.length > 0) {
+        const ext =
+          row.mime_type === 'image/jpeg'
+            ? 'jpg'
+            : row.mime_type === 'image/webp'
+              ? 'webp'
+              : row.mime_type === 'image/gif'
+                ? 'gif'
+                : 'png';
+        const cid = 'maple-agent-icon@mapleclient.net';
+        return {
+          cidUrl: `cid:${cid}`,
+          attachment: {
+            filename: `agent-icon.${ext}`,
+            content: buf,
+            cid,
+            contentType: row.mime_type || 'image/png',
+          },
+        };
+      }
+    }
+    if (row?.image_url) {
+      localAssetPathHint = row.image_url;
+    }
+  } else {
+    localAssetPathHint = iconUrlOrId;
+  }
 
-  const buf = Buffer.from(row.content_base64, 'base64');
-  if (!buf.length) return null;
-  const ext = row.mime_type === 'image/jpeg' ? 'jpg' : row.mime_type === 'image/webp' ? 'webp' : row.mime_type === 'image/gif' ? 'gif' : 'png';
-  const cid = 'maple-agent-icon@mapleclient.net';
-  return {
-    cidUrl: `cid:${cid}`,
-    attachment: {
-      filename: `agent-icon.${ext}`,
-      content: buf,
-      cid,
-      contentType: row.mime_type || 'image/png',
-    },
-  };
+  if (localAssetPathHint) {
+    const assetMatch = localAssetPathHint.match(/\/assets\/aistudio\/([a-zA-Z0-9._-]+\.(?:png|jpg|jpeg|webp|gif))/i);
+    if (assetMatch) {
+      const safeFile = path.basename(assetMatch[1]);
+      const fullPath = path.resolve(process.cwd(), 'public', 'assets', 'aistudio', safeFile);
+      const rootDir = path.resolve(process.cwd(), 'public', 'assets', 'aistudio');
+      if (fullPath.startsWith(rootDir + path.sep) && fs.existsSync(fullPath)) {
+        const buf = fs.readFileSync(fullPath);
+        if (buf.length > 0) {
+          const lower = safeFile.toLowerCase();
+          const mimeType = lower.endsWith('.webp')
+            ? 'image/webp'
+            : lower.endsWith('.jpg') || lower.endsWith('.jpeg')
+              ? 'image/jpeg'
+              : lower.endsWith('.gif')
+                ? 'image/gif'
+                : 'image/png';
+          const cid = 'maple-agent-icon@mapleclient.net';
+          return {
+            cidUrl: `cid:${cid}`,
+            attachment: {
+              filename: safeFile,
+              content: buf,
+              cid,
+              contentType: mimeType,
+            },
+          };
+        }
+      }
+    }
+  }
+
+  return null;
 }
 
 export async function sendSupportTemplateEmail(
@@ -297,28 +352,33 @@ export async function sendSupportTemplateEmail(
     let aboveText = '';
     let belowText = '';
     if (bodyTpl.trim() === '{{reply_message}}' || !replyMarkerMatch) {
-      const defaultIntro = cleanAgentName
-        ? `Your support request (${params.ticketId}) has received a new reply from ${cleanAgentName} on Maple Support.`
-        : `Your support request (${params.ticketId}) has received a new reply from our support team.`;
-      aboveText = `Hello ${cleanRecipientName},\n\n${defaultIntro}`;
+      aboveText = `Hello ${cleanRecipientName},\n\nYou have a new reply on your ticket (${params.ticketId}):`;
     } else {
-      const aboveRaw = bodyTpl.slice(0, replyMarkerMatch.index);
+      const aboveRaw = bodyTpl.slice(0, replyMarkerMatch.index).replace(BUTTON_TOKEN_REGEX, '');
+      BUTTON_TOKEN_REGEX.lastIndex = 0;
       const belowRaw = bodyTpl
         .slice(replyMarkerMatch.index + replyMarkerMatch[0].length)
-        .replace(/\{\{\s*reply_message\s*\}\}/g, '');
-      aboveText = interpolate(aboveRaw, effectiveVariables).replace(/\r\n/g, '\n').trim();
-      belowText = interpolate(belowRaw, effectiveVariables).replace(/\r\n/g, '\n').trim();
+        .replace(/\{\{\s*reply_message\s*\}\}/g, '')
+        .replace(BUTTON_TOKEN_REGEX, '');
+      BUTTON_TOKEN_REGEX.lastIndex = 0;
+      aboveText = interpolate(aboveRaw, effectiveVariables)
+        .replaceAll(BUTTON_TOKEN_SENTINEL, '')
+        .replace(/\r\n/g, '\n')
+        .trim();
+      belowText = interpolate(belowRaw, effectiveVariables)
+        .replaceAll(BUTTON_TOKEN_SENTINEL, '')
+        .replace(/\r\n/g, '\n')
+        .trim();
     }
 
-    if (hasInlineButtonPlaceholder) {
-      omitBottomCta = true;
-    }
+    // Reply emails are compact and never contain CTA buttons.
+    omitBottomCta = true;
 
     customBodyAboveHtml = aboveText
-      ? renderEditableParagraphsHtml(aboveText, cleanRecipientName, 20, ctaButtonHtml)
+      ? renderEditableParagraphsHtml(aboveText, cleanRecipientName, 14, undefined)
       : '';
     afterDetailHtml = belowText
-      ? renderEditableParagraphsHtml(belowText, undefined, 20, ctaButtonHtml)
+      ? renderEditableParagraphsHtml(belowText, undefined, 14, undefined)
       : undefined;
 
     detailBlockHtml = buildSupportReplyGrayBoxHtml({
@@ -330,14 +390,13 @@ export async function sendSupportTemplateEmail(
       replyMessage: rawReply,
     });
 
-    const abovePlain = aboveText.replaceAll(BUTTON_TOKEN_SENTINEL, `${ctaLabel}: ${ctaUrl}`);
-    const belowPlain = belowText.replaceAll(BUTTON_TOKEN_SENTINEL, `${ctaLabel}: ${ctaUrl}`);
+    const abovePlain = aboveText.replaceAll(BUTTON_TOKEN_SENTINEL, '').trim();
+    const belowPlain = belowText.replaceAll(BUTTON_TOKEN_SENTINEL, '').trim();
     bodyText = [
       ...(abovePlain ? [abovePlain, ''] : []),
-      `${agentFirstName} (${effectiveVariables.support_team}) · ${replyTime}`,
       rawReply,
+      `— ${agentFirstName} (${effectiveVariables.support_team}) · ${replyTime}`,
       ...(belowPlain ? ['', belowPlain] : []),
-      ...(omitBottomCta ? [] : ['', `${ctaLabel}: ${ctaUrl}`]),
     ].join('\n');
   } else {
     const interpolatedRaw = interpolate(bodyTpl, effectiveVariables).replace(/\r\n/g, '\n').trim();
@@ -362,8 +421,11 @@ export async function sendSupportTemplateEmail(
     bodyText = interpolatedRaw.replaceAll(BUTTON_TOKEN_SENTINEL, `${ctaLabel}: ${ctaUrl}`);
   }
 
+  const hasDuplicateReplyClosing =
+    isReplyTemplate && Boolean(afterDetailHtml) && /Reply directly to this email/i.test(afterDetailHtml ?? '');
+
   const renderedHtml = renderOfficialMapleEmail({
-    logoUrl: `${appBase}/assets/aistudio/image_efa849ab.png`,
+    logoUrl: `${appBase}/assets/aistudio/cirrus-logo.png`,
     categoryLabel: `Support Ticket · ${params.ticketId}`,
     headline: subject,
     greetingName: cleanRecipientName,
@@ -371,10 +433,15 @@ export async function sendSupportTemplateEmail(
     customBodyAboveHtml,
     detailBlockHtml,
     afterDetailHtml,
-    ctaLabel,
-    ctaUrl,
+    ctaLabel: isReplyTemplate ? undefined : ctaLabel,
+    ctaUrl: isReplyTemplate ? undefined : ctaUrl,
     omitBottomCta,
-    securityNotice: 'You can reply directly in Maple Support or reply to this email thread if you need additional help.',
+    compact: isReplyTemplate,
+    securityNotice: isReplyTemplate
+      ? hasDuplicateReplyClosing
+        ? ''
+        : 'Reply directly to this email if you need anything else.'
+      : 'You can reply directly in Maple Support or reply to this email thread if you need additional help.',
   });
 
   const logId = `emlog_${crypto.randomUUID().replace(/-/g, '')}`;

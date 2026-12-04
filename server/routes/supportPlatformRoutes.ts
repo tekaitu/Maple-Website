@@ -1946,7 +1946,12 @@ export function registerSupportPlatformRoutes(
               `SELECT name FROM support_teams WHERE is_active = 1 ORDER BY name ASC LIMIT 1`,
             );
         const cleanTestHandle = stripLeadingAt(req.supportStaff!.handle);
-        const dispatch = await sendSupportTemplateEmail(db, config, {
+        const rawHost = typeof req.headers.host === 'string' ? req.headers.host : '';
+        const previewAppUrl = rawHost.startsWith('localhost:')
+          ? `${req.protocol}://${rawHost}`
+          : config.appUrl;
+        const previewConfig = previewAppUrl === config.appUrl ? config : {...config, appUrl: previewAppUrl};
+        const dispatch = await sendSupportTemplateEmail(db, previewConfig, {
           templateKey: templateKey as SupportTemplateKey,
           ticketId: '#1',
           toEmail,
@@ -1962,14 +1967,14 @@ export function registerSupportPlatformRoutes(
             agent_icon_url: req.supportStaff!.avatarIconUrl ?? '',
             support_team: sampleTeamRow?.name?.trim() || 'Maple Support Team',
             reply_message: sampleReply,
-            ticket_url: `${config.appUrl}/support/requests/1`,
-            csat_url: `${config.appUrl}/support/requests/1#csat`,
-            csat_survey_url: `${config.appUrl}/support/requests/1#csat`,
+            ticket_url: `${previewAppUrl}/support/requests/1`,
+            csat_url: `${previewAppUrl}/support/requests/1#csat`,
+            csat_survey_url: `${previewAppUrl}/support/requests/1#csat`,
             category_name: 'Account Support',
             priority: 'normal',
           },
           ctaLabel: 'View Ticket in Maple Support',
-          ctaUrl: `${config.appUrl}/support/requests/1`,
+          ctaUrl: `${previewAppUrl}/support/requests/1`,
           subjectOverride:
             typeof body.subjectTemplate === 'string' && body.subjectTemplate.trim()
               ? body.subjectTemplate

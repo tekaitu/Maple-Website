@@ -1433,7 +1433,8 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
     );
     assert.ok(cleanedTpl?.body_template.includes('{{reply_message}}'));
     assert.ok(cleanedTpl?.body_template.includes('Hello {{customer_name}}'));
-    assert.ok(cleanedTpl?.body_template.includes('Need to add more details?'));
+    assert.ok(cleanedTpl?.body_template.includes('Reply directly to this email if you need anything else.'));
+    assert.doesNotMatch(cleanedTpl?.body_template ?? '', /\{\{\s*(?:button|action_button)\s*\}\}/i);
     assert.doesNotMatch(cleanedTpl?.body_template ?? '', /You can view the full conversation/i);
 
     const capturedTemplates: {
@@ -1532,17 +1533,24 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
 
       for (const html of [replyDispatch.html, previewHtml]) {
         // 1. Uses real Maple logo asset centered directly on the header without a square box
-        assert.match(html, /<img[^>]+src="http:\/\/127\.0\.0\.1:3000\/assets\/aistudio\/image_efa849ab\.png"[^>]*margin:0 auto/);
+        assert.match(html, /<img[^>]+src="http:\/\/127\.0\.0\.1:3000\/assets\/aistudio\/cirrus-logo\.png"[^>]*margin:0 auto/);
         assert.doesNotMatch(html, /background-color:#2A1208|border:1px solid #5B2912/i);
         assert.doesNotMatch(html, />\s*M\s*<\/div>/);
+        assert.ok(html.includes('max-width:480px'), 'Reply email must use compact 480px layout');
+        assert.doesNotMatch(html, /View Ticket in Maple Support/i);
+        assert.doesNotMatch(html, /Button not working\? Copy and paste this link:/i);
 
-        // 2. Gray reply box exists with agent first name, team, UTC timestamp, and escaped multiline reply
+        // 2. Gray reply box exists with multiline reply first and agent first name, team & UTC timestamp at the end
         const boxMatch = html.match(/<div data-maple-reply-box="true"[^>]*>([\s\S]*?)<\/div>/);
         assert.ok(boxMatch, 'Gray reply box must be rendered');
         const boxInner = boxMatch[1];
         assert.ok(boxInner.includes('Hi there! Line one of the fix.<br /><br />Second line with &lt;script&gt;safe&lt;/script&gt; &amp; details.'));
         assert.ok(boxInner.includes('EmailAdmin'));
         assert.ok(boxInner.includes('UTC'));
+        assert.ok(
+          boxInner.indexOf('Line one of the fix.') < boxInner.indexOf('EmailAdmin'),
+          'Agent name/team must appear at the end of the gray reply box after the reply message',
+        );
         assert.doesNotMatch(boxInner, /Hello/i);
         assert.doesNotMatch(boxInner, /EmailCustomer|@EmailAdmin/i);
         assert.doesNotMatch(boxInner, /support request/i);
@@ -1554,35 +1562,31 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
         // Reply text appears exactly once in the email
         assert.equal(html.split('Line one of the fix.').length - 1, 1);
 
-        // 3. Correct outer section ordering (above -> gray box -> below -> CTA -> fallback -> security)
-        const idxLogo = html.indexOf('/assets/aistudio/image_efa849ab.png');
+        // 3. Correct outer section ordering (above -> gray box -> below -> security, with no buttons)
+        const idxLogo = html.indexOf('/assets/aistudio/cirrus-logo.png');
         const idxSubject = html.indexOf('<h1');
         const idxGreeting = html.indexOf('Hello <strong');
-        const idxNotice = html.indexOf('has received a new reply');
+        const idxNotice = html.indexOf('You have a new reply on your ticket');
         const idxBox = html.indexOf('data-maple-reply-box="true"');
-        const idxBelow = html.indexOf('Need to add more details?');
-        const idxButton = html.indexOf('View Ticket in Maple Support');
-        const idxFallback = html.indexOf('Button not working? Copy and paste this link:');
-        const idxSecurity = html.indexOf('You can reply directly in Maple Support');
+        const idxBelow = html.indexOf('Reply directly to this email if you need anything else.');
+        const idxSecurity = html.lastIndexOf('Reply directly to this email if you need anything else.');
 
         assert.ok(idxLogo > -1 && idxLogo < idxSubject);
         assert.ok(idxSubject < idxGreeting);
         assert.ok(idxGreeting < idxNotice);
         assert.ok(idxNotice < idxBox);
         assert.ok(idxBox < idxBelow);
-        assert.ok(idxBelow < idxButton);
-        assert.ok(idxButton < idxFallback);
-        assert.ok(idxFallback < idxSecurity);
+        assert.ok(idxBelow <= idxSecurity);
       }
 
       // Auto-signature appended cleanly to stored public reply body
       assert.match(replyDispatch.text, /Maple Support,\nEmailAdmin/);
 
-      // Non-reply events (e.g. ticket_created) still dispatch cleanly
+      // Non-reply events (e.g. ticket_created) still dispatch with standard CTA button
       const createdDispatch = capturedTemplates.find((c) => c.templateKey === 'ticket_created');
       assert.ok(createdDispatch && createdDispatch.html.includes('View Ticket in Maple Support'));
 
-      // 4. Admin customizes text ABOVE and BELOW {{reply_message}} and places {{button}} inline
+      // 4. Admin customizes text ABOVE and BELOW {{reply_message}}; any {{button}} token is stripped so reply emails stay buttonless
       const customBodyTemplate = [
         'Hi {{customer_name}},',
         '',
@@ -1592,7 +1596,7 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
         '',
         '{{button}}',
         '',
-        'Custom closing note below the inline button.',
+        'Custom closing note below the reply box.',
       ].join('\n');
 
       const updateTplRes = await apiFetch(base, adminJar, '/api/v1/support/admin/email-templates', {
@@ -1628,19 +1632,18 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
       assert.ok(customBox);
       assert.ok(customBox[1].includes(customReplyText));
       assert.ok(customBox[1].includes('Maple Support,<br />EmailAdmin'));
+      assert.ok(customBox[1].indexOf(customReplyText) < customBox[1].indexOf('EmailAdmin'));
       assert.doesNotMatch(customBox[1], /Custom intro above box|Custom closing note/i);
-      // {{button}} should render once inline, before the closing note, with no duplicate bottom CTA
-      assert.equal(customDispatch.html.split('View Ticket in Maple Support').length - 1, 1);
+      assert.doesNotMatch(customDispatch.html, /View Ticket in Maple Support/i);
+      assert.doesNotMatch(customDispatch.html, /Button not working\?/i);
 
       const idxCustomAbove = customDispatch.html.indexOf('Custom intro above box for');
       const idxCustomBox = customDispatch.html.indexOf('data-maple-reply-box="true"');
-      const idxCustomBtn = customDispatch.html.indexOf('View Ticket in Maple Support');
-      const idxCustomBelow = customDispatch.html.indexOf('Custom closing note below the inline button.');
+      const idxCustomBelow = customDispatch.html.indexOf('Custom closing note below the reply box.');
       assert.ok(idxCustomAbove > -1 && idxCustomAbove < idxCustomBox);
-      assert.ok(idxCustomBox < idxCustomBtn);
-      assert.ok(idxCustomBtn < idxCustomBelow);
+      assert.ok(idxCustomBox < idxCustomBelow);
 
-      // Live draft overrides in Test & Preview endpoint also render above/below immediately
+      // Live draft overrides in Test & Preview endpoint also render above/below immediately without buttons
       const draftTestRes = await apiFetch(base, adminJar, '/api/v1/support/admin/email-templates/test', {
         method: 'POST',
         body: JSON.stringify({
@@ -1656,10 +1659,12 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
       const draftBox = draftHtml.match(/<div data-maple-reply-box="true"[^>]*>([\s\S]*?)<\/div>/);
       assert.ok(draftBox);
       assert.ok(draftBox[1].includes('Draft reply message line.'));
+      assert.ok(draftHtml.includes('max-width:480px'));
+      assert.doesNotMatch(draftHtml, /View Ticket in Maple Support/i);
       assert.ok(draftHtml.indexOf('Draft above text.') < draftHtml.indexOf('data-maple-reply-box="true"'));
       assert.ok(draftHtml.indexOf('data-maple-reply-box="true"') < draftHtml.indexOf('Draft below text.'));
 
-      // Direct helper sendSupportReplyEmail also obeys gray-box rule & unboxed logo
+      // Direct helper sendSupportReplyEmail also obeys compact no-button gray-box rule & unboxed cirrus logo
       let directHtml = '';
       await sendSupportReplyEmail(
         cfg,
@@ -1669,6 +1674,7 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
           ticketId: '#42',
           subject: 'Direct helper check',
           staffHandle: 'DirectMod',
+          teamName: 'Appeals Team',
           replyMessage: 'Direct line 1\nDirect line 2',
           baseUrl: 'http://127.0.0.1:3000',
         },
@@ -1681,7 +1687,11 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
       assert.ok(directBox);
       assert.ok(directBox[1].includes('Direct line 1<br />Direct line 2'));
       assert.ok(directBox[1].includes('DirectMod'));
-      assert.ok(directHtml.includes('/assets/aistudio/image_efa849ab.png'));
+      assert.ok(directBox[1].includes('Appeals Team'));
+      assert.ok(directBox[1].indexOf('Direct line 1') < directBox[1].indexOf('DirectMod'));
+      assert.ok(directHtml.includes('/assets/aistudio/cirrus-logo.png'));
+      assert.ok(directHtml.includes('max-width:480px'));
+      assert.doesNotMatch(directHtml, /View Ticket in Maple Support|Button not working/i);
       assert.doesNotMatch(directHtml, /background-color:#2A1208|border:1px solid #5B2912/i);
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
@@ -2472,6 +2482,12 @@ test('Agent Profile Icons Gallery, agent picker, gray reply box metadata, and ig
       assert.ok(box[1].includes('Technical Support'));
       assert.ok(box[1].includes('UTC'));
       assert.ok(box[1].includes('Maple Support,<br />Dreamy.Dreamush'));
+      assert.ok(
+        box[1].indexOf('This is how the icon looks in the email!') < box[1].indexOf('Dreamy'),
+        'Reply text must appear above agent attribution inside gray box',
+      );
+      assert.ok(emailEv.html.includes('max-width:480px'));
+      assert.doesNotMatch(emailEv.html, /View Ticket in Maple Support|Button not working/i);
 
       // Deleting icon clears agent's avatar_icon_id
       const delIcon = await apiFetch(
@@ -2613,7 +2629,7 @@ test('Cross-Platform Linked Punishments sync Discord, Maple Client & Website wit
         linkGroupId: string;
         evidences: {id: string; evidenceType: string; downloadUrl: string | null}[];
       };
-      assert.equal(webPun.punishmentCode, '#P-1');
+      assert.match(webPun.punishmentCode, /^[A-Z]{3}[0-9]{4}$/);
       assert.equal(webPun.evidences.length, 2);
 
       // Evidence image authorization & nosniff header
@@ -2651,7 +2667,8 @@ test('Cross-Platform Linked Punishments sync Discord, Maple Client & Website wit
       });
       assert.equal(createClient.status, 201);
       const clientPun = createClient.json.punishment as {linkGroupId: string; punishmentCode: string};
-      assert.equal(clientPun.punishmentCode, '#P-2');
+      assert.match(clientPun.punishmentCode, /^[A-Z]{3}[0-9]{4}$/);
+      assert.notEqual(clientPun.punishmentCode, webPun.punishmentCode);
       assert.equal(clientPun.linkGroupId, webPun.linkGroupId);
 
       // 3. Discord Bot issues perm_ban using Discord ID -> auto-links to same linkGroupId and suspends/bans Maple account
@@ -2672,7 +2689,8 @@ test('Cross-Platform Linked Punishments sync Discord, Maple Client & Website wit
         punishmentCode: string;
         linkGroupId: string;
       };
-      assert.equal(dcPun.punishmentCode, '#P-3');
+      assert.match(dcPun.punishmentCode, /^[A-Z]{3}[0-9]{4}$/);
+      assert.notEqual(dcPun.punishmentCode, webPun.punishmentCode);
       assert.equal(dcPun.linkGroupId, webPun.linkGroupId);
       assert.equal((createDiscord.json.linkedPunishments as unknown[]).length, 3);
 
@@ -2706,7 +2724,7 @@ test('Cross-Platform Linked Punishments sync Discord, Maple Client & Website wit
       });
       assert.equal(createWebsiteBan.status, 201);
       const webBan = createWebsiteBan.json.punishment as {id: string; punishmentCode: string; linkGroupId: string};
-      assert.equal(webBan.punishmentCode, '#P-4');
+      assert.match(webBan.punishmentCode, /^[A-Z]{3}[0-9]{4}$/);
       assert.equal(webBan.linkGroupId, webPun.linkGroupId);
 
       const bannedUserRow = await db.queryOne<{account_status: string}>(

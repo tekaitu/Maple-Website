@@ -609,12 +609,21 @@ export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
                   {ticket.assignedTeamName ?? 'Triage Queue'}
                 </dd>
               </div>
-              <div className="flex justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
                 <dt className="text-slate-500 dark:text-[#A5A09B]">Assigned Agent</dt>
-                <dd className="font-semibold text-slate-900 dark:text-[#F5F3F1]">
-                  {ticket.assignedAgentHandle
-                    ? ticket.assignedAgentHandle.replace(/^@+/, '')
-                    : 'Pending assignment'}
+                <dd className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-[#F5F3F1]">
+                  {ticket.assignedAgentHandle ? (
+                    <>
+                      <AgentIconAvatar
+                        iconUrl={ticket.assignedAgentIconUrl}
+                        name={ticket.assignedAgentHandle}
+                        size="sm"
+                      />
+                      <span>{ticket.assignedAgentHandle.replace(/^@+/, '')}</span>
+                    </>
+                  ) : (
+                    'Pending assignment'
+                  )}
                 </dd>
               </div>
               <div className="flex justify-between gap-2">

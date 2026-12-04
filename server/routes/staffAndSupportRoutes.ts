@@ -18,16 +18,21 @@ import {sendSupportReplyEmail, sendSupportTicketEmail} from '../services/mailer.
 import {
   addPunishmentEvidence,
   createPunishment,
+  deletePunishmentReason,
   getPunishmentDetail,
   getPunishmentEvidenceBinary,
+  listPunishmentReasons,
   listPunishments,
   listPunishmentsForAccount,
+  normalizePunishmentEvidenceType,
   normalizePunishmentPlatform,
   normalizePunishmentStatus,
   normalizePunishmentType,
+  previewReasonEscalation,
   PUNISHMENT_PRESET_REASONS,
   resolveTargetCandidates,
   updatePunishmentStatus,
+  upsertPunishmentReason,
   type EvidenceInput,
 } from '../services/punishmentsRepo.ts';
 import {
@@ -107,13 +112,7 @@ function parseEvidenceList(raw: unknown): EvidenceInput[] {
   for (const item of raw.slice(0, 10)) {
     if (!item || typeof item !== 'object') continue;
     const obj = item as Record<string, unknown>;
-    const evType =
-      obj.evidenceType === 'image' ||
-      obj.evidenceType === 'log' ||
-      obj.evidenceType === 'url' ||
-      obj.evidenceType === 'note'
-        ? obj.evidenceType
-        : null;
+    const evType = normalizePunishmentEvidenceType(obj.evidenceType);
     if (!evType) continue;
     results.push({
       evidenceType: evType,
@@ -915,6 +914,18 @@ export function registerStaffAndSupportRoutes(
           return;
         }
 
+        const staffMeta = await db
+          .queryOne<{avatar_icon_url: string | null; team_name: string | null}>(
+            `SELECT COALESCE(m.avatar_icon_url, ic.image_url) AS avatar_icon_url, tm.name AS team_name
+             FROM support_staff_members m
+             LEFT JOIN support_teams tm ON tm.id = m.team_id
+             LEFT JOIN support_agent_icons ic ON ic.id = m.avatar_icon_id
+             WHERE m.user_id = $1
+             LIMIT 1`,
+            [req.mapleSession!.userId],
+          )
+          .catch(() => null);
+
         const mailResult = await sendReplyEmail(config, {
           ticketId: ticket.ticketCode ?? ticket.id,
           toEmail: ticket.senderEmail,
@@ -922,6 +933,8 @@ export function registerStaffAndSupportRoutes(
           subject: ticket.subject,
           replyMessage,
           staffHandle: req.mapleSession!.account.handle,
+          teamName: staffMeta?.team_name ?? 'Maple Support',
+          agentIconUrl: staffMeta?.avatar_icon_url ?? null,
           baseUrl: resolveBaseUrl(req, config),
         });
 
@@ -960,18 +973,215 @@ export function registerStaffAndSupportRoutes(
     requireStaff,
     async (req: AuthedRequest, res: Response) => {
       try {
-        const punishments = await listPunishments(db, {
-          platform: typeof req.query.platform === 'string' ? req.query.platform : undefined,
-          punishmentType:
-            typeof req.query.punishmentType === 'string' ? req.query.punishmentType : undefined,
-          status: typeof req.query.status === 'string' ? req.query.status : undefined,
-          search: typeof req.query.search === 'string' ? req.query.search : undefined,
-          linkGroupId: typeof req.query.linkGroupId === 'string' ? req.query.linkGroupId : undefined,
-        });
-        res.json({punishments, presetReasons: PUNISHMENT_PRESET_REASONS});
+        const [punishments, reasonsList] = await Promise.all([
+          listPunishments(db, {
+            platform: typeof req.query.platform === 'string' ? req.query.platform : undefined,
+            punishmentType:
+              typeof req.query.punishmentType === 'string' ? req.query.punishmentType : undefined,
+            status: typeof req.query.status === 'string' ? req.query.status : undefined,
+            search: typeof req.query.search === 'string' ? req.query.search : undefined,
+            linkGroupId: typeof req.query.linkGroupId === 'string' ? req.query.linkGroupId : undefined,
+          }),
+          listPunishmentReasons(db),
+        ]);
+        res.json({punishments, presetReasons: PUNISHMENT_PRESET_REASONS, reasonsList});
       } catch (error) {
         console.error('Staff punishments list error:', error);
         res.status(500).json({error: 'Unable to load punishments.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/staff/punishments/reasons',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const platformParam = normalizePunishmentPlatform(req.query.platform) ?? undefined;
+        const includeInactive =
+          req.query.includeInactive === '1' || req.query.includeInactive === 'true';
+        const reasons = await listPunishmentReasons(db, {
+          platform: platformParam,
+          includeInactive,
+        });
+        res.json({reasons});
+      } catch (error) {
+        console.error('Staff punishment reasons list error:', error);
+        res.status(500).json({error: 'Unable to load punishment reasons.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/punishments/reasons',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        if (req.mapleSession!.account.role !== 'admin') {
+          res.status(403).json({error: 'Only administrators can manage punishment reasons.'});
+          return;
+        }
+        const body = (req.body ?? {}) as {
+          platform?: unknown;
+          label?: unknown;
+          description?: unknown;
+          escalationSteps?: unknown;
+          sortOrder?: unknown;
+          isActive?: unknown;
+        };
+        const platform = normalizePunishmentPlatform(body.platform);
+        if (!platform) {
+          res.status(400).json({
+            error: 'Select a valid platform (discord, client, website, or support).',
+          });
+          return;
+        }
+        const result = await upsertPunishmentReason(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          {
+            platform,
+            label: typeof body.label === 'string' ? body.label : '',
+            description: typeof body.description === 'string' ? body.description : '',
+            escalationSteps: body.escalationSteps,
+            sortOrder: typeof body.sortOrder === 'number' ? body.sortOrder : undefined,
+            isActive: typeof body.isActive === 'boolean' ? body.isActive : true,
+          },
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.status(201).json({reason: result.reason});
+      } catch (error) {
+        console.error('Admin create punishment reason error:', error);
+        res.status(500).json({error: 'Unable to create punishment reason.'});
+      }
+    },
+  );
+
+  app.put(
+    '/api/v1/staff/punishments/reasons/:id',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        if (req.mapleSession!.account.role !== 'admin') {
+          res.status(403).json({error: 'Only administrators can manage punishment reasons.'});
+          return;
+        }
+        const body = (req.body ?? {}) as {
+          platform?: unknown;
+          label?: unknown;
+          description?: unknown;
+          escalationSteps?: unknown;
+          sortOrder?: unknown;
+          isActive?: unknown;
+        };
+        const platform = normalizePunishmentPlatform(body.platform);
+        if (!platform) {
+          res.status(400).json({
+            error: 'Select a valid platform (discord, client, website, or support).',
+          });
+          return;
+        }
+        const result = await upsertPunishmentReason(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          {
+            id: paramStr(req.params.id),
+            platform,
+            label: typeof body.label === 'string' ? body.label : '',
+            description: typeof body.description === 'string' ? body.description : '',
+            escalationSteps: body.escalationSteps,
+            sortOrder: typeof body.sortOrder === 'number' ? body.sortOrder : undefined,
+            isActive: typeof body.isActive === 'boolean' ? body.isActive : true,
+          },
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({reason: result.reason});
+      } catch (error) {
+        console.error('Admin update punishment reason error:', error);
+        res.status(500).json({error: 'Unable to update punishment reason.'});
+      }
+    },
+  );
+
+  app.delete(
+    '/api/v1/staff/punishments/reasons/:id',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        if (req.mapleSession!.account.role !== 'admin') {
+          res.status(403).json({error: 'Only administrators can delete punishment reasons.'});
+          return;
+        }
+        const result = await deletePunishmentReason(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          paramStr(req.params.id),
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({ok: true});
+      } catch (error) {
+        console.error('Admin delete punishment reason error:', error);
+        res.status(500).json({error: 'Unable to delete punishment reason.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/staff/punishments/escalation-preview',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const reasonId = typeof req.query.reasonId === 'string' ? req.query.reasonId : '';
+        if (!reasonId.trim()) {
+          res.status(400).json({error: 'reasonId is required.'});
+          return;
+        }
+        const result = await previewReasonEscalation(db, {
+          reasonId,
+          targetIdentifier:
+            typeof req.query.targetIdentifier === 'string' ? req.query.targetIdentifier : undefined,
+          targetUserId: typeof req.query.targetUserId === 'string' ? req.query.targetUserId : null,
+          targetEmail: typeof req.query.targetEmail === 'string' ? req.query.targetEmail : null,
+          targetDiscordId:
+            typeof req.query.targetDiscordId === 'string' ? req.query.targetDiscordId : null,
+          targetDiscordUsername:
+            typeof req.query.targetDiscordUsername === 'string'
+              ? req.query.targetDiscordUsername
+              : null,
+          targetMinecraftUuid:
+            typeof req.query.targetMinecraftUuid === 'string'
+              ? req.query.targetMinecraftUuid
+              : null,
+          targetMinecraftUsername:
+            typeof req.query.targetMinecraftUsername === 'string'
+              ? req.query.targetMinecraftUsername
+              : null,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({preview: result.preview});
+      } catch (error) {
+        console.error('Staff escalation preview error:', error);
+        res.status(500).json({error: 'Unable to preview punishment escalation.'});
       }
     },
   );
@@ -983,7 +1193,8 @@ export function registerStaffAndSupportRoutes(
     async (req: AuthedRequest, res: Response) => {
       try {
         const q = typeof req.query.q === 'string' ? req.query.q : '';
-        const candidates = await resolveTargetCandidates(db, q);
+        const platform = normalizePunishmentPlatform(req.query.platform) ?? undefined;
+        const candidates = await resolveTargetCandidates(db, q, platform);
         res.json({candidates});
       } catch (error) {
         console.error('Staff punishment target lookup error:', error);
@@ -1002,12 +1213,15 @@ export function registerStaffAndSupportRoutes(
         const body = (req.body ?? {}) as {
           targetIdentifier?: unknown;
           targetUserId?: unknown;
+          targetEmail?: unknown;
           targetDiscordId?: unknown;
           targetDiscordUsername?: unknown;
           targetMinecraftUuid?: unknown;
           targetMinecraftUsername?: unknown;
           punishmentType?: unknown;
           platform?: unknown;
+          reasonId?: unknown;
+          useEscalation?: unknown;
           reasons?: unknown;
           reasonText?: unknown;
           durationMinutes?: unknown;
@@ -1016,12 +1230,15 @@ export function registerStaffAndSupportRoutes(
 
         const punishmentType = normalizePunishmentType(body.punishmentType);
         const platform = normalizePunishmentPlatform(body.platform);
-        if (!punishmentType) {
-          res.status(400).json({error: 'Select a valid punishment type.'});
+        const reasonId = typeof body.reasonId === 'string' && body.reasonId.trim() ? body.reasonId.trim() : null;
+        if (!punishmentType && !reasonId) {
+          res.status(400).json({error: 'Select a valid punishment type or reason.'});
           return;
         }
         if (!platform) {
-          res.status(400).json({error: 'Select a valid platform (discord, client, or website).'});
+          res.status(400).json({
+            error: 'Select a valid platform (discord, client, website, or support).',
+          });
           return;
         }
 
@@ -1041,6 +1258,7 @@ export function registerStaffAndSupportRoutes(
             targetIdentifier:
               typeof body.targetIdentifier === 'string' ? body.targetIdentifier : undefined,
             targetUserId: typeof body.targetUserId === 'string' ? body.targetUserId : null,
+            targetEmail: typeof body.targetEmail === 'string' ? body.targetEmail : null,
             targetDiscordId: typeof body.targetDiscordId === 'string' ? body.targetDiscordId : null,
             targetDiscordUsername:
               typeof body.targetDiscordUsername === 'string' ? body.targetDiscordUsername : null,
@@ -1050,6 +1268,8 @@ export function registerStaffAndSupportRoutes(
               typeof body.targetMinecraftUsername === 'string' ? body.targetMinecraftUsername : null,
             punishmentType,
             platform,
+            reasonId,
+            useEscalation: body.useEscalation !== false,
             reasons,
             reasonText,
             durationMinutes,
@@ -1133,7 +1353,9 @@ export function registerStaffAndSupportRoutes(
       try {
         const parsed = parseEvidenceList([req.body]);
         if (parsed.length === 0) {
-          res.status(400).json({error: 'Select a valid evidence type (image, log, url, or note).'});
+          res.status(400).json({
+            error: 'Select a valid evidence type (file, image, text, video, or link).',
+          });
           return;
         }
         const result = await addPunishmentEvidence(
@@ -1178,10 +1400,14 @@ export function registerStaffAndSupportRoutes(
           res.status(result.status).json({error: result.error});
           return;
         }
+        const disposition =
+          result.evidenceType === 'file' || result.evidenceType === 'log'
+            ? 'attachment'
+            : 'inline';
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cache-Control', 'private, max-age=300');
         res.setHeader('Content-Type', result.mimeType);
-        res.setHeader('Content-Disposition', `inline; filename="${result.originalName}"`);
+        res.setHeader('Content-Disposition', `${disposition}; filename="${result.originalName}"`);
         res.send(result.content);
       } catch (error) {
         console.error('Punishment evidence binary error:', error);
@@ -1232,12 +1458,15 @@ export function registerStaffAndSupportRoutes(
       const body = (req.body ?? {}) as {
         targetIdentifier?: unknown;
         targetUserId?: unknown;
+        targetEmail?: unknown;
         targetDiscordId?: unknown;
         targetDiscordUsername?: unknown;
         targetMinecraftUuid?: unknown;
         targetMinecraftUsername?: unknown;
         punishmentType?: unknown;
         platform?: unknown;
+        reasonId?: unknown;
+        useEscalation?: unknown;
         reasons?: unknown;
         reasonText?: unknown;
         durationMinutes?: unknown;
@@ -1246,8 +1475,9 @@ export function registerStaffAndSupportRoutes(
       };
       const punishmentType = normalizePunishmentType(body.punishmentType);
       const platform = normalizePunishmentPlatform(body.platform ?? 'client');
-      if (!punishmentType || !platform) {
-        res.status(400).json({error: 'Valid punishmentType and platform are required.'});
+      const reasonId = typeof body.reasonId === 'string' && body.reasonId.trim() ? body.reasonId.trim() : null;
+      if ((!punishmentType && !reasonId) || !platform) {
+        res.status(400).json({error: 'Valid punishmentType (or reasonId) and platform are required.'});
         return;
       }
       const actorHandle =
@@ -1261,6 +1491,7 @@ export function registerStaffAndSupportRoutes(
           targetIdentifier:
             typeof body.targetIdentifier === 'string' ? body.targetIdentifier : undefined,
           targetUserId: typeof body.targetUserId === 'string' ? body.targetUserId : null,
+          targetEmail: typeof body.targetEmail === 'string' ? body.targetEmail : null,
           targetDiscordId: typeof body.targetDiscordId === 'string' ? body.targetDiscordId : null,
           targetDiscordUsername:
             typeof body.targetDiscordUsername === 'string' ? body.targetDiscordUsername : null,
@@ -1270,6 +1501,8 @@ export function registerStaffAndSupportRoutes(
             typeof body.targetMinecraftUsername === 'string' ? body.targetMinecraftUsername : null,
           punishmentType,
           platform,
+          reasonId,
+          useEscalation: body.useEscalation !== false,
           reasons: Array.isArray(body.reasons)
             ? body.reasons.filter((r): r is string => typeof r === 'string')
             : [],

@@ -1,12 +1,52 @@
 import crypto from 'node:crypto';
 import type {MapleDatabase, SqlExecutor, SqlParam} from '../db/client.ts';
+import {SEEDED_PUNISHMENT_REASONS} from '../db/migrations.ts';
 import type {AccountView} from './accountRepo.ts';
 import {stripLeadingAt} from './mailer.ts';
 
 export type PunishmentType = 'warning' | 'mute' | 'kick' | 'temp_ban' | 'perm_ban';
-export type PunishmentPlatform = 'discord' | 'client' | 'website';
+export type PunishmentPlatform = 'discord' | 'client' | 'website' | 'support';
 export type PunishmentStatus = 'active' | 'expired' | 'revoked' | 'appealed';
-export type PunishmentEvidenceType = 'image' | 'log' | 'url' | 'note';
+export type PunishmentEvidenceType =
+  | 'file'
+  | 'image'
+  | 'text'
+  | 'video'
+  | 'link'
+  | 'log'
+  | 'url'
+  | 'note';
+
+export interface PunishmentEscalationStep {
+  offenseNumber: number;
+  punishmentType: PunishmentType;
+  durationMinutes: number | null;
+  label: string;
+}
+
+export interface PunishmentReasonDto {
+  id: string;
+  platform: PunishmentPlatform;
+  label: string;
+  description: string;
+  escalationSteps: PunishmentEscalationStep[];
+  sortOrder: number;
+  isActive: boolean;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+export interface EscalationPreviewResult {
+  reasonId: string;
+  reasonLabel: string;
+  platform: PunishmentPlatform;
+  priorOffensesCount: number;
+  nextOffenseNumber: number;
+  recommendedPunishmentType: PunishmentType;
+  recommendedDurationMinutes: number | null;
+  recommendedLabel: string;
+  matchedStep: PunishmentEscalationStep | null;
+}
 
 export interface PunishmentEvidenceDto {
   id: string;
@@ -37,6 +77,8 @@ export interface PunishmentRecordDto {
   targetMinecraftUsername: string | null;
   punishmentType: PunishmentType;
   platform: PunishmentPlatform;
+  reasonId: string | null;
+  offenseNumber: number;
   reasons: string[];
   reasonText: string;
   durationMinutes: number | null;
@@ -77,21 +119,118 @@ export interface EvidenceInput {
 }
 
 const VALID_TYPES = new Set<PunishmentType>(['warning', 'mute', 'kick', 'temp_ban', 'perm_ban']);
-const VALID_PLATFORMS = new Set<PunishmentPlatform>(['discord', 'client', 'website']);
+const VALID_PLATFORMS = new Set<PunishmentPlatform>(['discord', 'client', 'website', 'support']);
 const VALID_STATUSES = new Set<PunishmentStatus>(['active', 'expired', 'revoked', 'appealed']);
-const MAX_EVIDENCE_BYTES = 3 * 1024 * 1024; // 3 MB
+const VALID_EVIDENCE_TYPES = new Set<PunishmentEvidenceType>([
+  'file',
+  'image',
+  'text',
+  'video',
+  'link',
+  'log',
+  'url',
+  'note',
+]);
+const MAX_IMAGE_OR_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_VIDEO_BYTES = 8 * 1024 * 1024; // 8 MB
 
-export const PUNISHMENT_PRESET_REASONS: string[] = [
-  'Cheating / Unauthorized Client Mod',
-  'Bug / Glitch Exploitation',
-  'Harassment or Hate Speech',
-  'Scamming / Fraud',
-  'Chargeback / Payment Abuse',
-  'Spam / Advertising',
-  'Impersonating Maple Staff',
-  'Evading Previous Punishment',
-  'Ban Appeal / Terms Violation',
-];
+export const PUNISHMENT_PRESET_REASONS: string[] = Array.from(
+  new Set(SEEDED_PUNISHMENT_REASONS.map((r) => r.label)),
+);
+
+const ENGLISH_UPPER_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+export function generateRandomPunishmentCode(): string {
+  let letters = '';
+  for (let i = 0; i < 3; i += 1) {
+    letters += ENGLISH_UPPER_LETTERS[crypto.randomInt(0, ENGLISH_UPPER_LETTERS.length)];
+  }
+  const num = crypto.randomInt(0, 10000).toString().padStart(4, '0');
+  return `${letters}${num}`;
+}
+
+export function normalizeEscalationSteps(rawSteps: unknown): PunishmentEscalationStep[] {
+  if (!Array.isArray(rawSteps)) return [];
+  const normalized: PunishmentEscalationStep[] = [];
+  for (const item of rawSteps) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const pType = normalizePunishmentType(obj.punishmentType);
+    if (!pType) continue;
+    const rawDuration =
+      obj.durationMinutes === null || obj.durationMinutes === undefined || obj.durationMinutes === ''
+        ? null
+        : Math.round(Number(obj.durationMinutes));
+    const durationMinutes =
+      (pType === 'mute' || pType === 'temp_ban') &&
+      rawDuration !== null &&
+      Number.isFinite(rawDuration) &&
+      rawDuration >= 1
+        ? Math.min(rawDuration, 60 * 24 * 365 * 5)
+        : pType === 'temp_ban'
+          ? 1440
+          : null;
+    const offenseNumberRaw = Math.round(Number(obj.offenseNumber));
+    const offenseNumber =
+      Number.isFinite(offenseNumberRaw) && offenseNumberRaw >= 1
+        ? offenseNumberRaw
+        : normalized.length + 1;
+    const label =
+      typeof obj.label === 'string' && obj.label.trim()
+        ? obj.label.trim().slice(0, 120)
+        : pType.replace('_', ' ');
+    normalized.push({
+      offenseNumber,
+      punishmentType: pType,
+      durationMinutes,
+      label,
+    });
+  }
+  normalized.sort((a, b) => a.offenseNumber - b.offenseNumber);
+  return normalized.map((step, index) => ({
+    ...step,
+    offenseNumber: index + 1,
+  }));
+}
+
+export function computeEscalationForReason(
+  steps: PunishmentEscalationStep[],
+  priorOffensesCount: number,
+): {
+  priorOffensesCount: number;
+  nextOffenseNumber: number;
+  recommendedPunishmentType: PunishmentType;
+  recommendedDurationMinutes: number | null;
+  recommendedLabel: string;
+  matchedStep: PunishmentEscalationStep | null;
+} {
+  const cleanPrior = Math.max(0, Math.floor(Number(priorOffensesCount) || 0));
+  const nextOffenseNumber = cleanPrior + 1;
+  if (!steps || steps.length === 0) {
+    return {
+      priorOffensesCount: cleanPrior,
+      nextOffenseNumber,
+      recommendedPunishmentType: 'warning',
+      recommendedDurationMinutes: null,
+      recommendedLabel: 'Warning',
+      matchedStep: null,
+    };
+  }
+  const sorted = [...steps].sort((a, b) => a.offenseNumber - b.offenseNumber);
+  const exact = sorted.find((s) => s.offenseNumber === nextOffenseNumber);
+  const matched =
+    exact ??
+    sorted.filter((s) => s.offenseNumber <= nextOffenseNumber).pop() ??
+    sorted[sorted.length - 1];
+  return {
+    priorOffensesCount: cleanPrior,
+    nextOffenseNumber,
+    recommendedPunishmentType: matched.punishmentType,
+    recommendedDurationMinutes: matched.durationMinutes,
+    recommendedLabel: matched.label,
+    matchedStep: matched,
+  };
+}
 
 function parseJson<T>(raw: unknown, fallback: T): T {
   if (typeof raw !== 'string' || !raw.trim()) return fallback;
@@ -120,7 +259,15 @@ export function normalizePunishmentStatus(raw: unknown): PunishmentStatus | null
     : null;
 }
 
-function detectAllowedImageMime(buf: Buffer): 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif' | null {
+export function normalizePunishmentEvidenceType(raw: unknown): PunishmentEvidenceType | null {
+  return typeof raw === 'string' && VALID_EVIDENCE_TYPES.has(raw as PunishmentEvidenceType)
+    ? (raw as PunishmentEvidenceType)
+    : null;
+}
+
+function detectAllowedImageMime(
+  buf: Buffer,
+): 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif' | null {
   if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
     return 'image/png';
   }
@@ -144,6 +291,26 @@ function detectAllowedImageMime(buf: Buffer): 'image/png' | 'image/jpeg' | 'imag
   return null;
 }
 
+function detectAllowedVideoMime(buf: Buffer): 'video/mp4' | 'video/webm' | 'video/quicktime' | null {
+  // WebM / Matroska EBML header: 1A 45 DF A3
+  if (
+    buf.length >= 4 &&
+    buf[0] === 0x1a &&
+    buf[1] === 0x45 &&
+    buf[2] === 0xdf &&
+    buf[3] === 0xa3
+  ) {
+    return 'video/webm';
+  }
+  // ISO Base Media File Format (MP4 / MOV): 'ftyp' at bytes 4..7
+  if (buf.length >= 12 && buf.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buf.subarray(8, 12).toString('ascii');
+    if (brand === 'qt  ') return 'video/quicktime';
+    return 'video/mp4';
+  }
+  return null;
+}
+
 function isCleanTextLog(buf: Buffer): boolean {
   const sample = buf.subarray(0, Math.min(buf.length, 4096));
   return !sample.includes(0x00);
@@ -160,14 +327,17 @@ interface ValidatedEvidence {
   sizeBytes: number | null;
 }
 
-function validateEvidenceInput(raw: EvidenceInput): {ok: true; value: ValidatedEvidence} | {ok: false; error: string} {
+export function validateEvidenceInput(
+  raw: EvidenceInput,
+): {ok: true; value: ValidatedEvidence} | {ok: false; error: string} {
   const kind = raw.evidenceType;
-  if (kind === 'url') {
+
+  if (kind === 'url' || kind === 'link') {
     const rawUrl = (raw.url ?? '').trim();
     try {
       const parsed = new URL(rawUrl);
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        return {ok: false, error: 'Evidence URLs must use http:// or https://.'};
+        return {ok: false, error: 'Evidence links must use http:// or https://.'};
       }
     } catch {
       return {ok: false, error: 'Enter a valid http(s) URL for link evidence.'};
@@ -176,7 +346,7 @@ function validateEvidenceInput(raw: EvidenceInput): {ok: true; value: ValidatedE
     return {
       ok: true,
       value: {
-        evidenceType: 'url',
+        evidenceType: kind,
         title,
         url: rawUrl.slice(0, 600),
         note: (raw.note ?? '').trim().slice(0, 1000) || null,
@@ -188,16 +358,17 @@ function validateEvidenceInput(raw: EvidenceInput): {ok: true; value: ValidatedE
     };
   }
 
-  if (kind === 'note') {
+  if (kind === 'note' || kind === 'text') {
     const noteText = (raw.note ?? '').trim().slice(0, 4000);
     if (noteText.length < 2) {
-      return {ok: false, error: 'Evidence note must be at least 2 characters.'};
+      return {ok: false, error: 'Evidence text must be at least 2 characters.'};
     }
-    const title = (raw.title ?? '').trim().slice(0, 120) || 'Staff Observation';
+    const title =
+      (raw.title ?? '').trim().slice(0, 120) || (kind === 'text' ? 'Text Evidence' : 'Staff Observation');
     return {
       ok: true,
       value: {
-        evidenceType: 'note',
+        evidenceType: kind,
         title,
         url: null,
         note: noteText,
@@ -209,7 +380,67 @@ function validateEvidenceInput(raw: EvidenceInput): {ok: true; value: ValidatedE
     };
   }
 
-  if (kind === 'image' || kind === 'log') {
+  if (kind === 'video') {
+    const rawUrl = (raw.url ?? '').trim();
+    const rawBase64 = (raw.contentBase64 ?? '').replace(/^data:[^;]+;base64,/i, '').trim();
+    if (!rawBase64 && rawUrl) {
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return {ok: false, error: 'Video evidence URLs must use http:// or https://.'};
+        }
+      } catch {
+        return {ok: false, error: 'Enter a valid http(s) video URL or upload a video file.'};
+      }
+      return {
+        ok: true,
+        value: {
+          evidenceType: 'video',
+          title: (raw.title ?? '').trim().slice(0, 120) || 'Video Evidence Link',
+          url: rawUrl.slice(0, 600),
+          note: (raw.note ?? '').trim().slice(0, 1000) || null,
+          originalName: null,
+          mimeType: null,
+          contentBase64: null,
+          sizeBytes: null,
+        },
+      };
+    }
+    if (!rawBase64) {
+      return {ok: false, error: 'Upload a video file (MP4, WebM, MOV) or enter a video URL.'};
+    }
+    const buf = Buffer.from(rawBase64, 'base64');
+    if (buf.length === 0) {
+      return {ok: false, error: 'Uploaded video file is empty.'};
+    }
+    if (buf.length > MAX_VIDEO_BYTES) {
+      return {ok: false, error: 'Video evidence file must be 8 MB or smaller.'};
+    }
+    const rawName = (raw.originalName ?? '').trim().split(/[/\\]/).pop() || 'evidence.mp4';
+    const safeOrigName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+    const detectedVideoMime = detectAllowedVideoMime(buf);
+    if (!detectedVideoMime) {
+      return {
+        ok: false,
+        error: `Video evidence "${safeOrigName}" must be a valid MP4, WebM, or MOV video file.`,
+      };
+    }
+    return {
+      ok: true,
+      value: {
+        evidenceType: 'video',
+        title: (raw.title ?? '').trim().slice(0, 120) || safeOrigName,
+        url: null,
+        note: (raw.note ?? '').trim().slice(0, 1000) || null,
+        originalName: safeOrigName,
+        mimeType: detectedVideoMime,
+        contentBase64: buf.toString('base64'),
+        sizeBytes: buf.length,
+      },
+    };
+  }
+
+  if (kind === 'image' || kind === 'log' || kind === 'file') {
     const rawBase64 = (raw.contentBase64 ?? '').replace(/^data:[^;]+;base64,/i, '').trim();
     if (!rawBase64) {
       return {ok: false, error: 'Evidence file upload content is empty.'};
@@ -218,11 +449,13 @@ function validateEvidenceInput(raw: EvidenceInput): {ok: true; value: ValidatedE
     if (buf.length === 0) {
       return {ok: false, error: 'Evidence file is empty.'};
     }
-    if (buf.length > MAX_EVIDENCE_BYTES) {
-      return {ok: false, error: 'Evidence file must be 3 MB or smaller.'};
+    if (buf.length > MAX_IMAGE_OR_FILE_BYTES) {
+      return {ok: false, error: 'Evidence file must be 5 MB or smaller.'};
     }
 
-    const rawName = (raw.originalName ?? '').trim().split(/[/\\]/).pop() || (kind === 'image' ? 'evidence.png' : 'evidence.log');
+    const fallbackName =
+      kind === 'image' ? 'evidence.png' : kind === 'log' ? 'evidence.log' : 'evidence.bin';
+    const rawName = (raw.originalName ?? '').trim().split(/[/\\]/).pop() || fallbackName;
     const safeOrigName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
 
     if (kind === 'image') {
@@ -248,18 +481,41 @@ function validateEvidenceInput(raw: EvidenceInput): {ok: true; value: ValidatedE
       };
     }
 
-    if (!isCleanTextLog(buf)) {
-      return {ok: false, error: `Log file "${safeOrigName}" must be valid plain UTF-8 text.`};
+    if (kind === 'log') {
+      if (!isCleanTextLog(buf)) {
+        return {ok: false, error: `Log file "${safeOrigName}" must be valid plain UTF-8 text.`};
+      }
+      return {
+        ok: true,
+        value: {
+          evidenceType: 'log',
+          title: (raw.title ?? '').trim().slice(0, 120) || safeOrigName,
+          url: null,
+          note: (raw.note ?? '').trim().slice(0, 1000) || null,
+          originalName: safeOrigName,
+          mimeType: 'text/plain',
+          contentBase64: buf.toString('base64'),
+          sizeBytes: buf.length,
+        },
+      };
     }
+
+    const declaredMime =
+      typeof raw.mimeType === 'string' && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(raw.mimeType.trim())
+        ? raw.mimeType.trim().slice(0, 120)
+        : 'application/octet-stream';
+    const sanitizedMime = /html|javascript|svg/i.test(declaredMime)
+      ? 'application/octet-stream'
+      : declaredMime;
     return {
       ok: true,
       value: {
-        evidenceType: 'log',
+        evidenceType: 'file',
         title: (raw.title ?? '').trim().slice(0, 120) || safeOrigName,
         url: null,
         note: (raw.note ?? '').trim().slice(0, 1000) || null,
         originalName: safeOrigName,
-        mimeType: 'text/plain',
+        mimeType: sanitizedMime,
         contentBase64: buf.toString('base64'),
         sizeBytes: buf.length,
       },
@@ -269,7 +525,7 @@ function validateEvidenceInput(raw: EvidenceInput): {ok: true; value: ValidatedE
   return {ok: false, error: 'Unsupported evidence type.'};
 }
 
-async function generateNextPunishmentNumber(
+async function generateUniquePunishmentCode(
   exec: SqlExecutor,
 ): Promise<{punishmentNumber: number; punishmentCode: string}> {
   await exec.execute(
@@ -282,10 +538,18 @@ async function generateNextPunishmentNumber(
      RETURNING next_num`,
   );
   const punishmentNumber = Math.max(1, Number(updated?.next_num ?? 2) - 1);
-  return {
-    punishmentNumber,
-    punishmentCode: `#P-${punishmentNumber}`,
-  };
+
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const code = generateRandomPunishmentCode();
+    const conflict = await exec.queryOne<{id: string}>(
+      `SELECT id FROM maple_punishments WHERE punishment_code = $1 LIMIT 1`,
+      [code],
+    );
+    if (!conflict) {
+      return {punishmentNumber, punishmentCode: code};
+    }
+  }
+  throw new Error('Unable to allocate unique ABC1234 punishment code.');
 }
 
 interface ResolvedTargetIdentities {
@@ -299,17 +563,18 @@ interface ResolvedTargetIdentities {
   linkGroupId: string;
 }
 
-async function resolveTargetAndLinkGroup(
+async function resolveTargetIdentities(
   exec: SqlExecutor,
   input: {
     targetIdentifier?: string;
     targetUserId?: string | null;
+    targetEmail?: string | null;
     targetDiscordId?: string | null;
     targetDiscordUsername?: string | null;
     targetMinecraftUuid?: string | null;
     targetMinecraftUsername?: string | null;
   },
-): Promise<ResolvedTargetIdentities> {
+): Promise<Omit<ResolvedTargetIdentities, 'linkGroupId'>> {
   const rawIdent = (input.targetIdentifier ?? '').trim();
   const cleanIdent = stripLeadingAt(rawIdent);
   const lowerIdent = cleanIdent.toLowerCase();
@@ -320,9 +585,8 @@ async function resolveTargetAndLinkGroup(
   let minecraftUsername = input.targetMinecraftUsername?.trim() || null;
   let discordUsername = input.targetDiscordUsername ? stripLeadingAt(input.targetDiscordUsername) : null;
   let handle: string | null = null;
-  let email: string | null = null;
+  let email = input.targetEmail?.trim().toLowerCase() || null;
 
-  // Try resolving Maple user directly
   if (userId) {
     const u = await exec.queryOne<{id: string; handle: string; primary_email: string | null}>(
       `SELECT id, handle, primary_email FROM maple_users WHERE id = $1`,
@@ -331,22 +595,23 @@ async function resolveTargetAndLinkGroup(
     if (u) {
       userId = u.id;
       handle = stripLeadingAt(u.handle);
-      email = u.primary_email;
+      email = email ?? u.primary_email;
     } else {
       userId = null;
     }
   }
 
-  if (!userId && cleanIdent) {
+  if (!userId && (cleanIdent || email)) {
+    const lookupEmail = email || lowerIdent;
     const u = await exec.queryOne<{id: string; handle: string; primary_email: string | null}>(
       `SELECT id, handle, primary_email FROM maple_users
-       WHERE id = $1 OR handle_lower = $2 OR primary_email_lower = $2`,
-      [rawIdent, lowerIdent],
+       WHERE id = $1 OR handle_lower = $2 OR primary_email_lower = $3`,
+      [rawIdent || email || '', lowerIdent || email || '', lookupEmail],
     );
     if (u) {
       userId = u.id;
       handle = stripLeadingAt(u.handle);
-      email = u.primary_email;
+      email = u.primary_email ?? email;
     }
   }
 
@@ -368,6 +633,7 @@ async function resolveTargetAndLinkGroup(
   }
 
   if (!userId && (minecraftUuid || minecraftUsername || cleanIdent)) {
+    const rawMcUuid = (minecraftUuid || rawIdent).toLowerCase().replace(/-/g, '');
     const mcRow = await exec.queryOne<{
       user_id: string;
       minecraft_uuid: string;
@@ -375,8 +641,8 @@ async function resolveTargetAndLinkGroup(
     }>(
       `SELECT user_id, minecraft_uuid, current_username
        FROM linked_minecraft_identities
-       WHERE minecraft_uuid = $1 OR LOWER(current_username) = $2`,
-      [minecraftUuid || rawIdent, (minecraftUsername || cleanIdent).toLowerCase()],
+       WHERE LOWER(REPLACE(minecraft_uuid, '-', '')) = $1 OR LOWER(current_username) = $2`,
+      [rawMcUuid, (minecraftUsername || cleanIdent).toLowerCase()],
     );
     if (mcRow) {
       userId = mcRow.user_id;
@@ -385,7 +651,6 @@ async function resolveTargetAndLinkGroup(
     }
   }
 
-  // Hydrate all linked identities whenever a Maple userId was resolved
   if (userId) {
     const [u, dRow, mcRow] = await Promise.all([
       exec.queryOne<{id: string; handle: string; primary_email: string | null}>(
@@ -403,7 +668,7 @@ async function resolveTargetAndLinkGroup(
     ]);
     if (u) {
       handle = stripLeadingAt(u.handle);
-      email = u.primary_email;
+      email = u.primary_email ?? email;
     }
     if (dRow) {
       discordId = discordId ?? dRow.discord_user_id;
@@ -415,28 +680,51 @@ async function resolveTargetAndLinkGroup(
     }
   }
 
-  // Fallback: if cleanIdent was supplied and unmatched to maple_users, carry as display target on that platform
   if (!userId && cleanIdent) {
     if (/^\d{15,22}$/.test(cleanIdent) && !discordId) {
       discordId = cleanIdent;
     } else if (/^[0-9a-f-]{32,36}$/i.test(cleanIdent) && !minecraftUuid) {
       minecraftUuid = cleanIdent;
     } else if (cleanIdent.includes('@') && !email) {
-      email = cleanIdent;
+      email = cleanIdent.toLowerCase();
     } else if (!handle && !discordUsername && !minecraftUsername) {
       handle = cleanIdent;
     }
   }
 
-  // Find existing punishments sharing ANY of these identifiers so they share one link_group_id
+  return {
+    targetUserId: userId,
+    targetHandle: handle,
+    targetEmail: email,
+    targetDiscordId: discordId,
+    targetDiscordUsername: discordUsername,
+    targetMinecraftUuid: minecraftUuid,
+    targetMinecraftUsername: minecraftUsername,
+  };
+}
+
+async function resolveTargetAndLinkGroup(
+  exec: SqlExecutor,
+  input: {
+    targetIdentifier?: string;
+    targetUserId?: string | null;
+    targetEmail?: string | null;
+    targetDiscordId?: string | null;
+    targetDiscordUsername?: string | null;
+    targetMinecraftUuid?: string | null;
+    targetMinecraftUsername?: string | null;
+  },
+): Promise<ResolvedTargetIdentities> {
+  const base = await resolveTargetIdentities(exec, input);
+
   const matchingExisting = await findPunishmentsByAnyIdentifier(exec, {
-    userId,
-    discordId,
-    minecraftUuid,
-    handle,
-    email,
-    discordUsername,
-    minecraftUsername,
+    userId: base.targetUserId,
+    discordId: base.targetDiscordId,
+    minecraftUuid: base.targetMinecraftUuid,
+    handle: base.targetHandle,
+    email: base.targetEmail,
+    discordUsername: base.targetDiscordUsername,
+    minecraftUsername: base.targetMinecraftUsername,
   });
 
   const existingGroups = Array.from(new Set(matchingExisting.map((r) => r.link_group_id)));
@@ -452,13 +740,7 @@ async function resolveTargetAndLinkGroup(
   }
 
   return {
-    targetUserId: userId,
-    targetHandle: handle,
-    targetEmail: email,
-    targetDiscordId: discordId,
-    targetDiscordUsername: discordUsername,
-    targetMinecraftUuid: minecraftUuid,
-    targetMinecraftUsername: minecraftUsername,
+    ...base,
     linkGroupId,
   };
 }
@@ -474,7 +756,14 @@ async function findPunishmentsByAnyIdentifier(
     discordUsername?: string | null;
     minecraftUsername?: string | null;
   },
-): Promise<{id: string; link_group_id: string}[]> {
+): Promise<{
+  id: string;
+  link_group_id: string;
+  status: string;
+  reason_id: string | null;
+  reasons_json: string;
+  reason_text: string;
+}[]> {
   const clauses: string[] = [];
   const params: SqlParam[] = [];
 
@@ -487,8 +776,9 @@ async function findPunishmentsByAnyIdentifier(
     clauses.push(`target_discord_id = $${params.length}`);
   }
   if (ids.minecraftUuid) {
-    params.push(ids.minecraftUuid);
-    clauses.push(`target_minecraft_uuid = $${params.length}`);
+    const normalizedMc = ids.minecraftUuid.toLowerCase().replace(/-/g, '');
+    params.push(normalizedMc);
+    clauses.push(`LOWER(REPLACE(COALESCE(target_minecraft_uuid, ''), '-', '')) = $${params.length}`);
   }
   if (ids.handle) {
     params.push(ids.handle.toLowerCase());
@@ -504,10 +794,340 @@ async function findPunishmentsByAnyIdentifier(
   }
 
   if (clauses.length === 0) return [];
-  return exec.queryAll<{id: string; link_group_id: string}>(
-    `SELECT id, link_group_id FROM maple_punishments WHERE ${clauses.join(' OR ')}`,
+  return exec.queryAll<{
+    id: string;
+    link_group_id: string;
+    status: string;
+    reason_id: string | null;
+    reasons_json: string;
+    reason_text: string;
+  }>(
+    `SELECT id, link_group_id, status, reason_id, reasons_json, reason_text
+     FROM maple_punishments
+     WHERE ${clauses.join(' OR ')}`,
     params,
   );
+}
+
+interface RawReasonRow extends Record<string, unknown> {
+  id: string;
+  platform: PunishmentPlatform;
+  label: string;
+  description: string | null;
+  escalation_steps_json: string;
+  sort_order: number;
+  is_active: number | boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapReasonRow(row: RawReasonRow): PunishmentReasonDto {
+  const parsedSteps = parseJson<PunishmentEscalationStep[]>(row.escalation_steps_json, []);
+  return {
+    id: row.id,
+    platform: row.platform,
+    label: row.label,
+    description: row.description ?? '',
+    escalationSteps: normalizeEscalationSteps(parsedSteps),
+    sortOrder: Number(row.sort_order ?? 10),
+    isActive: row.is_active === 1 || row.is_active === true,
+    createdAtIso: row.created_at,
+    updatedAtIso: row.updated_at,
+  };
+}
+
+export async function listPunishmentReasons(
+  db: MapleDatabase,
+  options: {platform?: PunishmentPlatform; includeInactive?: boolean} = {},
+): Promise<PunishmentReasonDto[]> {
+  const clauses: string[] = [];
+  const params: SqlParam[] = [];
+  if (options.platform) {
+    params.push(options.platform);
+    clauses.push(`platform = $${params.length}`);
+  }
+  if (!options.includeInactive) {
+    clauses.push(`is_active = 1`);
+  }
+  const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+  const rows = await db.queryAll<RawReasonRow>(
+    `SELECT * FROM maple_punishment_reasons ${where} ORDER BY platform ASC, sort_order ASC, label ASC`,
+    params,
+  );
+  return rows.map(mapReasonRow);
+}
+
+export async function upsertPunishmentReason(
+  db: MapleDatabase,
+  actor: {userId: string | null; handle: string},
+  input: {
+    id?: string | null;
+    platform: PunishmentPlatform;
+    label: string;
+    description?: string;
+    escalationSteps: unknown;
+    sortOrder?: number;
+    isActive?: boolean;
+  },
+): Promise<{ok: true; reason: PunishmentReasonDto} | {ok: false; status: number; error: string}> {
+  const label = input.label.trim().slice(0, 120);
+  if (label.length < 2) {
+    return {ok: false, status: 400, error: 'Reason label must be at least 2 characters.'};
+  }
+  const steps = normalizeEscalationSteps(input.escalationSteps);
+  if (steps.length === 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Add at least 1 punishment escalation step for this reason.',
+    };
+  }
+
+  const description = (input.description ?? '').trim().slice(0, 400);
+  const sortOrder = Number.isFinite(Number(input.sortOrder))
+    ? Math.max(0, Math.min(9999, Math.round(Number(input.sortOrder))))
+    : 10;
+  const isActive = input.isActive !== false ? 1 : 0;
+  const nowIso = new Date().toISOString();
+  const cleanId = input.id?.trim() || `pr_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
+
+  const existingById = input.id?.trim()
+    ? await db.queryOne<RawReasonRow>(`SELECT * FROM maple_punishment_reasons WHERE id = $1`, [cleanId])
+    : null;
+
+  if (input.id?.trim() && !existingById) {
+    return {ok: false, status: 404, error: 'Punishment reason not found.'};
+  }
+
+  const dup = await db.queryOne<{id: string}>(
+    `SELECT id FROM maple_punishment_reasons WHERE platform = $1 AND LOWER(label) = LOWER($2) AND id <> $3`,
+    [input.platform, label, cleanId],
+  );
+  if (dup) {
+    return {
+      ok: false,
+      status: 409,
+      error: `A reason named "${label}" already exists for ${input.platform}.`,
+    };
+  }
+
+  await db.transaction(async (tx) => {
+    if (existingById) {
+      await tx.execute(
+        `UPDATE maple_punishment_reasons
+         SET platform = $1,
+             label = $2,
+             description = $3,
+             escalation_steps_json = $4,
+             sort_order = $5,
+             is_active = $6,
+             updated_at = $7
+         WHERE id = $8`,
+        [
+          input.platform,
+          label,
+          description,
+          JSON.stringify(steps),
+          sortOrder,
+          isActive,
+          nowIso,
+          cleanId,
+        ],
+      );
+    } else {
+      await tx.execute(
+        `INSERT INTO maple_punishment_reasons (
+           id, platform, label, description, escalation_steps_json, sort_order, is_active, created_at, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          cleanId,
+          input.platform,
+          label,
+          description,
+          JSON.stringify(steps),
+          sortOrder,
+          isActive,
+          nowIso,
+          nowIso,
+        ],
+      );
+    }
+
+    await tx.execute(
+      `INSERT INTO admin_audit_logs (
+         id, actor_user_id, actor_handle, target_user_id, target_handle,
+         action_type, previous_balance, amount_removed, new_balance, reason, created_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, 0, 0, 0, $7, $8)`,
+      [
+        `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        actor.userId ?? 'system',
+        stripLeadingAt(actor.handle || 'MapleAdmin'),
+        cleanId,
+        `${input.platform}:${label}`,
+        existingById ? 'punishment_reason_updated' : 'punishment_reason_created',
+        `${steps.length} escalation tier(s)`.slice(0, 500),
+        nowIso,
+      ],
+    );
+  });
+
+  const saved = await db.queryOne<RawReasonRow>(`SELECT * FROM maple_punishment_reasons WHERE id = $1`, [
+    cleanId,
+  ]);
+  if (!saved) {
+    return {ok: false, status: 500, error: 'Unable to load saved punishment reason.'};
+  }
+  return {ok: true, reason: mapReasonRow(saved)};
+}
+
+export async function deletePunishmentReason(
+  db: MapleDatabase,
+  actor: {userId: string | null; handle: string},
+  reasonId: string,
+): Promise<{ok: true} | {ok: false; status: number; error: string}> {
+  const existing = await db.queryOne<RawReasonRow>(
+    `SELECT * FROM maple_punishment_reasons WHERE id = $1`,
+    [reasonId.trim()],
+  );
+  if (!existing) {
+    return {ok: false, status: 404, error: 'Punishment reason not found.'};
+  }
+  const nowIso = new Date().toISOString();
+  await db.transaction(async (tx) => {
+    await tx.execute(`DELETE FROM maple_punishment_reasons WHERE id = $1`, [existing.id]);
+    await tx.execute(
+      `INSERT INTO admin_audit_logs (
+         id, actor_user_id, actor_handle, target_user_id, target_handle,
+         action_type, previous_balance, amount_removed, new_balance, reason, created_at
+       ) VALUES ($1, $2, $3, $4, $5, 'punishment_reason_deleted', 0, 0, 0, $6, $7)`,
+      [
+        `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        actor.userId ?? 'system',
+        stripLeadingAt(actor.handle || 'MapleAdmin'),
+        existing.id,
+        `${existing.platform}:${existing.label}`,
+        'Removed platform punishment reason',
+        nowIso,
+      ],
+    );
+  });
+  return {ok: true};
+}
+
+async function countPriorReasonOffenses(
+  exec: SqlExecutor,
+  resolved: Omit<ResolvedTargetIdentities, 'linkGroupId'>,
+  reasonId: string,
+  reasonLabel: string,
+): Promise<number> {
+  const rows = await findPunishmentsByAnyIdentifier(exec, {
+    userId: resolved.targetUserId,
+    discordId: resolved.targetDiscordId,
+    minecraftUuid: resolved.targetMinecraftUuid,
+    handle: resolved.targetHandle,
+    email: resolved.targetEmail,
+    discordUsername: resolved.targetDiscordUsername,
+    minecraftUsername: resolved.targetMinecraftUsername,
+  });
+
+  if (rows.length === 0) return 0;
+
+  // Include all active/expired records sharing the same link groups too
+  const groupIds = Array.from(new Set(rows.map((r) => r.link_group_id)));
+  const groupRows =
+    groupIds.length > 0
+      ? await exec.queryAll<{
+          id: string;
+          status: string;
+          reason_id: string | null;
+          reasons_json: string;
+          reason_text: string;
+        }>(
+          `SELECT id, status, reason_id, reasons_json, reason_text
+           FROM maple_punishments
+           WHERE link_group_id IN (${groupIds.map((_, idx) => `$${idx + 1}`).join(', ')})`,
+          groupIds,
+        )
+      : rows;
+
+  const lowerLabel = reasonLabel.trim().toLowerCase();
+  const seenIds = new Set<string>();
+  let count = 0;
+  for (const r of [...rows, ...groupRows]) {
+    if (seenIds.has(r.id)) continue;
+    seenIds.add(r.id);
+    if (r.status === 'revoked' || r.status === 'appealed') continue;
+    if (r.reason_id && r.reason_id === reasonId) {
+      count += 1;
+      continue;
+    }
+    const parsedReasons = parseJson<string[]>(r.reasons_json, []);
+    if (
+      parsedReasons.some((label) => label.trim().toLowerCase() === lowerLabel) ||
+      r.reason_text.trim().toLowerCase() === lowerLabel
+    ) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export async function previewReasonEscalation(
+  db: MapleDatabase,
+  input: {
+    reasonId: string;
+    targetIdentifier?: string;
+    targetUserId?: string | null;
+    targetEmail?: string | null;
+    targetDiscordId?: string | null;
+    targetDiscordUsername?: string | null;
+    targetMinecraftUuid?: string | null;
+    targetMinecraftUsername?: string | null;
+  },
+): Promise<{ok: true; preview: EscalationPreviewResult} | {ok: false; status: number; error: string}> {
+  const reasonRow = await db.queryOne<RawReasonRow>(
+    `SELECT * FROM maple_punishment_reasons WHERE id = $1`,
+    [input.reasonId.trim()],
+  );
+  if (!reasonRow) {
+    return {ok: false, status: 404, error: 'Punishment reason not found.'};
+  }
+  const reason = mapReasonRow(reasonRow);
+
+  const hasAnyTarget =
+    Boolean(input.targetIdentifier?.trim()) ||
+    Boolean(input.targetUserId?.trim()) ||
+    Boolean(input.targetEmail?.trim()) ||
+    Boolean(input.targetDiscordId?.trim()) ||
+    Boolean(input.targetMinecraftUuid?.trim()) ||
+    Boolean(input.targetMinecraftUsername?.trim());
+
+  const resolved = hasAnyTarget
+    ? await resolveTargetIdentities(db, input)
+    : {
+        targetUserId: null,
+        targetHandle: null,
+        targetEmail: null,
+        targetDiscordId: null,
+        targetDiscordUsername: null,
+        targetMinecraftUuid: null,
+        targetMinecraftUsername: null,
+      };
+
+  const priorCount = hasAnyTarget
+    ? await countPriorReasonOffenses(db, resolved, reason.id, reason.label)
+    : 0;
+  const escalated = computeEscalationForReason(reason.escalationSteps, priorCount);
+
+  return {
+    ok: true,
+    preview: {
+      reasonId: reason.id,
+      reasonLabel: reason.label,
+      platform: reason.platform,
+      ...escalated,
+    },
+  };
 }
 
 interface RawPunishmentRow extends Record<string, unknown> {
@@ -524,6 +1144,8 @@ interface RawPunishmentRow extends Record<string, unknown> {
   target_minecraft_username: string | null;
   punishment_type: PunishmentType;
   platform: PunishmentPlatform;
+  reason_id: string | null;
+  offense_number: number | null;
   reasons_json: string;
   reason_text: string;
   duration_minutes: number | null;
@@ -548,13 +1170,19 @@ interface RawEvidenceRow extends Record<string, unknown> {
   note: string | null;
   original_name: string | null;
   mime_type: string | null;
+  content_base64?: string | null;
   size_bytes: number | null;
   added_by_handle: string;
   created_at: string;
 }
 
-function mapEvidenceRow(row: RawEvidenceRow): PunishmentEvidenceDto {
-  const hasFile = row.evidence_type === 'image' || row.evidence_type === 'log';
+function mapEvidenceRow(row: RawEvidenceRow, hasBinaryContent: boolean): PunishmentEvidenceDto {
+  const hasFile =
+    hasBinaryContent ||
+    row.evidence_type === 'image' ||
+    row.evidence_type === 'log' ||
+    row.evidence_type === 'file' ||
+    (row.evidence_type === 'video' && !row.url);
   return {
     id: row.id,
     punishmentId: row.punishment_id,
@@ -564,7 +1192,8 @@ function mapEvidenceRow(row: RawEvidenceRow): PunishmentEvidenceDto {
     note: row.note ?? null,
     originalName: row.original_name ?? null,
     mimeType: row.mime_type ?? null,
-    sizeBytes: row.size_bytes !== null && row.size_bytes !== undefined ? Number(row.size_bytes) : null,
+    sizeBytes:
+      row.size_bytes !== null && row.size_bytes !== undefined ? Number(row.size_bytes) : null,
     downloadUrl: hasFile ? `/api/v1/punishments/evidences/${row.id}/file` : null,
     addedByHandle: stripLeadingAt(row.added_by_handle),
     createdAtIso: row.created_at,
@@ -588,8 +1217,10 @@ async function hydratePunishmentRows(
   rows: RawPunishmentRow[],
 ): Promise<PunishmentRecordDto[]> {
   if (rows.length === 0) return [];
-  const allEvidences = await db.queryAll<RawEvidenceRow>(
-    `SELECT id, punishment_id, evidence_type, title, url, note, original_name, mime_type, size_bytes, added_by_handle, created_at
+  const allEvidences = await db.queryAll<RawEvidenceRow & {has_binary: number | boolean}>(
+    `SELECT id, punishment_id, evidence_type, title, url, note, original_name, mime_type, size_bytes,
+            added_by_handle, created_at,
+            CASE WHEN content_base64 IS NOT NULL THEN 1 ELSE 0 END AS has_binary
      FROM maple_punishment_evidences
      ORDER BY created_at ASC`,
   );
@@ -600,29 +1231,37 @@ async function hydratePunishmentRows(
   const evByPunishment = new Map<string, PunishmentEvidenceDto[]>();
   for (const ev of allEvidences) {
     const list = evByPunishment.get(ev.punishment_id) ?? [];
-    list.push(mapEvidenceRow(ev));
+    list.push(mapEvidenceRow(ev, ev.has_binary === 1 || ev.has_binary === true));
     evByPunishment.set(ev.punishment_id, list);
   }
 
   return rows.map((r) => ({
     id: r.id,
     punishmentNumber:
-      r.punishment_number !== null && r.punishment_number !== undefined ? Number(r.punishment_number) : null,
+      r.punishment_number !== null && r.punishment_number !== undefined
+        ? Number(r.punishment_number)
+        : null,
     punishmentCode: r.punishment_code,
     linkGroupId: r.link_group_id,
     targetUserId: r.target_user_id,
     targetHandle: r.target_handle ? stripLeadingAt(r.target_handle) : null,
     targetEmail: r.target_email,
     targetDiscordId: r.target_discord_id,
-    targetDiscordUsername: r.target_discord_username ? stripLeadingAt(r.target_discord_username) : null,
+    targetDiscordUsername: r.target_discord_username
+      ? stripLeadingAt(r.target_discord_username)
+      : null,
     targetMinecraftUuid: r.target_minecraft_uuid,
     targetMinecraftUsername: r.target_minecraft_username,
     punishmentType: r.punishment_type,
     platform: r.platform,
+    reasonId: r.reason_id ?? null,
+    offenseNumber: Number(r.offense_number ?? 1),
     reasons: parseJson<string[]>(r.reasons_json, []),
     reasonText: r.reason_text,
     durationMinutes:
-      r.duration_minutes !== null && r.duration_minutes !== undefined ? Number(r.duration_minutes) : null,
+      r.duration_minutes !== null && r.duration_minutes !== undefined
+        ? Number(r.duration_minutes)
+        : null,
     expiresAtIso: r.expires_at,
     status: effectiveStatus(r),
     issuedByUserId: r.issued_by_user_id,
@@ -686,33 +1325,54 @@ async function syncTargetAccountStatusFromPunishments(
 export async function resolveTargetCandidates(
   db: MapleDatabase,
   query: string,
+  platform?: PunishmentPlatform,
 ): Promise<PunishmentTargetCandidate[]> {
   const clean = stripLeadingAt(query.trim());
-  if (!clean) return [];
-  const pattern = `%${clean.toLowerCase()}%`;
+  const pattern = clean ? `%${clean.toLowerCase()}%` : '%';
 
   const [users, discords, minecrafts, allPunishments] = await Promise.all([
-    db.queryAll<{id: string; handle: string; primary_email: string | null; account_status: string}>(
-      `SELECT id, handle, primary_email, account_status
-       FROM maple_users
-       WHERE id = $1 OR handle_lower LIKE $2 OR COALESCE(primary_email_lower, '') LIKE $2
-       LIMIT 12`,
-      [clean, pattern],
-    ),
-    db.queryAll<{user_id: string; discord_user_id: string; username: string}>(
-      `SELECT user_id, discord_user_id, username
-       FROM linked_discord_identities
-       WHERE discord_user_id = $1 OR LOWER(username) LIKE $2 OR LOWER(global_name) LIKE $2
-       LIMIT 12`,
-      [clean, pattern],
-    ),
-    db.queryAll<{user_id: string; minecraft_uuid: string; current_username: string}>(
-      `SELECT user_id, minecraft_uuid, current_username
-       FROM linked_minecraft_identities
-       WHERE minecraft_uuid = $1 OR LOWER(current_username) LIKE $2
-       LIMIT 12`,
-      [clean, pattern],
-    ),
+    clean
+      ? db.queryAll<{id: string; handle: string; primary_email: string | null; account_status: string}>(
+          `SELECT id, handle, primary_email, account_status
+           FROM maple_users
+           WHERE id = $1 OR handle_lower LIKE $2 OR COALESCE(primary_email_lower, '') LIKE $2
+           LIMIT 15`,
+          [clean, pattern],
+        )
+      : db.queryAll<{id: string; handle: string; primary_email: string | null; account_status: string}>(
+          `SELECT id, handle, primary_email, account_status
+           FROM maple_users
+           ORDER BY updated_at DESC
+           LIMIT 15`,
+        ),
+    clean
+      ? db.queryAll<{user_id: string; discord_user_id: string; username: string}>(
+          `SELECT user_id, discord_user_id, username
+           FROM linked_discord_identities
+           WHERE discord_user_id = $1 OR LOWER(username) LIKE $2 OR LOWER(global_name) LIKE $2
+           LIMIT 15`,
+          [clean, pattern],
+        )
+      : db.queryAll<{user_id: string; discord_user_id: string; username: string}>(
+          `SELECT user_id, discord_user_id, username
+           FROM linked_discord_identities
+           ORDER BY linked_at DESC
+           LIMIT 15`,
+        ),
+    clean
+      ? db.queryAll<{user_id: string; minecraft_uuid: string; current_username: string}>(
+          `SELECT user_id, minecraft_uuid, current_username
+           FROM linked_minecraft_identities
+           WHERE LOWER(REPLACE(minecraft_uuid, '-', '')) = $1 OR LOWER(current_username) LIKE $2
+           LIMIT 15`,
+          [clean.toLowerCase().replace(/-/g, ''), pattern],
+        )
+      : db.queryAll<{user_id: string; minecraft_uuid: string; current_username: string}>(
+          `SELECT user_id, minecraft_uuid, current_username
+           FROM linked_minecraft_identities
+           ORDER BY verified_at DESC
+           LIMIT 15`,
+        ),
     db.queryAll<{
       link_group_id: string;
       target_user_id: string | null;
@@ -731,11 +1391,11 @@ export async function resolveTargetCandidates(
 
   const userIds = Array.from(
     new Set([
-      ...users.map((u) => u.id),
       ...discords.map((d) => d.user_id),
       ...minecrafts.map((m) => m.user_id),
+      ...users.map((u) => u.id),
     ]),
-  ).slice(0, 12);
+  ).slice(0, 15);
 
   const results: PunishmentTargetCandidate[] = [];
   for (const uid of userIds) {
@@ -758,7 +1418,8 @@ export async function resolveTargetCandidates(
       (p) =>
         p.target_user_id === u.id ||
         (d && p.target_discord_id === d.discord_user_id) ||
-        (m && p.target_minecraft_uuid === m.minecraft_uuid),
+        (m && p.target_minecraft_uuid === m.minecraft_uuid) ||
+        (u.primary_email && p.target_email?.toLowerCase() === u.primary_email.toLowerCase()),
     );
     results.push({
       userId: u.id,
@@ -774,7 +1435,54 @@ export async function resolveTargetCandidates(
     });
   }
 
-  return results;
+  // Also include unlinked external targets that already appear in punishment history
+  if (clean) {
+    const seenExternalKeys = new Set<string>();
+    for (const p of allPunishments) {
+      if (p.target_user_id) continue;
+      const matches = [
+        p.target_email ?? '',
+        p.target_discord_id ?? '',
+        p.target_discord_username ?? '',
+        p.target_minecraft_uuid ?? '',
+        p.target_minecraft_username ?? '',
+        p.target_handle ?? '',
+      ].some((f) => f.toLowerCase().includes(clean.toLowerCase()));
+      if (!matches) continue;
+      const key = `${p.target_discord_id ?? ''}|${p.target_minecraft_uuid ?? ''}|${(p.target_email ?? '').toLowerCase()}`;
+      if (seenExternalKeys.has(key)) continue;
+      seenExternalKeys.add(key);
+      const count = allPunishments.filter(
+        (x) =>
+          (p.target_discord_id && x.target_discord_id === p.target_discord_id) ||
+          (p.target_minecraft_uuid && x.target_minecraft_uuid === p.target_minecraft_uuid) ||
+          (p.target_email && x.target_email?.toLowerCase() === p.target_email.toLowerCase()),
+      ).length;
+      results.push({
+        userId: null,
+        handle: p.target_handle ? stripLeadingAt(p.target_handle) : null,
+        email: p.target_email,
+        accountStatus: null,
+        discordId: p.target_discord_id,
+        discordUsername: p.target_discord_username ? stripLeadingAt(p.target_discord_username) : null,
+        minecraftUuid: p.target_minecraft_uuid,
+        minecraftUsername: p.target_minecraft_username,
+        existingLinkGroupId: p.link_group_id,
+        priorPunishmentsCount: count,
+      });
+    }
+  }
+
+  // Sort candidates so targets that actually have the platform's primary identifier appear first
+  if (platform === 'discord') {
+    results.sort((a, b) => Number(Boolean(b.discordId)) - Number(Boolean(a.discordId)));
+  } else if (platform === 'client') {
+    results.sort((a, b) => Number(Boolean(b.minecraftUuid)) - Number(Boolean(a.minecraftUuid)));
+  } else if (platform === 'website' || platform === 'support') {
+    results.sort((a, b) => Number(Boolean(b.email)) - Number(Boolean(a.email)));
+  }
+
+  return results.slice(0, 12);
 }
 
 export async function listPunishments(
@@ -868,14 +1576,17 @@ export async function createPunishment(
   input: {
     targetIdentifier?: string;
     targetUserId?: string | null;
+    targetEmail?: string | null;
     targetDiscordId?: string | null;
     targetDiscordUsername?: string | null;
     targetMinecraftUuid?: string | null;
     targetMinecraftUsername?: string | null;
-    punishmentType: PunishmentType;
+    punishmentType?: PunishmentType | null;
     platform: PunishmentPlatform;
+    reasonId?: string | null;
+    useEscalation?: boolean;
     reasons?: string[];
-    reasonText: string;
+    reasonText?: string;
     durationMinutes?: number | null;
     evidences?: EvidenceInput[];
   },
@@ -883,19 +1594,38 @@ export async function createPunishment(
   | {ok: true; punishment: PunishmentRecordDto; linkedPunishments: PunishmentRecordDto[]}
   | {ok: false; status: number; error: string}
 > {
+  const reasonRow = input.reasonId?.trim()
+    ? await db.queryOne<RawReasonRow>(`SELECT * FROM maple_punishment_reasons WHERE id = $1`, [
+        input.reasonId.trim(),
+      ])
+    : null;
+
+  if (input.reasonId?.trim() && !reasonRow) {
+    return {ok: false, status: 404, error: 'Selected punishment reason was not found.'};
+  }
+  const matchedReason = reasonRow ? mapReasonRow(reasonRow) : null;
+  if (matchedReason && matchedReason.platform !== input.platform) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Reason "${matchedReason.label}" belongs to ${matchedReason.platform}, not ${input.platform}.`,
+    };
+  }
+
   const cleanReasons = Array.from(
     new Set(
-      (input.reasons ?? [])
-        .map((r) => String(r).trim().slice(0, 120))
-        .filter(Boolean),
+      [
+        ...(matchedReason ? [matchedReason.label] : []),
+        ...(input.reasons ?? []).map((r) => String(r).trim().slice(0, 120)),
+      ].filter(Boolean),
     ),
   );
-  const cleanReasonText = input.reasonText.trim().slice(0, 2000);
+  const cleanReasonText = (input.reasonText ?? '').trim().slice(0, 2000);
   if (cleanReasons.length === 0 && cleanReasonText.length < 3) {
     return {
       ok: false,
       status: 400,
-      error: 'Select at least one reason or enter a reason description (3+ characters).',
+      error: 'Select a reason or enter a reason description (3+ characters).',
     };
   }
   const finalReasonText = cleanReasonText || cleanReasons.join(', ');
@@ -903,6 +1633,7 @@ export async function createPunishment(
   if (
     !input.targetIdentifier?.trim() &&
     !input.targetUserId?.trim() &&
+    !input.targetEmail?.trim() &&
     !input.targetDiscordId?.trim() &&
     !input.targetMinecraftUuid?.trim() &&
     !input.targetMinecraftUsername?.trim()
@@ -910,27 +1641,8 @@ export async function createPunishment(
     return {
       ok: false,
       status: 400,
-      error: 'Specify a target player (Maple handle, email, Discord ID, or Minecraft username).',
+      error: 'Specify a target player (Discord ID, Minecraft UUID/IGN, Email, or Maple handle).',
     };
-  }
-
-  let durationMinutes: number | null = null;
-  let expiresAtIso: string | null = null;
-  const now = new Date();
-  const nowIso = now.toISOString();
-  if (
-    (input.punishmentType === 'temp_ban' || input.punishmentType === 'mute') &&
-    input.durationMinutes !== undefined &&
-    input.durationMinutes !== null
-  ) {
-    const mins = Math.round(Number(input.durationMinutes));
-    if (!Number.isFinite(mins) || mins < 1 || mins > 60 * 24 * 365 * 5) {
-      return {ok: false, status: 400, error: 'Duration must be between 1 minute and 5 years.'};
-    }
-    durationMinutes = mins;
-    expiresAtIso = new Date(now.getTime() + mins * 60_000).toISOString();
-  } else if (input.punishmentType === 'temp_ban') {
-    return {ok: false, status: 400, error: 'Temporary bans require a valid duration.'};
   }
 
   const validatedEvidences: ValidatedEvidence[] = [];
@@ -943,11 +1655,59 @@ export async function createPunishment(
   }
 
   const cleanActorHandle = stripLeadingAt(actor.handle || 'MapleStaff');
+  const now = new Date();
+  const nowIso = now.toISOString();
   let createdId = '';
+  let validationFailure: {status: number; error: string} | null = null;
 
   await db.transaction(async (tx) => {
     const resolved = await resolveTargetAndLinkGroup(tx, input);
-    const seq = await generateNextPunishmentNumber(tx);
+
+    let effectiveType: PunishmentType | null = input.punishmentType ?? null;
+    let requestedDuration = input.durationMinutes;
+    let offenseNumber = 1;
+
+    if (matchedReason) {
+      const priorCount = await countPriorReasonOffenses(
+        tx,
+        resolved,
+        matchedReason.id,
+        matchedReason.label,
+      );
+      const escalated = computeEscalationForReason(matchedReason.escalationSteps, priorCount);
+      offenseNumber = escalated.nextOffenseNumber;
+
+      if (input.useEscalation !== false) {
+        effectiveType = escalated.recommendedPunishmentType;
+        requestedDuration = escalated.recommendedDurationMinutes;
+      }
+    }
+
+    if (!effectiveType) {
+      validationFailure = {status: 400, error: 'Select a valid punishment type or reason.'};
+      return;
+    }
+
+    let durationMinutes: number | null = null;
+    let expiresAtIso: string | null = null;
+    if (
+      (effectiveType === 'temp_ban' || effectiveType === 'mute') &&
+      requestedDuration !== undefined &&
+      requestedDuration !== null
+    ) {
+      const mins = Math.round(Number(requestedDuration));
+      if (!Number.isFinite(mins) || mins < 1 || mins > 60 * 24 * 365 * 5) {
+        validationFailure = {status: 400, error: 'Duration must be between 1 minute and 5 years.'};
+        return;
+      }
+      durationMinutes = mins;
+      expiresAtIso = new Date(now.getTime() + mins * 60_000).toISOString();
+    } else if (effectiveType === 'temp_ban') {
+      validationFailure = {status: 400, error: 'Temporary bans require a valid duration.'};
+      return;
+    }
+
+    const seq = await generateUniquePunishmentCode(tx);
     createdId = `pun_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
 
     await tx.execute(
@@ -956,7 +1716,7 @@ export async function createPunishment(
         target_user_id, target_handle, target_email,
         target_discord_id, target_discord_username,
         target_minecraft_uuid, target_minecraft_username,
-        punishment_type, platform, reasons_json, reason_text,
+        punishment_type, platform, reason_id, offense_number, reasons_json, reason_text,
         duration_minutes, expires_at, status,
         issued_by_user_id, issued_by_handle,
         revoked_by_user_id, revoked_by_handle, revoked_reason, revoked_at,
@@ -966,11 +1726,11 @@ export async function createPunishment(
         $5, $6, $7,
         $8, $9,
         $10, $11,
-        $12, $13, $14, $15,
-        $16, $17, 'active',
-        $18, $19,
+        $12, $13, $14, $15, $16, $17,
+        $18, $19, 'active',
+        $20, $21,
         NULL, NULL, NULL, NULL,
-        $20, $21
+        $22, $23
       )`,
       [
         createdId,
@@ -984,8 +1744,10 @@ export async function createPunishment(
         resolved.targetDiscordUsername,
         resolved.targetMinecraftUuid,
         resolved.targetMinecraftUsername,
-        input.punishmentType,
+        effectiveType,
         input.platform,
+        matchedReason?.id ?? null,
+        offenseNumber,
         JSON.stringify(cleanReasons),
         finalReasonText,
         durationMinutes,
@@ -1047,11 +1809,19 @@ export async function createPunishment(
         resolved.targetUserId ?? resolved.linkGroupId,
         targetLabel,
         'punishment_issued',
-        `${seq.punishmentCode} [${input.platform}/${input.punishmentType}] ${finalReasonText}`.slice(0, 500),
+        `${seq.punishmentCode} [${input.platform}/${effectiveType}] (offense #${offenseNumber}) ${finalReasonText}`.slice(
+          0,
+          500,
+        ),
         nowIso,
       ],
     );
   });
+
+  const failure = validationFailure as {status: number; error: string} | null;
+  if (failure) {
+    return {ok: false, status: failure.status, error: failure.error};
+  }
 
   const detail = await getPunishmentDetail(db, createdId);
   if (!detail) {
@@ -1203,7 +1973,7 @@ export async function getPunishmentEvidenceBinary(
   evidenceId: string,
   requester: {userId: string; isStaff: boolean; account?: AccountView} | null,
 ): Promise<
-  | {ok: true; originalName: string; mimeType: string; content: Buffer}
+  | {ok: true; evidenceType: string; originalName: string; mimeType: string; content: Buffer}
   | {ok: false; status: number; error: string}
 > {
   if (!requester) {
@@ -1246,6 +2016,7 @@ export async function getPunishmentEvidenceBinary(
   const content = Buffer.from(row.content_base64, 'base64');
   return {
     ok: true,
+    evidenceType: row.evidence_type,
     originalName: (row.original_name || 'evidence').replace(/[^a-zA-Z0-9._-]/g, '_'),
     mimeType: row.mime_type || 'application/octet-stream',
     content,
@@ -1293,4 +2064,3 @@ export async function listPunishmentsByMinecraftUuid(
     targetEmail: null,
   }));
 }
-

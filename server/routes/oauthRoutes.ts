@@ -10,7 +10,6 @@ import {
   resolveSession,
   revokeMinecraftVerification,
   SESSION_TTL_SECONDS,
-  signInWithMicrosoftIdentityOnly,
   updateDiscordGuildJoinOutcome,
 } from '../services/accountRepo.ts';
 import {

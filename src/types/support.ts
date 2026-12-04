@@ -202,6 +202,7 @@ export interface SupportTicketSummaryDto {
   priority: TicketPriority;
   assignedAgentId: string | null;
   assignedAgentHandle: string | null;
+  assignedAgentIconUrl?: string | null;
   assignedTeamId: string | null;
   assignedTeamName: string | null;
   tags: string[];

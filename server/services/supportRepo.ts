@@ -1487,7 +1487,9 @@ export async function getTicketDetailForViewer(
   const [staffMemberRows, supportTeamRows] = await Promise.all([
     db
       .queryAll<{user_id: string; team_id: string | null; avatar_icon_url?: string | null}>(
-        `SELECT user_id, team_id, avatar_icon_url FROM support_staff_members`,
+        `SELECT m.user_id, m.team_id, COALESCE(m.avatar_icon_url, ic.image_url) AS avatar_icon_url
+         FROM support_staff_members m
+         LEFT JOIN support_agent_icons ic ON ic.id = m.avatar_icon_id`,
       )
       .catch(() => []),
     db.queryAll<{id: string; name: string}>(`SELECT id, name FROM support_teams`).catch(() => []),
@@ -1678,6 +1680,9 @@ export async function getTicketDetailForViewer(
     assignedTeamName: teamRow?.name ?? null,
     assignedAgentId: row.assigned_agent_id,
     assignedAgentHandle: agentRow?.handle ?? null,
+    assignedAgentIconUrl: row.assigned_agent_id
+      ? staffMetaByUserId.get(row.assigned_agent_id)?.avatarIconUrl ?? null
+      : null,
     customerMinecraftUsername: row.customer_minecraft_username,
     customerMinecraftUuid: customerAccount?.linkedMinecraft?.minecraftUuid ?? null,
     customerDiscordUsername: customerAccount?.linkedDiscord?.username ?? null,
@@ -3072,7 +3077,7 @@ export async function setAgentAvatarIcon(
     resolvedIconId = iconRow.id;
     resolvedIconUrl = iconRow.content_base64
       ? `/api/v1/support/icons/${iconRow.id}/image`
-      : iconRow.image_url || '/assets/aistudio/image_efa849ab.png';
+      : iconRow.image_url || '/assets/aistudio/cirrus-logo.png';
   }
 
   const nowIso = new Date().toISOString();

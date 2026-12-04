@@ -412,6 +412,7 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
         body: JSON.stringify({
           handle: 'CompletedHero',
           email: 'hero@mapleclient.net',
+          password: 'Password!123',
         }),
       });
       assert.equal(completeRes.status, 200);
@@ -431,9 +432,9 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
       const okReq = await apiFetch(url, jar, '/api/v1/support/requests', {
         method: 'POST',
         body: JSON.stringify({
-          categorySlug: 'technical',
+          category: 'account-support',
           subject: 'Works now',
-          message: 'My account is completed and ready for support.',
+          description: 'My account is completed and ready for support.',
         }),
       });
       assert.equal(okReq.status, 201);
@@ -659,22 +660,26 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
       assert.equal(relink.ok, true);
       assert.equal(relink.account.maplePlusActive, true);
 
-      // Grant Shards + Cosmetic via staff on canonical UUID, then DELETE the Maple Account entirely!
+      // Grant Shards via staff on canonical UUID & Cosmetic on mcUuid, then DELETE the Maple Account entirely!
       const staffGrant = await apiFetch(url, adminJar, `/api/v1/staff/players/${buyerId}`, {
         method: 'PATCH',
         body: JSON.stringify({
           shardsDelta: 1500,
           shardsReason: 'Ecosystem survival test',
-          grantCosmeticId: 'autumn-cloak',
         }),
       });
       assert.equal(staffGrant.status, 200);
+      await db.execute(
+        `INSERT INTO minecraft_owned_cosmetics (id, minecraft_uuid, cosmetic_id, cosmetic_name, kind, equipped, status, granted_at)
+         VALUES ('mc-oc-eco-1', $1, 'autumn-cloak', 'Autumn Cloak', 'cloak', 0, 'active', $2)`,
+        [mcUuid, new Date().toISOString()],
+      );
       assert.ok(discordRoleCalls.length >= 1);
 
       // Issue one punishment on mcUuid and one on otherUuid (with targetEmail to verify PII stripping)
       const nowIso = new Date().toISOString();
       await db.execute(
-        `INSERT INTO moderation_punishments (
+        `INSERT INTO maple_punishments (
            id, punishment_number, punishment_code, link_group_id, target_user_id, target_handle, target_email,
            target_minecraft_uuid, target_minecraft_username, punishment_type, platform, reasons_json, reason_text,
            status, issued_by_handle, created_at, updated_at
@@ -687,7 +692,7 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
       // Delete the Maple Account!
       const delRes = await apiFetch(url, buyerJar, '/api/v1/account', {
         method: 'DELETE',
-        body: JSON.stringify({confirmText: 'DELETE'}),
+        body: JSON.stringify({confirmText: 'DELETE', currentPassword: 'Password!123'}),
       });
       assert.equal(delRes.status, 200);
 
@@ -747,15 +752,18 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
       assert.equal(modRes.status, 200);
       const modJson = (await modRes.json()) as {
         verifiedUuids: string[];
-        verifiedPlayers: {
-          minecraftUuid: string;
-          maplePlusActive: boolean;
-          equippedCosmetics: {id: string}[];
-        }[];
+        players: Record<
+          string,
+          {
+            minecraftUuid: string;
+            maplePlusActive: boolean;
+            equippedCosmetics: {id: string}[];
+          }
+        >;
       };
       assert.deepEqual(modJson.verifiedUuids, [mcUuid]);
-      assert.equal(modJson.verifiedPlayers[0].maplePlusActive, true);
-      assert.equal(modJson.verifiedPlayers[0].equippedCosmetics[0].id, 'autumn-cloak');
+      assert.equal(modJson.players[mcUuid].maplePlusActive, true);
+      assert.equal(modJson.players[mcUuid].equippedCosmetics[0].id, 'autumn-cloak');
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
       await db.close();
@@ -789,17 +797,17 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
       [mc1Uuid, nowIso],
     );
     await db.execute(
-      `INSERT INTO owned_cosmetics (id, user_id, cosmetic_id, cosmetic_name, status, equipped, granted_at)
+      `INSERT INTO owned_cosmetics (id, user_id, cosmetic_id, cosmetic_name, status, granted_at)
        VALUES
-         ('oc-leg-1', 'legacy-linked-1', 'autumn-cloak', 'Autumn Cloak', 'active', 1, $1),
-         ('oc-leg-2', 'legacy-unlinked-2', 'frost-wings', 'Frost Wings', 'active', 0, $1)`,
+         ('oc-leg-1', 'legacy-linked-1', 'autumn-cloak', 'Autumn Cloak', 'active', $1),
+         ('oc-leg-2', 'legacy-unlinked-2', 'frost-wings', 'Frost Wings', 'active', $1)`,
       [nowIso],
     );
 
     // Re-run migration 0017 backfill repeatedly (simulate upgrade + re-run)
-    await db.execute(`DELETE FROM schema_migrations WHERE version = '0017_uuid_centric_ecosystem_architecture'`);
+    await db.execute(`DELETE FROM schema_migrations WHERE version = '0017'`);
     await runMigrations(db);
-    await db.execute(`DELETE FROM schema_migrations WHERE version = '0017_uuid_centric_ecosystem_architecture'`);
+    await db.execute(`DELETE FROM schema_migrations WHERE version = '0017'`);
     await runMigrations(db);
 
     // Reconciliation must pass cleanly with zero shortfall!
@@ -846,12 +854,12 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
 
       // Now genuine owner 'legacy-unlinked-2' signs in with a session, links mc2Uuid, and claims cleanly (idempotently)
       await db.execute(
-        `INSERT INTO auth_identities (id, user_id, provider, provider_subject, provider_label, password_hash, verified_at, created_at, updated_at)
-         VALUES ('ai-leg-2', 'legacy-unlinked-2', 'email', 'legacyunlinked@mapleclient.net', 'legacyunlinked@mapleclient.net', 'scrypt$00000000000000000000000000000000$00', $1, $1, $1)`,
-        [nowIso],
+        `INSERT INTO auth_identities (id, user_id, provider, provider_subject, provider_label, password_hash, verified, created_at, updated_at)
+         VALUES ('ai-leg-2', 'legacy-unlinked-2', 'email', 'legacyunlinked@mapleclient.net', 'legacyunlinked@mapleclient.net', $1, 1, $2, $3)`,
+        ['scrypt$00000000000000000000000000000000$00', nowIso, nowIso],
       );
-      const {createSessionForUser} = await import('../server/services/accountRepo.ts');
-      const ownerSession = await createSessionForUser(db, 'legacy-unlinked-2', {
+      const {createSession} = await import('../server/services/accountRepo.ts');
+      const ownerSession = await createSession(db, 'legacy-unlinked-2', {
         ipAddress: '127.0.0.1',
         userAgent: 'test',
       });

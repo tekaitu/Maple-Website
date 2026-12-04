@@ -304,7 +304,7 @@ export async function getLauncherSnapshot(
     pendingLegacyClaimsCount = Number(claimsRow?.cnt ?? 0);
   }
 
-  const maplePlusActive = isMaplePlusActive(ent.maple_plus, ent.maple_plus_expires_at);
+  const maplePlusActive = isMaplePlusActive(ent.maple_plus_expires_at, ent.maple_plus);
   const maplePlusPlanId = maplePlusActive ? normalizeMaplePlusPlanId(ent.maple_plus_plan_id) : null;
   const maplePlusExpiresAtIso = maplePlusActive ? ent.maple_plus_expires_at ?? null : null;
   const username = ent.current_username || linkedRow?.current_username || normalizedUuid;
@@ -812,36 +812,39 @@ export async function listLauncherTransactions(
     ),
     db.queryAll<{
       id: string;
-      payment_code: string;
       user_id: string | null;
       initiated_by_user_id: string | null;
       minecraft_uuid: string | null;
-      player_handle: string | null;
+      player_handle: string;
       player_email: string | null;
-      product_id: string;
-      product_name: string;
-      category: string;
+      bundle_id: string;
+      bundle_name: string;
+      shards_amount: number;
       amount_cents: number;
       currency: string;
-      shards_amount: number;
-      status: string;
       provider: string;
-      external_reference: string | null;
-      tebex_transaction_id: string | null;
+      provider_tx_id: string | null;
+      payer_email: string | null;
+      payment_method: string | null;
+      status: string;
+      shards_credited: number | boolean;
+      verification_source: string | null;
+      delivery_status: string | null;
       tebex_basket_ident: string | null;
       tebex_package_id: string | null;
       tebex_recurring_reference: string | null;
-      last_webhook_event: string | null;
-      note: string | null;
+      notes: string | null;
+      reviewed_by_user_id: string | null;
       created_at: string;
       updated_at: string;
     }>(
-      `SELECT id, payment_code, user_id, initiated_by_user_id, minecraft_uuid,
-              player_handle, player_email, product_id, product_name, category,
-              amount_cents, currency, shards_amount, status, provider,
-              external_reference, tebex_transaction_id, tebex_basket_ident,
-              tebex_package_id, tebex_recurring_reference, last_webhook_event,
-              note, created_at, updated_at
+      `SELECT id, user_id, initiated_by_user_id, minecraft_uuid,
+              player_handle, player_email, bundle_id, bundle_name,
+              shards_amount, amount_cents, currency, provider,
+              provider_tx_id, payer_email, payment_method, status,
+              shards_credited, verification_source, delivery_status,
+              tebex_basket_ident, tebex_package_id, tebex_recurring_reference,
+              notes, reviewed_by_user_id, created_at, updated_at
        FROM payment_records
        WHERE minecraft_uuid = $1
        ORDER BY created_at DESC
@@ -860,38 +863,43 @@ export async function listLauncherTransactions(
       balanceAfter: Number(r.balance_after),
       referenceId: r.reference_id,
     })),
-    payments: paymentRows.map((r) => ({
-      id: r.id,
-      paymentCode: r.payment_code,
-      userId: r.user_id,
-      initiatedByUserId: r.initiated_by_user_id ?? r.user_id,
-      minecraftUuid: r.minecraft_uuid ?? null,
-      playerHandle: r.player_handle,
-      playerEmail: null,
-      productId: r.product_id,
-      productName: r.product_name,
-      category: r.category,
-      amountCents: Number(r.amount_cents ?? 0),
-      currency: r.currency,
-      shardsAmount: Number(r.shards_amount ?? 0),
-      status:
-        r.status === 'pending' ||
-        r.status === 'refunded' ||
-        r.status === 'failed' ||
-        r.status === 'chargeback'
-          ? r.status
-          : 'completed',
-      provider: r.provider,
-      externalReference: r.external_reference,
-      tebexTransactionId: r.tebex_transaction_id ?? null,
-      tebexBasketIdent: r.tebex_basket_ident ?? null,
-      tebexPackageId: r.tebex_package_id ?? null,
-      tebexRecurringReference: r.tebex_recurring_reference ?? null,
-      lastWebhookEvent: r.last_webhook_event ?? null,
-      note: r.note,
-      createdAtIso: r.created_at,
-      updatedAtIso: r.updated_at,
-    })),
+    payments: paymentRows.map((r) => {
+      const credited = r.shards_credited === true || r.shards_credited === 1;
+      return {
+        id: r.id,
+        userId: r.user_id,
+        minecraftUuid: r.minecraft_uuid ?? null,
+        initiatedByUserId: r.initiated_by_user_id ?? r.user_id,
+        playerHandle: r.player_handle,
+        playerEmail: null,
+        bundleId: r.bundle_id,
+        bundleName: r.bundle_name,
+        shardsAmount: Number(r.shards_amount ?? 0),
+        amountCents: Number(r.amount_cents ?? 0),
+        currency: r.currency,
+        provider: r.provider,
+        providerTxId: r.provider_tx_id ?? null,
+        payerEmail: null,
+        paymentMethod: r.payment_method ?? null,
+        status:
+          r.status === 'pending' ||
+          r.status === 'refunded' ||
+          r.status === 'disputed' ||
+          r.status === 'failed'
+            ? r.status
+            : 'completed',
+        shardsCredited: credited,
+        verificationSource: r.verification_source ?? 'tebex_webhook',
+        deliveryStatus: r.delivery_status ?? (credited ? 'delivered' : 'pending'),
+        tebexBasketIdent: r.tebex_basket_ident ?? null,
+        tebexPackageId: r.tebex_package_id ?? null,
+        tebexRecurringReference: r.tebex_recurring_reference ?? null,
+        notes: r.notes ?? null,
+        reviewedByUserId: r.reviewed_by_user_id ?? null,
+        createdAtIso: r.created_at,
+        updatedAtIso: r.updated_at,
+      };
+    }),
   };
 }
 
@@ -934,11 +942,7 @@ export async function equipCosmeticFromLauncher(
   cosmeticId: string,
   equipped: boolean,
 ): Promise<{ok: true} | {ok: false; status: number; error: string}> {
-  return equipCosmeticForMinecraftUuid(db, {
-    minecraftUuid,
-    cosmeticId,
-    equipped,
-  });
+  return equipCosmeticForMinecraftUuid(db, minecraftUuid, cosmeticId, equipped);
 }
 
 export async function listLauncherPunishments(
@@ -1036,7 +1040,7 @@ export async function lookupVerifiedPlayersForMod(
     }
 
     const maplePlusActive = ent
-      ? isMaplePlusActive(ent.maple_plus, ent.maple_plus_expires_at)
+      ? isMaplePlusActive(ent.maple_plus_expires_at, ent.maple_plus)
       : false;
     const maplePlusPlanId =
       maplePlusActive && ent ? normalizeMaplePlusPlanId(ent.maple_plus_plan_id) : null;

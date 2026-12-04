@@ -1482,7 +1482,7 @@ export function AccountPage() {
                           Moderation &amp; Linked Punishment History
                         </h2>
                         <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
-                          Linked across Discord, Maple Client, and Website accounts.
+                          Linked across Maple Discord, Maple Client, Maple Website, and Maple Support.
                         </p>
                       </div>
                       <button
@@ -1505,11 +1505,16 @@ export function AccountPage() {
                                 {pun.punishmentCode}
                               </span>
                               <span className="rounded bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-slate-700 dark:bg-[#202024] dark:text-[#D2CCC6]">
-                                {pun.platform}
+                                Maple {pun.platform}
                               </span>
                               <span className="font-semibold capitalize text-slate-950 dark:text-white">
                                 {pun.punishmentType.replace('_', ' ')}
                               </span>
+                              {pun.offenseNumber > 1 && (
+                                <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                  Offense #{pun.offenseNumber}
+                                </span>
+                              )}
                             </div>
                             <span
                               className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${

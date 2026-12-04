@@ -465,7 +465,7 @@ export async function createTebexCheckoutSession(
     await ensureMinecraftEntitlementRow(tx, {
       minecraftUuid: verifiedMcUuid,
       username: account.linkedMinecraft?.currentUsername ?? null,
-      skinUrl: account.linkedMinecraft?.skinUrl ?? null,
+      skinUrl: account.linkedMinecraft?.skinPreviewUrl ?? null,
       skinVariant: account.linkedMinecraft?.skinVariant ?? 'classic',
     });
 

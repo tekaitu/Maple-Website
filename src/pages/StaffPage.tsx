@@ -14,6 +14,7 @@ import {
   ImagePlus,
   Inbox,
   Link2,
+  Lock,
   Paperclip,
   Plus,
   RefreshCw,
@@ -25,6 +26,7 @@ import {
   Trash2,
   UserPlus,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import {MapleAccountIcon} from '../components/MaplePlusBadge';
@@ -37,13 +39,17 @@ import {
 } from '../data/platformCatalog';
 import type {
   AdminAuditLogRecord,
+  EscalationPreviewResult,
   FinancialAuditLogRecord,
   MapleAccountStatus,
   MapleUserRole,
   PanelAccessEmailRecord,
   PaymentStatus,
+  PunishmentEscalationStep,
   PunishmentPlatform,
+  PunishmentReasonDto,
   PunishmentRecordDto,
+  PunishmentTargetCandidate,
   PunishmentType,
   StaffOverviewStats,
   StaffPaymentRecord,
@@ -64,21 +70,11 @@ type StaffSection =
   | 'audit'
   | 'access';
 
-interface PunishmentTargetCandidate {
-  userId: string;
-  handle: string;
-  email: string | null;
-  accountStatus: string;
-  discordId: string | null;
-  discordUsername: string | null;
-  minecraftUuid: string | null;
-  minecraftUsername: string | null;
-  priorPunishmentsCount: number;
-}
+type ActivePunishmentEvidenceType = 'image' | 'file' | 'video' | 'text' | 'link';
 
 interface DraftPunishmentEvidence {
   localId: string;
-  evidenceType: 'image' | 'log' | 'url' | 'note';
+  evidenceType: ActivePunishmentEvidenceType;
   title: string;
   url?: string;
   note?: string;
@@ -95,10 +91,25 @@ const PUNISHMENT_TYPE_LABELS: Record<PunishmentType, string> = {
 };
 
 const PUNISHMENT_PLATFORM_LABELS: Record<PunishmentPlatform, string> = {
-  discord: 'Discord',
+  discord: 'Maple Discord',
   client: 'Maple Client',
-  website: 'Website',
+  website: 'Maple Website',
+  support: 'Maple Support',
 };
+
+const PUNISHMENT_PLATFORM_ORDER: PunishmentPlatform[] = [
+  'discord',
+  'client',
+  'website',
+  'support',
+];
+
+function formatDurationMinutesShort(minutes: number | null | undefined): string {
+  if (!minutes || minutes <= 0) return '';
+  if (minutes % 1440 === 0) return `${minutes / 1440}d`;
+  if (minutes % 60 === 0) return `${minutes / 60}h`;
+  return `${minutes}m`;
+}
 
 const MANUAL_GRANT_PROVIDERS = new Set([
   'manual',
@@ -204,7 +215,7 @@ export function StaffPage() {
 
   // Punishments state
   const [punishments, setPunishments] = useState<PunishmentRecordDto[]>([]);
-  const [presetReasons, setPresetReasons] = useState<string[]>([]);
+  const [reasonsList, setReasonsList] = useState<PunishmentReasonDto[]>([]);
   const [punishmentSearch, setPunishmentSearch] = useState('');
   const [punishmentPlatformFilter, setPunishmentPlatformFilter] = useState<string>('all');
   const [punishmentTypeFilter, setPunishmentTypeFilter] = useState<string>('all');
@@ -214,7 +225,7 @@ export function StaffPage() {
   const [revokeReasonDraft, setRevokeReasonDraft] = useState('');
 
   // Inline Add Evidence state (Detail Drawer)
-  const [inlineEvType, setInlineEvType] = useState<'image' | 'log' | 'url' | 'note'>('note');
+  const [inlineEvType, setInlineEvType] = useState<ActivePunishmentEvidenceType>('text');
   const [inlineEvTitle, setInlineEvTitle] = useState('');
   const [inlineEvUrl, setInlineEvUrl] = useState('');
   const [inlineEvNote, setInlineEvNote] = useState('');
@@ -230,19 +241,42 @@ export function StaffPage() {
   const [punishManualIdent, setPunishManualIdent] = useState('');
   const [punishManualDiscordId, setPunishManualDiscordId] = useState('');
   const [punishManualMinecraftUuid, setPunishManualMinecraftUuid] = useState('');
+  const [punishManualEmail, setPunishManualEmail] = useState('');
   const [punishType, setPunishType] = useState<PunishmentType>('warning');
-  const [punishPlatform, setPunishPlatform] = useState<PunishmentPlatform>('website');
+  const [punishPlatform, setPunishPlatform] = useState<PunishmentPlatform>('discord');
   const [punishDurationMinutes, setPunishDurationMinutes] = useState('1440');
-  const [punishSelectedReasons, setPunishSelectedReasons] = useState<string[]>([]);
+  const [punishSelectedReasonId, setPunishSelectedReasonId] = useState<string | null>(null);
+  const [punishUseEscalation, setPunishUseEscalation] = useState(true);
+  const [punishEscalationPreview, setPunishEscalationPreview] =
+    useState<EscalationPreviewResult | null>(null);
   const [punishReasonText, setPunishReasonText] = useState('');
   const [punishDraftEvidences, setPunishDraftEvidences] = useState<DraftPunishmentEvidence[]>([]);
-  const [draftEvType, setDraftEvType] = useState<'image' | 'log' | 'url' | 'note'>('image');
+  const [draftEvType, setDraftEvType] = useState<ActivePunishmentEvidenceType>('image');
   const [draftEvTitle, setDraftEvTitle] = useState('');
   const [draftEvUrl, setDraftEvUrl] = useState('');
   const [draftEvNote, setDraftEvNote] = useState('');
   const [draftEvDataUrl, setDraftEvDataUrl] = useState('');
   const [draftEvFileName, setDraftEvFileName] = useState('');
   const [punishModalError, setPunishModalError] = useState<string | null>(null);
+
+  // Admin Reason & Escalation Editor Modal state
+  const [reasonManagerOpen, setReasonManagerOpen] = useState(false);
+  const [reasonManagerPlatform, setReasonManagerPlatform] =
+    useState<PunishmentPlatform>('discord');
+  const [editingReasonId, setEditingReasonId] = useState<string | null>(null);
+  const [reasonFormLabel, setReasonFormLabel] = useState('');
+  const [reasonFormDesc, setReasonFormDesc] = useState('');
+  const [reasonFormSortOrder, setReasonFormSortOrder] = useState('10');
+  const [reasonFormActive, setReasonFormActive] = useState(true);
+  const [reasonFormSteps, setReasonFormSteps] = useState<PunishmentEscalationStep[]>([
+    {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: '1st Offense Warning'},
+    {offenseNumber: 2, punishmentType: 'mute', durationMinutes: 60, label: '2nd Offense 1h Mute'},
+    {offenseNumber: 3, punishmentType: 'temp_ban', durationMinutes: 1440, label: '3rd Offense 24h Ban'},
+    {offenseNumber: 4, punishmentType: 'temp_ban', durationMinutes: 10080, label: '4th Offense 7d Ban'},
+    {offenseNumber: 5, punishmentType: 'perm_ban', durationMinutes: null, label: '5th Offense Perm Ban'},
+  ]);
+  const [reasonManagerError, setReasonManagerError] = useState<string | null>(null);
+  const [allReasonsAdmin, setAllReasonsAdmin] = useState<PunishmentReasonDto[]>([]);
 
   const [actionFeedback, setActionFeedback] = useState<{ok: boolean; text: string} | null>(null);
   const [busy, setBusy] = useState(false);
@@ -355,12 +389,12 @@ export function StaffPage() {
     if (punishmentStatusFilter !== 'all') params.set('status', punishmentStatusFilter);
     const res = await mapleApiRequest<{
       punishments: PunishmentRecordDto[];
-      presetReasons?: string[];
+      reasonsList?: PunishmentReasonDto[];
     }>(`/api/v1/staff/punishments?${params.toString()}`);
     if (res.ok) {
       setPunishments(res.data.punishments ?? []);
-      if (Array.isArray(res.data.presetReasons) && res.data.presetReasons.length > 0) {
-        setPresetReasons(res.data.presetReasons);
+      if (Array.isArray(res.data.reasonsList)) {
+        setReasonsList(res.data.reasonsList);
       }
     }
   }, [
@@ -369,6 +403,15 @@ export function StaffPage() {
     punishmentTypeFilter,
     punishmentStatusFilter,
   ]);
+
+  const loadPunishmentReasonsAdmin = useCallback(async () => {
+    const res = await mapleApiRequest<{reasons: PunishmentReasonDto[]}>(
+      '/api/v1/staff/punishments/reasons?includeInactive=1',
+    );
+    if (res.ok) {
+      setAllReasonsAdmin(res.data.reasons ?? []);
+    }
+  }, []);
 
   const openPunishmentDetail = useCallback(async (punishmentId: string) => {
     const res = await mapleApiRequest<{
@@ -382,27 +425,83 @@ export function StaffPage() {
     }
   }, []);
 
-  const searchPunishmentTargets = useCallback(async (query: string) => {
-    const res = await mapleApiRequest<{candidates: PunishmentTargetCandidate[]}>(
-      `/api/v1/staff/punishments/resolve-target?q=${encodeURIComponent(query)}`,
-    );
-    if (res.ok) {
-      setPunishTargetCandidates(res.data.candidates ?? []);
-    }
-  }, []);
+  const searchPunishmentTargets = useCallback(
+    async (query: string, platformOverride?: PunishmentPlatform) => {
+      const plat = platformOverride ?? punishPlatform;
+      const res = await mapleApiRequest<{candidates: PunishmentTargetCandidate[]}>(
+        `/api/v1/staff/punishments/resolve-target?q=${encodeURIComponent(query)}&platform=${encodeURIComponent(plat)}`,
+      );
+      if (res.ok) {
+        setPunishTargetCandidates(res.data.candidates ?? []);
+      }
+    },
+    [punishPlatform],
+  );
+
+  const fetchEscalationPreview = useCallback(
+    async (opts: {
+      reasonId: string | null;
+      applyRecommended?: boolean;
+      candidate?: PunishmentTargetCandidate | null;
+      discordId?: string;
+      mcUuid?: string;
+      email?: string;
+      ident?: string;
+    }) => {
+      if (!opts.reasonId) {
+        setPunishEscalationPreview(null);
+        return;
+      }
+      const params = new URLSearchParams();
+      params.set('reasonId', opts.reasonId);
+      const userId = opts.candidate?.userId;
+      const email = (opts.candidate?.email ?? opts.email ?? '').trim();
+      const discordId = (opts.candidate?.discordId ?? opts.discordId ?? '').trim();
+      const mcUuid = (opts.candidate?.minecraftUuid ?? opts.mcUuid ?? '').trim();
+      const ident = (opts.candidate?.handle ?? opts.ident ?? '').trim();
+      if (userId) params.set('targetUserId', userId);
+      if (email) params.set('targetEmail', email);
+      if (discordId) params.set('targetDiscordId', discordId);
+      if (mcUuid) params.set('targetMinecraftUuid', mcUuid);
+      if (ident) params.set('targetIdentifier', ident);
+
+      const res = await mapleApiRequest<{preview: EscalationPreviewResult}>(
+        `/api/v1/staff/punishments/escalation-preview?${params.toString()}`,
+      );
+      if (res.ok && res.data.preview) {
+        setPunishEscalationPreview(res.data.preview);
+        if (opts.applyRecommended !== false) {
+          setPunishType(res.data.preview.recommendedPunishmentType);
+          if (res.data.preview.recommendedDurationMinutes) {
+            setPunishDurationMinutes(String(res.data.preview.recommendedDurationMinutes));
+          }
+        }
+      }
+    },
+    [],
+  );
 
   const openNewPunishmentModal = (prefillCandidate?: PunishmentTargetCandidate | null) => {
+    const defaultPlatform: PunishmentPlatform = 'discord';
+    const firstReason = reasonsList.find((r) => r.platform === defaultPlatform && r.isActive);
     setPunishModalError(null);
     setPunishTargetCandidates([]);
     setPunishSelectedCandidate(prefillCandidate ?? null);
-    setPunishTargetQuery(prefillCandidate ? prefillCandidate.handle : '');
-    setPunishManualIdent(prefillCandidate ? prefillCandidate.handle : '');
+    setPunishTargetQuery(prefillCandidate?.handle ?? prefillCandidate?.email ?? '');
+    setPunishManualIdent(prefillCandidate?.handle ?? '');
     setPunishManualDiscordId(prefillCandidate?.discordId ?? '');
     setPunishManualMinecraftUuid(prefillCandidate?.minecraftUuid ?? '');
-    setPunishType('warning');
-    setPunishPlatform('website');
-    setPunishDurationMinutes('1440');
-    setPunishSelectedReasons([]);
+    setPunishManualEmail(prefillCandidate?.email ?? '');
+    setPunishPlatform(defaultPlatform);
+    setPunishSelectedReasonId(firstReason?.id ?? null);
+    setPunishUseEscalation(true);
+    setPunishEscalationPreview(null);
+    setPunishType(firstReason?.escalationSteps[0]?.punishmentType ?? 'warning');
+    setPunishDurationMinutes(
+      firstReason?.escalationSteps[0]?.durationMinutes
+        ? String(firstReason.escalationSteps[0].durationMinutes)
+        : '1440',
+    );
     setPunishReasonText('');
     setPunishDraftEvidences([]);
     setDraftEvType('image');
@@ -412,21 +511,68 @@ export function StaffPage() {
     setDraftEvDataUrl('');
     setDraftEvFileName('');
     setNewPunishModalOpen(true);
-    void searchPunishmentTargets(prefillCandidate ? prefillCandidate.handle : '');
+    void searchPunishmentTargets(prefillCandidate?.handle ?? '', defaultPlatform);
+    if (firstReason) {
+      void fetchEscalationPreview({
+        reasonId: firstReason.id,
+        applyRecommended: true,
+        candidate: prefillCandidate ?? null,
+        discordId: prefillCandidate?.discordId ?? '',
+        mcUuid: prefillCandidate?.minecraftUuid ?? '',
+        email: prefillCandidate?.email ?? '',
+        ident: prefillCandidate?.handle ?? '',
+      });
+    }
   };
+
+  useEffect(() => {
+    if (!newPunishModalOpen || !punishSelectedReasonId) return;
+    const timer = window.setTimeout(() => {
+      void fetchEscalationPreview({
+        reasonId: punishSelectedReasonId,
+        applyRecommended: punishUseEscalation,
+        candidate: punishSelectedCandidate,
+        discordId: punishManualDiscordId,
+        mcUuid: punishManualMinecraftUuid,
+        email: punishManualEmail,
+        ident: punishManualIdent || punishTargetQuery,
+      });
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [
+    newPunishModalOpen,
+    punishSelectedReasonId,
+    punishUseEscalation,
+    punishSelectedCandidate,
+    punishManualDiscordId,
+    punishManualMinecraftUuid,
+    punishManualEmail,
+    punishManualIdent,
+    punishTargetQuery,
+    fetchEscalationPreview,
+  ]);
 
   const readEvidenceFile = (
     file: File,
-    kind: 'image' | 'log',
+    kind: 'image' | 'file' | 'video',
     onLoaded: (dataUrl: string, fileName: string) => void,
     onError: (message: string) => void,
   ) => {
-    if (file.size > 3 * 1024 * 1024) {
-      onError('File exceeds 3 MB upload limit.');
+    const maxBytes = kind === 'video' ? 8 * 1024 * 1024 : 5 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      onError(`File exceeds ${kind === 'video' ? '8 MB' : '5 MB'} upload limit.`);
       return;
     }
     if (kind === 'image' && !/^image\/(png|jpeg|webp|gif)$/i.test(file.type)) {
       onError('Evidence images must be PNG, JPG, WEBP, or GIF.');
+      return;
+    }
+    if (
+      kind === 'video' &&
+      !/^video\/(mp4|webm|quicktime)$/i.test(file.type) &&
+      !/\.(mp4|webm|mov)$/i.test(file.name)
+    ) {
+      onError('Evidence videos must be MP4, WEBM, or MOV (up to 8 MB).');
       return;
     }
     const reader = new FileReader();
@@ -441,10 +587,20 @@ export function StaffPage() {
 
   const handleAddDraftEvidence = () => {
     setPunishModalError(null);
-    const title = draftEvTitle.trim() || draftEvFileName || (draftEvType === 'url' ? 'Evidence Link' : draftEvType === 'note' ? 'Staff Observation' : 'Attachment');
-    if (draftEvType === 'image' || draftEvType === 'log') {
+    const defaultTitle =
+      draftEvType === 'link'
+        ? 'Evidence Link'
+        : draftEvType === 'text'
+          ? 'Text Evidence'
+          : draftEvType === 'video'
+            ? 'Video Evidence'
+            : draftEvType === 'image'
+              ? 'Image Screenshot'
+              : 'Attached File';
+    const title = draftEvTitle.trim() || draftEvFileName || defaultTitle;
+    if (draftEvType === 'image' || draftEvType === 'file') {
       if (!draftEvDataUrl) {
-        setPunishModalError(`Select a ${draftEvType} file before adding evidence.`);
+        setPunishModalError(`Select a ${draftEvType} upload before adding evidence.`);
         return;
       }
       setPunishDraftEvidences((prev) => [
@@ -462,7 +618,41 @@ export function StaffPage() {
       setDraftEvFileName('');
       return;
     }
-    if (draftEvType === 'url') {
+    if (draftEvType === 'video') {
+      if (draftEvDataUrl) {
+        setPunishDraftEvidences((prev) => [
+          ...prev,
+          {
+            localId: `${Date.now()}_${Math.random().toString(36).slice(2)}`,
+            evidenceType: 'video',
+            title,
+            dataUrl: draftEvDataUrl,
+            originalName: draftEvFileName || title,
+          },
+        ]);
+        setDraftEvTitle('');
+        setDraftEvDataUrl('');
+        setDraftEvFileName('');
+        return;
+      }
+      if (/^https?:\/\/\S+$/i.test(draftEvUrl.trim())) {
+        setPunishDraftEvidences((prev) => [
+          ...prev,
+          {
+            localId: `${Date.now()}_${Math.random().toString(36).slice(2)}`,
+            evidenceType: 'video',
+            title,
+            url: draftEvUrl.trim(),
+          },
+        ]);
+        setDraftEvTitle('');
+        setDraftEvUrl('');
+        return;
+      }
+      setPunishModalError('Upload an MP4/WebM/MOV video file or enter a valid http(s):// video URL.');
+      return;
+    }
+    if (draftEvType === 'link') {
       if (!/^https?:\/\/\S+$/i.test(draftEvUrl.trim())) {
         setPunishModalError('Enter a valid http:// or https:// evidence link.');
         return;
@@ -471,7 +661,7 @@ export function StaffPage() {
         ...prev,
         {
           localId: `${Date.now()}_${Math.random().toString(36).slice(2)}`,
-          evidenceType: 'url',
+          evidenceType: 'link',
           title,
           url: draftEvUrl.trim(),
         },
@@ -481,14 +671,14 @@ export function StaffPage() {
       return;
     }
     if (!draftEvNote.trim()) {
-      setPunishModalError('Enter an evidence note before adding.');
+      setPunishModalError('Enter evidence text before adding.');
       return;
     }
     setPunishDraftEvidences((prev) => [
       ...prev,
       {
         localId: `${Date.now()}_${Math.random().toString(36).slice(2)}`,
-        evidenceType: 'note',
+        evidenceType: 'text',
         title,
         note: draftEvNote.trim(),
       },
@@ -507,13 +697,20 @@ export function StaffPage() {
     ).trim();
     const discordId = (punishSelectedCandidate?.discordId ?? punishManualDiscordId).trim() || null;
     const mcUuid = (punishSelectedCandidate?.minecraftUuid ?? punishManualMinecraftUuid).trim() || null;
+    const emailTarget = (punishSelectedCandidate?.email ?? punishManualEmail).trim() || null;
 
-    if (!punishSelectedCandidate?.userId && !targetIdent && !discordId && !mcUuid) {
-      setPunishModalError('Select a player or provide a handle, Discord ID, or Minecraft UUID.');
+    if (!punishSelectedCandidate?.userId && !targetIdent && !discordId && !mcUuid && !emailTarget) {
+      setPunishModalError(
+        punishPlatform === 'discord'
+          ? 'Enter or search for a Discord ID / player.'
+          : punishPlatform === 'client'
+            ? 'Enter or search for a Minecraft UUID or Username.'
+            : 'Enter or search for an Email address.',
+      );
       return;
     }
-    if (punishSelectedReasons.length === 0 && !punishReasonText.trim()) {
-      setPunishModalError('Select at least one reason or enter custom details.');
+    if (!punishSelectedReasonId && !punishReasonText.trim()) {
+      setPunishModalError('Select a punishment reason or enter reason details.');
       return;
     }
     const needsDuration = punishType === 'temp_ban' || punishType === 'mute';
@@ -525,6 +722,7 @@ export function StaffPage() {
 
     setBusy(true);
     try {
+      const selectedReasonObj = reasonsList.find((r) => r.id === punishSelectedReasonId);
       const res = await mapleApiRequest<{
         punishment: PunishmentRecordDto;
         linkedPunishments: PunishmentRecordDto[];
@@ -533,13 +731,16 @@ export function StaffPage() {
         body: JSON.stringify({
           targetUserId: punishSelectedCandidate?.userId ?? null,
           targetIdentifier: targetIdent || undefined,
+          targetEmail: emailTarget,
           targetDiscordId: discordId,
           targetDiscordUsername: punishSelectedCandidate?.discordUsername ?? null,
           targetMinecraftUuid: mcUuid,
           targetMinecraftUsername: punishSelectedCandidate?.minecraftUsername ?? null,
           punishmentType: punishType,
           platform: punishPlatform,
-          reasons: punishSelectedReasons,
+          reasonId: punishSelectedReasonId,
+          useEscalation: punishUseEscalation,
+          reasons: selectedReasonObj ? [selectedReasonObj.label] : [],
           reasonText: punishReasonText.trim(),
           durationMinutes: needsDuration ? parsedDuration : null,
           evidences: punishDraftEvidences.map((ev) => ({
@@ -561,9 +762,101 @@ export function StaffPage() {
       setLinkedPunishments(res.data.linkedPunishments ?? []);
       setActionFeedback({
         ok: true,
-        text: `Issued ${res.data.punishment.punishmentCode} (${PUNISHMENT_TYPE_LABELS[res.data.punishment.punishmentType]} on ${PUNISHMENT_PLATFORM_LABELS[res.data.punishment.platform]}).`,
+        text: `Issued ${res.data.punishment.punishmentCode} (${PUNISHMENT_TYPE_LABELS[res.data.punishment.punishmentType]} on ${PUNISHMENT_PLATFORM_LABELS[res.data.punishment.platform]} · Offense #${res.data.punishment.offenseNumber}).`,
       });
       await Promise.all([loadPunishments(), loadPlayers(), loadOverview()]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resetReasonEditorForm = (platform: PunishmentPlatform) => {
+    setEditingReasonId(null);
+    setReasonManagerPlatform(platform);
+    setReasonFormLabel('');
+    setReasonFormDesc('');
+    setReasonFormSortOrder('10');
+    setReasonFormActive(true);
+    setReasonFormSteps([
+      {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: '1st Offense Warning'},
+      {offenseNumber: 2, punishmentType: 'mute', durationMinutes: 60, label: '2nd Offense 1h Mute'},
+      {offenseNumber: 3, punishmentType: 'temp_ban', durationMinutes: 1440, label: '3rd Offense 24h Ban'},
+      {offenseNumber: 4, punishmentType: 'temp_ban', durationMinutes: 10080, label: '4th Offense 7d Ban'},
+      {offenseNumber: 5, punishmentType: 'perm_ban', durationMinutes: null, label: '5th Offense Perm Ban'},
+    ]);
+    setReasonManagerError(null);
+  };
+
+  const openReasonManagerModal = (platform?: PunishmentPlatform) => {
+    resetReasonEditorForm(platform ?? punishPlatform);
+    setReasonManagerOpen(true);
+    void loadPunishmentReasonsAdmin();
+  };
+
+  const handleSavePunishmentReason = async (event: FormEvent) => {
+    event.preventDefault();
+    setReasonManagerError(null);
+    if (reasonFormLabel.trim().length < 2) {
+      setReasonManagerError('Enter a reason name (at least 2 characters).');
+      return;
+    }
+    if (reasonFormSteps.length === 0) {
+      setReasonManagerError('Add at least 1 escalation step.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const endpoint = editingReasonId
+        ? `/api/v1/staff/punishments/reasons/${encodeURIComponent(editingReasonId)}`
+        : '/api/v1/staff/punishments/reasons';
+      const method = editingReasonId ? 'PUT' : 'POST';
+      const res = await mapleApiRequest<{reason: PunishmentReasonDto}>(endpoint, {
+        method,
+        body: JSON.stringify({
+          platform: reasonManagerPlatform,
+          label: reasonFormLabel.trim(),
+          description: reasonFormDesc.trim(),
+          sortOrder: Number.parseInt(reasonFormSortOrder, 10) || 10,
+          isActive: reasonFormActive,
+          escalationSteps: reasonFormSteps.map((s, idx) => ({
+            offenseNumber: idx + 1,
+            punishmentType: s.punishmentType,
+            durationMinutes:
+              s.punishmentType === 'mute' || s.punishmentType === 'temp_ban'
+                ? s.durationMinutes ?? 60
+                : null,
+            label: s.label.trim() || `${idx + 1}. ${PUNISHMENT_TYPE_LABELS[s.punishmentType]}`,
+          })),
+        }),
+      });
+      if (!res.ok) {
+        setReasonManagerError(res.data.error ?? 'Could not save punishment reason.');
+        return;
+      }
+      resetReasonEditorForm(reasonManagerPlatform);
+      setActionFeedback({ok: true, text: `Saved reason "${res.data.reason.label}".`});
+      await Promise.all([loadPunishmentReasonsAdmin(), loadPunishments()]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeletePunishmentReason = async (reasonId: string) => {
+    setBusy(true);
+    setReasonManagerError(null);
+    try {
+      const res = await mapleApiRequest<{ok: boolean}>(
+        `/api/v1/staff/punishments/reasons/${encodeURIComponent(reasonId)}`,
+        {method: 'DELETE'},
+      );
+      if (!res.ok) {
+        setReasonManagerError(res.data.error ?? 'Could not delete punishment reason.');
+        return;
+      }
+      if (editingReasonId === reasonId) {
+        resetReasonEditorForm(reasonManagerPlatform);
+      }
+      await Promise.all([loadPunishmentReasonsAdmin(), loadPunishments()]);
     } finally {
       setBusy(false);
     }
@@ -618,12 +911,21 @@ export function StaffPage() {
           body: JSON.stringify({
             evidenceType: inlineEvType,
             title: inlineEvTitle.trim() || inlineEvFileName || 'Staff Evidence',
-            url: inlineEvType === 'url' ? inlineEvUrl.trim() : undefined,
-            note: inlineEvType === 'note' ? inlineEvNote.trim() : undefined,
+            url:
+              inlineEvType === 'link' || (inlineEvType === 'video' && !inlineEvDataUrl)
+                ? inlineEvUrl.trim()
+                : undefined,
+            note: inlineEvType === 'text' ? inlineEvNote.trim() : undefined,
             dataUrl:
-              inlineEvType === 'image' || inlineEvType === 'log' ? inlineEvDataUrl : undefined,
+              inlineEvType === 'image' ||
+              inlineEvType === 'file' ||
+              (inlineEvType === 'video' && Boolean(inlineEvDataUrl))
+                ? inlineEvDataUrl
+                : undefined,
             originalName:
-              inlineEvType === 'image' || inlineEvType === 'log' ? inlineEvFileName : undefined,
+              inlineEvType === 'image' || inlineEvType === 'file' || inlineEvType === 'video'
+                ? inlineEvFileName
+                : undefined,
           }),
         },
       );
@@ -2256,17 +2558,29 @@ export function StaffPage() {
                       <span>Cross-Platform Linked Punishments</span>
                     </h2>
                     <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                      Unified punishments synced across Discord, Maple Client, and Website accounts.
+                      Unified punishments synced across Maple Discord, Maple Client, Maple Website, and Maple Support.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => openNewPunishmentModal()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>New Punishment</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {account?.role === 'admin' && (
+                      <button
+                        type="button"
+                        onClick={() => openReasonManagerModal()}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/15 bg-white px-3 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 dark:border-white/15 dark:bg-[#202024] dark:text-white dark:hover:bg-[#28282D]"
+                      >
+                        <Settings2 className="h-3.5 w-3.5" />
+                        <span>Manage Reasons</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => openNewPunishmentModal()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>New Punishment</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Filters Bar */}
@@ -2280,7 +2594,7 @@ export function StaffPage() {
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') void loadPunishments();
                       }}
-                      placeholder="Search PUN-1, handle, Discord ID, MC..."
+                      placeholder="Search ABC1234, email, handle, Discord ID, MC..."
                       className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                   </div>
@@ -2289,12 +2603,13 @@ export function StaffPage() {
                     aria-label="Filter punishments by platform"
                     value={punishmentPlatformFilter}
                     onChange={setPunishmentPlatformFilter}
-                    className="min-w-[8.5rem]"
+                    className="min-w-[9.5rem]"
                     options={[
                       {value: 'all', label: 'All platforms'},
-                      {value: 'discord', label: 'Discord'},
+                      {value: 'discord', label: 'Maple Discord'},
                       {value: 'client', label: 'Maple Client'},
-                      {value: 'website', label: 'Website'},
+                      {value: 'website', label: 'Maple Website'},
+                      {value: 'support', label: 'Maple Support'},
                     ]}
                   />
                   <MapleSelect
@@ -2446,6 +2761,11 @@ export function StaffPage() {
                               <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-700 dark:bg-white/10 dark:text-[#D2CCC6]">
                                 {PUNISHMENT_PLATFORM_LABELS[selectedPunishment.platform]}
                               </span>
+                              {selectedPunishment.offenseNumber > 0 && (
+                                <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                  Offense #{selectedPunishment.offenseNumber}
+                                </span>
+                              )}
                             </div>
                             <h3 className="mt-1 font-display text-base font-bold text-slate-950 dark:text-white">
                               {PUNISHMENT_TYPE_LABELS[selectedPunishment.punishmentType]}
@@ -2469,14 +2789,14 @@ export function StaffPage() {
                         {/* Cross-Platform Identity Snapshot */}
                         <dl className="grid grid-cols-2 gap-2.5 rounded-lg border border-slate-900/10 bg-slate-50 p-3 text-[11px] dark:border-white/10 dark:bg-[#141416]">
                           <div>
-                            <dt className="text-slate-500 dark:text-[#A5A09B]">Maple Handle</dt>
-                            <dd className="font-semibold text-slate-950 dark:text-white">
-                              {selectedPunishment.targetHandle ?? '—'}
+                            <dt className="text-slate-500 dark:text-[#A5A09B]">Maple Handle / Email</dt>
+                            <dd className="truncate font-semibold text-slate-950 dark:text-white">
+                              {selectedPunishment.targetHandle ?? selectedPunishment.targetEmail ?? '—'}
                             </dd>
                           </div>
                           <div>
                             <dt className="text-slate-500 dark:text-[#A5A09B]">Discord</dt>
-                            <dd className="font-mono text-slate-800 dark:text-[#D2CCC6]">
+                            <dd className="truncate font-mono text-slate-800 dark:text-[#D2CCC6]">
                               {selectedPunishment.targetDiscordUsername ??
                                 selectedPunishment.targetDiscordId ??
                                 '—'}
@@ -2484,7 +2804,7 @@ export function StaffPage() {
                           </div>
                           <div>
                             <dt className="text-slate-500 dark:text-[#A5A09B]">Minecraft</dt>
-                            <dd className="font-mono text-slate-800 dark:text-[#D2CCC6]">
+                            <dd className="truncate font-mono text-slate-800 dark:text-[#D2CCC6]">
                               {selectedPunishment.targetMinecraftUsername ??
                                 selectedPunishment.targetMinecraftUuid ??
                                 '—'}
@@ -2531,7 +2851,7 @@ export function StaffPage() {
                           <p className="flex items-center gap-1.5 text-xs font-bold text-slate-950 dark:text-white">
                             <Link2 className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" />
                             <span>
-                              Linked Across Discord, Client &amp; Website ({linkedPunishments.length})
+                              Linked Across Maple Platforms ({linkedPunishments.length})
                             </span>
                           </p>
                           <div className="space-y-1.5">
@@ -2597,28 +2917,48 @@ export function StaffPage() {
                                       />
                                     </a>
                                   )}
-                                  {ev.evidenceType === 'log' && ev.downloadUrl && (
-                                    <a
-                                      href={ev.downloadUrl}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="mt-1 inline-flex items-center gap-1 font-mono font-semibold text-[#E25303] hover:underline dark:text-[#F09A5A]"
-                                    >
-                                      <FileText className="h-3 w-3" />
-                                      <span>Download {ev.originalName ?? 'log.txt'}</span>
-                                    </a>
+                                  {ev.evidenceType === 'video' && ev.downloadUrl && (
+                                    <video
+                                      controls
+                                      src={ev.downloadUrl}
+                                      className="mt-2 max-h-48 w-full rounded border border-slate-900/10 bg-black dark:border-white/10"
+                                    />
                                   )}
-                                  {ev.evidenceType === 'url' && ev.url && (
+                                  {ev.evidenceType === 'video' && !ev.downloadUrl && ev.url && (
                                     <a
                                       href={ev.url}
                                       target="_blank"
                                       rel="noreferrer"
                                       className="mt-1 inline-flex items-center gap-1 break-all font-mono text-[#E25303] hover:underline dark:text-[#F09A5A]"
                                     >
-                                      <ExternalLink className="h-3 w-3 shrink-0" />
+                                      <Video className="h-3 w-3 shrink-0" />
                                       <span>{ev.url}</span>
                                     </a>
                                   )}
+                                  {(ev.evidenceType === 'file' || ev.evidenceType === 'log') &&
+                                    ev.downloadUrl && (
+                                      <a
+                                        href={ev.downloadUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="mt-1 inline-flex items-center gap-1 font-mono font-semibold text-[#E25303] hover:underline dark:text-[#F09A5A]"
+                                      >
+                                        <FileText className="h-3 w-3" />
+                                        <span>Download {ev.originalName ?? 'attachment'}</span>
+                                      </a>
+                                    )}
+                                  {(ev.evidenceType === 'link' || ev.evidenceType === 'url') &&
+                                    ev.url && (
+                                      <a
+                                        href={ev.url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="mt-1 inline-flex items-center gap-1 break-all font-mono text-[#E25303] hover:underline dark:text-[#F09A5A]"
+                                      >
+                                        <ExternalLink className="h-3 w-3 shrink-0" />
+                                        <span>{ev.url}</span>
+                                      </a>
+                                    )}
                                   {ev.note && (
                                     <p className="mt-1 whitespace-pre-wrap text-slate-700 dark:text-[#D2CCC6]">
                                       {ev.note}
@@ -2643,15 +2983,18 @@ export function StaffPage() {
                                 aria-label="Evidence type"
                                 value={inlineEvType}
                                 onChange={(val) => {
-                                  setInlineEvType(val as 'image' | 'log' | 'url' | 'note');
+                                  setInlineEvType(val as ActivePunishmentEvidenceType);
                                   setInlineEvDataUrl('');
                                   setInlineEvFileName('');
+                                  setInlineEvUrl('');
+                                  setInlineEvNote('');
                                 }}
                                 options={[
-                                  {value: 'note', label: 'Staff Note'},
-                                  {value: 'url', label: 'Evidence URL'},
-                                  {value: 'image', label: 'Screenshot / Image'},
-                                  {value: 'log', label: 'Log File (.log/.txt)'},
+                                  {value: 'text', label: 'Text Note'},
+                                  {value: 'link', label: 'Link (URL)'},
+                                  {value: 'image', label: 'Image Screenshot'},
+                                  {value: 'file', label: 'File (.log/.txt/.pdf)'},
+                                  {value: 'video', label: 'Video Clip / URL'},
                                 ]}
                               />
                               <input
@@ -2662,31 +3005,39 @@ export function StaffPage() {
                                 className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
                               />
                             </div>
-                            {inlineEvType === 'note' && (
+                            {inlineEvType === 'text' && (
                               <textarea
                                 rows={2}
                                 value={inlineEvNote}
                                 onChange={(e) => setInlineEvNote(e.target.value)}
-                                placeholder="Add context, chat transcript excerpt, or staff note..."
+                                placeholder="Add context, transcript, or text evidence..."
                                 className="w-full rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
                               />
                             )}
-                            {inlineEvType === 'url' && (
+                            {(inlineEvType === 'link' || inlineEvType === 'video') && (
                               <input
                                 type="url"
                                 value={inlineEvUrl}
                                 onChange={(e) => setInlineEvUrl(e.target.value)}
-                                placeholder="https://..."
+                                placeholder={
+                                  inlineEvType === 'video'
+                                    ? 'Optional video link (https://...) or upload clip below'
+                                    : 'https://...'
+                                }
                                 className="w-full rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
                               />
                             )}
-                            {(inlineEvType === 'image' || inlineEvType === 'log') && (
+                            {(inlineEvType === 'image' ||
+                              inlineEvType === 'file' ||
+                              inlineEvType === 'video') && (
                               <input
                                 type="file"
                                 accept={
                                   inlineEvType === 'image'
                                     ? 'image/png,image/jpeg,image/webp,image/gif'
-                                    : '.log,.txt,.json,text/plain'
+                                    : inlineEvType === 'video'
+                                      ? 'video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov'
+                                      : '.log,.txt,.json,.csv,.pdf,.zip,text/plain'
                                 }
                                 onChange={(e) => {
                                   const f = e.target.files?.[0];
@@ -3458,9 +3809,9 @@ export function StaffPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="new-punishment-dialog-title"
-            className="my-8 w-full max-w-2xl rounded-2xl border border-slate-900/15 bg-white p-6 shadow-2xl dark:border-white/15 dark:bg-[#19191D]"
+            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-900/15 bg-white shadow-2xl dark:border-white/15 dark:bg-[#19191D]"
           >
-            <div className="flex items-start justify-between gap-3 border-b border-slate-900/10 pb-3 dark:border-white/10">
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-900/10 px-6 pt-5 pb-3 dark:border-white/10">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FFF3EC] text-[#E25303] dark:bg-[#2A1407] dark:text-[#F09A5A]">
                   <Gavel className="h-5 w-5" aria-hidden="true" />
@@ -3470,10 +3821,10 @@ export function StaffPage() {
                     id="new-punishment-dialog-title"
                     className="font-display text-base font-extrabold text-slate-950 dark:text-white"
                   >
-                    New Cross-Platform Punishment
+                    New Punishment
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
-                    Automatically links across Discord, Maple Client, and Website accounts.
+                    Platform-specific reasons with automated history escalation and cross-account linking.
                   </p>
                 </div>
               </div>
@@ -3489,48 +3840,117 @@ export function StaffPage() {
             </div>
 
             {punishModalError && (
-              <div className="mt-3 rounded-xl border border-red-500/30 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:bg-red-950/45 dark:text-red-300">
+              <div className="mx-6 mt-3 shrink-0 rounded-xl border border-red-500/30 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:bg-red-950/45 dark:text-red-300">
                 {punishModalError}
               </div>
             )}
 
-            <form onSubmit={(e) => void handleCreatePunishment(e)} className="mt-4 space-y-4">
-              {/* Target Lookup */}
-              <div className="space-y-2 rounded-xl border border-slate-900/10 bg-slate-50 p-3.5 dark:border-white/10 dark:bg-[#141416]">
+            <form
+              onSubmit={(e) => void handleCreatePunishment(e)}
+              className="flex min-h-0 flex-1 flex-col"
+            >
+              <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-6 py-4">
+              {/* 1. Punishment Platform */}
+              <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-slate-950 dark:text-white">
-                  1. Target Player / Account
+                  1. Punishment Platform
                 </label>
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
-                    <input
-                      type="text"
-                      value={punishTargetQuery}
-                      onChange={(e) => {
-                        setPunishTargetQuery(e.target.value);
-                        setPunishManualIdent(e.target.value);
-                        void searchPunishmentTargets(e.target.value);
-                      }}
-                      placeholder="Search handle, email, Discord ID/name, or Minecraft IGN/UUID..."
-                      className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
-                    />
-                  </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {PUNISHMENT_PLATFORM_ORDER.map((plat) => {
+                    const active = punishPlatform === plat;
+                    return (
+                      <button
+                        key={plat}
+                        type="button"
+                        onClick={() => {
+                          setPunishPlatform(plat);
+                          const firstForPlat = reasonsList.find(
+                            (r) => r.platform === plat && r.isActive,
+                          );
+                          setPunishSelectedReasonId(firstForPlat?.id ?? null);
+                          setPunishEscalationPreview(null);
+                          if (firstForPlat?.escalationSteps[0]) {
+                            setPunishType(firstForPlat.escalationSteps[0].punishmentType);
+                            if (firstForPlat.escalationSteps[0].durationMinutes) {
+                              setPunishDurationMinutes(
+                                String(firstForPlat.escalationSteps[0].durationMinutes),
+                              );
+                            }
+                          }
+                          void searchPunishmentTargets(punishTargetQuery, plat);
+                        }}
+                        className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                          active
+                            ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
+                            : 'border-slate-900/12 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-white/12 dark:bg-[#141416] dark:text-[#D2CCC6]'
+                        }`}
+                      >
+                        {PUNISHMENT_PLATFORM_LABELS[plat]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 2. Punishment Target (Search enabled on ALL 4 platforms) */}
+              <div className="space-y-2.5 rounded-xl border border-slate-900/10 bg-slate-50 p-3.5 dark:border-white/10 dark:bg-[#141416]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-xs font-bold text-slate-950 dark:text-white">
+                    2. Punishment Target ({PUNISHMENT_PLATFORM_LABELS[punishPlatform]})
+                  </label>
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
+                    {punishPlatform === 'discord'
+                      ? 'Discord ID + Search'
+                      : punishPlatform === 'client'
+                        ? 'Minecraft UUID / Username + Search'
+                        : 'Email + Search'}
+                  </span>
+                </div>
+
+                {/* Search Target bar (all 4 platforms) */}
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    value={punishTargetQuery}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPunishTargetQuery(val);
+                      setPunishManualIdent(val);
+                      void searchPunishmentTargets(val, punishPlatform);
+                    }}
+                    placeholder={`Search target (${
+                      punishPlatform === 'discord'
+                        ? 'Discord ID, username, handle'
+                        : punishPlatform === 'client'
+                          ? 'Minecraft UUID, IGN, handle'
+                          : 'Email address, handle'
+                    })...`}
+                    className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
+                  />
                 </div>
 
                 {punishSelectedCandidate && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-50/80 px-3 py-2 text-xs dark:border-emerald-400/30 dark:bg-emerald-950/35">
                     <div>
                       <p className="font-bold text-slate-950 dark:text-white">
-                        Selected: {punishSelectedCandidate.handle}
+                        Selected:{' '}
+                        {punishSelectedCandidate.handle ??
+                          punishSelectedCandidate.email ??
+                          punishSelectedCandidate.discordId ??
+                          punishSelectedCandidate.minecraftUsername}
+                        {punishSelectedCandidate.discordId
+                          ? ` · DC ID: ${punishSelectedCandidate.discordId}`
+                          : ''}
                         {punishSelectedCandidate.minecraftUsername
                           ? ` · MC: ${punishSelectedCandidate.minecraftUsername}`
                           : ''}
-                        {punishSelectedCandidate.discordUsername
-                          ? ` · Discord: ${punishSelectedCandidate.discordUsername}`
+                        {punishSelectedCandidate.email
+                          ? ` · ${punishSelectedCandidate.email}`
                           : ''}
                       </p>
                       <p className="font-mono text-[11px] text-slate-600 dark:text-[#A5A09B]">
-                        Prior punishments: {punishSelectedCandidate.priorPunishmentsCount}
+                        Prior total punishments: {punishSelectedCandidate.priorPunishmentsCount}
                       </p>
                     </div>
                     <button
@@ -3544,36 +3964,44 @@ export function StaffPage() {
                 )}
 
                 {punishTargetCandidates.length > 0 && !punishSelectedCandidate && (
-                  <div className="max-h-36 space-y-1 overflow-y-auto pt-1">
-                    {punishTargetCandidates.map((cand) => (
+                  <div className="max-h-36 space-y-1 overflow-y-auto pt-0.5">
+                    {punishTargetCandidates.map((cand, idx) => (
                       <button
-                        key={cand.userId}
+                        key={cand.userId ?? `${cand.discordId ?? ''}_${cand.minecraftUuid ?? ''}_${idx}`}
                         type="button"
                         onClick={() => {
                           setPunishSelectedCandidate(cand);
-                          setPunishTargetQuery(cand.handle);
-                          setPunishManualIdent(cand.handle);
+                          setPunishTargetQuery(
+                            cand.handle ?? cand.email ?? cand.discordId ?? cand.minecraftUuid ?? '',
+                          );
+                          setPunishManualIdent(cand.handle ?? '');
                           setPunishManualDiscordId(cand.discordId ?? '');
                           setPunishManualMinecraftUuid(cand.minecraftUuid ?? '');
+                          setPunishManualEmail(cand.email ?? '');
                         }}
-                        className="flex w-full items-center justify-between rounded-lg border border-slate-900/10 bg-white px-3 py-2 text-left text-[11px] hover:border-[#E25303] dark:border-white/10 dark:bg-[#0D0D0F]"
+                        className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-900/10 bg-white px-3 py-2 text-left text-[11px] hover:border-[#E25303] dark:border-white/10 dark:bg-[#0D0D0F]"
                       >
-                        <div>
+                        <div className="min-w-0 truncate">
                           <span className="font-bold text-slate-950 dark:text-white">
-                            {cand.handle}
+                            {cand.handle ?? cand.email ?? cand.minecraftUsername ?? cand.discordId ?? 'Unlinked'}
                           </span>
+                          {cand.discordId && (
+                            <span className="ml-2 font-mono text-slate-500 dark:text-[#A5A09B]">
+                              DC: {cand.discordId}
+                            </span>
+                          )}
                           {cand.minecraftUsername && (
                             <span className="ml-2 text-slate-500 dark:text-[#A5A09B]">
                               MC: {cand.minecraftUsername}
                             </span>
                           )}
-                          {cand.discordUsername && (
+                          {cand.email && (
                             <span className="ml-2 text-slate-500 dark:text-[#A5A09B]">
-                              DC: {cand.discordUsername}
+                              {cand.email}
                             </span>
                           )}
                         </div>
-                        <span className="font-mono text-[10px] text-slate-500 dark:text-[#A5A09B]">
+                        <span className="shrink-0 font-mono text-[10px] text-slate-500 dark:text-[#A5A09B]">
                           {cand.priorPunishmentsCount} prior
                         </span>
                       </button>
@@ -3581,70 +4009,183 @@ export function StaffPage() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
-                  <input
-                    type="text"
-                    value={punishManualDiscordId}
-                    onChange={(e) => setPunishManualDiscordId(e.target.value)}
-                    placeholder="Discord User ID (optional if unlinked)"
-                    className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
-                  />
-                  <input
-                    type="text"
-                    value={punishManualMinecraftUuid}
-                    onChange={(e) => setPunishManualMinecraftUuid(e.target.value)}
-                    placeholder="Minecraft UUID (optional if unlinked)"
-                    className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
-                  />
+                {/* Primary Platform Target Field */}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {punishPlatform === 'discord' && (
+                    <input
+                      type="text"
+                      value={punishManualDiscordId}
+                      onChange={(e) => setPunishManualDiscordId(e.target.value)}
+                      placeholder="Discord ID (e.g. 999888777666555444)"
+                      className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white sm:col-span-2"
+                    />
+                  )}
+                  {punishPlatform === 'client' && (
+                    <input
+                      type="text"
+                      value={punishManualMinecraftUuid}
+                      onChange={(e) => setPunishManualMinecraftUuid(e.target.value)}
+                      placeholder="Minecraft UUID or Username (IGN)"
+                      className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white sm:col-span-2"
+                    />
+                  )}
+                  {(punishPlatform === 'website' || punishPlatform === 'support') && (
+                    <input
+                      type="email"
+                      value={punishManualEmail}
+                      onChange={(e) => setPunishManualEmail(e.target.value)}
+                      placeholder="Member Email (e.g. player@example.com)"
+                      className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white sm:col-span-2"
+                    />
+                  )}
                 </div>
               </div>
 
-              {/* Punishment Type & Platform */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
+              {/* 3. Selectable Reason + Escalation Ladder */}
+              <div className="space-y-2.5 rounded-xl border border-slate-900/10 bg-slate-50 p-3.5 dark:border-white/10 dark:bg-[#141416]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="block text-xs font-bold text-slate-950 dark:text-white">
-                    2. Punishment Type
+                    3. Reason &amp; Escalation Tier ({PUNISHMENT_PLATFORM_LABELS[punishPlatform]})
                   </label>
-                  <MapleSelect
-                    size="sm"
-                    aria-label="Punishment type"
-                    value={punishType}
-                    onChange={(v) => setPunishType(v as PunishmentType)}
-                    className="mt-1 w-full"
-                    options={[
-                      {value: 'warning', label: 'Warning'},
-                      {value: 'mute', label: 'Mute'},
-                      {value: 'kick', label: 'Kick'},
-                      {value: 'temp_ban', label: 'Temporary Ban'},
-                      {value: 'perm_ban', label: 'Permanent Ban'},
-                    ]}
-                  />
+                  {account?.role === 'admin' && (
+                    <button
+                      type="button"
+                      onClick={() => openReasonManagerModal(punishPlatform)}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-900/15 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 dark:border-white/15 dark:bg-[#202024] dark:text-white"
+                    >
+                      <Settings2 className="h-3 w-3" />
+                      <span>Edit Reasons (Admin)</span>
+                    </button>
+                  )}
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-950 dark:text-white">
-                    3. Platform
-                  </label>
-                  <MapleSelect
-                    size="sm"
-                    aria-label="Punishment platform"
-                    value={punishPlatform}
-                    onChange={(v) => setPunishPlatform(v as PunishmentPlatform)}
-                    className="mt-1 w-full"
-                    options={[
-                      {value: 'website', label: 'Website'},
-                      {value: 'client', label: 'Maple Client'},
-                      {value: 'discord', label: 'Discord'},
-                    ]}
-                  />
-                </div>
-              </div>
 
-              {(punishType === 'temp_ban' || punishType === 'mute') && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-950 dark:text-white">
-                    Duration (Minutes)
-                  </label>
-                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                {(() => {
+                  const platformReasons = reasonsList.filter(
+                    (r) => r.platform === punishPlatform && r.isActive,
+                  );
+                  if (platformReasons.length === 0) {
+                    return (
+                      <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                        No configured reasons for {PUNISHMENT_PLATFORM_LABELS[punishPlatform]} yet.
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="flex flex-wrap gap-1.5">
+                      {platformReasons.map((reason) => {
+                        const active = punishSelectedReasonId === reason.id;
+                        return (
+                          <button
+                            key={reason.id}
+                            type="button"
+                            onClick={() => {
+                              setPunishSelectedReasonId(reason.id);
+                              void fetchEscalationPreview({
+                                reasonId: reason.id,
+                                applyRecommended: punishUseEscalation,
+                                candidate: punishSelectedCandidate,
+                                discordId: punishManualDiscordId,
+                                mcUuid: punishManualMinecraftUuid,
+                                email: punishManualEmail,
+                                ident: punishManualIdent || punishTargetQuery,
+                              });
+                            }}
+                            className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                              active
+                                ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
+                                : 'border-slate-900/12 bg-white text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-[#D2CCC6]'
+                            }`}
+                          >
+                            {reason.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+
+                {punishEscalationPreview && (
+                  <div className="rounded-lg border border-amber-500/35 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-950 dark:border-amber-400/30 dark:bg-amber-950/35 dark:text-amber-100">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-bold">
+                        History Check: {punishEscalationPreview.priorOffensesCount} prior offense(s) for{' '}
+                        {punishEscalationPreview.reasonLabel} → Next is Offense #
+                        {punishEscalationPreview.nextOffenseNumber} (
+                        {PUNISHMENT_TYPE_LABELS[punishEscalationPreview.recommendedPunishmentType]}
+                        {punishEscalationPreview.recommendedDurationMinutes
+                          ? ` · ${formatDurationMinutesShort(punishEscalationPreview.recommendedDurationMinutes)}`
+                          : ''}
+                        )
+                      </p>
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold">
+                        <input
+                          type="checkbox"
+                          checked={punishUseEscalation}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setPunishUseEscalation(checked);
+                            if (checked && punishEscalationPreview) {
+                              setPunishType(punishEscalationPreview.recommendedPunishmentType);
+                              if (punishEscalationPreview.recommendedDurationMinutes) {
+                                setPunishDurationMinutes(
+                                  String(punishEscalationPreview.recommendedDurationMinutes),
+                                );
+                              }
+                            }
+                          }}
+                          className="accent-[#E25303]"
+                        />
+                        <span>Auto-escalate</span>
+                      </label>
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                      Action / Punishment Tier
+                    </label>
+                    <MapleSelect
+                      size="sm"
+                      aria-label="Punishment type"
+                      value={punishType}
+                      onChange={(v) => {
+                        setPunishType(v as PunishmentType);
+                        setPunishUseEscalation(false);
+                      }}
+                      className="mt-1 w-full"
+                      options={[
+                        {value: 'warning', label: 'Warning'},
+                        {value: 'mute', label: 'Mute'},
+                        {value: 'kick', label: 'Kick'},
+                        {value: 'temp_ban', label: 'Temporary Ban'},
+                        {value: 'perm_ban', label: 'Permanent Ban'},
+                      ]}
+                    />
+                  </div>
+                  {(punishType === 'temp_ban' || punishType === 'mute') && (
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                        Duration (Minutes)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={5256000}
+                        value={punishDurationMinutes}
+                        onChange={(e) => {
+                          setPunishDurationMinutes(e.target.value);
+                          setPunishUseEscalation(false);
+                        }}
+                        className="mt-1 w-full rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {(punishType === 'temp_ban' || punishType === 'mute') && (
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {[
                       {label: '1 Hour', mins: '60'},
                       {label: '24 Hours', mins: '1440'},
@@ -3654,71 +4195,35 @@ export function StaffPage() {
                       <button
                         key={preset.mins}
                         type="button"
-                        onClick={() => setPunishDurationMinutes(preset.mins)}
+                        onClick={() => {
+                          setPunishDurationMinutes(preset.mins);
+                          setPunishUseEscalation(false);
+                        }}
                         className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
                           punishDurationMinutes === preset.mins
                             ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
-                            : 'border border-slate-900/12 bg-slate-50 text-slate-700 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]'
+                            : 'border border-slate-900/12 bg-white text-slate-700 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-[#D2CCC6]'
                         }`}
                       >
                         {preset.label}
                       </button>
                     ))}
-                    <input
-                      type="number"
-                      min={1}
-                      max={5256000}
-                      value={punishDurationMinutes}
-                      onChange={(e) => setPunishDurationMinutes(e.target.value)}
-                      className="w-28 rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* Reasons */}
-              <div>
-                <label className="block text-xs font-bold text-slate-950 dark:text-white">
-                  4. Reasons
-                </label>
-                {presetReasons.length > 0 && (
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {presetReasons.map((reason) => {
-                      const active = punishSelectedReasons.includes(reason);
-                      return (
-                        <button
-                          key={reason}
-                          type="button"
-                          onClick={() =>
-                            setPunishSelectedReasons((prev) =>
-                              active ? prev.filter((r) => r !== reason) : [...prev, reason],
-                            )
-                          }
-                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                            active
-                              ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
-                              : 'border border-slate-900/12 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]'
-                          }`}
-                        >
-                          {reason}
-                        </button>
-                      );
-                    })}
                   </div>
                 )}
+
                 <textarea
                   rows={2}
                   value={punishReasonText}
                   onChange={(e) => setPunishReasonText(e.target.value)}
-                  placeholder="Describe what happened, rule broken, or staff notes..."
-                  className="mt-2 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                  placeholder="Optional staff notes or incident context..."
+                  className="w-full rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
                 />
               </div>
 
-              {/* Evidences Builder */}
+              {/* 4. Evidence (file, image, text, video, link) */}
               <div className="space-y-2 rounded-xl border border-slate-900/10 bg-slate-50 p-3.5 dark:border-white/10 dark:bg-[#141416]">
                 <p className="text-xs font-bold text-slate-950 dark:text-white">
-                  5. Evidence Attachments ({punishDraftEvidences.length})
+                  4. Evidence ({punishDraftEvidences.length} attached · File, Image, Text, Video, or Link)
                 </p>
 
                 {punishDraftEvidences.length > 0 && (
@@ -3753,15 +4258,18 @@ export function StaffPage() {
                     aria-label="Draft evidence type"
                     value={draftEvType}
                     onChange={(v) => {
-                      setDraftEvType(v as 'image' | 'log' | 'url' | 'note');
+                      setDraftEvType(v as ActivePunishmentEvidenceType);
                       setDraftEvDataUrl('');
                       setDraftEvFileName('');
+                      setDraftEvUrl('');
+                      setDraftEvNote('');
                     }}
                     options={[
-                      {value: 'image', label: 'Screenshot / Image'},
-                      {value: 'log', label: 'Log File (.log / .txt)'},
-                      {value: 'url', label: 'Evidence Link (URL)'},
-                      {value: 'note', label: 'Staff Note'},
+                      {value: 'image', label: 'Image (Screenshot)'},
+                      {value: 'file', label: 'File (.log, .txt, .pdf, .zip)'},
+                      {value: 'video', label: 'Video (Clip or URL)'},
+                      {value: 'text', label: 'Text (Excerpt / Note)'},
+                      {value: 'link', label: 'Link (URL)'},
                     ]}
                   />
                   <input
@@ -3773,18 +4281,18 @@ export function StaffPage() {
                   />
                 </div>
 
-                {(draftEvType === 'image' || draftEvType === 'log') && (
+                {(draftEvType === 'image' || draftEvType === 'file') && (
                   <div className="flex flex-wrap items-center gap-2">
                     <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-900/15 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 dark:border-white/15 dark:bg-[#202024] dark:text-white">
                       <ImagePlus className="h-3.5 w-3.5" />
-                      <span>{draftEvFileName || `Choose ${draftEvType} file`}</span>
+                      <span>{draftEvFileName || `Choose ${draftEvType} upload`}</span>
                       <input
                         type="file"
                         className="sr-only"
                         accept={
                           draftEvType === 'image'
                             ? 'image/png,image/jpeg,image/webp,image/gif'
-                            : '.log,.txt,.json,text/plain'
+                            : '.log,.txt,.json,.csv,.pdf,.zip,text/plain'
                         }
                         onChange={(e) => {
                           const f = e.target.files?.[0];
@@ -3807,12 +4315,57 @@ export function StaffPage() {
                       onClick={handleAddDraftEvidence}
                       className="rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white dark:bg-white dark:text-black"
                     >
-                      Add File to Evidence
+                      Add Evidence
                     </button>
                   </div>
                 )}
 
-                {draftEvType === 'url' && (
+                {draftEvType === 'video' && (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-900/15 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 dark:border-white/15 dark:bg-[#202024] dark:text-white">
+                        <Video className="h-3.5 w-3.5" />
+                        <span>{draftEvFileName || 'Upload MP4 / WebM / MOV (max 8 MB)'}</span>
+                        <input
+                          type="file"
+                          className="sr-only"
+                          accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            readEvidenceFile(
+                              f,
+                              'video',
+                              (dataUrl, name) => {
+                                setDraftEvDataUrl(dataUrl);
+                                setDraftEvFileName(name);
+                                if (!draftEvTitle) setDraftEvTitle(name);
+                              },
+                              (err) => setPunishModalError(err),
+                            );
+                          }}
+                        />
+                      </label>
+                      <span className="text-[11px] text-slate-500 dark:text-[#A5A09B]">or</span>
+                      <input
+                        type="url"
+                        value={draftEvUrl}
+                        onChange={(e) => setDraftEvUrl(e.target.value)}
+                        placeholder="Paste video clip URL (https://...)"
+                        className="min-w-[180px] flex-1 rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddDraftEvidence}
+                        className="rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white dark:bg-white dark:text-black"
+                      >
+                        Add Video
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {draftEvType === 'link' && (
                   <div className="flex gap-2">
                     <input
                       type="url"
@@ -3826,18 +4379,18 @@ export function StaffPage() {
                       onClick={handleAddDraftEvidence}
                       className="rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white dark:bg-white dark:text-black"
                     >
-                      Add URL
+                      Add Link
                     </button>
                   </div>
                 )}
 
-                {draftEvType === 'note' && (
+                {draftEvType === 'text' && (
                   <div className="flex flex-col gap-2">
                     <textarea
                       rows={2}
                       value={draftEvNote}
                       onChange={(e) => setDraftEvNote(e.target.value)}
-                      placeholder="Staff evidence note..."
+                      placeholder="Paste chat transcript or write staff evidence text..."
                       className="w-full rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
                     />
                     <button
@@ -3845,31 +4398,369 @@ export function StaffPage() {
                       onClick={handleAddDraftEvidence}
                       className="self-start rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white dark:bg-white dark:text-black"
                     >
-                      Add Note
+                      Add Text Evidence
                     </button>
                   </div>
                 )}
               </div>
+              </div>
 
-              <div className="flex flex-wrap justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setNewPunishModalOpen(false)}
-                  className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-50 dark:bg-white dark:text-black"
-                >
-                  <Gavel className="h-3.5 w-3.5" />
-                  <span>{busy ? 'Issuing Punishment...' : 'Issue Punishment'}</span>
-                </button>
+              {/* Sticky Footer: 5. Punishment ID & Submit Actions */}
+              <div className="shrink-0 space-y-2.5 border-t border-slate-900/10 bg-slate-50/90 px-6 py-3.5 dark:border-white/10 dark:bg-[#141416]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-950 dark:text-white">
+                    <Lock className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" />
+                    <span>5. Punishment ID</span>
+                  </div>
+                  <input
+                    type="text"
+                    readOnly
+                    aria-label="Auto-generated Punishment ID format"
+                    value="Auto-generated on submit (ABC1234 format) · Locked"
+                    className="w-full max-w-xs cursor-not-allowed rounded-lg border border-slate-900/10 bg-slate-200/75 px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-600 focus:outline-none dark:border-white/10 dark:bg-[#202024] dark:text-[#A5A09B]"
+                  />
+                </div>
+
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setNewPunishModalOpen(false)}
+                    className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-50 dark:bg-white dark:text-black"
+                  >
+                    <Gavel className="h-3.5 w-3.5" />
+                    <span>{busy ? 'Issuing Punishment...' : 'Issue Punishment'}</span>
+                  </button>
+                </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Punishment Reasons & Escalation Ladder Modal */}
+      {reasonManagerOpen && account?.role === 'admin' && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/65 p-4 backdrop-blur-xs"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) {
+              setReasonManagerOpen(false);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reason-manager-dialog-title"
+            className="my-8 max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-900/15 bg-white p-6 shadow-2xl dark:border-white/15 dark:bg-[#19191D]"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-900/10 pb-3 dark:border-white/10">
+              <div>
+                <h2
+                  id="reason-manager-dialog-title"
+                  className="font-display text-base font-extrabold text-slate-950 dark:text-white"
+                >
+                  Admin Punishment Reasons &amp; Escalation Matrix
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
+                  Configure selectable reasons and automatic multi-offense escalation per platform.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close reason manager"
+                onClick={() => setReasonManagerOpen(false)}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-[#A5A09B] dark:hover:bg-[#202024]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {reasonManagerError && (
+              <div className="mt-3 rounded-xl border border-red-500/30 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:bg-red-950/45 dark:text-red-300">
+                {reasonManagerError}
+              </div>
+            )}
+
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {PUNISHMENT_PLATFORM_ORDER.map((plat) => (
+                <button
+                  key={plat}
+                  type="button"
+                  onClick={() => {
+                    setReasonManagerPlatform(plat);
+                    if (!editingReasonId) {
+                      resetReasonEditorForm(plat);
+                    }
+                  }}
+                  className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                    reasonManagerPlatform === plat
+                      ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
+                      : 'border-slate-900/12 bg-slate-50 text-slate-700 dark:border-white/12 dark:bg-[#141416] dark:text-[#D2CCC6]'
+                  }`}
+                >
+                  {PUNISHMENT_PLATFORM_LABELS[plat]}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
+              {/* Existing Reasons List */}
+              <div className="space-y-2 lg:col-span-5">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold text-slate-950 dark:text-white">
+                    {PUNISHMENT_PLATFORM_LABELS[reasonManagerPlatform]} Reasons
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => resetReasonEditorForm(reasonManagerPlatform)}
+                    className="text-[11px] font-semibold text-[#E25303] hover:underline dark:text-[#F09A5A]"
+                  >
+                    + New Reason
+                  </button>
+                </div>
+                <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+                  {allReasonsAdmin
+                    .filter((r) => r.platform === reasonManagerPlatform)
+                    .map((r) => (
+                      <div
+                        key={r.id}
+                        className={`rounded-xl border p-2.5 text-xs ${
+                          editingReasonId === r.id
+                            ? 'border-[#E25303] bg-[#FFF3EC] dark:border-[#F09A5A] dark:bg-[#2A1407]'
+                            : 'border-slate-900/10 bg-slate-50 dark:border-white/10 dark:bg-[#141416]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="font-bold text-slate-950 dark:text-white">{r.label}</p>
+                            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                              {r.escalationSteps.length} tier(s){!r.isActive ? ' · Inactive' : ''}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingReasonId(r.id);
+                                setReasonManagerPlatform(r.platform);
+                                setReasonFormLabel(r.label);
+                                setReasonFormDesc(r.description);
+                                setReasonFormSortOrder(String(r.sortOrder));
+                                setReasonFormActive(r.isActive);
+                                setReasonFormSteps(
+                                  r.escalationSteps.map((st) => ({...st})),
+                                );
+                              }}
+                              className="rounded border border-slate-900/15 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#202024] dark:text-white"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleDeletePunishmentReason(r.id)}
+                              aria-label={`Delete ${r.label}`}
+                              className="rounded border border-red-500/25 bg-red-50 p-1 text-red-600 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {r.escalationSteps.map((st) => (
+                            <span
+                              key={st.offenseNumber}
+                              className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-700 dark:bg-[#0D0D0F] dark:text-[#D2CCC6]"
+                            >
+                              #{st.offenseNumber}: {PUNISHMENT_TYPE_LABELS[st.punishmentType]}
+                              {st.durationMinutes
+                                ? ` (${formatDurationMinutesShort(st.durationMinutes)})`
+                                : ''}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+
+              {/* Reason Editor Form */}
+              <form
+                onSubmit={(e) => void handleSavePunishmentReason(e)}
+                className="space-y-3 rounded-xl border border-slate-900/10 bg-slate-50 p-4 lg:col-span-7 dark:border-white/10 dark:bg-[#141416]"
+              >
+                <p className="text-xs font-bold text-slate-950 dark:text-white">
+                  {editingReasonId ? 'Edit Reason & Escalation' : 'Create New Platform Reason'}
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <input
+                    required
+                    type="text"
+                    value={reasonFormLabel}
+                    onChange={(e) => setReasonFormLabel(e.target.value)}
+                    placeholder="Reason label (e.g. Spamming)"
+                    className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-950 sm:col-span-2 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    max={9999}
+                    value={reasonFormSortOrder}
+                    onChange={(e) => setReasonFormSortOrder(e.target.value)}
+                    placeholder="Sort"
+                    className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
+                  />
+                </div>
+                <input
+                  type="text"
+                  value={reasonFormDesc}
+                  onChange={(e) => setReasonFormDesc(e.target.value)}
+                  placeholder="Optional guideline description for staff..."
+                  className="w-full rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
+                />
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-bold text-slate-800 dark:text-[#D2CCC6]">
+                      Escalation Steps (Offense #1 → Next)
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setReasonFormSteps((prev) => [
+                          ...prev,
+                          {
+                            offenseNumber: prev.length + 1,
+                            punishmentType: 'perm_ban',
+                            durationMinutes: null,
+                            label: `Offense #${prev.length + 1}`,
+                          },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 rounded bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-white dark:bg-white dark:text-black"
+                    >
+                      <Plus className="h-3 w-3" />
+                      <span>Add Tier</span>
+                    </button>
+                  </div>
+
+                  <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                    {reasonFormSteps.map((step, idx) => (
+                      <div
+                        key={idx}
+                        className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-900/10 bg-white p-2 text-xs dark:border-white/10 dark:bg-[#0D0D0F]"
+                      >
+                        <span className="w-8 font-mono text-[11px] font-bold text-[#E25303] dark:text-[#F09A5A]">
+                          #{idx + 1}
+                        </span>
+                        <MapleSelect
+                          size="sm"
+                          aria-label={`Step ${idx + 1} punishment type`}
+                          value={step.punishmentType}
+                          onChange={(val) => {
+                            const nextType = val as PunishmentType;
+                            setReasonFormSteps((prev) =>
+                              prev.map((s, sIdx) =>
+                                sIdx === idx
+                                  ? {
+                                      ...s,
+                                      punishmentType: nextType,
+                                      durationMinutes:
+                                        nextType === 'mute' || nextType === 'temp_ban'
+                                          ? s.durationMinutes ?? 60
+                                          : null,
+                                    }
+                                  : s,
+                              ),
+                            );
+                          }}
+                          options={[
+                            {value: 'warning', label: 'Warning'},
+                            {value: 'mute', label: 'Mute'},
+                            {value: 'kick', label: 'Kick'},
+                            {value: 'temp_ban', label: 'Temp Ban'},
+                            {value: 'perm_ban', label: 'Perm Ban'},
+                          ]}
+                        />
+                        {(step.punishmentType === 'mute' || step.punishmentType === 'temp_ban') && (
+                          <input
+                            type="number"
+                            min={1}
+                            placeholder="Mins"
+                            value={step.durationMinutes ?? 60}
+                            onChange={(e) => {
+                              const mins = Math.max(1, Number.parseInt(e.target.value || '60', 10) || 60);
+                              setReasonFormSteps((prev) =>
+                                prev.map((s, sIdx) =>
+                                  sIdx === idx ? {...s, durationMinutes: mins} : s,
+                                ),
+                              );
+                            }}
+                            className="w-20 rounded border border-slate-900/12 bg-slate-50 px-2 py-1 font-mono text-[11px] text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                          />
+                        )}
+                        <input
+                          type="text"
+                          value={step.label}
+                          onChange={(e) => {
+                            const lbl = e.target.value;
+                            setReasonFormSteps((prev) =>
+                              prev.map((s, sIdx) => (sIdx === idx ? {...s, label: lbl} : s)),
+                            );
+                          }}
+                          placeholder="Tier description"
+                          className="min-w-[110px] flex-1 rounded border border-slate-900/12 bg-slate-50 px-2 py-1 text-[11px] text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                        />
+                        {reasonFormSteps.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReasonFormSteps((prev) =>
+                                prev
+                                  .filter((_, sIdx) => sIdx !== idx)
+                                  .map((s, sIdx) => ({...s, offenseNumber: sIdx + 1})),
+                              )
+                            }
+                            className="text-red-500 hover:text-red-700"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-[#D2CCC6]">
+                  <input
+                    type="checkbox"
+                    checked={reasonFormActive}
+                    onChange={(e) => setReasonFormActive(e.target.checked)}
+                    className="accent-[#E25303]"
+                  />
+                  <span>Active in staff punishment form</span>
+                </label>
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="rounded-lg bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-50 dark:bg-white dark:text-black"
+                  >
+                    {editingReasonId ? 'Update Reason' : 'Create Reason'}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         </div>
       )}
