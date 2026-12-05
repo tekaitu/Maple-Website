@@ -511,7 +511,8 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
             <MapleSelect
               value={
                 agents.find((a) => a.userId === account.id)?.availability ??
-                supportAccess.availability
+                supportAccess.availability ??
+                'online'
               }
               onChange={(v) => void handleUpdateAvailability(v as 'online' | 'away' | 'offline')}
               aria-label="Agent availability"

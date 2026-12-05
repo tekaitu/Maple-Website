@@ -98,14 +98,14 @@ function renderEditableParagraphsHtml(
         return parts
           .map((part, pIdx) => {
             const pHtml = part.trim()
-              ? `<p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;color:#334155;">${part.replace(/^(?:<br \/>)+|(?:<br \/>)+$/g, '')}</p>`
+              ? `<p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;color:#334155;max-width:100%;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;white-space:normal;">${part.replace(/^(?:<br \/>)+|(?:<br \/>)+$/g, '')}</p>`
               : '';
             return pIdx < parts.length - 1 ? `${pHtml}\n${inlineButtonHtml}` : pHtml;
           })
           .filter(Boolean)
           .join('\n');
       }
-      return `<p style="margin:0 0 ${marginBottom}px 0;font-size:15px;line-height:1.6;color:#334155;">${html}</p>`;
+      return `<p style="margin:0 0 ${marginBottom}px 0;font-size:15px;line-height:1.6;color:#334155;max-width:100%;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;white-space:normal;">${html}</p>`;
     })
     .join('\n');
 }
@@ -408,7 +408,7 @@ export async function sendSupportTemplateEmail(
         .map((segment, idx) => {
           const cleanSeg = segment.trim();
           const boxHtml = cleanSeg
-            ? `<div style="margin:0 0 22px 0;padding:16px 18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:14px;line-height:1.65;color:#1E293B;">${escapeHtml(cleanSeg).replaceAll('\n', '<br />')}</div>`
+            ? `<div style="margin:0 0 22px 0;padding:16px 18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:14px;line-height:1.65;color:#1E293B;max-width:100%;box-sizing:border-box;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;overflow:hidden;">${escapeHtml(cleanSeg).replaceAll('\n', '<br />')}</div>`
             : '';
           return idx < parts.length - 1 ? `${boxHtml}\n${ctaButtonHtml}` : boxHtml;
         })
@@ -416,7 +416,7 @@ export async function sendSupportTemplateEmail(
         .join('\n');
     } else {
       const safeBoxHtml = escapeHtml(boxRaw).replaceAll('\n', '<br />');
-      detailBlockHtml = `<div style="margin:0 0 22px 0;padding:16px 18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:14px;line-height:1.65;color:#1E293B;">${safeBoxHtml}</div>`;
+      detailBlockHtml = `<div style="margin:0 0 22px 0;padding:16px 18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:14px;line-height:1.65;color:#1E293B;max-width:100%;box-sizing:border-box;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;overflow:hidden;">${safeBoxHtml}</div>`;
     }
     bodyText = interpolatedRaw.replaceAll(BUTTON_TOKEN_SENTINEL, `${ctaLabel}: ${ctaUrl}`);
   }
@@ -425,7 +425,7 @@ export async function sendSupportTemplateEmail(
     isReplyTemplate && Boolean(afterDetailHtml) && /Reply directly to this email/i.test(afterDetailHtml ?? '');
 
   const renderedHtml = renderOfficialMapleEmail({
-    logoUrl: `${appBase}/assets/aistudio/cirrus-logo.png`,
+    logoUrl: `${appBase}/assets/aistudio/logobg_a53fe904.png`,
     categoryLabel: `Support Ticket · ${params.ticketId}`,
     headline: subject,
     greetingName: cleanRecipientName,

@@ -1,16 +1,23 @@
 import {
   ArrowLeft,
+  Box,
+  CheckCircle2,
   Clock,
-  Feather,
   HelpCircle,
-  Lock,
-  Shield,
+  Maximize2,
   ShoppingBag,
   Sparkles,
   Wallet,
+  X,
 } from 'lucide-react';
-import {ComponentType, useEffect, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
+import {
+  COSMETIC_CATEGORY_LABELS,
+  type CosmeticCategory,
+  type StoreCosmeticDto,
+} from '../../shared/bbmodel';
 import {ActionLink} from '../components/ActionLink';
+import {BbmodelViewer} from '../components/BbmodelViewer';
 import {DiscordIcon} from '../components/Icons';
 import {MaplePlusBadge} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
@@ -28,88 +35,7 @@ interface StorePageProps {
   onExternalAction: (type: ExternalLinkType) => void;
 }
 
-type StoreCategory = 'all' | 'cloaks' | 'wings' | 'nametags' | 'shards';
-
-interface CosmeticPreviewItem {
-  id: string;
-  name: string;
-  category: Exclude<StoreCategory, 'all' | 'shards'>;
-  categoryLabel: string;
-  description: string;
-  compatibility: string;
-  icon: ComponentType<{className?: string}>;
-}
-
-const COSMETIC_PREVIEWS: CosmeticPreviewItem[] = [
-  {
-    id: 'autumn-cloak',
-    name: 'Maple Autumn Cloak',
-    category: 'cloaks',
-    categoryLabel: 'Cloaks & Capes',
-    description:
-      'Signature woven maple orange gradient cape with smooth elytra support and low-draw particle rendering.',
-    compatibility: 'All Java Versions 1.8.9 – 1.21.4+',
-    icon: Shield,
-  },
-  {
-    id: 'obsidian-cloak',
-    name: 'Espresso Shadow Cloak',
-    category: 'cloaks',
-    categoryLabel: 'Cloaks & Capes',
-    description:
-      'Deep roasted slate fabric with subtle warm edge trim tuned for clean competitive PvP visibility.',
-    compatibility: 'All Java Versions 1.8.9 – 1.21.4+',
-    icon: Shield,
-  },
-  {
-    id: 'emberlight-wings',
-    name: 'Emberlight Wings',
-    category: 'wings',
-    categoryLabel: 'Wings & Auras',
-    description:
-      'Articulated 3D maple-leaf wings with responsive sprint fold animations and zero FPS overhead.',
-    compatibility: 'Maple Client Renderer v2',
-    icon: Feather,
-  },
-  {
-    id: 'aurora-halo',
-    name: 'Solaris Ring Aura',
-    category: 'wings',
-    categoryLabel: 'Wings & Auras',
-    description:
-      'Minimal warm orbit ring visible to all Maple Client players in lobbies and multiplayer worlds.',
-    compatibility: 'Maple Client Renderer v2',
-    icon: Sparkles,
-  },
-  {
-    id: 'founder-crest',
-    name: 'Maple Crown Nametag',
-    category: 'nametags',
-    categoryLabel: 'Nametags & Emotes',
-    description:
-      'Custom golden-amber nametag badge rendered cleanly beside your IGN for linked Maple Accounts.',
-    compatibility: 'Synced to Maple Account',
-    icon: Sparkles,
-  },
-  {
-    id: 'wave-emote',
-    name: 'Maple Leaf Wave Emote',
-    category: 'nametags',
-    categoryLabel: 'Nametags & Emotes',
-    description:
-      'In-game keybound emote wheel animation visible to nearby players running Maple Client.',
-    compatibility: 'Synced to Maple Account',
-    icon: Sparkles,
-  },
-];
-
-const CATEGORY_TABS: {id: StoreCategory; label: string}[] = [
-  {id: 'all', label: 'All Previews'},
-  {id: 'cloaks', label: 'Cloaks & Capes'},
-  {id: 'wings', label: 'Wings & Auras'},
-  {id: 'nametags', label: 'Nametags & Emotes'},
-  {id: 'shards', label: "Maple Leaf's Bundles"},
-];
+type StoreCategory = 'all' | CosmeticCategory | 'shards';
 
 export function StorePage({onExternalAction}: StorePageProps) {
   const {
@@ -122,6 +48,10 @@ export function StorePage({onExternalAction}: StorePageProps) {
     startStoreCheckout,
   } = usePlatform();
   const [activeCategory, setActiveCategory] = useState<StoreCategory>('all');
+  const [cosmetics, setCosmetics] = useState<StoreCosmeticDto[]>([]);
+  const [loadingCosmetics, setLoadingCosmetics] = useState(true);
+  const [inspectCosmetic, setInspectCosmetic] = useState<StoreCosmeticDto | null>(null);
+  const [unlockingId, setUnlockingId] = useState<string | null>(null);
   const [checkingOutId, setCheckingOutId] = useState<string | null>(null);
   const [checkoutBanner, setCheckoutBanner] = useState<{
     ok: boolean;
@@ -131,6 +61,31 @@ export function StorePage({onExternalAction}: StorePageProps) {
   const discountState = getActiveShardsDiscount();
 
   const tebexEnabled = Boolean(capabilities.tebexCheckoutConfigured);
+
+  const loadCosmetics = useCallback(async () => {
+    setLoadingCosmetics(true);
+    try {
+      const res = await mapleApiRequest<{cosmetics?: StoreCosmeticDto[]}>('/api/v1/store/cosmetics');
+      if (res.ok && Array.isArray(res.data.cosmetics)) {
+        setCosmetics(res.data.cosmetics);
+      }
+    } finally {
+      setLoadingCosmetics(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCosmetics();
+  }, [loadCosmetics]);
+
+  useEffect(() => {
+    if (!inspectCosmetic) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setInspectCosmetic(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [inspectCosmetic]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -214,12 +169,63 @@ export function StorePage({onExternalAction}: StorePageProps) {
     }
   };
 
+  const ownedCosmeticIds = useMemo(
+    () => new Set((account?.ownedCosmetics ?? []).map((c) => c.cosmeticId)),
+    [account?.ownedCosmetics],
+  );
+
+  const categoryTabs = useMemo<{id: StoreCategory; label: string}[]>(() => {
+    const present = new Set<CosmeticCategory>(cosmetics.map((c) => c.category));
+    const ordered: CosmeticCategory[] = ['cloaks', 'wings', 'hats', 'nametags', 'pets', 'other'];
+    const dynamicTabs = ordered
+      .filter((cat) => present.has(cat) || cat === 'cloaks' || cat === 'wings' || cat === 'hats')
+      .map((cat) => ({id: cat as StoreCategory, label: COSMETIC_CATEGORY_LABELS[cat]}));
+    return [
+      {id: 'all', label: 'All Store'},
+      ...dynamicTabs,
+      {id: 'shards', label: "Maple Leaf's Bundles"},
+    ];
+  }, [cosmetics]);
+
+  const handleUnlockCosmetic = async (cosmetic: StoreCosmeticDto) => {
+    setCheckoutBanner(null);
+    if (!account) {
+      navigate('account', 'overview', '', '?returnTo=/store');
+      return;
+    }
+    setUnlockingId(cosmetic.id);
+    try {
+      const res = await mapleApiRequest<{
+        ok?: boolean;
+        newBalance?: number;
+        message?: string;
+      }>(`/api/v1/store/cosmetics/${encodeURIComponent(cosmetic.id)}/purchase`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) {
+        setCheckoutBanner({
+          ok: false,
+          text: res.data.error ?? `Unable to unlock ${cosmetic.name}.`,
+        });
+        return;
+      }
+      await refreshSession();
+      setCheckoutBanner({
+        ok: true,
+        text: res.data.message ?? `${cosmetic.name} unlocked on your Maple Account!`,
+      });
+    } finally {
+      setUnlockingId(null);
+    }
+  };
+
   const visibleCosmetics =
     activeCategory === 'shards'
       ? []
       : activeCategory === 'all'
-        ? COSMETIC_PREVIEWS
-        : COSMETIC_PREVIEWS.filter((item) => item.category === activeCategory);
+        ? cosmetics
+        : cosmetics.filter((item) => item.category === activeCategory);
 
   const showBundles = activeCategory === 'all' || activeCategory === 'shards';
 
@@ -239,9 +245,9 @@ export function StorePage({onExternalAction}: StorePageProps) {
             </button>
 
             <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-[#C99B83]">
-              <span>{tebexEnabled ? 'Tebex Checkout Active' : 'Store Status: Preview'}</span>
+              <span>{tebexEnabled ? 'Tebex Checkout Active' : 'Store Catalog Live'}</span>
               <span aria-hidden="true">·</span>
-              <span>{tebexEnabled ? 'Automatic Delivery Enabled' : 'Awaiting Package Config'}</span>
+              <span>Interactive 3D .bbmodel Showcase</span>
             </div>
           </div>
 
@@ -252,12 +258,11 @@ export function StorePage({onExternalAction}: StorePageProps) {
                 <span>Maple Store</span>
               </p>
               <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-slate-950 text-balance sm:text-4xl dark:text-white">
-                Maple Client Store &amp; Maple Leaf&apos;s.
+                Maple Client Store &amp; 3D Cosmetics.
               </h1>
               <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base dark:text-[#F4D9CA]">
-                Subscribe to Maple+ or top up Maple Leaf&apos;s securely through Tebex checkout
-                with automatic delivery once payment is confirmed. Upcoming cosmetic drops are shown
-                below.
+                Inspect custom Blockbench <code className="rounded bg-[#FFF3EC] px-1.5 py-0.5 font-mono text-xs text-[#E25303] dark:bg-[#381402] dark:text-[#FFB58A]">.bbmodel</code> cosmetics
+                in 3D, unlock designs using Maple Leaf&apos;s, or top up securely through Tebex checkout.
               </p>
             </div>
 
@@ -374,10 +379,10 @@ export function StorePage({onExternalAction}: StorePageProps) {
         <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
           <div
             role="tablist"
-            aria-label="Store preview categories"
+            aria-label="Store categories"
             className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-900/10 bg-white/80 p-1 dark:border-white/12 dark:bg-[#190801]"
           >
-            {CATEGORY_TABS.map((tab) => {
+            {categoryTabs.map((tab) => {
               const active = activeCategory === tab.id;
               return (
                 <button
@@ -399,77 +404,135 @@ export function StorePage({onExternalAction}: StorePageProps) {
           </div>
 
           <p className="text-xs text-slate-500 dark:text-[#C99B83]">
-            Preview catalog · Final pricing &amp; gifting unlock at launch
+            Drag any 3D cosmetic preview to inspect before unlocking
           </p>
         </div>
 
-        {/* Cosmetics Preview Grid */}
-        {visibleCosmetics.length > 0 && (
-          <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {visibleCosmetics.map((item) => {
-              const Icon = item.icon;
-              const darkAccent =
-                item.category === 'wings'
-                  ? {
-                      card: 'dark:border-rose-400/22 dark:bg-gradient-to-br dark:from-[#2B1012]/95 dark:to-[#180A05]/95 dark:hover:border-rose-400/42',
-                      icon: 'dark:border-rose-400/28 dark:bg-rose-500/15 dark:text-rose-200',
-                      cat: 'dark:text-rose-300',
-                    }
-                  : item.category === 'nametags'
-                    ? {
-                        card: 'dark:border-amber-400/22 dark:bg-gradient-to-br dark:from-[#2A1906]/95 dark:to-[#180A05]/95 dark:hover:border-amber-400/42',
-                        icon: 'dark:border-amber-400/28 dark:bg-amber-500/15 dark:text-amber-300',
-                        cat: 'dark:text-amber-300',
-                      }
-                    : {
-                        card: 'dark:border-[#FF8A47]/22 dark:bg-gradient-to-br dark:from-[#2C1306]/95 dark:to-[#180A05]/95 dark:hover:border-[#FF8A47]/42',
-                        icon: 'dark:border-[#FF8A47]/28 dark:bg-[#E25303]/20 dark:text-[#FFB58A]',
-                        cat: 'dark:text-[#FFB58A]',
-                      };
-              return (
-                <article
-                  key={item.id}
-                  className={`flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/92 p-6 shadow-xs transition-colors hover:border-[#E25303]/40 ${darkAccent.card}`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-3">
-                      <div className={`flex h-10 w-10 items-center justify-center rounded-xl border border-[#E25303]/20 bg-[#FFF3EC] text-[#E25303] ${darkAccent.icon}`}>
-                        <Icon className="h-5 w-5" aria-hidden="true" />
-                      </div>
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-[#C99B83]">
-                        <Clock className="h-3.5 w-3.5 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
-                        <span>Coming Soon</span>
-                      </span>
-                    </div>
+        {/* Live 3D .bbmodel Cosmetics Showcase */}
+        {activeCategory !== 'shards' && (
+          <div className="mt-6">
+            {loadingCosmetics ? (
+              <div className="rounded-2xl border border-slate-900/10 bg-white/80 p-8 text-center text-xs text-slate-500 dark:border-white/10 dark:bg-[#1E0C04]/80 dark:text-[#C99B83]">
+                Loading 3D cosmetics catalog…
+              </div>
+            ) : visibleCosmetics.length === 0 ? (
+              <div className="rounded-2xl border border-slate-900/10 bg-white/80 p-8 text-center text-xs text-slate-500 dark:border-white/10 dark:bg-[#1E0C04]/80 dark:text-[#C99B83]">
+                No cosmetics published in this category yet.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {visibleCosmetics.map((item) => {
+                  const isOwned =
+                    ownedCosmeticIds.has(item.id) || ownedCosmeticIds.has(item.slug);
+                  const categoryLabel = COSMETIC_CATEGORY_LABELS[item.category] ?? 'Custom Cosmetic';
+                  const darkAccent =
+                    item.category === 'wings'
+                      ? 'dark:border-rose-400/22 dark:from-[#2B1012]/95 dark:to-[#180A05]/95 dark:hover:border-rose-400/42'
+                      : item.category === 'hats' || item.category === 'nametags'
+                        ? 'dark:border-amber-400/22 dark:from-[#2A1906]/95 dark:to-[#180A05]/95 dark:hover:border-amber-400/42'
+                        : 'dark:border-[#FF8A47]/22 dark:from-[#2C1306]/95 dark:to-[#180A05]/95 dark:hover:border-[#FF8A47]/42';
 
-                    <p className={`mt-4 text-xs font-medium text-[#E25303] ${darkAccent.cat}`}>
-                      {item.categoryLabel}
-                    </p>
-                    <h2 className="mt-1 font-display text-lg font-bold text-slate-950 dark:text-white">
-                      {item.name}
-                    </h2>
-                    <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
-                      {item.description}
-                    </p>
-                  </div>
-
-                  <div className="mt-6 flex items-center justify-between gap-3 border-t border-slate-900/[0.06] pt-4 dark:border-white/[0.08]">
-                    <span className="text-xs text-slate-500 dark:text-[#C99B83]">
-                      {item.compatibility}
-                    </span>
-                    <button
-                      type="button"
-                      disabled
-                      aria-disabled="true"
-                      className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-slate-900/10 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-400 dark:border-white/10 dark:bg-white/[0.05] dark:text-[#C99B83]/70"
+                  return (
+                    <article
+                      key={item.id}
+                      data-testid={`cosmetic-card-${item.slug}`}
+                      className={`flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-900/10 bg-white/95 shadow-xs transition-colors hover:border-[#E25303]/45 dark:bg-gradient-to-br ${darkAccent}`}
                     >
-                      <Lock className="h-3 w-3" aria-hidden="true" />
-                      <span>Coming Soon</span>
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
+                      <div>
+                        {/* Interactive 3D .bbmodel Showcase Viewport */}
+                        <div className="relative border-b border-slate-900/10 bg-gradient-to-b from-[#FFF5EE] to-[#FDE4D3] dark:border-white/10 dark:from-[#291106] dark:to-[#140702]">
+                          <BbmodelViewer
+                            model={item.bbmodel}
+                            title={item.name}
+                            interactive={true}
+                            autoRotate={true}
+                            className="h-56 w-full"
+                          />
+                          <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-1.5">
+                            <span className="rounded-md bg-slate-950/75 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase">
+                              {categoryLabel}
+                            </span>
+                            <span className="rounded-md bg-[#E25303] px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                              .bbmodel
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setInspectCosmetic(item)}
+                            aria-label={`Inspect ${item.name} in 3D`}
+                            className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-md border border-white/15 bg-slate-950/75 px-2 py-1 text-[10px] font-semibold text-white transition-colors hover:bg-[#E25303]"
+                          >
+                            <Maximize2 className="h-3 w-3" aria-hidden="true" />
+                            <span>Inspect 3D</span>
+                          </button>
+                        </div>
+
+                        {/* Title, Description & Price */}
+                        <div className="p-5 pb-0">
+                          <div className="flex items-start justify-between gap-2">
+                            <h2 className="font-display text-lg font-bold text-slate-950 dark:text-white">
+                              {item.name}
+                            </h2>
+                            <span className="shrink-0 font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+                              {item.cubeCount} cubes
+                            </span>
+                          </div>
+
+                          <p className="mt-2 text-xs leading-relaxed text-slate-600 sm:text-sm dark:text-[#E8C5B3]">
+                            {item.description}
+                          </p>
+
+                          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E25303]/15 bg-[#FFF7F2] px-3.5 py-2.5 dark:border-white/10 dark:bg-[#190903]">
+                            <div className="flex items-center gap-2">
+                              <MapleShardIcon className="h-5 w-5 shrink-0" />
+                              <span className="font-mono text-base font-extrabold tabular-nums text-[#E25303] dark:text-amber-300">
+                                {item.priceShards === 0
+                                  ? 'FREE'
+                                  : `${item.priceShards.toLocaleString()} Maple Leaf's`}
+                              </span>
+                            </div>
+                            {item.priceUsdCents !== null && item.priceUsdCents > 0 && (
+                              <span className="font-mono text-xs font-semibold text-slate-500 dark:text-[#C99B83]">
+                                ${(item.priceUsdCents / 100).toFixed(2)} USD
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-900/[0.06] px-5 py-3.5 dark:border-white/[0.08]">
+                        <span className="text-[11px] text-slate-500 dark:text-[#C99B83]">
+                          {item.compatibility}
+                        </span>
+
+                        {isOwned ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Owned</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={unlockingId === item.id}
+                            onClick={() => void handleUnlockCosmetic(item)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#C74602] disabled:opacity-60 dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>
+                              {unlockingId === item.id
+                                ? 'Unlocking…'
+                                : !account
+                                  ? 'Sign In to Unlock'
+                                  : 'Unlock Cosmetic'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -608,6 +671,138 @@ export function StorePage({onExternalAction}: StorePageProps) {
           </div>
         )}
       </div>
+
+      {/* Interactive 3D .bbmodel Inspect Modal */}
+      {inspectCosmetic && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setInspectCosmetic(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="inspect-cosmetic-title"
+            className="w-full max-w-3xl overflow-hidden rounded-2xl border border-[#E25303]/30 bg-white shadow-2xl dark:border-white/15 dark:bg-[#220B03]"
+          >
+            <div className="flex items-center justify-between border-b border-slate-900/10 px-5 py-3.5 dark:border-white/10">
+              <div className="flex items-center gap-2.5">
+                <Box className="h-4 w-4 text-[#E25303] dark:text-[#FFB58A]" aria-hidden="true" />
+                <div>
+                  <h2
+                    id="inspect-cosmetic-title"
+                    className="font-display text-base font-extrabold text-slate-950 dark:text-white"
+                  >
+                    {inspectCosmetic.name}
+                  </h2>
+                  <p className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+                    {inspectCosmetic.bbmodelFilename} · {inspectCosmetic.cubeCount} cubes ·{' '}
+                    {inspectCosmetic.textureCount} texture
+                    {inspectCosmetic.textureCount === 1 ? '' : 's'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close 3D inspector"
+                onClick={() => setInspectCosmetic(null)}
+                className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-950 dark:text-[#C99B83] dark:hover:bg-[#381402] dark:hover:text-white"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12">
+              <div className="bg-gradient-to-b from-[#FFF5EE] to-[#FDE4D3] md:col-span-7 dark:from-[#291106] dark:to-[#140702]">
+                <BbmodelViewer
+                  model={inspectCosmetic.bbmodel}
+                  title={inspectCosmetic.name}
+                  interactive={true}
+                  autoRotate={false}
+                  showControlsHint={true}
+                  className="h-80 w-full md:h-96"
+                />
+              </div>
+
+              <div className="flex flex-col justify-between p-5 md:col-span-5">
+                <div>
+                  <span className="inline-block rounded-md bg-[#E25303]/12 px-2 py-0.5 text-[11px] font-bold uppercase text-[#E25303] dark:bg-[#E25303]/25 dark:text-[#FFB58A]">
+                    {COSMETIC_CATEGORY_LABELS[inspectCosmetic.category] ?? 'Cosmetic'}
+                  </span>
+                  <h3 className="mt-3 font-display text-xl font-extrabold text-slate-950 dark:text-white">
+                    {inspectCosmetic.name}
+                  </h3>
+                  <p className="mt-2 text-xs leading-relaxed text-slate-600 sm:text-sm dark:text-[#E8C5B3]">
+                    {inspectCosmetic.description}
+                  </p>
+
+                  <dl className="mt-4 space-y-2 rounded-xl border border-slate-900/10 bg-slate-50 p-3 text-xs dark:border-white/10 dark:bg-[#160701]">
+                    <div className="flex items-center justify-between">
+                      <dt className="text-slate-500 dark:text-[#C99B83]">Price</dt>
+                      <dd className="flex items-center gap-1.5 font-mono font-extrabold text-[#E25303] dark:text-amber-300">
+                        <MapleShardIcon className="h-4 w-4" />
+                        <span>
+                          {inspectCosmetic.priceShards === 0
+                            ? 'FREE'
+                            : `${inspectCosmetic.priceShards.toLocaleString()} Maple Leaf's`}
+                        </span>
+                      </dd>
+                    </div>
+                    {inspectCosmetic.priceUsdCents !== null && inspectCosmetic.priceUsdCents > 0 && (
+                      <div className="flex items-center justify-between">
+                        <dt className="text-slate-500 dark:text-[#C99B83]">USD Reference</dt>
+                        <dd className="font-mono font-bold text-slate-900 dark:text-white">
+                          ${(inspectCosmetic.priceUsdCents / 100).toFixed(2)} USD
+                        </dd>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between">
+                      <dt className="text-slate-500 dark:text-[#C99B83]">Compatibility</dt>
+                      <dd className="font-medium text-slate-900 dark:text-white">
+                        {inspectCosmetic.compatibility}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <dt className="text-slate-500 dark:text-[#C99B83]">Format</dt>
+                      <dd className="font-mono text-slate-900 dark:text-white">
+                        Blockbench .bbmodel
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <div className="mt-5 flex flex-col gap-2">
+                  {ownedCosmeticIds.has(inspectCosmetic.id) ||
+                  ownedCosmeticIds.has(inspectCosmetic.slug) ? (
+                    <div className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      <span>Owned on Your Maple Account</span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={unlockingId === inspectCosmetic.id}
+                      onClick={() => void handleUnlockCosmetic(inspectCosmetic)}
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#E25303] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#C74602] disabled:opacity-60 dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
+                    >
+                      <Sparkles className="h-4 w-4" aria-hidden="true" />
+                      <span>
+                        {unlockingId === inspectCosmetic.id
+                          ? 'Unlocking…'
+                          : !account
+                            ? 'Sign In to Unlock Cosmetic'
+                            : `Unlock for ${inspectCosmetic.priceShards.toLocaleString()} Maple Leaf's`}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

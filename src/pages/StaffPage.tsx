@@ -1,11 +1,13 @@
 import {FormEvent, useCallback, useEffect, useRef, useState} from 'react';
 import {
   AlertTriangle,
+  Box,
   CheckCircle2,
   ClipboardList,
   Coins,
   CreditCard,
   Crown,
+  Gavel,
   Inbox,
   Plus,
   RefreshCw,
@@ -18,6 +20,8 @@ import {
   X,
 } from 'lucide-react';
 import {MaplePlusBadge} from '../components/MaplePlusBadge';
+import {StaffCosmeticsSection} from '../components/staff/StaffCosmeticsSection';
+import {StaffPunishmentsSection} from '../components/staff/StaffPunishmentsSection';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {
   calculateDiscountedUsd,
@@ -38,7 +42,14 @@ import type {
   SupportTicketStatus,
 } from '../types/platform';
 
-type StaffSection = 'payments' | 'players' | 'support' | 'audit' | 'access';
+type StaffSection =
+  | 'payments'
+  | 'players'
+  | 'punishments'
+  | 'cosmetics'
+  | 'support'
+  | 'audit'
+  | 'access';
 
 const MANUAL_GRANT_PROVIDERS = new Set([
   'manual',
@@ -665,6 +676,8 @@ export function StaffPage() {
               {[
                 {id: 'payments' as const, label: 'Payments', icon: CreditCard},
                 {id: 'players' as const, label: 'Players', icon: Users},
+                {id: 'punishments' as const, label: 'Punishments', icon: Gavel},
+                {id: 'cosmetics' as const, label: 'Cosmetics (.bbmodel)', icon: Box},
                 {id: 'support' as const, label: 'Support Inbox', icon: Inbox},
                 {id: 'audit' as const, label: 'Audit Logs', icon: ClipboardList},
                 {id: 'access' as const, label: 'Panel Access', icon: UserPlus},
@@ -1841,6 +1854,16 @@ export function StaffPage() {
                   </table>
                 </div>
               </div>
+            )}
+            {section === 'punishments' && (
+              <StaffPunishmentsSection
+                actorRole={account.role}
+                onFeedback={setActionFeedback}
+                onOverviewRefresh={loadOverview}
+              />
+            )}
+            {section === 'cosmetics' && (
+              <StaffCosmeticsSection onFeedback={setActionFeedback} />
             )}
           </div>
         </div>

@@ -59,7 +59,7 @@ export function PriorityBadge({priority}: {priority: TicketPriority}) {
   );
 }
 
-export const MAPLE_SUPPORT_LOGO_URL = '/assets/aistudio/image_2026-11-23_185242642-removebg-preview_0f413fb0.webp';
+export const MAPLE_SUPPORT_LOGO_URL = '/assets/aistudio/logobg_a53fe904.png';
 
 export function AgentIconAvatar({
   iconUrl,

@@ -1,0 +1,593 @@
+import crypto from 'node:crypto';
+import type {MapleDatabase} from '../db/client.ts';
+import {
+  normalizeCosmeticCategory,
+  parseAndValidateBbmodel,
+  type CosmeticCategory,
+  type NormalizedBbmodel,
+  type StoreCosmeticDto,
+} from '../../shared/bbmodel.ts';
+import {
+  ensureMinecraftEntitlementRow,
+  type AccountView,
+} from './accountRepo.ts';
+import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
+
+interface StoreCosmeticRow extends Record<string, unknown> {
+  id: string;
+  slug: string;
+  name: string;
+  category: string;
+  description: string;
+  price_shards: number;
+  price_usd_cents: number | null;
+  bbmodel_json: string;
+  bbmodel_filename: string;
+  cube_count: number;
+  texture_count: number;
+  compatibility: string;
+  tebex_package_id: string | null;
+  is_published: number | boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+function toBool(v: unknown): boolean {
+  return v === true || v === 1 || v === '1';
+}
+
+function slugifyCosmeticName(raw: string): string {
+  const base = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return base || 'maple-cosmetic';
+}
+
+function mapCosmeticRow(row: StoreCosmeticRow): StoreCosmeticDto | null {
+  const parsed = parseAndValidateBbmodel(row.bbmodel_json);
+  if (!parsed.ok) return null;
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    category: normalizeCosmeticCategory(row.category),
+    description: row.description,
+    priceShards: Math.max(0, Math.round(Number(row.price_shards ?? 0))),
+    priceUsdCents:
+      row.price_usd_cents === null || row.price_usd_cents === undefined
+        ? null
+        : Math.max(0, Math.round(Number(row.price_usd_cents))),
+    bbmodel: parsed.model,
+    bbmodelFilename: row.bbmodel_filename,
+    cubeCount: Number(row.cube_count ?? parsed.summary.cubeCount),
+    textureCount: Number(row.texture_count ?? parsed.summary.textureCount),
+    compatibility: row.compatibility || '1.8.9 – 1.21.4+',
+    tebexPackageId: row.tebex_package_id ?? null,
+    isPublished: toBool(row.is_published),
+    sortOrder: Number(row.sort_order ?? 50),
+    createdAtIso: row.created_at,
+    updatedAtIso: row.updated_at,
+  };
+}
+
+export async function listStoreCosmetics(
+  db: MapleDatabase,
+  options: {includeUnpublished?: boolean} = {},
+): Promise<StoreCosmeticDto[]> {
+  const rows = options.includeUnpublished
+    ? await db.queryAll<StoreCosmeticRow>(
+        `SELECT id, slug, name, category, description, price_shards, price_usd_cents,
+                bbmodel_json, bbmodel_filename, cube_count, texture_count,
+                compatibility, tebex_package_id, is_published, sort_order,
+                created_at, updated_at
+         FROM store_cosmetic_catalog
+         ORDER BY sort_order ASC, created_at DESC`,
+      )
+    : await db.queryAll<StoreCosmeticRow>(
+        `SELECT id, slug, name, category, description, price_shards, price_usd_cents,
+                bbmodel_json, bbmodel_filename, cube_count, texture_count,
+                compatibility, tebex_package_id, is_published, sort_order,
+                created_at, updated_at
+         FROM store_cosmetic_catalog
+         WHERE is_published = 1
+         ORDER BY sort_order ASC, created_at DESC`,
+      );
+
+  const items: StoreCosmeticDto[] = [];
+  for (const row of rows) {
+    const mapped = mapCosmeticRow(row);
+    if (mapped) items.push(mapped);
+  }
+  return items;
+}
+
+export async function getStoreCosmeticById(
+  db: MapleDatabase,
+  idOrSlug: string,
+  options: {includeUnpublished?: boolean} = {},
+): Promise<StoreCosmeticDto | null> {
+  const key = idOrSlug.trim();
+  if (!key) return null;
+  const row = options.includeUnpublished
+    ? await db.queryOne<StoreCosmeticRow>(
+        `SELECT id, slug, name, category, description, price_shards, price_usd_cents,
+                bbmodel_json, bbmodel_filename, cube_count, texture_count,
+                compatibility, tebex_package_id, is_published, sort_order,
+                created_at, updated_at
+         FROM store_cosmetic_catalog
+         WHERE id = $1 OR slug = $1`,
+        [key],
+      )
+    : await db.queryOne<StoreCosmeticRow>(
+        `SELECT id, slug, name, category, description, price_shards, price_usd_cents,
+                bbmodel_json, bbmodel_filename, cube_count, texture_count,
+                compatibility, tebex_package_id, is_published, sort_order,
+                created_at, updated_at
+         FROM store_cosmetic_catalog
+         WHERE (id = $1 OR slug = $1) AND is_published = 1`,
+        [key],
+      );
+  return row ? mapCosmeticRow(row) : null;
+}
+
+export async function createStoreCosmetic(
+  db: MapleDatabase,
+  actor: {userId: string; handle: string},
+  input: {
+    name: string;
+    category: unknown;
+    description: string;
+    priceShards: number;
+    priceUsdCents: number | null;
+    bbmodel: unknown;
+    bbmodelFilename?: string;
+    compatibility?: string;
+    tebexPackageId?: string | null;
+    isPublished?: boolean;
+    sortOrder?: number;
+  },
+): Promise<{ok: true; cosmetic: StoreCosmeticDto} | {ok: false; status: number; error: string}> {
+  const name = input.name.trim();
+  if (name.length < 2 || name.length > 80) {
+    return {ok: false, status: 400, error: 'Cosmetic name must be between 2 and 80 characters.'};
+  }
+  const description = input.description.trim();
+  if (description.length < 4 || description.length > 600) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Cosmetic description must be between 4 and 600 characters.',
+    };
+  }
+  if (!Number.isFinite(input.priceShards) || input.priceShards < 0 || input.priceShards > 10_000_000) {
+    return {ok: false, status: 400, error: "Price in Maple Leaf's must be a valid non-negative integer."};
+  }
+  const priceShards = Math.round(input.priceShards);
+  let priceUsdCents: number | null = null;
+  if (input.priceUsdCents !== null && input.priceUsdCents !== undefined) {
+    if (!Number.isFinite(input.priceUsdCents) || input.priceUsdCents < 0 || input.priceUsdCents > 10_000_000) {
+      return {ok: false, status: 400, error: 'Optional USD price in cents must be valid and non-negative.'};
+    }
+    priceUsdCents = Math.round(input.priceUsdCents);
+  }
+
+  const parsedModel = parseAndValidateBbmodel(input.bbmodel);
+  if (!parsedModel.ok) {
+    return {ok: false, status: 400, error: parsedModel.error};
+  }
+
+  const category: CosmeticCategory = normalizeCosmeticCategory(input.category);
+  const compatibility =
+    (input.compatibility ?? '').trim().slice(0, 80) || '1.8.9 – 1.21.4+';
+  const bbmodelFilename =
+    (input.bbmodelFilename ?? '').trim().slice(0, 120) || `${slugifyCosmeticName(name)}.bbmodel`;
+  const tebexPackageId =
+    input.tebexPackageId && input.tebexPackageId.trim()
+      ? input.tebexPackageId.trim().slice(0, 80)
+      : null;
+  const sortOrder =
+    typeof input.sortOrder === 'number' && Number.isFinite(input.sortOrder)
+      ? Math.max(0, Math.min(9999, Math.round(input.sortOrder)))
+      : 50;
+  const isPublished = input.isPublished !== false;
+
+  const id = `cos_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+  const baseSlug = slugifyCosmeticName(name);
+  const slugConflict = await db.queryOne<{id: string}>(
+    `SELECT id FROM store_cosmetic_catalog WHERE slug = $1`,
+    [baseSlug],
+  );
+  const slug = slugConflict
+    ? `${baseSlug}-${crypto.randomBytes(3).toString('hex')}`
+    : baseSlug;
+
+  const nowIso = new Date().toISOString();
+
+  await db.transaction(async (tx) => {
+    await tx.execute(
+      `INSERT INTO store_cosmetic_catalog (
+         id, slug, name, category, description, price_shards, price_usd_cents,
+         bbmodel_json, bbmodel_filename, cube_count, texture_count,
+         compatibility, tebex_package_id, is_published, sort_order,
+         created_by_user_id, created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)`,
+      [
+        id,
+        slug,
+        name,
+        category,
+        description,
+        priceShards,
+        priceUsdCents,
+        JSON.stringify(parsedModel.model),
+        bbmodelFilename,
+        parsedModel.summary.cubeCount,
+        parsedModel.summary.textureCount,
+        compatibility,
+        tebexPackageId,
+        isPublished ? 1 : 0,
+        sortOrder,
+        actor.userId,
+        nowIso,
+      ],
+    );
+
+    await tx.execute(
+      `INSERT INTO admin_audit_logs (
+         id, actor_user_id, actor_handle, target_user_id, target_handle,
+         action_type, previous_balance, amount_removed, new_balance, reason, created_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, 0, 0, $7, $8, $9)`,
+      [
+        `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        actor.userId,
+        actor.handle,
+        id,
+        name,
+        'create_cosmetic',
+        priceShards,
+        `Uploaded .bbmodel (${bbmodelFilename}, ${parsedModel.summary.cubeCount} cubes)`,
+        nowIso,
+      ],
+    );
+  });
+
+  const created = await getStoreCosmeticById(db, id, {includeUnpublished: true});
+  if (!created) {
+    return {ok: false, status: 500, error: 'Cosmetic created but failed to reload.'};
+  }
+  return {ok: true, cosmetic: created};
+}
+
+export async function updateStoreCosmetic(
+  db: MapleDatabase,
+  actor: {userId: string; handle: string},
+  idOrSlug: string,
+  patch: {
+    name?: string;
+    category?: unknown;
+    description?: string;
+    priceShards?: number;
+    priceUsdCents?: number | null;
+    bbmodel?: unknown;
+    bbmodelFilename?: string;
+    compatibility?: string;
+    tebexPackageId?: string | null;
+    isPublished?: boolean;
+    sortOrder?: number;
+  },
+): Promise<{ok: true; cosmetic: StoreCosmeticDto} | {ok: false; status: number; error: string}> {
+  const existing = await getStoreCosmeticById(db, idOrSlug, {includeUnpublished: true});
+  if (!existing) {
+    return {ok: false, status: 404, error: 'Cosmetic not found.'};
+  }
+
+  const nextName = patch.name !== undefined ? patch.name.trim() : existing.name;
+  if (nextName.length < 2 || nextName.length > 80) {
+    return {ok: false, status: 400, error: 'Cosmetic name must be between 2 and 80 characters.'};
+  }
+  const nextDescription =
+    patch.description !== undefined ? patch.description.trim() : existing.description;
+  if (nextDescription.length < 4 || nextDescription.length > 600) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Cosmetic description must be between 4 and 600 characters.',
+    };
+  }
+
+  let nextPriceShards = existing.priceShards;
+  if (patch.priceShards !== undefined) {
+    if (!Number.isFinite(patch.priceShards) || patch.priceShards < 0 || patch.priceShards > 10_000_000) {
+      return {ok: false, status: 400, error: "Price in Maple Leaf's must be a non-negative integer."};
+    }
+    nextPriceShards = Math.round(patch.priceShards);
+  }
+
+  let nextPriceUsdCents = existing.priceUsdCents;
+  if (patch.priceUsdCents !== undefined) {
+    if (patch.priceUsdCents === null) {
+      nextPriceUsdCents = null;
+    } else if (
+      !Number.isFinite(patch.priceUsdCents) ||
+      patch.priceUsdCents < 0 ||
+      patch.priceUsdCents > 10_000_000
+    ) {
+      return {ok: false, status: 400, error: 'Optional USD price must be non-negative.'};
+    } else {
+      nextPriceUsdCents = Math.round(patch.priceUsdCents);
+    }
+  }
+
+  let nextModel: NormalizedBbmodel = existing.bbmodel;
+  let nextCubeCount = existing.cubeCount;
+  let nextTextureCount = existing.textureCount;
+  if (patch.bbmodel !== undefined) {
+    const parsed = parseAndValidateBbmodel(patch.bbmodel);
+    if (!parsed.ok) return {ok: false, status: 400, error: parsed.error};
+    nextModel = parsed.model;
+    nextCubeCount = parsed.summary.cubeCount;
+    nextTextureCount = parsed.summary.textureCount;
+  }
+
+  const nextCategory =
+    patch.category !== undefined ? normalizeCosmeticCategory(patch.category) : existing.category;
+  const nextFilename =
+    patch.bbmodelFilename !== undefined
+      ? patch.bbmodelFilename.trim().slice(0, 120) || existing.bbmodelFilename
+      : existing.bbmodelFilename;
+  const nextCompatibility =
+    patch.compatibility !== undefined
+      ? patch.compatibility.trim().slice(0, 80) || existing.compatibility
+      : existing.compatibility;
+  const nextTebexId =
+    patch.tebexPackageId !== undefined
+      ? patch.tebexPackageId && patch.tebexPackageId.trim()
+        ? patch.tebexPackageId.trim().slice(0, 80)
+        : null
+      : existing.tebexPackageId;
+  const nextPublished =
+    patch.isPublished !== undefined ? patch.isPublished : existing.isPublished;
+  const nextSortOrder =
+    patch.sortOrder !== undefined && Number.isFinite(patch.sortOrder)
+      ? Math.max(0, Math.min(9999, Math.round(patch.sortOrder)))
+      : existing.sortOrder;
+
+  const nowIso = new Date().toISOString();
+
+  await db.transaction(async (tx) => {
+    await tx.execute(
+      `UPDATE store_cosmetic_catalog
+       SET name = $1,
+           category = $2,
+           description = $3,
+           price_shards = $4,
+           price_usd_cents = $5,
+           bbmodel_json = $6,
+           bbmodel_filename = $7,
+           cube_count = $8,
+           texture_count = $9,
+           compatibility = $10,
+           tebex_package_id = $11,
+           is_published = $12,
+           sort_order = $13,
+           updated_at = $14
+       WHERE id = $15`,
+      [
+        nextName,
+        nextCategory,
+        nextDescription,
+        nextPriceShards,
+        nextPriceUsdCents,
+        JSON.stringify(nextModel),
+        nextFilename,
+        nextCubeCount,
+        nextTextureCount,
+        nextCompatibility,
+        nextTebexId,
+        nextPublished ? 1 : 0,
+        nextSortOrder,
+        nowIso,
+        existing.id,
+      ],
+    );
+
+    await tx.execute(
+      `INSERT INTO admin_audit_logs (
+         id, actor_user_id, actor_handle, target_user_id, target_handle,
+         action_type, previous_balance, amount_removed, new_balance, reason, created_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10)`,
+      [
+        `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        actor.userId,
+        actor.handle,
+        existing.id,
+        nextName,
+        'update_cosmetic',
+        existing.priceShards,
+        nextPriceShards,
+        `Updated cosmetic (published=${nextPublished ? 'true' : 'false'})`,
+        nowIso,
+      ],
+    );
+  });
+
+  const updated = await getStoreCosmeticById(db, existing.id, {includeUnpublished: true});
+  if (!updated) {
+    return {ok: false, status: 500, error: 'Cosmetic updated but failed to reload.'};
+  }
+  return {ok: true, cosmetic: updated};
+}
+
+export async function deleteStoreCosmetic(
+  db: MapleDatabase,
+  actor: {userId: string; handle: string},
+  idOrSlug: string,
+): Promise<{ok: true} | {ok: false; status: number; error: string}> {
+  const existing = await getStoreCosmeticById(db, idOrSlug, {includeUnpublished: true});
+  if (!existing) {
+    return {ok: false, status: 404, error: 'Cosmetic not found.'};
+  }
+
+  const nowIso = new Date().toISOString();
+  await db.transaction(async (tx) => {
+    await tx.execute(`DELETE FROM store_cosmetic_catalog WHERE id = $1`, [existing.id]);
+    await tx.execute(
+      `INSERT INTO admin_audit_logs (
+         id, actor_user_id, actor_handle, target_user_id, target_handle,
+         action_type, previous_balance, amount_removed, new_balance, reason, created_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 0, $8, $9)`,
+      [
+        `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        actor.userId,
+        actor.handle,
+        existing.id,
+        existing.name,
+        'delete_cosmetic',
+        existing.priceShards,
+        `Deleted cosmetic ${existing.slug}`,
+        nowIso,
+      ],
+    );
+  });
+
+  return {ok: true};
+}
+
+export async function purchaseStoreCosmeticWithShards(
+  db: MapleDatabase,
+  account: AccountView,
+  idOrSlug: string,
+): Promise<
+  | {ok: true; cosmeticId: string; newBalance: number; message: string}
+  | {ok: false; status: number; error: string}
+> {
+  if (
+    !account.linkedMinecraft?.minecraftUuid ||
+    !account.linkedMinecraft.ownershipVerifiedViaMicrosoft
+  ) {
+    return {
+      ok: false,
+      status: 403,
+      error:
+        'Link and verify your Minecraft: Java Edition account via Microsoft before unlocking store cosmetics.',
+    };
+  }
+
+  const cosmetic = await getStoreCosmeticById(db, idOrSlug, {includeUnpublished: false});
+  if (!cosmetic) {
+    return {ok: false, status: 404, error: 'Cosmetic not found or unavailable.'};
+  }
+
+  const normalizedUuid = normalizeMinecraftUuid(account.linkedMinecraft.minecraftUuid);
+  const lockClause = db.dialect === 'postgres' ? ' FOR UPDATE' : '';
+
+  const outcome = await db.transaction(async (tx) => {
+    const mcUuid = await ensureMinecraftEntitlementRow(tx, {
+      minecraftUuid: normalizedUuid,
+      username: account.linkedMinecraft?.currentUsername,
+      skinUrl: account.linkedMinecraft?.skinPreviewUrl,
+      skinVariant: account.linkedMinecraft?.skinVariant,
+    });
+
+    const owned = await tx.queryOne<{id: string}>(
+      `SELECT id FROM minecraft_owned_cosmetics
+       WHERE minecraft_uuid = $1
+         AND (cosmetic_id = $2 OR cosmetic_id = $3)
+         AND status = 'active'`,
+      [mcUuid, cosmetic.id, cosmetic.slug],
+    );
+    if (owned) {
+      return {
+        ok: false as const,
+        status: 409,
+        error: `You already own ${cosmetic.name}.`,
+      };
+    }
+
+    const ent = await tx.queryOne<{shards_balance: number}>(
+      `SELECT shards_balance FROM minecraft_entitlements WHERE minecraft_uuid = $1${lockClause}`,
+      [mcUuid],
+    );
+    const currentBalance = Math.max(0, Number(ent?.shards_balance ?? 0));
+    if (currentBalance < cosmetic.priceShards) {
+      return {
+        ok: false as const,
+        status: 400,
+        error: `You need ${cosmetic.priceShards.toLocaleString()} Maple Leaf's to unlock ${cosmetic.name} (current balance: ${currentBalance.toLocaleString()}).`,
+      };
+    }
+
+    const newBalance = currentBalance - cosmetic.priceShards;
+    const nowIso = new Date().toISOString();
+
+    await tx.execute(
+      `UPDATE minecraft_entitlements
+       SET shards_balance = $1, updated_at = $2
+       WHERE minecraft_uuid = $3`,
+      [newBalance, nowIso, mcUuid],
+    );
+
+    await tx.execute(
+      `UPDATE maple_users
+       SET shards_balance = $1, updated_at = $2
+       WHERE id = $3`,
+      [newBalance, nowIso, account.id],
+    );
+
+    const ledgerId = `mcled_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`;
+    await tx.execute(
+      `INSERT INTO minecraft_shards_ledger (
+         id, minecraft_uuid, initiated_by_user_id, payment_record_id, entry_type,
+         delta_shards, balance_after, reference_id, description, created_at
+       ) VALUES ($1, $2, $3, NULL, 'cosmetic_purchase', $4, $5, $6, $7, $8)`,
+      [
+        ledgerId,
+        mcUuid,
+        account.id,
+        -cosmetic.priceShards,
+        newBalance,
+        cosmetic.id,
+        `Unlocked ${cosmetic.name} (.bbmodel cosmetic)`,
+        nowIso,
+      ],
+    );
+
+    const primaryTexture = cosmetic.bbmodel.textures.find((t) => Boolean(t.source))?.source ?? null;
+    const ownedRowId = `mcos_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`;
+    await tx.execute(
+      `INSERT INTO minecraft_owned_cosmetics (
+         id, minecraft_uuid, cosmetic_id, cosmetic_name, kind, equipped,
+         texture_url, source_payment_id, tebex_transaction_id, status,
+         granted_at, revoked_at
+       ) VALUES ($1, $2, $3, $4, $5, 0, $6, NULL, NULL, 'active', $7, NULL)
+       ON CONFLICT (minecraft_uuid, cosmetic_id) DO UPDATE SET
+         cosmetic_name = EXCLUDED.cosmetic_name,
+         kind = EXCLUDED.kind,
+         texture_url = EXCLUDED.texture_url,
+         status = 'active',
+         revoked_at = NULL`,
+      [
+        ownedRowId,
+        mcUuid,
+        cosmetic.id,
+        cosmetic.name,
+        cosmetic.category,
+        primaryTexture && primaryTexture.length <= 65_000 ? primaryTexture : null,
+        nowIso,
+      ],
+    );
+
+    return {
+      ok: true as const,
+      cosmeticId: cosmetic.id,
+      newBalance,
+      message: `${cosmetic.name} unlocked and synced to ${account.linkedMinecraft?.currentUsername ?? 'your Minecraft UUID'}!`,
+    };
+  });
+
+  return outcome;
+}

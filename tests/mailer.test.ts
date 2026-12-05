@@ -3,8 +3,10 @@ import test from 'node:test';
 import {
   buildPasswordResetEmailPayload,
   buildSupportReplyEmailPayload,
+  buildSupportReplyGrayBoxHtml,
   buildSupportTicketEmailPayloads,
   buildVerificationEmailPayload,
+  renderOfficialMapleEmail,
 } from '../server/services/mailer.ts';
 
 test('Support emails include Maple leaf logo, reply-above line, agent above reply, no gray boxes, and no automatic button/footer', () => {
@@ -23,7 +25,7 @@ test('Support emails include Maple leaf logo, reply-above line, agent above repl
   // Confirmation email checks
   assert.match(
     confirmation.html,
-    /https:\/\/mapleclient\.net\/assets\/aistudio\/image_2026-11-23_185242642-removebg-preview_0f413fb0\.webp/,
+    /https:\/\/mapleclient\.net\/assets\/aistudio\/logobg_a53fe904\.png/,
   );
   assert.ok(!confirmation.html.includes('>M<'), 'Must not use placeholder M square');
   assert.ok(
@@ -74,6 +76,34 @@ test('Support emails include Maple leaf logo, reply-above line, agent above repl
   assert.ok(replyGreetingIdx > 0);
   assert.ok(agentIdx > replyGreetingIdx, 'Agent name must appear after recipient greeting');
   assert.ok(messageIdx > agentIdx, 'Agent name must appear above reply message context');
+});
+
+test('Email replies contain long unspaced messages and URLs inside their boxes with line wrapping', () => {
+  const ultraLongToken = 'https://mapleclient.net/support/' + 'veryLongUnbrokenTokenSegment'.repeat(12);
+  const longHeadline = 'ExtremelyLongTicketHeadlineWithoutSpaces_' + 'ABCDEF123456'.repeat(10);
+  const boxHtml = buildSupportReplyGrayBoxHtml({
+    agentName: 'Dreamy',
+    teamName: 'Maple Support',
+    replyTime: 'Dec 5, 2026, 03:30 UTC',
+    replyMessage: `Please inspect:\n${ultraLongToken}`,
+  });
+  const html = renderOfficialMapleEmail({
+    logoUrl: 'https://mapleclient.net/assets/aistudio/logobg_a53fe904.png',
+    categoryLabel: 'Support Ticket · #100',
+    headline: longHeadline,
+    greetingName: 'PlayerOne',
+    customBodyAboveHtml: `<p style="max-width:100%;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;white-space:normal;">Top message with long URL: ${ultraLongToken}</p>`,
+    detailBlockHtml: boxHtml,
+    compact: true,
+    omitBottomCta: true,
+    showReplyAboveLine: true,
+  });
+
+  assert.ok(html.includes('table-layout:fixed;'), 'Email card table must enforce fixed width');
+  assert.ok(html.includes('overflow-wrap:anywhere;word-break:break-word;'), 'Top and box text must wrap cleanly line under line');
+  assert.ok(boxHtml.includes('overflow:hidden;'), 'Reply box must contain long strings inside border');
+  assert.ok(html.includes(ultraLongToken));
+  assert.ok(html.includes(longHeadline));
 });
 
 test('Verification and password reset emails preserve CTA buttons, fallback link, and security footer', () => {

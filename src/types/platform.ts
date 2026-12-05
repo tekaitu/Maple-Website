@@ -17,7 +17,9 @@ export type TransactionType =
   | 'shards_gift_sent'
   | 'shards_gift_received'
   | 'promo_code_redemption'
-  | 'reward_grant';
+  | 'reward_grant'
+  | 'cosmetic_purchase'
+  | 'maple_plus_subscription';
 
 export interface ShardsTransaction {
   id: string;
@@ -26,6 +28,10 @@ export interface ShardsTransaction {
   status: TransactionStatus;
   description: string;
   referenceId: string;
+  productId?: string;
+  amountCents?: number;
+  currency?: string;
+  verificationSource?: string;
   counterpartyLabel?: string;
   createdAtIso: string;
 }
@@ -101,11 +107,35 @@ export interface PanelAccessEmailRecord {
   linkedMinecraftUsername: string | null;
 }
 
+export interface PendingLegacyClaimsSummary {
+  count: number;
+  totalShards: number;
+  totalPendingShards: number;
+  hasMaplePlus: boolean;
+  betaAccess: boolean;
+  cosmeticsCount: number;
+}
+
+export interface SupportAccessContext {
+  isSupportStaff: boolean;
+  isAdminPanelEligible: boolean;
+  roleSlug: string | null;
+  roleName: string | null;
+  teamId: string | null;
+  teamName: string | null;
+  availability: string | null;
+  avatarIconId: string | null;
+  avatarIconUrl: string | null;
+  permissions: string[];
+}
+
 export interface MapleAccount {
   id: string;
   handle: string;
   email: string | null;
   emailVerified: boolean;
+  mapleAccountCompleted?: boolean;
+  mapleAccountCompletedAtIso?: string | null;
   role: MapleUserRole;
   accountStatus: MapleAccountStatus;
   betaAccess: boolean;
@@ -119,6 +149,17 @@ export interface MapleAccount {
   linkedMinecraft: LinkedMinecraftIdentity | null;
   shardsBalance: number;
   pendingShardsBalance: number;
+  ownedCosmetics?: OwnedCosmeticRecord[];
+  pendingLegacyClaims?: PendingLegacyClaimsSummary;
+}
+
+export interface OwnedCosmeticRecord {
+  cosmeticId: string;
+  cosmeticName: string;
+  kind: string;
+  equipped: boolean;
+  textureUrl: string | null;
+  grantedAtIso: string;
 }
 
 export interface PlatformCapabilities {
@@ -261,3 +302,110 @@ export interface DiscordBotLinkSessionInfo {
   alreadyLinkedToAnotherAccount: boolean;
   currentAccountHasDifferentDiscord: boolean;
 }
+
+export type PunishmentType = 'warning' | 'mute' | 'kick' | 'temp_ban' | 'perm_ban';
+export type PunishmentPlatform = 'discord' | 'client' | 'website' | 'support';
+export type PunishmentStatus = 'active' | 'expired' | 'revoked' | 'appealed';
+export type PunishmentEvidenceType =
+  | 'file'
+  | 'image'
+  | 'text'
+  | 'video'
+  | 'link'
+  | 'log'
+  | 'url'
+  | 'note';
+
+export interface PunishmentEscalationStep {
+  offenseNumber: number;
+  punishmentType: PunishmentType;
+  durationMinutes: number | null;
+  label: string;
+}
+
+export interface PunishmentReasonDto {
+  id: string;
+  platform: PunishmentPlatform;
+  label: string;
+  description: string;
+  escalationSteps: PunishmentEscalationStep[];
+  sortOrder: number;
+  isActive: boolean;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+export interface EscalationPreviewResult {
+  reasonId: string;
+  reasonLabel: string;
+  platform: PunishmentPlatform;
+  priorOffensesCount: number;
+  nextOffenseNumber: number;
+  recommendedPunishmentType: PunishmentType;
+  recommendedDurationMinutes: number | null;
+  recommendedLabel: string;
+  matchedStep: PunishmentEscalationStep | null;
+}
+
+export interface PunishmentEvidenceDto {
+  id: string;
+  punishmentId: string;
+  evidenceType: PunishmentEvidenceType;
+  title: string;
+  url: string | null;
+  note: string | null;
+  originalName: string | null;
+  mimeType: string | null;
+  sizeBytes: number | null;
+  downloadUrl: string | null;
+  addedByHandle: string;
+  createdAtIso: string;
+}
+
+export interface PunishmentRecordDto {
+  id: string;
+  punishmentNumber: number | null;
+  punishmentCode: string;
+  linkGroupId: string;
+  targetUserId: string | null;
+  targetHandle: string | null;
+  targetEmail: string | null;
+  targetDiscordId: string | null;
+  targetDiscordUsername: string | null;
+  targetMinecraftUuid: string | null;
+  targetMinecraftUsername: string | null;
+  punishmentType: PunishmentType;
+  platform: PunishmentPlatform;
+  reasonId: string | null;
+  offenseNumber: number;
+  reasons: string[];
+  reasonText: string;
+  durationMinutes: number | null;
+  expiresAtIso: string | null;
+  status: PunishmentStatus;
+  issuedByUserId: string | null;
+  issuedByHandle: string;
+  revokedByHandle: string | null;
+  revokedReason: string | null;
+  revokedAtIso: string | null;
+  createdAtIso: string;
+  updatedAtIso: string;
+  evidences: PunishmentEvidenceDto[];
+  linkedRecordsCount: number;
+}
+
+export interface PunishmentTargetCandidate {
+  userId: string | null;
+  handle: string | null;
+  email: string | null;
+  accountStatus: string | null;
+  discordId: string | null;
+  discordUsername: string | null;
+  minecraftUuid: string | null;
+  minecraftUsername: string | null;
+  existingLinkGroupId: string | null;
+  priorPunishmentsCount: number;
+}
+
+export type {CosmeticCategory, StoreCosmeticDto} from '../../shared/bbmodel';
+

@@ -1,4 +1,5 @@
 import type {MapleDatabase, SqlExecutor} from './client.ts';
+import {createMapleSampleCosmeticSeeds, parseAndValidateBbmodel} from '../../shared/bbmodel.ts';
 
 interface MigrationDefinition {
   version: string;
@@ -2353,7 +2354,79 @@ const MIGRATIONS_AFTER_0005: MigrationDefinitionWithTxFlag[] = [
       await ensurePunishmentEscalationAndAgentPfpsSchema(tx);
     },
   },
+  {
+    version: '0019',
+    name: 'store_cosmetic_catalog',
+    noTransaction: true,
+    run: async (tx) => {
+      await ensureCosmeticCatalogSchema(tx);
+    },
+  },
 ];
+
+async function ensureCosmeticCatalogSchema(exec: SqlExecutor): Promise<void> {
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS store_cosmetic_catalog (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'other' CHECK (category IN ('cloaks', 'wings', 'hats', 'nametags', 'pets', 'other')),
+      description TEXT NOT NULL,
+      price_shards INTEGER NOT NULL DEFAULT 0,
+      price_usd_cents INTEGER,
+      bbmodel_json TEXT NOT NULL,
+      bbmodel_filename TEXT NOT NULL,
+      cube_count INTEGER NOT NULL DEFAULT 0,
+      texture_count INTEGER NOT NULL DEFAULT 0,
+      compatibility TEXT NOT NULL DEFAULT '1.8.9 – 1.21.4+',
+      tebex_package_id TEXT,
+      is_published INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 10,
+      created_by_user_id TEXT REFERENCES maple_users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_store_cosmetic_catalog_pub ON store_cosmetic_catalog(is_published, sort_order, created_at)`,
+  );
+
+  const countRow = await exec.queryOne<{cnt: number | string}>(
+    `SELECT COUNT(*) AS cnt FROM store_cosmetic_catalog`,
+  );
+  if (Number(countRow?.cnt ?? 0) === 0) {
+    const nowIso = new Date().toISOString();
+    for (const seed of createMapleSampleCosmeticSeeds()) {
+      const validated = parseAndValidateBbmodel(seed.bbmodel);
+      if (!validated.ok) continue;
+      await exec.execute(
+        `INSERT INTO store_cosmetic_catalog (
+          id, slug, name, category, description, price_shards, price_usd_cents,
+          bbmodel_json, bbmodel_filename, cube_count, texture_count,
+          compatibility, tebex_package_id, is_published, sort_order,
+          created_by_user_id, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULL, 1, $13, NULL, $14, $14)
+        ON CONFLICT (id) DO NOTHING`,
+        [
+          seed.id,
+          seed.slug,
+          seed.name,
+          seed.category,
+          seed.description,
+          seed.priceShards,
+          seed.priceUsdCents,
+          JSON.stringify(validated.model),
+          seed.bbmodelFilename,
+          validated.summary.cubeCount,
+          validated.summary.textureCount,
+          seed.compatibility,
+          seed.sortOrder,
+          nowIso,
+        ],
+      );
+    }
+  }
+}
 
 const ALL_MIGRATIONS: MigrationDefinitionWithTxFlag[] = [
   ...MIGRATIONS,
@@ -2412,6 +2485,7 @@ export async function runMigrations(db: MapleDatabase): Promise<string[]> {
   await ensureSupportPlatformSchema(db);
   await ensureUuidEcosystemSchema(db);
   await ensurePunishmentEscalationAndAgentPfpsSchema(db);
+  await ensureCosmeticCatalogSchema(db);
 
   return newlyApplied;
 }

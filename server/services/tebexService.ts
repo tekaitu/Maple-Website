@@ -976,6 +976,7 @@ export async function processTebexWebhook(
   status: number;
   body: Record<string, unknown>;
   affectedUserId?: string | null;
+  affectedMinecraftUuid?: string | null;
 }> {
   if (config.tebex.verifyWebhookIp) {
     const ip = (params.sourceIp ?? '').trim();

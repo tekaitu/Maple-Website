@@ -3077,7 +3077,7 @@ export async function setAgentAvatarIcon(
     resolvedIconId = iconRow.id;
     resolvedIconUrl = iconRow.content_base64
       ? `/api/v1/support/icons/${iconRow.id}/image`
-      : iconRow.image_url || '/assets/aistudio/cirrus-logo.png';
+      : iconRow.image_url || '/assets/aistudio/logobg_a53fe904.png';
   }
 
   const nowIso = new Date().toISOString();

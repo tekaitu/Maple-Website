@@ -1811,7 +1811,7 @@ export async function listAgentIcons(
     mimeType: row.mime_type || 'image/png',
     imageUrl: row.content_base64
       ? `/api/v1/support/icons/${row.id}/image`
-      : row.image_url || '/assets/aistudio/cirrus-logo.png',
+      : row.image_url || '/assets/aistudio/logobg_a53fe904.png',
     isActive: toBool(row.is_active),
     createdAtIso: row.created_at,
   }));
