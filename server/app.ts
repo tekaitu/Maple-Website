@@ -99,8 +99,8 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
       microsoftOAuthConfigured: config.microsoft.configured,
       microsoftSecretFormatWarning: config.microsoft.secretFormatLooksLikeId,
       emailDeliveryConfigured: config.email.configured,
-      tebexCheckoutConfigured: config.tebex.configured,
-      tebexWebhookConfigured: config.tebex.webhookConfigured,
+      tebexCheckoutConfigured: Boolean(config.tebex?.configured),
+      tebexWebhookConfigured: Boolean(config.tebex?.webhookConfigured),
     });
   });
 
