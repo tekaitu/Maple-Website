@@ -2,13 +2,13 @@ import {RotateCcw} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
-import type {
-  BbmodelElement,
-  BbmodelFaceKey,
-  BbmodelFaceUv,
-  BbmodelOutlinerNode,
-  NormalizedBbmodel,
+import {
+  computeBoxUvFaces,
+  type BbmodelElement,
+  type BbmodelFaceKey,
+  type BbmodelFaceUv,
+  type BbmodelOutlinerNode,
+  type NormalizedBbmodel,
 } from '../../shared/bbmodel';
 
 const UNIT_SCALE = 1 / 16;
@@ -16,18 +16,19 @@ const UNIT_SCALE = 1 / 16;
 // BoxGeometry material group order: 0:+X (east), 1:-X (west), 2:+Y (up), 3:-Y (down), 4:+Z (south), 5:-Z (north)
 const BOX_FACE_ORDER: BbmodelFaceKey[] = ['east', 'west', 'up', 'down', 'south', 'north'];
 
-// Blockbench element marker palette fallback for untextured faces
-const BLOCKBENCH_COLOR_PALETTE = [
-  0x6890f0, // blue
-  0xe25303, // maple orange
-  0xf59e0b, // amber gold
-  0x10b981, // emerald
-  0xef4444, // crimson
-  0xa855f7, // violet
-  0x14b8a6, // teal
-  0xf472b6, // rose
-  0x94a3b8, // slate
+// Official Blockbench outliner marker palette (only used when model has no textures and specifies a marker index)
+const BLOCKBENCH_MARKER_PALETTE = [
+  0x7eb6ff, // 0: light blue
+  0xf6d55c, // 1: yellow
+  0xff9f43, // 2: orange
+  0xee5253, // 3: red
+  0xa55eea, // 4: purple
+  0x48dbfb, // 5: cyan
+  0x1dd1a1, // 6: mint
+  0x10ac84, // 7: green
+  0x94a3b8, // 8: neutral slate
 ];
+const NEUTRAL_UNTEXTURED_COLOR = 0xcbd5e1;
 
 function detectSoftwareWebGl(): boolean {
   if (typeof document === 'undefined') return true;
@@ -52,9 +53,9 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
-    grad.addColorStop(0, 'rgba(18, 8, 2, 0.42)');
-    grad.addColorStop(0.55, 'rgba(18, 8, 2, 0.16)');
-    grad.addColorStop(1, 'rgba(18, 8, 2, 0)');
+    grad.addColorStop(0, 'rgba(0, 0, 0, 0.28)');
+    grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.11)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 128, 128);
   }
@@ -119,25 +120,70 @@ function applyBoxFaceUv(
 
 function resolveFaceTextureIndex(
   model: NormalizedBbmodel,
-  face: BbmodelFaceUv | undefined,
+  textureRef: number | string | null | undefined,
+  hasFaceDef: boolean,
 ): number | null {
   if (!model.textures || model.textures.length === 0) return null;
-  if (!face) return model.textures[0]?.source ? 0 : null;
-  if (face.texture === null) return null;
-  if (typeof face.texture === 'number' && Number.isFinite(face.texture)) {
-    return face.texture >= 0 && face.texture < model.textures.length ? face.texture : 0;
-  }
-  if (typeof face.texture === 'string') {
+  if (!hasFaceDef) return model.textures[0]?.source ? 0 : null;
+  if (textureRef === null) return null;
+
+  if (typeof textureRef === 'string') {
     const idx = model.textures.findIndex(
-      (t, i) => String(t.id ?? i) === face.texture || t.uuid === face.texture || String(i) === face.texture,
+      (t, i) => String(t.id ?? i) === textureRef || t.uuid === textureRef || String(i) === textureRef,
     );
     if (idx !== -1) return idx;
-    const parsedNum = Number(face.texture);
+    const parsedNum = Number(textureRef);
     if (Number.isInteger(parsedNum) && parsedNum >= 0 && parsedNum < model.textures.length) {
       return parsedNum;
     }
   }
+
+  if (typeof textureRef === 'number' && Number.isFinite(textureRef)) {
+    if (textureRef >= 0 && textureRef < model.textures.length) {
+      return textureRef;
+    }
+    const idMatch = model.textures.findIndex((t) => String(t.id ?? '') === String(textureRef));
+    if (idMatch !== -1) return idMatch;
+    return 0;
+  }
+
   return model.textures[0]?.source ? 0 : null;
+}
+
+function modelNeedsRepeatWrapping(model: NormalizedBbmodel): boolean {
+  const globalW = model.resolution?.width || 16;
+  const globalH = model.resolution?.height || 16;
+  for (const el of model.elements) {
+    if (el.faces) {
+      for (const face of Object.values(el.faces)) {
+        const uv = face?.uv;
+        if (!uv) continue;
+        if (
+          uv[0] < -0.01 ||
+          uv[1] < -0.01 ||
+          uv[2] < -0.01 ||
+          uv[3] < -0.01 ||
+          uv[0] > globalW + 0.01 ||
+          uv[2] > globalW + 0.01 ||
+          uv[1] > globalH + 0.01 ||
+          uv[3] > globalH + 0.01
+        ) {
+          return true;
+        }
+      }
+    }
+    if (el.meshFaces) {
+      for (const mf of Object.values(el.meshFaces)) {
+        if (!mf.uv) continue;
+        for (const pair of Object.values(mf.uv)) {
+          if (pair[0] < -0.01 || pair[1] < -0.01 || pair[0] > globalW + 0.01 || pair[1] > globalH + 0.01) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
 }
 
 interface BuiltSceneResources {
@@ -159,6 +205,7 @@ function buildBbmodelObject(
 
   const textureMaterials: Array<THREE.MeshStandardMaterial | null> = [];
   const hasAnyEmbeddedSource = model.textures.some((t) => Boolean(t.source));
+  const useRepeatWrapping = modelNeedsRepeatWrapping(model);
 
   for (let i = 0; i < model.textures.length; i += 1) {
     const texDef = model.textures[i];
@@ -168,9 +215,10 @@ function buildBbmodelObject(
     }
 
     const mat = new THREE.MeshStandardMaterial({
-      color: 0xe25303,
-      roughness: 0.55,
-      metalness: 0.08,
+      color: 0xe2e8f0, // Neutral pre-decode tint until texture binds and switches to pure 0xffffff
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0,
       side: THREE.DoubleSide,
     });
     materials.push(mat);
@@ -205,8 +253,8 @@ function buildBbmodelObject(
       tex.magFilter = THREE.NearestFilter;
       tex.minFilter = THREE.NearestFilter;
       tex.generateMipmaps = false;
-      tex.wrapS = THREE.ClampToEdgeWrapping;
-      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.wrapS = useRepeatWrapping ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+      tex.wrapT = useRepeatWrapping ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
       tex.needsUpdate = true;
       textures.push(tex);
 
@@ -219,6 +267,11 @@ function buildBbmodelObject(
       mat.needsUpdate = true;
       onTextureReady();
     };
+    img.onerror = () => {
+      mat.color.setHex(NEUTRAL_UNTEXTURED_COLOR);
+      mat.needsUpdate = true;
+      onTextureReady();
+    };
     img.src = texDef.source;
   }
 
@@ -227,17 +280,27 @@ function buildBbmodelObject(
   });
   materials.push(hiddenMaterial);
 
-  const fallbackPaletteMaterials = new Map<number, THREE.MeshStandardMaterial>();
-  const getFallbackMaterial = (colorIdx: number): THREE.MeshStandardMaterial => {
-    const idx = Math.abs(colorIdx) % BLOCKBENCH_COLOR_PALETTE.length;
-    const existing = fallbackPaletteMaterials.get(idx);
+  const fallbackMaterials = new Map<string, THREE.MeshStandardMaterial>();
+  const getFallbackMaterial = (rawColor: number | string | undefined): THREE.MeshStandardMaterial => {
+    let hexNum = NEUTRAL_UNTEXTURED_COLOR;
+    if (typeof rawColor === 'string' && rawColor.startsWith('#')) {
+      const parsed = Number.parseInt(rawColor.slice(1), 16);
+      if (Number.isFinite(parsed)) hexNum = parsed;
+    } else if (typeof rawColor === 'number' && Number.isFinite(rawColor) && !hasAnyEmbeddedSource) {
+      hexNum = BLOCKBENCH_MARKER_PALETTE[Math.abs(rawColor) % BLOCKBENCH_MARKER_PALETTE.length];
+    }
+
+    const key = String(hexNum);
+    const existing = fallbackMaterials.get(key);
     if (existing) return existing;
     const mat = new THREE.MeshStandardMaterial({
-      color: BLOCKBENCH_COLOR_PALETTE[idx],
-      roughness: 0.42 + (idx % 3) * 0.14,
-      metalness: idx === 2 ? 0.35 : 0.12,
+      color: hexNum,
+      roughness: 0.9,
+      metalness: 0.0,
+      envMapIntensity: 0,
+      side: THREE.DoubleSide,
     });
-    fallbackPaletteMaterials.set(idx, mat);
+    fallbackMaterials.set(key, mat);
     materials.push(mat);
     return mat;
   };
@@ -252,6 +315,116 @@ function buildBbmodelObject(
   const globalUvW = model.resolution?.width || 16;
   const globalUvH = model.resolution?.height || 16;
 
+  const buildMeshElement = (
+    el: BbmodelElement,
+    parentOriginModel: [number, number, number],
+  ): THREE.Object3D | null => {
+    if (!el.vertices || !el.meshFaces) return null;
+
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const faceMatList: THREE.Material[] = [];
+    const groups: Array<{start: number; count: number; materialIndex: number}> = [];
+    const fallbackMat = getFallbackMaterial(el.color);
+
+    let vertexCursor = 0;
+    for (const faceDef of Object.values(el.meshFaces)) {
+      if (!faceDef.vertices || faceDef.vertices.length < 3) continue;
+      const texIdx = resolveFaceTextureIndex(model, faceDef.texture, true);
+      let mat: THREE.Material;
+      let uvW = globalUvW;
+      let uvH = globalUvH;
+      if (texIdx !== null && textureMaterials[texIdx]) {
+        mat = textureMaterials[texIdx]!;
+        const texDef = model.textures[texIdx];
+        uvW = texDef?.uv_width ?? texDef?.width ?? globalUvW;
+        uvH = texDef?.uv_height ?? texDef?.height ?? globalUvH;
+      } else if (hasAnyEmbeddedSource && faceDef.texture === null) {
+        mat = hiddenMaterial;
+      } else {
+        mat = fallbackMat;
+      }
+
+      const matIndex = faceMatList.length;
+      faceMatList.push(mat);
+      const groupStart = vertexCursor;
+
+      // Fan-triangulate polygons (triangles, quads, n-gons)
+      const v0Key = faceDef.vertices[0];
+      const v0 = el.vertices[v0Key];
+      if (!v0) continue;
+      const uv0 = faceDef.uv?.[v0Key] ?? [0, 0];
+
+      for (let t = 1; t < faceDef.vertices.length - 1; t += 1) {
+        const v1Key = faceDef.vertices[t];
+        const v2Key = faceDef.vertices[t + 1];
+        const v1 = el.vertices[v1Key];
+        const v2 = el.vertices[v2Key];
+        if (!v1 || !v2) continue;
+        const uv1 = faceDef.uv?.[v1Key] ?? [0, 0];
+        const uv2 = faceDef.uv?.[v2Key] ?? [0, 0];
+
+        positions.push(
+          v0[0] * UNIT_SCALE,
+          v0[1] * UNIT_SCALE,
+          v0[2] * UNIT_SCALE,
+          v1[0] * UNIT_SCALE,
+          v1[1] * UNIT_SCALE,
+          v1[2] * UNIT_SCALE,
+          v2[0] * UNIT_SCALE,
+          v2[1] * UNIT_SCALE,
+          v2[2] * UNIT_SCALE,
+        );
+        uvs.push(
+          uv0[0] / uvW,
+          1 - uv0[1] / uvH,
+          uv1[0] / uvW,
+          1 - uv1[1] / uvH,
+          uv2[0] / uvW,
+          1 - uv2[1] / uvH,
+        );
+        vertexCursor += 3;
+      }
+
+      const added = vertexCursor - groupStart;
+      if (added > 0) {
+        groups.push({start: groupStart, count: added, materialIndex: matIndex});
+      }
+    }
+
+    if (positions.length === 0) return null;
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.computeVertexNormals();
+    for (const g of groups) {
+      geo.addGroup(g.start, g.count, g.materialIndex);
+    }
+    geometries.push(geo);
+
+    const mesh = new THREE.Mesh(geo, faceMatList);
+    mesh.castShadow = !isSoftwareGl;
+    mesh.receiveShadow = !isSoftwareGl;
+
+    const originModel = el.origin ?? [0, 0, 0];
+    const pivot = new THREE.Group();
+    pivot.position.set(
+      (originModel[0] - parentOriginModel[0]) * UNIT_SCALE,
+      (originModel[1] - parentOriginModel[1]) * UNIT_SCALE,
+      (originModel[2] - parentOriginModel[2]) * UNIT_SCALE,
+    );
+    const rot = el.rotation ?? [0, 0, 0];
+    pivot.rotation.set(
+      THREE.MathUtils.degToRad(rot[0]),
+      THREE.MathUtils.degToRad(rot[1]),
+      THREE.MathUtils.degToRad(rot[2]),
+      'ZYX',
+    );
+    pivot.add(mesh);
+    return pivot;
+  };
+
   const buildElementMesh = (
     el: BbmodelElement,
     parentOriginModel: [number, number, number],
@@ -259,28 +432,41 @@ function buildBbmodelObject(
     if (el.visibility === false) return null;
     placedElements.add(el);
 
+    if (el.type === 'mesh') {
+      return buildMeshElement(el, parentOriginModel);
+    }
+
+    const from = el.from ?? [0, 0, 0];
+    const to = el.to ?? [0, 0, 0];
     const inflate = el.inflate ?? 0;
-    const sx = Math.max(0.015, Math.abs(el.to[0] - el.from[0]) + inflate * 2) * UNIT_SCALE;
-    const sy = Math.max(0.015, Math.abs(el.to[1] - el.from[1]) + inflate * 2) * UNIT_SCALE;
-    const sz = Math.max(0.015, Math.abs(el.to[2] - el.from[2]) + inflate * 2) * UNIT_SCALE;
+    const sx = Math.max(0.015, Math.abs(to[0] - from[0]) + inflate * 2) * UNIT_SCALE;
+    const sy = Math.max(0.015, Math.abs(to[1] - from[1]) + inflate * 2) * UNIT_SCALE;
+    const sz = Math.max(0.015, Math.abs(to[2] - from[2]) + inflate * 2) * UNIT_SCALE;
 
     const geo = new THREE.BoxGeometry(sx, sy, sz);
     geometries.push(geo);
 
-    const cx = ((el.from[0] + el.to[0]) / 2) * UNIT_SCALE;
-    const cy = ((el.from[1] + el.to[1]) / 2) * UNIT_SCALE;
-    const cz = ((el.from[2] + el.to[2]) / 2) * UNIT_SCALE;
+    const cx = ((from[0] + to[0]) / 2) * UNIT_SCALE;
+    const cy = ((from[1] + to[1]) / 2) * UNIT_SCALE;
+    const cz = ((from[2] + to[2]) / 2) * UNIT_SCALE;
 
     const originModel = el.origin ?? [0, 0, 0];
     const ox = originModel[0] * UNIT_SCALE;
     const oy = originModel[1] * UNIT_SCALE;
     const oz = originModel[2] * UNIT_SCALE;
 
+    const isBoxUv = Boolean(model.meta.box_uv || el.box_uv) && Boolean(el.uv_offset);
+    const boxUvFaces = isBoxUv ? computeBoxUvFaces(el) : null;
+    const fallbackMat = getFallbackMaterial(el.color);
+
     const faceMaterials: THREE.Material[] = [];
     for (let f = 0; f < BOX_FACE_ORDER.length; f += 1) {
       const faceKey = BOX_FACE_ORDER[f];
-      const faceDef = el.faces?.[faceKey];
-      const texIdx = resolveFaceTextureIndex(model, faceDef);
+      const explicitFaceDef = el.faces?.[faceKey];
+      const faceDef =
+        explicitFaceDef?.uv || !boxUvFaces ? explicitFaceDef : boxUvFaces[faceKey];
+      const hasFaceDef = Boolean(faceDef);
+      const texIdx = resolveFaceTextureIndex(model, faceDef?.texture, hasFaceDef);
       if (texIdx !== null && textureMaterials[texIdx]) {
         const texDef = model.textures[texIdx];
         const uvW = texDef?.uv_width ?? texDef?.width ?? globalUvW;
@@ -290,7 +476,7 @@ function buildBbmodelObject(
       } else if (hasAnyEmbeddedSource && faceDef?.texture === null) {
         faceMaterials.push(hiddenMaterial);
       } else {
-        faceMaterials.push(getFallbackMaterial(el.color ?? 1));
+        faceMaterials.push(fallbackMat);
       }
     }
 
@@ -418,8 +604,6 @@ export function BbmodelViewer({
     let rafId = 0;
     let timeoutId = 0;
     let renderer: THREE.WebGLRenderer | null = null;
-    let pmremGenerator: THREE.PMREMGenerator | null = null;
-    let envTexture: THREE.Texture | null = null;
     let controls: OrbitControls | null = null;
     let resizeObserver: ResizeObserver | null = null;
     let built: BuiltSceneResources | null = null;
@@ -437,9 +621,10 @@ export function BbmodelViewer({
         alpha: true,
         powerPreference: 'high-performance',
       });
+      // NoToneMapping + SRGBColorSpace preserves exact uploaded Blockbench pixel colors without hue shifting
       renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.08;
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.toneMappingExposure = 1.0;
       renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(width, height, false);
       renderer.shadowMap.enabled = !isSoftwareGl;
@@ -452,19 +637,11 @@ export function BbmodelViewer({
 
       const scene = new THREE.Scene();
 
-      if (!isSoftwareGl) {
-        pmremGenerator = new THREE.PMREMGenerator(renderer);
-        envTexture = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-        scene.environment = envTexture;
-        pmremGenerator.dispose();
-        pmremGenerator = null;
-      }
-
-      // 3-point warm/cool studio rig
-      const hemi = new THREE.HemisphereLight(0xfff7ed, 0x431c0a, isSoftwareGl ? 1.15 : 0.85);
+      // Strictly color-neutral white lighting rig calibrated so uploaded colors match Blockbench vibrancy
+      const hemi = new THREE.HemisphereLight(0xffffff, 0xe5e7eb, 1.02);
       scene.add(hemi);
 
-      const keyLight = new THREE.DirectionalLight(0xfff4e6, isSoftwareGl ? 1.75 : 1.55);
+      const keyLight = new THREE.DirectionalLight(0xffffff, 0.88);
       keyLight.position.set(2.8, 4.0, 3.2);
       if (!isSoftwareGl) {
         keyLight.castShadow = true;
@@ -478,11 +655,11 @@ export function BbmodelViewer({
       }
       scene.add(keyLight);
 
-      const fillLight = new THREE.DirectionalLight(0xffe8d6, 0.85);
+      const fillLight = new THREE.DirectionalLight(0xffffff, 0.48);
       fillLight.position.set(-2.6, 1.4, 2.2);
       scene.add(fillLight);
 
-      const rimLight = new THREE.DirectionalLight(0xff8e47, 0.85);
+      const rimLight = new THREE.DirectionalLight(0xffffff, 0.32);
       rimLight.position.set(-3.0, 2.2, -2.8);
       scene.add(rimLight);
 
@@ -567,7 +744,7 @@ export function BbmodelViewer({
       built.root.rotation.y = -0.35;
       scene.add(built.root);
 
-      // Soft radial contact shadow beneath cosmetic
+      // Soft neutral radial contact shadow beneath cosmetic
       const modelBox = new THREE.Box3().setFromObject(built.root);
       const shadowY = modelBox.isEmpty() ? -0.9 : modelBox.min.y - 0.08;
       shadowTex = createContactShadowTexture();
@@ -637,8 +814,6 @@ export function BbmodelViewer({
       shadowGeo?.dispose();
       shadowMat?.dispose();
       shadowTex?.dispose();
-      envTexture?.dispose();
-      pmremGenerator?.dispose();
       renderer?.dispose();
     };
   }, [modelKey, interactive, autoRotate]);
@@ -646,11 +821,11 @@ export function BbmodelViewer({
   if (webglFailed) {
     return (
       <div
-        className={`flex flex-col items-center justify-center rounded-xl border border-slate-900/10 bg-slate-100/70 p-4 text-center text-xs text-slate-600 dark:border-white/10 dark:bg-[#190801] dark:text-[#E8C5B3] ${className}`}
+        className={`flex flex-col items-center justify-center rounded-xl border border-slate-900/10 bg-slate-100 p-4 text-center text-xs text-slate-600 dark:border-white/10 dark:bg-[#18181c] dark:text-slate-300 ${className}`}
       >
         <p className="font-semibold text-slate-900 dark:text-white">{title}</p>
         <p className="mt-1">
-          Blockbench .bbmodel ({model.elements.length} cubes · {model.textures.length} texture
+          Blockbench .bbmodel ({model.elements.length} elements · {model.textures.length} texture
           {model.textures.length === 1 ? '' : 's'})
         </p>
       </div>

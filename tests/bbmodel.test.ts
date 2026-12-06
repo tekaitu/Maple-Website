@@ -8,6 +8,7 @@ import {createDatabase} from '../server/db/client.ts';
 import {runMigrations} from '../server/db/migrations.ts';
 import {ensureMinecraftEntitlementRow} from '../server/services/accountRepo.ts';
 import {
+  computeBoxUvFaces,
   createMapleSampleCosmeticSeeds,
   encodePixelArtPngDataUri,
   parseAndValidateBbmodel,
@@ -211,6 +212,86 @@ test('Pure .bbmodel parser validates samples, outliner hierarchy & rejects unsaf
     elements: [{from: ['bad', 0, 0], to: [1, 1, 1]}],
   });
   assert.equal(badCoords.ok, false);
+});
+
+test('Pure .bbmodel parser supports box_uv/uv_offset, mesh elements, hex colors, BOM, and texture:false', () => {
+  const blueTex = encodePixelArtPngDataUri(16, 16, () => [37, 99, 235, 255]).replace(
+    'data:image/png;base64,',
+    'data:image/png;name=blue.png;base64,',
+  );
+
+  // 1. UTF-8 BOM + box_uv + mirror_uv + texture:false
+  const boxUvJson = `\uFEFF${JSON.stringify({
+    meta: {format_version: '4.10', model_format: 'modded_entity', box_uv: true},
+    name: 'Cobalt Box Cap',
+    resolution: {width: 64, height: 64},
+    textures: [{id: '0', name: 'cobalt.png', source: blueTex}],
+    elements: [
+      {
+        uuid: 'cap_base',
+        name: 'cap_base',
+        from: [0, 0, 0],
+        to: [8, 4, 8],
+        uv_offset: [0, 0],
+        mirror_uv: false,
+        color: '#2563eb',
+        faces: {
+          down: {texture: false},
+        },
+      },
+    ],
+  })}`;
+
+  const parsedBox = parseAndValidateBbmodel(boxUvJson);
+  assert.equal(parsedBox.ok, true);
+  if (parsedBox.ok) {
+    assert.equal(parsedBox.model.meta.box_uv, true);
+    assert.deepEqual(parsedBox.model.elements[0].uv_offset, [0, 0]);
+    assert.equal(parsedBox.model.elements[0].color, '#2563eb');
+    assert.equal(parsedBox.model.elements[0].faces?.down?.texture, null);
+
+    const computed = computeBoxUvFaces(parsedBox.model.elements[0]);
+    // 8x4x8 box at [0,0]: north should be [dz, dz, dz+dx, dz+dy] = [8, 8, 16, 12]
+    assert.deepEqual(computed.north?.uv, [8, 8, 16, 12]);
+    assert.deepEqual(computed.up?.uv, [8, 0, 16, 8]);
+  }
+
+  // 2. Mesh element model (0 cubes, 1 mesh)
+  const meshRes = parseAndValidateBbmodel({
+    meta: {format_version: '4.10', model_format: 'free'},
+    name: 'Emerald Prism',
+    resolution: {width: 16, height: 16},
+    textures: [{id: '0', name: 'emerald.png', source: blueTex}],
+    elements: [
+      {
+        uuid: 'prism_1',
+        name: 'prism_1',
+        type: 'mesh',
+        origin: [0, 8, 0],
+        color: '#10b981',
+        vertices: {
+          a: [-4, -4, 0],
+          b: [4, -4, 0],
+          c: [0, 6, 0],
+        },
+        faces: {
+          front: {
+            vertices: ['a', 'b', 'c'],
+            uv: {a: [0, 16], b: [16, 16], c: [8, 0]},
+            texture: 0,
+          },
+        },
+      },
+    ],
+  });
+  assert.equal(meshRes.ok, true);
+  if (meshRes.ok) {
+    assert.equal(meshRes.summary.cubeCount, 1);
+    assert.equal(meshRes.model.elements[0].type, 'mesh');
+    assert.ok(meshRes.model.elements[0].meshFaces?.front);
+    assert.ok(meshRes.summary.dimensions.width > 0);
+    assert.ok(meshRes.summary.dimensions.height > 0);
+  }
 });
 
 test('Store .bbmodel catalog CRUD & atomic Maple Leaf cosmetic unlock flow', async () => {

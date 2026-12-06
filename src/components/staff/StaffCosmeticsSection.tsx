@@ -48,6 +48,7 @@ export function StaffCosmeticsSection({onFeedback}: StaffCosmeticsSectionProps) 
   const [parsedModel, setParsedModel] = useState<NormalizedBbmodel | null>(null);
   const [modelSummary, setModelSummary] = useState<BbmodelSummary | null>(null);
   const [modelError, setModelError] = useState<string | null>(null);
+  const [dragActive, setDragActive] = useState(false);
 
   const loadCosmetics = useCallback(async () => {
     setLoading(true);
@@ -288,7 +289,24 @@ export function StaffCosmeticsSection({onFeedback}: StaffCosmeticsSectionProps) 
               )}
             </div>
 
-            <div className="overflow-hidden rounded-xl border border-slate-900/10 bg-gradient-to-b from-[#FFF5EE] to-[#FDE4D3] dark:border-white/12 dark:from-[#291106] dark:to-[#140702]">
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDragActive(false);
+                void handleBbmodelFile(e.dataTransfer?.files?.[0]);
+              }}
+              className={`overflow-hidden rounded-xl border transition-colors ${
+                dragActive
+                  ? 'border-[#E25303] bg-slate-200 dark:border-[#FFB58A] dark:bg-[#24242b]'
+                  : 'border-slate-900/10 bg-gradient-to-b from-slate-100 to-slate-200 dark:border-white/12 dark:from-[#1f1f24] dark:to-[#131317]'
+              }`}
+            >
               {parsedModel ? (
                 <BbmodelViewer
                   model={parsedModel}
@@ -299,13 +317,14 @@ export function StaffCosmeticsSection({onFeedback}: StaffCosmeticsSectionProps) 
                   className="h-64 w-full"
                 />
               ) : (
-                <div className="flex h-64 flex-col items-center justify-center p-4 text-center text-xs text-slate-500 dark:text-[#C99B83]">
+                <div className="flex h-64 flex-col items-center justify-center p-4 text-center text-xs text-slate-500 dark:text-slate-400">
                   <Box className="mb-2 h-8 w-8 opacity-60" aria-hidden="true" />
                   <p className="font-semibold text-slate-800 dark:text-white">
-                    Select a Blockbench .bbmodel file
+                    Select or drop a Blockbench .bbmodel file
                   </p>
                   <p className="mt-1 text-[11px]">
-                    Supports cubes, outliner rotations, UVs, and embedded PNG textures.
+                    Supports cubes, box UVs, meshes, outliner rotations, and embedded textures in
+                    real colors.
                   </p>
                 </div>
               )}
@@ -316,16 +335,22 @@ export function StaffCosmeticsSection({onFeedback}: StaffCosmeticsSectionProps) 
               <span>{parsedModel ? 'Replace .bbmodel File' : 'Choose .bbmodel File'}</span>
               <input
                 type="file"
-                accept=".bbmodel,.json,application/json"
-                onChange={(e) => void handleBbmodelFile(e.target.files?.[0])}
+                accept=".bbmodel,.json,application/json,text/plain"
+                onChange={(e) => {
+                  void handleBbmodelFile(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
                 className="sr-only"
               />
             </label>
 
             {modelSummary && (
               <p className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
-                Validated .bbmodel: {modelSummary.cubeCount} cubes · {modelSummary.textureCount}{' '}
-                textures · UV {modelSummary.resolution.width}x{modelSummary.resolution.height}
+                Validated .bbmodel: {modelSummary.cubeCount}{' '}
+                {modelSummary.cubeCount === 1 ? 'element' : 'elements'} ·{' '}
+                {modelSummary.textureCount}{' '}
+                {modelSummary.textureCount === 1 ? 'texture' : 'textures'} · UV{' '}
+                {modelSummary.resolution.width}x{modelSummary.resolution.height}
               </p>
             )}
             {modelError && (
@@ -494,7 +519,7 @@ export function StaffCosmeticsSection({onFeedback}: StaffCosmeticsSectionProps) 
               className="flex flex-col justify-between overflow-hidden rounded-xl border border-slate-900/10 bg-white/95 dark:border-white/12 dark:bg-[#2E1001]/90"
             >
               <div>
-                <div className="relative border-b border-slate-900/10 bg-gradient-to-b from-[#FFF5EE] to-[#FDE4D3] dark:border-white/10 dark:from-[#291106] dark:to-[#140702]">
+                <div className="relative border-b border-slate-900/10 bg-gradient-to-b from-slate-100 to-slate-200 dark:border-white/10 dark:from-[#1f1f24] dark:to-[#131317]">
                   <BbmodelViewer
                     model={cos.bbmodel}
                     title={cos.name}

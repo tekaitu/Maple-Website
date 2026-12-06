@@ -7,6 +7,7 @@ import {
   Maximize2,
   ShoppingBag,
   Sparkles,
+  Upload,
   Wallet,
   X,
 } from 'lucide-react';
@@ -17,6 +18,7 @@ import {
   type StoreCosmeticDto,
 } from '../../shared/bbmodel';
 import {ActionLink} from '../components/ActionLink';
+import {BbmodelPreviewModal} from '../components/BbmodelPreviewModal';
 import {BbmodelViewer} from '../components/BbmodelViewer';
 import {DiscordIcon} from '../components/Icons';
 import {MaplePlusBadge} from '../components/MaplePlusBadge';
@@ -51,6 +53,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
   const [cosmetics, setCosmetics] = useState<StoreCosmeticDto[]>([]);
   const [loadingCosmetics, setLoadingCosmetics] = useState(true);
   const [inspectCosmetic, setInspectCosmetic] = useState<StoreCosmeticDto | null>(null);
+  const [localPreviewOpen, setLocalPreviewOpen] = useState(false);
   const [unlockingId, setUnlockingId] = useState<string | null>(null);
   const [checkingOutId, setCheckingOutId] = useState<string | null>(null);
   const [checkoutBanner, setCheckoutBanner] = useState<{
@@ -403,9 +406,19 @@ export function StorePage({onExternalAction}: StorePageProps) {
             })}
           </div>
 
-          <p className="text-xs text-slate-500 dark:text-[#C99B83]">
-            Drag any 3D cosmetic preview to inspect before unlocking
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-xs text-slate-500 dark:text-[#C99B83]">
+              Drag any 3D cosmetic preview to inspect before unlocking
+            </p>
+            <button
+              type="button"
+              onClick={() => setLocalPreviewOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 shadow-xs transition-colors hover:border-[#E25303]/45 hover:bg-slate-50 dark:border-white/15 dark:bg-[#241005] dark:text-white dark:hover:bg-[#381402]"
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Preview .bbmodel</span>
+            </button>
+          </div>
         </div>
 
         {/* Live 3D .bbmodel Cosmetics Showcase */}
@@ -440,7 +453,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
                     >
                       <div>
                         {/* Interactive 3D .bbmodel Showcase Viewport */}
-                        <div className="relative border-b border-slate-900/10 bg-gradient-to-b from-[#FFF5EE] to-[#FDE4D3] dark:border-white/10 dark:from-[#291106] dark:to-[#140702]">
+                        <div className="relative border-b border-slate-900/10 bg-gradient-to-b from-slate-100 to-slate-200 dark:border-white/10 dark:from-[#1f1f24] dark:to-[#131317]">
                           <BbmodelViewer
                             model={item.bbmodel}
                             title={item.name}
@@ -715,7 +728,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12">
-              <div className="bg-gradient-to-b from-[#FFF5EE] to-[#FDE4D3] md:col-span-7 dark:from-[#291106] dark:to-[#140702]">
+              <div className="bg-gradient-to-b from-slate-100 to-slate-200 md:col-span-7 dark:from-[#1f1f24] dark:to-[#131317]">
                 <BbmodelViewer
                   model={inspectCosmetic.bbmodel}
                   title={inspectCosmetic.name}
@@ -803,6 +816,8 @@ export function StorePage({onExternalAction}: StorePageProps) {
           </div>
         </div>
       )}
+
+      <BbmodelPreviewModal open={localPreviewOpen} onClose={() => setLocalPreviewOpen(false)} />
     </section>
   );
 }

@@ -32,18 +32,29 @@ export interface BbmodelFaceUv {
   rotation?: number;
 }
 
+export interface BbmodelMeshFace {
+  vertices: string[];
+  uv?: Record<string, [number, number]>;
+  texture?: number | string | null;
+}
+
 export interface BbmodelElement {
   uuid?: string;
   name?: string;
   type?: string;
-  from: [number, number, number];
-  to: [number, number, number];
+  from?: [number, number, number];
+  to?: [number, number, number];
   origin?: [number, number, number];
   rotation?: [number, number, number];
   inflate?: number;
-  color?: number;
+  color?: number | string;
   visibility?: boolean;
+  box_uv?: boolean;
+  uv_offset?: [number, number];
+  mirror_uv?: boolean;
   faces?: Partial<Record<BbmodelFaceKey, BbmodelFaceUv>>;
+  vertices?: Record<string, [number, number, number]>;
+  meshFaces?: Record<string, BbmodelMeshFace>;
 }
 
 export interface BbmodelTexture {
@@ -110,15 +121,16 @@ export interface StoreCosmeticDto {
   updatedAtIso: string;
 }
 
-const MAX_BBMODEL_JSON_CHARS = 3_500_000;
-const MAX_ELEMENTS = 600;
-const MAX_TEXTURES = 32;
-const MAX_TEXTURE_DATA_CHARS = 1_500_000;
+const MAX_BBMODEL_JSON_CHARS = 8_000_000;
+const MAX_ELEMENTS = 1500;
+const MAX_TEXTURES = 48;
+const MAX_TEXTURE_DATA_CHARS = 4_000_000;
 const FACE_KEYS: BbmodelFaceKey[] = ['north', 'south', 'east', 'west', 'up', 'down'];
 const ALLOWED_TEXTURE_DATA_URI_RE =
-  /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\s]+$/i;
+  /^data:image\/(png|jpeg|jpg|webp|gif|bmp)(?:;[a-z0-9_.-]+=[^;,]+)*;base64,[A-Za-z0-9+/=\s]+$/i;
+const HEX_COLOR_RE = /^#[0-9a-f]{3,8}$/i;
 
-function readVec3(raw: unknown, min = -512, max = 512): [number, number, number] | null {
+function readVec3(raw: unknown, min = -4096, max = 4096): [number, number, number] | null {
   if (!Array.isArray(raw) || raw.length !== 3) return null;
   const x = Number(raw[0]);
   const y = Number(raw[1]);
@@ -128,11 +140,87 @@ function readVec3(raw: unknown, min = -512, max = 512): [number, number, number]
   return [x, y, z];
 }
 
+function readVec2(raw: unknown, min = -8192, max = 8192): [number, number] | undefined {
+  if (!Array.isArray(raw) || raw.length !== 2) return undefined;
+  const x = Number(raw[0]);
+  const y = Number(raw[1]);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return undefined;
+  if (x < min || x > max || y < min || y > max) return undefined;
+  return [x, y];
+}
+
 function readUv4(raw: unknown): [number, number, number, number] | undefined {
   if (!Array.isArray(raw) || raw.length !== 4) return undefined;
   const nums = raw.map((n) => Number(n));
-  if (nums.some((n) => !Number.isFinite(n) || n < -4096 || n > 4096)) return undefined;
+  if (nums.some((n) => !Number.isFinite(n) || n < -8192 || n > 8192)) return undefined;
   return [nums[0], nums[1], nums[2], nums[3]];
+}
+
+function readTextureRef(rawTex: unknown): number | string | null | undefined {
+  if (rawTex === null || rawTex === false) return null;
+  if (typeof rawTex === 'number' && Number.isFinite(rawTex)) return rawTex;
+  if (typeof rawTex === 'string') return rawTex.slice(0, 120);
+  return undefined;
+}
+
+function readElementColor(rawColor: unknown): number | string | undefined {
+  if (typeof rawColor === 'string') {
+    const trimmed = rawColor.trim();
+    if (HEX_COLOR_RE.test(trimmed)) return trimmed;
+  }
+  if (typeof rawColor === 'number' && Number.isFinite(rawColor)) {
+    return Math.round(rawColor);
+  }
+  return undefined;
+}
+
+export function computeBoxUvFaces(el: BbmodelElement): Partial<Record<BbmodelFaceKey, BbmodelFaceUv>> {
+  const from = el.from ?? [0, 0, 0];
+  const to = el.to ?? [0, 0, 0];
+  const [u, v] = el.uv_offset ?? [0, 0];
+  const dx = Math.floor(Math.abs(to[0] - from[0]) + 1e-4);
+  const dy = Math.floor(Math.abs(to[1] - from[1]) + 1e-4);
+  const dz = Math.floor(Math.abs(to[2] - from[2]) + 1e-4);
+  const mirror = Boolean(el.mirror_uv);
+
+  const flipU = (coords: [number, number, number, number]): [number, number, number, number] =>
+    mirror ? [coords[2], coords[1], coords[0], coords[3]] : coords;
+
+  const eastRaw: [number, number, number, number] = [u + dz + dx, v + dz, u + dz + dx + dz, v + dz + dy];
+  const westRaw: [number, number, number, number] = [u, v + dz, u + dz, v + dz + dy];
+
+  return {
+    north: {
+      uv: flipU([u + dz, v + dz, u + dz + dx, v + dz + dy]),
+      texture: el.faces?.north?.texture ?? 0,
+      rotation: el.faces?.north?.rotation,
+    },
+    south: {
+      uv: flipU([u + dz + dx + dz, v + dz, u + dz + dx + dz + dx, v + dz + dy]),
+      texture: el.faces?.south?.texture ?? 0,
+      rotation: el.faces?.south?.rotation,
+    },
+    east: {
+      uv: flipU(mirror ? westRaw : eastRaw),
+      texture: el.faces?.east?.texture ?? 0,
+      rotation: el.faces?.east?.rotation,
+    },
+    west: {
+      uv: flipU(mirror ? eastRaw : westRaw),
+      texture: el.faces?.west?.texture ?? 0,
+      rotation: el.faces?.west?.rotation,
+    },
+    up: {
+      uv: flipU([u + dz, v, u + dz + dx, v + dz]),
+      texture: el.faces?.up?.texture ?? 0,
+      rotation: el.faces?.up?.rotation,
+    },
+    down: {
+      uv: flipU([u + dz + dx, v + dz, u + dz + dx + dx, v]),
+      texture: el.faces?.down?.texture ?? 0,
+      rotation: el.faces?.down?.rotation,
+    },
+  };
 }
 
 function sanitizeOutlinerList(raw: unknown, depth = 0): Array<string | BbmodelOutlinerNode> {
@@ -165,11 +253,12 @@ export function parseAndValidateBbmodel(
 ): {ok: true; model: NormalizedBbmodel; summary: BbmodelSummary} | {ok: false; error: string} {
   let parsed: unknown = rawInput;
   if (typeof rawInput === 'string') {
-    if (rawInput.length > MAX_BBMODEL_JSON_CHARS) {
-      return {ok: false, error: 'Model file exceeds 3.5 MB maximum .bbmodel JSON size.'};
+    const cleanedInput = rawInput.replace(/^\uFEFF/, '').trim();
+    if (cleanedInput.length > MAX_BBMODEL_JSON_CHARS) {
+      return {ok: false, error: 'Model file exceeds 8 MB maximum .bbmodel JSON size.'};
     }
     try {
-      parsed = JSON.parse(rawInput);
+      parsed = JSON.parse(cleanedInput);
     } catch {
       return {ok: false, error: 'Invalid .bbmodel file: unable to parse JSON.'};
     }
@@ -181,7 +270,10 @@ export function parseAndValidateBbmodel(
 
   const obj = parsed as Record<string, unknown>;
   if (!Array.isArray(obj.elements) || obj.elements.length === 0) {
-    return {ok: false, error: 'Invalid .bbmodel file: elements array with at least 1 cube is required.'};
+    return {
+      ok: false,
+      error: 'Invalid .bbmodel file: elements array with at least 1 cube or mesh is required.',
+    };
   }
 
   const rawMeta = obj.meta && typeof obj.meta === 'object' ? (obj.meta as Record<string, unknown>) : {};
@@ -192,8 +284,8 @@ export function parseAndValidateBbmodel(
   const resW = Math.round(Number(rawRes.width));
   const resH = Math.round(Number(rawRes.height));
   const resolution = {
-    width: Number.isFinite(resW) && resW >= 8 && resW <= 4096 ? resW : 16,
-    height: Number.isFinite(resH) && resH >= 8 && resH <= 4096 ? resH : 16,
+    width: Number.isFinite(resW) && resW >= 1 && resW <= 8192 ? resW : 16,
+    height: Number.isFinite(resH) && resH >= 1 && resH <= 8192 ? resH : 16,
   };
 
   const texturesRaw = Array.isArray(obj.textures) ? obj.textures : [];
@@ -215,7 +307,7 @@ export function parseAndValidateBbmodel(
       if (!ALLOWED_TEXTURE_DATA_URI_RE.test(trimmed)) {
         return {
           ok: false,
-          error: `Texture #${i + 1} must be an embedded base64 PNG, JPG, or WEBP data URI.`,
+          error: `Texture #${i + 1} must be an embedded base64 PNG, JPG, WEBP, GIF, or BMP data URI.`,
         };
       }
       cleanSource = trimmed.replace(/\s+/g, '');
@@ -229,10 +321,10 @@ export function parseAndValidateBbmodel(
       uuid: typeof tObj.uuid === 'string' ? tObj.uuid.slice(0, 120) : undefined,
       name: typeof tObj.name === 'string' ? tObj.name.slice(0, 120) : `texture_${i}.png`,
       source: cleanSource,
-      width: Number.isFinite(tw) && tw > 0 && tw <= 4096 ? tw : undefined,
-      height: Number.isFinite(th) && th > 0 && th <= 4096 ? th : undefined,
-      uv_width: Number.isFinite(uvw) && uvw > 0 && uvw <= 4096 ? uvw : undefined,
-      uv_height: Number.isFinite(uvh) && uvh > 0 && uvh <= 4096 ? uvh : undefined,
+      width: Number.isFinite(tw) && tw > 0 && tw <= 8192 ? tw : undefined,
+      height: Number.isFinite(th) && th > 0 && th <= 8192 ? th : undefined,
+      uv_width: Number.isFinite(uvw) && uvw > 0 && uvw <= 8192 ? uvw : undefined,
+      uv_height: Number.isFinite(uvh) && uvh > 0 && uvh <= 8192 ? uvh : undefined,
       visible: tObj.visible === false ? false : true,
     });
   }
@@ -250,8 +342,84 @@ export function parseAndValidateBbmodel(
     if (!el || typeof el !== 'object') continue;
     const eObj = el as Record<string, unknown>;
     const elType = typeof eObj.type === 'string' ? eObj.type.trim().toLowerCase() : 'cube';
+
+    if (elType === 'mesh') {
+      if (elements.length >= MAX_ELEMENTS) {
+        return {ok: false, error: `Model cannot contain more than ${MAX_ELEMENTS} elements.`};
+      }
+      const origin: [number, number, number] = eObj.origin
+        ? readVec3(eObj.origin) ?? [0, 0, 0]
+        : [0, 0, 0];
+      const rotation: [number, number, number] = eObj.rotation
+        ? readVec3(eObj.rotation, -3600, 3600) ?? [0, 0, 0]
+        : [0, 0, 0];
+      const elColor = readElementColor(eObj.color);
+
+      const vertices: Record<string, [number, number, number]> = {};
+      if (eObj.vertices && typeof eObj.vertices === 'object' && !Array.isArray(eObj.vertices)) {
+        for (const [vKey, vVal] of Object.entries(eObj.vertices as Record<string, unknown>)) {
+          const coords = readVec3(vVal);
+          if (!coords) continue;
+          vertices[vKey.slice(0, 64)] = coords;
+          minX = Math.min(minX, origin[0] + coords[0]);
+          minY = Math.min(minY, origin[1] + coords[1]);
+          minZ = Math.min(minZ, origin[2] + coords[2]);
+          maxX = Math.max(maxX, origin[0] + coords[0]);
+          maxY = Math.max(maxY, origin[1] + coords[1]);
+          maxZ = Math.max(maxZ, origin[2] + coords[2]);
+        }
+      }
+
+      const meshFaces: Record<string, BbmodelMeshFace> = {};
+      const rawFacesObj =
+        eObj.faces && typeof eObj.faces === 'object' && !Array.isArray(eObj.faces)
+          ? (eObj.faces as Record<string, unknown>)
+          : eObj.meshFaces && typeof eObj.meshFaces === 'object' && !Array.isArray(eObj.meshFaces)
+            ? (eObj.meshFaces as Record<string, unknown>)
+            : null;
+      if (rawFacesObj) {
+        for (const [fKey, fVal] of Object.entries(rawFacesObj)) {
+          if (!fVal || typeof fVal !== 'object') continue;
+          const rf = fVal as Record<string, unknown>;
+          if (!Array.isArray(rf.vertices)) continue;
+          const faceVerts = rf.vertices
+            .filter((v): v is string => typeof v === 'string' && v in vertices)
+            .slice(0, 32);
+          if (faceVerts.length < 3) continue;
+          const uvMap: Record<string, [number, number]> = {};
+          if (rf.uv && typeof rf.uv === 'object' && !Array.isArray(rf.uv)) {
+            for (const [uvKey, uvVal] of Object.entries(rf.uv as Record<string, unknown>)) {
+              const pair = readVec2(uvVal);
+              if (pair) uvMap[uvKey.slice(0, 64)] = pair;
+            }
+          }
+          const texRef = readTextureRef(rf.texture);
+          meshFaces[fKey.slice(0, 64)] = {
+            vertices: faceVerts,
+            ...(Object.keys(uvMap).length > 0 ? {uv: uvMap} : {}),
+            ...(texRef !== undefined ? {texture: texRef} : {}),
+          };
+        }
+      }
+
+      if (Object.keys(vertices).length >= 3 && Object.keys(meshFaces).length >= 1) {
+        elements.push({
+          uuid: typeof eObj.uuid === 'string' ? eObj.uuid.slice(0, 120) : undefined,
+          name: typeof eObj.name === 'string' ? eObj.name.slice(0, 120) : `mesh_${i + 1}`,
+          type: 'mesh',
+          origin,
+          rotation,
+          ...(elColor !== undefined ? {color: elColor} : {}),
+          visibility: eObj.visibility === false ? false : true,
+          vertices,
+          meshFaces,
+        });
+      }
+      continue;
+    }
+
     if (elType !== 'cube') {
-      // Non-cube helpers like locators/null objects are ignored safely.
+      // Non-geometry helpers like locators/null objects are ignored safely.
       continue;
     }
 
@@ -262,7 +430,7 @@ export function parseAndValidateBbmodel(
     }
 
     if (elements.length >= MAX_ELEMENTS) {
-      return {ok: false, error: `Model cannot contain more than ${MAX_ELEMENTS} cube elements.`};
+      return {ok: false, error: `Model cannot contain more than ${MAX_ELEMENTS} elements.`};
     }
 
     const origin: [number, number, number] = eObj.origin
@@ -273,8 +441,11 @@ export function parseAndValidateBbmodel(
       : [0, 0, 0];
     const rawInflate = eObj.inflate !== undefined ? Number(eObj.inflate) : 0;
     const inflate =
-      Number.isFinite(rawInflate) && rawInflate >= -32 && rawInflate <= 32 ? rawInflate : 0;
-    const rawColor = eObj.color !== undefined ? Math.round(Number(eObj.color)) : undefined;
+      Number.isFinite(rawInflate) && rawInflate >= -64 && rawInflate <= 64 ? rawInflate : 0;
+    const elColor = readElementColor(eObj.color);
+    const uvOffset = readVec2(eObj.uv_offset);
+    const mirrorUv = typeof eObj.mirror_uv === 'boolean' ? eObj.mirror_uv : undefined;
+    const elBoxUv = typeof eObj.box_uv === 'boolean' ? eObj.box_uv : undefined;
 
     const faces: Partial<Record<BbmodelFaceKey, BbmodelFaceUv>> = {};
     if (eObj.faces && typeof eObj.faces === 'object') {
@@ -284,15 +455,7 @@ export function parseAndValidateBbmodel(
         if (!rawFace || typeof rawFace !== 'object') continue;
         const rf = rawFace as Record<string, unknown>;
         const uv = readUv4(rf.uv);
-        const rawTex = rf.texture;
-        const texRef =
-          rawTex === null
-            ? null
-            : typeof rawTex === 'number' && Number.isFinite(rawTex)
-              ? rawTex
-              : typeof rawTex === 'string'
-                ? rawTex.slice(0, 120)
-                : undefined;
+        const texRef = readTextureRef(rf.texture);
         const rawRot = rf.rotation !== undefined ? Math.round(Number(rf.rotation)) : undefined;
         faces[faceKey] = {
           ...(uv ? {uv} : {}),
@@ -318,14 +481,20 @@ export function parseAndValidateBbmodel(
       origin,
       rotation,
       ...(inflate !== 0 ? {inflate} : {}),
-      ...(rawColor !== undefined && Number.isFinite(rawColor) ? {color: rawColor} : {}),
+      ...(elColor !== undefined ? {color: elColor} : {}),
+      ...(uvOffset ? {uv_offset: uvOffset} : {}),
+      ...(mirrorUv !== undefined ? {mirror_uv: mirrorUv} : {}),
+      ...(elBoxUv !== undefined ? {box_uv: elBoxUv} : {}),
       visibility: eObj.visibility === false ? false : true,
       faces,
     });
   }
 
   if (elements.length === 0) {
-    return {ok: false, error: 'Model must contain at least 1 valid cube element in .bbmodel format.'};
+    return {
+      ok: false,
+      error: 'Model must contain at least 1 valid cube or mesh element in .bbmodel format.',
+    };
   }
 
   const outliner = sanitizeOutlinerList(obj.outliner);
@@ -346,17 +515,24 @@ export function parseAndValidateBbmodel(
 
   const serialized = JSON.stringify(model);
   if (serialized.length > MAX_BBMODEL_JSON_CHARS) {
-    return {ok: false, error: 'Normalized .bbmodel JSON exceeds 3.5 MB size limit.'};
+    return {ok: false, error: 'Normalized .bbmodel JSON exceeds 8 MB size limit.'};
   }
+
+  const safeMinX = Number.isFinite(minX) ? minX : 0;
+  const safeMinY = Number.isFinite(minY) ? minY : 0;
+  const safeMinZ = Number.isFinite(minZ) ? minZ : 0;
+  const safeMaxX = Number.isFinite(maxX) ? maxX : 0;
+  const safeMaxY = Number.isFinite(maxY) ? maxY : 0;
+  const safeMaxZ = Number.isFinite(maxZ) ? maxZ : 0;
 
   const summary: BbmodelSummary = {
     cubeCount: elements.length,
     textureCount: textures.length,
     resolution,
     dimensions: {
-      width: Number(((maxX - minX) / 16).toFixed(2)),
-      height: Number(((maxY - minY) / 16).toFixed(2)),
-      depth: Number(((maxZ - minZ) / 16).toFixed(2)),
+      width: Number(((safeMaxX - safeMinX) / 16).toFixed(2)),
+      height: Number(((safeMaxY - safeMinY) / 16).toFixed(2)),
+      depth: Number(((safeMaxZ - safeMinZ) / 16).toFixed(2)),
     },
   };
 
