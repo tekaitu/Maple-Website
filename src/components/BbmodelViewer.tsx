@@ -573,11 +573,23 @@ function buildBbmodelObject(
   return {root, geometries, materials, textures};
 }
 
+export type BbmodelCameraPreset = 'threeQuarter' | 'front' | 'side' | 'back' | 'top';
+
+const CAMERA_PRESET_POSITIONS: Record<BbmodelCameraPreset, [number, number, number]> = {
+  threeQuarter: [2.2, 1.35, 2.75],
+  front: [0, 0.25, 3.4],
+  side: [3.4, 0.35, 0.05],
+  back: [0, 0.25, -3.4],
+  top: [0.01, 3.55, 0.35],
+};
+
 interface BbmodelViewerProps {
   model: NormalizedBbmodel;
   title?: string;
   interactive?: boolean;
   autoRotate?: boolean;
+  viewPreset?: BbmodelCameraPreset;
+  presetTrigger?: number;
   className?: string;
   showControlsHint?: boolean;
 }
@@ -587,11 +599,17 @@ export function BbmodelViewer({
   title = '3D Cosmetic Model',
   interactive = true,
   autoRotate = true,
+  viewPreset = 'threeQuarter',
+  presetTrigger = 0,
   className = 'h-60 w-full',
   showControlsHint = false,
 }: BbmodelViewerProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const resetHandlerRef = useRef<(() => void) | null>(null);
+  const presetHandlerRef = useRef<((preset: BbmodelCameraPreset) => void) | null>(null);
+  const autoRotateToggleRef = useRef<((enabled: boolean) => void) | null>(null);
+  const autoRotatePropRef = useRef<boolean>(autoRotate);
+  autoRotatePropRef.current = autoRotate;
   const [webglFailed, setWebglFailed] = useState(false);
 
   const modelKey = JSON.stringify(model);
@@ -602,6 +620,7 @@ export function BbmodelViewer({
 
     let disposed = false;
     let rafId = 0;
+    let loopRafId = 0;
     let timeoutId = 0;
     let renderer: THREE.WebGLRenderer | null = null;
     let controls: OrbitControls | null = null;
@@ -637,7 +656,7 @@ export function BbmodelViewer({
 
       const scene = new THREE.Scene();
 
-      // Strictly color-neutral white lighting rig calibrated so uploaded colors match Blockbench vibrancy
+      // Strictly color-neutral white lighting rig calibrated so uploaded colors stay true
       const hemi = new THREE.HemisphereLight(0xffffff, 0xe5e7eb, 1.02);
       scene.add(hemi);
 
@@ -664,7 +683,8 @@ export function BbmodelViewer({
       scene.add(rimLight);
 
       const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 50);
-      const initialPos = new THREE.Vector3(2.2, 1.35, 2.75);
+      const initialTuple = CAMERA_PRESET_POSITIONS[viewPreset] ?? CAMERA_PRESET_POSITIONS.threeQuarter;
+      const initialPos = new THREE.Vector3(initialTuple[0], initialTuple[1], initialTuple[2]);
       camera.position.copy(initialPos);
       camera.lookAt(0, 0, 0);
 
@@ -674,10 +694,9 @@ export function BbmodelViewer({
       controls.enableRotate = interactive;
       controls.minDistance = 1.4;
       controls.maxDistance = 6.2;
-      // On software WebGL disable damping/autoRotate to avoid CPU saturation per Three.js skill
       controls.enableDamping = !isSoftwareGl;
       controls.dampingFactor = 0.08;
-      controls.autoRotate = !isSoftwareGl && autoRotate;
+      controls.autoRotate = !isSoftwareGl && autoRotatePropRef.current;
       controls.autoRotateSpeed = 1.65;
       controls.target.set(0, 0, 0);
       controls.update();
@@ -740,11 +759,10 @@ export function BbmodelViewer({
       };
 
       built = buildBbmodelObject(model, isSoftwareGl, requestRender);
-      // Slight 3/4 showcase tilt on initial frame
+      // Slight 3/4 showcase tilt on initial frame unless caller requested exact ortho preset
       built.root.rotation.y = -0.35;
       scene.add(built.root);
 
-      // Soft neutral radial contact shadow beneath cosmetic
       const modelBox = new THREE.Box3().setFromObject(built.root);
       const shadowY = modelBox.isEmpty() ? -0.9 : modelBox.min.y - 0.08;
       shadowTex = createContactShadowTexture();
@@ -766,11 +784,45 @@ export function BbmodelViewer({
 
       controls.addEventListener('change', requestRender);
 
-      resetHandlerRef.current = () => {
-        camera.position.copy(initialPos);
+      const applyPreset = (preset: BbmodelCameraPreset) => {
+        const tuple = CAMERA_PRESET_POSITIONS[preset] ?? CAMERA_PRESET_POSITIONS.threeQuarter;
+        camera.position.set(tuple[0], tuple[1], tuple[2]);
         activeControls.target.set(0, 0, 0);
+        if (built) {
+          built.root.rotation.y = preset === 'threeQuarter' ? -0.35 : 0;
+        }
         activeControls.update();
         requestRender();
+      };
+
+      presetHandlerRef.current = applyPreset;
+      resetHandlerRef.current = () => applyPreset('threeQuarter');
+
+      const startSpinLoop = () => {
+        if (disposed || isSoftwareGl || loopRafId !== 0) return;
+        const loop = () => {
+          if (disposed || !activeControls.autoRotate) {
+            loopRafId = 0;
+            return;
+          }
+          activeControls.update();
+          activeRenderer.render(scene, camera);
+          loopRafId = window.requestAnimationFrame(loop);
+        };
+        loopRafId = window.requestAnimationFrame(loop);
+      };
+
+      autoRotateToggleRef.current = (enabled: boolean) => {
+        activeControls.autoRotate = !isSoftwareGl && enabled;
+        if (activeControls.autoRotate) {
+          startSpinLoop();
+        } else {
+          if (loopRafId !== 0) {
+            window.cancelAnimationFrame(loopRafId);
+            loopRafId = 0;
+          }
+          requestRender();
+        }
       };
 
       resizeObserver = new ResizeObserver((entries) => {
@@ -786,14 +838,8 @@ export function BbmodelViewer({
       });
       resizeObserver.observe(container);
 
-      if (!isSoftwareGl && autoRotate) {
-        const loop = () => {
-          if (disposed) return;
-          activeControls.update();
-          activeRenderer.render(scene, camera);
-          rafId = window.requestAnimationFrame(loop);
-        };
-        rafId = window.requestAnimationFrame(loop);
+      if (!isSoftwareGl && autoRotatePropRef.current) {
+        startSpinLoop();
       } else {
         requestRender();
       }
@@ -804,7 +850,10 @@ export function BbmodelViewer({
     return () => {
       disposed = true;
       resetHandlerRef.current = null;
+      presetHandlerRef.current = null;
+      autoRotateToggleRef.current = null;
       window.cancelAnimationFrame(rafId);
+      window.cancelAnimationFrame(loopRafId);
       window.clearTimeout(timeoutId);
       resizeObserver?.disconnect();
       controls?.dispose();
@@ -816,7 +865,17 @@ export function BbmodelViewer({
       shadowTex?.dispose();
       renderer?.dispose();
     };
-  }, [modelKey, interactive, autoRotate]);
+  }, [modelKey, interactive]);
+
+  useEffect(() => {
+    autoRotateToggleRef.current?.(autoRotate);
+  }, [autoRotate]);
+
+  useEffect(() => {
+    if (presetTrigger > 0) {
+      presetHandlerRef.current?.(viewPreset);
+    }
+  }, [viewPreset, presetTrigger]);
 
   if (webglFailed) {
     return (
@@ -824,10 +883,7 @@ export function BbmodelViewer({
         className={`flex flex-col items-center justify-center rounded-xl border border-slate-900/10 bg-slate-100 p-4 text-center text-xs text-slate-600 dark:border-white/10 dark:bg-[#18181c] dark:text-slate-300 ${className}`}
       >
         <p className="font-semibold text-slate-900 dark:text-white">{title}</p>
-        <p className="mt-1">
-          Blockbench .bbmodel ({model.elements.length} elements · {model.textures.length} texture
-          {model.textures.length === 1 ? '' : 's'})
-        </p>
+        <p className="mt-1">3D Cosmetic Preview</p>
       </div>
     );
   }

@@ -162,6 +162,32 @@ export interface OwnedCosmeticRecord {
   grantedAtIso: string;
 }
 
+export interface PublicFeatureMapEntry {
+  enabled: boolean;
+  isBeta: boolean;
+}
+
+export interface PublicFeatureButtonDto {
+  key: string;
+  label: string;
+  buttonLabel: string;
+  targetPath: string;
+  isBeta: boolean;
+}
+
+export interface PlatformFeatureFlagDto {
+  key: string;
+  label: string;
+  description: string;
+  buttonLabel: string;
+  targetPath: string;
+  isBeta: boolean;
+  isEnabled: boolean;
+  isSystem: boolean;
+  updatedByHandle: string | null;
+  updatedAtIso: string;
+}
+
 export interface PlatformCapabilities {
   discordOAuthConfigured: boolean;
   discordAutoJoinConfigured?: boolean;
@@ -174,6 +200,8 @@ export interface PlatformCapabilities {
   tebexCheckoutConfigured?: boolean;
   tebexWebhookConfigured?: boolean;
   tebexProductAvailability?: Record<string, boolean>;
+  featureFlags?: Record<string, PublicFeatureMapEntry>;
+  publicBetaFeatures?: PublicFeatureButtonDto[];
 }
 
 export type PaymentStatus = 'pending' | 'completed' | 'refunded' | 'disputed' | 'failed';

@@ -5,9 +5,12 @@ import {
   Clock,
   HelpCircle,
   Maximize2,
+  Pause,
+  Play,
+  RotateCcw,
   ShoppingBag,
   Sparkles,
-  Upload,
+  SunMoon,
   Wallet,
   X,
 } from 'lucide-react';
@@ -18,8 +21,7 @@ import {
   type StoreCosmeticDto,
 } from '../../shared/bbmodel';
 import {ActionLink} from '../components/ActionLink';
-import {BbmodelPreviewModal} from '../components/BbmodelPreviewModal';
-import {BbmodelViewer} from '../components/BbmodelViewer';
+import {BbmodelViewer, type BbmodelCameraPreset} from '../components/BbmodelViewer';
 import {DiscordIcon} from '../components/Icons';
 import {MaplePlusBadge} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
@@ -39,6 +41,14 @@ interface StorePageProps {
 
 type StoreCategory = 'all' | CosmeticCategory | 'shards';
 
+const INSPECT_ANGLE_PRESETS: Array<{id: BbmodelCameraPreset; label: string}> = [
+  {id: 'threeQuarter', label: '3/4 View'},
+  {id: 'front', label: 'Front'},
+  {id: 'side', label: 'Side'},
+  {id: 'back', label: 'Back'},
+  {id: 'top', label: 'Top'},
+];
+
 export function StorePage({onExternalAction}: StorePageProps) {
   const {
     account,
@@ -51,9 +61,15 @@ export function StorePage({onExternalAction}: StorePageProps) {
   } = usePlatform();
   const [activeCategory, setActiveCategory] = useState<StoreCategory>('all');
   const [cosmetics, setCosmetics] = useState<StoreCosmeticDto[]>([]);
+  const [betaEnabledFromApi, setBetaEnabledFromApi] = useState<boolean | null>(null);
   const [loadingCosmetics, setLoadingCosmetics] = useState(true);
+
   const [inspectCosmetic, setInspectCosmetic] = useState<StoreCosmeticDto | null>(null);
-  const [localPreviewOpen, setLocalPreviewOpen] = useState(false);
+  const [inspectPreset, setInspectPreset] = useState<BbmodelCameraPreset>('threeQuarter');
+  const [inspectPresetTrigger, setInspectPresetTrigger] = useState(0);
+  const [inspectAutoRotate, setInspectAutoRotate] = useState(true);
+  const [inspectStage, setInspectStage] = useState<'dark' | 'light'>('dark');
+
   const [unlockingId, setUnlockingId] = useState<string | null>(null);
   const [checkingOutId, setCheckingOutId] = useState<string | null>(null);
   const [checkoutBanner, setCheckoutBanner] = useState<{
@@ -64,13 +80,22 @@ export function StorePage({onExternalAction}: StorePageProps) {
   const discountState = getActiveShardsDiscount();
 
   const tebexEnabled = Boolean(capabilities.tebexCheckoutConfigured);
+  const betaCap = capabilities.featureFlags?.beta_cosmetics_showcase;
+  const cosmeticsBetaEnabled =
+    betaCap !== undefined ? Boolean(betaCap.enabled) : Boolean(betaEnabledFromApi);
+  const cosmeticsIsBeta = betaCap ? betaCap.isBeta : true;
 
   const loadCosmetics = useCallback(async () => {
     setLoadingCosmetics(true);
     try {
-      const res = await mapleApiRequest<{cosmetics?: StoreCosmeticDto[]}>('/api/v1/store/cosmetics');
-      if (res.ok && Array.isArray(res.data.cosmetics)) {
-        setCosmetics(res.data.cosmetics);
+      const res = await mapleApiRequest<{cosmetics?: StoreCosmeticDto[]; betaEnabled?: boolean}>(
+        '/api/v1/store/cosmetics',
+      );
+      if (res.ok) {
+        if (typeof res.data.betaEnabled === 'boolean') {
+          setBetaEnabledFromApi(res.data.betaEnabled);
+        }
+        setCosmetics(Array.isArray(res.data.cosmetics) ? res.data.cosmetics : []);
       }
     } finally {
       setLoadingCosmetics(false);
@@ -79,10 +104,13 @@ export function StorePage({onExternalAction}: StorePageProps) {
 
   useEffect(() => {
     void loadCosmetics();
-  }, [loadCosmetics]);
+  }, [loadCosmetics, betaCap?.enabled]);
 
   useEffect(() => {
     if (!inspectCosmetic) return;
+    setInspectPreset('threeQuarter');
+    setInspectPresetTrigger(0);
+    setInspectAutoRotate(true);
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setInspectCosmetic(null);
     };
@@ -181,7 +209,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
     const present = new Set<CosmeticCategory>(cosmetics.map((c) => c.category));
     const ordered: CosmeticCategory[] = ['cloaks', 'wings', 'hats', 'nametags', 'pets', 'other'];
     const dynamicTabs = ordered
-      .filter((cat) => present.has(cat) || cat === 'cloaks' || cat === 'wings' || cat === 'hats')
+      .filter((cat) => present.has(cat))
       .map((cat) => ({id: cat as StoreCategory, label: COSMETIC_CATEGORY_LABELS[cat]}));
     return [
       {id: 'all', label: 'All Store'},
@@ -224,13 +252,13 @@ export function StorePage({onExternalAction}: StorePageProps) {
   };
 
   const visibleCosmetics =
-    activeCategory === 'shards'
+    !cosmeticsBetaEnabled || activeCategory === 'shards'
       ? []
       : activeCategory === 'all'
         ? cosmetics
         : cosmetics.filter((item) => item.category === activeCategory);
 
-  const showBundles = activeCategory === 'all' || activeCategory === 'shards';
+  const showBundles = !cosmeticsBetaEnabled || activeCategory === 'all' || activeCategory === 'shards';
 
   return (
     <section className="py-12 sm:py-16">
@@ -249,23 +277,37 @@ export function StorePage({onExternalAction}: StorePageProps) {
 
             <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-[#C99B83]">
               <span>{tebexEnabled ? 'Tebex Checkout Active' : 'Store Catalog Live'}</span>
-              <span aria-hidden="true">·</span>
-              <span>Interactive 3D .bbmodel Showcase</span>
+              {cosmeticsBetaEnabled && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>Interactive 3D Cosmetics</span>
+                </>
+              )}
             </div>
           </div>
 
           <div className="mt-6 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
             <div className="max-w-2xl">
-              <p className="inline-flex items-center gap-2 text-xs font-bold tracking-wider text-[#E25303] uppercase dark:text-[#FFB58A]">
-                <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Maple Store</span>
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="inline-flex items-center gap-2 text-xs font-bold tracking-wider text-[#E25303] uppercase dark:text-[#FFB58A]">
+                  <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Maple Store</span>
+                </p>
+                {cosmeticsBetaEnabled && cosmeticsIsBeta && (
+                  <span className="rounded-md bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-amber-800 dark:bg-amber-400/20 dark:text-amber-300">
+                    3D Cosmetics Beta
+                  </span>
+                )}
+              </div>
               <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-slate-950 text-balance sm:text-4xl dark:text-white">
-                Maple Client Store &amp; 3D Cosmetics.
+                {cosmeticsBetaEnabled
+                  ? 'Maple Client Store & 3D Cosmetics.'
+                  : "Maple Client Store & Maple Leaf's."}
               </h1>
               <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base dark:text-[#F4D9CA]">
-                Inspect custom Blockbench <code className="rounded bg-[#FFF3EC] px-1.5 py-0.5 font-mono text-xs text-[#E25303] dark:bg-[#381402] dark:text-[#FFB58A]">.bbmodel</code> cosmetics
-                in 3D, unlock designs using Maple Leaf&apos;s, or top up securely through Tebex checkout.
+                {cosmeticsBetaEnabled
+                  ? "Inspect custom 3D cosmetics from every angle, unlock designs using Maple Leaf's, or top up securely through Tebex checkout."
+                  : "Top up Maple Leaf's bundles or subscribe to Maple+ securely through Tebex checkout."}
               </p>
             </div>
 
@@ -378,66 +420,58 @@ export function StorePage({onExternalAction}: StorePageProps) {
           </div>
         )}
 
-        {/* Interactive Category Tabs */}
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
-          <div
-            role="tablist"
-            aria-label="Store categories"
-            className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-900/10 bg-white/80 p-1 dark:border-white/12 dark:bg-[#190801]"
-          >
-            {categoryTabs.map((tab) => {
-              const active = activeCategory === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  role="tab"
-                  type="button"
-                  aria-selected={active}
-                  onClick={() => setActiveCategory(tab.id)}
-                  className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                    active
-                      ? 'bg-[#E25303] text-white shadow-xs dark:bg-white dark:text-black'
-                      : 'text-slate-600 hover:text-slate-950 dark:text-[#E8C5B3] dark:hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="text-xs text-slate-500 dark:text-[#C99B83]">
-              Drag any 3D cosmetic preview to inspect before unlocking
-            </p>
-            <button
-              type="button"
-              onClick={() => setLocalPreviewOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 shadow-xs transition-colors hover:border-[#E25303]/45 hover:bg-slate-50 dark:border-white/15 dark:bg-[#241005] dark:text-white dark:hover:bg-[#381402]"
+        {/* Interactive Category Tabs (only shown when 3D Cosmetics beta feature is enabled by admin) */}
+        {cosmeticsBetaEnabled && (
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
+            <div
+              role="tablist"
+              aria-label="Store categories"
+              className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-900/10 bg-white/80 p-1 dark:border-white/12 dark:bg-[#190801]"
             >
-              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Preview .bbmodel</span>
-            </button>
-          </div>
-        </div>
+              {categoryTabs.map((tab) => {
+                const active = activeCategory === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    role="tab"
+                    type="button"
+                    aria-selected={active}
+                    onClick={() => setActiveCategory(tab.id)}
+                    className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                      active
+                        ? 'bg-[#E25303] text-white shadow-xs dark:bg-white dark:text-black'
+                        : 'text-slate-600 hover:text-slate-950 dark:text-[#E8C5B3] dark:hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
 
-        {/* Live 3D .bbmodel Cosmetics Showcase */}
-        {activeCategory !== 'shards' && (
-          <div className="mt-6">
+            <p className="text-xs text-slate-500 dark:text-[#C99B83]">
+              Drag any 3D cosmetic preview or open Inspect 3D for studio angles
+            </p>
+          </div>
+        )}
+
+        {/* Live DB-Backed 3D Cosmetics Showcase (only when admin activates beta feature) */}
+        {cosmeticsBetaEnabled && activeCategory !== 'shards' && (
+          <div className="mt-6" data-testid="store-cosmetics-section">
             {loadingCosmetics ? (
               <div className="rounded-2xl border border-slate-900/10 bg-white/80 p-8 text-center text-xs text-slate-500 dark:border-white/10 dark:bg-[#1E0C04]/80 dark:text-[#C99B83]">
                 Loading 3D cosmetics catalog…
               </div>
             ) : visibleCosmetics.length === 0 ? (
               <div className="rounded-2xl border border-slate-900/10 bg-white/80 p-8 text-center text-xs text-slate-500 dark:border-white/10 dark:bg-[#1E0C04]/80 dark:text-[#C99B83]">
-                No cosmetics published in this category yet.
+                No cosmetics have been published by Maple administrators yet.
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 {visibleCosmetics.map((item) => {
                   const isOwned =
                     ownedCosmeticIds.has(item.id) || ownedCosmeticIds.has(item.slug);
-                  const categoryLabel = COSMETIC_CATEGORY_LABELS[item.category] ?? 'Custom Cosmetic';
+                  const categoryLabel = COSMETIC_CATEGORY_LABELS[item.category] ?? 'Cosmetic';
                   const darkAccent =
                     item.category === 'wings'
                       ? 'dark:border-rose-400/22 dark:from-[#2B1012]/95 dark:to-[#180A05]/95 dark:hover:border-rose-400/42'
@@ -452,7 +486,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
                       className={`flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-900/10 bg-white/95 shadow-xs transition-colors hover:border-[#E25303]/45 dark:bg-gradient-to-br ${darkAccent}`}
                     >
                       <div>
-                        {/* Interactive 3D .bbmodel Showcase Viewport */}
+                        {/* Interactive 3D Cosmetic Showcase Viewport */}
                         <div className="relative border-b border-slate-900/10 bg-gradient-to-b from-slate-100 to-slate-200 dark:border-white/10 dark:from-[#1f1f24] dark:to-[#131317]">
                           <BbmodelViewer
                             model={item.bbmodel}
@@ -465,15 +499,12 @@ export function StorePage({onExternalAction}: StorePageProps) {
                             <span className="rounded-md bg-slate-950/75 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase">
                               {categoryLabel}
                             </span>
-                            <span className="rounded-md bg-[#E25303] px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
-                              .bbmodel
-                            </span>
                           </div>
                           <button
                             type="button"
                             onClick={() => setInspectCosmetic(item)}
                             aria-label={`Inspect ${item.name} in 3D`}
-                            className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-md border border-white/15 bg-slate-950/75 px-2 py-1 text-[10px] font-semibold text-white transition-colors hover:bg-[#E25303]"
+                            className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-md border border-white/15 bg-slate-950/75 px-2.5 py-1 text-[10px] font-semibold text-white transition-colors hover:bg-[#E25303]"
                           >
                             <Maximize2 className="h-3 w-3" aria-hidden="true" />
                             <span>Inspect 3D</span>
@@ -482,14 +513,9 @@ export function StorePage({onExternalAction}: StorePageProps) {
 
                         {/* Title, Description & Price */}
                         <div className="p-5 pb-0">
-                          <div className="flex items-start justify-between gap-2">
-                            <h2 className="font-display text-lg font-bold text-slate-950 dark:text-white">
-                              {item.name}
-                            </h2>
-                            <span className="shrink-0 font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
-                              {item.cubeCount} cubes
-                            </span>
-                          </div>
+                          <h2 className="font-display text-lg font-bold text-slate-950 dark:text-white">
+                            {item.name}
+                          </h2>
 
                           <p className="mt-2 text-xs leading-relaxed text-slate-600 sm:text-sm dark:text-[#E8C5B3]">
                             {item.description}
@@ -549,7 +575,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
           </div>
         )}
 
-        {/* Maple Leaf's Bundles Preview */}
+        {/* Maple Leaf's Bundles */}
         {showBundles && (
           <div className="mt-10">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/10 pb-3 dark:border-white/10">
@@ -685,10 +711,10 @@ export function StorePage({onExternalAction}: StorePageProps) {
         )}
       </div>
 
-      {/* Interactive 3D .bbmodel Inspect Modal */}
+      {/* Studio 3D Cosmetic Inspector Modal */}
       {inspectCosmetic && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4"
           role="presentation"
           onClick={(e) => {
             if (e.target === e.currentTarget) setInspectCosmetic(null);
@@ -698,7 +724,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
             role="dialog"
             aria-modal="true"
             aria-labelledby="inspect-cosmetic-title"
-            className="w-full max-w-3xl overflow-hidden rounded-2xl border border-[#E25303]/30 bg-white shadow-2xl dark:border-white/15 dark:bg-[#220B03]"
+            className="w-full max-w-4xl overflow-hidden rounded-2xl border border-[#E25303]/30 bg-white shadow-2xl dark:border-white/15 dark:bg-[#220B03]"
           >
             <div className="flex items-center justify-between border-b border-slate-900/10 px-5 py-3.5 dark:border-white/10">
               <div className="flex items-center gap-2.5">
@@ -710,10 +736,9 @@ export function StorePage({onExternalAction}: StorePageProps) {
                   >
                     {inspectCosmetic.name}
                   </h2>
-                  <p className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
-                    {inspectCosmetic.bbmodelFilename} · {inspectCosmetic.cubeCount} cubes ·{' '}
-                    {inspectCosmetic.textureCount} texture
-                    {inspectCosmetic.textureCount === 1 ? '' : 's'}
+                  <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
+                    {COSMETIC_CATEGORY_LABELS[inspectCosmetic.category] ?? 'Cosmetic'} · Drag to
+                    orbit · Scroll to zoom
                   </p>
                 </div>
               </div>
@@ -728,15 +753,89 @@ export function StorePage({onExternalAction}: StorePageProps) {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12">
-              <div className="bg-gradient-to-b from-slate-100 to-slate-200 md:col-span-7 dark:from-[#1f1f24] dark:to-[#131317]">
-                <BbmodelViewer
-                  model={inspectCosmetic.bbmodel}
-                  title={inspectCosmetic.name}
-                  interactive={true}
-                  autoRotate={false}
-                  showControlsHint={true}
-                  className="h-80 w-full md:h-96"
-                />
+              <div className="flex flex-col md:col-span-7">
+                <div
+                  className={
+                    inspectStage === 'light'
+                      ? 'bg-gradient-to-b from-slate-50 to-slate-200'
+                      : 'bg-gradient-to-b from-[#1f1f24] to-[#131317]'
+                  }
+                >
+                  <BbmodelViewer
+                    model={inspectCosmetic.bbmodel}
+                    title={inspectCosmetic.name}
+                    interactive={true}
+                    autoRotate={inspectAutoRotate}
+                    viewPreset={inspectPreset}
+                    presetTrigger={inspectPresetTrigger}
+                    className="h-80 w-full md:h-96"
+                  />
+                </div>
+
+                {/* Studio Viewer Controls: Angles, Auto-Spin, Stage Contrast, Reset */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/10 bg-slate-50 px-4 py-2.5 dark:border-white/10 dark:bg-[#170802]">
+                  <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Camera angles">
+                    {INSPECT_ANGLE_PRESETS.map((preset) => {
+                      const active = inspectPreset === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            setInspectPreset(preset.id);
+                            setInspectPresetTrigger((n) => n + 1);
+                          }}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                            active
+                              ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
+                              : 'bg-white text-slate-700 hover:bg-slate-200 dark:bg-[#2A1004] dark:text-[#E8C5B3] dark:hover:bg-[#381402]'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setInspectAutoRotate((prev) => !prev)}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-900/12 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-[#E25303]/45 dark:border-white/15 dark:bg-[#2A1004] dark:text-white"
+                    >
+                      {inspectAutoRotate ? (
+                        <Pause className="h-3 w-3" aria-hidden="true" />
+                      ) : (
+                        <Play className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      <span>{inspectAutoRotate ? 'Pause Spin' : 'Auto-Spin'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setInspectStage((prev) => (prev === 'dark' ? 'light' : 'dark'))
+                      }
+                      title="Toggle studio lighting backdrop"
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-900/12 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-[#E25303]/45 dark:border-white/15 dark:bg-[#2A1004] dark:text-white"
+                    >
+                      <SunMoon className="h-3 w-3" aria-hidden="true" />
+                      <span>{inspectStage === 'dark' ? 'Dark Stage' : 'Light Stage'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInspectPreset('threeQuarter');
+                        setInspectPresetTrigger((n) => n + 1);
+                      }}
+                      aria-label="Reset camera view"
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-900/12 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-[#E25303]/45 dark:border-white/15 dark:bg-[#2A1004] dark:text-white"
+                    >
+                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
               </div>
 
               <div className="flex flex-col justify-between p-5 md:col-span-5">
@@ -778,9 +877,9 @@ export function StorePage({onExternalAction}: StorePageProps) {
                       </dd>
                     </div>
                     <div className="flex items-center justify-between">
-                      <dt className="text-slate-500 dark:text-[#C99B83]">Format</dt>
-                      <dd className="font-mono text-slate-900 dark:text-white">
-                        Blockbench .bbmodel
+                      <dt className="text-slate-500 dark:text-[#C99B83]">Delivery</dt>
+                      <dd className="font-medium text-slate-900 dark:text-white">
+                        Synced to Maple Account
                       </dd>
                     </div>
                   </dl>
@@ -816,8 +915,6 @@ export function StorePage({onExternalAction}: StorePageProps) {
           </div>
         </div>
       )}
-
-      <BbmodelPreviewModal open={localPreviewOpen} onClose={() => setLocalPreviewOpen(false)} />
     </section>
   );
 }

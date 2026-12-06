@@ -6,6 +6,8 @@ import {
   Eye,
   EyeOff,
   Plus,
+  Power,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -18,18 +20,26 @@ import {
   type NormalizedBbmodel,
   type StoreCosmeticDto,
 } from '../../../shared/bbmodel';
-import {mapleApiRequest} from '../../context/PlatformContext';
+import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
+import type {MapleUserRole} from '../../types/platform';
 import {BbmodelViewer} from '../BbmodelViewer';
 import {MapleShardIcon} from '../MapleShardIcon';
 
 interface StaffCosmeticsSectionProps {
+  actorRole: MapleUserRole;
   onFeedback: (feedback: {ok: boolean; text: string} | null) => void;
 }
 
-export function StaffCosmeticsSection({onFeedback}: StaffCosmeticsSectionProps) {
+export function StaffCosmeticsSection({actorRole, onFeedback}: StaffCosmeticsSectionProps) {
+  const {capabilities, refreshSession} = usePlatform();
   const [cosmetics, setCosmetics] = useState<StoreCosmeticDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [togglingBeta, setTogglingBeta] = useState(false);
+
+  const cosmeticsBetaState = capabilities.featureFlags?.beta_cosmetics_showcase;
+  const cosmeticsBetaEnabled = Boolean(cosmeticsBetaState?.enabled);
+  const canToggleBeta = actorRole === 'admin' || actorRole === 'staff';
 
   // Upload / Edit Form State
   const [showForm, setShowForm] = useState(false);
@@ -240,8 +250,87 @@ export function StaffCosmeticsSection({onFeedback}: StaffCosmeticsSectionProps) 
     }
   };
 
+  const handleToggleBetaShowcase = async () => {
+    if (!canToggleBeta) return;
+    setTogglingBeta(true);
+    onFeedback(null);
+    try {
+      const nextEnabled = !cosmeticsBetaEnabled;
+      const res = await mapleApiRequest<{feature?: {isEnabled: boolean}}>(
+        '/api/v1/staff/features/beta_cosmetics_showcase',
+        {
+          method: 'PATCH',
+          body: JSON.stringify({isEnabled: nextEnabled}),
+        },
+      );
+      if (!res.ok) {
+        onFeedback({ok: false, text: res.data.error ?? 'Could not update Beta Cosmetics visibility.'});
+        return;
+      }
+      await refreshSession();
+      onFeedback({
+        ok: true,
+        text: nextEnabled
+          ? '3D Cosmetics Beta is now ACTIVE — every visitor can see published cosmetics and the feature button.'
+          : '3D Cosmetics Beta has been turned OFF and hidden from all visitors.',
+      });
+    } finally {
+      setTogglingBeta(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E25303]/25 bg-white/95 p-4 dark:border-white/12 dark:bg-[#2E1001]/90">
+        <div className="flex items-start gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#E25303]/12 text-[#E25303] dark:bg-amber-400/15 dark:text-amber-300">
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs font-extrabold text-slate-950 dark:text-white">
+                Public Beta Feature: 3D Cosmetics Showcase
+              </p>
+              <span
+                className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                  cosmeticsBetaEnabled
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-200 text-slate-700 dark:bg-white/10 dark:text-[#C99B83]'
+                }`}
+              >
+                {cosmeticsBetaEnabled ? 'Active for Everyone' : 'Off · Hidden'}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+              {cosmeticsBetaEnabled
+                ? 'Published cosmetics below are live on Home & /store for all visitors.'
+                : 'Turn this ON when ready so everyone sees the Beta button and published 3D cosmetics.'}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          data-testid="toggle-cosmetics-beta-quick"
+          disabled={togglingBeta || !canToggleBeta}
+          onClick={() => void handleToggleBetaShowcase()}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors disabled:opacity-50 ${
+            cosmeticsBetaEnabled
+              ? 'border border-red-500/35 bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-950/45 dark:text-red-300'
+              : 'bg-[#E25303] text-white hover:bg-[#C74602] dark:bg-white dark:text-black'
+          }`}
+        >
+          <Power className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>
+            {togglingBeta
+              ? 'Updating…'
+              : cosmeticsBetaEnabled
+                ? 'Turn Off Feature'
+                : 'Activate Beta for Everyone'}
+          </span>
+        </button>
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-display text-base font-extrabold text-slate-950 dark:text-white">
@@ -385,7 +474,7 @@ export function StaffCosmeticsSection({onFeedback}: StaffCosmeticsSectionProps) 
                   required
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
-                  placeholder="Maple Autumn Cloak"
+                  placeholder="Cosmetic display name"
                   className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
                 />
               </div>

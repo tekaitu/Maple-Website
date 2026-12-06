@@ -1,5 +1,4 @@
 import type {MapleDatabase, SqlExecutor} from './client.ts';
-import {createMapleSampleCosmeticSeeds, parseAndValidateBbmodel} from '../../shared/bbmodel.ts';
 
 interface MigrationDefinition {
   version: string;
@@ -2362,7 +2361,24 @@ const MIGRATIONS_AFTER_0005: MigrationDefinitionWithTxFlag[] = [
       await ensureCosmeticCatalogSchema(tx);
     },
   },
+  {
+    version: '0020',
+    name: 'remove_sample_cosmetics_and_add_feature_flags',
+    noTransaction: true,
+    run: async (tx) => {
+      await removeSeededSampleCosmetics(tx);
+      await ensurePlatformFeatureFlagsSchema(tx);
+    },
+  },
 ];
+
+async function removeSeededSampleCosmetics(exec: SqlExecutor): Promise<void> {
+  await exec.execute(
+    `DELETE FROM store_cosmetic_catalog
+     WHERE created_by_user_id IS NULL
+       AND id IN ('cos_maple_autumn_cloak', 'cos_emberlight_wings', 'cos_maple_crown_crest')`,
+  );
+}
 
 async function ensureCosmeticCatalogSchema(exec: SqlExecutor): Promise<void> {
   await exec.execute(
@@ -2390,42 +2406,43 @@ async function ensureCosmeticCatalogSchema(exec: SqlExecutor): Promise<void> {
   await exec.execute(
     `CREATE INDEX IF NOT EXISTS idx_store_cosmetic_catalog_pub ON store_cosmetic_catalog(is_published, sort_order, created_at)`,
   );
+}
 
-  const countRow = await exec.queryOne<{cnt: number | string}>(
-    `SELECT COUNT(*) AS cnt FROM store_cosmetic_catalog`,
+async function ensurePlatformFeatureFlagsSchema(exec: SqlExecutor): Promise<void> {
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS platform_feature_flags (
+      key TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      description TEXT NOT NULL,
+      button_label TEXT NOT NULL DEFAULT '',
+      target_path TEXT NOT NULL DEFAULT '/store',
+      is_beta INTEGER NOT NULL DEFAULT 1,
+      is_enabled INTEGER NOT NULL DEFAULT 0,
+      is_system INTEGER NOT NULL DEFAULT 1,
+      updated_by_user_id TEXT REFERENCES maple_users(id) ON DELETE SET NULL,
+      updated_by_handle TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
   );
-  if (Number(countRow?.cnt ?? 0) === 0) {
-    const nowIso = new Date().toISOString();
-    for (const seed of createMapleSampleCosmeticSeeds()) {
-      const validated = parseAndValidateBbmodel(seed.bbmodel);
-      if (!validated.ok) continue;
-      await exec.execute(
-        `INSERT INTO store_cosmetic_catalog (
-          id, slug, name, category, description, price_shards, price_usd_cents,
-          bbmodel_json, bbmodel_filename, cube_count, texture_count,
-          compatibility, tebex_package_id, is_published, sort_order,
-          created_by_user_id, created_at, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULL, 1, $13, NULL, $14, $14)
-        ON CONFLICT (id) DO NOTHING`,
-        [
-          seed.id,
-          seed.slug,
-          seed.name,
-          seed.category,
-          seed.description,
-          seed.priceShards,
-          seed.priceUsdCents,
-          JSON.stringify(validated.model),
-          seed.bbmodelFilename,
-          validated.summary.cubeCount,
-          validated.summary.textureCount,
-          seed.compatibility,
-          seed.sortOrder,
-          nowIso,
-        ],
-      );
-    }
-  }
+
+  const nowIso = new Date().toISOString();
+  await exec.execute(
+    `INSERT INTO platform_feature_flags (
+       key, label, description, button_label, target_path,
+       is_beta, is_enabled, is_system, updated_by_user_id, updated_by_handle,
+       created_at, updated_at
+     ) VALUES ($1, $2, $3, $4, $5, 1, 0, 1, NULL, NULL, $6, $6)
+     ON CONFLICT (key) DO NOTHING`,
+    [
+      'beta_cosmetics_showcase',
+      '3D Cosmetics Showcase',
+      'Activates the live 3D Cosmetics showcase on Store and Home plus the public Beta Cosmetics button for all visitors. Turn off to hide cosmetics while preparing models in Staff Panel.',
+      '3D Cosmetics',
+      '/store',
+      nowIso,
+    ],
+  );
 }
 
 const ALL_MIGRATIONS: MigrationDefinitionWithTxFlag[] = [
@@ -2480,12 +2497,12 @@ export async function runMigrations(db: MapleDatabase): Promise<string[]> {
     newlyApplied.push(`${migration.version}_${migration.name}`);
   }
 
-  // Defensive check: ensure Support Platform & UUID Ecosystem schemas exist even if another branch/deployment
-  // previously stamped migration version numbers into schema_migrations with partial tables.
+  // Defensive check: ensure Support Platform, UUID Ecosystem, Cosmetics & Feature Flags schemas exist
   await ensureSupportPlatformSchema(db);
   await ensureUuidEcosystemSchema(db);
   await ensurePunishmentEscalationAndAgentPfpsSchema(db);
   await ensureCosmeticCatalogSchema(db);
+  await ensurePlatformFeatureFlagsSchema(db);
 
   return newlyApplied;
 }

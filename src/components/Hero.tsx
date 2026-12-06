@@ -1,6 +1,9 @@
+import {Sparkles} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {ExternalLinkType} from '../config/site';
+import {usePlatform} from '../context/PlatformContext';
 import {fetchCirrusGitHubData} from '../lib/github';
+import {parseInternalTargetPath} from '../lib/router';
 import {ActionLink} from './ActionLink';
 import {CirrusModMenu} from './CirrusModMenu';
 import {DiscordIcon, GitHubIcon, WindowsIcon} from './Icons';
@@ -14,7 +17,9 @@ interface HeroProps {
 }
 
 export function Hero({onExternalAction}: HeroProps) {
+  const {capabilities, navigate} = usePlatform();
   const [latestTag, setLatestTag] = useState<string | null>(null);
+  const activeBetaFeatures = capabilities.publicBetaFeatures ?? [];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -73,6 +78,27 @@ export function Hero({onExternalAction}: HeroProps) {
                   {BETA_DOWNLOAD_NOTICE}
                 </span>
               </span>
+
+              {activeBetaFeatures.map((feat) => {
+                const target = parseInternalTargetPath(feat.targetPath);
+                return (
+                  <button
+                    key={feat.key}
+                    type="button"
+                    data-testid={`hero-feature-btn-${feat.key}`}
+                    onClick={() => navigate(target.page, target.accountTab, target.hash)}
+                    className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-xl border border-[#E25303]/45 bg-[#FFF3EC] px-5 py-3.5 text-sm font-bold text-[#B44100] shadow-[0_8px_20px_rgba(226,83,3,0.15)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#FFE6D8] dark:border-amber-400/45 dark:bg-gradient-to-r dark:from-[#381603] dark:to-[#240D02] dark:text-amber-200 dark:hover:border-amber-300"
+                  >
+                    <Sparkles className="h-4 w-4 shrink-0 text-[#E25303] dark:text-amber-300" aria-hidden="true" />
+                    <span>{feat.buttonLabel}</span>
+                    {feat.isBeta && (
+                      <span className="rounded bg-[#E25303] px-1.5 py-0.5 font-mono text-[10px] font-extrabold uppercase text-white dark:bg-amber-400 dark:text-[#1A0801]">
+                        Beta
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
 
               <ActionLink
                 linkType="discord"

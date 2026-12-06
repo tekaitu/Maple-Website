@@ -157,6 +157,8 @@ const DEFAULT_CAPABILITIES: PlatformCapabilities = {
   tebexCheckoutConfigured: false,
   tebexWebhookConfigured: false,
   tebexProductAvailability: {},
+  featureFlags: {},
+  publicBetaFeatures: [],
 };
 
 const DEFAULT_SUPPORT_ACCESS: SupportAccessContext = {

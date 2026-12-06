@@ -11,6 +11,7 @@ import {
   Shield,
   ShoppingBag,
   SlidersHorizontal,
+  Sparkles,
   Sun,
   User,
   X,
@@ -24,7 +25,7 @@ import {
 } from 'react';
 import {ExternalLinkType, siteConfig} from '../config/site';
 import {usePlatform} from '../context/PlatformContext';
-import {PageRoute} from '../lib/router';
+import {PageRoute, parseInternalTargetPath} from '../lib/router';
 import {AccountAvatar} from './AccountAvatar';
 import {ActionLink} from './ActionLink';
 import {MapleLogo} from './CirrusLogo';
@@ -54,7 +55,9 @@ const REBRAND_ANNOUNCEMENT_EXPIRES_AT = Date.parse('2026-11-29T23:59:59-08:00');
 const BETA_ANNOUNCEMENT_EXPIRES_AT = Date.parse('2026-12-26T23:59:59-08:00');
 
 export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
-  const {route, navigate, account, openShardsModal, openMaplePlusModal} = usePlatform();
+  const {route, navigate, account, capabilities, openShardsModal, openMaplePlusModal} =
+    usePlatform();
+  const activeBetaFeatures = capabilities.publicBetaFeatures ?? [];
   const isStaff =
     account !== null &&
     (account.role === 'admin' || account.role === 'staff' || account.role === 'moderator');
@@ -272,6 +275,50 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               <span>Store</span>
             )}
           </a>
+
+          {activeBetaFeatures.map((feat) => {
+            const target = parseInternalTargetPath(feat.targetPath);
+            return (
+              <button
+                key={feat.key}
+                type="button"
+                data-testid={`nav-feature-btn-${feat.key}`}
+                onClick={() => {
+                  setMobileOpen(false);
+                  setAnnouncementOpen(false);
+                  navigate(target.page, target.accountTab, target.hash);
+                }}
+                title={feat.buttonLabel}
+                aria-label={feat.buttonLabel}
+                className={`group relative shrink-0 transition-colors duration-150 ${
+                  isScrolled
+                    ? 'inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#E25303]/14 text-[#E25303] hover:bg-[#E25303] hover:text-white dark:bg-amber-400/18 dark:text-amber-300 dark:hover:bg-amber-400 dark:hover:text-[#1A0801]'
+                    : 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#E25303]/35 bg-[#FFF3EC] px-2.5 py-1 text-xs font-bold text-[#B44100] hover:bg-[#FFE6D8] dark:border-amber-400/35 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {!isScrolled && (
+                  <>
+                    <span>{feat.buttonLabel}</span>
+                    {feat.isBeta && (
+                      <span className="rounded bg-[#E25303] px-1 py-0.5 font-mono text-[9px] font-extrabold uppercase text-white dark:bg-amber-400 dark:text-[#1A0801]">
+                        Beta
+                      </span>
+                    )}
+                  </>
+                )}
+                {isScrolled && (
+                  <span
+                    role="tooltip"
+                    className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
+                  >
+                    {feat.buttonLabel}
+                    {feat.isBeta ? ' (Beta)' : ''}
+                  </span>
+                )}
+              </button>
+            );
+          })}
 
           <a
             href="/support"
@@ -804,6 +851,31 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 Coming Soon
               </span>
             </a>
+
+            {activeBetaFeatures.map((feat) => {
+              const target = parseInternalTargetPath(feat.targetPath);
+              return (
+                <button
+                  key={feat.key}
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    navigate(target.page, target.accountTab, target.hash);
+                  }}
+                  className="flex items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-[#E25303] transition-colors hover:bg-white/80 dark:text-amber-300 dark:hover:bg-[#202024]"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{feat.buttonLabel}</span>
+                  </span>
+                  {feat.isBeta && (
+                    <span className="rounded bg-[#E25303] px-1.5 py-0.5 font-mono text-[10px] font-extrabold uppercase text-white dark:bg-amber-400 dark:text-[#1A0801]">
+                      Beta
+                    </span>
+                  )}
+                </button>
+              );
+            })}
 
             <a
               href="/support"

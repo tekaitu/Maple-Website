@@ -10,6 +10,15 @@ import {
   purchaseStoreCosmeticWithShards,
   updateStoreCosmetic,
 } from '../services/cosmeticsRepo.ts';
+import {
+  COSMETICS_SHOWCASE_FLAG_KEY,
+  createFeatureFlag,
+  deleteFeatureFlag,
+  getPublicFeatureState,
+  isFeatureEnabled,
+  listFeatureFlags,
+  updateFeatureFlag,
+} from '../services/featureFlagsRepo.ts';
 import type {AuthedRequest} from './authRoutes.ts';
 
 function paramStr(value: string | string[] | undefined): string {
@@ -47,11 +56,36 @@ export function registerCosmeticsRoutes(
     next();
   }
 
-  // Public storefront cosmetics endpoint (.bbmodel showcase with price & description)
+  function requireFeatureAdmin(req: AuthedRequest, res: Response, next: NextFunction): void {
+    const role = req.mapleSession?.account.role;
+    if (role !== 'admin' && role !== 'staff') {
+      res.status(403).json({error: 'Admin or Staff authorization required to toggle platform features.'});
+      return;
+    }
+    next();
+  }
+
+  // Public feature visibility endpoint for all guests & logged-in players
+  app.get('/api/v1/features', async (_req: Request, res: Response) => {
+    try {
+      const state = await getPublicFeatureState(db);
+      res.json(state);
+    } catch (error) {
+      console.error('Public features error:', error);
+      res.status(500).json({error: 'Unable to load feature flags.'});
+    }
+  });
+
+  // Public storefront cosmetics endpoint (strictly gated by DB beta_cosmetics_showcase flag)
   app.get('/api/v1/store/cosmetics', async (_req: Request, res: Response) => {
     try {
+      const betaEnabled = await isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY);
+      if (!betaEnabled) {
+        res.json({cosmetics: [], betaEnabled: false});
+        return;
+      }
       const cosmetics = await listStoreCosmetics(db, {includeUnpublished: false});
-      res.json({cosmetics});
+      res.json({cosmetics, betaEnabled: true});
     } catch (error) {
       console.error('Public store cosmetics error:', error);
       res.status(500).json({error: 'Unable to load cosmetics catalog.'});
@@ -65,6 +99,13 @@ export function registerCosmeticsRoutes(
     requireSession,
     async (req: AuthedRequest, res: Response) => {
       try {
+        const betaEnabled = await isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY);
+        if (!betaEnabled) {
+          res.status(403).json({
+            error: '3D Cosmetics is currently turned off by Maple administrators.',
+          });
+          return;
+        }
         const result = await purchaseStoreCosmeticWithShards(
           db,
           req.mapleSession!.account,
@@ -87,7 +128,113 @@ export function registerCosmeticsRoutes(
     },
   );
 
-  // Staff Panel cosmetics management (.bbmodel upload, price & description edit, publish, delete)
+  // Staff Panel feature flag management
+  app.get(
+    '/api/v1/staff/features',
+    requireSession,
+    requireStaff,
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        const features = await listFeatureFlags(db);
+        res.json({features});
+      } catch (error) {
+        console.error('Staff features list error:', error);
+        res.status(500).json({error: 'Unable to load platform features.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/features',
+    csrfMiddleware,
+    requireSession,
+    requireFeatureAdmin,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const result = await createFeatureFlag(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          {
+            key: typeof body.key === 'string' ? body.key : undefined,
+            label: typeof body.label === 'string' ? body.label : '',
+            description: typeof body.description === 'string' ? body.description : '',
+            buttonLabel: typeof body.buttonLabel === 'string' ? body.buttonLabel : undefined,
+            targetPath: typeof body.targetPath === 'string' ? body.targetPath : '/store',
+            isBeta: body.isBeta !== false,
+            isEnabled: body.isEnabled === true,
+          },
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.status(201).json({feature: result.flag});
+      } catch (error) {
+        console.error('Staff create feature flag error:', error);
+        res.status(500).json({error: 'Unable to create feature toggle.'});
+      }
+    },
+  );
+
+  app.patch(
+    '/api/v1/staff/features/:key',
+    csrfMiddleware,
+    requireSession,
+    requireFeatureAdmin,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const result = await updateFeatureFlag(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          paramStr(req.params.key),
+          {
+            ...(typeof body.label === 'string' ? {label: body.label} : {}),
+            ...(typeof body.description === 'string' ? {description: body.description} : {}),
+            ...(typeof body.buttonLabel === 'string' ? {buttonLabel: body.buttonLabel} : {}),
+            ...(typeof body.targetPath === 'string' ? {targetPath: body.targetPath} : {}),
+            ...(typeof body.isBeta === 'boolean' ? {isBeta: body.isBeta} : {}),
+            ...(typeof body.isEnabled === 'boolean' ? {isEnabled: body.isEnabled} : {}),
+          },
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({feature: result.flag});
+      } catch (error) {
+        console.error('Staff update feature flag error:', error);
+        res.status(500).json({error: 'Unable to update feature toggle.'});
+      }
+    },
+  );
+
+  app.delete(
+    '/api/v1/staff/features/:key',
+    csrfMiddleware,
+    requireSession,
+    requireFeatureAdmin,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const result = await deleteFeatureFlag(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          paramStr(req.params.key),
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({ok: true});
+      } catch (error) {
+        console.error('Staff delete feature flag error:', error);
+        res.status(500).json({error: 'Unable to delete feature toggle.'});
+      }
+    },
+  );
+
+  // Staff Panel cosmetics management (model upload, price & description edit, publish, delete)
   app.get(
     '/api/v1/staff/cosmetics',
     requireSession,
@@ -140,7 +287,7 @@ export function registerCosmeticsRoutes(
         res.status(201).json({cosmetic: result.cosmetic});
       } catch (error) {
         console.error('Staff create cosmetic error:', error);
-        res.status(500).json({error: 'Unable to upload .bbmodel cosmetic.'});
+        res.status(500).json({error: 'Unable to upload cosmetic model.'});
       }
     },
   );

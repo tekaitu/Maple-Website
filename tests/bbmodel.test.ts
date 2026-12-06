@@ -9,10 +9,34 @@ import {runMigrations} from '../server/db/migrations.ts';
 import {ensureMinecraftEntitlementRow} from '../server/services/accountRepo.ts';
 import {
   computeBoxUvFaces,
-  createMapleSampleCosmeticSeeds,
   encodePixelArtPngDataUri,
   parseAndValidateBbmodel,
 } from '../shared/bbmodel.ts';
+
+function createLocalTestCubeModel(name: string, rgba: [number, number, number, number]) {
+  const tex = encodePixelArtPngDataUri(8, 8, () => rgba);
+  return {
+    meta: {format_version: '4.10', model_format: 'free'},
+    name,
+    resolution: {width: 8, height: 8},
+    textures: [{id: '0', name: 'tex.png', source: tex}],
+    elements: [
+      {
+        uuid: 'cube_1',
+        name: 'main',
+        type: 'cube',
+        from: [-2, 0, -2],
+        to: [2, 4, 2],
+        origin: [0, 2, 0],
+        faces: {
+          north: {uv: [0, 0, 8, 8], texture: 0},
+          south: {uv: [0, 0, 8, 8], texture: 0},
+        },
+      },
+    ],
+    outliner: ['cube_1'],
+  };
+}
 
 function buildBbmodelTestConfig(): ServerConfig {
   return {
@@ -143,17 +167,14 @@ async function apiFetch(
   return {status: res.status, json};
 }
 
-test('Pure .bbmodel parser validates samples, outliner hierarchy & rejects unsafe textures', () => {
-  const samples = createMapleSampleCosmeticSeeds();
-  assert.equal(samples.length, 3);
-  for (const seed of samples) {
-    const res = parseAndValidateBbmodel(seed.bbmodel);
-    assert.equal(res.ok, true, `Sample ${seed.slug} must validate`);
-    if (res.ok) {
-      assert.ok(res.summary.cubeCount >= 3);
-      assert.equal(res.summary.textureCount, 1);
-      assert.ok(res.model.textures[0].source?.startsWith('data:image/png;base64,'));
-    }
+test('Pure .bbmodel parser validates models, outliner hierarchy & rejects unsafe textures', () => {
+  const fixture = createLocalTestCubeModel('Crimson Scarf', [220, 38, 38, 255]);
+  const res = parseAndValidateBbmodel(fixture);
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.summary.cubeCount, 1);
+    assert.equal(res.summary.textureCount, 1);
+    assert.ok(res.model.textures[0].source?.startsWith('data:image/png;base64,'));
   }
 
   // Outliner + rotation preservation
@@ -251,7 +272,6 @@ test('Pure .bbmodel parser supports box_uv/uv_offset, mesh elements, hex colors,
     assert.equal(parsedBox.model.elements[0].faces?.down?.texture, null);
 
     const computed = computeBoxUvFaces(parsedBox.model.elements[0]);
-    // 8x4x8 box at [0,0]: north should be [dz, dz, dz+dx, dz+dy] = [8, 8, 16, 12]
     assert.deepEqual(computed.north?.uv, [8, 8, 16, 12]);
     assert.deepEqual(computed.up?.uv, [8, 0, 16, 8]);
   }
@@ -294,7 +314,7 @@ test('Pure .bbmodel parser supports box_uv/uv_offset, mesh elements, hex colors,
   }
 });
 
-test('Store .bbmodel catalog CRUD & atomic Maple Leaf cosmetic unlock flow', async () => {
+test('Admin-only cosmetics catalog, DB beta feature flag gating & atomic cosmetic unlock flow', async () => {
   const config = buildBbmodelTestConfig();
   const db = await createDatabase(config);
   await runMigrations(db);
@@ -308,12 +328,25 @@ test('Store .bbmodel catalog CRUD & atomic Maple Leaf cosmetic unlock flow', asy
     const addr = server.address() as AddressInfo;
     const baseUrl = `http://127.0.0.1:${addr.port}`;
 
-    // 1. Public store returns seeded .bbmodel cosmetics with prices & descriptions
-    const pubList = await apiFetch(baseUrl, null, '/api/v1/store/cosmetics');
-    assert.equal(pubList.status, 200);
-    const pubItems = pubList.json.cosmetics as Array<Record<string, unknown>>;
-    assert.equal(pubItems.length, 3);
-    assert.ok(pubItems.some((c) => c.slug === 'maple-autumn-cloak' && c.priceShards === 1200));
+    // 1. Database starts with ZERO AI-seeded cosmetics and beta_cosmetics_showcase turned OFF
+    const initialCatalogRows = await db.queryAll<{id: string}>(
+      `SELECT id FROM store_cosmetic_catalog`,
+    );
+    assert.equal(initialCatalogRows.length, 0);
+
+    const initialPubFeatures = await apiFetch(baseUrl, null, '/api/v1/features');
+    assert.equal(initialPubFeatures.status, 200);
+    const initFlags = initialPubFeatures.json.featureFlags as Record<
+      string,
+      {enabled: boolean; isBeta: boolean}
+    >;
+    assert.equal(initFlags.beta_cosmetics_showcase?.enabled, false);
+    assert.deepEqual(initialPubFeatures.json.publicFeatures, []);
+
+    const pubListWhileOff = await apiFetch(baseUrl, null, '/api/v1/store/cosmetics');
+    assert.equal(pubListWhileOff.status, 200);
+    assert.equal(pubListWhileOff.json.betaEnabled, false);
+    assert.deepEqual(pubListWhileOff.json.cosmetics, []);
 
     // 2. Register staff admin and normal player
     const staffJar = new CookieJar();
@@ -339,67 +372,55 @@ test('Store .bbmodel catalog CRUD & atomic Maple Leaf cosmetic unlock flow', asy
     assert.equal(playerReg.status, 201);
     const playerId = (playerReg.json.account as {id: string}).id;
 
-    // Non-staff player cannot upload .bbmodel cosmetics
+    // Non-staff player cannot upload cosmetics or toggle features
     const forbiddenUpload = await apiFetch(baseUrl, playerJar, '/api/v1/staff/cosmetics', {
       method: 'POST',
       body: JSON.stringify({name: 'Hack', description: 'Nope', priceShards: 10}),
     });
     assert.equal(forbiddenUpload.status, 403);
 
-    // 3. Staff uploads a new .bbmodel cosmetic with price & description
-    const uploadedTex = encodePixelArtPngDataUri(8, 8, () => [245, 158, 11, 255]);
-    const uploadRes = await apiFetch(baseUrl, staffJar, '/api/v1/staff/cosmetics', {
+    const forbiddenToggle = await apiFetch(
+      baseUrl,
+      playerJar,
+      '/api/v1/staff/features/beta_cosmetics_showcase',
+      {method: 'PATCH', body: JSON.stringify({isEnabled: true})},
+    );
+    assert.equal(forbiddenToggle.status, 403);
+
+    // 3. Admin uploads two real-color cosmetics
+    const uploadFoxRes = await apiFetch(baseUrl, staffJar, '/api/v1/staff/cosmetics', {
       method: 'POST',
       body: JSON.stringify({
         name: 'Amber Pet Fox',
         category: 'pets',
-        description: 'Adorable low-poly Blockbench fox companion that hovers beside your shoulder.',
+        description: 'Adorable companion that hovers beside your shoulder.',
         priceShards: 500,
         priceUsdCents: 499,
         bbmodelFilename: 'amber-pet-fox.bbmodel',
         compatibility: '1.20.4 – 1.21.4',
         isPublished: true,
-        bbmodel: {
-          meta: {format_version: '4.10', model_format: 'free'},
-          name: 'Amber Pet Fox',
-          resolution: {width: 8, height: 8},
-          textures: [{id: '0', name: 'fox.png', source: uploadedTex}],
-          elements: [
-            {
-              uuid: 'fox_body',
-              name: 'body',
-              type: 'cube',
-              from: [-2, 0, -3],
-              to: [2, 3, 3],
-              origin: [0, 1.5, 0],
-              faces: {north: {uv: [0, 0, 8, 8], texture: 0}},
-            },
-          ],
-          outliner: ['fox_body'],
-        },
+        bbmodel: createLocalTestCubeModel('Amber Pet Fox', [245, 158, 11, 255]),
       }),
     });
-    assert.equal(uploadRes.status, 201);
-    const createdCosmetic = uploadRes.json.cosmetic as {id: string; slug: string; priceShards: number};
-    assert.equal(createdCosmetic.priceShards, 500);
+    assert.equal(uploadFoxRes.status, 201);
+    const foxCosmetic = uploadFoxRes.json.cosmetic as {id: string; slug: string; priceShards: number};
+    assert.equal(foxCosmetic.priceShards, 500);
 
-    // 4. Staff lowers price to 350 Maple Leaf's and updates description
-    const patchRes = await apiFetch(
-      baseUrl,
-      staffJar,
-      `/api/v1/staff/cosmetics/${encodeURIComponent(createdCosmetic.id)}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify({
-          priceShards: 350,
-          description: 'Updated description: Pocket amber fox companion modeled in Blockbench.',
-        }),
-      },
-    );
-    assert.equal(patchRes.status, 200);
-    assert.equal((patchRes.json.cosmetic as {priceShards: number}).priceShards, 350);
+    const uploadCapeRes = await apiFetch(baseUrl, staffJar, '/api/v1/staff/cosmetics', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Ruby Banner Cape',
+        category: 'cloaks',
+        description: 'Crisp ruby wool cloak woven by Maple administrators.',
+        priceShards: 1200,
+        isPublished: true,
+        bbmodel: createLocalTestCubeModel('Ruby Banner Cape', [220, 38, 38, 255]),
+      }),
+    });
+    assert.equal(uploadCapeRes.status, 201);
+    const capeCosmetic = uploadCapeRes.json.cosmetic as {id: string; slug: string};
 
-    // 5. Link verified Minecraft UUID + credit 400 Maple Leaf's for player
+    // Link verified Minecraft UUID + credit 400 Maple Leaf's for player
     const mcUuid = '1234567890abcdef1234567890abcdef';
     const nowIso = new Date().toISOString();
     await ensureMinecraftEntitlementRow(db, {minecraftUuid: mcUuid, username: 'BuilderMC'});
@@ -415,55 +436,176 @@ test('Store .bbmodel catalog CRUD & atomic Maple Leaf cosmetic unlock flow', asy
       [nowIso, mcUuid],
     );
 
-    // Purchase Amber Pet Fox (350 Maple Leaf's -> 50 remaining)
+    // Even when published cosmetics exist in DB, public store & purchase stay blocked while Beta flag is OFF
+    const pubStillOff = await apiFetch(baseUrl, null, '/api/v1/store/cosmetics');
+    assert.equal(pubStillOff.status, 200);
+    assert.equal(pubStillOff.json.betaEnabled, false);
+    assert.deepEqual(pubStillOff.json.cosmetics, []);
+
+    const buyBlockedOff = await apiFetch(
+      baseUrl,
+      playerJar,
+      `/api/v1/store/cosmetics/${encodeURIComponent(foxCosmetic.id)}/purchase`,
+      {method: 'POST', body: JSON.stringify({})},
+    );
+    assert.equal(buyBlockedOff.status, 403);
+
+    // 4. Admin turns Beta Cosmetics Showcase ON for everyone + lowers fox price to 350
+    const enableBeta = await apiFetch(
+      baseUrl,
+      staffJar,
+      '/api/v1/staff/features/beta_cosmetics_showcase',
+      {method: 'PATCH', body: JSON.stringify({isEnabled: true})},
+    );
+    assert.equal(enableBeta.status, 200);
+    assert.equal((enableBeta.json.feature as {isEnabled: boolean}).isEnabled, true);
+
+    const patchRes = await apiFetch(
+      baseUrl,
+      staffJar,
+      `/api/v1/staff/cosmetics/${encodeURIComponent(foxCosmetic.id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({
+          priceShards: 350,
+          description: 'Updated description: Pocket amber fox companion.',
+        }),
+      },
+    );
+    assert.equal(patchRes.status, 200);
+    assert.equal((patchRes.json.cosmetic as {priceShards: number}).priceShards, 350);
+
+    // Now EVERY guest sees the active feature CTA in /api/v1/features & /api/v1/auth/me + DB cosmetics
+    const guestFeatures = await apiFetch(baseUrl, null, '/api/v1/features');
+    assert.equal(guestFeatures.status, 200);
+    const guestButtons = guestFeatures.json.publicFeatures as Array<{
+      key: string;
+      buttonLabel: string;
+      isBeta: boolean;
+    }>;
+    assert.equal(guestButtons.length, 1);
+    assert.equal(guestButtons[0].key, 'beta_cosmetics_showcase');
+    assert.equal(guestButtons[0].buttonLabel, '3D Cosmetics');
+    assert.equal(guestButtons[0].isBeta, true);
+
+    const pubListOn = await apiFetch(baseUrl, null, '/api/v1/store/cosmetics');
+    assert.equal(pubListOn.status, 200);
+    assert.equal(pubListOn.json.betaEnabled, true);
+    const pubItems = pubListOn.json.cosmetics as Array<Record<string, unknown>>;
+    assert.equal(pubItems.length, 2);
+
+    // 5. Player purchases Amber Pet Fox (350 Maple Leaf's -> 50 remaining)
     const buyOk = await apiFetch(
       baseUrl,
       playerJar,
-      `/api/v1/store/cosmetics/${encodeURIComponent(createdCosmetic.id)}/purchase`,
+      `/api/v1/store/cosmetics/${encodeURIComponent(foxCosmetic.id)}/purchase`,
       {method: 'POST', body: JSON.stringify({})},
     );
     assert.equal(buyOk.status, 200);
     assert.equal(buyOk.json.newBalance, 50);
 
+    // Verify ledger description does not expose .bbmodel to player
+    const ledgerRow = await db.queryOne<{description: string}>(
+      `SELECT description FROM minecraft_shards_ledger WHERE minecraft_uuid = $1 AND reference_id = $2`,
+      [mcUuid, foxCosmetic.id],
+    );
+    assert.ok(ledgerRow);
+    assert.equal(ledgerRow.description.includes('.bbmodel'), false);
+    assert.ok(ledgerRow.description.includes('(3D cosmetic)'));
+
     // Duplicate unlock returns 409
     const buyDup = await apiFetch(
       baseUrl,
       playerJar,
-      `/api/v1/store/cosmetics/${encodeURIComponent(createdCosmetic.id)}/purchase`,
+      `/api/v1/store/cosmetics/${encodeURIComponent(foxCosmetic.id)}/purchase`,
       {method: 'POST', body: JSON.stringify({})},
     );
     assert.equal(buyDup.status, 409);
 
-    // Insufficient balance for Maple Autumn Cloak (1200 > 50) returns 400
+    // Insufficient balance for Ruby Banner Cape (1200 > 50) returns 400
     const buyPoor = await apiFetch(
       baseUrl,
       playerJar,
-      '/api/v1/store/cosmetics/maple-autumn-cloak/purchase',
+      `/api/v1/store/cosmetics/${encodeURIComponent(capeCosmetic.id)}/purchase`,
       {method: 'POST', body: JSON.stringify({})},
     );
     assert.equal(buyPoor.status, 400);
 
-    // Verify /api/v1/auth/me reflects ownedCosmetics + deducted balance
+    // Verify /api/v1/auth/me exposes ownedCosmetics + publicBetaFeatures
     const meRes = await apiFetch(baseUrl, playerJar, '/api/v1/auth/me');
     assert.equal(meRes.status, 200);
     const meAccount = meRes.json.account as {
       shardsBalance: number;
       ownedCosmetics: Array<{cosmeticId: string; cosmeticName: string}>;
     };
+    const meCaps = meRes.json.capabilities as {
+      featureFlags: Record<string, {enabled: boolean; isBeta: boolean}>;
+      publicBetaFeatures: Array<{key: string}>;
+    };
     assert.equal(meAccount.shardsBalance, 50);
-    assert.ok(meAccount.ownedCosmetics.some((c) => c.cosmeticId === createdCosmetic.id));
+    assert.ok(meAccount.ownedCosmetics.some((c) => c.cosmeticId === foxCosmetic.id));
+    assert.equal(meCaps.featureFlags.beta_cosmetics_showcase?.enabled, true);
+    assert.equal(meCaps.publicBetaFeatures.length, 1);
 
-    // 6. Staff deletes uploaded cosmetic
-    const delRes = await apiFetch(
+    // 6. Custom feature button creation + system flag delete protection
+    const createCustomFlag = await apiFetch(baseUrl, staffJar, '/api/v1/staff/features', {
+      method: 'POST',
+      body: JSON.stringify({
+        label: 'Replay Studio',
+        buttonLabel: 'Replay Beta',
+        targetPath: '/#features',
+        description: 'Preview upcoming clip tools.',
+        isBeta: true,
+        isEnabled: true,
+      }),
+    });
+    assert.equal(createCustomFlag.status, 201);
+    const customFlagKey = (createCustomFlag.json.feature as {key: string}).key;
+
+    const delSystemBlocked = await apiFetch(
       baseUrl,
       staffJar,
-      `/api/v1/staff/cosmetics/${encodeURIComponent(createdCosmetic.id)}`,
+      '/api/v1/staff/features/beta_cosmetics_showcase',
       {method: 'DELETE', body: JSON.stringify({})},
     );
-    assert.equal(delRes.status, 200);
+    assert.equal(delSystemBlocked.status, 400);
 
-    const pubAfter = await apiFetch(baseUrl, null, '/api/v1/store/cosmetics');
-    assert.equal((pubAfter.json.cosmetics as unknown[]).length, 3);
+    const delCustomOk = await apiFetch(
+      baseUrl,
+      staffJar,
+      `/api/v1/staff/features/${encodeURIComponent(customFlagKey)}`,
+      {method: 'DELETE', body: JSON.stringify({})},
+    );
+    assert.equal(delCustomOk.status, 200);
+
+    // 7. Admin turns Beta Cosmetics Showcase OFF -> immediately hidden again for everyone
+    const disableBeta = await apiFetch(
+      baseUrl,
+      staffJar,
+      '/api/v1/staff/features/beta_cosmetics_showcase',
+      {method: 'PATCH', body: JSON.stringify({isEnabled: false})},
+    );
+    assert.equal(disableBeta.status, 200);
+
+    const pubListAfterOff = await apiFetch(baseUrl, null, '/api/v1/store/cosmetics');
+    assert.equal(pubListAfterOff.json.betaEnabled, false);
+    assert.deepEqual(pubListAfterOff.json.cosmetics, []);
+
+    const delFox = await apiFetch(
+      baseUrl,
+      staffJar,
+      `/api/v1/staff/cosmetics/${encodeURIComponent(foxCosmetic.id)}`,
+      {method: 'DELETE', body: JSON.stringify({})},
+    );
+    assert.equal(delFox.status, 200);
+
+    const delCape = await apiFetch(
+      baseUrl,
+      staffJar,
+      `/api/v1/staff/cosmetics/${encodeURIComponent(capeCosmetic.id)}`,
+      {method: 'DELETE', body: JSON.stringify({})},
+    );
+    assert.equal(delCape.status, 200);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await db.close();

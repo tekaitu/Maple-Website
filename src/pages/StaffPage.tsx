@@ -14,6 +14,7 @@ import {
   Search,
   Send,
   Shield,
+  Sparkles,
   Trash2,
   UserPlus,
   Users,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import {MaplePlusBadge} from '../components/MaplePlusBadge';
 import {StaffCosmeticsSection} from '../components/staff/StaffCosmeticsSection';
+import {StaffFeaturesSection} from '../components/staff/StaffFeaturesSection';
 import {StaffPunishmentsSection} from '../components/staff/StaffPunishmentsSection';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {
@@ -47,6 +49,7 @@ type StaffSection =
   | 'players'
   | 'punishments'
   | 'cosmetics'
+  | 'features'
   | 'support'
   | 'audit'
   | 'access';
@@ -677,7 +680,8 @@ export function StaffPage() {
                 {id: 'payments' as const, label: 'Payments', icon: CreditCard},
                 {id: 'players' as const, label: 'Players', icon: Users},
                 {id: 'punishments' as const, label: 'Punishments', icon: Gavel},
-                {id: 'cosmetics' as const, label: 'Cosmetics (.bbmodel)', icon: Box},
+                {id: 'cosmetics' as const, label: 'Cosmetics', icon: Box},
+                {id: 'features' as const, label: 'Features & Beta', icon: Sparkles},
                 {id: 'support' as const, label: 'Support Inbox', icon: Inbox},
                 {id: 'audit' as const, label: 'Audit Logs', icon: ClipboardList},
                 {id: 'access' as const, label: 'Panel Access', icon: UserPlus},
@@ -1863,7 +1867,10 @@ export function StaffPage() {
               />
             )}
             {section === 'cosmetics' && (
-              <StaffCosmeticsSection onFeedback={setActionFeedback} />
+              <StaffCosmeticsSection actorRole={account.role} onFeedback={setActionFeedback} />
+            )}
+            {section === 'features' && (
+              <StaffFeaturesSection actorRole={account.role} onFeedback={setActionFeedback} />
             )}
           </div>
         </div>
