@@ -25,6 +25,7 @@ import {BbmodelViewer, type BbmodelCameraPreset} from '../components/BbmodelView
 import {DiscordIcon} from '../components/Icons';
 import {MaplePlusBadge} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
+import {SectionBetaTag, useSectionFlag} from '../components/SectionBetaTag';
 import {ExternalLinkType} from '../config/site';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {
@@ -61,7 +62,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
   } = usePlatform();
   const [activeCategory, setActiveCategory] = useState<StoreCategory>('all');
   const [cosmetics, setCosmetics] = useState<StoreCosmeticDto[]>([]);
-  const [betaEnabledFromApi, setBetaEnabledFromApi] = useState<boolean | null>(null);
+  const [cosmeticsEnabledFromApi, setCosmeticsEnabledFromApi] = useState<boolean | null>(null);
   const [loadingCosmetics, setLoadingCosmetics] = useState(true);
 
   const [inspectCosmetic, setInspectCosmetic] = useState<StoreCosmeticDto | null>(null);
@@ -80,21 +81,31 @@ export function StorePage({onExternalAction}: StorePageProps) {
   const discountState = getActiveShardsDiscount();
 
   const tebexEnabled = Boolean(capabilities.tebexCheckoutConfigured);
-  const betaCap = capabilities.featureFlags?.beta_cosmetics_showcase;
-  const cosmeticsBetaEnabled =
-    betaCap !== undefined ? Boolean(betaCap.enabled) : Boolean(betaEnabledFromApi);
-  const cosmeticsIsBeta = betaCap ? betaCap.isBeta : true;
+  const cosmeticsFlag = useSectionFlag('beta_cosmetics_showcase');
+  const bundlesFlag = useSectionFlag('section_store_bundles');
+  const maplePlusFlag = useSectionFlag('feature_maple_plus');
+
+  const cosmeticsEnabled =
+    capabilities.featureFlags && capabilities.featureFlags.beta_cosmetics_showcase !== undefined
+      ? cosmeticsFlag.isVisible
+      : cosmeticsEnabledFromApi !== false;
 
   const loadCosmetics = useCallback(async () => {
     setLoadingCosmetics(true);
     try {
-      const res = await mapleApiRequest<{cosmetics?: StoreCosmeticDto[]; betaEnabled?: boolean}>(
-        '/api/v1/store/cosmetics',
-      );
+      const res = await mapleApiRequest<{
+        cosmetics?: StoreCosmeticDto[];
+        enabled?: boolean;
+        betaEnabled?: boolean;
+      }>('/api/v1/store/cosmetics');
       if (res.ok) {
-        if (typeof res.data.betaEnabled === 'boolean') {
-          setBetaEnabledFromApi(res.data.betaEnabled);
-        }
+        const apiEnabled =
+          typeof res.data.enabled === 'boolean'
+            ? res.data.enabled
+            : typeof res.data.betaEnabled === 'boolean'
+              ? res.data.betaEnabled
+              : true;
+        setCosmeticsEnabledFromApi(apiEnabled);
         setCosmetics(Array.isArray(res.data.cosmetics) ? res.data.cosmetics : []);
       }
     } finally {
@@ -104,7 +115,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
 
   useEffect(() => {
     void loadCosmetics();
-  }, [loadCosmetics, betaCap?.enabled]);
+  }, [loadCosmetics, cosmeticsFlag.isVisible]);
 
   useEffect(() => {
     if (!inspectCosmetic) return;
@@ -252,13 +263,15 @@ export function StorePage({onExternalAction}: StorePageProps) {
   };
 
   const visibleCosmetics =
-    !cosmeticsBetaEnabled || activeCategory === 'shards'
+    !cosmeticsEnabled || activeCategory === 'shards'
       ? []
       : activeCategory === 'all'
         ? cosmetics
         : cosmetics.filter((item) => item.category === activeCategory);
 
-  const showBundles = !cosmeticsBetaEnabled || activeCategory === 'all' || activeCategory === 'shards';
+  const showBundles =
+    bundlesFlag.isVisible &&
+    (!cosmeticsEnabled || activeCategory === 'all' || activeCategory === 'shards');
 
   return (
     <section className="py-12 sm:py-16">
@@ -277,12 +290,6 @@ export function StorePage({onExternalAction}: StorePageProps) {
 
             <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-[#C99B83]">
               <span>{tebexEnabled ? 'Tebex Checkout Active' : 'Store Catalog Live'}</span>
-              {cosmeticsBetaEnabled && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>Interactive 3D Cosmetics</span>
-                </>
-              )}
             </div>
           </div>
 
@@ -293,33 +300,32 @@ export function StorePage({onExternalAction}: StorePageProps) {
                   <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Maple Store</span>
                 </p>
-                {cosmeticsBetaEnabled && cosmeticsIsBeta && (
-                  <span className="rounded-md bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-amber-800 dark:bg-amber-400/20 dark:text-amber-300">
-                    3D Cosmetics Beta
-                  </span>
-                )}
+                {cosmeticsFlag.isBeta && <SectionBetaTag flagKey="beta_cosmetics_showcase" />}
               </div>
               <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-slate-950 text-balance sm:text-4xl dark:text-white">
-                {cosmeticsBetaEnabled
-                  ? 'Maple Client Store & 3D Cosmetics.'
+                {cosmeticsEnabled
+                  ? 'Maple Client Store & Cosmetics.'
                   : "Maple Client Store & Maple Leaf's."}
               </h1>
               <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base dark:text-[#F4D9CA]">
-                {cosmeticsBetaEnabled
-                  ? "Inspect custom 3D cosmetics from every angle, unlock designs using Maple Leaf's, or top up securely through Tebex checkout."
+                {cosmeticsEnabled
+                  ? "Browse custom cosmetics, unlock designs using Maple Leaf's, or top up bundles securely through Tebex checkout."
                   : "Top up Maple Leaf's bundles or subscribe to Maple+ securely through Tebex checkout."}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={openMaplePlusModal}
-                className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/12 px-4 py-2.5 text-xs font-bold text-amber-800 shadow-xs transition-colors hover:bg-amber-500/20 dark:border-amber-400/40 dark:bg-amber-500/18 dark:text-amber-200 dark:hover:bg-amber-500/28"
-              >
-                <MaplePlusBadge sizeClassName="h-6 w-6" />
-                <span>{account?.maplePlusActive ? 'Maple+ Active' : 'Subscribe to Maple+'}</span>
-              </button>
+              {maplePlusFlag.isVisible && (
+                <button
+                  type="button"
+                  onClick={openMaplePlusModal}
+                  className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/12 px-4 py-2.5 text-xs font-bold text-amber-800 shadow-xs transition-colors hover:bg-amber-500/20 dark:border-amber-400/40 dark:bg-amber-500/18 dark:text-amber-200 dark:hover:bg-amber-500/28"
+                >
+                  <MaplePlusBadge sizeClassName="h-6 w-6" />
+                  <span>{account?.maplePlusActive ? 'Maple+ Active' : 'Subscribe to Maple+'}</span>
+                  <SectionBetaTag flagKey="feature_maple_plus" />
+                </button>
+              )}
 
               <button
                 type="button"
@@ -420,8 +426,8 @@ export function StorePage({onExternalAction}: StorePageProps) {
           </div>
         )}
 
-        {/* Interactive Category Tabs (only shown when 3D Cosmetics beta feature is enabled by admin) */}
-        {cosmeticsBetaEnabled && (
+        {/* Store Category Tabs */}
+        {cosmeticsEnabled && (
           <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
             <div
               role="tablist"
@@ -449,22 +455,24 @@ export function StorePage({onExternalAction}: StorePageProps) {
               })}
             </div>
 
-            <p className="text-xs text-slate-500 dark:text-[#C99B83]">
-              Drag any 3D cosmetic preview or open Inspect 3D for studio angles
-            </p>
+            {cosmetics.length > 0 && (
+              <p className="text-xs text-slate-500 dark:text-[#C99B83]">
+                Drag any preview to rotate or click Inspect for studio angles
+              </p>
+            )}
           </div>
         )}
 
-        {/* Live DB-Backed 3D Cosmetics Showcase (only when admin activates beta feature) */}
-        {cosmeticsBetaEnabled && activeCategory !== 'shards' && (
+        {/* Store Cosmetics Showcase */}
+        {cosmeticsEnabled && activeCategory !== 'shards' && (
           <div className="mt-6" data-testid="store-cosmetics-section">
             {loadingCosmetics ? (
               <div className="rounded-2xl border border-slate-900/10 bg-white/80 p-8 text-center text-xs text-slate-500 dark:border-white/10 dark:bg-[#1E0C04]/80 dark:text-[#C99B83]">
-                Loading 3D cosmetics catalog…
+                Loading store cosmetics…
               </div>
             ) : visibleCosmetics.length === 0 ? (
               <div className="rounded-2xl border border-slate-900/10 bg-white/80 p-8 text-center text-xs text-slate-500 dark:border-white/10 dark:bg-[#1E0C04]/80 dark:text-[#C99B83]">
-                No cosmetics have been published by Maple administrators yet.
+                No cosmetics have been published yet.
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -486,7 +494,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
                       className={`flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-900/10 bg-white/95 shadow-xs transition-colors hover:border-[#E25303]/45 dark:bg-gradient-to-br ${darkAccent}`}
                     >
                       <div>
-                        {/* Interactive 3D Cosmetic Showcase Viewport */}
+                        {/* Cosmetic Preview Viewport */}
                         <div className="relative border-b border-slate-900/10 bg-gradient-to-b from-slate-100 to-slate-200 dark:border-white/10 dark:from-[#1f1f24] dark:to-[#131317]">
                           <BbmodelViewer
                             model={item.bbmodel}
@@ -503,11 +511,11 @@ export function StorePage({onExternalAction}: StorePageProps) {
                           <button
                             type="button"
                             onClick={() => setInspectCosmetic(item)}
-                            aria-label={`Inspect ${item.name} in 3D`}
+                            aria-label={`Inspect ${item.name}`}
                             className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-md border border-white/15 bg-slate-950/75 px-2.5 py-1 text-[10px] font-semibold text-white transition-colors hover:bg-[#E25303]"
                           >
                             <Maximize2 className="h-3 w-3" aria-hidden="true" />
-                            <span>Inspect 3D</span>
+                            <span>Inspect</span>
                           </button>
                         </div>
 
@@ -580,9 +588,12 @@ export function StorePage({onExternalAction}: StorePageProps) {
           <div className="mt-10">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/10 pb-3 dark:border-white/10">
               <div>
-                <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
-                  Maple Leaf&apos;s Tiers
-                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
+                    Maple Leaf&apos;s Tiers
+                  </h2>
+                  <SectionBetaTag flagKey="section_store_bundles" />
+                </div>
                 <p className="text-xs text-slate-600 dark:text-[#E8C5B3]">
                   Launch discount schedule: starts at {discountState.activePercent}% OFF · Drops to
                   30% after 3 days and 20% after 6 days
@@ -711,7 +722,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
         )}
       </div>
 
-      {/* Studio 3D Cosmetic Inspector Modal */}
+      {/* Studio Cosmetic Inspector Modal */}
       {inspectCosmetic && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4"
@@ -744,7 +755,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
               </div>
               <button
                 type="button"
-                aria-label="Close 3D inspector"
+                aria-label="Close cosmetic inspector"
                 onClick={() => setInspectCosmetic(null)}
                 className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-950 dark:text-[#C99B83] dark:hover:bg-[#381402] dark:hover:text-white"
               >

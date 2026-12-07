@@ -15,6 +15,7 @@ import type {
   SupportKbCategoryDto,
 } from '../../types/support';
 import {formatShortDate, MAPLE_SUPPORT_LOGO_URL} from './SupportBadges';
+import {SectionBetaTag} from '../SectionBetaTag';
 
 interface HelpCenterHomeProps {
   config: PublicSupportConfig | null;
@@ -88,6 +89,7 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
               className="h-5 w-5 rounded-md object-cover"
             />
             <span>Maple Help Center</span>
+            <SectionBetaTag flagKey="feature_support_center" />
           </div>
           <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl dark:text-[#F5F3F1]">
             How can Maple Support help you today?

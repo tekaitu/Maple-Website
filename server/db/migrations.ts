@@ -2370,6 +2370,23 @@ const MIGRATIONS_AFTER_0005: MigrationDefinitionWithTxFlag[] = [
       await ensurePlatformFeatureFlagsSchema(tx);
     },
   },
+  {
+    version: '0021',
+    name: 'website_sections_and_feature_beta_selector',
+    noTransaction: true,
+    run: async (tx) => {
+      await ensurePlatformFeatureFlagsSchema(tx);
+      await upgradeCosmeticsFlagAndSeedSections(tx);
+    },
+  },
+  {
+    version: '0022',
+    name: 'clean_cosmetics_section_metadata',
+    noTransaction: true,
+    run: async (tx) => {
+      await cleanCosmeticsSectionMetadata(tx);
+    },
+  },
 ];
 
 async function removeSeededSampleCosmetics(exec: SqlExecutor): Promise<void> {
@@ -2408,6 +2425,162 @@ async function ensureCosmeticCatalogSchema(exec: SqlExecutor): Promise<void> {
   );
 }
 
+const DEFAULT_WEBSITE_SECTIONS_AND_FEATURES: Array<{
+  key: string;
+  label: string;
+  description: string;
+  buttonLabel: string;
+  targetPath: string;
+  kind: 'section' | 'feature';
+  sortOrder: number;
+  isBeta: boolean;
+  isEnabled: boolean;
+}> = [
+  {
+    key: 'beta_cosmetics_showcase',
+    label: 'Store · Cosmetics',
+    description: 'Show admin-published cosmetics inside the Maple Store (/store).',
+    buttonLabel: 'Cosmetics',
+    targetPath: '/store',
+    kind: 'section',
+    sortOrder: 10,
+    isBeta: false,
+    isEnabled: true,
+  },
+  {
+    key: 'section_store_bundles',
+    label: "Store · Maple Leaf's",
+    description: "Display Maple Leaf's bundles and staged launch discount schedule on the Store page.",
+    buttonLabel: "Maple Leaf's",
+    targetPath: '/store',
+    kind: 'section',
+    sortOrder: 20,
+    isBeta: false,
+    isEnabled: true,
+  },
+  {
+    key: 'section_mods',
+    label: 'Mod Integration',
+    description: 'Home page mod marquee displaying integrated performance and PvP mods.',
+    buttonLabel: 'Mods',
+    targetPath: '/#mods',
+    kind: 'section',
+    sortOrder: 30,
+    isBeta: false,
+    isEnabled: true,
+  },
+  {
+    key: 'section_performance',
+    label: 'FPS Performance Benchmarks',
+    description: 'Home page FPS showdown and hardware benchmark comparisons.',
+    buttonLabel: 'Performance',
+    targetPath: '/#performance',
+    kind: 'section',
+    sortOrder: 40,
+    isBeta: false,
+    isEnabled: true,
+  },
+  {
+    key: 'section_launcher',
+    label: 'Maple Launcher Preview',
+    description: 'Interactive Maple Launcher preview section showcasing profiles and themes.',
+    buttonLabel: 'Launcher',
+    targetPath: '/#launcher',
+    kind: 'section',
+    sortOrder: 50,
+    isBeta: false,
+    isEnabled: true,
+  },
+  {
+    key: 'section_features',
+    label: 'Core Client Features',
+    description: 'Home page Core Features grid covering speed, HUD, mod menu, and updates.',
+    buttonLabel: 'Features',
+    targetPath: '/#features',
+    kind: 'section',
+    sortOrder: 60,
+    isBeta: false,
+    isEnabled: true,
+  },
+  {
+    key: 'section_showcase',
+    label: 'HUD & Client Interface',
+    description: 'Home page full-screen client interface preview section.',
+    buttonLabel: 'Interface',
+    targetPath: '/#showcase',
+    kind: 'section',
+    sortOrder: 70,
+    isBeta: false,
+    isEnabled: true,
+  },
+  {
+    key: 'section_downloads',
+    label: 'Downloads Section',
+    description: 'Windows & Linux installer download cards on the home page.',
+    buttonLabel: 'Downloads',
+    targetPath: '/#download',
+    kind: 'section',
+    sortOrder: 80,
+    isBeta: true,
+    isEnabled: true,
+  },
+  {
+    key: 'section_discord',
+    label: 'Discord Community',
+    description: 'Community Discord server widget and live roster section.',
+    buttonLabel: 'Discord',
+    targetPath: '/#discord',
+    kind: 'section',
+    sortOrder: 90,
+    isBeta: false,
+    isEnabled: true,
+  },
+  {
+    key: 'section_faq',
+    label: 'FAQ Section',
+    description: 'Frequently asked questions accordion section on the home page.',
+    buttonLabel: 'FAQ',
+    targetPath: '/#faq',
+    kind: 'section',
+    sortOrder: 100,
+    isBeta: false,
+    isEnabled: true,
+  },
+  {
+    key: 'feature_maple_plus',
+    label: 'Maple+ Membership',
+    description: 'Maple+ supporter membership badge, perks modal, and Tebex subscription flow.',
+    buttonLabel: 'Maple+',
+    targetPath: '/store',
+    kind: 'feature',
+    sortOrder: 110,
+    isBeta: false,
+    isEnabled: true,
+  },
+  {
+    key: 'feature_support_center',
+    label: 'Support Help Center',
+    description: 'Knowledge base, support ticket wizard, and help portal under /support.',
+    buttonLabel: 'Support',
+    targetPath: '/support',
+    kind: 'feature',
+    sortOrder: 120,
+    isBeta: false,
+    isEnabled: true,
+  },
+  {
+    key: 'feature_launcher_sync',
+    label: 'Launcher & Account Sync',
+    description: 'Account linking and entitlement sync between Microsoft, Discord, and Maple Launcher.',
+    buttonLabel: 'Account Sync',
+    targetPath: '/account',
+    kind: 'feature',
+    sortOrder: 130,
+    isBeta: false,
+    isEnabled: true,
+  },
+];
+
 async function ensurePlatformFeatureFlagsSchema(exec: SqlExecutor): Promise<void> {
   await exec.execute(
     `CREATE TABLE IF NOT EXISTS platform_feature_flags (
@@ -2416,6 +2589,8 @@ async function ensurePlatformFeatureFlagsSchema(exec: SqlExecutor): Promise<void
       description TEXT NOT NULL,
       button_label TEXT NOT NULL DEFAULT '',
       target_path TEXT NOT NULL DEFAULT '/store',
+      kind TEXT NOT NULL DEFAULT 'section',
+      sort_order INTEGER NOT NULL DEFAULT 50,
       is_beta INTEGER NOT NULL DEFAULT 1,
       is_enabled INTEGER NOT NULL DEFAULT 0,
       is_system INTEGER NOT NULL DEFAULT 1,
@@ -2426,20 +2601,73 @@ async function ensurePlatformFeatureFlagsSchema(exec: SqlExecutor): Promise<void
     )`,
   );
 
+  await ensureTableColumns(exec, 'platform_feature_flags', [
+    {name: 'kind', ddl: `kind TEXT NOT NULL DEFAULT 'section'`},
+    {name: 'sort_order', ddl: `sort_order INTEGER NOT NULL DEFAULT 50`},
+  ]);
+
+  const nowIso = new Date().toISOString();
+  for (const item of DEFAULT_WEBSITE_SECTIONS_AND_FEATURES) {
+    await exec.execute(
+      `INSERT INTO platform_feature_flags (
+         key, label, description, button_label, target_path, kind, sort_order,
+         is_beta, is_enabled, is_system, updated_by_user_id, updated_by_handle,
+         created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, NULL, NULL, $10, $10)
+       ON CONFLICT (key) DO NOTHING`,
+      [
+        item.key,
+        item.label,
+        item.description,
+        item.buttonLabel,
+        item.targetPath,
+        item.kind,
+        item.sortOrder,
+        item.isBeta ? 1 : 0,
+        item.isEnabled ? 1 : 0,
+        nowIso,
+      ],
+    );
+  }
+}
+
+async function upgradeCosmeticsFlagAndSeedSections(exec: SqlExecutor): Promise<void> {
   const nowIso = new Date().toISOString();
   await exec.execute(
-    `INSERT INTO platform_feature_flags (
-       key, label, description, button_label, target_path,
-       is_beta, is_enabled, is_system, updated_by_user_id, updated_by_handle,
-       created_at, updated_at
-     ) VALUES ($1, $2, $3, $4, $5, 1, 0, 1, NULL, NULL, $6, $6)
-     ON CONFLICT (key) DO NOTHING`,
+    `UPDATE platform_feature_flags
+     SET label = $1,
+         description = $2,
+         button_label = $3,
+         kind = 'section',
+         sort_order = 10,
+         is_beta = CASE WHEN updated_by_user_id IS NULL THEN 0 ELSE is_beta END,
+         is_enabled = CASE WHEN updated_by_user_id IS NULL THEN 1 ELSE is_enabled END,
+         updated_at = $4
+     WHERE key = 'beta_cosmetics_showcase'
+       AND (label = '3D Cosmetics Showcase' OR updated_by_user_id IS NULL)`,
     [
-      'beta_cosmetics_showcase',
-      '3D Cosmetics Showcase',
-      'Activates the live 3D Cosmetics showcase on Store and Home plus the public Beta Cosmetics button for all visitors. Turn off to hide cosmetics while preparing models in Staff Panel.',
-      '3D Cosmetics',
-      '/store',
+      'Store · Cosmetics',
+      'Show admin-published cosmetics inside the Maple Store (/store).',
+      'Cosmetics',
+      nowIso,
+    ],
+  );
+}
+
+async function cleanCosmeticsSectionMetadata(exec: SqlExecutor): Promise<void> {
+  const nowIso = new Date().toISOString();
+  await exec.execute(
+    `UPDATE platform_feature_flags
+     SET label = $1,
+         description = $2,
+         button_label = $3,
+         is_beta = CASE WHEN label = '3D Cosmetics Showcase' THEN 0 ELSE is_beta END,
+         updated_at = $4
+     WHERE key = 'beta_cosmetics_showcase'`,
+    [
+      'Store · Cosmetics',
+      'Show admin-published cosmetics inside the Maple Store (/store).',
+      'Cosmetics',
       nowIso,
     ],
   );

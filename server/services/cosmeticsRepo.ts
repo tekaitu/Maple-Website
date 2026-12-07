@@ -551,7 +551,7 @@ export async function purchaseStoreCosmeticWithShards(
         -cosmetic.priceShards,
         newBalance,
         cosmetic.id,
-        `Unlocked ${cosmetic.name} (3D cosmetic)`,
+        `Unlocked ${cosmetic.name} (Store cosmetic)`,
         nowIso,
       ],
     );

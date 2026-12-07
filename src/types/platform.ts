@@ -162,9 +162,12 @@ export interface OwnedCosmeticRecord {
   grantedAtIso: string;
 }
 
+export type FeatureFlagKind = 'section' | 'feature';
+
 export interface PublicFeatureMapEntry {
   enabled: boolean;
   isBeta: boolean;
+  kind?: FeatureFlagKind;
 }
 
 export interface PublicFeatureButtonDto {
@@ -172,6 +175,7 @@ export interface PublicFeatureButtonDto {
   label: string;
   buttonLabel: string;
   targetPath: string;
+  kind?: FeatureFlagKind;
   isBeta: boolean;
 }
 
@@ -181,6 +185,8 @@ export interface PlatformFeatureFlagDto {
   description: string;
   buttonLabel: string;
   targetPath: string;
+  kind: FeatureFlagKind;
+  sortOrder: number;
   isBeta: boolean;
   isEnabled: boolean;
   isSystem: boolean;

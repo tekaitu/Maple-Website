@@ -681,7 +681,7 @@ export function StaffPage() {
                 {id: 'players' as const, label: 'Players', icon: Users},
                 {id: 'punishments' as const, label: 'Punishments', icon: Gavel},
                 {id: 'cosmetics' as const, label: 'Cosmetics', icon: Box},
-                {id: 'features' as const, label: 'Features & Beta', icon: Sparkles},
+                {id: 'features' as const, label: 'Sections & Beta', icon: Sparkles},
                 {id: 'support' as const, label: 'Support Inbox', icon: Inbox},
                 {id: 'audit' as const, label: 'Audit Logs', icon: ClipboardList},
                 {id: 'access' as const, label: 'Panel Access', icon: UserPlus},
@@ -1867,7 +1867,11 @@ export function StaffPage() {
               />
             )}
             {section === 'cosmetics' && (
-              <StaffCosmeticsSection actorRole={account.role} onFeedback={setActionFeedback} />
+              <StaffCosmeticsSection
+                actorRole={account.role}
+                onFeedback={setActionFeedback}
+                onOpenFeaturesTab={() => setSection('features')}
+              />
             )}
             {section === 'features' && (
               <StaffFeaturesSection actorRole={account.role} onFeedback={setActionFeedback} />

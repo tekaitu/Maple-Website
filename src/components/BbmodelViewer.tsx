@@ -596,7 +596,7 @@ interface BbmodelViewerProps {
 
 export function BbmodelViewer({
   model,
-  title = '3D Cosmetic Model',
+  title = 'Cosmetic Model',
   interactive = true,
   autoRotate = true,
   viewPreset = 'threeQuarter',
@@ -883,7 +883,7 @@ export function BbmodelViewer({
         className={`flex flex-col items-center justify-center rounded-xl border border-slate-900/10 bg-slate-100 p-4 text-center text-xs text-slate-600 dark:border-white/10 dark:bg-[#18181c] dark:text-slate-300 ${className}`}
       >
         <p className="font-semibold text-slate-900 dark:text-white">{title}</p>
-        <p className="mt-1">3D Cosmetic Preview</p>
+        <p className="mt-1">Cosmetic Preview</p>
       </div>
     );
   }
@@ -893,7 +893,7 @@ export function BbmodelViewer({
       <div
         ref={mountRef}
         data-testid="bbmodel-canvas-mount"
-        aria-label={`Interactive 3D preview of ${title}`}
+        aria-label={`Interactive preview of ${title}`}
         className="h-full w-full"
       />
       {interactive && showControlsHint && (

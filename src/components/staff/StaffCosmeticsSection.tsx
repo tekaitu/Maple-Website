@@ -28,17 +28,23 @@ import {MapleShardIcon} from '../MapleShardIcon';
 interface StaffCosmeticsSectionProps {
   actorRole: MapleUserRole;
   onFeedback: (feedback: {ok: boolean; text: string} | null) => void;
+  onOpenFeaturesTab?: () => void;
 }
 
-export function StaffCosmeticsSection({actorRole, onFeedback}: StaffCosmeticsSectionProps) {
+export function StaffCosmeticsSection({
+  actorRole,
+  onFeedback,
+  onOpenFeaturesTab,
+}: StaffCosmeticsSectionProps) {
   const {capabilities, refreshSession} = usePlatform();
   const [cosmetics, setCosmetics] = useState<StoreCosmeticDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [togglingBeta, setTogglingBeta] = useState(false);
 
-  const cosmeticsBetaState = capabilities.featureFlags?.beta_cosmetics_showcase;
-  const cosmeticsBetaEnabled = Boolean(cosmeticsBetaState?.enabled);
+  const cosmeticsSectionState = capabilities.featureFlags?.beta_cosmetics_showcase;
+  const cosmeticsSectionEnabled = cosmeticsSectionState ? cosmeticsSectionState.enabled : true;
+  const cosmeticsSectionIsBeta = Boolean(cosmeticsSectionState?.isBeta);
   const canToggleBeta = actorRole === 'admin' || actorRole === 'staff';
 
   // Upload / Edit Form State
@@ -255,7 +261,7 @@ export function StaffCosmeticsSection({actorRole, onFeedback}: StaffCosmeticsSec
     setTogglingBeta(true);
     onFeedback(null);
     try {
-      const nextEnabled = !cosmeticsBetaEnabled;
+      const nextEnabled = !cosmeticsSectionEnabled;
       const res = await mapleApiRequest<{feature?: {isEnabled: boolean}}>(
         '/api/v1/staff/features/beta_cosmetics_showcase',
         {
@@ -264,15 +270,15 @@ export function StaffCosmeticsSection({actorRole, onFeedback}: StaffCosmeticsSec
         },
       );
       if (!res.ok) {
-        onFeedback({ok: false, text: res.data.error ?? 'Could not update Beta Cosmetics visibility.'});
+        onFeedback({ok: false, text: res.data.error ?? 'Could not update Store Cosmetics visibility.'});
         return;
       }
       await refreshSession();
       onFeedback({
         ok: true,
         text: nextEnabled
-          ? '3D Cosmetics Beta is now ACTIVE — every visitor can see published cosmetics and the feature button.'
-          : '3D Cosmetics Beta has been turned OFF and hidden from all visitors.',
+          ? 'Store Cosmetics are now visible to all visitors inside /store.'
+          : 'Store Cosmetics have been hidden from visitors.',
       });
     } finally {
       setTogglingBeta(false);
@@ -283,62 +289,79 @@ export function StaffCosmeticsSection({actorRole, onFeedback}: StaffCosmeticsSec
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E25303]/25 bg-white/95 p-4 dark:border-white/12 dark:bg-[#2E1001]/90">
         <div className="flex items-start gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#E25303]/12 text-[#E25303] dark:bg-amber-400/15 dark:text-amber-300">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#FFF3EC] text-[#E25303] dark:bg-[#160701] dark:text-[#F09A5A]">
             <Sparkles className="h-4 w-4" aria-hidden="true" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-xs font-extrabold text-slate-950 dark:text-white">
-                Public Beta Feature: 3D Cosmetics Showcase
+                Store · Cosmetics Section
               </p>
               <span
                 className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
-                  cosmeticsBetaEnabled
-                    ? 'bg-emerald-600 text-white'
+                  cosmeticsSectionEnabled
+                    ? 'bg-emerald-600/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
                     : 'bg-slate-200 text-slate-700 dark:bg-white/10 dark:text-[#C99B83]'
                 }`}
               >
-                {cosmeticsBetaEnabled ? 'Active for Everyone' : 'Off · Hidden'}
+                {cosmeticsSectionEnabled ? 'Active in Store' : 'Hidden'}
               </span>
+              {cosmeticsSectionIsBeta && (
+                <span className="rounded-md border border-[#E25303]/30 bg-[#FFF3EC] px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[#C74602] dark:border-[#F09A5A]/35 dark:bg-[#160701] dark:text-[#F09A5A]">
+                  Beta
+                </span>
+              )}
             </div>
             <p className="mt-0.5 text-[11px] text-slate-600 dark:text-[#E8C5B3]">
-              {cosmeticsBetaEnabled
-                ? 'Published cosmetics below are live on Home & /store for all visitors.'
-                : 'Turn this ON when ready so everyone sees the Beta button and published 3D cosmetics.'}
+              {cosmeticsSectionEnabled
+                ? 'Published cosmetics below appear directly inside /store for players.'
+                : 'Store cosmetics are currently hidden from visitors.'}
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          data-testid="toggle-cosmetics-beta-quick"
-          disabled={togglingBeta || !canToggleBeta}
-          onClick={() => void handleToggleBetaShowcase()}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors disabled:opacity-50 ${
-            cosmeticsBetaEnabled
-              ? 'border border-red-500/35 bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-950/45 dark:text-red-300'
-              : 'bg-[#E25303] text-white hover:bg-[#C74602] dark:bg-white dark:text-black'
-          }`}
-        >
-          <Power className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>
-            {togglingBeta
-              ? 'Updating…'
-              : cosmeticsBetaEnabled
-                ? 'Turn Off Feature'
-                : 'Activate Beta for Everyone'}
-          </span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenFeaturesTab && (
+            <button
+              type="button"
+              onClick={onOpenFeaturesTab}
+              className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#160701] dark:text-[#F4D9CA]"
+            >
+              Sections &amp; Beta
+            </button>
+          )}
+
+          <button
+            type="button"
+            data-testid="toggle-cosmetics-beta-quick"
+            disabled={togglingBeta || !canToggleBeta}
+            onClick={() => void handleToggleBetaShowcase()}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors disabled:opacity-50 ${
+              cosmeticsSectionEnabled
+                ? 'border border-red-500/35 bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-950/45 dark:text-red-300'
+                : 'bg-[#E25303] text-white hover:bg-[#C74602] dark:bg-white dark:text-black'
+            }`}
+          >
+            <Power className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>
+              {togglingBeta
+                ? 'Updating…'
+                : cosmeticsSectionEnabled
+                  ? 'Hide from Store'
+                  : 'Show in Store'}
+            </span>
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-display text-base font-extrabold text-slate-950 dark:text-white">
-            Store 3D Cosmetics (.bbmodel)
+            Store Cosmetics
           </h2>
           <p className="text-xs text-slate-600 dark:text-[#E8C5B3]">
-            Upload Blockbench <code className="font-mono">.bbmodel</code> files, preview the 3D mesh
-            live, and set Maple Leaf&apos;s price &amp; description shown on the Store.
+            Upload cosmetic <code className="font-mono">.bbmodel</code> assets, preview their real
+            colors live, and set the Maple Leaf&apos;s price &amp; description shown in the Store.
           </p>
         </div>
 
@@ -356,7 +379,7 @@ export function StaffCosmeticsSection({actorRole, onFeedback}: StaffCosmeticsSec
           className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-white dark:text-black"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{showForm ? 'Cancel' : 'Upload .bbmodel Cosmetic'}</span>
+          <span>{showForm ? 'Cancel' : 'Upload Cosmetic'}</span>
         </button>
       </div>
 
@@ -369,7 +392,7 @@ export function StaffCosmeticsSection({actorRole, onFeedback}: StaffCosmeticsSec
           <div className="space-y-3 lg:col-span-5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wide text-[#E25303] dark:text-[#FFB58A]">
-                3D .bbmodel Preview
+                Cosmetic Preview
               </span>
               {bbmodelFilename && (
                 <span className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
@@ -594,11 +617,11 @@ export function StaffCosmeticsSection({actorRole, onFeedback}: StaffCosmeticsSec
       {/* Cosmetics Catalog List */}
       {loading ? (
         <div className="rounded-xl border border-slate-900/10 bg-white/95 p-8 text-center text-xs text-slate-500 dark:border-white/12 dark:bg-[#2E1001]/90 dark:text-[#C99B83]">
-          Loading .bbmodel cosmetics…
+          Loading store cosmetics…
         </div>
       ) : cosmetics.length === 0 ? (
         <div className="rounded-xl border border-slate-900/10 bg-white/95 p-8 text-center text-xs text-slate-500 dark:border-white/12 dark:bg-[#2E1001]/90 dark:text-[#C99B83]">
-          No cosmetics uploaded yet. Click &ldquo;Upload .bbmodel Cosmetic&rdquo; to add one.
+          No cosmetics uploaded yet. Click &ldquo;Upload Cosmetic&rdquo; to add one.
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">

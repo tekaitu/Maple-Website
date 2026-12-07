@@ -11,6 +11,7 @@ import {
   updateStoreCosmetic,
 } from '../services/cosmeticsRepo.ts';
 import {
+  bulkUpdateFeatureFlags,
   COSMETICS_SHOWCASE_FLAG_KEY,
   createFeatureFlag,
   deleteFeatureFlag,
@@ -59,13 +60,13 @@ export function registerCosmeticsRoutes(
   function requireFeatureAdmin(req: AuthedRequest, res: Response, next: NextFunction): void {
     const role = req.mapleSession?.account.role;
     if (role !== 'admin' && role !== 'staff') {
-      res.status(403).json({error: 'Admin or Staff authorization required to toggle platform features.'});
+      res.status(403).json({error: 'Admin or Staff authorization required to update sections or features.'});
       return;
     }
     next();
   }
 
-  // Public feature visibility endpoint for all guests & logged-in players
+  // Public feature visibility & section beta state for all guests & logged-in players
   app.get('/api/v1/features', async (_req: Request, res: Response) => {
     try {
       const state = await getPublicFeatureState(db);
@@ -76,16 +77,16 @@ export function registerCosmeticsRoutes(
     }
   });
 
-  // Public storefront cosmetics endpoint (strictly gated by DB beta_cosmetics_showcase flag)
+  // Public storefront cosmetics endpoint (part of Store, controlled by Store · Cosmetics flag)
   app.get('/api/v1/store/cosmetics', async (_req: Request, res: Response) => {
     try {
-      const betaEnabled = await isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY);
-      if (!betaEnabled) {
-        res.json({cosmetics: [], betaEnabled: false});
+      const cosmeticsEnabled = await isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY);
+      if (!cosmeticsEnabled) {
+        res.json({cosmetics: [], enabled: false, betaEnabled: false});
         return;
       }
       const cosmetics = await listStoreCosmetics(db, {includeUnpublished: false});
-      res.json({cosmetics, betaEnabled: true});
+      res.json({cosmetics, enabled: true, betaEnabled: true});
     } catch (error) {
       console.error('Public store cosmetics error:', error);
       res.status(500).json({error: 'Unable to load cosmetics catalog.'});
@@ -99,10 +100,10 @@ export function registerCosmeticsRoutes(
     requireSession,
     async (req: AuthedRequest, res: Response) => {
       try {
-        const betaEnabled = await isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY);
-        if (!betaEnabled) {
+        const cosmeticsEnabled = await isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY);
+        if (!cosmeticsEnabled) {
           res.status(403).json({
-            error: '3D Cosmetics is currently turned off by Maple administrators.',
+            error: 'Store Cosmetics are currently turned off by Maple administrators.',
           });
           return;
         }
@@ -128,7 +129,7 @@ export function registerCosmeticsRoutes(
     },
   );
 
-  // Staff Panel feature flag management
+  // Staff Panel website sections & features management
   app.get(
     '/api/v1/staff/features',
     requireSession,
@@ -139,7 +140,7 @@ export function registerCosmeticsRoutes(
         res.json({features});
       } catch (error) {
         console.error('Staff features list error:', error);
-        res.status(500).json({error: 'Unable to load platform features.'});
+        res.status(500).json({error: 'Unable to load website sections and features.'});
       }
     },
   );
@@ -161,6 +162,8 @@ export function registerCosmeticsRoutes(
             description: typeof body.description === 'string' ? body.description : '',
             buttonLabel: typeof body.buttonLabel === 'string' ? body.buttonLabel : undefined,
             targetPath: typeof body.targetPath === 'string' ? body.targetPath : '/store',
+            kind: body.kind === 'feature' ? 'feature' : 'section',
+            sortOrder: body.sortOrder !== undefined ? Number(body.sortOrder) : undefined,
             isBeta: body.isBeta !== false,
             isEnabled: body.isEnabled === true,
           },
@@ -172,7 +175,39 @@ export function registerCosmeticsRoutes(
         res.status(201).json({feature: result.flag});
       } catch (error) {
         console.error('Staff create feature flag error:', error);
-        res.status(500).json({error: 'Unable to create feature toggle.'});
+        res.status(500).json({error: 'Unable to create entry.'});
+      }
+    },
+  );
+
+  app.patch(
+    '/api/v1/staff/features/bulk',
+    csrfMiddleware,
+    requireSession,
+    requireFeatureAdmin,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const keys = Array.isArray(body.keys)
+          ? body.keys.filter((k): k is string => typeof k === 'string')
+          : [];
+        const result = await bulkUpdateFeatureFlags(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          keys,
+          {
+            ...(typeof body.isBeta === 'boolean' ? {isBeta: body.isBeta} : {}),
+            ...(typeof body.isEnabled === 'boolean' ? {isEnabled: body.isEnabled} : {}),
+          },
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({features: result.updated});
+      } catch (error) {
+        console.error('Staff bulk feature flag error:', error);
+        res.status(500).json({error: 'Unable to update selected sections or features.'});
       }
     },
   );
@@ -194,6 +229,7 @@ export function registerCosmeticsRoutes(
             ...(typeof body.description === 'string' ? {description: body.description} : {}),
             ...(typeof body.buttonLabel === 'string' ? {buttonLabel: body.buttonLabel} : {}),
             ...(typeof body.targetPath === 'string' ? {targetPath: body.targetPath} : {}),
+            ...(body.kind === 'section' || body.kind === 'feature' ? {kind: body.kind} : {}),
             ...(typeof body.isBeta === 'boolean' ? {isBeta: body.isBeta} : {}),
             ...(typeof body.isEnabled === 'boolean' ? {isEnabled: body.isEnabled} : {}),
           },
@@ -205,7 +241,7 @@ export function registerCosmeticsRoutes(
         res.json({feature: result.flag});
       } catch (error) {
         console.error('Staff update feature flag error:', error);
-        res.status(500).json({error: 'Unable to update feature toggle.'});
+        res.status(500).json({error: 'Unable to update section or feature.'});
       }
     },
   );
@@ -229,7 +265,7 @@ export function registerCosmeticsRoutes(
         res.json({ok: true});
       } catch (error) {
         console.error('Staff delete feature flag error:', error);
-        res.status(500).json({error: 'Unable to delete feature toggle.'});
+        res.status(500).json({error: 'Unable to delete entry.'});
       }
     },
   );

@@ -328,7 +328,7 @@ test('Admin-only cosmetics catalog, DB beta feature flag gating & atomic cosmeti
     const addr = server.address() as AddressInfo;
     const baseUrl = `http://127.0.0.1:${addr.port}`;
 
-    // 1. Database starts with ZERO AI-seeded cosmetics and beta_cosmetics_showcase turned OFF
+    // 1. Database starts with ZERO AI-seeded cosmetics and Store Cosmetics visible by default (not Beta)
     const initialCatalogRows = await db.queryAll<{id: string}>(
       `SELECT id FROM store_cosmetic_catalog`,
     );
@@ -338,15 +338,18 @@ test('Admin-only cosmetics catalog, DB beta feature flag gating & atomic cosmeti
     assert.equal(initialPubFeatures.status, 200);
     const initFlags = initialPubFeatures.json.featureFlags as Record<
       string,
-      {enabled: boolean; isBeta: boolean}
+      {enabled: boolean; isBeta: boolean; kind?: string}
     >;
-    assert.equal(initFlags.beta_cosmetics_showcase?.enabled, false);
-    assert.deepEqual(initialPubFeatures.json.publicFeatures, []);
+    assert.equal(initFlags.beta_cosmetics_showcase?.enabled, true);
+    assert.equal(initFlags.beta_cosmetics_showcase?.isBeta, false);
+    assert.equal(initFlags.section_downloads?.enabled, true);
+    assert.equal(initFlags.section_downloads?.isBeta, true);
 
-    const pubListWhileOff = await apiFetch(baseUrl, null, '/api/v1/store/cosmetics');
-    assert.equal(pubListWhileOff.status, 200);
-    assert.equal(pubListWhileOff.json.betaEnabled, false);
-    assert.deepEqual(pubListWhileOff.json.cosmetics, []);
+    const pubListEmpty = await apiFetch(baseUrl, null, '/api/v1/store/cosmetics');
+    assert.equal(pubListEmpty.status, 200);
+    assert.equal(pubListEmpty.json.enabled, true);
+    assert.equal(pubListEmpty.json.betaEnabled, true);
+    assert.deepEqual(pubListEmpty.json.cosmetics, []);
 
     // 2. Register staff admin and normal player
     const staffJar = new CookieJar();
@@ -372,7 +375,7 @@ test('Admin-only cosmetics catalog, DB beta feature flag gating & atomic cosmeti
     assert.equal(playerReg.status, 201);
     const playerId = (playerReg.json.account as {id: string}).id;
 
-    // Non-staff player cannot upload cosmetics or toggle features
+    // Non-staff player cannot upload cosmetics or toggle sections/features
     const forbiddenUpload = await apiFetch(baseUrl, playerJar, '/api/v1/staff/cosmetics', {
       method: 'POST',
       body: JSON.stringify({name: 'Hack', description: 'Nope', priceShards: 10}),
@@ -383,11 +386,17 @@ test('Admin-only cosmetics catalog, DB beta feature flag gating & atomic cosmeti
       baseUrl,
       playerJar,
       '/api/v1/staff/features/beta_cosmetics_showcase',
-      {method: 'PATCH', body: JSON.stringify({isEnabled: true})},
+      {method: 'PATCH', body: JSON.stringify({isEnabled: false})},
     );
     assert.equal(forbiddenToggle.status, 403);
 
-    // 3. Admin uploads two real-color cosmetics
+    const forbiddenBulk = await apiFetch(baseUrl, playerJar, '/api/v1/staff/features/bulk', {
+      method: 'PATCH',
+      body: JSON.stringify({keys: ['beta_cosmetics_showcase'], isBeta: true}),
+    });
+    assert.equal(forbiddenBulk.status, 403);
+
+    // 3. Admin uploads two real-color cosmetics -> immediately visible inside Store cosmetics
     const uploadFoxRes = await apiFetch(baseUrl, staffJar, '/api/v1/staff/cosmetics', {
       method: 'POST',
       body: JSON.stringify({
@@ -436,29 +445,51 @@ test('Admin-only cosmetics catalog, DB beta feature flag gating & atomic cosmeti
       [nowIso, mcUuid],
     );
 
-    // Even when published cosmetics exist in DB, public store & purchase stay blocked while Beta flag is OFF
-    const pubStillOff = await apiFetch(baseUrl, null, '/api/v1/store/cosmetics');
-    assert.equal(pubStillOff.status, 200);
-    assert.equal(pubStillOff.json.betaEnabled, false);
-    assert.deepEqual(pubStillOff.json.cosmetics, []);
+    const pubListVisible = await apiFetch(baseUrl, null, '/api/v1/store/cosmetics');
+    assert.equal(pubListVisible.status, 200);
+    assert.equal(pubListVisible.json.enabled, true);
+    assert.equal((pubListVisible.json.cosmetics as unknown[]).length, 2);
 
-    const buyBlockedOff = await apiFetch(
+    // 4. Admin selects multiple sections as Beta via bulk endpoint & hides/restores Store cosmetics
+    const bulkMarkBeta = await apiFetch(baseUrl, staffJar, '/api/v1/staff/features/bulk', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        keys: ['beta_cosmetics_showcase', 'section_launcher'],
+        isBeta: true,
+      }),
+    });
+    assert.equal(bulkMarkBeta.status, 200);
+
+    const disableCosmetics = await apiFetch(
+      baseUrl,
+      staffJar,
+      '/api/v1/staff/features/beta_cosmetics_showcase',
+      {method: 'PATCH', body: JSON.stringify({isEnabled: false})},
+    );
+    assert.equal(disableCosmetics.status, 200);
+
+    const pubWhileHidden = await apiFetch(baseUrl, null, '/api/v1/store/cosmetics');
+    assert.equal(pubWhileHidden.status, 200);
+    assert.equal(pubWhileHidden.json.enabled, false);
+    assert.deepEqual(pubWhileHidden.json.cosmetics, []);
+
+    const buyBlockedHidden = await apiFetch(
       baseUrl,
       playerJar,
       `/api/v1/store/cosmetics/${encodeURIComponent(foxCosmetic.id)}/purchase`,
       {method: 'POST', body: JSON.stringify({})},
     );
-    assert.equal(buyBlockedOff.status, 403);
+    assert.equal(buyBlockedHidden.status, 403);
 
-    // 4. Admin turns Beta Cosmetics Showcase ON for everyone + lowers fox price to 350
-    const enableBeta = await apiFetch(
+    // Restore Store Cosmetics visibility + lower fox price to 350
+    const restoreCosmetics = await apiFetch(
       baseUrl,
       staffJar,
       '/api/v1/staff/features/beta_cosmetics_showcase',
       {method: 'PATCH', body: JSON.stringify({isEnabled: true})},
     );
-    assert.equal(enableBeta.status, 200);
-    assert.equal((enableBeta.json.feature as {isEnabled: boolean}).isEnabled, true);
+    assert.equal(restoreCosmetics.status, 200);
+    assert.equal((restoreCosmetics.json.feature as {isEnabled: boolean}).isEnabled, true);
 
     const patchRes = await apiFetch(
       baseUrl,
@@ -475,22 +506,21 @@ test('Admin-only cosmetics catalog, DB beta feature flag gating & atomic cosmeti
     assert.equal(patchRes.status, 200);
     assert.equal((patchRes.json.cosmetic as {priceShards: number}).priceShards, 350);
 
-    // Now EVERY guest sees the active feature CTA in /api/v1/features & /api/v1/auth/me + DB cosmetics
+    // Verify /api/v1/features reflects bulk Beta selections & emits zero main-menu CTA buttons
     const guestFeatures = await apiFetch(baseUrl, null, '/api/v1/features');
     assert.equal(guestFeatures.status, 200);
-    const guestButtons = guestFeatures.json.publicFeatures as Array<{
-      key: string;
-      buttonLabel: string;
-      isBeta: boolean;
-    }>;
-    assert.equal(guestButtons.length, 1);
-    assert.equal(guestButtons[0].key, 'beta_cosmetics_showcase');
-    assert.equal(guestButtons[0].buttonLabel, '3D Cosmetics');
-    assert.equal(guestButtons[0].isBeta, true);
+    assert.deepEqual(guestFeatures.json.publicFeatures, []);
+    const guestMap = guestFeatures.json.featureFlags as Record<
+      string,
+      {enabled: boolean; isBeta: boolean; kind?: string}
+    >;
+    assert.equal(guestMap.beta_cosmetics_showcase?.enabled, true);
+    assert.equal(guestMap.beta_cosmetics_showcase?.isBeta, true);
+    assert.equal(guestMap.section_launcher?.isBeta, true);
 
     const pubListOn = await apiFetch(baseUrl, null, '/api/v1/store/cosmetics');
     assert.equal(pubListOn.status, 200);
-    assert.equal(pubListOn.json.betaEnabled, true);
+    assert.equal(pubListOn.json.enabled, true);
     const pubItems = pubListOn.json.cosmetics as Array<Record<string, unknown>>;
     assert.equal(pubItems.length, 2);
 
@@ -504,14 +534,14 @@ test('Admin-only cosmetics catalog, DB beta feature flag gating & atomic cosmeti
     assert.equal(buyOk.status, 200);
     assert.equal(buyOk.json.newBalance, 50);
 
-    // Verify ledger description does not expose .bbmodel to player
+    // Verify ledger description does not expose .bbmodel or redundant 3D label to player
     const ledgerRow = await db.queryOne<{description: string}>(
       `SELECT description FROM minecraft_shards_ledger WHERE minecraft_uuid = $1 AND reference_id = $2`,
       [mcUuid, foxCosmetic.id],
     );
     assert.ok(ledgerRow);
     assert.equal(ledgerRow.description.includes('.bbmodel'), false);
-    assert.ok(ledgerRow.description.includes('(3D cosmetic)'));
+    assert.ok(ledgerRow.description.includes('(Store cosmetic)'));
 
     // Duplicate unlock returns 409
     const buyDup = await apiFetch(
@@ -531,7 +561,7 @@ test('Admin-only cosmetics catalog, DB beta feature flag gating & atomic cosmeti
     );
     assert.equal(buyPoor.status, 400);
 
-    // Verify /api/v1/auth/me exposes ownedCosmetics + publicBetaFeatures
+    // Verify /api/v1/auth/me exposes ownedCosmetics + updated featureFlags and zero publicBetaFeatures buttons
     const meRes = await apiFetch(baseUrl, playerJar, '/api/v1/auth/me');
     assert.equal(meRes.status, 200);
     const meAccount = meRes.json.account as {
@@ -545,14 +575,15 @@ test('Admin-only cosmetics catalog, DB beta feature flag gating & atomic cosmeti
     assert.equal(meAccount.shardsBalance, 50);
     assert.ok(meAccount.ownedCosmetics.some((c) => c.cosmeticId === foxCosmetic.id));
     assert.equal(meCaps.featureFlags.beta_cosmetics_showcase?.enabled, true);
-    assert.equal(meCaps.publicBetaFeatures.length, 1);
+    assert.equal(meCaps.featureFlags.beta_cosmetics_showcase?.isBeta, true);
+    assert.deepEqual(meCaps.publicBetaFeatures, []);
 
-    // 6. Custom feature button creation + system flag delete protection
+    // 6. Custom section creation + system flag delete protection
     const createCustomFlag = await apiFetch(baseUrl, staffJar, '/api/v1/staff/features', {
       method: 'POST',
       body: JSON.stringify({
+        kind: 'section',
         label: 'Replay Studio',
-        buttonLabel: 'Replay Beta',
         targetPath: '/#features',
         description: 'Preview upcoming clip tools.',
         isBeta: true,
@@ -560,7 +591,8 @@ test('Admin-only cosmetics catalog, DB beta feature flag gating & atomic cosmeti
       }),
     });
     assert.equal(createCustomFlag.status, 201);
-    const customFlagKey = (createCustomFlag.json.feature as {key: string}).key;
+    const customFlag = createCustomFlag.json.feature as {key: string; kind: string};
+    assert.equal(customFlag.kind, 'section');
 
     const delSystemBlocked = await apiFetch(
       baseUrl,
@@ -573,12 +605,12 @@ test('Admin-only cosmetics catalog, DB beta feature flag gating & atomic cosmeti
     const delCustomOk = await apiFetch(
       baseUrl,
       staffJar,
-      `/api/v1/staff/features/${encodeURIComponent(customFlagKey)}`,
+      `/api/v1/staff/features/${encodeURIComponent(customFlag.key)}`,
       {method: 'DELETE', body: JSON.stringify({})},
     );
     assert.equal(delCustomOk.status, 200);
 
-    // 7. Admin turns Beta Cosmetics Showcase OFF -> immediately hidden again for everyone
+    // 7. Admin turns Store Cosmetics OFF -> immediately hidden again for everyone
     const disableBeta = await apiFetch(
       baseUrl,
       staffJar,
@@ -588,7 +620,7 @@ test('Admin-only cosmetics catalog, DB beta feature flag gating & atomic cosmeti
     assert.equal(disableBeta.status, 200);
 
     const pubListAfterOff = await apiFetch(baseUrl, null, '/api/v1/store/cosmetics');
-    assert.equal(pubListAfterOff.json.betaEnabled, false);
+    assert.equal(pubListAfterOff.json.enabled, false);
     assert.deepEqual(pubListAfterOff.json.cosmetics, []);
 
     const delFox = await apiFetch(

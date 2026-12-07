@@ -3,6 +3,7 @@ import {useState} from 'react';
 import {siteConfig} from '../config/site';
 import {MapleLogo} from './CirrusLogo';
 import {Reveal} from './Reveal';
+import {SectionBetaTag, useSectionFlag} from './SectionBetaTag';
 
 type LauncherTab = 'Home' | 'Versions' | 'Browse' | 'Stats';
 
@@ -20,8 +21,11 @@ const LAUNCHER_MOD_TILES = [
 ];
 
 export function LauncherSection() {
+  const {isVisible} = useSectionFlag('section_launcher');
   const [activeTab, setActiveTab] = useState<LauncherTab>('Home');
   const [launched, setLaunched] = useState(false);
+
+  if (!isVisible) return null;
 
   const handleLaunchClick = () => {
     setLaunched(true);
@@ -33,6 +37,9 @@ export function LauncherSection() {
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <Reveal>
           <div className="mx-auto max-w-2xl text-center">
+            <div className="mb-2 flex justify-center">
+              <SectionBetaTag flagKey="section_launcher" />
+            </div>
             <h2 className="font-display text-4xl font-light tracking-tight text-slate-900 sm:text-5xl text-balance dark:text-white">
               The Perfect{' '}
               <span className="font-extrabold text-slate-950 dark:text-white">Launcher</span>

@@ -5,6 +5,7 @@ import {ExternalLinkType, siteConfig} from '../config/site';
 import {ActionLink} from './ActionLink';
 import {DiscordIcon} from './Icons';
 import {Reveal} from './Reveal';
+import {SectionBetaTag, useSectionFlag} from './SectionBetaTag';
 
 interface DiscordSectionProps {
   onExternalAction: (type: ExternalLinkType) => void;
@@ -35,6 +36,7 @@ interface DiscordWidgetData {
 type WidgetViewMode = 'embed' | 'native';
 
 export function DiscordSection({onExternalAction}: DiscordSectionProps) {
+  const {isVisible} = useSectionFlag('section_discord');
   const guildId = siteConfig.links.discordGuildId;
   const [widgetData, setWidgetData] = useState<DiscordWidgetData | null>(null);
   const [viewMode, setViewMode] = useState<WidgetViewMode>('embed');
@@ -58,6 +60,8 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
     return () => controller.abort();
   }, [guildId]);
 
+  if (!isVisible) return null;
+
   const inviteUrl = siteConfig.links.discord ?? widgetData?.instant_invite ?? null;
 
   return (
@@ -68,6 +72,7 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
             <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#E25303] dark:text-[#F09A5A]">
               <DiscordIcon className="h-4 w-4" />
               <span>Community</span>
+              <SectionBetaTag flagKey="section_discord" />
             </div>
 
             <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
