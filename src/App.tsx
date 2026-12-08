@@ -9,6 +9,7 @@ import {MaplePlusModal} from './components/MaplePlusModal';
 import {Navbar} from './components/Navbar';
 import {ScrollProgressBar} from './components/ScrollProgressBar';
 import {ShardsModal} from './components/ShardsModal';
+import {resolveLinkPreviewForPath} from './config/linkPreview';
 import {ExternalLinkType} from './config/site';
 import {AccessibilityProvider, useAccessibility} from './context/AccessibilityContext';
 import {PlatformProvider, usePlatform} from './context/PlatformContext';
@@ -63,64 +64,36 @@ function PlatformShell() {
   }, []);
 
   useEffect(() => {
-    const pageMeta: Record<
-      typeof route.page,
-      {title: string; canonicalPath: string; robots: string}
-    > = {
-      home: {
-        title: 'Maple Client — Built for Maximum FPS',
-        canonicalPath: '/',
-        robots: 'index, follow',
-      },
-      store: {
-        title: 'Store (Coming Soon) — Maple Client',
-        canonicalPath: '/store',
-        robots: 'index, follow',
-      },
-      support: {
-        title:
-          route.supportView === 'agent'
-            ? 'Agent Workspace — Maple Support'
-            : route.supportView === 'admin'
-              ? 'Support Admin — Maple Support'
-              : route.supportView === 'new_request'
-                ? 'Submit a Request — Maple Support'
-                : 'Maple Support — Help Center',
-        canonicalPath: '/support',
-        robots:
-          route.supportView === 'agent' || route.supportView === 'admin'
-            ? 'noindex, nofollow'
-            : 'index, follow',
-      },
-      account: {
-        title: 'Maple Account — Maple Client',
-        canonicalPath: '/account',
-        robots: 'index, follow',
-      },
-      staff: isStaff
-        ? {
-            title: 'Panel — Maple Client',
-            canonicalPath: '/staff',
-            robots: 'noindex, nofollow',
-          }
-        : {
-            title: 'Page Not Found — Maple Client',
-            canonicalPath: '/',
-            robots: 'noindex, nofollow',
-          },
+    const preview = resolveLinkPreviewForPath(window.location.pathname);
+    const isDeniedStaffRoute = route.page === 'staff' && !isStaff;
+    const title = isDeniedStaffRoute ? 'Page Not Found — Maple Client' : preview.title;
+    const robots = isDeniedStaffRoute ? 'noindex, nofollow' : preview.robots;
+    const origin = window.location.origin;
+    const canonicalUrl = `${origin}${isDeniedStaffRoute ? '/' : preview.canonicalPath}`;
+    const imageUrl = `${origin}${preview.imagePath}`;
+
+    document.title = title;
+
+    const setMetaContent = (selector: string, content: string) => {
+      const el = document.querySelector<HTMLMetaElement>(selector);
+      if (el) el.content = content;
     };
-    const meta = pageMeta[route.page];
-    document.title = meta.title;
 
     const canonicalEl = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    if (canonicalEl) {
-      canonicalEl.href = `https://mapleclient.net${meta.canonicalPath}`;
-    }
-    const robotsEl = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
-    if (robotsEl) {
-      robotsEl.content = meta.robots;
-    }
-  }, [route.page, isStaff]);
+    if (canonicalEl) canonicalEl.href = canonicalUrl;
+
+    setMetaContent('meta[name="robots"]', robots);
+    setMetaContent('meta[name="description"]', preview.description);
+    setMetaContent('meta[property="og:url"]', canonicalUrl);
+    setMetaContent('meta[property="og:title"]', title);
+    setMetaContent('meta[property="og:description"]', preview.description);
+    setMetaContent('meta[property="og:image"]', imageUrl);
+    setMetaContent('meta[property="og:image:alt"]', preview.imageAlt);
+    setMetaContent('meta[name="twitter:title"]', title);
+    setMetaContent('meta[name="twitter:description"]', preview.description);
+    setMetaContent('meta[name="twitter:image"]', imageUrl);
+    setMetaContent('meta[name="twitter:image:alt"]', preview.imageAlt);
+  }, [route.page, route.supportView, route.accountTab, isStaff]);
 
   return (
     <MotionConfig reducedMotion={settings.reducedMotion ? 'always' : 'user'}>

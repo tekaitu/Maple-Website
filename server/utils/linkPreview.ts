@@ -1,0 +1,137 @@
+import type {Request} from 'express';
+import {
+  LINK_PREVIEW_TEMPLATE,
+  resolveLinkPreviewForPath,
+} from '../../src/config/linkPreview.ts';
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function resolveRequestOrigin(req: Request, fallbackOrigin: string): string {
+  const rawHost =
+    (typeof req.headers['x-forwarded-host'] === 'string'
+      ? req.headers['x-forwarded-host'].split(',')[0]
+      : undefined) ?? req.get('host');
+  const rawProto =
+    (typeof req.headers['x-forwarded-proto'] === 'string'
+      ? req.headers['x-forwarded-proto'].split(',')[0]
+      : undefined) ?? req.protocol;
+
+  const cleanHost = rawHost?.trim().replace(/[^a-zA-Z0-9.:-]/g, '');
+  if (!cleanHost) {
+    return fallbackOrigin.replace(/\/+$/, '');
+  }
+
+  const isLocalHost =
+    cleanHost.startsWith('localhost') ||
+    cleanHost.startsWith('127.0.0.1') ||
+    cleanHost.startsWith('0.0.0.0');
+  const proto = rawProto === 'http' || isLocalHost ? (rawProto || 'http') : 'https';
+  return `${proto}://${cleanHost}`;
+}
+
+function replaceMetaByName(html: string, name: string, content: string): string {
+  const escaped = escapeHtmlAttr(content);
+  const pattern = new RegExp(
+    `<meta\\b[^>]*\\bname=["']${name}["'][^>]*>`,
+    'i',
+  );
+  const replacement = `<meta name="${name}" content="${escaped}" />`;
+  if (pattern.test(html)) {
+    return html.replace(pattern, replacement);
+  }
+  return html.replace('</head>', `    ${replacement}\n  </head>`);
+}
+
+function replaceMetaByProperty(html: string, property: string, content: string): string {
+  const escaped = escapeHtmlAttr(content);
+  const pattern = new RegExp(
+    `<meta\\b[^>]*\\bproperty=["']${property}["'][^>]*>`,
+    'i',
+  );
+  const replacement = `<meta property="${property}" content="${escaped}" />`;
+  if (pattern.test(html)) {
+    return html.replace(pattern, replacement);
+  }
+  return html.replace('</head>', `    ${replacement}\n  </head>`);
+}
+
+function replaceCanonicalLink(html: string, href: string): string {
+  const escaped = escapeHtmlAttr(href);
+  const pattern = /<link\b[^>]*\brel=["']canonical["'][^>]*>/i;
+  const replacement = `<link rel="canonical" href="${escaped}" />`;
+  if (pattern.test(html)) {
+    return html.replace(pattern, replacement);
+  }
+  return html.replace('</head>', `    ${replacement}\n  </head>`);
+}
+
+export function injectLinkPreviewIntoHtml(
+  html: string,
+  req: Request,
+  fallbackOrigin = LINK_PREVIEW_TEMPLATE.defaultOrigin,
+): string {
+  const origin = resolveRequestOrigin(req, fallbackOrigin);
+  const preview = resolveLinkPreviewForPath(req.path);
+  const canonicalUrl = `${origin}${preview.canonicalPath}`;
+  const imageUrl = `${origin}${preview.imagePath}`;
+
+  let result = html.replace(
+    /<title>[\s\S]*?<\/title>/i,
+    `<title>${escapeHtmlAttr(preview.title)}</title>`,
+  );
+
+  result = replaceMetaByName(result, 'description', preview.description);
+  result = replaceMetaByName(result, 'robots', preview.robots);
+  result = replaceMetaByName(result, 'theme-color', LINK_PREVIEW_TEMPLATE.themeColor);
+  result = replaceCanonicalLink(result, canonicalUrl);
+
+  result = replaceMetaByProperty(result, 'og:type', 'website');
+  result = replaceMetaByProperty(result, 'og:site_name', LINK_PREVIEW_TEMPLATE.siteName);
+  result = replaceMetaByProperty(result, 'og:url', canonicalUrl);
+  result = replaceMetaByProperty(result, 'og:title', preview.title);
+  result = replaceMetaByProperty(result, 'og:description', preview.description);
+  result = replaceMetaByProperty(result, 'og:image', imageUrl);
+  result = replaceMetaByProperty(result, 'og:image:type', preview.imageType);
+  result = replaceMetaByProperty(result, 'og:image:width', String(preview.imageWidth));
+  result = replaceMetaByProperty(result, 'og:image:height', String(preview.imageHeight));
+  result = replaceMetaByProperty(result, 'og:image:alt', preview.imageAlt);
+
+  result = replaceMetaByName(result, 'twitter:card', LINK_PREVIEW_TEMPLATE.twitterCard);
+  result = replaceMetaByName(result, 'twitter:title', preview.title);
+  result = replaceMetaByName(result, 'twitter:description', preview.description);
+  result = replaceMetaByName(result, 'twitter:image', imageUrl);
+  result = replaceMetaByName(result, 'twitter:image:alt', preview.imageAlt);
+
+  const jsonLd = JSON.stringify(
+    {
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      name: LINK_PREVIEW_TEMPLATE.siteName,
+      url: `${origin}/`,
+      image: `${origin}${LINK_PREVIEW_TEMPLATE.defaultImage.path}`,
+      applicationCategory: 'GameApplication',
+      operatingSystem: 'Windows 10, Windows 11',
+      description: LINK_PREVIEW_TEMPLATE.routes.home.description,
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'USD',
+      },
+    },
+    null,
+    6,
+  ).replace(/</g, '\\u003c');
+
+  result = result.replace(
+    /<script type="application\/ld\+json">[\s\S]*?<\/script>/i,
+    `<script type="application/ld+json">\n${jsonLd}\n    </script>`,
+  );
+
+  return result;
+}

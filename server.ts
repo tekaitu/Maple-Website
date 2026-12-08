@@ -1,9 +1,11 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import 'dotenv/config';
 import express from 'express';
 import type {Express} from 'express';
 import {createMapleApiApp} from './server/app.ts';
+import {injectLinkPreviewIntoHtml} from './server/utils/linkPreview.ts';
 import type {ServerConfig} from './server/config/env.ts';
 import type {MapleDatabase} from './server/db/client.ts';
 import type {MailerHooks} from './server/routes/authRoutes.ts';
@@ -43,18 +45,64 @@ export async function createMapleApp(options: CreateMapleAppOptions = {}): Promi
   });
 
   if (!options.skipFrontend) {
+    const isHtmlPageRequest = (reqPath: string): boolean =>
+      !reqPath.startsWith('/api/') &&
+      !reqPath.startsWith('/.well-known/') &&
+      !reqPath.startsWith('/src/') &&
+      !reqPath.startsWith('/assets/') &&
+      !reqPath.startsWith('/@') &&
+      !reqPath.startsWith('/node_modules/') &&
+      !/\.[a-z0-9]+$/i.test(reqPath);
+
     if (!config.isProduction) {
       const {createServer: createViteServer} = await import('vite');
       const vite = await createViteServer({
         server: {middlewareMode: true, hmr: false},
         appType: 'spa',
       });
+      const indexPath = path.resolve(process.cwd(), 'index.html');
+      app.use(async (req, res, next) => {
+        if (req.method !== 'GET' || !isHtmlPageRequest(req.path)) {
+          next();
+          return;
+        }
+        try {
+          const template = await fs.readFile(indexPath, 'utf8');
+          const transformed = await vite.transformIndexHtml(req.originalUrl, template);
+          const html = injectLinkPreviewIntoHtml(transformed, req, config.appUrl);
+          res
+            .status(200)
+            .set({
+              'Content-Type': 'text/html; charset=utf-8',
+              'Cache-Control': 'no-cache',
+            })
+            .send(html);
+        } catch (err) {
+          vite.ssrFixStacktrace(err as Error);
+          next(err);
+        }
+      });
       app.use(vite.middlewares);
     } else {
       const distDir = path.resolve(process.cwd(), 'dist');
+      let cachedDistHtml: string | null = null;
       app.use(express.static(distDir, {index: false}));
-      app.get(/^\/(?!api\/|\.well-known\/).*$/, (_req, res) => {
-        res.sendFile(path.join(distDir, 'index.html'));
+      app.get(/^\/(?!api\/|\.well-known\/).*$/, async (req, res, next) => {
+        try {
+          if (!cachedDistHtml) {
+            cachedDistHtml = await fs.readFile(path.join(distDir, 'index.html'), 'utf8');
+          }
+          const html = injectLinkPreviewIntoHtml(cachedDistHtml, req, config.appUrl);
+          res
+            .status(200)
+            .set({
+              'Content-Type': 'text/html; charset=utf-8',
+              'Cache-Control': 'no-cache',
+            })
+            .send(html);
+        } catch (err) {
+          next(err);
+        }
       });
     }
   }
