@@ -112,20 +112,3 @@ export function buildPath(
   if (page === 'staff') return '/staff';
   return accountTab === 'overview' ? '/account' : `/account/${accountTab}`;
 }
-
-export function parseInternalTargetPath(rawPath: string): {
-  page: PageRoute;
-  accountTab: AccountSubPage;
-  hash: string;
-} {
-  const safe = rawPath.startsWith('/') && !rawPath.startsWith('//') ? rawPath : '/store';
-  const hashIdx = safe.indexOf('#');
-  const pathname = hashIdx >= 0 ? safe.slice(0, hashIdx) || '/' : safe;
-  const hash = hashIdx >= 0 ? safe.slice(hashIdx) : '';
-  const parsed = parseLocation(pathname, hash);
-  return {
-    page: parsed.page,
-    accountTab: parsed.accountTab,
-    hash: parsed.hash,
-  };
-}

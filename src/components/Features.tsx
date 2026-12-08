@@ -3,7 +3,6 @@ import {motion, useReducedMotion} from 'motion/react';
 import {Gauge, LayoutGrid, Sliders, Layers, Monitor, RefreshCw} from 'lucide-react';
 import {FEATURES} from '../config/site';
 import {Reveal} from './Reveal';
-import {SectionBetaTag, useSectionFlag} from './SectionBetaTag';
 
 const FEATURE_ICONS: Record<string, ComponentType<{className?: string}>> = {
   performance: Gauge,
@@ -51,10 +50,7 @@ const FEATURE_DARK_ACCENTS: Record<
 };
 
 export function Features() {
-  const {isVisible} = useSectionFlag('section_features');
   const shouldReduceMotion = useReducedMotion();
-
-  if (!isVisible) return null;
 
   return (
     <section
@@ -64,12 +60,9 @@ export function Features() {
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <Reveal>
           <div className="max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-sm font-semibold text-[#E25303] dark:text-[#F09A5A]">
-                Core Features
-              </p>
-              <SectionBetaTag flagKey="section_features" />
-            </div>
+            <p className="text-sm font-semibold text-[#E25303] dark:text-[#F09A5A]">
+              Core Features
+            </p>
             <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
               Built for speed, clarity, and control.
             </h2>

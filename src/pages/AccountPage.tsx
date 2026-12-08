@@ -1602,7 +1602,7 @@ export function AccountPage() {
                   </h3>
                   {!account.ownedCosmetics || account.ownedCosmetics.length === 0 ? (
                     <p className="mt-2 text-xs text-slate-500 dark:text-[#A5A09B]">
-                      No cosmetics unlocked yet. Visit the Maple Store when cosmetics are active to unlock designs with Maple Leaf&apos;s.
+                      No cosmetics unlocked yet. Cosmetic purchases remain preview-only until store launch.
                     </p>
                   ) : (
                     <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">

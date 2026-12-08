@@ -17,7 +17,6 @@ import type {OAuthProviderOverrides} from './routes/oauthRoutes.ts';
 import {registerStaffAndSupportRoutes} from './routes/staffAndSupportRoutes.ts';
 import type {SupportMailerHooks} from './routes/staffAndSupportRoutes.ts';
 import {registerSupportPlatformRoutes} from './routes/supportPlatformRoutes.ts';
-import {registerCosmeticsRoutes} from './routes/cosmeticsRoutes.ts';
 import {registerTebexRoutes} from './routes/tebexRoutes.ts';
 import type {TebexRawBodyRequest} from './routes/tebexRoutes.ts';
 import type {SupportMailerDispatchHooks} from './services/supportRepo.ts';
@@ -64,13 +63,12 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     },
   });
   const isLargeJsonUploadPath = (req: express.Request): boolean => {
-    if (req.method !== 'POST' && req.method !== 'PUT' && req.method !== 'PATCH') return false;
+    if (req.method !== 'POST' && req.method !== 'PUT') return false;
     if (req.path === '/api/v1/support/attachments') return true;
     if (req.path === '/api/v1/support/admin/icons') return true;
     if (req.path === '/api/v1/staff/punishments') return true;
     if (req.path === '/api/v1/discord/bot/punishments') return true;
     if (req.path === '/api/v1/client/punishments') return true;
-    if (req.path === '/api/v1/staff/cosmetics' || req.path.startsWith('/api/v1/staff/cosmetics/')) return true;
     if (/^\/api\/v1\/staff\/punishments\/[^/]+\/evidences$/.test(req.path)) return true;
     return false;
   };
@@ -101,8 +99,8 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
       microsoftOAuthConfigured: config.microsoft.configured,
       microsoftSecretFormatWarning: config.microsoft.secretFormatLooksLikeId,
       emailDeliveryConfigured: config.email.configured,
-      tebexCheckoutConfigured: Boolean(config.tebex?.configured),
-      tebexWebhookConfigured: Boolean(config.tebex?.webhookConfigured),
+      tebexCheckoutConfigured: config.tebex.configured,
+      tebexWebhookConfigured: config.tebex.webhookConfigured,
     });
   });
 
@@ -151,11 +149,6 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     db,
     csrfMiddleware,
     minecraftFetch: options.minecraftFetch,
-  });
-  registerCosmeticsRoutes(app, {
-    config,
-    db,
-    csrfMiddleware,
   });
 
   return {app, config, db};

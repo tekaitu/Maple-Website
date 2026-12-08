@@ -25,7 +25,7 @@ export function MapleLogo({size = 'md', className = ''}: MapleLogoProps) {
       <img
         src={siteConfig.assets.logoMark}
         alt="Maple Client logo"
-        className="h-full w-full scale-[1.15] object-contain select-none"
+        className="h-full w-full scale-[1.52] object-contain select-none"
         draggable={false}
       />
     </span>

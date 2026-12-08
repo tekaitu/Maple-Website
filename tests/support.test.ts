@@ -1533,7 +1533,7 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
 
       for (const html of [replyDispatch.html, previewHtml]) {
         // 1. Uses real Maple logo asset centered directly on the header without a square box
-        assert.match(html, /<img[^>]+src="http:\/\/127\.0\.0\.1:3000\/assets\/aistudio\/logobg_a53fe904\.png"[^>]*margin:0 auto/);
+        assert.match(html, /<img[^>]+src="http:\/\/127\.0\.0\.1:3000\/assets\/aistudio\/cirrus-logo\.png"[^>]*margin:0 auto/);
         assert.doesNotMatch(html, /background-color:#2A1208|border:1px solid #5B2912/i);
         assert.doesNotMatch(html, />\s*M\s*<\/div>/);
         assert.ok(html.includes('max-width:480px'), 'Reply email must use compact 480px layout');
@@ -1563,7 +1563,7 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
         assert.equal(html.split('Line one of the fix.').length - 1, 1);
 
         // 3. Correct outer section ordering (above -> gray box -> below -> security, with no buttons)
-        const idxLogo = html.indexOf('/assets/aistudio/logobg_a53fe904.png');
+        const idxLogo = html.indexOf('/assets/aistudio/cirrus-logo.png');
         const idxSubject = html.indexOf('<h1');
         const idxGreeting = html.indexOf('Hello <strong');
         const idxNotice = html.indexOf('You have a new reply on your ticket');
@@ -1689,7 +1689,7 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
       assert.ok(directBox[1].includes('DirectMod'));
       assert.ok(directBox[1].includes('Appeals Team'));
       assert.ok(directBox[1].indexOf('Direct line 1') < directBox[1].indexOf('DirectMod'));
-      assert.ok(directHtml.includes('/assets/aistudio/logobg_a53fe904.png'));
+      assert.ok(directHtml.includes('/assets/aistudio/cirrus-logo.png'));
       assert.ok(directHtml.includes('max-width:480px'));
       assert.doesNotMatch(directHtml, /View Ticket in Maple Support|Button not working/i);
       assert.doesNotMatch(directHtml, /background-color:#2A1208|border:1px solid #5B2912/i);

@@ -6,7 +6,6 @@ import {ActionLink} from './ActionLink';
 import {WindowsIcon, LinuxIcon, DiscordIcon} from './Icons';
 import {TiltCard} from './TiltCard';
 import {Reveal} from './Reveal';
-import {SectionBetaTag, useSectionFlag} from './SectionBetaTag';
 
 const BETA_DOWNLOAD_NOTICE =
   'Beta Tester access required — apply in Discord #support to unlock downloads.';
@@ -16,7 +15,6 @@ interface DownloadSectionProps {
 }
 
 export function DownloadSection({onExternalAction}: DownloadSectionProps) {
-  const {isVisible} = useSectionFlag('section_downloads');
   const [latestReleaseTag, setLatestReleaseTag] = useState<string | null>(null);
   const [assetName, setAssetName] = useState<string | null>(null);
 
@@ -33,19 +31,14 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
     return () => controller.abort();
   }, []);
 
-  if (!isVisible) return null;
-
   return (
     <section id="download" className="py-20 sm:py-24">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <Reveal>
           <div className="max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-sm font-semibold text-[#E25303] dark:text-[#F09A5A]">
-                Download
-              </p>
-              <SectionBetaTag flagKey="section_downloads" />
-            </div>
+            <p className="text-sm font-semibold text-[#E25303] dark:text-[#F09A5A]">
+              Download
+            </p>
             <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
               Get the latest Maple Client release.
             </h2>

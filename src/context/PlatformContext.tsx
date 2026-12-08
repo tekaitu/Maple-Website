@@ -24,8 +24,9 @@ import {
   MaplePlusPlanId,
   PlatformCapabilities,
   ShardsTransaction,
-  SupportAccessContext,
+  SupportAccessSummary,
   SupportTicketRecord,
+  TebexCheckoutSessionStatus,
 } from '../types/platform';
 
 export interface BackendActionNotice {
@@ -56,16 +57,6 @@ export interface SupportSubmitResult {
   emailDelivered?: boolean;
 }
 
-export interface CheckoutStartResult {
-  ok: boolean;
-  checkoutUrl?: string;
-  sessionId?: string;
-  basketIdent?: string;
-  productId?: string;
-  error?: string;
-  message?: string;
-}
-
 interface PlatformContextValue {
   route: ParsedRoute;
   navigate: (page: PageRoute, accountTab?: AccountSubPage, hash?: string, query?: string) => void;
@@ -76,17 +67,27 @@ interface PlatformContextValue {
   maplePlusModalOpen: boolean;
   openMaplePlusModal: () => void;
   closeMaplePlusModal: () => void;
-  startStoreCheckout: (productId: string) => Promise<CheckoutStartResult>;
-  subscribeToMaplePlus: (planId: MaplePlusPlanId) => Promise<CheckoutStartResult>;
+  startStoreCheckout: (productId: string) => Promise<{
+    ok: boolean;
+    checkoutUrl?: string;
+    sessionId?: string;
+    error?: string;
+  }>;
+  getCheckoutSessionStatus: (sessionId: string) => Promise<{
+    ok: boolean;
+    session?: TebexCheckoutSessionStatus;
+    error?: string;
+  }>;
+  subscribeToMaplePlus: (planId: MaplePlusPlanId) => Promise<AuthResult>;
   account: MapleAccount | null;
-  supportAccess: SupportAccessContext;
+  supportAccess: SupportAccessSummary;
   isLoadingAuth: boolean;
   capabilities: PlatformCapabilities;
   hasLegacyLocalAccounts: boolean;
   dismissLegacyNotice: () => void;
   transactions: ShardsTransaction[];
   gifts: GiftRecord[];
-  refreshSession: () => Promise<void>;
+  refreshSession: () => Promise<MapleAccount | null>;
   loginWithEmail: (email: string, password: string) => Promise<AuthResult>;
   registerWithEmail: (input: {
     handle?: string;
@@ -102,24 +103,18 @@ interface PlatformContextValue {
     newPassword: string;
     email?: string;
   }) => Promise<AuthResult>;
-  changeAccountEmail: (input: {
-    newEmail: string;
-    currentPassword?: string;
-  }) => Promise<AuthResult>;
-  deleteOwnAccount: (input: {
-    confirmText: string;
-    currentPassword?: string;
-  }) => Promise<AuthResult>;
-  completeMapleAccount: (input: {
-    handle?: string;
-    email?: string;
-    password: string;
-  }) => Promise<AuthResult>;
-  claimLegacyEntitlements: () => Promise<AuthResult>;
-  equipCosmetic: (cosmeticId: string, equipped: boolean) => Promise<AuthResult>;
   signOut: () => Promise<void>;
   signOutOtherSessions: () => Promise<AuthResult>;
   updateAccountHandle: (nextHandle: string) => Promise<AuthResult>;
+  changeAccountEmail: (input: {newEmail: string; currentPassword?: string}) => Promise<AuthResult>;
+  deleteOwnAccount: (input: {confirmText: string; currentPassword?: string}) => Promise<AuthResult>;
+  completeMapleAccount: (input: {
+    handle?: string;
+    email?: string;
+    password?: string;
+  }) => Promise<AuthResult>;
+  claimLegacyEntitlements: () => Promise<AuthResult>;
+  equipCosmetic: (cosmeticId: string, equipped: boolean) => Promise<AuthResult>;
   startOAuthFlow: (provider: 'discord' | 'microsoft', mode: 'login' | 'link') => Promise<AuthResult>;
   unlinkDiscord: () => Promise<AuthResult>;
   unlinkMinecraft: () => Promise<AuthResult>;
@@ -145,6 +140,16 @@ interface PlatformContextValue {
 const LEGACY_ACCOUNTS_KEY = 'maple_player_accounts_v2';
 const LEGACY_ACTIVE_KEY = 'maple_active_account_id_v2';
 
+const DEFAULT_SUPPORT_ACCESS: SupportAccessSummary = {
+  isSupportStaff: false,
+  isAdminPanelEligible: false,
+  roleSlug: null,
+  roleName: null,
+  teamId: null,
+  availability: 'offline',
+  permissions: [],
+};
+
 const DEFAULT_CAPABILITIES: PlatformCapabilities = {
   discordOAuthConfigured: false,
   discordAutoJoinConfigured: false,
@@ -157,21 +162,6 @@ const DEFAULT_CAPABILITIES: PlatformCapabilities = {
   tebexCheckoutConfigured: false,
   tebexWebhookConfigured: false,
   tebexProductAvailability: {},
-  featureFlags: {},
-  publicBetaFeatures: [],
-};
-
-const DEFAULT_SUPPORT_ACCESS: SupportAccessContext = {
-  isSupportStaff: false,
-  isAdminPanelEligible: false,
-  roleSlug: null,
-  roleName: null,
-  teamId: null,
-  teamName: null,
-  availability: null,
-  avatarIconId: null,
-  avatarIconUrl: null,
-  permissions: [],
 };
 
 const PlatformContext = createContext<PlatformContextValue | null>(null);
@@ -235,7 +225,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
   const [shardsModalOpen, setShardsModalOpen] = useState<boolean>(() => isShardsLegacyPath());
   const [maplePlusModalOpen, setMaplePlusModalOpen] = useState<boolean>(false);
   const [account, setAccount] = useState<MapleAccount | null>(null);
-  const [supportAccess, setSupportAccess] = useState<SupportAccessContext>(DEFAULT_SUPPORT_ACCESS);
+  const [supportAccess, setSupportAccess] = useState<SupportAccessSummary>(DEFAULT_SUPPORT_ACCESS);
   const [transactions, setTransactions] = useState<ShardsTransaction[]>([]);
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
   const [capabilities, setCapabilities] = useState<PlatformCapabilities>(DEFAULT_CAPABILITIES);
@@ -249,24 +239,28 @@ export function PlatformProvider({children}: {children: ReactNode}) {
   const openMaplePlusModal = useCallback(() => setMaplePlusModalOpen(true), []);
   const closeMaplePlusModal = useCallback(() => setMaplePlusModalOpen(false), []);
 
-  const refreshSession = useCallback(async () => {
+  const refreshSession = useCallback(async (): Promise<MapleAccount | null> => {
     try {
       const res = await mapleApiRequest<{
         account: MapleAccount | null;
-        supportAccess?: SupportAccessContext;
+        supportAccess?: SupportAccessSummary;
         transactions?: ShardsTransaction[];
         capabilities?: PlatformCapabilities;
       }>('/api/v1/auth/me');
       if (res.ok) {
-        setAccount(res.data.account ?? null);
+        const nextAccount = res.data.account ?? null;
+        setAccount(nextAccount);
         setSupportAccess(res.data.supportAccess ?? DEFAULT_SUPPORT_ACCESS);
         setTransactions(Array.isArray(res.data.transactions) ? res.data.transactions : []);
         if (res.data.capabilities) {
           setCapabilities(res.data.capabilities);
         }
+        return nextAccount;
       }
+      return null;
     } catch {
       // Keep current state if transient network issue
+      return null;
     } finally {
       setIsLoadingAuth(false);
     }
@@ -338,13 +332,12 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     }
 
     setRoute(parseLocation(nextPath, hash));
-
     if (hash) {
       window.setTimeout(() => {
         smoothScrollToHash(hash, 72);
-      }, 50);
+      }, 60);
     } else {
-      smoothScrollToY(0, 320);
+      smoothScrollToY(0, 280);
     }
   }, []);
 
@@ -478,101 +471,6 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     [],
   );
 
-  const changeAccountEmail = useCallback(
-    async (input: {newEmail: string; currentPassword?: string}): Promise<AuthResult> => {
-      const res = await mapleApiRequest<{
-        account: MapleAccount;
-        emailSent?: boolean;
-        message?: string;
-      }>('/api/v1/account/email', {
-        method: 'PATCH',
-        body: JSON.stringify(input),
-      });
-      if (!res.ok) {
-        return {ok: false, error: res.data.error ?? 'Could not update email address.'};
-      }
-      setAccount(res.data.account);
-      return {
-        ok: true,
-        emailSent: res.data.emailSent,
-        message: res.data.message ?? 'Account email updated.',
-      };
-    },
-    [],
-  );
-
-  const deleteOwnAccount = useCallback(
-    async (input: {confirmText: string; currentPassword?: string}): Promise<AuthResult> => {
-      const res = await mapleApiRequest<{ok: boolean; message?: string}>('/api/v1/account', {
-        method: 'DELETE',
-        body: JSON.stringify(input),
-      });
-      if (!res.ok) {
-        return {ok: false, error: res.data.error ?? 'Could not delete Maple Account.'};
-      }
-      setAccount(null);
-      setSupportAccess(DEFAULT_SUPPORT_ACCESS);
-      setTransactions([]);
-      return {ok: true, message: res.data.message ?? 'Your Maple Account has been deleted.'};
-    },
-    [],
-  );
-
-  const completeMapleAccount = useCallback(
-    async (input: {handle?: string; email?: string; password: string}): Promise<AuthResult> => {
-      const res = await mapleApiRequest<{
-        account: MapleAccount;
-        emailSent?: boolean;
-        message?: string;
-      }>('/api/v1/account/complete', {
-        method: 'POST',
-        body: JSON.stringify(input),
-      });
-      if (!res.ok) {
-        return {ok: false, error: res.data.error ?? 'Could not complete Maple Account.'};
-      }
-      setAccount(res.data.account);
-      void refreshSession();
-      return {
-        ok: true,
-        emailSent: res.data.emailSent,
-        message: res.data.message ?? 'Maple Account completed.',
-      };
-    },
-    [refreshSession],
-  );
-
-  const claimLegacyEntitlements = useCallback(async (): Promise<AuthResult> => {
-    const res = await mapleApiRequest<{account: MapleAccount; message?: string}>(
-      '/api/v1/account/claims/legacy',
-      {method: 'POST'},
-    );
-    if (!res.ok) {
-      return {ok: false, error: res.data.error ?? 'Could not claim legacy entitlements.'};
-    }
-    setAccount(res.data.account);
-    void refreshSession();
-    return {ok: true, message: res.data.message ?? 'Legacy entitlements claimed.'};
-  }, [refreshSession]);
-
-  const equipCosmetic = useCallback(
-    async (cosmeticId: string, equipped: boolean): Promise<AuthResult> => {
-      const res = await mapleApiRequest<{account: MapleAccount; message?: string}>(
-        '/api/v1/account/cosmetics/equip',
-        {
-          method: 'PATCH',
-          body: JSON.stringify({cosmeticId, equipped}),
-        },
-      );
-      if (!res.ok) {
-        return {ok: false, error: res.data.error ?? 'Could not update cosmetic equip state.'};
-      }
-      setAccount(res.data.account);
-      return {ok: true, message: res.data.message ?? 'Cosmetic equip state updated.'};
-    },
-    [],
-  );
-
   const signOut = useCallback(async () => {
     await mapleApiRequest<{ok: boolean}>('/api/v1/auth/logout', {method: 'POST'}).catch(() => null);
     setAccount(null);
@@ -601,6 +499,49 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     setAccount(res.data.account);
     return {ok: true};
   }, []);
+
+  const changeAccountEmail = useCallback(
+    async (input: {newEmail: string; currentPassword?: string}): Promise<AuthResult> => {
+      const res = await mapleApiRequest<{
+        account: MapleAccount;
+        emailSent?: boolean;
+        message?: string;
+      }>('/api/v1/account/email', {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      });
+      if (!res.ok) {
+        return {ok: false, error: res.data.error ?? 'Could not update account email.'};
+      }
+      setAccount(res.data.account);
+      return {
+        ok: true,
+        emailSent: res.data.emailSent,
+        message: res.data.message ?? 'Email address updated.',
+      };
+    },
+    [],
+  );
+
+  const deleteOwnAccount = useCallback(
+    async (input: {confirmText: string; currentPassword?: string}): Promise<AuthResult> => {
+      const res = await mapleApiRequest<{ok: boolean; message?: string}>('/api/v1/account', {
+        method: 'DELETE',
+        body: JSON.stringify(input),
+      });
+      if (!res.ok) {
+        return {ok: false, error: res.data.error ?? 'Could not delete account.'};
+      }
+      setAccount(null);
+      setSupportAccess(DEFAULT_SUPPORT_ACCESS);
+      setTransactions([]);
+      return {
+        ok: true,
+        message: res.data.message ?? 'Your Maple Account has been permanently deleted.',
+      };
+    },
+    [],
+  );
 
   const startOAuthFlow = useCallback(
     async (provider: 'discord' | 'microsoft', mode: 'login' | 'link'): Promise<AuthResult> => {
@@ -688,13 +629,19 @@ export function PlatformProvider({children}: {children: ReactNode}) {
 
       return new Promise<AuthResult>((resolve) => {
         let settled = false;
+        let messageReceived = false;
         let pollTimer: number | null = null;
+        let closeFallbackTimer: number | null = null;
 
         const cleanup = () => {
           window.removeEventListener('message', onMessage);
           if (pollTimer !== null) {
             window.clearInterval(pollTimer);
             pollTimer = null;
+          }
+          if (closeFallbackTimer !== null) {
+            window.clearTimeout(closeFallbackTimer);
+            closeFallbackTimer = null;
           }
         };
 
@@ -716,6 +663,16 @@ export function PlatformProvider({children}: {children: ReactNode}) {
           } | null;
           if (!payload || payload.type !== 'MAPLE_OAUTH_RESULT' || payload.provider !== provider) {
             return;
+          }
+
+          messageReceived = true;
+          if (pollTimer !== null) {
+            window.clearInterval(pollTimer);
+            pollTimer = null;
+          }
+          if (closeFallbackTimer !== null) {
+            window.clearTimeout(closeFallbackTimer);
+            closeFallbackTimer = null;
           }
 
           void refreshSession().then(() => {
@@ -740,12 +697,44 @@ export function PlatformProvider({children}: {children: ReactNode}) {
         window.addEventListener('message', onMessage);
 
         pollTimer = window.setInterval(() => {
-          if (popup.closed) {
-            void refreshSession().then(() => {
-              finish({ok: false, error: 'Authorization window was closed before completing.'});
-            });
+          if (popup.closed && !messageReceived && !settled) {
+            if (pollTimer !== null) {
+              window.clearInterval(pollTimer);
+              pollTimer = null;
+            }
+            closeFallbackTimer = window.setTimeout(() => {
+              if (messageReceived || settled) return;
+              void refreshSession().then((refreshed) => {
+                if (messageReceived || settled) return;
+                if (mode === 'login' && refreshed) {
+                  finish({
+                    ok: true,
+                    message: refreshed.linkedMinecraft
+                      ? `Signed in to Maple Account with Minecraft (${refreshed.linkedMinecraft.currentUsername}) linked.`
+                      : 'Signed in with Microsoft.',
+                  });
+                  return;
+                }
+                if (
+                  mode === 'link' &&
+                  refreshed &&
+                  ((provider === 'microsoft' && refreshed.linkedMinecraft) ||
+                    (provider === 'discord' && refreshed.linkedDiscord))
+                ) {
+                  finish({
+                    ok: true,
+                    message:
+                      provider === 'discord'
+                        ? 'Discord account connected.'
+                        : 'Microsoft account and Minecraft Java profile verified.',
+                  });
+                  return;
+                }
+                finish({ok: false, error: 'Authorization window was closed before completing.'});
+              });
+            }, 250);
           }
-        }, 500);
+        }, 400);
       });
     },
     [refreshSession],
@@ -772,6 +761,66 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     setAccount(res.data.account);
     return {ok: true, message: 'Microsoft / Minecraft identity disconnected.'};
   }, []);
+
+  const completeMapleAccount = useCallback(
+    async (input: {handle?: string; email?: string; password?: string}): Promise<AuthResult> => {
+      const res = await mapleApiRequest<{
+        account?: MapleAccount;
+        message?: string;
+        emailSent?: boolean;
+      }>('/api/v1/account/complete', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      });
+      if (!res.ok || !res.data.account) {
+        return {ok: false, error: res.data.error ?? 'Could not complete Maple Account setup.'};
+      }
+      setAccount(res.data.account);
+      return {
+        ok: true,
+        message: res.data.message ?? 'Maple Account completed.',
+        emailSent: res.data.emailSent,
+      };
+    },
+    [],
+  );
+
+  const claimLegacyEntitlements = useCallback(async (): Promise<AuthResult> => {
+    const res = await mapleApiRequest<{
+      account?: MapleAccount;
+      claimedCount?: number;
+      message?: string;
+    }>('/api/v1/account/claims/legacy', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    if (!res.ok || !res.data.account) {
+      return {ok: false, error: res.data.error ?? 'Could not claim legacy purchases.'};
+    }
+    setAccount(res.data.account);
+    return {
+      ok: true,
+      message: res.data.message ?? 'Legacy purchases claimed to your verified Minecraft UUID.',
+    };
+  }, []);
+
+  const equipCosmetic = useCallback(
+    async (cosmeticId: string, equipped: boolean): Promise<AuthResult> => {
+      const res = await mapleApiRequest<{account?: MapleAccount}>(
+        '/api/v1/account/cosmetics/equip',
+        {
+          method: 'PATCH',
+          body: JSON.stringify({cosmeticId, equipped}),
+        },
+      );
+      if (!res.ok || !res.data.account) {
+        return {ok: false, error: res.data.error ?? 'Could not update cosmetic equip state.'};
+      }
+      setAccount(res.data.account);
+      return {ok: true};
+    },
+    [],
+  );
 
   const createDiscordLinkCode = useCallback(async () => {
     const res = await mapleApiRequest<DiscordLinkCodeResult>('/api/v1/discord/link-code', {
@@ -843,38 +892,53 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     [],
   );
 
-  const startStoreCheckout = useCallback(
-    async (productId: string): Promise<CheckoutStartResult> => {
-      const res = await mapleApiRequest<{
-        checkoutUrl?: string;
-        sessionId?: string;
-        basketIdent?: string;
-        productId?: string;
-      }>('/api/v1/store/checkout', {
-        method: 'POST',
-        body: JSON.stringify({productId}),
-      });
-      if (!res.ok || !res.data.checkoutUrl) {
-        return {
-          ok: false,
-          error: res.data.error ?? 'Could not start Tebex checkout right now.',
-        };
-      }
+  const startStoreCheckout = useCallback(async (productId: string) => {
+    const res = await mapleApiRequest<{
+      checkoutUrl?: string;
+      sessionId?: string;
+      basketIdent?: string;
+      productId?: string;
+    }>('/api/v1/store/checkout', {
+      method: 'POST',
+      body: JSON.stringify({productId}),
+    });
+    if (!res.ok || !res.data.checkoutUrl) {
       return {
-        ok: true,
-        checkoutUrl: res.data.checkoutUrl,
-        sessionId: res.data.sessionId,
-        basketIdent: res.data.basketIdent,
-        productId: res.data.productId,
-        message: 'Tebex checkout session created. Complete payment on Tebex to receive delivery.',
+        ok: false,
+        error: res.data.error ?? 'Tebex checkout could not be created right now.',
       };
-    },
-    [],
-  );
+    }
+    return {
+      ok: true,
+      checkoutUrl: res.data.checkoutUrl,
+      sessionId: res.data.sessionId,
+    };
+  }, []);
+
+  const getCheckoutSessionStatus = useCallback(async (sessionId: string) => {
+    const res = await mapleApiRequest<{session?: TebexCheckoutSessionStatus}>(
+      `/api/v1/store/checkout/${encodeURIComponent(sessionId)}`,
+    );
+    if (!res.ok || !res.data.session) {
+      return {
+        ok: false,
+        error: res.data.error ?? 'Could not verify checkout session status.',
+      };
+    }
+    return {
+      ok: true,
+      session: res.data.session,
+    };
+  }, []);
 
   const subscribeToMaplePlus = useCallback(
-    async (planId: MaplePlusPlanId): Promise<CheckoutStartResult> => {
-      return startStoreCheckout(`maple-plus-${planId}`);
+    async (planId: MaplePlusPlanId): Promise<AuthResult> => {
+      const checkout = await startStoreCheckout(`maple-plus-${planId}`);
+      if (!checkout.ok || !checkout.checkoutUrl) {
+        return {ok: false, error: checkout.error ?? 'Could not start Tebex checkout.'};
+      }
+      window.location.assign(checkout.checkoutUrl);
+      return {ok: true, message: 'Redirecting to Tebex checkout…'};
     },
     [startStoreCheckout],
   );
@@ -893,6 +957,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       openMaplePlusModal,
       closeMaplePlusModal,
       startStoreCheckout,
+      getCheckoutSessionStatus,
       subscribeToMaplePlus,
       account,
       supportAccess,
@@ -910,14 +975,14 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       requestPasswordReset,
       resetPassword,
       setOrChangePassword,
+      signOut,
+      signOutOtherSessions,
+      updateAccountHandle,
       changeAccountEmail,
       deleteOwnAccount,
       completeMapleAccount,
       claimLegacyEntitlements,
       equipCosmetic,
-      signOut,
-      signOutOtherSessions,
-      updateAccountHandle,
       startOAuthFlow,
       unlinkDiscord,
       unlinkMinecraft,
@@ -940,6 +1005,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       openMaplePlusModal,
       closeMaplePlusModal,
       startStoreCheckout,
+      getCheckoutSessionStatus,
       subscribeToMaplePlus,
       account,
       supportAccess,
@@ -957,14 +1023,14 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       requestPasswordReset,
       resetPassword,
       setOrChangePassword,
+      signOut,
+      signOutOtherSessions,
+      updateAccountHandle,
       changeAccountEmail,
       deleteOwnAccount,
       completeMapleAccount,
       claimLegacyEntitlements,
       equipCosmetic,
-      signOut,
-      signOutOtherSessions,
-      updateAccountHandle,
       startOAuthFlow,
       unlinkDiscord,
       unlinkMinecraft,

@@ -721,7 +721,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                     <img
                       src={siteConfig.assets.logoMark}
                       alt="Maple logo"
-                      className="h-5 w-5 shrink-0 scale-[1.1] object-contain select-none"
+                      className="h-5 w-5 shrink-0 scale-[1.35] object-contain select-none"
                       draggable={false}
                     />
                     <span>Maple Client</span>

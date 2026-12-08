@@ -8,7 +8,6 @@ import {
   OptiFineClientMark,
 } from './ClientLogos';
 import {Reveal} from './Reveal';
-import {SectionBetaTag, useSectionFlag} from './SectionBetaTag';
 
 type CompetitorId = 'lunar' | 'feather' | 'optifine';
 
@@ -281,7 +280,6 @@ function BenchmarkCard({rig, idx}: {rig: RigBenchmark; idx: number}) {
 }
 
 export function PerformanceSection() {
-  const {isVisible} = useSectionFlag('section_performance');
   const [selectedId, setSelectedId] = useState<CompetitorId>('lunar');
   const showdownRef = useRef<HTMLDivElement>(null);
   const showdownInView = useInView(showdownRef, {once: false, amount: 0.18});
@@ -316,16 +314,11 @@ export function PerformanceSection() {
   const CompetitorMark = active.mark;
   const gainPct = Math.round(((active.cirrusFps - active.competitorFps) / active.competitorFps) * 100);
 
-  if (!isVisible) return null;
-
   return (
     <section id="performance" className="relative py-20 sm:py-28">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <Reveal>
           <div className="mx-auto max-w-2xl text-center">
-            <div className="mb-2 flex justify-center">
-              <SectionBetaTag flagKey="section_performance" />
-            </div>
             <h2 className="font-display text-4xl font-light tracking-tight text-slate-900 sm:text-5xl text-balance dark:text-white">
               Simply Insane{' '}
               <span className="font-extrabold text-slate-950 dark:text-white">Performance</span>

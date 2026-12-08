@@ -21,7 +21,7 @@ export const siteConfig = {
     shortName: 'Maple',
   },
   assets: {
-    logoMark: '/assets/aistudio/logobg_a53fe904.png',
+    logoMark: '/assets/aistudio/image_2026-11-23_185242642-removebg-preview_0f413fb0.webp',
     maplePlusIcon: '/assets/aistudio/image_7_592b277a.png',
     heroBackdrop: '/assets/aistudio/2026-09-11_09.32.41_9d95d84b.webp',
     heroClientScreenshot: '/assets/aistudio/image_ce167d97.png',
@@ -30,7 +30,7 @@ export const siteConfig = {
     clientUiLightCompact: '/assets/aistudio/light-1366x768-home_f30ee180.png',
     clientUiDarkWide: '/assets/aistudio/dark-1600x900-home_c68f964a.png',
     clientUiDarkCompact: '/assets/aistudio/dark-1366x768-home_eeaff614.png',
-    showcaseScreenshot: '/assets/aistudio/redesign-home_671a3ef8.png',
+    showcaseScreenshot: '/assets/aistudio/2026-12-08_17.45.52_6776e8bd.png',
     reviewFpsBoost: '/assets/aistudio/image_53fcc100.png',
     reviewLowRam: '/assets/aistudio/image_8135b0ad.png',
   },

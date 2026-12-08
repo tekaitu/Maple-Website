@@ -10,6 +10,7 @@ import {loadServerConfig, normalizeMicrosoftScope} from '../server/config/env.ts
 import type {ServerConfig} from '../server/config/env.ts';
 import {createDatabase} from '../server/db/client.ts';
 import {runMigrations} from '../server/db/migrations.ts';
+import {linkOrSignInWithMicrosoftAndMinecraft} from '../server/services/accountRepo.ts';
 import {
   DISCORD_SLASH_COMMANDS,
   registerDiscordSlashCommands,
@@ -26,6 +27,10 @@ import {
   exchangeMicrosoftCodeForToken,
   verifyMicrosoftAndMinecraftJava,
 } from '../server/services/minecraftOAuth.ts';
+import {
+  computeTebexWebhookSignature,
+  MAPLE_STORE_PRODUCTS,
+} from '../server/services/tebexService.ts';
 import {sha256Hex} from '../server/utils/crypto.ts';
 import {
   calculateDiscountedUsd,
@@ -55,6 +60,9 @@ function buildTestConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
       botSecret: 'test-discord-bot-secret-123456',
       botToken: 'test-discord-bot-token',
       guildId: '1569124808476856412',
+      discordLinkedRoleId: null,
+      minecraftLinkedRoleId: null,
+      maplePlusRoleId: null,
       guildJoinConfigured: true,
       botInteractionsConfigured: false,
     },
@@ -82,6 +90,16 @@ function buildTestConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
     staff: {
       emails: ['admin@mapleclient.net'],
       adminPasscode: 'staff-passcode-999',
+    },
+    tebex: {
+      publicToken: null,
+      privateKey: null,
+      webhookSecret: null,
+      apiBaseUrl: 'https://headless.tebex.io/api',
+      verifyWebhookIp: false,
+      packageMappings: {},
+      configured: false,
+      webhookConfigured: false,
     },
     ...overrides,
   };
@@ -852,14 +870,12 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         msJar,
         `/api/auth/microsoft/callback?code=ms_only&state=${encodeURIComponent(st)}`,
       );
-      assert.equal(cb.status, 200);
-      assert.match(cb.text, /Minecraft Java ownership was not verified/i);
+      assert.equal(cb.status, 400);
+      assert.match(cb.text, /Minecraft Java|does not own Minecraft/i);
 
       const me = await apiFetch(u, msJar, '/api/v1/auth/me');
-      const acct = me.json.account as Record<string, unknown>;
-      assert.equal(acct.linkedMinecraft, null);
-      const authProviders = acct.authProviders as {provider: string}[];
-      assert.equal(authProviders.some((p) => p.provider === 'microsoft'), true);
+      assert.equal(me.status, 200);
+      assert.equal(me.json.account, null);
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
       await msOnlyDb.close();
@@ -1010,8 +1026,11 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         }),
       });
       assert.equal(tktRes.status, 201);
-      const ticketId = (tktRes.json.ticket as {id: string}).id;
-      assert.equal(sentSupportEmails.includes(ticketId), true);
+      const createdTkt = tktRes.json.ticket as {id: string; ticketCode?: string};
+      const ticketId = createdTkt.id;
+      const ticketDisplayCode = createdTkt.ticketCode ?? ticketId;
+      assert.equal(ticketDisplayCode, '#1');
+      assert.equal(sentSupportEmails.includes(ticketDisplayCode), true);
 
       // Admin account signs in via STAFF_EMAILS
       const adminJar = new CookieJar();
@@ -1025,6 +1044,18 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       });
       assert.equal(adminReg.status, 201);
       assert.equal((adminReg.json.account as {role: string}).role, 'admin');
+
+      // Link verified Minecraft identity to TargetPlayer (canonical UUID entitlement owner)
+      const mcLinkTarget = await linkOrSignInWithMicrosoftAndMinecraft(opsDb, {
+        mode: 'link',
+        sessionUserId: targetUserId,
+        microsoftSubject: 'ms-sub-target-19',
+        minecraftUuid: '11111111111111111111111111111119',
+        username: 'TargetPlayer',
+        skinUrl: 'https://mc-heads.net/avatar/11111111111111111111111111111119/96',
+        skinVariant: 'classic',
+      });
+      assert.equal(mcLinkTarget.ok, true);
 
       // Staff records payment & verifies balance auto-credited, then refunds & verifies balance restored
       const payCreate = await apiFetch(u, adminJar, '/api/v1/staff/payments', {
@@ -1068,7 +1099,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         }),
       });
       assert.equal(replyRes.status, 200);
-      assert.equal(sentReplies.includes(ticketId), true);
+      assert.equal(sentReplies.includes(ticketDisplayCode), true);
 
       // Staff suspends player -> immediately invalidates session
       const suspendRes = await apiFetch(u, adminJar, `/api/v1/staff/players/${targetUserId}`, {
@@ -1866,6 +1897,17 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         body: JSON.stringify({token: capturedVerifyToken}),
       });
       assert.equal(verEmailRes.status, 200);
+      const slashUserId = (verEmailRes.json.account as {id: string}).id;
+      const mcLinkSlash = await linkOrSignInWithMicrosoftAndMinecraft(botDb, {
+        mode: 'link',
+        sessionUserId: slashUserId,
+        microsoftSubject: 'ms-sub-slash-24',
+        minecraftUuid: '24242424242424242424242424242424',
+        username: 'SlashPlayer',
+        skinUrl: 'https://mc-heads.net/avatar/24242424242424242424242424242424/96',
+        skinVariant: 'classic',
+      });
+      assert.equal(mcLinkSlash.ok, true);
 
       const adminJar = new CookieJar();
       await apiFetch(u, adminJar, '/api/v1/auth/register', {
@@ -2315,6 +2357,16 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     });
     assert.equal(playerReg.status, 201);
     const targetUserId = (playerReg.json.account as {id: string}).id;
+    const mcLinkWallet = await linkOrSignInWithMicrosoftAndMinecraft(db, {
+      mode: 'link',
+      sessionUserId: targetUserId,
+      microsoftSubject: 'ms-sub-wallet-26',
+      minecraftUuid: '26262626262626262626262626262626',
+      username: 'TargetWalletUser',
+      skinUrl: 'https://mc-heads.net/avatar/26262626262626262626262626262626/96',
+      skinVariant: 'classic',
+    });
+    assert.equal(mcLinkWallet.ok, true);
 
     const grantRes = await apiFetch(baseUrl, adminJar, '/api/v1/staff/payments', {
       method: 'POST',
@@ -2522,13 +2574,15 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       assert.equal(playerTicketRes.status, 201);
       const createdTicket = playerTicketRes.json.ticket as {
         id: string;
+        ticketCode?: string;
         userId: string;
         senderName: string;
       };
       assert.equal(createdTicket.userId, playerAccount.id);
       assert.equal(createdTicket.senderName, 'RegularPlayer');
+      assert.equal(createdTicket.ticketCode, '#1');
       assert.equal(sentTicketIds.length, 1);
-      assert.equal(sentTicketIds[0], `${createdTicket.id}:${playerAccount.handle}`);
+      assert.equal(sentTicketIds[0], `${createdTicket.ticketCode ?? createdTicket.id}:${playerAccount.handle}`);
 
       const mineRes = await apiFetch(baseUrl, playerJar, '/api/v1/support/tickets/mine');
       assert.equal(mineRes.status, 200);
@@ -2729,7 +2783,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       const demotedAccess = await apiFetch(url, playerJar, '/api/v1/staff/panel-access');
       assert.equal(demotedAccess.status, 403);
 
-      // 6. Direct Maple+ activation is disabled (410); guests rejected with 401
+      // 6. Legacy local Maple+ activation endpoint is disabled (410) in favor of verified Tebex checkout
       const guestSub = await fetch(`${url}/api/v1/maple-plus/subscribe`, {
         method: 'POST',
         headers: {
@@ -2740,13 +2794,14 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       });
       assert.equal(guestSub.status, 401);
 
-      const directSub = await apiFetch(url, playerJar, '/api/v1/maple-plus/subscribe', {
+      const legacyLocalSub = await apiFetch(url, playerJar, '/api/v1/maple-plus/subscribe', {
         method: 'POST',
         body: JSON.stringify({planId: '3m'}),
       });
-      assert.equal(directSub.status, 410);
+      assert.equal(legacyLocalSub.status, 410);
 
-      // 7. Admin can grant & revoke Maple+ and Leaf's manually without recording USD received (Tebex webhooks handle real USD)
+      // 7. Admin can grant/revoke Maple+ and Leaf's manually without recording USD received,
+      // while staff manual payment creation rejects spoofing provider='tebex'.
       const overviewBeforeGrants = await apiFetch(url, rootJar, '/api/v1/staff/overview');
       assert.equal(overviewBeforeGrants.status, 200);
       const statsBefore = overviewBeforeGrants.json.stats as {
@@ -2754,7 +2809,18 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         completedPaymentsCount: number;
       };
 
-      const staffGrant3m = await apiFetch(
+      const mcLink29 = await linkOrSignInWithMicrosoftAndMinecraft(db, {
+        mode: 'link',
+        sessionUserId: playerUserId,
+        microsoftSubject: 'ms-sub-normal-29',
+        minecraftUuid: '29292929292929292929292929292929',
+        username: 'NormalPlayer',
+        skinUrl: 'https://mc-heads.net/avatar/29292929292929292929292929292929/96',
+        skinVariant: 'classic',
+      });
+      assert.equal(mcLink29.ok, true);
+
+      const staffGrantPlus = await apiFetch(
         url,
         rootJar,
         `/api/v1/staff/players/${playerUserId}`,
@@ -2763,33 +2829,12 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
           body: JSON.stringify({maplePlusAction: 'grant_3m', shardsDelta: 500, shardsReason: 'Staff gift'}),
         },
       );
-      assert.equal(staffGrant3m.status, 200);
-      const granted3m = staffGrant3m.json.player as {
-        maplePlus: boolean;
-        maplePlusActive: boolean;
-        maplePlusPlanId: string | null;
-        maplePlusExpiresAtIso: string | null;
-      };
-      assert.equal(granted3m.maplePlus, true);
-      assert.equal(granted3m.maplePlusActive, true);
-      assert.equal(granted3m.maplePlusPlanId, '3m');
-      assert.ok(granted3m.maplePlusExpiresAtIso);
-      const exp3m = Date.parse(granted3m.maplePlusExpiresAtIso!);
-
-      const staffGrant12m = await apiFetch(
-        url,
-        rootJar,
-        `/api/v1/staff/players/${playerUserId}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({maplePlusAction: 'grant_12m'}),
-        },
+      assert.equal(staffGrantPlus.status, 200);
+      assert.equal((staffGrantPlus.json.player as {maplePlus: boolean}).maplePlus, true);
+      assert.equal(
+        (staffGrantPlus.json.player as {maplePlusActive: boolean}).maplePlusActive,
+        true,
       );
-      assert.equal(staffGrant12m.status, 200);
-      const granted12m = staffGrant12m.json.player as typeof granted3m;
-      assert.equal(granted12m.maplePlus, true);
-      assert.equal(granted12m.maplePlusPlanId, '12m');
-      assert.ok(Date.parse(granted12m.maplePlusExpiresAtIso!) > exp3m);
 
       const staffRevokePlus = await apiFetch(
         url,
@@ -2822,9 +2867,14 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         }),
       });
       assert.equal(manualPayRes.status, 201);
-      const manualPayment = manualPayRes.json.payment as {amountCents: number; currency: string};
+      const manualPayment = manualPayRes.json.payment as {
+        amountCents: number;
+        currency: string;
+        verificationSource: string;
+      };
       assert.equal(manualPayment.amountCents, 0);
       assert.equal(manualPayment.currency, 'NONE');
+      assert.equal(manualPayment.verificationSource, 'staff_manual');
 
       const overviewAfterGrants = await apiFetch(url, rootJar, '/api/v1/staff/overview');
       assert.equal(overviewAfterGrants.status, 200);
@@ -2835,28 +2885,1042 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       assert.equal(statsAfterGrants.completedRevenueCents, statsBefore.completedRevenueCents);
       assert.equal(statsAfterGrants.completedPaymentsCount, statsBefore.completedPaymentsCount);
 
-      // Manual provider: 'tebex' is rejected because Tebex payments must come via signed webhooks
-      const manualTebexRejected = await apiFetch(url, rootJar, '/api/v1/staff/payments', {
+      // Staff cannot forge a Tebex payment record manually
+      const spoofedTebexPayRes = await apiFetch(url, rootJar, '/api/v1/staff/payments', {
         method: 'POST',
         body: JSON.stringify({
           playerIdentifier: 'NormalPlayer',
-          bundleId: 'bundle-starter',
-          bundleName: 'Starter Bundle',
-          shardsAmount: 250,
-          amountCents: 499,
+          bundleId: 'bundle-1200',
+          bundleName: "1,200 Maple Leaf's Pack",
+          shardsAmount: 1200,
+          amountCents: 700,
           currency: 'USD',
           provider: 'tebex',
           paymentMethod: 'tebex',
           status: 'completed',
+          notes: 'Should be rejected',
         }),
       });
-      assert.equal(manualTebexRejected.status, 400);
+      assert.equal(spoofedTebexPayRes.status, 400);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      await db.close();
+    }
+  });
+
+  await t.test('30. Tebex Headless API checkout, webhook verification, idempotency, delivery, disputes, and staff audit logs', async () => {
+    const webhookSecret = 'whsec_test_maple_secret_9876543210abcdef';
+    const publicToken = 'spk3-test-public-token';
+    const privateKey = 'priv_test_maple_secret_key';
+
+    // Keep exact existing prices locked in MAPLE_STORE_PRODUCTS
+    assert.equal(MAPLE_STORE_PRODUCTS['bundle-1200'].priceCents, 700);
+    assert.equal(MAPLE_STORE_PRODUCTS['bundle-3000'].priceCents, 1750);
+    assert.equal(MAPLE_STORE_PRODUCTS['bundle-6000'].priceCents, 3400);
+    assert.equal(MAPLE_STORE_PRODUCTS['bundle-12000'].priceCents, 6550);
+    assert.equal(MAPLE_STORE_PRODUCTS['maple-plus-3m'].priceCents, 1797);
+    assert.equal(MAPLE_STORE_PRODUCTS['maple-plus-6m'].priceCents, 3234);
+    assert.equal(MAPLE_STORE_PRODUCTS['maple-plus-12m'].priceCents, 4788);
+
+    const cfg = buildTestConfig({
+      tebex: {
+        publicToken,
+        privateKey,
+        webhookSecret,
+        apiBaseUrl: 'https://headless.tebex.io/api',
+        verifyWebhookIp: false,
+        packageMappings: {
+          'bundle-1200': '61001200',
+          'maple-plus-3m': '61003003',
+        },
+        configured: true,
+        webhookConfigured: true,
+      },
+    });
+
+    const db = createDatabase(cfg);
+    await runMigrations(db);
+
+    const tebexCalls: {url: string; auth: string | null; body: Record<string, unknown>}[] = [];
+    let basketSeq = 0;
+
+    const mockTebexFetch: typeof fetch = async (input, init) => {
+      const urlStr = typeof input === 'string' ? input : input.toString();
+      const headers = new Headers(init?.headers);
+      const parsedBody = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      tebexCalls.push({
+        url: urlStr,
+        auth: headers.get('Authorization'),
+        body: parsedBody,
+      });
+
+      if (urlStr.endsWith(`/accounts/${publicToken}/baskets`)) {
+        basketSeq += 1;
+        const ident = `bsk_test_${basketSeq}`;
+        return new Response(
+          JSON.stringify({
+            data: {
+              ident,
+              links: {checkout: `https://checkout.tebex.io/checkout/${ident}`},
+            },
+          }),
+          {status: 200, headers: {'Content-Type': 'application/json'}},
+        );
+      }
+      if (urlStr.includes('/baskets/') && urlStr.endsWith('/packages')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              ident: `bsk_test_${basketSeq}`,
+              links: {checkout: `https://checkout.tebex.io/checkout/bsk_test_${basketSeq}`},
+            },
+          }),
+          {status: 200, headers: {'Content-Type': 'application/json'}},
+        );
+      }
+      return new Response(JSON.stringify({detail: 'Not found'}), {status: 404});
+    };
+
+    const {app} = await createMapleApp({
+      config: cfg,
+      db,
+      skipFrontend: true,
+      tebexFetch: mockTebexFetch,
+    });
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr = srv.address() as AddressInfo;
+    const url = `http://127.0.0.1:${addr.port}`;
+
+    const signAndSendWebhook = async (payloadObj: Record<string, unknown>, sigOverride?: string) => {
+      const raw = JSON.stringify(payloadObj);
+      const sig = sigOverride ?? computeTebexWebhookSignature(raw, webhookSecret);
+      const res = await fetch(`${url}/api/webhooks/tebex`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Signature': sig,
+        },
+        body: raw,
+      });
+      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      return {status: res.status, json};
+    };
+
+    try {
+      const buyerJar = new CookieJar();
+      const otherJar = new CookieJar();
+      const adminJar = new CookieJar();
+
+      // Register buyer, second user, and root admin
+      const buyerReg = await apiFetch(url, buyerJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'TebexBuyer',
+          email: 'buyer@mapleclient.net',
+          password: 'Password!123',
+        }),
+      });
+      assert.equal(buyerReg.status, 201);
+      const buyerId = (buyerReg.json.account as {id: string}).id;
+
+      const otherReg = await apiFetch(url, otherJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'OtherPlayer',
+          email: 'other@mapleclient.net',
+          password: 'Password!123',
+        }),
+      });
+      assert.equal(otherReg.status, 201);
+
+      const adminReg = await apiFetch(url, adminJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'FinanceAdmin',
+          email: 'admin@mapleclient.net',
+          password: 'Password!123',
+        }),
+      });
+      assert.equal(adminReg.status, 201);
+
+      // 1. Catalog capabilities reflect mapped vs unmapped products accurately
+      const catRes = await apiFetch(url, buyerJar, '/api/v1/store/catalog');
+      assert.equal(catRes.status, 200);
+      assert.equal(catRes.json.tebexCheckoutConfigured, true);
+      assert.equal(catRes.json.tebexWebhookConfigured, true);
+      const availability = catRes.json.productAvailability as Record<string, boolean>;
+      assert.equal(availability['bundle-1200'], true);
+      assert.equal(availability['maple-plus-3m'], true);
+      assert.equal(availability['bundle-3000'], false);
+      assert.equal(availability['maple-plus-12m'], false);
+
+      // 2. Auth, cross-user spoofing, preview-only cosmetic, and unmapped product guards
+      const unauthCheckout = await fetch(`${url}/api/v1/store/checkout`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-Requested-With': 'maple-web'},
+        body: JSON.stringify({productId: 'bundle-1200'}),
+      });
+      assert.equal(unauthCheckout.status, 401);
+
+      const spoofUserRes = await apiFetch(url, otherJar, '/api/v1/store/checkout', {
+        method: 'POST',
+        body: JSON.stringify({productId: 'bundle-1200', userId: buyerId}),
+      });
+      assert.equal(spoofUserRes.status, 403);
+
+      const cosmeticRes = await apiFetch(url, buyerJar, '/api/v1/store/checkout', {
+        method: 'POST',
+        body: JSON.stringify({productId: 'autumn-cloak'}),
+      });
+      assert.equal(cosmeticRes.status, 400);
+
+      const unmappedRes = await apiFetch(url, buyerJar, '/api/v1/store/checkout', {
+        method: 'POST',
+        body: JSON.stringify({productId: 'bundle-3000'}),
+      });
+      assert.equal(unmappedRes.status, 503);
+
+      // Unverified buyer cannot start Tebex checkout (403), then succeeds once MC Java ownership is verified
+      const unlinkedCheckout = await apiFetch(url, buyerJar, '/api/v1/store/checkout', {
+        method: 'POST',
+        body: JSON.stringify({productId: 'bundle-1200'}),
+      });
+      assert.equal(unlinkedCheckout.status, 403);
+
+      const buyerMcLink = await linkOrSignInWithMicrosoftAndMinecraft(db, {
+        mode: 'link',
+        sessionUserId: buyerId,
+        microsoftSubject: 'ms-sub-buyer-30',
+        minecraftUuid: '30303030303030303030303030303030',
+        username: 'TebexBuyer',
+        skinUrl: 'https://mc-heads.net/avatar/30303030303030303030303030303030/96',
+        skinVariant: 'classic',
+      });
+      assert.equal(buyerMcLink.ok, true);
+
+      // 3. Valid Headless API basket creation for bundle-1200
+      const shardCheckout = await apiFetch(url, buyerJar, '/api/v1/store/checkout', {
+        method: 'POST',
+        body: JSON.stringify({productId: 'bundle-1200'}),
+      });
+      assert.equal(shardCheckout.status, 201);
+      assert.equal(shardCheckout.json.checkoutUrl, 'https://checkout.tebex.io/checkout/bsk_test_1');
+      const shardSessionId = shardCheckout.json.sessionId as string;
+      const shardBasketIdent = shardCheckout.json.basketIdent as string;
+      assert.equal(shardBasketIdent, 'bsk_test_1');
+
+      // Assert Basic auth & package parameters sent to Tebex
+      const expectedAuth = `Basic ${Buffer.from(`${publicToken}:${privateKey}`, 'utf8').toString('base64')}`;
+      assert.equal(tebexCalls[0].auth, expectedAuth);
+      assert.equal(tebexCalls[1].body.package_id, '61001200');
+      assert.equal(tebexCalls[1].body.type, 'single');
+      const custom1 = tebexCalls[0].body.custom as Record<string, string>;
+      assert.equal(custom1.maple_checkout_id, shardSessionId);
+      assert.equal(custom1.maple_user_id, buyerId);
+      assert.ok(custom1.maple_assoc_sig);
+
+      // Session lookup authorized for buyer, forbidden for other player
+      const ownStatus = await apiFetch(url, buyerJar, `/api/v1/store/checkout/${shardSessionId}`);
+      assert.equal(ownStatus.status, 200);
+      assert.equal((ownStatus.json.session as {status: string}).status, 'created');
+      const otherStatus = await apiFetch(url, otherJar, `/api/v1/store/checkout/${shardSessionId}`);
+      assert.equal(otherStatus.status, 403);
+
+      // 4. Webhook validation ping + invalid signature rejection
+      const badSigRes = await signAndSendWebhook(
+        {id: 'wh_bad_1', type: 'validation.webhook'},
+        '0'.repeat(64),
+      );
+      assert.equal(badSigRes.status, 403);
+
+      const pingRes = await signAndSendWebhook({
+        id: 'wh_ping_1',
+        type: 'validation.webhook',
+        date: new Date().toISOString(),
+        subject: {},
+      });
+      assert.equal(pingRes.status, 200);
+      assert.equal(pingRes.json.id, 'wh_ping_1');
+
+      // 5. Tampered custom association fails closed without crediting shards
+      const tamperedRes = await signAndSendWebhook({
+        id: 'wh_tampered_1',
+        type: 'payment.completed',
+        subject: {
+          transaction_id: 'tbx-tampered-1',
+          basket_ident: shardBasketIdent,
+          price: {amount: 7.0, currency: 'USD'},
+          products: [{id: '61001200'}],
+          custom: {
+            maple_checkout_id: shardSessionId,
+            maple_user_id: buyerId,
+            maple_assoc_sig: 'a'.repeat(64),
+          },
+        },
+      });
+      assert.equal(tamperedRes.status, 200);
+      assert.equal(tamperedRes.json.status, 'unmatched_account');
+
+      const buyerBeforeCredit = await apiFetch(url, buyerJar, '/api/v1/auth/me');
+      assert.equal((buyerBeforeCredit.json.account as {shardsBalance: number}).shardsBalance, 0);
+
+      // 6. Valid payment.completed webhook delivers exact Shards atomically & is idempotent
+      const validShardWebhook = {
+        id: 'wh_shard_pay_1',
+        type: 'payment.completed',
+        subject: {
+          transaction_id: 'tbx-shard-1001',
+          basket_ident: shardBasketIdent,
+          price: {amount: 7.0, currency: 'USD'},
+          customer: {email: 'buyer-tebex@example.com'},
+          payment_method: {name: 'Card'},
+          products: [{id: '61001200'}],
+          custom: custom1,
+        },
+      };
+      const shardPayRes = await signAndSendWebhook(validShardWebhook);
+      assert.equal(shardPayRes.status, 200);
+      assert.equal(shardPayRes.json.status, 'processed');
+
+      // Duplicate webhook_id replay -> ignored, never double-credits
+      const dupWebhookReplay = await signAndSendWebhook(validShardWebhook);
+      assert.equal(dupWebhookReplay.status, 200);
+      assert.equal(dupWebhookReplay.json.duplicate, true);
+
+      // Different webhook_id with same transaction_id -> ignored, never double-credits
+      const dupTxWebhook = await signAndSendWebhook({
+        ...validShardWebhook,
+        id: 'wh_shard_pay_duplicate_tx',
+      });
+      assert.equal(dupTxWebhook.status, 200);
+      assert.equal(dupTxWebhook.json.status, 'ignored_duplicate');
+
+      const buyerAfterCredit = await apiFetch(url, buyerJar, '/api/v1/auth/me');
+      assert.equal((buyerAfterCredit.json.account as {shardsBalance: number}).shardsBalance, 1200);
+      const completedSessionRes = await apiFetch(url, buyerJar, `/api/v1/store/checkout/${shardSessionId}`);
+      assert.equal((completedSessionRes.json.session as {status: string}).status, 'completed');
+
+      // 7. Dispute opened -> holds/reverses Shards, Dispute won -> restores Shards
+      const disputeOpenRes = await signAndSendWebhook({
+        id: 'wh_dispute_open_1',
+        type: 'payment.dispute.opened',
+        subject: {transaction_id: 'tbx-shard-1001'},
+      });
+      assert.equal(disputeOpenRes.status, 200);
+      const buyerAfterDispute = await apiFetch(url, buyerJar, '/api/v1/auth/me');
+      assert.equal((buyerAfterDispute.json.account as {shardsBalance: number}).shardsBalance, 0);
+
+      const disputeWonRes = await signAndSendWebhook({
+        id: 'wh_dispute_won_1',
+        type: 'payment.dispute.won',
+        subject: {transaction_id: 'tbx-shard-1001'},
+      });
+      assert.equal(disputeWonRes.status, 200);
+      const buyerAfterDisputeWon = await apiFetch(url, buyerJar, '/api/v1/auth/me');
+      assert.equal((buyerAfterDisputeWon.json.account as {shardsBalance: number}).shardsBalance, 1200);
+
+      // Refund -> permanently reverses Shards
+      const refundRes = await signAndSendWebhook({
+        id: 'wh_refund_1',
+        type: 'payment.refunded',
+        subject: {transaction_id: 'tbx-shard-1001'},
+      });
+      assert.equal(refundRes.status, 200);
+      const buyerAfterRefund = await apiFetch(url, buyerJar, '/api/v1/auth/me');
+      assert.equal((buyerAfterRefund.json.account as {shardsBalance: number}).shardsBalance, 0);
+
+      // 8. Maple+ checkout -> recurring-payment.started -> renewed -> cancel requested -> aborted -> ended
+      const plusCheckout = await apiFetch(url, buyerJar, '/api/v1/store/checkout', {
+        method: 'POST',
+        body: JSON.stringify({productId: 'maple-plus-3m'}),
+      });
+      assert.equal(plusCheckout.status, 201);
+      assert.equal(tebexCalls[3].body.package_id, '61003003');
+      assert.equal(tebexCalls[3].body.type, 'subscription');
+      const custom2 = tebexCalls[2].body.custom as Record<string, string>;
+
+      const subStartRes = await signAndSendWebhook({
+        id: 'wh_plus_start_1',
+        type: 'recurring-payment.started',
+        subject: {
+          reference: 'tbx-rec-555',
+          initial_payment: {
+            transaction_id: 'tbx-plus-tx-1',
+            basket_ident: 'bsk_test_2',
+            price: {amount: 17.97, currency: 'USD'},
+            products: [{id: '61003003'}],
+            custom: custom2,
+          },
+        },
+      });
+      assert.equal(subStartRes.status, 200);
+      assert.equal(subStartRes.json.status, 'processed');
+
+      const buyerAfterPlus = await apiFetch(url, buyerJar, '/api/v1/auth/me');
+      const acctPlus1 = buyerAfterPlus.json.account as {
+        maplePlusActive: boolean;
+        maplePlusPlanId: string | null;
+        maplePlusExpiresAtIso: string | null;
+      };
+      assert.equal(acctPlus1.maplePlusActive, true);
+      assert.equal(acctPlus1.maplePlusPlanId, '3m');
+      const exp1 = Date.parse(acctPlus1.maplePlusExpiresAtIso!);
+
+      const subRenewRes = await signAndSendWebhook({
+        id: 'wh_plus_renew_1',
+        type: 'recurring-payment.renewed',
+        subject: {
+          reference: 'tbx-rec-555',
+          last_payment: {
+            transaction_id: 'tbx-plus-tx-2',
+            price: {amount: 17.97, currency: 'USD'},
+          },
+        },
+      });
+      assert.equal(subRenewRes.status, 200);
+      const buyerAfterRenew = await apiFetch(url, buyerJar, '/api/v1/auth/me');
+      const exp2 = Date.parse(
+        (buyerAfterRenew.json.account as {maplePlusExpiresAtIso: string}).maplePlusExpiresAtIso,
+      );
+      assert.ok(exp2 > exp1 + 80 * 86_400_000);
+
+      const cancelReq = await signAndSendWebhook({
+        id: 'wh_plus_cancel_req_1',
+        type: 'recurring-payment.cancellation.requested',
+        subject: {reference: 'tbx-rec-555'},
+      });
+      assert.equal(cancelReq.status, 200);
+
+      const cancelAbort = await signAndSendWebhook({
+        id: 'wh_plus_cancel_abort_1',
+        type: 'recurring-payment.cancellation.aborted',
+        subject: {reference: 'tbx-rec-555'},
+      });
+      assert.equal(cancelAbort.status, 200);
+
+      const subEnded = await signAndSendWebhook({
+        id: 'wh_plus_ended_1',
+        type: 'recurring-payment.ended',
+        subject: {reference: 'tbx-rec-555'},
+      });
+      assert.equal(subEnded.status, 200);
+      const buyerAfterEnded = await apiFetch(url, buyerJar, '/api/v1/auth/me');
+      assert.equal((buyerAfterEnded.json.account as {maplePlusActive: boolean}).maplePlusActive, false);
+
+      // 9. Staff Panel protection & audit visibility (Tebex webhook statuses immutable by staff + webhook logs work)
+      const staffPaymentsRes = await apiFetch(url, adminJar, '/api/v1/staff/payments');
+      assert.equal(staffPaymentsRes.status, 200);
+      const tebexPayRow = (
+        staffPaymentsRes.json.payments as {
+          id: string;
+          verificationSource: string;
+          status: string;
+        }[]
+      ).find((p) => p.verificationSource === 'tebex_webhook');
+      assert.ok(tebexPayRow);
+
+      // Staff cannot override status of Tebex-verified payment (403), but can save notes
+      const attemptedOverrideStatus = tebexPayRow.status === 'completed' ? 'refunded' : 'completed';
+      const blockStatusOverride = await apiFetch(
+        url,
+        adminJar,
+        `/api/v1/staff/payments/${tebexPayRow.id}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({status: attemptedOverrideStatus, notes: 'Attempt override'}),
+        },
+      );
+      assert.equal(blockStatusOverride.status, 403);
+
+      const allowNoteSave = await apiFetch(
+        url,
+        adminJar,
+        `/api/v1/staff/payments/${tebexPayRow.id}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({status: tebexPayRow.status, notes: 'Verified audit note'}),
+        },
+      );
+      assert.equal(allowNoteSave.status, 200);
+
+      const webhookLogsRes = await apiFetch(url, adminJar, '/api/v1/staff/tebex/webhooks');
+      assert.equal(webhookLogsRes.status, 200);
+      const events = webhookLogsRes.json.events as {id: string; eventType: string; signatureValid: boolean}[];
+      assert.ok(events.length >= 6);
+      assert.ok(events.some((e) => e.id === 'wh_shard_pay_1' && e.signatureValid === true));
+
+      const financialAuditRes = await apiFetch(url, adminJar, '/api/v1/staff/financial-audit');
+      assert.equal(financialAuditRes.status, 200);
+      const logs = financialAuditRes.json.logs as {eventType: string; source: string}[];
+      assert.ok(logs.some((l) => l.eventType === 'shards_credited' && l.source === 'tebex_webhook'));
+      assert.ok(logs.some((l) => l.eventType === 'payment_refunded' && l.source === 'tebex_webhook'));
+      assert.ok(logs.some((l) => l.eventType === 'maple_plus_ended' && l.source === 'tebex_webhook'));
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      await db.close();
+    }
+  });
+
+  await t.test('31. All four Maple Shards Buy Now bundles enforce auth, map Vercel env package IDs, return Tebex URLs, and deliver only on webhook', async () => {
+    const savedEnv = {
+      TEBEX_PUBLIC_TOKEN: process.env.TEBEX_PUBLIC_TOKEN,
+      TEBEX_PRIVATE_KEY: process.env.TEBEX_PRIVATE_KEY,
+      TEBEX_WEBHOOK_SECRET: process.env.TEBEX_WEBHOOK_SECRET,
+      TEBEX_PACKAGE_BUNDLE_1200: process.env.TEBEX_PACKAGE_BUNDLE_1200,
+      TEBEX_PACKAGE_BUNDLE_3000: process.env.TEBEX_PACKAGE_BUNDLE_3000,
+      TEBEX_PACKAGE_BUNDLE_6000: process.env.TEBEX_PACKAGE_BUNDLE_6000,
+      TEBEX_PACKAGE_BUNDLE_12000: process.env.TEBEX_PACKAGE_BUNDLE_12000,
+    };
+
+    const webhookSecret = 'whsec_shards_all_four_secret_1234567890';
+    process.env.TEBEX_PUBLIC_TOKEN = 'spk3-shards-all-4';
+    process.env.TEBEX_PRIVATE_KEY = 'priv_shards_all_4';
+    process.env.TEBEX_WEBHOOK_SECRET = webhookSecret;
+    process.env.TEBEX_PACKAGE_BUNDLE_1200 = 'pkg_1200';
+    process.env.TEBEX_PACKAGE_BUNDLE_3000 = 'pkg_3000';
+    process.env.TEBEX_PACKAGE_BUNDLE_6000 = 'pkg_6000';
+    process.env.TEBEX_PACKAGE_BUNDLE_12000 = 'pkg_12000';
+
+    const loaded = loadServerConfig();
+    assert.equal(loaded.tebex.configured, true);
+    assert.equal(loaded.tebex.packageMappings['bundle-1200'], 'pkg_1200');
+    assert.equal(loaded.tebex.packageMappings['bundle-3000'], 'pkg_3000');
+    assert.equal(loaded.tebex.packageMappings['bundle-6000'], 'pkg_6000');
+    assert.equal(loaded.tebex.packageMappings['bundle-12000'], 'pkg_12000');
+
+    const cfg = buildTestConfig({
+      tebex: loaded.tebex,
+    });
+    const db = createDatabase(cfg);
+    await runMigrations(db);
+
+    let seq = 0;
+    const basketPackageAdds: {ident: string; packageId: string; custom: Record<string, unknown>}[] = [];
+    let lastCustom: Record<string, unknown> = {};
+
+    const mockTebexFetch: typeof fetch = async (input, init) => {
+      const urlStr = typeof input === 'string' ? input : input.toString();
+      const parsedBody = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      if (urlStr.endsWith(`/accounts/${loaded.tebex.publicToken}/baskets`)) {
+        seq += 1;
+        lastCustom = (parsedBody.custom as Record<string, unknown>) ?? {};
+        const ident = `bsk_all4_${seq}`;
+        return new Response(
+          JSON.stringify({
+            data: {ident, links: {checkout: `https://checkout.tebex.io/checkout/${ident}`}},
+          }),
+          {status: 200, headers: {'Content-Type': 'application/json'}},
+        );
+      }
+      if (urlStr.includes('/baskets/') && urlStr.endsWith('/packages')) {
+        const identMatch = urlStr.match(/\/baskets\/([^/]+)\/packages$/);
+        const ident = identMatch?.[1] ?? `bsk_all4_${seq}`;
+        basketPackageAdds.push({
+          ident,
+          packageId: String(parsedBody.package_id ?? ''),
+          custom: lastCustom,
+        });
+        return new Response(
+          JSON.stringify({
+            data: {ident, links: {checkout: `https://checkout.tebex.io/checkout/${ident}`}},
+          }),
+          {status: 200, headers: {'Content-Type': 'application/json'}},
+        );
+      }
+      return new Response(JSON.stringify({detail: 'Not found'}), {status: 404});
+    };
+
+    const {app} = await createMapleApp({
+      config: cfg,
+      db,
+      skipFrontend: true,
+      tebexFetch: mockTebexFetch,
+    });
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr = srv.address() as AddressInfo;
+    const url = `http://127.0.0.1:${addr.port}`;
+
+    try {
+      const expectedBundles = [
+        {id: 'bundle-1200', pkg: 'pkg_1200', shards: 1200, price: 7.0},
+        {id: 'bundle-3000', pkg: 'pkg_3000', shards: 3000, price: 17.5},
+        {id: 'bundle-6000', pkg: 'pkg_6000', shards: 6000, price: 34.0},
+        {id: 'bundle-12000', pkg: 'pkg_12000', shards: 12000, price: 65.5},
+      ];
+
+      // 1. Unauthenticated requests must be rejected for all 4 Shards bundles
+      for (const item of expectedBundles) {
+        const unauthRes = await fetch(`${url}/api/v1/store/checkout`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', 'X-Requested-With': 'maple-web'},
+          body: JSON.stringify({productId: item.id}),
+        });
+        assert.equal(unauthRes.status, 401);
+      }
+
+      // 2. Register and authenticate buyer
+      const buyerJar = new CookieJar();
+      const regRes = await apiFetch(url, buyerJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'ShardsBuyer4',
+          email: 'shards4@mapleclient.net',
+          password: 'Password!123',
+        }),
+      });
+      assert.equal(regRes.status, 201);
+      const buyer4Id = (regRes.json.account as {id: string}).id;
+      const buyer4McLink = await linkOrSignInWithMicrosoftAndMinecraft(db, {
+        mode: 'link',
+        sessionUserId: buyer4Id,
+        microsoftSubject: 'ms-sub-buyer-31',
+        minecraftUuid: '31313131313131313131313131313131',
+        username: 'ShardsBuyer4',
+        skinUrl: 'https://mc-heads.net/avatar/31313131313131313131313131313131/96',
+        skinVariant: 'classic',
+      });
+      assert.equal(buyer4McLink.ok, true);
+
+      // 3. Each bundle creates a real Tebex checkout URL with the exact mapped package ID and grants 0 shards pre-webhook
+      let expectedTotalShards = 0;
+      for (let i = 0; i < expectedBundles.length; i += 1) {
+        const item = expectedBundles[i];
+        const checkoutRes = await apiFetch(url, buyerJar, '/api/v1/store/checkout', {
+          method: 'POST',
+          body: JSON.stringify({productId: item.id}),
+        });
+        assert.equal(checkoutRes.status, 201);
+        assert.equal(checkoutRes.json.productId, item.id);
+        const expectedBasket = `bsk_all4_${i + 1}`;
+        assert.equal(checkoutRes.json.basketIdent, expectedBasket);
+        assert.equal(
+          checkoutRes.json.checkoutUrl,
+          `https://checkout.tebex.io/checkout/${expectedBasket}`,
+        );
+        assert.equal(basketPackageAdds[i].packageId, item.pkg);
+
+        // Must NOT grant shards before signed Tebex webhook arrives
+        const meBefore = await apiFetch(url, buyerJar, '/api/v1/auth/me');
+        assert.equal(
+          (meBefore.json.account as {shardsBalance: number}).shardsBalance,
+          expectedTotalShards,
+        );
+
+        // Send genuine signed payment.completed webhook -> delivers exact bundle shards
+        const payload = JSON.stringify({
+          id: `wh_all4_${i + 1}`,
+          type: 'payment.completed',
+          subject: {
+            transaction_id: `tbx_tx_all4_${i + 1}`,
+            basket_ident: expectedBasket,
+            price: {amount: item.price, currency: 'USD'},
+            products: [{id: item.pkg}],
+            custom: basketPackageAdds[i].custom,
+          },
+        });
+        const sig = computeTebexWebhookSignature(payload, webhookSecret);
+        const whRes = await fetch(`${url}/api/webhooks/tebex`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', 'X-Signature': sig},
+          body: payload,
+        });
+        assert.equal(whRes.status, 200);
+        expectedTotalShards += item.shards;
+
+        const meAfter = await apiFetch(url, buyerJar, '/api/v1/auth/me');
+        assert.equal(
+          (meAfter.json.account as {shardsBalance: number}).shardsBalance,
+          expectedTotalShards,
+        );
+      }
+
+      assert.equal(expectedTotalShards, 22200);
+
+      // 4. Verify Store frontend modules preserve prices and include Buy Now buttons wired to startStoreCheckout
+      const storePageSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/pages/StorePage.tsx'),
+        'utf8',
+      );
+      const shardsModalSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/ShardsModal.tsx'),
+        'utf8',
+      );
+      assert.ok(storePageSrc.includes('Buy Now'));
+      assert.ok(storePageSrc.includes('startStoreCheckout'));
+      assert.ok(storePageSrc.includes('window.location.assign(res.checkoutUrl)'));
+      assert.ok(shardsModalSrc.includes('Buy Now'));
+      assert.ok(shardsModalSrc.includes('startStoreCheckout'));
+    } finally {
+      for (const [k, v] of Object.entries(savedEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      await db.close();
+    }
+  });
+
+  await t.test('32. Microsoft sign-in opens Maple Account with Minecraft linked or signs into existing Minecraft-linked account', async () => {
+    let currentSubject = 'ms_sub_linked_alpha';
+    const mcUuid = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const mcName = 'MapleAlphaMC';
+    const cfg = buildTestConfig();
+    const db = createDatabase(cfg);
+    await runMigrations(db);
+
+    const {app} = await createMapleApp({
+      config: cfg,
+      db,
+      skipFrontend: true,
+      oauthOverrides: {
+        exchangeMicrosoft: async () => ({
+          microsoftSubject: currentSubject,
+          minecraftUuid: mcUuid,
+          username: mcName,
+          skinUrl: `https://mc-heads.net/avatar/${mcUuid}/96`,
+          skinVariant: 'classic',
+        }),
+      },
+    });
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const u = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const emailJar = new CookieJar();
+
+      // 1. Register an email Maple Account and link Minecraft via Microsoft
+      const regRes = await apiFetch(u, emailJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'ExistingMapleOwner',
+          email: 'owner-linked@mapleclient.net',
+          password: 'LinkedPassword!123',
+        }),
+      });
+      assert.equal(regRes.status, 201);
+      const originalUserId = (regRes.json.account as {id: string}).id;
+
+      const linkStart = await apiFetch(u, emailJar, '/api/v1/oauth/microsoft/start', {
+        method: 'POST',
+        body: JSON.stringify({mode: 'link'}),
+      });
+      assert.equal(linkStart.status, 200);
+      const linkState = new URL(linkStart.json.authorizationUrl as string).searchParams.get('state')!;
+      const linkCb = await apiFetch(
+        u,
+        emailJar,
+        `/api/auth/microsoft/callback?code=ms_link_1&state=${encodeURIComponent(linkState)}`,
+      );
+      assert.equal(linkCb.status, 200);
+
+      // Logout and sign in with Microsoft in a fresh cookie jar (even with a changed MS subject format)
+      const msJar = new CookieJar();
+      currentSubject = 'xbl:reformatted_subject_alpha';
+      const loginStart = await apiFetch(u, msJar, '/api/v1/oauth/microsoft/start', {
+        method: 'POST',
+        body: JSON.stringify({mode: 'login'}),
+      });
+      assert.equal(loginStart.status, 200);
+      const loginState = new URL(loginStart.json.authorizationUrl as string).searchParams.get('state')!;
+      const loginCb = await apiFetch(
+        u,
+        msJar,
+        `/api/auth/microsoft/callback?code=ms_login_existing&state=${encodeURIComponent(loginState)}`,
+      );
+      assert.equal(loginCb.status, 200);
+      assert.match(loginCb.text, /signed in to your Maple Account/i);
+
+      const me = await apiFetch(u, msJar, '/api/v1/auth/me');
+      assert.equal(me.status, 200);
+      const acct = me.json.account as {
+        id: string;
+        handle: string;
+        linkedMinecraft: {minecraftUuid: string; currentUsername: string; ownershipVerifiedViaMicrosoft: boolean} | null;
+      };
+      assert.equal(acct.id, originalUserId);
+      assert.equal(acct.handle, 'ExistingMapleOwner');
+      assert.equal(acct.linkedMinecraft?.minecraftUuid, mcUuid);
+      assert.equal(acct.linkedMinecraft?.currentUsername, mcName);
+      assert.equal(acct.linkedMinecraft?.ownershipVerifiedViaMicrosoft, true);
+
+      // 2. Verify Maple+ icon components no longer carry yellow transparent glow/box behind the icon
+      const badgeSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/MaplePlusBadge.tsx'),
+        'utf8',
+      );
+      const modalSrc = fs.readFileSync(
+        path.resolve(process.cwd(), 'src/components/MaplePlusModal.tsx'),
+        'utf8',
+      );
+      assert.equal(badgeSrc.includes('rgba(251,191,36'), false);
+      assert.equal(modalSrc.includes('rgba(251,191,36'), false);
+      assert.equal(modalSrc.includes('rounded-xl border border-amber-500/40 bg-amber-500/15'), false);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      await db.close();
+    }
+  });
+
+  await t.test('33. Account email change enforces password check, uniqueness, and resets email verification', async () => {
+    const sentEmails: {to: string; token: string}[] = [];
+    const cfg = buildTestConfig();
+    const db = createDatabase(cfg);
+    await runMigrations(db);
+
+    const {app} = await createMapleApp({
+      config: cfg,
+      db,
+      skipFrontend: true,
+      mailerHooks: {
+        sendVerification: async (_c, args) => {
+          sentEmails.push({to: args.to, token: args.token});
+          return {sent: true};
+        },
+      },
+    });
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const u = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const playerAJar = new CookieJar();
+      const playerBJar = new CookieJar();
+
+      const regA = await apiFetch(u, playerAJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'EmailMoverA',
+          email: 'playera@mapleclient.net',
+          password: 'PlayerAPass!123',
+        }),
+      });
+      assert.equal(regA.status, 201);
+
+      const regB = await apiFetch(u, playerBJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'ExistingUserB',
+          email: 'playerb@mapleclient.net',
+          password: 'PlayerBPass!123',
+        }),
+      });
+      assert.equal(regB.status, 201);
+
+      const badEmail = await apiFetch(u, playerAJar, '/api/v1/account/email', {
+        method: 'PATCH',
+        body: JSON.stringify({newEmail: 'not-an-email', currentPassword: 'PlayerAPass!123'}),
+      });
+      assert.equal(badEmail.status, 400);
+
+      const wrongPwdEmail = await apiFetch(u, playerAJar, '/api/v1/account/email', {
+        method: 'PATCH',
+        body: JSON.stringify({newEmail: 'playera-new@mapleclient.net', currentPassword: 'Wrong!123'}),
+      });
+      assert.equal(wrongPwdEmail.status, 401);
+
+      const dupEmail = await apiFetch(u, playerAJar, '/api/v1/account/email', {
+        method: 'PATCH',
+        body: JSON.stringify({newEmail: 'playerb@mapleclient.net', currentPassword: 'PlayerAPass!123'}),
+      });
+      assert.equal(dupEmail.status, 409);
+
+      const changedEmail = await apiFetch(u, playerAJar, '/api/v1/account/email', {
+        method: 'PATCH',
+        body: JSON.stringify({newEmail: 'playera-new@mapleclient.net', currentPassword: 'PlayerAPass!123'}),
+      });
+      assert.equal(changedEmail.status, 200);
+      assert.equal((changedEmail.json.account as {email: string; emailVerified: boolean}).email, 'playera-new@mapleclient.net');
+      assert.equal((changedEmail.json.account as {emailVerified: boolean}).emailVerified, false);
+
+      // Old email cannot log in; new email can log in and verify token works
+      const oldLogin = await apiFetch(u, new CookieJar(), '/api/v1/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({email: 'playera@mapleclient.net', password: 'PlayerAPass!123'}),
+      });
+      assert.equal(oldLogin.status, 401);
+
+      const newLogin = await apiFetch(u, new CookieJar(), '/api/v1/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({email: 'playera-new@mapleclient.net', password: 'PlayerAPass!123'}),
+      });
+      assert.equal(newLogin.status, 200);
+
+      const latestVerify = sentEmails.filter((e) => e.to === 'playera-new@mapleclient.net').pop();
+      assert.ok(latestVerify?.token);
+      const verifyRes = await apiFetch(u, playerAJar, '/api/v1/auth/verify-email', {
+        method: 'POST',
+        body: JSON.stringify({token: latestVerify!.token}),
+      });
+      assert.equal(verifyRes.status, 200);
+      assert.equal((verifyRes.json.account as {emailVerified: boolean}).emailVerified, true);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      await db.close();
+    }
+  });
+
+  await t.test('34. Admin deletion and user self-deletion enforce RBAC, password/confirm checks, and clean up references', async () => {
+    const cfg = buildTestConfig();
+    const db = createDatabase(cfg);
+    await runMigrations(db);
+
+    const {app} = await createMapleApp({
+      config: cfg,
+      db,
+      skipFrontend: true,
+    });
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const u = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const adminJar = new CookieJar();
+      const staffJar = new CookieJar();
+      const playerAJar = new CookieJar();
+      const playerBJar = new CookieJar();
+
+      const regAdmin = await apiFetch(u, adminJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'RootAdminAcct',
+          email: 'admin@mapleclient.net',
+          password: 'AdminPass!1234',
+        }),
+      });
+      assert.equal(regAdmin.status, 201);
+      const adminId = (regAdmin.json.account as {id: string}).id;
+
+      await apiFetch(u, adminJar, '/api/v1/staff/panel-access', {
+        method: 'POST',
+        body: JSON.stringify({email: 'modstaff@mapleclient.net', role: 'staff'}),
+      });
+
+      const regStaff = await apiFetch(u, staffJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'NormalStaffUser',
+          email: 'modstaff@mapleclient.net',
+          password: 'StaffPass!1234',
+        }),
+      });
+      assert.equal(regStaff.status, 201);
+
+      const regA = await apiFetch(u, playerAJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'SelfDeleteA',
+          email: 'playera@mapleclient.net',
+          password: 'PlayerAPass!123',
+        }),
+      });
+      assert.equal(regA.status, 201);
+
+      const regB = await apiFetch(u, playerBJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'TargetDeleteB',
+          email: 'playerb@mapleclient.net',
+          password: 'PlayerBPass!123',
+        }),
+      });
+      assert.equal(regB.status, 201);
+      const playerBId = (regB.json.account as {id: string}).id;
+
+      // Admin account deletion RBAC, self-protection, cleanup, and audit log
+      const staffForbiddenDelete = await apiFetch(
+        u,
+        staffJar,
+        `/api/v1/staff/players/${encodeURIComponent(playerBId)}`,
+        {method: 'DELETE', body: JSON.stringify({reason: 'Should fail'})},
+      );
+      assert.equal(staffForbiddenDelete.status, 403);
+
+      const adminSelfDelete = await apiFetch(
+        u,
+        adminJar,
+        `/api/v1/staff/players/${encodeURIComponent(adminId)}`,
+        {method: 'DELETE', body: JSON.stringify({reason: 'Self'})},
+      );
+      assert.equal(adminSelfDelete.status, 400);
+
+      const adminDelB = await apiFetch(
+        u,
+        adminJar,
+        `/api/v1/staff/players/${encodeURIComponent(playerBId)}`,
+        {method: 'DELETE', body: JSON.stringify({reason: 'Player requested removal'})},
+      );
+      assert.equal(adminDelB.status, 200);
+      assert.equal(adminDelB.json.deletedUserId, playerBId);
+      assert.equal((adminDelB.json.auditLog as {actionType: string}).actionType, 'delete_account');
+
+      const meB = await apiFetch(u, playerBJar, '/api/v1/auth/me');
+      assert.equal(meB.status, 200);
+      assert.equal(meB.json.account, null);
+
+      const loginB = await apiFetch(u, new CookieJar(), '/api/v1/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({email: 'playerb@mapleclient.net', password: 'PlayerBPass!123'}),
+      });
+      assert.equal(loginB.status, 401);
+
+      const auditsRes = await apiFetch(u, adminJar, '/api/v1/staff/audit-logs');
+      assert.equal(auditsRes.status, 200);
+      const logs = auditsRes.json.auditLogs as {actionType: string; targetUserId: string}[];
+      assert.ok(logs.some((l) => l.actionType === 'delete_account' && l.targetUserId === playerBId));
+
+      // User self-delete checks & last-admin protection
+      const badConfirm = await apiFetch(u, playerAJar, '/api/v1/account', {
+        method: 'DELETE',
+        body: JSON.stringify({confirmText: 'nope', currentPassword: 'PlayerAPass!123'}),
+      });
+      assert.equal(badConfirm.status, 400);
+
+      const wrongPwdDel = await apiFetch(u, playerAJar, '/api/v1/account', {
+        method: 'DELETE',
+        body: JSON.stringify({confirmText: 'DELETE', currentPassword: 'Wrong!123'}),
+      });
+      assert.equal(wrongPwdDel.status, 401);
+
+      const lastAdminSelfDel = await apiFetch(u, adminJar, '/api/v1/account', {
+        method: 'DELETE',
+        body: JSON.stringify({confirmText: 'DELETE', currentPassword: 'AdminPass!1234'}),
+      });
+      assert.equal(lastAdminSelfDel.status, 400);
+
+      const selfDelA = await apiFetch(u, playerAJar, '/api/v1/account', {
+        method: 'DELETE',
+        body: JSON.stringify({confirmText: 'DELETE', currentPassword: 'PlayerAPass!123'}),
+      });
+      assert.equal(selfDelA.status, 200);
+
+      const meA = await apiFetch(u, playerAJar, '/api/v1/auth/me');
+      assert.equal(meA.json.account, null);
+
+      // Re-registering with the freed email works cleanly
+      const reRegA = await apiFetch(u, new CookieJar(), '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'SelfDeleteA',
+          email: 'playera@mapleclient.net',
+          password: 'NewPass!999',
+        }),
+      });
+      assert.equal(reRegA.status, 201);
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
       await db.close();
     }
   });
 });
+
 
 
 

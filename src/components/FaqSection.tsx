@@ -3,7 +3,6 @@ import {AnimatePresence, motion, useReducedMotion} from 'motion/react';
 import {ChevronDown, Search, X} from 'lucide-react';
 import {FAQS} from '../config/site';
 import {Reveal} from './Reveal';
-import {SectionBetaTag, useSectionFlag} from './SectionBetaTag';
 
 function filterFaqsByQuery(query: string) {
   const normalized = query.trim().toLowerCase();
@@ -16,7 +15,6 @@ function filterFaqsByQuery(query: string) {
 }
 
 export function FaqSection() {
-  const {isVisible} = useSectionFlag('section_faq');
   const [searchQuery, setSearchQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(FAQS[0]?.id ?? null);
   const shouldReduceMotion = useReducedMotion();
@@ -51,17 +49,12 @@ export function FaqSection() {
     }
   };
 
-  if (!isVisible) return null;
-
   return (
     <section id="faq" className="py-20 sm:py-24">
       <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
         <Reveal>
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-sm font-semibold text-[#E25303] dark:text-[#F09A5A]">FAQ</p>
-              <SectionBetaTag flagKey="section_faq" />
-            </div>
+            <p className="text-sm font-semibold text-[#E25303] dark:text-[#F09A5A]">FAQ</p>
             <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl text-balance dark:text-white">
               Frequently asked questions.
             </h2>

@@ -4,6 +4,7 @@ import {siteConfig} from '../config/site';
 import {MAPLE_PLUS_PERKS, MAPLE_PLUS_PLANS, formatUsdPrice} from '../data/platformCatalog';
 import {usePlatform} from '../context/PlatformContext';
 import type {MaplePlusPlanId} from '../types/platform';
+import {MaplePlusBadge} from './MaplePlusBadge';
 
 export function MaplePlusModal() {
   const {
@@ -17,13 +18,11 @@ export function MaplePlusModal() {
 
   const [selectedPlanId, setSelectedPlanId] = useState<MaplePlusPlanId>('12m');
   const [submitting, setSubmitting] = useState(false);
-  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ok: boolean; text: string} | null>(null);
 
   useEffect(() => {
     if (!maplePlusModalOpen) return;
     setFeedback(null);
-    setCheckoutUrl(null);
     if (account?.maplePlusPlanId) {
       setSelectedPlanId(account.maplePlusPlanId);
     } else {
@@ -44,14 +43,31 @@ export function MaplePlusModal() {
   const selectedPlan =
     MAPLE_PLUS_PLANS.find((plan) => plan.id === selectedPlanId) ?? MAPLE_PLUS_PLANS[2];
   const selectedProductId = `maple-plus-${selectedPlan.id}`;
-  const isCheckoutReady = Boolean(capabilities.tebexProductAvailability?.[selectedProductId]);
+  const planCheckoutAvailable = Boolean(
+    capabilities.tebexCheckoutConfigured && capabilities.tebexProductAvailability?.[selectedProductId],
+  );
 
   const handleSubscribe = async () => {
     setFeedback(null);
-    setCheckoutUrl(null);
     if (!account) {
       closeMaplePlusModal();
       navigate('account', 'overview', '', '?returnTo=maple-plus');
+      return;
+    }
+
+    if (!account.linkedMinecraft?.ownershipVerifiedViaMicrosoft) {
+      setFeedback({
+        ok: false,
+        text: 'Connect your verified Minecraft: Java Edition account via Microsoft first so Maple+ binds cleanly to your Minecraft UUID.',
+      });
+      return;
+    }
+
+    if (!planCheckoutAvailable) {
+      setFeedback({
+        ok: false,
+        text: `Checkout is unavailable for Maple+ (${selectedPlan.label}) until Tebex package mapping and credentials are configured.`,
+      });
       return;
     }
 
@@ -59,27 +75,19 @@ export function MaplePlusModal() {
     const res = await subscribeToMaplePlus(selectedPlan.id);
     setSubmitting(false);
 
-    if (!res.ok || !res.checkoutUrl) {
-      setFeedback({ok: false, text: res.error ?? 'Tebex checkout is not available right now.'});
+    if (!res.ok) {
+      setFeedback({ok: false, text: res.error ?? 'Could not open Tebex checkout right now.'});
       return;
     }
-
-    setCheckoutUrl(res.checkoutUrl);
     setFeedback({
       ok: true,
-      text: 'Tebex checkout ready. Complete payment on Tebex to activate Maple+ automatically.',
+      text: res.message ?? 'Redirecting to Tebex checkout…',
     });
-    try {
-      if (window.self === window.top) {
-        window.location.assign(res.checkoutUrl);
-      }
-    } catch {
-      // Embedded iframe: user can click the direct Tebex checkout link rendered below
-    }
   };
 
+  const isSubscribed = Boolean(account?.maplePlus || account?.maplePlusActive);
   const activeExpiryLabel =
-    account?.maplePlusActive && account.maplePlusExpiresAtIso
+    isSubscribed && account?.maplePlusExpiresAtIso
       ? new Date(account.maplePlusExpiresAtIso).toLocaleDateString(undefined, {
           month: 'short',
           day: 'numeric',
@@ -89,7 +97,7 @@ export function MaplePlusModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#2A0E01]/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111114]/70 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="maple-plus-modal-title"
@@ -99,16 +107,12 @@ export function MaplePlusModal() {
         }
       }}
     >
-      <div className="relative w-full max-w-2xl overflow-hidden rounded-2xl border border-[#F5DDD0] bg-[#FFF8F4] text-slate-900 shadow-2xl dark:border-[#4A1C08] dark:bg-[#1E0A02] dark:text-white">
+      <div className="relative w-full max-w-2xl overflow-hidden rounded-2xl border border-[#F5DDD0] bg-[#FFF8F4] text-slate-900 shadow-2xl dark:border-[#4A1C08] dark:bg-[#202024] dark:text-white">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#F5DDD0] bg-gradient-to-r from-[#FFF0E5] via-[#FFF8F4] to-[#FEF3C7]/60 px-6 py-4 dark:border-[#4A1C08] dark:from-[#2C1005] dark:via-[#1E0A02] dark:to-[#3A1905]">
+        <div className="flex items-center justify-between border-b border-[#F5DDD0] bg-gradient-to-r from-[#FFF0E5] via-[#FFF8F4] to-[#FFF8F4] px-6 py-4 dark:border-[#4A1C08] dark:from-[#2C1005] dark:via-[#202024] dark:to-[#2C1005]">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-amber-500/40 bg-amber-500/15">
-              <img
-                src={siteConfig.assets.maplePlusIcon}
-                alt="Maple+"
-                className="block h-10 w-10 -translate-x-[1.5%] translate-y-[1.8%] scale-[1.65] object-contain object-center brightness-125 contrast-115 saturate-150 drop-shadow-[0_1px_2px_rgba(120,53,15,0.45)] dark:brightness-150 dark:drop-shadow-[0_0_6px_rgba(251,191,36,0.8)]"
-              />
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center bg-transparent">
+              <MaplePlusBadge sizeClassName="h-10 w-10" />
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -118,7 +122,7 @@ export function MaplePlusModal() {
                 >
                   Maple+
                 </h2>
-                {(account?.maplePlus ?? account?.maplePlusActive) && (
+                {isSubscribed && (
                   <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                     Active
                   </span>
@@ -199,7 +203,7 @@ export function MaplePlusModal() {
                       <p className="text-base font-extrabold text-slate-900 dark:text-white">
                         {plan.label}
                       </p>
-                      {isSelected && (account?.maplePlus ?? account?.maplePlusActive) && (
+                      {isSelected && isSubscribed && (
                         <p className="mt-0.5 text-[11px] font-medium text-[#8C5A3E] dark:text-[#CFA38C]">
                           Selected
                         </p>
@@ -260,17 +264,15 @@ export function MaplePlusModal() {
                   : 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300'
               }`}
             >
-              <p>{feedback.text}</p>
-              {checkoutUrl && (
-                <a
-                  href={checkoutUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#C74602]"
-                >
-                  Open Tebex Checkout →
-                </a>
-              )}
+              {feedback.text}
+            </div>
+          )}
+
+          {account && !planCheckoutAvailable && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs font-medium text-amber-800 dark:text-amber-200">
+              Checkout unavailable: Tebex credentials or the package mapping for{' '}
+              <span className="font-mono font-bold">{selectedProductId}</span> is not configured on
+              the server yet.
             </div>
           )}
 
@@ -286,7 +288,7 @@ export function MaplePlusModal() {
             <button
               type="button"
               onClick={handleSubscribe}
-              disabled={submitting || (Boolean(account) && !isCheckoutReady)}
+              disabled={submitting || (Boolean(account) && !planCheckoutAvailable)}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E25303] to-amber-500 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-[#E25303]/25 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden">
@@ -298,12 +300,12 @@ export function MaplePlusModal() {
                 />
               </span>
               {submitting
-                ? 'Creating Checkout…'
+                ? 'Redirecting to Tebex…'
                 : !account
                   ? 'Sign In to Subscribe'
-                  : !isCheckoutReady
-                    ? 'Checkout Unavailable'
-                    : (account.maplePlus ?? account.maplePlusActive)
+                  : !planCheckoutAvailable
+                    ? 'Unavailable — Not Configured'
+                    : isSubscribed
                       ? `Extend via Tebex · ${formatUsdPrice(selectedPlan.totalPriceUsd)}`
                       : `Checkout via Tebex · ${formatUsdPrice(selectedPlan.totalPriceUsd)}`}
             </button>

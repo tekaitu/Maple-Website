@@ -1,5 +1,4 @@
 import {Reveal} from './Reveal';
-import {SectionBetaTag, useSectionFlag} from './SectionBetaTag';
 
 interface MarqueeMod {
   id: string;
@@ -152,16 +151,10 @@ function MarqueeCard({mod, index}: {mod: MarqueeMod; index: number}) {
 }
 
 export function ModsMarqueeSection() {
-  const {isVisible} = useSectionFlag('section_mods');
-  if (!isVisible) return null;
-
   return (
     <section id="mods" className="relative overflow-hidden py-18 sm:py-24">
       <div className="mx-auto max-w-3xl px-4 text-center sm:px-6">
         <Reveal>
-          <div className="mb-2 flex justify-center">
-            <SectionBetaTag flagKey="section_mods" />
-          </div>
           <p className="font-display text-base leading-relaxed font-medium text-slate-700 sm:text-lg dark:text-[#D2CCC6]">
             We constantly research and integrate the fastest performance and PvP mods across{' '}
             <span className="font-bold text-slate-950 dark:text-white">
