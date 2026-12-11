@@ -15,12 +15,13 @@ import {
   Wallet,
 } from 'lucide-react';
 import {ComponentType, useCallback, useEffect, useState} from 'react';
+import {COSMETIC_CATEGORY_LABELS, type CosmeticCategory} from '../../shared/bbmodel';
 import {ActionLink} from '../components/ActionLink';
 import {DiscordIcon} from '../components/Icons';
 import {MapleAccountIcon, MaplePlusBadge} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {ExternalLinkType} from '../config/site';
-import {usePlatform} from '../context/PlatformContext';
+import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {
   calculateDiscountedUsd,
   formatUsdPrice,
@@ -28,13 +29,19 @@ import {
   MAPLE_SHARDS_BUNDLES,
   SHARDS_DISCOUNT_SCHEDULE,
 } from '../data/platformCatalog';
-import type {TebexCheckoutSessionStatus} from '../types/platform';
+import type {
+  StoreBadgeCatalogItem,
+  StoreCatalogResponse,
+  StoreCosmeticBundleItem,
+  StoreCosmeticItem,
+  TebexCheckoutSessionStatus,
+} from '../types/platform';
 
 interface StorePageProps {
   onExternalAction: (type: ExternalLinkType) => void;
 }
 
-type StoreCategory = 'all' | 'cloaks' | 'wings' | 'nametags' | 'shards';
+type StoreCategory = 'all' | CosmeticCategory | 'shards';
 
 interface CosmeticPreviewItem {
   id: string;
@@ -109,11 +116,22 @@ const COSMETIC_PREVIEWS: CosmeticPreviewItem[] = [
   },
 ];
 
-const CATEGORY_TABS: {id: StoreCategory; label: string}[] = [
+const PREVIEW_CATEGORY_TABS: {id: StoreCategory; label: string}[] = [
   {id: 'all', label: 'All Previews'},
   {id: 'cloaks', label: 'Cloaks & Capes'},
   {id: 'wings', label: 'Wings & Auras'},
   {id: 'nametags', label: 'Nametags & Emotes'},
+  {id: 'shards', label: "Maple Leaf's Bundles"},
+];
+
+const LIVE_CATEGORY_TABS: {id: StoreCategory; label: string}[] = [
+  {id: 'all', label: 'All Store Items'},
+  {id: 'cloaks', label: 'Cloaks & Capes'},
+  {id: 'wings', label: 'Wings & Auras'},
+  {id: 'hats', label: 'Hats & Crowns'},
+  {id: 'nametags', label: 'Nametags & Emblems'},
+  {id: 'pets', label: 'Companions & Pets'},
+  {id: 'other', label: 'Custom'},
   {id: 'shards', label: "Maple Leaf's Bundles"},
 ];
 
@@ -131,6 +149,8 @@ export function StorePage({onExternalAction}: StorePageProps) {
   } = usePlatform();
   const [activeCategory, setActiveCategory] = useState<StoreCategory>('all');
   const [busyBundleId, setBusyBundleId] = useState<string | null>(null);
+  const [busyShardsUnlockId, setBusyShardsUnlockId] = useState<string | null>(null);
+  const [shardsNotice, setShardsNotice] = useState<string | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [checkoutSuccess, setCheckoutSuccess] = useState<{
     bundleId: string;
@@ -140,7 +160,11 @@ export function StorePage({onExternalAction}: StorePageProps) {
   const [catalogOverride, setCatalogOverride] = useState<{
     tebexCheckoutConfigured: boolean;
     productAvailability: Record<string, boolean>;
+    cosmeticBundles: StoreCosmeticBundleItem[];
+    purchasableBadges: StoreBadgeCatalogItem[];
   } | null>(null);
+  const [liveCosmetics, setLiveCosmetics] = useState<StoreCosmeticItem[]>([]);
+  const [cosmeticsEnabled, setCosmeticsEnabled] = useState(true);
   const [returnBanner, setReturnBanner] = useState<{
     mode: 'returned' | 'cancelled';
     sessionId: string | null;
@@ -150,31 +174,43 @@ export function StorePage({onExternalAction}: StorePageProps) {
   } | null>(null);
   const discountState = getActiveShardsDiscount();
 
-  useEffect(() => {
-    let active = true;
-    fetch('/api/v1/store/catalog', {credentials: 'include'})
-      .then((res) => (res.ok ? res.json() : null))
-      .then(
-        (
-          data: {
-            tebexCheckoutConfigured?: boolean;
-            productAvailability?: Record<string, boolean>;
-          } | null,
-        ) => {
-          if (!active || !data) return;
-          if (typeof data.tebexCheckoutConfigured === 'boolean') {
-            setCatalogOverride({
-              tebexCheckoutConfigured: data.tebexCheckoutConfigured,
-              productAvailability: data.productAvailability ?? {},
-            });
-          }
-        },
-      )
-      .catch(() => null);
-    return () => {
-      active = false;
-    };
+  const loadStoreData = useCallback(async () => {
+    const [catalogRes, cosmeticsRes] = await Promise.all([
+      fetch('/api/v1/store/catalog', {credentials: 'include'})
+        .then((res) => (res.ok ? (res.json() as Promise<StoreCatalogResponse>) : null))
+        .catch(() => null),
+      fetch('/api/v1/store/cosmetics', {credentials: 'include'})
+        .then((res) =>
+          res.ok
+            ? (res.json() as Promise<{
+                cosmetics?: StoreCosmeticItem[];
+                bundles?: StoreCosmeticBundleItem[];
+                enabled?: boolean;
+              }>)
+            : null,
+        )
+        .catch(() => null),
+    ]);
+
+    if (catalogRes && typeof catalogRes.tebexCheckoutConfigured === 'boolean') {
+      setCatalogOverride({
+        tebexCheckoutConfigured: catalogRes.tebexCheckoutConfigured,
+        productAvailability: catalogRes.productAvailability ?? {},
+        cosmeticBundles: Array.isArray(catalogRes.cosmeticBundles) ? catalogRes.cosmeticBundles : [],
+        purchasableBadges: Array.isArray(catalogRes.purchasableBadges)
+          ? catalogRes.purchasableBadges
+          : [],
+      });
+    }
+    if (cosmeticsRes) {
+      setCosmeticsEnabled(cosmeticsRes.enabled !== false);
+      setLiveCosmetics(Array.isArray(cosmeticsRes.cosmetics) ? cosmeticsRes.cosmetics : []);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadStoreData();
+  }, [loadStoreData]);
 
   const checkSessionStatus = useCallback(
     async (sessionId: string, mode: 'returned' | 'cancelled') => {
@@ -258,9 +294,10 @@ export function StorePage({onExternalAction}: StorePageProps) {
     };
   }, [checkSessionStatus]);
 
-  const handleBundleCheckout = async (bundleId: string) => {
+  const handleProductCheckout = async (productId: string, label?: string) => {
     setCheckoutError(null);
     setCheckoutSuccess(null);
+    setShardsNotice(null);
 
     if (!account) {
       navigate('account', 'overview', '', '?returnTo=/store');
@@ -274,9 +311,9 @@ export function StorePage({onExternalAction}: StorePageProps) {
       return;
     }
 
-    const bundle = MAPLE_SHARDS_BUNDLES.find((b) => b.id === bundleId);
-    setBusyBundleId(bundleId);
-    const res = await startStoreCheckout(bundleId);
+    const bundle = MAPLE_SHARDS_BUNDLES.find((b) => b.id === productId);
+    setBusyBundleId(productId);
+    const res = await startStoreCheckout(productId);
     setBusyBundleId(null);
 
     if (!res.ok || !res.checkoutUrl) {
@@ -285,17 +322,59 @@ export function StorePage({onExternalAction}: StorePageProps) {
     }
 
     setCheckoutSuccess({
-      bundleId,
-      bundleName: bundle?.name ?? bundleId,
+      bundleId: productId,
+      bundleName: label ?? bundle?.name ?? productId,
       checkoutUrl: res.checkoutUrl,
     });
     window.location.assign(res.checkoutUrl);
+  };
+
+  const handleShardsUnlock = async (kind: 'cosmetic' | 'bundle', id: string) => {
+    setCheckoutError(null);
+    setCheckoutSuccess(null);
+    setShardsNotice(null);
+
+    if (!account) {
+      navigate('account', 'overview', '', '?returnTo=/store');
+      return;
+    }
+    if (!account.linkedMinecraft?.ownershipVerifiedViaMicrosoft) {
+      setCheckoutError(
+        'Connect and verify your Minecraft: Java Edition account via Microsoft before unlocking store items.',
+      );
+      return;
+    }
+
+    setBusyShardsUnlockId(id);
+    const endpoint =
+      kind === 'bundle'
+        ? `/api/v1/store/cosmetics/bundles/${encodeURIComponent(id)}/purchase`
+        : `/api/v1/store/cosmetics/${encodeURIComponent(id)}/purchase`;
+    const res = await mapleApiRequest<{ok?: boolean; message?: string}>(endpoint, {
+      method: 'POST',
+    });
+    setBusyShardsUnlockId(null);
+
+    if (!res.ok) {
+      setCheckoutError(res.data.error ?? 'Unable to unlock item with Maple Leaf balance.');
+      return;
+    }
+
+    setShardsNotice(res.data.message ?? 'Item unlocked and synced to your verified Minecraft UUID!');
+    await Promise.all([refreshSession(), loadStoreData()]);
   };
 
   const tebexConfigured =
     catalogOverride?.tebexCheckoutConfigured ?? capabilities.tebexCheckoutConfigured;
   const effectiveAvailability =
     catalogOverride?.productAvailability ?? capabilities.tebexProductAvailability;
+
+  const cosmeticBundles = catalogOverride?.cosmeticBundles ?? [];
+  const purchasableBadges = catalogOverride?.purchasableBadges ?? [];
+  const hasLiveCosmetics = cosmeticsEnabled && liveCosmetics.length > 0;
+  const liveCatalogCount =
+    (cosmeticsEnabled ? liveCosmetics.length + cosmeticBundles.length : 0) +
+    purchasableBadges.length;
 
   const anyBundleCheckoutReady = Boolean(
     tebexConfigured && MAPLE_SHARDS_BUNDLES.some((b) => effectiveAvailability?.[b.id]),
@@ -306,16 +385,42 @@ export function StorePage({onExternalAction}: StorePageProps) {
         (id) => effectiveAvailability?.[id],
       ),
   );
-  const storeCheckoutLive = anyBundleCheckoutReady || anyMaplePlusCheckoutReady;
+  const anyCatalogCheckoutReady = Boolean(
+    tebexConfigured &&
+      (liveCosmetics.some((c) => effectiveAvailability?.[c.id]) ||
+        cosmeticBundles.some((b) => effectiveAvailability?.[b.id]) ||
+        purchasableBadges.some((b) => effectiveAvailability?.[b.id])),
+  );
+  const storeCheckoutLive =
+    anyBundleCheckoutReady || anyMaplePlusCheckoutReady || anyCatalogCheckoutReady;
 
-  const visibleCosmetics =
+  const categoryTabs = hasLiveCosmetics
+    ? LIVE_CATEGORY_TABS.filter(
+        (tab) =>
+          tab.id === 'all' ||
+          tab.id === 'shards' ||
+          liveCosmetics.some((item) => item.category === tab.id),
+      )
+    : PREVIEW_CATEGORY_TABS;
+
+  const filteredLiveCosmetics =
     activeCategory === 'shards'
+      ? []
+      : activeCategory === 'all'
+        ? liveCosmetics
+        : liveCosmetics.filter((item) => item.category === activeCategory);
+
+  const visiblePreviewCosmetics =
+    hasLiveCosmetics || activeCategory === 'shards'
       ? []
       : activeCategory === 'all'
         ? COSMETIC_PREVIEWS
         : COSMETIC_PREVIEWS.filter((item) => item.category === activeCategory);
 
   const showBundles = activeCategory === 'all' || activeCategory === 'shards';
+  const ownedCosmeticSet = new Set(
+    (account?.ownedCosmetics ?? []).flatMap((c) => [c.cosmeticId, c.cosmeticName]),
+  );
 
   return (
     <section className="py-12 sm:py-16">
@@ -338,7 +443,11 @@ export function StorePage({onExternalAction}: StorePageProps) {
                 {storeCheckoutLive ? 'Live via Tebex' : 'Pending Tebex Configuration'}
               </span>
               <span aria-hidden="true">·</span>
-              <span>Cosmetics: Preview-Only</span>
+              <span>
+                {liveCatalogCount > 0
+                  ? `Catalog: ${liveCatalogCount} Live Item${liveCatalogCount === 1 ? '' : 's'}`
+                  : 'Cosmetics: Preview-Only'}
+              </span>
             </div>
           </div>
 
@@ -351,14 +460,14 @@ export function StorePage({onExternalAction}: StorePageProps) {
                 </span>
               </p>
               <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-slate-950 text-balance sm:text-4xl dark:text-white">
-                {storeCheckoutLive
+                {storeCheckoutLive || liveCatalogCount > 0
                   ? 'Maple Client Store'
                   : 'Maple Client Store is launching soon.'}
               </h1>
               <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base dark:text-[#D2CCC6]">
-                {storeCheckoutLive
-                  ? "Purchase Maple Leaf's bundles and Maple+ subscriptions directly through verified Tebex checkout. Deliveries are credited automatically after Tebex webhook confirmation; cosmetics remain preview-only until full launch."
-                  : "Preview upcoming Maple Client cosmetics, animated cloaks, wings, and Maple Leaf's bundles. Configured Tebex packages unlock checkout automatically once store credentials and package IDs are linked."}
+                {storeCheckoutLive || liveCatalogCount > 0
+                  ? "Purchase Maple Leaf's bundles, Maple+ subscriptions, cosmetics, bundles, and badges via verified Tebex checkout or Maple Leaf's balance. Deliveries anchor directly to your verified Minecraft UUID."
+                  : "Preview upcoming Maple Client cosmetics, animated cloaks, wings, and Maple Leaf's bundles. Configured Tebex packages and published .bbmodel cosmetics appear here automatically."}
               </p>
             </div>
 
@@ -558,14 +667,33 @@ export function StorePage({onExternalAction}: StorePageProps) {
           </div>
         </div>
 
+        {shardsNotice && (
+          <div
+            role="status"
+            className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900 dark:border-emerald-400/35 dark:bg-emerald-950/45 dark:text-emerald-200"
+          >
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" />
+              <span>{shardsNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShardsNotice(null)}
+              className="rounded-lg border border-current/25 px-2.5 py-1 text-[11px] font-semibold opacity-80 hover:opacity-100"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {/* Interactive Category Tabs */}
         <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
           <div
             role="tablist"
-            aria-label="Store preview categories"
+            aria-label="Store categories"
             className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-900/10 bg-white/80 p-1 dark:border-white/12 dark:bg-[#141416]"
           >
-            {CATEGORY_TABS.map((tab) => {
+            {categoryTabs.map((tab) => {
               const active = activeCategory === tab.id;
               return (
                 <button
@@ -587,14 +715,264 @@ export function StorePage({onExternalAction}: StorePageProps) {
           </div>
 
           <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
-            Preview catalog · Final pricing &amp; gifting unlock at launch
+            {hasLiveCosmetics
+              ? 'Published .bbmodel cosmetics synced directly to Maple Launcher'
+              : 'Preview catalog · Final pricing & gifting unlock at launch'}
           </p>
         </div>
 
-        {/* Cosmetics Preview Grid */}
-        {visibleCosmetics.length > 0 && (
+        {/* Live Published Cosmetics Grid */}
+        {hasLiveCosmetics && filteredLiveCosmetics.length > 0 && (
           <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {visibleCosmetics.map((item) => {
+            {filteredLiveCosmetics.map((item) => {
+              const owned = ownedCosmeticSet.has(item.id) || ownedCosmeticSet.has(item.slug);
+              const tebexReady = Boolean(tebexConfigured && effectiveAvailability?.[item.id]);
+              const isBusyShards = busyShardsUnlockId === item.id;
+              const isBusyCheckout = busyBundleId === item.id;
+              return (
+                <article
+                  key={item.id}
+                  className="flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/92 p-6 shadow-xs transition-colors hover:border-[#E25303]/40 dark:border-white/12 dark:bg-[#19191D]/90"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-3">
+                      {item.textureUrl ? (
+                        <img
+                          src={item.textureUrl}
+                          alt={item.name}
+                          className="h-11 w-11 rounded-xl border border-slate-900/10 bg-slate-100 object-contain p-1 dark:border-white/15 dark:bg-[#141416]"
+                        />
+                      ) : (
+                        <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#E25303]/20 bg-[#FFF3EC] text-[#E25303] dark:border-white/12 dark:bg-[#202024] dark:text-[#F09A5A]">
+                          <Sparkles className="h-5 w-5" aria-hidden="true" />
+                        </div>
+                      )}
+                      <span className="rounded-md border border-slate-900/10 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600 dark:border-white/12 dark:bg-[#141416] dark:text-[#D2CCC6]">
+                        .{item.modelFormat ?? 'bbmodel'}
+                      </span>
+                    </div>
+
+                    <p className="mt-4 text-xs font-medium text-[#E25303] dark:text-[#F09A5A]">
+                      {COSMETIC_CATEGORY_LABELS[item.category] ?? item.category}
+                    </p>
+                    <h2 className="mt-1 font-display text-lg font-bold text-slate-950 dark:text-white">
+                      {item.name}
+                    </h2>
+                    <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#A5A09B]">
+                      {item.description}
+                    </p>
+                  </div>
+
+                  <div className="mt-6 space-y-3 border-t border-slate-900/[0.06] pt-4 dark:border-white/[0.08]">
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-[#A5A09B]">
+                      <span>{item.compatibility}</span>
+                      <span className="font-mono font-bold text-slate-900 dark:text-white">
+                        {item.priceShards > 0
+                          ? `${item.priceShards.toLocaleString()} Maple Leaf's`
+                          : item.priceUsdCents
+                            ? `$${(item.priceUsdCents / 100).toFixed(2)}`
+                            : 'Special'}
+                      </span>
+                    </div>
+
+                    {owned ? (
+                      <div className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-950/35 dark:text-emerald-300">
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Owned in Maple Wardrobe</span>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {item.priceShards > 0 && (
+                          <button
+                            type="button"
+                            disabled={busyShardsUnlockId !== null || busyBundleId !== null}
+                            onClick={() => void handleShardsUnlock('cosmetic', item.id)}
+                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#E25303] px-3 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#C74602] disabled:opacity-60 dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
+                          >
+                            {isBusyShards ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <MapleShardIcon className="h-3.5 w-3.5" />
+                            )}
+                            <span>
+                              {isBusyShards ? 'Unlocking…' : `Unlock (${item.priceShards.toLocaleString()})`}
+                            </span>
+                          </button>
+                        )}
+                        {tebexReady && (
+                          <button
+                            type="button"
+                            disabled={busyShardsUnlockId !== null || busyBundleId !== null}
+                            onClick={() => void handleProductCheckout(item.id, item.name)}
+                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 transition-colors hover:bg-slate-100 disabled:opacity-60 dark:border-white/15 dark:bg-[#141416] dark:text-white dark:hover:bg-[#202024]"
+                          >
+                            <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>
+                              {isBusyCheckout
+                                ? 'Creating…'
+                                : item.priceUsdCents
+                                  ? `Buy $${(item.priceUsdCents / 100).toFixed(2)}`
+                                  : 'Buy via Tebex'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Active Cosmetic Bundles */}
+        {cosmeticsEnabled && cosmeticBundles.length > 0 && activeCategory !== 'shards' && (
+          <div className="mt-10">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/10 pb-3 dark:border-white/10">
+              <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
+                Cosmetic Bundles
+              </h2>
+              <span className="text-xs text-slate-500 dark:text-[#A5A09B]">
+                Unlock curated cosmetic sets together
+              </span>
+            </div>
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {cosmeticBundles.map((bundle) => {
+                const isBusyCheckout = busyBundleId === bundle.id;
+                const isBusyShards = busyShardsUnlockId === bundle.id;
+                const tebexReady = Boolean(
+                  tebexConfigured && (bundle.checkoutEnabled || effectiveAvailability?.[bundle.id]),
+                );
+                return (
+                  <article
+                    key={bundle.id}
+                    className="flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/92 p-5 shadow-xs dark:border-white/12 dark:bg-[#19191D]/90"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#E25303] dark:text-[#F09A5A]">
+                          Bundle ({bundle.cosmeticIds.length} items)
+                        </span>
+                        {bundle.priceUsdCents !== null && bundle.priceUsdCents > 0 && (
+                          <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                            ${(bundle.priceUsdCents / 100).toFixed(2)}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="mt-1 font-display text-base font-bold text-slate-950 dark:text-white">
+                        {bundle.name}
+                      </h3>
+                      <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
+                        {bundle.description}
+                      </p>
+                    </div>
+                    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-900/[0.06] pt-3.5 dark:border-white/[0.08]">
+                      {bundle.priceShards > 0 && (
+                        <button
+                          type="button"
+                          disabled={busyShardsUnlockId !== null || busyBundleId !== null}
+                          onClick={() => void handleShardsUnlock('bundle', bundle.id)}
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#E25303] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60 dark:bg-white dark:text-black"
+                        >
+                          {isBusyShards ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <MapleShardIcon className="h-3.5 w-3.5" />
+                          )}
+                          <span>
+                            {isBusyShards
+                              ? 'Unlocking…'
+                              : `${bundle.priceShards.toLocaleString()} Leaf's`}
+                          </span>
+                        </button>
+                      )}
+                      {tebexReady && (
+                        <button
+                          type="button"
+                          disabled={busyShardsUnlockId !== null || busyBundleId !== null}
+                          onClick={() => void handleProductCheckout(bundle.id, bundle.name)}
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 transition-colors hover:bg-slate-100 disabled:opacity-60 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                        >
+                          <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{isBusyCheckout ? 'Creating…' : 'Buy via Tebex'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Purchasable Profile Badges */}
+        {purchasableBadges.length > 0 && activeCategory !== 'shards' && (
+          <div className="mt-10">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/10 pb-3 dark:border-white/10">
+              <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
+                Supporter Badges
+              </h2>
+              <span className="text-xs text-slate-500 dark:text-[#A5A09B]">
+                Displayed in-game beside verified Maple players
+              </span>
+            </div>
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {purchasableBadges.map((badge) => {
+                const isBusyCheckout = busyBundleId === badge.id;
+                const tebexReady = Boolean(
+                  tebexConfigured && (badge.checkoutEnabled || effectiveAvailability?.[badge.id]),
+                );
+                return (
+                  <article
+                    key={badge.id}
+                    className="flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/92 p-5 shadow-xs dark:border-white/12 dark:bg-[#19191D]/90"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
+                          <svg className="h-3 w-3 shrink-0" viewBox="0 0 12 12" aria-hidden="true">
+                            <circle cx="6" cy="6" r="5" fill={badge.colorHex} />
+                          </svg>
+                          <span>{badge.name}</span>
+                        </span>
+                        {badge.priceUsdCents > 0 && (
+                          <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                            ${(badge.priceUsdCents / 100).toFixed(2)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
+                        {badge.description}
+                      </p>
+                    </div>
+                    <div className="mt-4 border-t border-slate-900/[0.06] pt-3.5 dark:border-white/[0.08]">
+                      {tebexReady ? (
+                        <button
+                          type="button"
+                          disabled={busyBundleId !== null}
+                          onClick={() => void handleProductCheckout(badge.id, `${badge.name} Badge`)}
+                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#E25303] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60 dark:bg-white dark:text-black"
+                        >
+                          <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{isBusyCheckout ? 'Creating Checkout…' : 'Buy Badge via Tebex'}</span>
+                        </button>
+                      ) : (
+                        <span className="block text-center text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                          Pending Tebex package configuration
+                        </span>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Cosmetics Preview Grid (shown only when no published cosmetics exist) */}
+        {visiblePreviewCosmetics.length > 0 && (
+          <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {visiblePreviewCosmetics.map((item) => {
               const Icon = item.icon;
               const darkAccent =
                 item.category === 'wings'
@@ -770,7 +1148,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
                         type="button"
                         aria-busy={isBusy}
                         disabled={isLoadingAuth || busyBundleId !== null}
-                        onClick={() => void handleBundleCheckout(bundle.id)}
+                        onClick={() => void handleProductCheckout(bundle.id, bundle.name)}
                         className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#E25303] px-3 py-2.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#C74602] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-amber-400 dark:text-[#202024] dark:hover:bg-amber-300"
                       >
                         {isBusy ? (

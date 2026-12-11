@@ -6,6 +6,7 @@ import {createMapleApiApp} from '../server/app.ts';
 import type {ServerConfig} from '../server/config/env.ts';
 import {ensureMinecraftEntitlementRow} from '../server/services/accountRepo.ts';
 import {computeTebexWebhookSignature} from '../server/services/tebexService.ts';
+import {encodePixelArtPngDataUri} from '../shared/bbmodel.ts';
 
 function buildTebexTestConfig(): ServerConfig {
   return {
@@ -387,6 +388,328 @@ test('Tebex Headless checkout, HMAC webhook verification, idempotent delivery, M
     const acctEnded = meEnded.json.account as {maplePlus: boolean; maplePlusActive: boolean};
     assert.equal(acctEnded.maplePlus, false);
     assert.equal(acctEnded.maplePlusActive, false);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+    await db.close();
+  }
+});
+
+test('Store catalog exposes published cosmetics, bundles, purchasable badges, Tebex fulfillment, admin_grant separation, and zero secret leakage', async () => {
+  const cfg = buildTebexTestConfig();
+  let lastCreatedCustom: Record<string, unknown> | null = null;
+  let basketCounter = 0;
+  const mcUuid = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+  const buyerMcToken = 'mojang-buyer-token-2';
+
+  const mockTebexFetch: typeof fetch = async (input, init) => {
+    const urlStr = typeof input === 'string' ? input : input.toString();
+    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+    if (urlStr.endsWith('/baskets')) {
+      basketCounter += 1;
+      lastCreatedCustom = (body.custom as Record<string, unknown>) ?? null;
+      return new Response(
+        JSON.stringify({
+          data: {
+            ident: `dyn_basket_${basketCounter}`,
+            links: {checkout: `https://checkout.tebex.io/checkout/dyn_basket_${basketCounter}`},
+          },
+        }),
+        {status: 200, headers: {'Content-Type': 'application/json'}},
+      );
+    }
+    if (urlStr.includes('/baskets/') && urlStr.endsWith('/packages')) {
+      return new Response(
+        JSON.stringify({
+          data: {
+            ident: `dyn_basket_${basketCounter}`,
+            links: {checkout: `https://checkout.tebex.io/checkout/dyn_basket_${basketCounter}`},
+          },
+        }),
+        {status: 200, headers: {'Content-Type': 'application/json'}},
+      );
+    }
+    return new Response(JSON.stringify({error: 'Unexpected Tebex URL'}), {status: 404});
+  };
+
+  const mockMinecraftFetch: typeof fetch = async (_input, init) => {
+    const auth = new Headers(init?.headers).get('Authorization') ?? '';
+    if (auth === `Bearer ${buyerMcToken}`) {
+      return new Response(JSON.stringify({id: mcUuid, name: 'DynBuyerMC', skins: []}), {
+        status: 200,
+        headers: {'Content-Type': 'application/json'},
+      });
+    }
+    return new Response(JSON.stringify({error: 'Unauthorized'}), {status: 401});
+  };
+
+  const {app, db} = await createMapleApiApp({
+    config: cfg,
+    tebexFetch: mockTebexFetch,
+    minecraftFetch: mockMinecraftFetch,
+  });
+  const srv = await new Promise<import('node:http').Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+
+  try {
+    // Admin & Player setup
+    const adminJar = new CookieJar();
+    const regAdmin = await apiFetch(url, adminJar, '/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        handle: 'StoreAdmin',
+        email: 'admin@mapleclient.net',
+        password: 'AdminPass!23',
+      }),
+    });
+    assert.equal(regAdmin.status, 201);
+    assert.equal((regAdmin.json.account as {role?: string})?.role, 'admin');
+
+    const playerJar = new CookieJar();
+    const regPlayer = await apiFetch(url, playerJar, '/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        handle: 'DynBuyer',
+        email: 'dynbuyer@mapleclient.net',
+        password: 'BuyerPass!23',
+      }),
+    });
+    assert.equal(regPlayer.status, 201);
+    const playerUserId = (regPlayer.json.account as {id: string}).id;
+    const nowIso = new Date().toISOString();
+    await ensureMinecraftEntitlementRow(db, {minecraftUuid: mcUuid, username: 'DynBuyerMC'});
+    await db.execute(
+      `INSERT INTO linked_minecraft_identities (
+         id, user_id, microsoft_subject, minecraft_uuid, current_username,
+         skin_url, skin_variant, ownership_verified, verified_at, updated_at
+       ) VALUES ($1, $2, $3, $4, 'DynBuyerMC', '', 'classic', 1, $5, $5)`,
+      ['mc_dyn_buyer', playerUserId, 'msa_dyn_buyer', mcUuid, nowIso],
+    );
+
+    // 1. Staff creates a published .bbmodel cosmetic, an active cosmetic bundle, and a purchasable badge
+    const bbmodel = {
+      meta: {format_version: '4.10', model_format: 'free'},
+      name: 'Sunset Cape',
+      resolution: {width: 8, height: 8},
+      textures: [
+        {
+          id: '0',
+          name: 'sunset_cape.png',
+          source: encodePixelArtPngDataUri(8, 8, () => [226, 83, 3, 255]),
+        },
+      ],
+      elements: [
+        {
+          uuid: 'cube_cape',
+          name: 'cape',
+          type: 'cube',
+          from: [-4, 0, -1],
+          to: [4, 10, 1],
+          origin: [0, 5, 0],
+          faces: {north: {uv: [0, 0, 8, 8], texture: 0}},
+        },
+      ],
+      outliner: ['cube_cape'],
+    };
+    const cosCreate = await apiFetch(url, adminJar, '/api/v1/staff/cosmetics', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Sunset Cape',
+        category: 'cloaks',
+        description: 'Warm sunset gradient cape.',
+        priceShards: 1200,
+        priceUsdCents: 699,
+        tebexPackageId: '700201',
+        bbmodel,
+        isPublished: true,
+      }),
+    });
+    assert.equal(cosCreate.status, 201);
+    const createdCos = cosCreate.json.cosmetic as {
+      id: string;
+      textureUrl: string | null;
+      modelUrl: string;
+      modelSha256: string;
+    };
+    assert.ok(createdCos.textureUrl?.startsWith('http://127.0.0.1:3000/api/v1/client/cosmetics/'));
+
+    const bundleCreate = await apiFetch(url, adminJar, '/api/v1/staff/cosmetic-bundles', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: 'sunset-bundle',
+        name: 'Sunset Bundle',
+        description: 'Includes Sunset Cape.',
+        tebexPackageId: '700202',
+        priceShards: 1500,
+        priceUsdCents: 999,
+        cosmeticIds: [createdCos.id],
+        isActive: true,
+      }),
+    });
+    assert.equal(bundleCreate.status, 201);
+
+    const badgeCreate = await apiFetch(url, adminJar, '/api/v1/staff/badges/catalog', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: 'supporter_ember',
+        name: 'Ember Supporter',
+        category: 'purchasable',
+        colorHex: '#E25303',
+        colorToken: 'orange',
+        iconKey: 'flame',
+        description: 'Purchasable supporter badge.',
+        tebexPackageId: '700203',
+        priceShards: 0,
+        priceUsdCents: 499,
+        isPurchasable: true,
+        isPublic: true,
+        priority: 85,
+        isActive: true,
+      }),
+    });
+    assert.equal(badgeCreate.status, 201);
+
+    // 2. Verify /api/v1/store/catalog exposes bundles, purchasableBadges, and checkout availability
+    const catRes = await apiFetch(url, null, '/api/v1/store/catalog');
+    assert.equal(catRes.status, 200);
+    const catBundles = catRes.json.cosmeticBundles as Array<{id: string; checkoutEnabled: boolean}>;
+    const catBadges = catRes.json.purchasableBadges as Array<{id: string; checkoutEnabled: boolean}>;
+    const avail = catRes.json.productAvailability as Record<string, boolean>;
+    assert.equal(catBundles.find((b) => b.id === 'sunset-bundle')?.checkoutEnabled, true);
+    assert.equal(catBadges.find((b) => b.id === 'supporter_ember')?.checkoutEnabled, true);
+    assert.equal(avail[createdCos.id], true);
+    assert.equal(avail['sunset-bundle'], true);
+    assert.equal(avail['supporter_ember'], true);
+
+    // 3. Verify Tebex checkout + webhook fulfills cosmetic bundle & purchasable badge
+    const bundleChk = await apiFetch(url, playerJar, '/api/v1/store/checkout', {
+      method: 'POST',
+      body: JSON.stringify({productId: 'sunset-bundle'}),
+    });
+    assert.equal(bundleChk.status, 201);
+    const bundleWhBody = JSON.stringify({
+      id: 'wh_dyn_bundle_1',
+      type: 'payment.completed',
+      subject: {
+        transaction_id: 'tbx-dyn-bundle-1',
+        price: {amount: 9.99, currency: 'USD'},
+        custom: lastCreatedCustom,
+        products: [{id: 700202, custom: lastCreatedCustom}],
+      },
+    });
+    const bundleWh = await fetch(`${url}/api/webhooks/tebex`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Signature': computeTebexWebhookSignature(bundleWhBody, cfg.tebex.webhookSecret!),
+      },
+      body: bundleWhBody,
+    });
+    assert.equal(bundleWh.status, 200);
+
+    const badgeChk = await apiFetch(url, playerJar, '/api/v1/store/checkout', {
+      method: 'POST',
+      body: JSON.stringify({productId: 'supporter_ember'}),
+    });
+    assert.equal(badgeChk.status, 201);
+    const badgeWhBody = JSON.stringify({
+      id: 'wh_dyn_badge_1',
+      type: 'payment.completed',
+      subject: {
+        transaction_id: 'tbx-dyn-badge-1',
+        price: {amount: 4.99, currency: 'USD'},
+        custom: lastCreatedCustom,
+        products: [{id: 700203, custom: lastCreatedCustom}],
+      },
+    });
+    const badgeWh = await fetch(`${url}/api/webhooks/tebex`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Signature': computeTebexWebhookSignature(badgeWhBody, cfg.tebex.webhookSecret!),
+      },
+      body: badgeWhBody,
+    });
+    assert.equal(badgeWh.status, 200);
+
+    // 4. Grant an admin badge separately, refund Tebex bundle tx, and confirm admin grant survives
+    const adminGrant = await apiFetch(url, adminJar, '/api/v1/staff/badges/grant', {
+      method: 'POST',
+      body: JSON.stringify({minecraftUuid: mcUuid, badgeId: 'creator_partner'}),
+    });
+    assert.equal(adminGrant.status, 201);
+
+    const refundBundleBody = JSON.stringify({
+      id: 'wh_dyn_bundle_refund_1',
+      type: 'payment.refunded',
+      subject: {
+        transaction_id: 'tbx-dyn-bundle-1',
+        price: {amount: 9.99, currency: 'USD'},
+      },
+    });
+    const refundBundleRes = await fetch(`${url}/api/webhooks/tebex`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Signature': computeTebexWebhookSignature(refundBundleBody, cfg.tebex.webhookSecret!),
+      },
+      body: refundBundleBody,
+    });
+    assert.equal(refundBundleRes.status, 200);
+
+    const launcherLogin = await fetch(`${url}/api/v1/client/auth/exchange`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({minecraftAccessToken: buyerMcToken, deviceLabel: 'Test'}),
+    });
+    assert.equal(launcherLogin.status, 200);
+    const accessToken = ((await launcherLogin.json()) as {accessToken: string}).accessToken;
+
+    const badgesAuthRes = await fetch(`${url}/api/v1/client/badges`, {
+      headers: {Authorization: `Bearer ${accessToken}`},
+    });
+    assert.equal(badgesAuthRes.status, 200);
+    const badgesAuthJson = (await badgesAuthRes.json()) as {
+      playerBadges: Array<{id: string; source: string}>;
+    };
+    assert.ok(
+      badgesAuthJson.playerBadges.some(
+        (b) => b.id === 'supporter_ember' && b.source === 'tebex',
+      ),
+    );
+    assert.ok(
+      badgesAuthJson.playerBadges.some(
+        (b) => b.id === 'creator_partner' && b.source === 'admin_grant',
+      ),
+    );
+
+    const cosmeticsAuthRes = await fetch(`${url}/api/v1/client/cosmetics`, {
+      headers: {Authorization: `Bearer ${accessToken}`},
+    });
+    const cosmeticsAuthJson = (await cosmeticsAuthRes.json()) as {
+      ownedCosmetics: Array<{cosmeticId: string}>;
+    };
+    assert.equal(
+      cosmeticsAuthJson.ownedCosmetics.some((c) => c.cosmeticId === createdCos.id),
+      false,
+    );
+
+    // 5. Verify zero Tebex secrets leak in any public/launcher endpoint
+    const txHistoryRes = await fetch(`${url}/api/v1/launcher/transactions`, {
+      headers: {Authorization: `Bearer ${accessToken}`},
+    });
+    const configRes = await fetch(`${url}/api/v1/client/launcher/config`);
+    const leakSample = JSON.stringify({
+      catalog: catRes.json,
+      cosmetics: cosmeticsAuthJson,
+      badges: badgesAuthJson,
+      config: await configRes.json(),
+      tx: await txHistoryRes.json(),
+    });
+    assert.equal(leakSample.includes(cfg.tebex.privateKey!), false);
+    assert.equal(leakSample.includes(cfg.tebex.webhookSecret!), false);
+    assert.equal(leakSample.includes(cfg.tebex.publicToken!), false);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
     await db.close();

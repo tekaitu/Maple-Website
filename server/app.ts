@@ -167,5 +167,42 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     minecraftFetch: options.minecraftFetch,
   });
 
+  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const errObj = err as {type?: string; status?: number; statusCode?: number; message?: string};
+    if (
+      errObj?.type === 'entity.parse.failed' ||
+      (err instanceof SyntaxError && (errObj?.status === 400 || errObj?.statusCode === 400))
+    ) {
+      res.status(400).json({
+        error: 'Malformed JSON request body.',
+        code: 'INVALID_JSON',
+        status: 400,
+      });
+      return;
+    }
+    if (errObj?.type === 'entity.too.large' || errObj?.status === 413 || errObj?.statusCode === 413) {
+      res.status(413).json({
+        error: 'Request payload exceeds allowed size limit.',
+        code: 'PAYLOAD_TOO_LARGE',
+        status: 413,
+      });
+      return;
+    }
+    console.error('Unhandled API error:', err);
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    if (req.path.startsWith('/api/')) {
+      res.status(500).json({
+        error: 'Internal server error.',
+        code: 'INTERNAL_ERROR',
+        status: 500,
+      });
+      return;
+    }
+    next(err);
+  });
+
   return {app, config, db};
 }

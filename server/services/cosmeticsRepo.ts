@@ -464,6 +464,7 @@ export async function purchaseStoreCosmeticWithShards(
   db: MapleDatabase,
   account: AccountView,
   idOrSlug: string,
+  assetBaseUrl = '',
 ): Promise<
   | {ok: true; cosmeticId: string; newBalance: number; message: string}
   | {ok: false; status: number; error: string}
@@ -559,7 +560,10 @@ export async function purchaseStoreCosmeticWithShards(
       ],
     );
 
-    const assetMeta = buildCosmeticAssetMetadata({id: cosmetic.id, bbmodel: cosmetic.bbmodel}, '');
+    const assetMeta = buildCosmeticAssetMetadata(
+      {id: cosmetic.id, bbmodel: cosmetic.bbmodel},
+      assetBaseUrl,
+    );
     const httpTextureUrl = assetMeta.textureUrl;
     const ownedRowId = `mcos_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`;
     await tx.execute(

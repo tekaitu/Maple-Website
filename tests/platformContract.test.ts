@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import type {AddressInfo} from 'node:net';
+import path from 'node:path';
 import test from 'node:test';
 import {createMapleApp} from '../server.ts';
 import type {ServerConfig} from '../server/config/env.ts';
 import {createDatabase} from '../server/db/client.ts';
 import {runMigrations} from '../server/db/migrations.ts';
 import {getOpenApiSpec} from '../server/docs/openApiSpec.ts';
-import {encodePixelArtPngDataUri} from '../shared/bbmodel.ts';
+import {encodePixelArtPngDataUri, VALID_COSMETIC_CATEGORIES} from '../shared/bbmodel.ts';
 import {buildPath, normalizeSafeReturnTo, parseLocation} from '../src/lib/router.ts';
 
 function buildPlatformTestConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
@@ -202,11 +204,43 @@ test('Maple Website Platform Integration Blockers: 500 Fixes, PKCE Handoff, Laun
       ]) {
         const res = await fetch(`${url}${endpoint}`);
         assert.equal(res.status, 200, `${endpoint} must return 200 unauthenticated`);
-        const badAuthRes = await fetch(`${url}${endpoint}`, {
-          headers: {Authorization: 'Bearer invalid_or_expired_token_123'},
-        });
-        assert.equal(badAuthRes.status, 200, `${endpoint} must ignore invalid optional Bearer cleanly without 500`);
+        for (const authHeader of [
+          'Bearer invalid_or_expired_token_123',
+          'Basic dGVzdDp0ZXN0',
+          'Bearer mpl_la_nonexistent_token_999',
+        ]) {
+          const badAuthRes = await fetch(`${url}${endpoint}`, {
+            headers: {Authorization: authHeader},
+          });
+          assert.equal(
+            badAuthRes.status,
+            200,
+            `${endpoint} must ignore optional auth (${authHeader}) without 500`,
+          );
+        }
       }
+
+      // Malformed JSON and oversized payload return structured JSON ErrorEnvelope (never HTML 500)
+      const badJsonRes = await fetch(`${url}/api/v1/client/auth/pkce/exchange`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: '{"code":',
+      });
+      assert.equal(badJsonRes.status, 400);
+      const badJsonBody = (await badJsonRes.json()) as {code?: string; status?: number; error?: string};
+      assert.equal(badJsonBody.code, 'INVALID_JSON');
+      assert.equal(badJsonBody.status, 400);
+
+      const largeBody = JSON.stringify({padding: 'x'.repeat(300 * 1024)});
+      const largeRes = await fetch(`${url}/api/v1/client/auth/pkce/exchange`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: largeBody,
+      });
+      assert.equal(largeRes.status, 413);
+      const largeJson = (await largeRes.json()) as {code?: string; status?: number};
+      assert.equal(largeJson.code, 'PAYLOAD_TOO_LARGE');
+      assert.equal(largeJson.status, 413);
 
       const cfgJson = (await (await fetch(`${url}/api/v1/client/launcher/config`)).json()) as {
         auth: {pkceHandoffPath: string; pkceAuthorizeEndpoint: string; pkceExchangeEndpoint: string};
@@ -686,6 +720,29 @@ test('Maple Website Platform Integration Blockers: 500 Fixes, PKCE Handoff, Laun
       assert.equal(unlinkedDiscordRes.status, 409);
       assert.equal(((await unlinkedDiscordRes.json()) as {code: string}).code, 'MAPLE_ACCOUNT_LINK_REQUIRED');
 
+      // Verify /api/v1/client/identity & /api/v1/client/player return 200 without TDZ crash
+      const identityRes = await fetch(`${url}/api/v1/client/identity`, {
+        headers: {Authorization: `Bearer ${pkceSession.accessToken}`},
+      });
+      assert.equal(identityRes.status, 200);
+      const identityJson = (await identityRes.json()) as {
+        minecraftUuid: string;
+        tokenScope: string;
+      };
+      assert.equal(identityJson.minecraftUuid, playerUuid);
+      assert.equal(identityJson.tokenScope, 'launcher');
+
+      const playerRes = await fetch(`${url}/api/v1/client/player`, {
+        headers: {Authorization: `Bearer ${pkceSession.accessToken}`},
+      });
+      assert.equal(playerRes.status, 200);
+      const playerJson = (await playerRes.json()) as {
+        minecraftUuid: string;
+        cosmetics: Array<{cosmeticId: string; modelUrl?: string; textureUrl?: string}>;
+      };
+      assert.equal(playerJson.minecraftUuid, playerUuid);
+      assert.ok(playerJson.cosmetics.some((c) => c.cosmeticId === pubCosmetic.id));
+
       // Linked Maple Account gets 200 discord-link-url, transactions, PUT/GET settings
       const linkedDiscordRes = await fetch(`${url}/api/v1/launcher/auth/discord-link-url`, {
         headers: {Authorization: `Bearer ${pkceSession.accessToken}`},
@@ -722,6 +779,26 @@ test('Maple Website Platform Integration Blockers: 500 Fixes, PKCE Handoff, Laun
       };
       assert.equal(getSettingsJson.settings.reduceMotion, true);
       assert.equal(getSettingsJson.settings.performancePackChoice, 'accepted');
+
+      // Verify /api/v1/features public + /api/v1/staff/features* RBAC and store toggle
+      const featPublicRes = await fetch(`${url}/api/v1/features`);
+      assert.equal(featPublicRes.status, 200);
+      const featNonStaffRes = await apiFetch(url, msJar, '/api/v1/staff/features');
+      assert.equal(featNonStaffRes.status, 403);
+      const featStaffRes = await apiFetch(url, adminJar, '/api/v1/staff/features');
+      assert.equal(featStaffRes.status, 200);
+      const toggleOffRes = await apiFetch(url, adminJar, '/api/v1/staff/features/beta_cosmetics_showcase', {
+        method: 'PATCH',
+        body: JSON.stringify({isEnabled: false}),
+      });
+      assert.equal(toggleOffRes.status, 200);
+      const disabledCosRes = await fetch(`${url}/api/v1/store/cosmetics`);
+      assert.equal(((await disabledCosRes.json()) as {enabled: boolean}).enabled, false);
+      const toggleOnRes = await apiFetch(url, adminJar, '/api/v1/staff/features/beta_cosmetics_showcase', {
+        method: 'PATCH',
+        body: JSON.stringify({isEnabled: true}),
+      });
+      assert.equal(toggleOnRes.status, 200);
 
       // Mint scoped Mod token (mpl_md_*) and verify read-only boundary + mod/bootstrap 3D assets
       const modMintRes = await fetch(`${url}/api/v1/client/auth/mod-token`, {
@@ -828,6 +905,7 @@ test('Maple Website Platform Integration Blockers: 500 Fixes, PKCE Handoff, Laun
         '/api/v1/features',
         '/api/v1/store/',
         '/api/v1/webhooks/tebex',
+        '/api/v1/staff/features',
         '/api/v1/staff/entitlements',
         '/api/v1/staff/badges',
         '/api/v1/staff/cosmetic-bundles',
@@ -848,7 +926,7 @@ test('Maple Website Platform Integration Blockers: 500 Fixes, PKCE Handoff, Laun
         }
       }
 
-      assert.ok(registeredRoutes.length >= 40, `Expected >=40 relevant Express routes, found ${registeredRoutes.length}`);
+      assert.ok(registeredRoutes.length >= 45, `Expected >=45 relevant Express routes, found ${registeredRoutes.length}`);
 
       const missingFromOpenApi: string[] = [];
       for (const r of registeredRoutes) {
@@ -861,6 +939,22 @@ test('Maple Website Platform Integration Blockers: 500 Fixes, PKCE Handoff, Laun
         missingFromOpenApi,
         [],
         `Missing routes from OpenAPI specification: ${missingFromOpenApi.join(', ')}`,
+      );
+
+      // Verify static docs/openapi.json matches live getOpenApiSpec() and StoreCosmetic.category matches VALID_COSMETIC_CATEGORIES
+      const staticSpecPath = path.resolve(process.cwd(), 'docs/openapi.json');
+      const staticSpecRaw = fs.readFileSync(staticSpecPath, 'utf8');
+      const staticSpec = JSON.parse(staticSpecRaw) as typeof spec & {
+        components: {
+          schemas: {
+            StoreCosmetic: {properties: {category: {enum: string[]}}};
+          };
+        };
+      };
+      assert.deepEqual(staticSpec, spec);
+      assert.deepEqual(
+        [...staticSpec.components.schemas.StoreCosmetic.properties.category.enum].sort(),
+        Array.from(VALID_COSMETIC_CATEGORIES).sort(),
       );
 
       // Explicitly verify key blocker endpoints requested in the audit
@@ -876,6 +970,11 @@ test('Maple Website Platform Integration Blockers: 500 Fixes, PKCE Handoff, Laun
         ['get', '/api/v1/launcher/transactions'],
         ['get', '/api/v1/launcher/settings'],
         ['put', '/api/v1/launcher/settings'],
+        ['get', '/api/v1/staff/features'],
+        ['post', '/api/v1/staff/features'],
+        ['patch', '/api/v1/staff/features/bulk'],
+        ['patch', '/api/v1/staff/features/{key}'],
+        ['delete', '/api/v1/staff/features/{key}'],
         ['get', '/api/v1/client/openapi.json'],
       ] as const) {
         assert.ok(spec.paths[p]?.[m], `Expected ${m.toUpperCase()} ${p} in OpenAPI spec`);

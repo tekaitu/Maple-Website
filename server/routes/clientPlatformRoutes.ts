@@ -392,6 +392,18 @@ export function registerClientPlatformRoutes(
     },
   );
 
+  const assetBaseUrl = resolveAssetBaseUrl(config);
+  const approvedCdnHosts = resolveApprovedAssetCdnHosts(config);
+  const assetDeliveryDescriptor = {
+    supportedModelFormats: [...SUPPORTED_COSMETIC_MODEL_FORMATS],
+    approvedCdnHosts,
+    assetBaseUrl,
+    modelEndpointTemplate: '/api/v1/client/cosmetics/{cosmeticId}/model',
+    textureEndpointTemplate: '/api/v1/client/cosmetics/{cosmeticId}/textures/{textureIndex}',
+    checksumHeader: 'X-Maple-Asset-Sha256',
+    versionQueryParam: 'v',
+  };
+
   // 2. Identity, Player & Unified Entitlements
   app.get(
     '/api/v1/client/identity',
@@ -509,18 +521,6 @@ export function registerClientPlatformRoutes(
       }
     },
   );
-
-  const assetBaseUrl = resolveAssetBaseUrl(config);
-  const approvedCdnHosts = resolveApprovedAssetCdnHosts(config);
-  const assetDeliveryDescriptor = {
-    supportedModelFormats: [...SUPPORTED_COSMETIC_MODEL_FORMATS],
-    approvedCdnHosts,
-    assetBaseUrl,
-    modelEndpointTemplate: '/api/v1/client/cosmetics/{cosmeticId}/model',
-    textureEndpointTemplate: '/api/v1/client/cosmetics/{cosmeticId}/textures/{textureIndex}',
-    checksumHeader: 'X-Maple-Asset-Sha256',
-    versionQueryParam: 'v',
-  };
 
   async function authorizeCosmeticAssetAccess(
     req: Request,

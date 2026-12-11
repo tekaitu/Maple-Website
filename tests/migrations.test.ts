@@ -456,6 +456,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
         '0019_store_cosmetics_and_feature_flags',
         '0020_unified_entitlements_badges_client_api',
         '0021_reconcile_client_platform_schema',
+        '0022_expand_tebex_product_types',
       ]);
 
       // Historical 0006/0007 migration records were NOT rewritten
@@ -761,6 +762,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
         '0019_store_cosmetics_and_feature_flags',
         '0020_unified_entitlements_badges_client_api',
         '0021_reconcile_client_platform_schema',
+        '0022_expand_tebex_product_types',
       ]);
     } finally {
       await db.close();

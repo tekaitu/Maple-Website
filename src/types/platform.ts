@@ -319,11 +319,69 @@ export interface PlatformCapabilities {
 export interface TebexCheckoutSessionStatus {
   id: string;
   productId: string;
-  productType: 'shards_bundle' | 'maple_plus' | 'cosmetic';
+  productType: 'shards_bundle' | 'maple_plus' | 'cosmetic' | 'cosmetic_bundle' | 'badge';
   status: string;
   tebexTransactionId: string | null;
   createdAtIso: string;
   completedAtIso: string | null;
+}
+
+export interface StoreCosmeticItem {
+  id: string;
+  slug: string;
+  name: string;
+  category: 'cloaks' | 'wings' | 'hats' | 'nametags' | 'pets' | 'other';
+  description: string;
+  priceShards: number;
+  priceUsdCents: number | null;
+  compatibility: string;
+  tebexPackageId: string | null;
+  isPublished: boolean;
+  sortOrder: number;
+  modelFormat?: 'bbmodel';
+  assetVersion?: string;
+  modelUrl?: string;
+  modelSha256?: string;
+  textureUrl?: string | null;
+  textureSha256?: string | null;
+}
+
+export interface StoreCosmeticBundleItem {
+  id: string;
+  name: string;
+  description: string;
+  tebexPackageId: string | null;
+  priceShards: number;
+  priceUsdCents: number | null;
+  cosmeticIds: string[];
+  isActive: boolean;
+  checkoutEnabled?: boolean;
+}
+
+export interface StoreBadgeCatalogItem {
+  id: string;
+  name: string;
+  category: 'staff' | 'partner' | 'subscription' | 'purchasable' | 'earned';
+  colorHex: string;
+  colorToken: string;
+  iconKey: string;
+  description: string;
+  tebexPackageId: string | null;
+  priceShards: number;
+  priceUsdCents: number;
+  isPurchasable: boolean;
+  isPublic: boolean;
+  priority: number;
+  isActive: boolean;
+  checkoutEnabled?: boolean;
+}
+
+export interface StoreCatalogResponse {
+  tebexCheckoutConfigured: boolean;
+  tebexWebhookConfigured: boolean;
+  productAvailability: Record<string, boolean>;
+  cosmeticBundles?: StoreCosmeticBundleItem[];
+  purchasableBadges?: StoreBadgeCatalogItem[];
 }
 
 export type PaymentStatus = 'pending' | 'completed' | 'refunded' | 'disputed' | 'failed';

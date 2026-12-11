@@ -109,6 +109,8 @@ export function registerLauncherRoutes(
       if (!minecraftAccessToken.trim()) {
         res.status(400).json({
           error: 'A valid Minecraft Services access token is required.',
+          code: 'VALIDATION_ERROR',
+          status: 400,
         });
         return;
       }
@@ -124,7 +126,16 @@ export function registerLauncherRoutes(
       });
 
       if (!result.ok) {
-        res.status(result.status).json({error: result.error});
+        res.status(result.status).json({
+          error: result.error,
+          code:
+            result.status === 401
+              ? 'UNAUTHORIZED'
+              : result.status === 403
+                ? 'FORBIDDEN'
+                : 'EXCHANGE_FAILED',
+          status: result.status,
+        });
         return;
       }
 
@@ -139,7 +150,11 @@ export function registerLauncherRoutes(
       });
     } catch (error) {
       console.error('Launcher auth exchange error:', error);
-      res.status(500).json({error: 'Unable to complete launcher authentication exchange.'});
+      res.status(500).json({
+        error: 'Unable to complete launcher authentication exchange.',
+        code: 'INTERNAL_ERROR',
+        status: 500,
+      });
     }
   });
 
@@ -148,7 +163,11 @@ export function registerLauncherRoutes(
       const body = (req.body ?? {}) as {refreshToken?: unknown};
       const refreshToken = typeof body.refreshToken === 'string' ? body.refreshToken : '';
       if (!refreshToken.trim()) {
-        res.status(400).json({error: 'refreshToken is required.'});
+        res.status(400).json({
+          error: 'refreshToken is required.',
+          code: 'VALIDATION_ERROR',
+          status: 400,
+        });
         return;
       }
 
@@ -163,6 +182,7 @@ export function registerLauncherRoutes(
         res.status(result.status).json({
           error: result.error,
           code: result.code,
+          status: result.status,
         });
         return;
       }
@@ -178,7 +198,11 @@ export function registerLauncherRoutes(
       });
     } catch (error) {
       console.error('Launcher auth refresh error:', error);
-      res.status(500).json({error: 'Unable to refresh launcher session.'});
+      res.status(500).json({
+        error: 'Unable to refresh launcher session.',
+        code: 'INTERNAL_ERROR',
+        status: 500,
+      });
     }
   });
 
@@ -194,7 +218,11 @@ export function registerLauncherRoutes(
       const refreshToken = typeof body.refreshToken === 'string' ? body.refreshToken : null;
 
       if (!accessToken && !refreshToken) {
-        res.status(400).json({error: 'Provide a launcher Bearer token or refreshToken to revoke.'});
+        res.status(400).json({
+          error: 'Provide a launcher Bearer token or refreshToken to revoke.',
+          code: 'VALIDATION_ERROR',
+          status: 400,
+        });
         return;
       }
 
@@ -207,7 +235,11 @@ export function registerLauncherRoutes(
       res.json({ok: true, revokedCount: result.revokedCount});
     } catch (error) {
       console.error('Launcher auth revoke error:', error);
-      res.status(500).json({error: 'Unable to revoke launcher session.'});
+      res.status(500).json({
+        error: 'Unable to revoke launcher session.',
+        code: 'INTERNAL_ERROR',
+        status: 500,
+      });
     }
   });
 
@@ -249,7 +281,11 @@ export function registerLauncherRoutes(
           resolveAssetBaseUrl(config),
         );
         if (!snapshot) {
-          res.status(404).json({error: 'Launcher entitlement profile not found.'});
+          res.status(404).json({
+            error: 'Launcher entitlement profile not found.',
+            code: 'NOT_FOUND',
+            status: 404,
+          });
           return;
         }
         res.json({
@@ -258,7 +294,11 @@ export function registerLauncherRoutes(
         });
       } catch (error) {
         console.error('Launcher me error:', error);
-        res.status(500).json({error: 'Unable to load launcher entitlements.'});
+        res.status(500).json({
+          error: 'Unable to load launcher entitlements.',
+          code: 'INTERNAL_ERROR',
+          status: 500,
+        });
       }
     },
   );
@@ -273,7 +313,11 @@ export function registerLauncherRoutes(
         res.json(result);
       } catch (error) {
         console.error('Launcher transactions error:', error);
-        res.status(500).json({error: 'Unable to load launcher transaction history.'});
+        res.status(500).json({
+          error: 'Unable to load launcher transaction history.',
+          code: 'INTERNAL_ERROR',
+          status: 500,
+        });
       }
     },
   );
@@ -283,7 +327,11 @@ export function registerLauncherRoutes(
       const body = (req.body ?? {}) as {cosmeticId?: unknown; equipped?: unknown};
       const cosmeticId = typeof body.cosmeticId === 'string' ? body.cosmeticId.trim() : '';
       if (!cosmeticId) {
-        res.status(400).json({error: 'cosmeticId is required.'});
+        res.status(400).json({
+          error: 'cosmeticId is required.',
+          code: 'VALIDATION_ERROR',
+          status: 400,
+        });
         return;
       }
 
@@ -294,7 +342,11 @@ export function registerLauncherRoutes(
         body.equipped !== false,
       );
       if (!result.ok) {
-        res.status(result.status).json({error: result.error});
+        res.status(result.status).json({
+          error: result.error,
+          code: result.status === 404 ? 'COSMETIC_NOT_OWNED' : 'EQUIP_FAILED',
+          status: result.status,
+        });
         return;
       }
 
@@ -308,7 +360,11 @@ export function registerLauncherRoutes(
       res.json({ok: true, account: snapshot, snapshot});
     } catch (error) {
       console.error('Launcher cosmetic equip error:', error);
-      res.status(500).json({error: 'Unable to update equipped cosmetic.'});
+      res.status(500).json({
+        error: 'Unable to update equipped cosmetic.',
+        code: 'INTERNAL_ERROR',
+        status: 500,
+      });
     }
   };
 
@@ -322,13 +378,21 @@ export function registerLauncherRoutes(
       try {
         const settings = await getLauncherSyncedSettings(db, req.launcherAuth!.minecraftUuid);
         if (!settings) {
-          res.status(404).json({error: 'Launcher entitlement profile not found.'});
+          res.status(404).json({
+            error: 'Launcher entitlement profile not found.',
+            code: 'NOT_FOUND',
+            status: 404,
+          });
           return;
         }
         res.json({settings});
       } catch (error) {
         console.error('Launcher get settings error:', error);
-        res.status(500).json({error: 'Unable to load launcher settings.'});
+        res.status(500).json({
+          error: 'Unable to load launcher settings.',
+          code: 'INTERNAL_ERROR',
+          status: 500,
+        });
       }
     },
   );
@@ -349,7 +413,11 @@ export function registerLauncherRoutes(
           body,
         );
         if (!result.ok) {
-          res.status(result.status).json({error: result.error});
+          res.status(result.status).json({
+            error: result.error,
+            code: result.status === 400 ? 'VALIDATION_ERROR' : 'SETTINGS_UPDATE_FAILED',
+            status: result.status,
+          });
           return;
         }
         const snapshot = await getLauncherSnapshot(
@@ -362,7 +430,11 @@ export function registerLauncherRoutes(
         res.json({ok: true, settings: result.settings, account: snapshot, snapshot});
       } catch (error) {
         console.error('Launcher settings error:', error);
-        res.status(500).json({error: 'Unable to sync launcher settings.'});
+        res.status(500).json({
+          error: 'Unable to sync launcher settings.',
+          code: 'INTERNAL_ERROR',
+          status: 500,
+        });
       }
     },
   );
@@ -380,7 +452,11 @@ export function registerLauncherRoutes(
         });
       } catch (error) {
         console.error('Launcher punishments error:', error);
-        res.status(500).json({error: 'Unable to load player punishments.'});
+        res.status(500).json({
+          error: 'Unable to load player punishments.',
+          code: 'INTERNAL_ERROR',
+          status: 500,
+        });
       }
     },
   );
@@ -396,6 +472,7 @@ export function registerLauncherRoutes(
           res.status(409).json({
             linkedMapleAccount: false,
             code: 'MAPLE_ACCOUNT_LINK_REQUIRED',
+            status: 409,
             websiteUrl: `${config.appUrl}/account`,
             error:
               'Link your Microsoft/Minecraft account to a Maple Account on the website before linking Discord.',
@@ -410,7 +487,11 @@ export function registerLauncherRoutes(
         });
       } catch (error) {
         console.error('Launcher discord-link-url error:', error);
-        res.status(500).json({error: 'Unable to resolve Discord link URL.'});
+        res.status(500).json({
+          error: 'Unable to resolve Discord link URL.',
+          code: 'INTERNAL_ERROR',
+          status: 500,
+        });
       }
     },
   );
@@ -440,13 +521,19 @@ export function registerLauncherRoutes(
         if (!launcherAuth && !webSession) {
           res.status(401).json({
             error: 'Valid launcher token or authenticated Maple session required.',
+            code: 'UNAUTHORIZED',
+            status: 401,
           });
           return;
         }
 
         const body = (req.body ?? {}) as {uuids?: unknown};
         if (!Array.isArray(body.uuids)) {
-          res.status(400).json({error: 'uuids array is required.'});
+          res.status(400).json({
+            error: 'uuids array is required.',
+            code: 'VALIDATION_ERROR',
+            status: 400,
+          });
           return;
         }
 
@@ -458,7 +545,11 @@ export function registerLauncherRoutes(
         res.json(result);
       } catch (error) {
         console.error('Mod verified-players lookup error:', error);
-        res.status(500).json({error: 'Unable to look up verified Maple players.'});
+        res.status(500).json({
+          error: 'Unable to look up verified Maple players.',
+          code: 'INTERNAL_ERROR',
+          status: 500,
+        });
       }
     },
   );

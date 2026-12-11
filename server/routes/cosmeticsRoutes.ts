@@ -118,6 +118,7 @@ export function registerCosmeticsRoutes(
           db,
           req.mapleSession!.account,
           paramStr(req.params.id),
+          resolveAssetBaseUrl(config),
         );
         if (!result.ok) {
           res.status(result.status).json({error: result.error});

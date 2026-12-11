@@ -64,7 +64,8 @@ Rate-limited endpoints emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and (o
 ## 3. Store, Legacy Launcher Compatibility & Admin Authority
 
 - **Website & Store (Preserved):**
-  - `GET /api/v1/store/catalog` — Static products (`maple-plus-*`, `shards-*`) + `cosmeticBundles` + `purchasableBadges`.
+  - `GET /api/v1/features` — Public website section visibility and beta feature flags (`flags`, `betaFeatures`).
+  - `GET /api/v1/store/catalog` — Static products (`maple-plus-*`, `bundle-1200`, `bundle-3000`, `bundle-6000`, `bundle-12000`) + `cosmeticBundles` + `purchasableBadges`.
   - `GET /api/v1/store/cosmetics`, `POST /api/v1/store/cosmetics/:id/purchase`, `POST /api/v1/store/cosmetics/bundles/:id/purchase`
   - `POST /api/v1/store/checkout`, `GET /api/v1/store/checkout/:sessionId`, `POST /api/webhooks/tebex`
 - **Legacy Launcher Endpoints (Preserved 100% compatible):**
@@ -76,8 +77,10 @@ Rate-limited endpoints emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and (o
   - `GET /api/v1/launcher/transactions`, `GET /api/v1/launcher/punishments` (`mpl_la_` required)
   - `POST /api/v1/mod/verified-players` (accepts `mpl_la_` or `mpl_md_`)
 - **Staff & Admin Authority (`manage_users` / `manage_cosmetics`):**
+  - `GET /api/v1/staff/features`, `POST /api/v1/staff/features`, `PATCH /api/v1/staff/features/bulk`, `PATCH|DELETE /api/v1/staff/features/:key`
   - `GET /api/v1/staff/entitlements/:uuid`, `POST /api/v1/staff/entitlements/grant`, `POST /api/v1/staff/entitlements/:grantId/revoke` (`409 PAID_ENTITLEMENT_PROTECTED` if attempting to revoke a paid `tebex`/`shards_purchase` grant without `forcePaidRevoke: true`)
   - `GET /api/v1/staff/badges`, `POST /api/v1/staff/badges/catalog`, `POST /api/v1/staff/badges/grant`, `POST /api/v1/staff/badges/revoke`
+  - `GET|POST /api/v1/staff/cosmetics`, `PATCH|DELETE /api/v1/staff/cosmetics/:id`
   - `GET/POST /api/v1/staff/cosmetic-bundles`
   - `GET/POST /api/v1/staff/launcher-announcements`
 
@@ -87,7 +90,7 @@ Rate-limited endpoints emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and (o
 
 | Badge ID | Display Name | Color Hex | Source |
 |---|---|---|---|
-| `owner_admin` | Owner / Manager / Admin | `#EF4444` (Red) | `system_role` / `admin_grant` |
+| `owner`, `manager`, `admin` | Owner / Manager / Admin | `#EF4444` (Red) | `system_role` / `admin_grant` |
 | `developer` | Developer | `#3B82F6` (Blue) | `system_role` / `admin_grant` |
 | `maple_team` | Maple Team | `#22C55E` (Green) | `system_role` / `admin_grant` |
 | `creator_partner` | Creator Partner | `#A855F7` (Purple) | `admin_grant` |

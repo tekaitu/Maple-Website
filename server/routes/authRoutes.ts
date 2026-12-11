@@ -751,6 +751,7 @@ export function registerAuthAndAccountRoutes(
         const refreshed = await resolveSession(
           db,
           req.cookies?.[SESSION_COOKIE_NAME] as string | undefined,
+          {assetBaseUrl: resolveAssetBaseUrl(config)},
         );
         res.json({ok: true, account: refreshed?.account ?? account});
       } catch (error) {

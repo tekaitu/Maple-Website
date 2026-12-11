@@ -139,14 +139,17 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
         },
         CosmeticTextureAsset: {
           type: 'object',
-          required: ['index', 'name', 'url', 'sha256', 'contentType', 'byteLength'],
+          required: ['index', 'id', 'name', 'url', 'sha256', 'contentType', 'byteLength'],
           properties: {
             index: {type: 'integer'},
+            id: {type: 'string'},
             name: {type: 'string'},
             url: {type: 'string', format: 'uri'},
             sha256: {type: 'string', pattern: '^[0-9a-f]{64}$'},
             contentType: {type: 'string', enum: ['image/png', 'image/webp', 'image/jpeg', 'image/gif']},
             byteLength: {type: 'integer'},
+            width: {type: ['integer', 'null']},
+            height: {type: ['integer', 'null']},
           },
         },
         StoreCosmetic: {
@@ -159,6 +162,8 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             'description',
             'priceShards',
             'isPublished',
+            'cubeCount',
+            'textureCount',
             'modelFormat',
             'assetVersion',
             'modelUrl',
@@ -171,11 +176,13 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             id: {type: 'string'},
             slug: {type: 'string'},
             name: {type: 'string'},
-            category: {type: 'string', enum: ['cloak', 'wings', 'hat', 'bandana', 'aura', 'pet']},
+            category: {type: 'string', enum: ['cloaks', 'wings', 'hats', 'nametags', 'pets', 'other']},
             description: {type: 'string'},
             priceShards: {type: 'integer'},
             priceUsdCents: {type: ['integer', 'null']},
             tebexPackageId: {type: ['string', 'null']},
+            cubeCount: {type: 'integer'},
+            textureCount: {type: 'integer'},
             compatibility: {type: 'string'},
             isPublished: {type: 'boolean'},
             sortOrder: {type: 'integer'},
@@ -188,6 +195,8 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             textures: {type: 'array', items: {$ref: '#/components/schemas/CosmeticTextureAsset'}},
             bbmodel: {type: 'object', additionalProperties: true},
             bbmodelFilename: {type: 'string'},
+            createdAtIso: {type: 'string', format: 'date-time'},
+            updatedAtIso: {type: 'string', format: 'date-time'},
           },
         },
         CosmeticBundle: {
@@ -203,6 +212,8 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             cosmeticIds: {type: 'array', items: {type: 'string'}},
             isActive: {type: 'boolean'},
             items: {type: 'array', items: {type: 'object', additionalProperties: true}},
+            createdAtIso: {type: 'string', format: 'date-time'},
+            updatedAtIso: {type: 'string', format: 'date-time'},
           },
         },
         PlayerBadge: {
@@ -351,7 +362,18 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
         },
         LauncherSnapshot: {
           type: 'object',
-          required: ['signedIn', 'minecraftUuid', 'username', 'minecraftVerified', 'maplePlus', 'badges', 'cosmetics'],
+          required: [
+            'signedIn',
+            'minecraftUuid',
+            'username',
+            'minecraftVerified',
+            'verifiedBadge',
+            'discord',
+            'entitlement',
+            'maplePlus',
+            'badges',
+            'cosmetics',
+          ],
           properties: {
             signedIn: {type: 'boolean', const: true},
             websiteUrl: {type: 'string'},
@@ -361,8 +383,30 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             skinUrl: {type: 'string'},
             skinVariant: {type: 'string', enum: ['classic', 'slim']},
             minecraftVerified: {type: 'boolean'},
+            verifiedBadge: {type: 'boolean', const: true},
             accountId: {type: ['string', 'null']},
             role: {type: ['string', 'null']},
+            discord: {
+              type: 'object',
+              required: ['linked', 'discordId', 'username', 'linkedAt'],
+              properties: {
+                linked: {type: 'boolean'},
+                discordId: {type: ['string', 'null']},
+                username: {type: ['string', 'null']},
+                linkedAt: {type: ['string', 'null'], format: 'date-time'},
+              },
+            },
+            entitlement: {
+              type: 'object',
+              required: ['maplePlus', 'tier', 'planId', 'expiresAt', 'badge'],
+              properties: {
+                maplePlus: {type: 'boolean'},
+                tier: {type: 'string', enum: ['maple_plus', 'free']},
+                planId: {type: ['string', 'null'], enum: ['3m', '6m', '12m', null]},
+                expiresAt: {type: ['string', 'null'], format: 'date-time'},
+                badge: {type: 'string', enum: ['maple_plus', 'none']},
+              },
+            },
             maplePlus: {type: 'boolean'},
             maplePlusPlanId: {type: ['string', 'null']},
             maplePlusExpiresAtIso: {type: ['string', 'null']},
@@ -376,6 +420,7 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             },
             optionalMapleAccount: {type: 'object', additionalProperties: true},
             syncedAt: {type: 'string', format: 'date-time'},
+            message: {type: ['string', 'null']},
           },
         },
         AuthExchangeResponse: {
@@ -965,10 +1010,11 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
                 'application/json': {
                   schema: {
                     type: 'object',
-                    required: ['linkedMapleAccount', 'code', 'websiteUrl', 'error'],
+                    required: ['linkedMapleAccount', 'code', 'status', 'websiteUrl', 'error'],
                     properties: {
                       linkedMapleAccount: {type: 'boolean', const: false},
                       code: {type: 'string', example: 'MAPLE_ACCOUNT_LINK_REQUIRED'},
+                      status: {type: 'integer', example: 409},
                       websiteUrl: {type: 'string', format: 'uri'},
                       error: {type: 'string'},
                     },
@@ -1211,6 +1257,69 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           tags: ['Website & Store Authority'],
           summary: 'Public website section visibility and beta feature flags',
           responses: {'200': {description: 'Public feature state'}},
+        },
+      },
+      '/api/v1/staff/features': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'List all website sections and beta feature flags for Staff panel',
+          security: [{CookieAuth: []}],
+          responses: {
+            '200': {description: 'Feature flags list'},
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Staff authorization required'),
+          },
+        },
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Create a new website section or beta feature flag (Admin only)',
+          security: [{CookieAuth: []}],
+          responses: {
+            '201': {description: 'Feature flag created'},
+            '400': errorResponse('Validation failed'),
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Admin authorization required'),
+          },
+        },
+      },
+      '/api/v1/staff/features/bulk': {
+        patch: {
+          tags: ['Website & Store Authority'],
+          summary: 'Bulk update website section visibility or beta toggles (Admin only)',
+          security: [{CookieAuth: []}],
+          responses: {
+            '200': {description: 'Updated feature flags'},
+            '400': errorResponse('Validation failed'),
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Admin authorization required'),
+          },
+        },
+      },
+      '/api/v1/staff/features/{key}': {
+        patch: {
+          tags: ['Website & Store Authority'],
+          summary: 'Update a single website section or beta feature flag (Admin only)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'key', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Updated feature flag'},
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Admin authorization required'),
+            '404': errorResponse('Feature flag not found'),
+          },
+        },
+        delete: {
+          tags: ['Website & Store Authority'],
+          summary: 'Delete a non-protected website section or beta feature flag (Admin only)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'key', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Feature flag deleted'},
+            '400': errorResponse('Built-in feature flag cannot be deleted'),
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Admin authorization required'),
+            '404': errorResponse('Feature flag not found'),
+          },
         },
       },
       '/api/v1/store/catalog': {

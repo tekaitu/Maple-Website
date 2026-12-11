@@ -954,6 +954,14 @@ MIGRATION_REGISTRY.push(
       ]);
     },
   },
+  {
+    version: '0022',
+    name: 'expand_tebex_product_types',
+    transactional: false,
+    run: async (tx) => {
+      await ensureExpandedTebexProductTypes(tx);
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -3301,6 +3309,128 @@ async function ensureUnifiedPlatformSchema(exec: SqlExecutor): Promise<void> {
         nowIso,
       ],
     );
+  }
+}
+
+async function ensureExpandedTebexProductTypes(exec: SqlExecutor): Promise<void> {
+  if (exec.dialect === 'postgres') {
+    try {
+      for (const tableName of ['tebex_product_mappings', 'tebex_checkout_sessions'] as const) {
+        const constraints = await exec.queryAll<{conname: string}>(
+          `SELECT c.conname
+           FROM pg_constraint c
+           JOIN pg_class t ON c.conrelid = t.oid
+           JOIN pg_namespace n ON n.oid = t.relnamespace
+           WHERE n.nspname = current_schema()
+             AND t.relname = $1
+             AND c.contype = 'c'
+             AND pg_get_constraintdef(c.oid) LIKE '%product_type%'`,
+          [tableName],
+        );
+        for (const row of constraints) {
+          const safeName = row.conname.replace(/"/g, '""');
+          await exec.execute(`ALTER TABLE ${tableName} DROP CONSTRAINT IF EXISTS "${safeName}"`);
+        }
+        await exec.execute(
+          `ALTER TABLE ${tableName}
+           ADD CONSTRAINT ${tableName}_product_type_check
+           CHECK (product_type IN ('shards_bundle', 'maple_plus', 'cosmetic', 'cosmetic_bundle', 'badge'))`,
+        );
+      }
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('pg_constraint') && !msg.includes('information_schema')) {
+        throw err;
+      }
+      // Falls through to SQLite rebuild when a test harness wraps SQLite with dialect='postgres'.
+    }
+  }
+
+  const mappingsSchema = await exec.queryOne<{sql: string}>(
+    `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tebex_product_mappings'`,
+  );
+  if (mappingsSchema?.sql && !mappingsSchema.sql.includes('cosmetic_bundle')) {
+    const existingCols = await getExistingColumnSet(exec, 'tebex_product_mappings');
+    const copyCols = ['product_id', 'product_type', 'tebex_package_id', 'active', 'updated_by_user_id', 'updated_at'].filter(
+      (c) => existingCols.has(c),
+    );
+    await exec.execute(`DROP TABLE IF EXISTS tebex_product_mappings_new`);
+    await exec.execute(
+      `CREATE TABLE tebex_product_mappings_new (
+        product_id TEXT PRIMARY KEY,
+        product_type TEXT NOT NULL CHECK (product_type IN ('shards_bundle', 'maple_plus', 'cosmetic', 'cosmetic_bundle', 'badge')),
+        tebex_package_id TEXT,
+        active INTEGER NOT NULL DEFAULT 0,
+        updated_by_user_id TEXT,
+        updated_at TEXT NOT NULL
+      )`,
+    );
+    if (copyCols.length > 0) {
+      const colList = copyCols.join(', ');
+      await exec.execute(`INSERT INTO tebex_product_mappings_new (${colList}) SELECT ${colList} FROM tebex_product_mappings`);
+    }
+    await exec.execute(`DROP TABLE tebex_product_mappings`);
+    await exec.execute(`ALTER TABLE tebex_product_mappings_new RENAME TO tebex_product_mappings`);
+  }
+
+  const checkoutSchema = await exec.queryOne<{sql: string}>(
+    `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tebex_checkout_sessions'`,
+  );
+  if (checkoutSchema?.sql && !checkoutSchema.sql.includes('cosmetic_bundle')) {
+    const existingCols = await getExistingColumnSet(exec, 'tebex_checkout_sessions');
+    const allCols = [
+      'id',
+      'user_id',
+      'minecraft_uuid',
+      'initiated_by_user_id',
+      'product_id',
+      'product_type',
+      'tebex_package_id',
+      'tebex_basket_ident',
+      'checkout_url',
+      'expected_amount_cents',
+      'currency',
+      'verification_token_hash',
+      'status',
+      'tebex_transaction_id',
+      'tebex_recurring_reference',
+      'created_at',
+      'updated_at',
+      'completed_at',
+    ];
+    const copyCols = allCols.filter((c) => existingCols.has(c));
+    await exec.execute(`DROP TABLE IF EXISTS tebex_checkout_sessions_new`);
+    await exec.execute(
+      `CREATE TABLE tebex_checkout_sessions_new (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES maple_users(id) ON DELETE CASCADE,
+        minecraft_uuid TEXT,
+        initiated_by_user_id TEXT,
+        product_id TEXT NOT NULL,
+        product_type TEXT NOT NULL CHECK (product_type IN ('shards_bundle', 'maple_plus', 'cosmetic', 'cosmetic_bundle', 'badge')),
+        tebex_package_id TEXT NOT NULL,
+        tebex_basket_ident TEXT NOT NULL UNIQUE,
+        checkout_url TEXT NOT NULL,
+        expected_amount_cents INTEGER NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'USD',
+        verification_token_hash TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created', 'completed', 'refunded', 'disputed', 'cancelled', 'expired')),
+        tebex_transaction_id TEXT,
+        tebex_recurring_reference TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        completed_at TEXT
+      )`,
+    );
+    if (copyCols.length > 0) {
+      const colList = copyCols.join(', ');
+      await exec.execute(`INSERT INTO tebex_checkout_sessions_new (${colList}) SELECT ${colList} FROM tebex_checkout_sessions`);
+    }
+    await exec.execute(`DROP TABLE tebex_checkout_sessions`);
+    await exec.execute(`ALTER TABLE tebex_checkout_sessions_new RENAME TO tebex_checkout_sessions`);
+    await exec.execute(`CREATE INDEX IF NOT EXISTS idx_tebex_checkout_user_id ON tebex_checkout_sessions(user_id)`);
+    await exec.execute(`CREATE INDEX IF NOT EXISTS idx_tebex_checkout_tx_id ON tebex_checkout_sessions(tebex_transaction_id)`);
   }
 }
 

@@ -245,10 +245,12 @@ export async function resolveEffectivePackageMappings(
 ): Promise<Record<string, string>> {
   const merged: Record<string, string> = {};
   for (const [productId, pkgId] of Object.entries(config.tebex.packageMappings)) {
-    if (MAPLE_STORE_PRODUCTS[productId] && isValidPackageId(pkgId)) {
+    if (!PREVIEW_ONLY_COSMETIC_IDS.has(productId) && isValidPackageId(pkgId)) {
       merged[productId] = pkgId.trim();
     }
   }
+
+  const isTrue = (v: unknown) => v === true || v === 1 || v === '1';
 
   const [dbRows, dynamicCosmetics, dynamicBundles, dynamicBadges] = await Promise.all([
     exec
@@ -257,30 +259,49 @@ export async function resolveEffectivePackageMappings(
       )
       .catch(() => []),
     exec
-      .queryAll<{id: string; tebex_package_id: string | null}>(
-        `SELECT id, tebex_package_id FROM store_cosmetic_catalog WHERE is_published = 1 AND tebex_package_id IS NOT NULL`,
+      .queryAll<{id: string; tebex_package_id: string | null; is_published: number | boolean}>(
+        `SELECT id, tebex_package_id, is_published FROM store_cosmetic_catalog WHERE tebex_package_id IS NOT NULL`,
       )
       .catch(() => []),
     exec
-      .queryAll<{id: string; tebex_package_id: string | null}>(
-        `SELECT id, tebex_package_id FROM cosmetic_bundles WHERE is_active = 1 AND tebex_package_id IS NOT NULL`,
+      .queryAll<{id: string; tebex_package_id: string | null; is_active: number | boolean}>(
+        `SELECT id, tebex_package_id, is_active FROM cosmetic_bundles WHERE tebex_package_id IS NOT NULL`,
       )
       .catch(() => []),
     exec
-      .queryAll<{id: string; tebex_package_id: string | null}>(
-        `SELECT id, tebex_package_id FROM maple_badge_catalog WHERE is_active = 1 AND is_purchasable = 1 AND tebex_package_id IS NOT NULL`,
+      .queryAll<{
+        id: string;
+        tebex_package_id: string | null;
+        is_active: number | boolean;
+        is_purchasable: number | boolean;
+      }>(
+        `SELECT id, tebex_package_id, is_active, is_purchasable FROM maple_badge_catalog WHERE tebex_package_id IS NOT NULL`,
       )
       .catch(() => []),
   ]);
 
   for (const row of dbRows) {
-    const active = row.active === true || row.active === 1;
-    if (active && isValidPackageId(row.tebex_package_id)) {
+    if (isTrue(row.active) && isValidPackageId(row.tebex_package_id)) {
       merged[row.product_id] = row.tebex_package_id.trim();
     }
   }
-  for (const row of [...dynamicCosmetics, ...dynamicBundles, ...dynamicBadges]) {
-    if (isValidPackageId(row.tebex_package_id) && !merged[row.id]) {
+  for (const row of dynamicCosmetics) {
+    if (isTrue(row.is_published) && isValidPackageId(row.tebex_package_id) && !merged[row.id]) {
+      merged[row.id] = row.tebex_package_id.trim();
+    }
+  }
+  for (const row of dynamicBundles) {
+    if (isTrue(row.is_active) && isValidPackageId(row.tebex_package_id) && !merged[row.id]) {
+      merged[row.id] = row.tebex_package_id.trim();
+    }
+  }
+  for (const row of dynamicBadges) {
+    if (
+      isTrue(row.is_active) &&
+      isTrue(row.is_purchasable) &&
+      isValidPackageId(row.tebex_package_id) &&
+      !merged[row.id]
+    ) {
       merged[row.id] = row.tebex_package_id.trim();
     }
   }

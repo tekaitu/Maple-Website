@@ -145,7 +145,7 @@ function parsePkceQuery(search: string): PkceValidationResult {
 }
 
 export function LauncherHandoffPage() {
-  const {account, isLoadingAuth, navigate, startOAuthFlow, signOut} = usePlatform();
+  const {account, isLoadingAuth, navigate, startOAuthFlow, signOut, refreshSession} = usePlatform();
   const [searchSnapshot, setSearchSnapshot] = useState<string>(() => window.location.search);
   const [busyAction, setBusyAction] = useState<'authorize' | 'microsoft' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -217,7 +217,7 @@ export function LauncherHandoffPage() {
         redirectUri?: string;
         minecraftUuid?: string;
         username?: string;
-        code_error?: string;
+        status?: number;
       }>('/api/v1/client/auth/pkce/authorize', {
         method: 'POST',
         body: JSON.stringify({
@@ -229,6 +229,9 @@ export function LauncherHandoffPage() {
       });
 
       if (!res.ok || !res.data.code || !res.data.redirectUri) {
+        if (res.status === 401) {
+          await refreshSession();
+        }
         setErrorMessage(res.data.error ?? 'Could not authorize Maple Launcher.');
         return;
       }

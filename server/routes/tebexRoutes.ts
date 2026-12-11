@@ -78,8 +78,8 @@ export function registerTebexRoutes(
     try {
       const [capabilities, bundles, badges] = await Promise.all([
         getStoreCatalogCapabilities(db, config),
-        listCosmeticBundles(db, {includeInactive: false}).catch(() => []),
-        listBadgeCatalog(db, {includeInactive: false}).catch(() => []),
+        listCosmeticBundles(db, {includeInactive: false}),
+        listBadgeCatalog(db, {includeInactive: false}),
       ]);
       res.json({
         ...capabilities,
@@ -105,7 +105,7 @@ export function registerTebexRoutes(
       });
     } catch (error) {
       console.error('[Maple Tebex] Catalog status error:', error);
-      res.status(500).json({error: 'Unable to load store catalog.'});
+      res.status(500).json({error: 'Unable to load store catalog.', code: 'INTERNAL_ERROR', status: 500});
     }
   });
 
