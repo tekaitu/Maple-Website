@@ -11,6 +11,10 @@ import {
 } from '../utils/crypto.ts';
 
 import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
+import {
+  resolveCatalogCosmeticAssetMap,
+  resolveOwnedCosmeticTextureUrl,
+} from './cosmeticAssets.ts';
 
 export type MapleUserRole = 'player' | 'moderator' | 'staff' | 'admin';
 export type MapleAccountStatus = 'active' | 'suspended' | 'banned';
@@ -381,6 +385,7 @@ export async function logIdentityOwnershipAudit(
 export async function getAccountViewByUserId(
   exec: SqlExecutor,
   userId: string,
+  options: {assetBaseUrl?: string} = {},
 ): Promise<AccountView | null> {
   const user = await exec.queryOne<UserRow>(
     `SELECT id, handle, handle_lower, primary_email, primary_email_lower, email_verified,
@@ -460,6 +465,10 @@ export async function getAccountViewByUserId(
         )
         .catch(() => [])
     : [];
+  const cosmeticAssetMap =
+    ownedCosmeticsRows.length > 0
+      ? await resolveCatalogCosmeticAssetMap(exec, options.assetBaseUrl ?? '')
+      : new Map();
 
   const pendingClaimRows = await exec
     .queryAll<{
@@ -557,14 +566,26 @@ export async function getAccountViewByUserId(
       : null,
     shardsBalance: mcEnt ? Number(mcEnt.shards_balance ?? 0) : 0,
     pendingShardsBalance: mcEnt ? Number(mcEnt.pending_shards_balance ?? 0) : 0,
-    ownedCosmetics: ownedCosmeticsRows.map((c) => ({
-      cosmeticId: c.cosmetic_id,
-      cosmeticName: c.cosmetic_name,
-      kind: c.kind || 'cosmetic',
-      equipped: toBool(c.equipped),
-      textureUrl: c.texture_url ?? null,
-      grantedAtIso: c.granted_at,
-    })),
+    ownedCosmetics: ownedCosmeticsRows.map((c) => {
+      const assetMeta = cosmeticAssetMap.get(c.cosmetic_id);
+      return {
+        cosmeticId: c.cosmetic_id,
+        cosmeticName: c.cosmetic_name,
+        kind: c.kind || 'cosmetic',
+        equipped: toBool(c.equipped),
+        textureUrl: resolveOwnedCosmeticTextureUrl(c.texture_url, assetMeta),
+        ...(assetMeta
+          ? {
+              modelFormat: assetMeta.modelFormat,
+              assetVersion: assetMeta.assetVersion,
+              modelUrl: assetMeta.modelUrl,
+              modelSha256: assetMeta.modelSha256,
+              textureSha256: assetMeta.textureSha256,
+            }
+          : {}),
+        grantedAtIso: c.granted_at,
+      };
+    }),
     pendingLegacyClaims: {
       count: pendingClaimRows.length,
       totalShards: pendingShardsSum,
@@ -608,6 +629,7 @@ export async function createSession(
 export async function resolveSession(
   db: MapleDatabase,
   rawToken: string | undefined,
+  options: {assetBaseUrl?: string} = {},
 ): Promise<{sessionId: string; userId: string; account: AccountView} | null> {
   if (!rawToken || rawToken.length < 20) return null;
   const tokenHash = sha256Hex(rawToken);
@@ -623,7 +645,7 @@ export async function resolveSession(
     return null;
   }
 
-  const account = await getAccountViewByUserId(db, session.user_id);
+  const account = await getAccountViewByUserId(db, session.user_id, options);
   if (!account || account.accountStatus !== 'active') return null;
 
   await db.execute(`UPDATE sessions SET last_seen_at = $1 WHERE id = $2`, [
@@ -1032,14 +1054,23 @@ export async function changeOrSetEmailPassword(
     const grantedRole = await resolveEmailGrantedRole(db, emailLower);
     await db.transaction(async (tx) => {
       await tx.execute(
-        `UPDATE maple_users
-         SET primary_email = $1,
-             primary_email_lower = $2,
-             email_verified = 0,
-             role = CASE WHEN $3 IS NOT NULL AND role = 'player' THEN $3 ELSE role END,
-             updated_at = $4
-         WHERE id = $5`,
-        [email, emailLower, grantedRole, nowIso, input.userId],
+        grantedRole
+          ? `UPDATE maple_users
+             SET primary_email = $1,
+                 primary_email_lower = $2,
+                 email_verified = 0,
+                 role = CASE WHEN role = 'player' THEN $3 ELSE role END,
+                 updated_at = $4
+             WHERE id = $5`
+          : `UPDATE maple_users
+             SET primary_email = $1,
+                 primary_email_lower = $2,
+                 email_verified = 0,
+                 updated_at = $3
+             WHERE id = $4`,
+        grantedRole
+          ? [email, emailLower, grantedRole, nowIso, input.userId]
+          : [email, emailLower, nowIso, input.userId],
       );
       await tx.execute(
         `INSERT INTO auth_identities (id, user_id, provider, provider_subject, provider_label, password_hash, verified, created_at, updated_at)

@@ -26,6 +26,7 @@ import {
 } from '../services/accountRepo.ts';
 import type {AccountView} from '../services/accountRepo.ts';
 import {getStoreCatalogCapabilities} from '../services/tebexService.ts';
+import {resolveAssetBaseUrl} from '../services/cosmeticAssets.ts';
 import {removeMapleDiscordRoles, syncMapleDiscordRoles} from '../services/discordOAuth.ts';
 import {sendPasswordResetEmail, sendVerificationEmail} from '../services/mailer.ts';
 import {
@@ -134,7 +135,9 @@ export function registerAuthAndAccountRoutes(
   app.get('/api/v1/auth/me', async (req: Request, res: Response) => {
     try {
       const rawToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-      const session = await resolveSession(db, rawToken);
+      const session = await resolveSession(db, rawToken, {
+        assetBaseUrl: resolveAssetBaseUrl(config),
+      });
       if (rawToken && !session) {
         clearAuthCookie(req, res, config, SESSION_COOKIE_NAME);
       }

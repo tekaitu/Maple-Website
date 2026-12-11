@@ -917,6 +917,43 @@ MIGRATION_REGISTRY.push(
       await ensureUnifiedPlatformSchema(tx);
     },
   },
+  {
+    version: '0021',
+    name: 'reconcile_client_platform_schema',
+    transactional: false,
+    run: async (tx) => {
+      await ensureStoreCosmeticsAndFeatureFlagsSchema(tx);
+      await ensureUnifiedPlatformSchema(tx);
+      await ensureTableColumns(tx, 'store_cosmetic_catalog', [
+        {name: 'is_published', ddl: `is_published INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+      ]);
+      await ensureTableColumns(tx, 'platform_feature_flags', [
+        {name: 'is_beta', ddl: `is_beta INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
+        {name: 'is_enabled', ddl: `is_enabled INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+        {name: 'is_system', ddl: `is_system INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
+      ]);
+      await ensureTableColumns(tx, 'maple_badge_catalog', [
+        {name: 'is_purchasable', ddl: `is_purchasable INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
+        {name: 'is_public', ddl: `is_public INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+        {name: 'is_active', ddl: `is_active INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+      ]);
+      await ensureTableColumns(tx, 'minecraft_owned_badges', [
+        {name: 'equipped', ddl: `equipped INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+      ]);
+      await ensureTableColumns(tx, 'cosmetic_bundles', [
+        {name: 'is_active', ddl: `is_active INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+      ]);
+      await ensureTableColumns(tx, 'launcher_announcements', [
+        {name: 'is_active', ddl: `is_active INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+      ]);
+      await ensureTableColumns(tx, 'linked_minecraft_identities', [
+        {name: 'ownership_verified', ddl: `ownership_verified INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+      ]);
+      await ensureTableColumns(tx, 'minecraft_owned_cosmetics', [
+        {name: 'equipped', ddl: `equipped INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
+      ]);
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [

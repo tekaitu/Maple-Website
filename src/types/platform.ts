@@ -134,6 +134,11 @@ export interface MapleAccount {
     kind?: string;
     equipped?: boolean;
     textureUrl?: string | null;
+    modelFormat?: 'bbmodel';
+    assetVersion?: string;
+    modelUrl?: string;
+    modelSha256?: string;
+    textureSha256?: string | null;
     grantedAtIso: string;
   }[];
   pendingLegacyClaims?: {

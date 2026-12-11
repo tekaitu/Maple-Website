@@ -11,6 +11,8 @@ export interface ServerConfig {
   vercelEnv?: VercelDeploymentEnv | null;
   databaseRequired?: boolean;
   appUrl: string;
+  assetCdnUrl?: string | null;
+  approvedAssetCdnHosts?: string[];
   sessionSecret: string;
   sessionSecretEphemeral: boolean;
   databaseUrl: string | null;
@@ -391,6 +393,43 @@ export function loadServerConfig(): ServerConfig {
   registerPkgMapping('maple-plus-6m', process.env.TEBEX_PACKAGE_MAPLE_PLUS_6M);
   registerPkgMapping('maple-plus-12m', process.env.TEBEX_PACKAGE_MAPLE_PLUS_12M);
 
+  const rawAssetCdnUrl = cleanEnv(process.env.MAPLE_ASSET_CDN_URL);
+  let assetCdnUrl: string | null = null;
+  if (rawAssetCdnUrl) {
+    try {
+      const parsedCdn = new URL(rawAssetCdnUrl);
+      if (parsedCdn.protocol === 'https:' || parsedCdn.protocol === 'http:') {
+        assetCdnUrl = rawAssetCdnUrl.replace(/\/+$/, '');
+      }
+    } catch {
+      console.warn('[Maple Config] Ignoring malformed MAPLE_ASSET_CDN_URL.');
+    }
+  }
+  const rawApprovedCdnHosts = cleanEnv(process.env.APPROVED_ASSET_CDN_HOSTS) ?? '';
+  const approvedHostSet = new Set<string>([
+    'mapleclient.net',
+    'www.mapleclient.net',
+    'cdn.mapleclient.net',
+  ]);
+  try {
+    const appHost = new URL(appUrl).hostname.toLowerCase();
+    if (appHost) approvedHostSet.add(appHost);
+  } catch {
+    // ignore
+  }
+  if (assetCdnUrl) {
+    try {
+      const cdnHost = new URL(assetCdnUrl).hostname.toLowerCase();
+      if (cdnHost) approvedHostSet.add(cdnHost);
+    } catch {
+      // ignore
+    }
+  }
+  for (const h of rawApprovedCdnHosts.split(',')) {
+    const cleanHost = h.trim().toLowerCase();
+    if (cleanHost) approvedHostSet.add(cleanHost);
+  }
+
   return {
     port,
     nodeEnv,
@@ -399,6 +438,8 @@ export function loadServerConfig(): ServerConfig {
     vercelEnv,
     databaseRequired,
     appUrl,
+    assetCdnUrl,
+    approvedAssetCdnHosts: Array.from(approvedHostSet),
     sessionSecret,
     sessionSecretEphemeral,
     databaseUrl,

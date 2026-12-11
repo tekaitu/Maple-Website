@@ -455,6 +455,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
         '0018_punishment_escalation_and_agent_pfps',
         '0019_store_cosmetics_and_feature_flags',
         '0020_unified_entitlements_badges_client_api',
+        '0021_reconcile_client_platform_schema',
       ]);
 
       // Historical 0006/0007 migration records were NOT rewritten
@@ -759,6 +760,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
         '0018_punishment_escalation_and_agent_pfps',
         '0019_store_cosmetics_and_feature_flags',
         '0020_unified_entitlements_badges_client_api',
+        '0021_reconcile_client_platform_schema',
       ]);
     } finally {
       await db.close();
@@ -1401,6 +1403,111 @@ test('Maple Database Migration Safety Suite', async (t) => {
     assert.equal(
       (constraints.get('support_ticket_messages') ?? []).some((c) => c.conname === 'chk_message_body_nonempty'),
       true,
+    );
+  });
+
+  await t.test('J. Migration 0021 converts Postgres boolean flags to integer and reconciles missing client platform columns idempotently', async () => {
+    const executedSql: string[] = [];
+    const appliedVersions = new Set<string>(
+      MIGRATION_REGISTRY.filter((m) => m.version !== '0021').map((m) => m.version),
+    );
+    const catalog = new Map<string, Array<{column_name: string; data_type: string}>>([
+      ['store_cosmetic_catalog', [{column_name: 'is_published', data_type: 'boolean'}]],
+      [
+        'platform_feature_flags',
+        [
+          {column_name: 'is_beta', data_type: 'boolean'},
+          {column_name: 'is_enabled', data_type: 'boolean'},
+          {column_name: 'is_system', data_type: 'boolean'},
+        ],
+      ],
+      [
+        'maple_badge_catalog',
+        [
+          {column_name: 'is_purchasable', data_type: 'boolean'},
+          {column_name: 'is_public', data_type: 'boolean'},
+          {column_name: 'is_active', data_type: 'boolean'},
+        ],
+      ],
+      ['minecraft_owned_badges', [{column_name: 'equipped', data_type: 'boolean'}]],
+      ['cosmetic_bundles', [{column_name: 'is_active', data_type: 'boolean'}]],
+      ['launcher_announcements', [{column_name: 'is_active', data_type: 'boolean'}]],
+      ['linked_minecraft_identities', [{column_name: 'ownership_verified', data_type: 'boolean'}]],
+      ['minecraft_owned_cosmetics', [{column_name: 'equipped', data_type: 'boolean'}]],
+    ]);
+
+    const simQuery = async <T extends Record<string, unknown>>(
+      sql: string,
+      params?: SqlParam[],
+    ): Promise<{rows: T[]; rowCount: number}> => {
+      executedSql.push(sql);
+      if (sql.includes('pg_advisory_lock')) {
+        return {rows: [{pg_advisory_lock: ''}] as unknown as T[], rowCount: 1};
+      }
+      if (sql.includes('pg_advisory_unlock')) {
+        return {rows: [{pg_advisory_unlock: true}] as unknown as T[], rowCount: 1};
+      }
+      if (sql.includes('SELECT version FROM schema_migrations')) {
+        return {
+          rows: Array.from(appliedVersions).sort().map((v) => ({version: v})) as unknown as T[],
+          rowCount: appliedVersions.size,
+        };
+      }
+      if (sql.includes('INSERT INTO schema_migrations')) {
+        appliedVersions.add(String(params?.[0] ?? ''));
+        return {rows: [], rowCount: 1};
+      }
+      if (sql.includes('information_schema.columns')) {
+        const tbl = String(params?.[0] ?? '');
+        return {rows: (catalog.get(tbl) ?? []) as unknown as T[], rowCount: (catalog.get(tbl) ?? []).length};
+      }
+      const convertMatch = sql.match(/^ALTER TABLE (\w+)\s+ALTER COLUMN (\w+)\s+DROP DEFAULT,\s+ALTER COLUMN \2 TYPE INTEGER/is);
+      if (convertMatch) {
+        const [, tbl, col] = convertMatch;
+        const cols = catalog.get(tbl) ?? [];
+        const found = cols.find((c) => c.column_name === col);
+        if (found) found.data_type = 'integer';
+      }
+      return {rows: [], rowCount: 0};
+    };
+
+    const simPool: PgPoolLike = {
+      async connect(): Promise<PgPoolClientLike> {
+        return {query: simQuery, release() {}};
+      },
+      query: simQuery,
+      async end() {},
+    };
+    const pgDb = createPostgresDatabaseFromPool(simPool);
+
+    const applied = await runMigrations(pgDb);
+    assert.deepEqual(applied, ['0021_reconcile_client_platform_schema']);
+
+    for (const [tbl, col] of [
+      ['store_cosmetic_catalog', 'is_published'],
+      ['platform_feature_flags', 'is_enabled'],
+      ['maple_badge_catalog', 'is_active'],
+      ['minecraft_owned_badges', 'equipped'],
+      ['cosmetic_bundles', 'is_active'],
+      ['launcher_announcements', 'is_active'],
+      ['linked_minecraft_identities', 'ownership_verified'],
+      ['minecraft_owned_cosmetics', 'equipped'],
+    ]) {
+      assert.ok(
+        executedSql.some((s) => s.includes(`ALTER TABLE ${tbl}`) && s.includes(`ALTER COLUMN ${col} TYPE INTEGER USING`)),
+        `Expected boolean->integer conversion for ${tbl}.${col}`,
+      );
+    }
+
+    // Re-running 0021 after conversion must NOT emit another TYPE INTEGER conversion
+    appliedVersions.delete('0021');
+    executedSql.length = 0;
+    const reapplied = await runMigrations(pgDb);
+    assert.deepEqual(reapplied, ['0021_reconcile_client_platform_schema']);
+    assert.equal(
+      executedSql.some((s) => s.includes('TYPE INTEGER USING')),
+      false,
+      'Idempotent 0021 re-run must skip already-integer columns',
     );
   });
 });

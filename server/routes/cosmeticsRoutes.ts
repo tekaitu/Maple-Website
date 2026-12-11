@@ -12,6 +12,7 @@ import {
   updateStoreCosmetic,
 } from '../services/cosmeticsRepo.ts';
 import {listCosmeticBundles} from '../services/entitlementsRepo.ts';
+import {resolveAssetBaseUrl} from '../services/cosmeticAssets.ts';
 import {
   bulkUpdateFeatureFlags,
   COSMETICS_SHOWCASE_FLAG_KEY,
@@ -37,7 +38,7 @@ export function registerCosmeticsRoutes(
     csrfMiddleware: (req: Request, res: Response, next: NextFunction) => void;
   },
 ): void {
-  const {db, csrfMiddleware} = deps;
+  const {config, db, csrfMiddleware} = deps;
 
   async function requireSession(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
     const rawToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
@@ -87,8 +88,9 @@ export function registerCosmeticsRoutes(
         res.json({cosmetics: [], bundles: [], enabled: false, betaEnabled: false});
         return;
       }
+      const assetBaseUrl = resolveAssetBaseUrl(config);
       const [cosmetics, bundles] = await Promise.all([
-        listStoreCosmetics(db, {includeUnpublished: false}),
+        listStoreCosmetics(db, {includeUnpublished: false, assetBaseUrl}),
         listCosmeticBundles(db, {includeInactive: false}),
       ]);
       res.json({cosmetics, bundles, enabled: true, betaEnabled: true});
@@ -319,7 +321,10 @@ export function registerCosmeticsRoutes(
     requireStaff,
     async (_req: AuthedRequest, res: Response) => {
       try {
-        const cosmetics = await listStoreCosmetics(db, {includeUnpublished: true});
+        const cosmetics = await listStoreCosmetics(db, {
+          includeUnpublished: true,
+          assetBaseUrl: resolveAssetBaseUrl(config),
+        });
         res.json({cosmetics});
       } catch (error) {
         console.error('Staff cosmetics list error:', error);
@@ -356,6 +361,7 @@ export function registerCosmeticsRoutes(
             tebexPackageId: typeof body.tebexPackageId === 'string' ? body.tebexPackageId : null,
             isPublished: body.isPublished !== false,
             sortOrder: body.sortOrder !== undefined ? Number(body.sortOrder) : 50,
+            assetBaseUrl: resolveAssetBaseUrl(config),
           },
         );
         if (!result.ok) {
@@ -412,6 +418,7 @@ export function registerCosmeticsRoutes(
               : {}),
             ...(typeof body.isPublished === 'boolean' ? {isPublished: body.isPublished} : {}),
             ...(body.sortOrder !== undefined ? {sortOrder: Number(body.sortOrder)} : {}),
+            assetBaseUrl: resolveAssetBaseUrl(config),
           },
         );
         if (!result.ok) {

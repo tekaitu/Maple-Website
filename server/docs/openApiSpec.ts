@@ -1,4 +1,23 @@
 export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<string, unknown> {
+  const errorResponse = (description: string) => ({
+    description,
+    content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}},
+  });
+
+  const publicProfileOperation = {
+    tags: ['Public Player Profiles'],
+    summary: 'PII-free public Maple player profile (UUID or username) with ETag support',
+    parameters: [{name: 'uuidOrUsername', in: 'path', required: true, schema: {type: 'string'}}],
+    responses: {
+      '200': {
+        description: 'Public profile',
+        content: {'application/json': {schema: {$ref: '#/components/schemas/PublicPlayerProfile'}}},
+      },
+      '304': {description: 'Not Modified'},
+      '404': errorResponse('Player not found in Maple registry'),
+    },
+  };
+
   return {
     openapi: '3.1.0',
     info: {
@@ -7,7 +26,7 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
       summary:
         'Single authoritative API contract connecting Maple Website, Maple Launcher (Tauri/Rust), and Maple Fabric Mod (Java 21).',
       description:
-        'Authoritative Maple platform API for Minecraft Java ownership verification, client/mod token lifecycle, PKCE browser handoff, Tebex Headless purchases, unified entitlements, 3D cosmetics, roles/badges, and public player profiles.',
+        'Authoritative Maple platform API for Minecraft Java ownership verification, client/mod token lifecycle, PKCE browser handoff (/auth/launcher-handoff), Tebex Headless purchases, unified entitlements, 3D bbmodel cosmetics asset delivery with SHA-256 verification, roles/badges, synced settings, and public player profiles.',
       contact: {
         name: 'Maple Client Platform Team',
         url: serverUrl,
@@ -20,12 +39,35 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
       },
     ],
     tags: [
-      {name: 'Client Auth', description: 'Mojang token exchange, PKCE browser handoff, rotating refresh tokens, scoped Mod tokens, and session management.'},
-      {name: 'Client Player & Entitlements', description: 'Verified Minecraft identity, private owner player summary, unified entitlements, Maple+ status, and synced settings.'},
-      {name: 'Client Cosmetics & Badges', description: '3D cosmetic catalog, bundles, ownership inventory, equipping, and role/partner/subscription badges.'},
-      {name: 'Client Launcher & Mod', description: 'Launcher bootstrap configuration, announcements, Mod bootstrap payload, and batch verified-player lookup.'},
-      {name: 'Public Player Profiles', description: 'PII-free public player profile lookup with ETag caching for website, launcher, and mod.'},
-      {name: 'Website & Store Authority', description: 'Maple Account session auth, Tebex Headless checkout, Tebex webhooks, and admin entitlement management.'},
+      {
+        name: 'Client Auth',
+        description:
+          'Mojang token exchange, PKCE browser handoff (/auth/launcher-handoff), rotating refresh tokens, scoped Mod tokens, and session management.',
+      },
+      {
+        name: 'Client Player & Entitlements',
+        description:
+          'Verified Minecraft identity, private owner player summary, unified entitlements, Maple+ status, synced settings, transactions, punishments, and Discord link helper.',
+      },
+      {
+        name: 'Client Cosmetics & Badges',
+        description:
+          '3D bbmodel cosmetic catalog, CDN/asset delivery with SHA-256 checksums, bundles, ownership inventory, equipping, and role/partner/subscription/purchasable badges.',
+      },
+      {
+        name: 'Client Launcher & Mod',
+        description:
+          'Launcher bootstrap configuration, announcements, feature flags, Mod bootstrap payload, and batch verified-player lookup.',
+      },
+      {
+        name: 'Public Player Profiles',
+        description: 'PII-free public player profile lookup with ETag caching for website, launcher, and mod.',
+      },
+      {
+        name: 'Website & Store Authority',
+        description:
+          'Maple Account session auth, storefront cosmetics, Tebex Headless checkout, Tebex webhooks, feature flags, and admin entitlement management.',
+      },
     ],
     components: {
       securitySchemes: {
@@ -48,6 +90,12 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           name: 'X-Signature',
           description: 'Tebex webhook HMAC-SHA256(SHA256(rawBody), TEBEX_WEBHOOK_SECRET) signature.',
         },
+        BotSecretAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'DISCORD_BOT_SECRET',
+          description: 'Trusted service bearer secret for Maple Bot and Client punishment sync.',
+        },
       },
       headers: {
         RateLimitLimit: {schema: {type: 'integer'}, description: 'Maximum requests allowed in the current window.'},
@@ -63,6 +111,98 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             code: {type: 'string', example: 'UNAUTHORIZED'},
             status: {type: 'integer', example: 401},
             retryAfterSeconds: {type: 'integer'},
+          },
+        },
+        AssetDeliveryDescriptor: {
+          type: 'object',
+          required: [
+            'supportedModelFormats',
+            'approvedCdnHosts',
+            'assetBaseUrl',
+            'modelEndpointTemplate',
+            'textureEndpointTemplate',
+            'checksumHeader',
+            'versionQueryParam',
+          ],
+          properties: {
+            supportedModelFormats: {type: 'array', items: {type: 'string', enum: ['bbmodel']}},
+            approvedCdnHosts: {type: 'array', items: {type: 'string'}},
+            assetBaseUrl: {type: 'string', format: 'uri'},
+            modelEndpointTemplate: {type: 'string', example: '/api/v1/client/cosmetics/{cosmeticId}/model'},
+            textureEndpointTemplate: {
+              type: 'string',
+              example: '/api/v1/client/cosmetics/{cosmeticId}/textures/{textureIndex}',
+            },
+            checksumHeader: {type: 'string', example: 'X-Maple-Asset-Sha256'},
+            versionQueryParam: {type: 'string', example: 'v'},
+          },
+        },
+        CosmeticTextureAsset: {
+          type: 'object',
+          required: ['index', 'name', 'url', 'sha256', 'contentType', 'byteLength'],
+          properties: {
+            index: {type: 'integer'},
+            name: {type: 'string'},
+            url: {type: 'string', format: 'uri'},
+            sha256: {type: 'string', pattern: '^[0-9a-f]{64}$'},
+            contentType: {type: 'string', enum: ['image/png', 'image/webp', 'image/jpeg', 'image/gif']},
+            byteLength: {type: 'integer'},
+          },
+        },
+        StoreCosmetic: {
+          type: 'object',
+          required: [
+            'id',
+            'slug',
+            'name',
+            'category',
+            'description',
+            'priceShards',
+            'isPublished',
+            'modelFormat',
+            'assetVersion',
+            'modelUrl',
+            'modelSha256',
+            'textureUrl',
+            'textureSha256',
+            'textures',
+          ],
+          properties: {
+            id: {type: 'string'},
+            slug: {type: 'string'},
+            name: {type: 'string'},
+            category: {type: 'string', enum: ['cloak', 'wings', 'hat', 'bandana', 'aura', 'pet']},
+            description: {type: 'string'},
+            priceShards: {type: 'integer'},
+            priceUsdCents: {type: ['integer', 'null']},
+            tebexPackageId: {type: ['string', 'null']},
+            compatibility: {type: 'string'},
+            isPublished: {type: 'boolean'},
+            sortOrder: {type: 'integer'},
+            modelFormat: {type: 'string', enum: ['bbmodel']},
+            assetVersion: {type: 'string'},
+            modelUrl: {type: 'string', format: 'uri'},
+            modelSha256: {type: 'string', pattern: '^[0-9a-f]{64}$'},
+            textureUrl: {type: ['string', 'null'], format: 'uri'},
+            textureSha256: {type: ['string', 'null'], pattern: '^[0-9a-f]{64}$'},
+            textures: {type: 'array', items: {$ref: '#/components/schemas/CosmeticTextureAsset'}},
+            bbmodel: {type: 'object', additionalProperties: true},
+            bbmodelFilename: {type: 'string'},
+          },
+        },
+        CosmeticBundle: {
+          type: 'object',
+          required: ['id', 'name', 'description', 'cosmeticIds', 'isActive'],
+          properties: {
+            id: {type: 'string'},
+            name: {type: 'string'},
+            description: {type: 'string'},
+            tebexPackageId: {type: ['string', 'null']},
+            priceShards: {type: 'integer'},
+            priceUsdCents: {type: ['integer', 'null']},
+            cosmeticIds: {type: 'array', items: {type: 'string'}},
+            isActive: {type: 'boolean'},
+            items: {type: 'array', items: {type: 'object', additionalProperties: true}},
           },
         },
         PlayerBadge: {
@@ -101,6 +241,25 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             isActive: {type: 'boolean'},
           },
         },
+        LauncherCosmeticItem: {
+          type: 'object',
+          required: ['id', 'cosmeticId', 'kind', 'name', 'cosmeticName', 'equipped', 'textureUrl', 'grantedAtIso'],
+          properties: {
+            id: {type: 'string'},
+            cosmeticId: {type: 'string'},
+            kind: {type: 'string'},
+            name: {type: 'string'},
+            cosmeticName: {type: 'string'},
+            equipped: {type: 'boolean'},
+            textureUrl: {type: ['string', 'null'], format: 'uri'},
+            modelFormat: {type: 'string', enum: ['bbmodel']},
+            assetVersion: {type: 'string'},
+            modelUrl: {type: 'string', format: 'uri'},
+            modelSha256: {type: 'string', pattern: '^[0-9a-f]{64}$'},
+            textureSha256: {type: ['string', 'null'], pattern: '^[0-9a-f]{64}$'},
+            grantedAtIso: {type: 'string', format: 'date-time'},
+          },
+        },
         EquippedCosmeticSummary: {
           type: 'object',
           required: ['id', 'kind', 'name'],
@@ -108,12 +267,36 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             id: {type: 'string'},
             kind: {type: 'string'},
             name: {type: 'string'},
-            textureUrl: {type: ['string', 'null']},
+            textureUrl: {type: ['string', 'null'], format: 'uri'},
+            modelFormat: {type: 'string', enum: ['bbmodel']},
+            assetVersion: {type: 'string'},
+            modelUrl: {type: 'string', format: 'uri'},
+            modelSha256: {type: 'string', pattern: '^[0-9a-f]{64}$'},
+            textureSha256: {type: ['string', 'null'], pattern: '^[0-9a-f]{64}$'},
+          },
+        },
+        LauncherSyncedSettings: {
+          type: 'object',
+          required: ['reduceMotion', 'performancePackChoice', 'updatedAt'],
+          properties: {
+            reduceMotion: {type: ['boolean', 'null']},
+            performancePackChoice: {type: ['string', 'null'], maxLength: 64},
+            updatedAt: {type: ['string', 'null'], format: 'date-time'},
           },
         },
         PublicPlayerProfile: {
           type: 'object',
-          required: ['minecraftUuid', 'username', 'skinUrl', 'skinVariant', 'mapleVerified', 'maplePlus', 'badges', 'equippedCosmetics', 'updatedAtIso'],
+          required: [
+            'minecraftUuid',
+            'username',
+            'skinUrl',
+            'skinVariant',
+            'mapleVerified',
+            'maplePlus',
+            'badges',
+            'equippedCosmetics',
+            'updatedAtIso',
+          ],
           properties: {
             minecraftUuid: {type: 'string', pattern: '^[0-9a-f]{32}$'},
             username: {type: 'string'},
@@ -136,7 +319,10 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           properties: {
             id: {type: 'string'},
             minecraftUuid: {type: 'string'},
-            entitlementType: {type: 'string', enum: ['maple_plus', 'cosmetic', 'cosmetic_bundle', 'badge', 'beta_access', 'creator_perk', 'partner_perk']},
+            entitlementType: {
+              type: 'string',
+              enum: ['maple_plus', 'cosmetic', 'cosmetic_bundle', 'badge', 'beta_access', 'creator_perk', 'partner_perk'],
+            },
             itemKey: {type: 'string'},
             source: {type: 'string', enum: ['tebex', 'admin_grant', 'shards_purchase', 'system_role', 'migration']},
             status: {type: 'string', enum: ['active', 'expired', 'revoked']},
@@ -184,8 +370,10 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             shardsBalance: {type: 'integer'},
             pendingShardsBalance: {type: 'integer'},
             badges: {type: 'array', items: {$ref: '#/components/schemas/PlayerBadge'}},
-            cosmetics: {type: 'array', items: {type: 'object', additionalProperties: true}},
-            syncedSettings: {type: ['object', 'null']},
+            cosmetics: {type: 'array', items: {$ref: '#/components/schemas/LauncherCosmeticItem'}},
+            syncedSettings: {
+              oneOf: [{$ref: '#/components/schemas/LauncherSyncedSettings'}, {type: 'null'}],
+            },
             optionalMapleAccount: {type: 'object', additionalProperties: true},
             syncedAt: {type: 'string', format: 'date-time'},
           },
@@ -213,11 +401,19 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           responses: {'200': {description: 'OpenAPI 3.1 JSON document'}},
         },
       },
+      '/api/v1/client/openapi.json': {
+        get: {
+          tags: ['Client Launcher & Mod'],
+          summary: 'OpenAPI 3.1 Specification (Client namespace alias)',
+          responses: {'200': {description: 'OpenAPI 3.1 JSON document'}},
+        },
+      },
       '/api/v1/client/auth/exchange': {
         post: {
           tags: ['Client Auth'],
           summary: 'Exchange Minecraft Services access token for Launcher session',
-          description: 'Verifies Mojang profile and Java Edition ownership server-side. Never trusts client-submitted UUIDs and does not require a completed Maple Account.',
+          description:
+            'Verifies Mojang profile and Java Edition ownership server-side. Never trusts client-submitted UUIDs and does not require a completed Maple Account.',
           requestBody: {
             required: true,
             content: {
@@ -235,9 +431,9 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           },
           responses: {
             '200': {description: 'Launcher session created', content: {'application/json': {schema: {$ref: '#/components/schemas/AuthExchangeResponse'}}}},
-            '401': {description: 'Invalid Minecraft access token', content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}},
-            '403': {description: 'Account does not own Minecraft Java Edition or linked Maple Account restricted', content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}},
-            '429': {description: 'Rate limit exceeded', content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}},
+            '401': errorResponse('Invalid Minecraft access token'),
+            '403': errorResponse('Account does not own Minecraft Java Edition or linked Maple Account restricted'),
+            '429': errorResponse('Rate limit exceeded'),
           },
         },
       },
@@ -245,6 +441,7 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
         post: {
           tags: ['Client Auth'],
           summary: 'Issue single-use PKCE authorization code from authenticated browser Maple session',
+          description: 'Invoked after explicit user consent on website route /auth/launcher-handoff.',
           security: [{CookieAuth: []}],
           requestBody: {
             required: true,
@@ -254,18 +451,37 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
                   type: 'object',
                   required: ['codeChallenge', 'redirectUri'],
                   properties: {
-                    codeChallenge: {type: 'string'},
+                    codeChallenge: {type: 'string', pattern: '^[A-Za-z0-9_-]{43,128}$'},
                     codeChallengeMethod: {type: 'string', enum: ['S256'], default: 'S256'},
                     redirectUri: {type: 'string', example: 'http://127.0.0.1:42915/callback'},
-                    deviceLabel: {type: 'string'},
+                    deviceLabel: {type: 'string', maxLength: 80},
                   },
                 },
               },
             },
           },
           responses: {
-            '201': {description: 'Single-use authorization code issued (5 minute TTL)'},
-            '403': {description: 'Minecraft verification required or unsafe redirectUri', content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}},
+            '201': {
+              description: 'Single-use authorization code issued (5 minute TTL)',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['code', 'expiresAtIso', 'redirectUri', 'minecraftUuid', 'username'],
+                    properties: {
+                      code: {type: 'string', example: 'mpl_pk_...'},
+                      expiresAtIso: {type: 'string', format: 'date-time'},
+                      redirectUri: {type: 'string'},
+                      minecraftUuid: {type: 'string'},
+                      username: {type: 'string'},
+                    },
+                  },
+                },
+              },
+            },
+            '400': errorResponse('Invalid PKCE method, challenge, or redirectUri'),
+            '401': errorResponse('Website session required'),
+            '403': errorResponse('Minecraft verification required or account restricted'),
           },
         },
       },
@@ -284,7 +500,7 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
                     code: {type: 'string'},
                     codeVerifier: {type: 'string'},
                     redirectUri: {type: 'string'},
-                    deviceLabel: {type: 'string'},
+                    deviceLabel: {type: 'string', maxLength: 80},
                   },
                 },
               },
@@ -292,7 +508,9 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           },
           responses: {
             '200': {description: 'PKCE exchanged for Launcher tokens', content: {'application/json': {schema: {$ref: '#/components/schemas/AuthExchangeResponse'}}}},
-            '401': {description: 'Invalid, expired, or already-used PKCE code', content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}},
+            '400': errorResponse('Malformed PKCE exchange request'),
+            '401': errorResponse('Invalid, expired, mismatched, or already-used PKCE code'),
+            '403': errorResponse('Linked Maple Account restricted'),
           },
         },
       },
@@ -300,7 +518,8 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
         post: {
           tags: ['Client Auth'],
           summary: 'Rotate Launcher refresh token',
-          description: 'Rotates refresh token on every call; reusing an already-rotated refresh token revokes the entire session family and returns 401 REFRESH_TOKEN_REUSE_DETECTED.',
+          description:
+            'Rotates refresh token on every call; reusing an already-rotated refresh token revokes the entire session family and returns 401 REFRESH_TOKEN_REUSE_DETECTED.',
           requestBody: {
             required: true,
             content: {
@@ -311,7 +530,7 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           },
           responses: {
             '200': {description: 'Rotated tokens', content: {'application/json': {schema: {$ref: '#/components/schemas/AuthExchangeResponse'}}}},
-            '401': {description: 'Invalid, expired, or reused refresh token', content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}},
+            '401': errorResponse('Invalid, expired, or reused refresh token'),
           },
         },
       },
@@ -322,7 +541,8 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           security: [{BearerAuth: []}],
           responses: {
             '200': {description: 'Short-lived Mod token (mpl_md_*, scope: mod:read)'},
-            '403': {description: 'Requires full Launcher token scope', content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}},
+            '401': errorResponse('Launcher session required'),
+            '403': errorResponse('Requires full Launcher token scope'),
           },
         },
       },
@@ -338,7 +558,10 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
               },
             },
           },
-          responses: {'200': {description: 'Revoked session count returned'}},
+          responses: {
+            '200': {description: 'Revoked session count returned'},
+            '400': errorResponse('Bearer token or refreshToken required'),
+          },
         },
       },
       '/api/v1/client/auth/sessions': {
@@ -346,7 +569,10 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           tags: ['Client Auth'],
           summary: 'List active Launcher and Mod sessions for the authenticated Minecraft UUID',
           security: [{BearerAuth: []}],
-          responses: {'200': {description: 'List of active sessions'}},
+          responses: {
+            '200': {description: 'List of active sessions'},
+            '401': errorResponse('Authentication required'),
+          },
         },
       },
       '/api/v1/client/auth/sessions/{sessionId}': {
@@ -355,7 +581,12 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           summary: 'Revoke a specific Launcher or Mod session by ID',
           security: [{BearerAuth: []}],
           parameters: [{name: 'sessionId', in: 'path', required: true, schema: {type: 'string'}}],
-          responses: {'200': {description: 'Session revoked'}},
+          responses: {
+            '200': {description: 'Session revoked'},
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Requires full Launcher token scope'),
+            '404': errorResponse('Session not found'),
+          },
         },
       },
       '/api/v1/client/identity': {
@@ -363,7 +594,10 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           tags: ['Client Player & Entitlements'],
           summary: 'Return verified identity and token scopes for Launcher or Mod',
           security: [{BearerAuth: []}],
-          responses: {'200': {description: 'Verified Minecraft UUID, username, tokenScope, scopes, and optional Maple Account metadata'}},
+          responses: {
+            '200': {description: 'Verified Minecraft UUID, username, tokenScope, scopes, and optional Maple Account metadata'},
+            '401': errorResponse('Authentication required'),
+          },
         },
       },
       '/api/v1/client/player': {
@@ -371,7 +605,10 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           tags: ['Client Player & Entitlements'],
           summary: 'Authoritative owner player summary (entitlements, Maple+, cosmetics, badges, settings)',
           security: [{BearerAuth: []}],
-          responses: {'200': {description: 'Full authoritative owner snapshot and entitlement summary'}},
+          responses: {
+            '200': {description: 'Full authoritative owner snapshot and entitlement summary'},
+            '401': errorResponse('Authentication required'),
+          },
         },
       },
       '/api/v1/client/entitlements': {
@@ -379,7 +616,10 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           tags: ['Client Player & Entitlements'],
           summary: 'Unified entitlement ledger and computed player entitlement state',
           security: [{BearerAuth: []}],
-          responses: {'200': {description: 'Entitlement ledger rows + computed summary'}},
+          responses: {
+            '200': {description: 'Entitlement ledger rows + computed summary'},
+            '401': errorResponse('Authentication required'),
+          },
         },
       },
       '/api/v1/client/maple-plus': {
@@ -387,15 +627,85 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           tags: ['Client Player & Entitlements'],
           summary: 'Computed Maple+ subscription status, expiration, sources, and benefits',
           security: [{BearerAuth: []}],
-          responses: {'200': {description: 'Maple+ status', content: {'application/json': {schema: {$ref: '#/components/schemas/MaplePlusComputed'}}}}},
+          responses: {
+            '200': {description: 'Maple+ status', content: {'application/json': {schema: {$ref: '#/components/schemas/MaplePlusComputed'}}}},
+            '401': errorResponse('Authentication required'),
+          },
         },
       },
       '/api/v1/client/cosmetics': {
         get: {
           tags: ['Client Cosmetics & Badges'],
-          summary: 'Store cosmetic catalog, bundles, and (when authenticated) owned/equipped cosmetics',
+          summary: 'Published 3D cosmetic catalog, bundles, asset delivery metadata, and (when authenticated) owned/equipped cosmetics',
           security: [{BearerAuth: []}, {}],
-          responses: {'200': {description: 'Cosmetic catalog, bundles, and optional player ownership inventory'}},
+          responses: {
+            '200': {
+              description: 'Cosmetic catalog, active bundles, assetDelivery metadata, and optional player inventory',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['authenticated', 'assetDelivery', 'catalog', 'bundles'],
+                    properties: {
+                      authenticated: {type: 'boolean'},
+                      minecraftUuid: {type: 'string'},
+                      assetDelivery: {$ref: '#/components/schemas/AssetDeliveryDescriptor'},
+                      catalog: {type: 'array', items: {$ref: '#/components/schemas/StoreCosmetic'}},
+                      bundles: {type: 'array', items: {$ref: '#/components/schemas/CosmeticBundle'}},
+                      ownedCosmetics: {type: 'array', items: {$ref: '#/components/schemas/LauncherCosmeticItem'}},
+                      equippedCosmetics: {type: 'array', items: {$ref: '#/components/schemas/LauncherCosmeticItem'}},
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/api/v1/client/cosmetics/{id}/model': {
+        get: {
+          tags: ['Client Cosmetics & Badges'],
+          summary: 'Download Blockbench .bbmodel 3D geometry JSON with SHA-256 verification and ETag caching',
+          description:
+            'Published cosmetics are readable publicly for in-game rendering and store previews. Unpublished cosmetics require staff privileges or verified ownership (`401` / `403 ASSET_OWNERSHIP_REQUIRED`) and emit `Cache-Control: private, no-store`.',
+          security: [{}, {BearerAuth: []}, {CookieAuth: []}],
+          parameters: [
+            {name: 'id', in: 'path', required: true, schema: {type: 'string'}, description: 'Cosmetic id or slug'},
+            {name: 'v', in: 'query', required: false, schema: {type: 'string'}, description: 'Asset version hash for immutable caching'},
+          ],
+          responses: {
+            '200': {
+              description: 'Canonical .bbmodel JSON payload with X-Maple-Asset-Sha256 and ETag headers',
+              content: {'application/json': {schema: {type: 'object', additionalProperties: true}}},
+            },
+            '304': {description: 'Not Modified'},
+            '401': errorResponse('Authentication required for unpublished cosmetic asset'),
+            '403': errorResponse('Cosmetic ownership verification required'),
+            '404': errorResponse('Cosmetic 3D model not found'),
+          },
+        },
+      },
+      '/api/v1/client/cosmetics/{id}/textures/{textureIndex}': {
+        get: {
+          tags: ['Client Cosmetics & Badges'],
+          summary: 'Download cosmetic 3D texture image by index with SHA-256 verification and ETag caching',
+          security: [{}, {BearerAuth: []}, {CookieAuth: []}],
+          parameters: [
+            {name: 'id', in: 'path', required: true, schema: {type: 'string'}},
+            {name: 'textureIndex', in: 'path', required: true, schema: {type: 'integer', minimum: 0}},
+            {name: 'v', in: 'query', required: false, schema: {type: 'string'}},
+          ],
+          responses: {
+            '200': {
+              description: 'Binary texture image (PNG/WebP/JPEG/GIF) with X-Maple-Asset-Sha256 and ETag headers',
+              content: {'image/png': {schema: {type: 'string', format: 'binary'}}},
+            },
+            '304': {description: 'Not Modified'},
+            '400': errorResponse('Invalid textureIndex'),
+            '401': errorResponse('Authentication required for unpublished cosmetic texture'),
+            '403': errorResponse('Cosmetic ownership verification required'),
+            '404': errorResponse('Cosmetic or texture index not found'),
+          },
         },
       },
       '/api/v1/client/cosmetics/refresh': {
@@ -403,7 +713,10 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           tags: ['Client Cosmetics & Badges'],
           summary: 'Recompute and return authoritative cosmetic inventory',
           security: [{BearerAuth: []}],
-          responses: {'200': {description: 'Refreshed cosmetic inventory'}},
+          responses: {
+            '200': {description: 'Refreshed cosmetic inventory'},
+            '401': errorResponse('Authentication required'),
+          },
         },
       },
       '/api/v1/client/cosmetics/equipped': {
@@ -428,7 +741,8 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           },
           responses: {
             '200': {description: 'Equipped cosmetics updated'},
-            '403': {description: 'Cosmetic not owned or insufficient token scope', content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}},
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Cosmetic not owned or insufficient token scope'),
           },
         },
         put: {
@@ -443,30 +757,57 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
               },
             },
           },
-          responses: {'200': {description: 'Equipped cosmetics replaced'}},
+          responses: {
+            '200': {description: 'Equipped cosmetics replaced'},
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Cosmetic not owned or insufficient token scope'),
+          },
         },
       },
       '/api/v1/client/badges': {
         get: {
           tags: ['Client Cosmetics & Badges'],
-          summary: 'Public Maple badge catalog and (when authenticated) resolved player badges',
+          summary: 'Public Maple badge catalog, purchasable badge subset, and (when authenticated) resolved player badges',
           security: [{BearerAuth: []}, {}],
-          responses: {'200': {description: 'Badge catalog and optional player badges'}},
+          responses: {
+            '200': {
+              description: 'Badge catalog, purchasableBadges, and optional playerBadges',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['authenticated', 'catalog', 'purchasableBadges'],
+                    properties: {
+                      authenticated: {type: 'boolean'},
+                      minecraftUuid: {type: 'string'},
+                      catalog: {type: 'array', items: {$ref: '#/components/schemas/BadgeCatalogItem'}},
+                      purchasableBadges: {type: 'array', items: {$ref: '#/components/schemas/BadgeCatalogItem'}},
+                      playerBadges: {type: 'array', items: {$ref: '#/components/schemas/PlayerBadge'}},
+                    },
+                  },
+                },
+              },
+            },
+          },
         },
       },
       '/api/v1/client/launcher/config': {
         get: {
           tags: ['Client Launcher & Mod'],
-          summary: 'Public Launcher bootstrap config, supported MC versions, announcements, and feature flags',
+          summary: 'Public Launcher bootstrap config, supported MC versions, asset delivery metadata, announcements, and feature flags',
           responses: {'200': {description: 'Launcher configuration with ETag caching'}},
         },
       },
       '/api/v1/client/mod/bootstrap': {
         get: {
           tags: ['Client Launcher & Mod'],
-          summary: 'Compact Mod startup payload (identity, active badges, Maple+, equipped cosmetics, feature flags)',
+          summary: 'Compact Mod startup payload (identity, active badges, Maple+, equipped cosmetics with 3D asset metadata, feature flags)',
           security: [{BearerAuth: []}],
-          responses: {'200': {description: 'Mod bootstrap payload'}},
+          responses: {
+            '200': {description: 'Mod bootstrap payload'},
+            '401': errorResponse('Authentication required'),
+            '404': errorResponse('Player record not found'),
+          },
         },
       },
       '/api/v1/client/mod/players/lookup': {
@@ -482,33 +823,94 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
               },
             },
           },
-          responses: {'200': {description: 'Verified UUIDs and public mod rendering metadata'}},
-        },
-      },
-      '/api/v1/players/{uuidOrUsername}/profile': {
-        get: {
-          tags: ['Public Player Profiles'],
-          summary: 'PII-free public Maple player profile (UUID or username) with ETag support',
-          parameters: [{name: 'uuidOrUsername', in: 'path', required: true, schema: {type: 'string'}}],
           responses: {
-            '200': {description: 'Public profile', content: {'application/json': {schema: {$ref: '#/components/schemas/PublicPlayerProfile'}}}},
-            '304': {description: 'Not Modified'},
-            '404': {description: 'Player not found in Maple registry', content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}},
+            '200': {description: 'Verified UUIDs and public mod rendering metadata'},
+            '400': errorResponse('uuids array is required'),
+            '401': errorResponse('Valid Launcher or Mod Bearer token required'),
           },
         },
       },
+      '/api/v1/players/{uuidOrUsername}/profile': {get: publicProfileOperation},
+      '/api/v1/client/players/{uuidOrUsername}/profile': {get: publicProfileOperation},
       '/api/v1/launcher/auth/exchange': {
         post: {
           tags: ['Client Auth'],
-          summary: 'Legacy/compatible alias for /api/v1/client/auth/exchange',
-          responses: {'200': {description: 'Launcher session created'}},
+          summary: 'Compatible alias for /api/v1/client/auth/exchange',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['minecraftAccessToken'],
+                  properties: {
+                    minecraftAccessToken: {type: 'string'},
+                    deviceLabel: {type: 'string', maxLength: 80},
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {description: 'Launcher session created', content: {'application/json': {schema: {$ref: '#/components/schemas/AuthExchangeResponse'}}}},
+            '400': errorResponse('Missing Minecraft Services access token'),
+            '401': errorResponse('Invalid Minecraft access token'),
+            '403': errorResponse('Minecraft Java ownership required or account restricted'),
+          },
         },
       },
       '/api/v1/launcher/auth/refresh': {
         post: {
           tags: ['Client Auth'],
-          summary: 'Legacy/compatible alias for /api/v1/client/auth/refresh',
-          responses: {'200': {description: 'Launcher session refreshed'}},
+          summary: 'Compatible alias for /api/v1/client/auth/refresh',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {type: 'object', required: ['refreshToken'], properties: {refreshToken: {type: 'string'}}},
+              },
+            },
+          },
+          responses: {
+            '200': {description: 'Launcher session refreshed', content: {'application/json': {schema: {$ref: '#/components/schemas/AuthExchangeResponse'}}}},
+            '400': errorResponse('refreshToken is required'),
+            '401': errorResponse('Invalid, expired, or reused refresh token'),
+          },
+        },
+      },
+      '/api/v1/launcher/auth/revoke': {
+        post: {
+          tags: ['Client Auth'],
+          summary: 'Revoke Launcher session or entire UUID session family',
+          security: [{BearerAuth: []}, {}],
+          requestBody: {
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    refreshToken: {type: 'string'},
+                    revokeAll: {type: 'boolean'},
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Revocation summary',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['ok', 'revokedCount'],
+                    properties: {ok: {type: 'boolean'}, revokedCount: {type: 'integer'}},
+                  },
+                },
+              },
+            },
+            '400': errorResponse('Bearer token or refreshToken is required'),
+          },
         },
       },
       '/api/v1/launcher/auth/mod-token': {
@@ -516,7 +918,65 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           tags: ['Client Auth'],
           summary: 'Mint read-only Mod token from Launcher session',
           security: [{BearerAuth: []}],
-          responses: {'200': {description: 'Mod token minted'}},
+          requestBody: {
+            content: {
+              'application/json': {
+                schema: {type: 'object', properties: {deviceLabel: {type: 'string', maxLength: 80}}},
+              },
+            },
+          },
+          responses: {
+            '200': {description: 'Mod token minted (mpl_md_*, scope: mod:read)'},
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Requires full Launcher token scope'),
+          },
+        },
+      },
+      '/api/v1/launcher/auth/discord-link-url': {
+        get: {
+          tags: ['Client Player & Entitlements'],
+          summary: 'Resolve Discord linking destination URL for the signed-in Launcher session',
+          description:
+            'Requires a full Launcher session (`mpl_la_*`) already linked to a Maple Account. Returns `409 MAPLE_ACCOUNT_LINK_REQUIRED` when no Maple Account is linked to the Minecraft UUID.',
+          security: [{BearerAuth: []}],
+          responses: {
+            '200': {
+              description: 'Website connection URL for Discord linking',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['linkedMapleAccount', 'mapleAccountCompleted', 'authorizeUrl', 'url'],
+                    properties: {
+                      linkedMapleAccount: {type: 'boolean', const: true},
+                      mapleAccountCompleted: {type: 'boolean'},
+                      authorizeUrl: {type: 'string', format: 'uri'},
+                      url: {type: 'string', format: 'uri'},
+                    },
+                  },
+                },
+              },
+            },
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Requires full Launcher token scope'),
+            '409': {
+              description: 'Minecraft UUID is not linked to a Maple Account yet',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['linkedMapleAccount', 'code', 'websiteUrl', 'error'],
+                    properties: {
+                      linkedMapleAccount: {type: 'boolean', const: false},
+                      code: {type: 'string', example: 'MAPLE_ACCOUNT_LINK_REQUIRED'},
+                      websiteUrl: {type: 'string', format: 'uri'},
+                      error: {type: 'string'},
+                    },
+                  },
+                },
+              },
+            },
+          },
         },
       },
       '/api/v1/launcher/me': {
@@ -524,22 +984,275 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           tags: ['Client Player & Entitlements'],
           summary: 'Current Launcher/Mod owner snapshot',
           security: [{BearerAuth: []}],
-          responses: {'200': {description: 'Snapshot'}},
+          responses: {
+            '200': {
+              description: 'Snapshot envelope',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['account', 'snapshot'],
+                    properties: {
+                      account: {$ref: '#/components/schemas/LauncherSnapshot'},
+                      snapshot: {$ref: '#/components/schemas/LauncherSnapshot'},
+                    },
+                  },
+                },
+              },
+            },
+            '401': errorResponse('Authentication required'),
+            '404': errorResponse('Launcher entitlement profile not found'),
+          },
+        },
+      },
+      '/api/v1/launcher/transactions': {
+        get: {
+          tags: ['Client Player & Entitlements'],
+          summary: 'Read Maple Leaf ledger entries and PII-scrubbed payment history for the authenticated Minecraft UUID',
+          security: [{BearerAuth: []}],
+          responses: {
+            '200': {
+              description: 'Ledger transactions and PII-scrubbed payment records',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['transactions', 'payments'],
+                    properties: {
+                      transactions: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          required: ['id', 'amount', 'reason', 'createdAt', 'entryType', 'balanceAfter', 'referenceId'],
+                          properties: {
+                            id: {type: 'string'},
+                            amount: {type: 'integer'},
+                            reason: {type: 'string'},
+                            createdAt: {type: 'string', format: 'date-time'},
+                            entryType: {type: 'string'},
+                            balanceAfter: {type: 'integer'},
+                            referenceId: {type: 'string'},
+                          },
+                        },
+                      },
+                      payments: {type: 'array', items: {type: 'object', additionalProperties: true}},
+                    },
+                  },
+                },
+              },
+            },
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Requires full Launcher token scope'),
+          },
+        },
+      },
+      '/api/v1/launcher/settings': {
+        get: {
+          tags: ['Client Player & Entitlements'],
+          summary: 'Read synced launcher preferences for the authenticated Minecraft UUID',
+          security: [{BearerAuth: []}],
+          responses: {
+            '200': {
+              description: 'Synced launcher settings',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['settings'],
+                    properties: {settings: {$ref: '#/components/schemas/LauncherSyncedSettings'}},
+                  },
+                },
+              },
+            },
+            '401': errorResponse('Authentication required'),
+            '404': errorResponse('Launcher entitlement profile not found'),
+          },
+        },
+        put: {
+          tags: ['Client Player & Entitlements'],
+          summary: 'Update synced launcher preferences (Launcher scope required)',
+          security: [{BearerAuth: []}],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    reduceMotion: {type: ['boolean', 'null']},
+                    performancePackChoice: {type: ['string', 'null'], maxLength: 64},
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Updated settings and refreshed snapshot',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['ok', 'settings', 'account', 'snapshot'],
+                    properties: {
+                      ok: {type: 'boolean'},
+                      settings: {$ref: '#/components/schemas/LauncherSyncedSettings'},
+                      account: {$ref: '#/components/schemas/LauncherSnapshot'},
+                      snapshot: {$ref: '#/components/schemas/LauncherSnapshot'},
+                    },
+                  },
+                },
+              },
+            },
+            '400': errorResponse('Invalid Minecraft UUID or payload'),
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Requires full Launcher token scope'),
+          },
+        },
+      },
+      '/api/v1/launcher/cosmetics/equip': {
+        post: {
+          tags: ['Client Cosmetics & Badges'],
+          summary: 'Equip or unequip an owned cosmetic (Launcher scope required)',
+          security: [{BearerAuth: []}],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['cosmeticId'],
+                  properties: {cosmeticId: {type: 'string'}, equipped: {type: 'boolean', default: true}},
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {description: 'Cosmetic equip state updated and snapshot returned'},
+            '400': errorResponse('cosmeticId is required'),
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Requires full Launcher token scope or ownership'),
+            '404': errorResponse('Cosmetic not owned'),
+          },
+        },
+        patch: {
+          tags: ['Client Cosmetics & Badges'],
+          summary: 'Equip or unequip an owned cosmetic (PATCH alias, Launcher scope required)',
+          security: [{BearerAuth: []}],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['cosmeticId'],
+                  properties: {cosmeticId: {type: 'string'}, equipped: {type: 'boolean', default: true}},
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {description: 'Cosmetic equip state updated and snapshot returned'},
+            '400': errorResponse('cosmeticId is required'),
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Requires full Launcher token scope or ownership'),
+            '404': errorResponse('Cosmetic not owned'),
+          },
+        },
+      },
+      '/api/v1/launcher/punishments': {
+        get: {
+          tags: ['Client Player & Entitlements'],
+          summary: 'Read UUID-scoped client/account punishments without PII (Launcher scope required)',
+          security: [{BearerAuth: []}],
+          responses: {
+            '200': {
+              description: 'Punishments list for the authenticated Minecraft UUID',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['minecraftUuid', 'punishments'],
+                    properties: {
+                      minecraftUuid: {type: 'string'},
+                      punishments: {type: 'array', items: {type: 'object', additionalProperties: true}},
+                    },
+                  },
+                },
+              },
+            },
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Requires full Launcher token scope'),
+          },
         },
       },
       '/api/v1/mod/verified-players': {
         post: {
           tags: ['Client Launcher & Mod'],
-          summary: 'Legacy/compatible alias for batch verified player lookup',
+          summary: 'Compatible alias for batch verified player lookup',
           security: [{BearerAuth: []}, {CookieAuth: []}],
-          responses: {'200': {description: 'Verified players map'}},
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {type: 'object', required: ['uuids'], properties: {uuids: {type: 'array', maxItems: 50, items: {type: 'string'}}}},
+              },
+            },
+          },
+          responses: {
+            '200': {description: 'Verified players map'},
+            '400': errorResponse('uuids array is required'),
+            '401': errorResponse('Valid launcher token or authenticated Maple session required'),
+          },
+        },
+      },
+      '/api/v1/features': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Public website section visibility and beta feature flags',
+          responses: {'200': {description: 'Public feature state'}},
         },
       },
       '/api/v1/store/catalog': {
         get: {
           tags: ['Website & Store Authority'],
-          summary: 'Store catalog capabilities and Tebex package availability',
+          summary: 'Store catalog capabilities, Tebex products, cosmetic bundles, and purchasable badges',
           responses: {'200': {description: 'Catalog payload'}},
+        },
+      },
+      '/api/v1/store/cosmetics': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Storefront published 3D cosmetics and active bundles',
+          responses: {'200': {description: 'Cosmetics showcase payload'}},
+        },
+      },
+      '/api/v1/store/cosmetics/{id}/purchase': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Purchase a store cosmetic using Maple Leaf balance (requires verified website session)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Cosmetic unlocked and debited from Maple Leaf balance'},
+            '401': errorResponse('Website session required'),
+            '403': errorResponse('Store cosmetics disabled or Minecraft account verification required'),
+            '404': errorResponse('Cosmetic not found'),
+          },
+        },
+      },
+      '/api/v1/store/cosmetics/bundles/{id}/purchase': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Purchase a cosmetic bundle using Maple Leaf balance (requires verified website session)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Cosmetic bundle unlocked'},
+            '401': errorResponse('Website session required'),
+            '403': errorResponse('Store cosmetics disabled or Minecraft account verification required'),
+            '404': errorResponse('Bundle not found'),
+          },
         },
       },
       '/api/v1/store/checkout': {
@@ -550,12 +1263,53 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           responses: {'201': {description: 'Tebex checkout URL and sessionId'}},
         },
       },
+      '/api/v1/store/checkout/{sessionId}': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Check server-side status of a Tebex Headless checkout session owned by the signed-in user',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'sessionId', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Checkout session status'},
+            '401': errorResponse('Website session required'),
+            '404': errorResponse('Checkout session not found'),
+          },
+        },
+      },
       '/api/webhooks/tebex': {
         post: {
           tags: ['Website & Store Authority'],
           summary: 'Verified Tebex webhook receiver (payment completed, recurring lifecycle, refunds, chargebacks)',
           security: [{TebexSignature: []}],
           responses: {'200': {description: 'Webhook processed idempotently'}},
+        },
+      },
+      '/api/v1/client/punishments': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'List client/bot synced punishments (service secret required)',
+          security: [{BotSecretAuth: []}],
+          responses: {'200': {description: 'Punishment records'}, '401': errorResponse('Unauthorized')},
+        },
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Create a client/bot synced punishment (service secret required)',
+          security: [{BotSecretAuth: []}],
+          responses: {'201': {description: 'Punishment created'}, '401': errorResponse('Unauthorized')},
+        },
+      },
+      '/api/v1/staff/entitlements/{uuid}': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Staff lookup of unified entitlements for a Minecraft UUID',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'uuid', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Player unified entitlement summary'},
+            '400': errorResponse('Invalid Minecraft UUID'),
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Staff authorization required'),
+          },
         },
       },
       '/api/v1/staff/entitlements/grant': {
@@ -572,7 +1326,97 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           summary: 'Admin revoke of non-paid grant (blocks paid Tebex/Shards with 409 PAID_ENTITLEMENT_PROTECTED)',
           security: [{CookieAuth: []}],
           parameters: [{name: 'grantId', in: 'path', required: true, schema: {type: 'string'}}],
-          responses: {'200': {description: 'Admin grant revoked'}, '409': {description: 'Paid entitlement protected'}},
+          responses: {'200': {description: 'Admin grant revoked'}, '409': errorResponse('Paid entitlement protected')},
+        },
+      },
+      '/api/v1/staff/badges': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'List all badges (including inactive) for Staff panel',
+          security: [{CookieAuth: []}],
+          responses: {'200': {description: 'Badge catalog'}},
+        },
+      },
+      '/api/v1/staff/badges/catalog': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Create or update a badge catalog entry (Admin only)',
+          security: [{CookieAuth: []}],
+          responses: {'201': {description: 'Badge saved'}},
+        },
+      },
+      '/api/v1/staff/badges/grant': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Grant an admin/partner badge to a Minecraft UUID (Admin only)',
+          security: [{CookieAuth: []}],
+          responses: {'201': {description: 'Badge granted'}},
+        },
+      },
+      '/api/v1/staff/badges/revoke': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Revoke an admin/partner badge from a Minecraft UUID (Admin only)',
+          security: [{CookieAuth: []}],
+          responses: {'200': {description: 'Badge revoked'}},
+        },
+      },
+      '/api/v1/staff/cosmetics': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'List all store cosmetics (including unpublished) for Staff panel',
+          security: [{CookieAuth: []}],
+          responses: {'200': {description: 'Staff cosmetic catalog'}},
+        },
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Upload/create a .bbmodel store cosmetic (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          responses: {'201': {description: 'Cosmetic created'}},
+        },
+      },
+      '/api/v1/staff/cosmetics/{id}': {
+        patch: {
+          tags: ['Website & Store Authority'],
+          summary: 'Update a .bbmodel store cosmetic (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Cosmetic updated'}, '404': errorResponse('Cosmetic not found')},
+        },
+        delete: {
+          tags: ['Website & Store Authority'],
+          summary: 'Delete a store cosmetic (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Cosmetic deleted'}, '404': errorResponse('Cosmetic not found')},
+        },
+      },
+      '/api/v1/staff/cosmetic-bundles': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'List all cosmetic bundles for Staff panel',
+          security: [{CookieAuth: []}],
+          responses: {'200': {description: 'Cosmetic bundles'}},
+        },
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Create or update a cosmetic bundle (Admin only)',
+          security: [{CookieAuth: []}],
+          responses: {'201': {description: 'Cosmetic bundle saved'}},
+        },
+      },
+      '/api/v1/staff/launcher-announcements': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'List all launcher announcements for Staff panel',
+          security: [{CookieAuth: []}],
+          responses: {'200': {description: 'Launcher announcements'}},
+        },
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Create or update a launcher announcement (Admin only)',
+          security: [{CookieAuth: []}],
+          responses: {'201': {description: 'Announcement saved'}},
         },
       },
     },

@@ -10,6 +10,10 @@ import {
   type EntitlementSource,
 } from './entitlementsRepo.ts';
 import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
+import {
+  resolveCatalogCosmeticAssetMap,
+  resolveOwnedCosmeticTextureUrl,
+} from './cosmeticAssets.ts';
 
 export type BadgeCategory = 'staff' | 'partner' | 'subscription' | 'purchasable' | 'earned';
 
@@ -58,6 +62,11 @@ export interface PublicPlayerProfileDto {
     kind: string;
     name: string;
     textureUrl: string | null;
+    modelFormat?: 'bbmodel';
+    assetVersion?: string;
+    modelUrl?: string;
+    modelSha256?: string;
+    textureSha256?: string | null;
   }[];
   updatedAtIso: string;
 }
@@ -106,14 +115,11 @@ export async function listBadgeCatalog(
   db: MapleDatabase,
   options: {includeInactive?: boolean} = {},
 ): Promise<BadgeCatalogDto[]> {
-  const rows = options.includeInactive
-    ? await db.queryAll<RawBadgeCatalogRow>(
-        `SELECT * FROM maple_badge_catalog ORDER BY priority ASC, name ASC`,
-      )
-    : await db.queryAll<RawBadgeCatalogRow>(
-        `SELECT * FROM maple_badge_catalog WHERE is_active = 1 ORDER BY priority ASC, name ASC`,
-      );
-  return rows.map(mapBadgeCatalogRow);
+  const rows = await db.queryAll<RawBadgeCatalogRow>(
+    `SELECT * FROM maple_badge_catalog ORDER BY priority ASC, name ASC`,
+  );
+  const mapped = rows.map(mapBadgeCatalogRow);
+  return options.includeInactive ? mapped : mapped.filter((b) => b.isActive);
 }
 
 export async function getBadgeById(
@@ -400,6 +406,7 @@ export async function resolveBadgesForMinecraftUuid(
 export async function getPublicPlayerProfile(
   db: MapleDatabase,
   uuidOrUsername: string,
+  assetBaseUrl = '',
 ): Promise<PublicPlayerProfileDto | null> {
   const clean = uuidOrUsername.trim();
   if (!clean) return null;
@@ -429,22 +436,24 @@ export async function getPublicPlayerProfile(
        WHERE minecraft_uuid = $1`,
       [candidateUuid],
     );
-    const link = await db.queryOne<{
+    const linkRow = await db.queryOne<{
       minecraft_uuid: string;
       current_username: string;
       skin_url: string;
       skin_variant: string;
+      ownership_verified: number | boolean;
       role: MapleUserRole;
       updated_at: string;
     }>(
       `SELECT lmi.minecraft_uuid, lmi.current_username, lmi.skin_url, lmi.skin_variant,
-              u.role, lmi.updated_at
+              lmi.ownership_verified, u.role, lmi.updated_at
        FROM linked_minecraft_identities lmi
        JOIN maple_users u ON u.id = lmi.user_id
-       WHERE lmi.minecraft_uuid = $1 AND lmi.ownership_verified = 1
+       WHERE lmi.minecraft_uuid = $1
        LIMIT 1`,
       [candidateUuid],
     );
+    const link = linkRow && toBool(linkRow.ownership_verified) ? linkRow : null;
 
     if (!ent && !link) return null;
     targetUuid = candidateUuid;
@@ -459,22 +468,23 @@ export async function getPublicPlayerProfile(
     updatedAtIso = ent?.updated_at ?? link?.updated_at ?? updatedAtIso;
   } else {
     const lowerName = clean.toLowerCase();
-    const link = await db.queryOne<{
+    const candidateLinks = await db.queryAll<{
       minecraft_uuid: string;
       current_username: string;
       skin_url: string;
       skin_variant: string;
+      ownership_verified: number | boolean;
       role: MapleUserRole;
       updated_at: string;
     }>(
       `SELECT lmi.minecraft_uuid, lmi.current_username, lmi.skin_url, lmi.skin_variant,
-              u.role, lmi.updated_at
+              lmi.ownership_verified, u.role, lmi.updated_at
        FROM linked_minecraft_identities lmi
        JOIN maple_users u ON u.id = lmi.user_id
-       WHERE LOWER(lmi.current_username) = $1 AND lmi.ownership_verified = 1
-       LIMIT 1`,
+       WHERE LOWER(lmi.current_username) = $1`,
       [lowerName],
     );
+    const link = candidateLinks.find((l) => toBool(l.ownership_verified)) ?? null;
     const ent = await db.queryOne<{
       minecraft_uuid: string;
       current_username: string | null;
@@ -505,20 +515,23 @@ export async function getPublicPlayerProfile(
     updatedAtIso = ent?.updated_at ?? link?.updated_at ?? updatedAtIso;
   }
 
-  const [badges, equippedRows] = await Promise.all([
+  const [badges, ownedCosmeticRows, cosmeticAssetMap] = await Promise.all([
     resolveBadgesForMinecraftUuid(db, targetUuid, {linkedRole, maplePlusActive}),
     db.queryAll<{
       cosmetic_id: string;
       cosmetic_name: string;
       kind: string | null;
+      equipped: number | boolean;
       texture_url: string | null;
     }>(
-      `SELECT cosmetic_id, cosmetic_name, kind, texture_url
+      `SELECT cosmetic_id, cosmetic_name, kind, equipped, texture_url
        FROM minecraft_owned_cosmetics
-       WHERE minecraft_uuid = $1 AND status = 'active' AND equipped = 1`,
+       WHERE minecraft_uuid = $1 AND status = 'active'`,
       [targetUuid],
     ),
+    resolveCatalogCosmeticAssetMap(db, assetBaseUrl),
   ]);
+  const equippedRows = ownedCosmeticRows.filter((c) => toBool(c.equipped));
 
   return {
     minecraftUuid: targetUuid,
@@ -530,12 +543,24 @@ export async function getPublicPlayerProfile(
       active: maplePlusActive,
     },
     badges: badges.filter((b) => b.equipped),
-    equippedCosmetics: equippedRows.map((c) => ({
-      id: c.cosmetic_id,
-      kind: c.kind || 'cosmetic',
-      name: c.cosmetic_name,
-      textureUrl: c.texture_url ?? null,
-    })),
+    equippedCosmetics: equippedRows.map((c) => {
+      const assetMeta = cosmeticAssetMap.get(c.cosmetic_id);
+      return {
+        id: c.cosmetic_id,
+        kind: c.kind || 'cosmetic',
+        name: c.cosmetic_name,
+        textureUrl: resolveOwnedCosmeticTextureUrl(c.texture_url, assetMeta),
+        ...(assetMeta
+          ? {
+              modelFormat: assetMeta.modelFormat,
+              assetVersion: assetMeta.assetVersion,
+              modelUrl: assetMeta.modelUrl,
+              modelSha256: assetMeta.modelSha256,
+              textureSha256: assetMeta.textureSha256,
+            }
+          : {}),
+      };
+    }),
     updatedAtIso,
   };
 }

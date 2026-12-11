@@ -16,6 +16,7 @@ import {PlatformProvider, usePlatform} from './context/PlatformContext';
 import {initSmoothWheelScrolling} from './lib/smoothScroll';
 import {AccountPage} from './pages/AccountPage';
 import {HomePage} from './pages/HomePage';
+import {LauncherHandoffPage} from './pages/LauncherHandoffPage';
 import {StaffPage} from './pages/StaffPage';
 import {StorePage} from './pages/StorePage';
 import {SupportPage} from './pages/SupportPage';
@@ -112,6 +113,7 @@ function PlatformShell() {
           {route.page === 'home' && <HomePage onExternalAction={setActiveModalLink} />}
           {route.page === 'store' && <StorePage onExternalAction={setActiveModalLink} />}
           {route.page === 'account' && <AccountPage />}
+          {route.page === 'launcher_handoff' && <LauncherHandoffPage />}
           {route.page === 'support' && <SupportPage />}
           {route.page === 'staff' && <StaffPage />}
         </main>

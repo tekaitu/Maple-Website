@@ -8,7 +8,8 @@ export type LinkPreviewRouteKey =
   | 'support_agent'
   | 'support_admin'
   | 'account'
-  | 'staff';
+  | 'staff'
+  | 'launcher_handoff';
 
 export interface LinkPreviewRouteTemplate {
   title: string;
@@ -166,6 +167,18 @@ export const LINK_PREVIEW_TEMPLATE = {
       imageType: EMBED_IMAGE_TYPE,
       robots: 'noindex, nofollow',
     },
+    launcher_handoff: {
+      title: 'Authorize Maple Launcher — Maple Client',
+      description:
+        'Review your verified Maple Account and authorize Maple Launcher via secure PKCE handoff.',
+      canonicalPath: '/auth/launcher-handoff',
+      imagePath: EMBED_IMAGE_PATH,
+      imageAlt: EMBED_IMAGE_ALT,
+      imageWidth: EMBED_IMAGE_WIDTH,
+      imageHeight: EMBED_IMAGE_HEIGHT,
+      imageType: EMBED_IMAGE_TYPE,
+      robots: 'noindex, nofollow',
+    },
   },
 };
 
@@ -207,6 +220,10 @@ export function resolveLinkPreviewForPath(pathname: string): LinkPreviewRouteTem
 
   if (root === 'account') {
     return {routeKey: 'account', ...LINK_PREVIEW_TEMPLATE.routes.account};
+  }
+
+  if (root === 'auth' && segments[1]?.toLowerCase() === 'launcher-handoff') {
+    return {routeKey: 'launcher_handoff', ...LINK_PREVIEW_TEMPLATE.routes.launcher_handoff};
   }
 
   if (root === 'staff' || root === 'admin') {

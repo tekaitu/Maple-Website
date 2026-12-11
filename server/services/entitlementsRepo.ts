@@ -8,6 +8,8 @@ import {
   type MaplePlusPlanId,
 } from './accountRepo.ts';
 import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
+import {parseAndValidateBbmodel} from '../../shared/bbmodel.ts';
+import {buildCosmeticAssetMetadata} from './cosmeticAssets.ts';
 
 export type EntitlementType =
   | 'maple_plus'
@@ -465,8 +467,9 @@ async function activateOwnedCosmeticRow(
       slug: string;
       name: string;
       category: string;
+      bbmodel_json: string | null;
     }>(
-      `SELECT id, slug, name, category FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
+      `SELECT id, slug, name, category, bbmodel_json FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
       [params.cosmeticKey],
     )
     .catch(() => null);
@@ -474,15 +477,27 @@ async function activateOwnedCosmeticRow(
   const resolvedId = catalogRow?.id ?? params.cosmeticKey;
   const resolvedName = catalogRow?.name ?? params.cosmeticKey;
   const resolvedKind = catalogRow?.category ?? 'cosmetic';
+  let resolvedTextureUrl: string | null = null;
+  if (catalogRow?.bbmodel_json) {
+    try {
+      const parsed = parseAndValidateBbmodel(catalogRow.bbmodel_json);
+      if (parsed.ok) {
+        resolvedTextureUrl = buildCosmeticAssetMetadata({id: resolvedId, bbmodel: parsed.model}, '').textureUrl;
+      }
+    } catch {
+      resolvedTextureUrl = null;
+    }
+  }
 
   await exec.execute(
     `INSERT INTO minecraft_owned_cosmetics (
        id, minecraft_uuid, cosmetic_id, cosmetic_name, kind, equipped,
        texture_url, source_payment_id, tebex_transaction_id, status, granted_at, revoked_at
-     ) VALUES ($1, $2, $3, $4, $5, 0, NULL, $6, $7, 'active', $8, NULL)
+     ) VALUES ($1, $2, $3, $4, $5, 0, $6, $7, $8, 'active', $9, NULL)
      ON CONFLICT (minecraft_uuid, cosmetic_id) DO UPDATE SET
        cosmetic_name = EXCLUDED.cosmetic_name,
        kind = EXCLUDED.kind,
+       texture_url = COALESCE(EXCLUDED.texture_url, minecraft_owned_cosmetics.texture_url),
        source_payment_id = COALESCE(EXCLUDED.source_payment_id, minecraft_owned_cosmetics.source_payment_id),
        tebex_transaction_id = COALESCE(EXCLUDED.tebex_transaction_id, minecraft_owned_cosmetics.tebex_transaction_id),
        status = 'active',
@@ -493,6 +508,7 @@ async function activateOwnedCosmeticRow(
       resolvedId,
       resolvedName,
       resolvedKind,
+      resolvedTextureUrl,
       params.paymentRecordId,
       params.tebexTransactionId,
       params.nowIso,
@@ -725,12 +741,20 @@ export async function revokeTebexEntitlementsForTransaction(
   const normUuid = normalizeMinecraftUuid(params.minecraftUuid);
   const nowIso = params.nowIso ?? new Date().toISOString();
   const rows = await exec.queryAll<RawEntitlementRow>(
-    `SELECT * FROM minecraft_entitlement_grants
-     WHERE minecraft_uuid = $1
-       AND source = 'tebex'
-       AND status = 'active'
-       AND (tebex_transaction_id = $2 OR ($3 IS NOT NULL AND payment_record_id = $3))`,
-    [normUuid, params.tebexTransactionId, params.paymentRecordId ?? null],
+    params.paymentRecordId
+      ? `SELECT * FROM minecraft_entitlement_grants
+         WHERE minecraft_uuid = $1
+           AND source = 'tebex'
+           AND status = 'active'
+           AND (tebex_transaction_id = $2 OR payment_record_id = $3)`
+      : `SELECT * FROM minecraft_entitlement_grants
+         WHERE minecraft_uuid = $1
+           AND source = 'tebex'
+           AND status = 'active'
+           AND tebex_transaction_id = $2`,
+    params.paymentRecordId
+      ? [normUuid, params.tebexTransactionId, params.paymentRecordId]
+      : [normUuid, params.tebexTransactionId],
   );
 
   let count = 0;
@@ -760,12 +784,20 @@ export async function restoreTebexEntitlementsForTransaction(
   const normUuid = normalizeMinecraftUuid(params.minecraftUuid);
   const nowIso = params.nowIso ?? new Date().toISOString();
   const rows = await exec.queryAll<RawEntitlementRow>(
-    `SELECT * FROM minecraft_entitlement_grants
-     WHERE minecraft_uuid = $1
-       AND source = 'tebex'
-       AND status = 'revoked'
-       AND (tebex_transaction_id = $2 OR ($3 IS NOT NULL AND payment_record_id = $3))`,
-    [normUuid, params.tebexTransactionId, params.paymentRecordId ?? null],
+    params.paymentRecordId
+      ? `SELECT * FROM minecraft_entitlement_grants
+         WHERE minecraft_uuid = $1
+           AND source = 'tebex'
+           AND status = 'revoked'
+           AND (tebex_transaction_id = $2 OR payment_record_id = $3)`
+      : `SELECT * FROM minecraft_entitlement_grants
+         WHERE minecraft_uuid = $1
+           AND source = 'tebex'
+           AND status = 'revoked'
+           AND tebex_transaction_id = $2`,
+    params.paymentRecordId
+      ? [normUuid, params.tebexTransactionId, params.paymentRecordId]
+      : [normUuid, params.tebexTransactionId],
   );
 
   let count = 0;
@@ -872,29 +904,20 @@ export async function listCosmeticBundles(
   db: MapleDatabase,
   options: {includeInactive?: boolean} = {},
 ): Promise<CosmeticBundleDto[]> {
+  const allBundles = await db.queryAll<{
+    id: string;
+    name: string;
+    description: string;
+    tebex_package_id: string | null;
+    price_shards: number;
+    price_usd_cents: number | null;
+    is_active: number | boolean;
+    created_at: string;
+    updated_at: string;
+  }>(`SELECT * FROM cosmetic_bundles ORDER BY created_at DESC`);
   const bundles = options.includeInactive
-    ? await db.queryAll<{
-        id: string;
-        name: string;
-        description: string;
-        tebex_package_id: string | null;
-        price_shards: number;
-        price_usd_cents: number | null;
-        is_active: number | boolean;
-        created_at: string;
-        updated_at: string;
-      }>(`SELECT * FROM cosmetic_bundles ORDER BY created_at DESC`)
-    : await db.queryAll<{
-        id: string;
-        name: string;
-        description: string;
-        tebex_package_id: string | null;
-        price_shards: number;
-        price_usd_cents: number | null;
-        is_active: number | boolean;
-        created_at: string;
-        updated_at: string;
-      }>(`SELECT * FROM cosmetic_bundles WHERE is_active = 1 ORDER BY created_at DESC`);
+    ? allBundles
+    : allBundles.filter((b) => toBool(b.is_active));
 
   const items = await db.queryAll<{bundle_id: string; cosmetic_id: string}>(
     `SELECT bundle_id, cosmetic_id FROM cosmetic_bundle_items`,

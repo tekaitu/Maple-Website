@@ -25,7 +25,7 @@ import {DiscordIcon, MicrosoftIcon} from '../components/Icons';
 import {MapleAccountIcon, MaplePlusBadge} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {AuthResult, mapleApiRequest, usePlatform} from '../context/PlatformContext';
-import {AccountSubPage} from '../lib/router';
+import {AccountSubPage, normalizeSafeReturnTo} from '../lib/router';
 import {DiscordBotLinkSessionInfo, PunishmentRecordDto} from '../types/platform';
 
 const ACCOUNT_TABS: {id: AccountSubPage; label: string; icon: typeof LayoutDashboard}[] = [
@@ -118,10 +118,7 @@ export function AccountPage() {
   });
   const [pendingReturnTo, setPendingReturnTo] = useState<string | null>(() => {
     const returnTo = new URLSearchParams(window.location.search).get('returnTo');
-    if (returnTo && (returnTo === '/support' || returnTo.startsWith('/support/'))) return returnTo;
-    if (returnTo === '/store') return '/store';
-    if (returnTo === 'maple-plus') return 'maple-plus';
-    return null;
+    return normalizeSafeReturnTo(returnTo);
   });
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -244,13 +241,9 @@ export function AccountPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const returnTo = params.get('returnTo');
-    if (returnTo && (returnTo === '/support' || returnTo.startsWith('/support/'))) {
-      setPendingReturnTo(returnTo);
-    } else if (returnTo === '/store') {
-      setPendingReturnTo('/store');
-    } else if (returnTo === 'maple-plus') {
-      setPendingReturnTo('maple-plus');
+    const safeReturnTo = normalizeSafeReturnTo(params.get('returnTo'));
+    if (safeReturnTo) {
+      setPendingReturnTo(safeReturnTo);
     }
     if (params.get('mode') === 'register') {
       setAuthMode('register');
@@ -266,6 +259,17 @@ export function AccountPage() {
     } else if (pendingReturnTo === '/store') {
       setPendingReturnTo(null);
       navigate('store');
+    } else if (pendingReturnTo.startsWith('/auth/launcher-handoff')) {
+      if (
+        route.accountTab === 'minecraft' &&
+        !account.linkedMinecraft?.ownershipVerifiedViaMicrosoft
+      ) {
+        return;
+      }
+      const qIdx = pendingReturnTo.indexOf('?');
+      const query = qIdx >= 0 ? pendingReturnTo.slice(qIdx) : '';
+      setPendingReturnTo(null);
+      navigate('launcher_handoff', 'overview', '', query);
     } else if (pendingReturnTo === 'maple-plus') {
       setPendingReturnTo(null);
       const params = new URLSearchParams(window.location.search);
@@ -277,7 +281,15 @@ export function AccountPage() {
       }
       openMaplePlusModal();
     }
-  }, [isLoadingAuth, account, pendingReturnTo, navigate, navigateSupport, openMaplePlusModal]);
+  }, [
+    isLoadingAuth,
+    account,
+    pendingReturnTo,
+    route.accountTab,
+    navigate,
+    navigateSupport,
+    openMaplePlusModal,
+  ]);
 
   useEffect(() => {
     if (!pendingBotLinkToken) {
@@ -699,6 +711,18 @@ export function AccountPage() {
               <p className="mt-1 leading-relaxed">
                 You must be signed in to your Maple Account before starting Tebex checkout. Sign in
                 or create an account below to return to the Store.
+              </p>
+            </div>
+          )}
+
+          {pendingReturnTo?.startsWith('/auth/launcher-handoff') && (
+            <div className="mt-6 rounded-2xl border border-[#E25303]/25 bg-[#FFF3EC] p-4 text-xs text-slate-800 dark:border-[#F09A5A]/25 dark:bg-[#202024]/80 dark:text-[#D2CCC6]">
+              <p className="font-bold text-[#E25303] dark:text-[#F09A5A]">
+                Sign in to authorize Maple Launcher
+              </p>
+              <p className="mt-1 leading-relaxed">
+                Sign in with your Microsoft or Maple Account below to return to the Launcher
+                authorization consent screen.
               </p>
             </div>
           )}

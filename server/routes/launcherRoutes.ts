@@ -6,6 +6,7 @@ import {
   equipCosmeticFromLauncher,
   exchangeMinecraftSession,
   getLauncherSnapshot,
+  getLauncherSyncedSettings,
   listLauncherPunishments,
   listLauncherTransactions,
   lookupVerifiedPlayersForMod,
@@ -16,6 +17,7 @@ import {
   updateLauncherSyncedSettings,
   type LauncherAuthContext,
 } from '../services/launcherRepo.ts';
+import {resolveAssetBaseUrl} from '../services/cosmeticAssets.ts';
 import {SESSION_COOKIE_NAME} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
 
@@ -111,11 +113,13 @@ export function registerLauncherRoutes(
         return;
       }
 
+      const assetBaseUrl = resolveAssetBaseUrl(config);
       const result = await exchangeMinecraftSession(db, {
         minecraftAccessToken,
         deviceLabel: typeof body.deviceLabel === 'string' ? body.deviceLabel : undefined,
         ipAddress: getClientIp(req),
         websiteUrl: config.appUrl,
+        assetBaseUrl,
         fetchImpl: minecraftFetch,
       });
 
@@ -152,6 +156,7 @@ export function registerLauncherRoutes(
         refreshToken,
         ipAddress: getClientIp(req),
         websiteUrl: config.appUrl,
+        assetBaseUrl: resolveAssetBaseUrl(config),
       });
 
       if (!result.ok) {
@@ -240,6 +245,8 @@ export function registerLauncherRoutes(
           db,
           req.launcherAuth!.minecraftUuid,
           config.appUrl,
+          null,
+          resolveAssetBaseUrl(config),
         );
         if (!snapshot) {
           res.status(404).json({error: 'Launcher entitlement profile not found.'});
@@ -295,6 +302,8 @@ export function registerLauncherRoutes(
         db,
         req.launcherAuth!.minecraftUuid,
         config.appUrl,
+        null,
+        resolveAssetBaseUrl(config),
       );
       res.json({ok: true, account: snapshot, snapshot});
     } catch (error) {
@@ -305,6 +314,24 @@ export function registerLauncherRoutes(
 
   app.post('/api/v1/launcher/cosmetics/equip', requireLauncherAuth, requireFullLauncherScope, handleCosmeticEquip);
   app.patch('/api/v1/launcher/cosmetics/equip', requireLauncherAuth, requireFullLauncherScope, handleCosmeticEquip);
+
+  app.get(
+    '/api/v1/launcher/settings',
+    requireLauncherAuth,
+    async (req: LauncherAuthedRequest, res: Response) => {
+      try {
+        const settings = await getLauncherSyncedSettings(db, req.launcherAuth!.minecraftUuid);
+        if (!settings) {
+          res.status(404).json({error: 'Launcher entitlement profile not found.'});
+          return;
+        }
+        res.json({settings});
+      } catch (error) {
+        console.error('Launcher get settings error:', error);
+        res.status(500).json({error: 'Unable to load launcher settings.'});
+      }
+    },
+  );
 
   app.put(
     '/api/v1/launcher/settings',
@@ -329,6 +356,8 @@ export function registerLauncherRoutes(
           db,
           req.launcherAuth!.minecraftUuid,
           config.appUrl,
+          null,
+          resolveAssetBaseUrl(config),
         );
         res.json({ok: true, settings: result.settings, account: snapshot, snapshot});
       } catch (error) {
@@ -421,7 +450,11 @@ export function registerLauncherRoutes(
           return;
         }
 
-        const result = await lookupVerifiedPlayersForMod(db, body.uuids);
+        const result = await lookupVerifiedPlayersForMod(
+          db,
+          body.uuids,
+          resolveAssetBaseUrl(config),
+        );
         res.json(result);
       } catch (error) {
         console.error('Mod verified-players lookup error:', error);

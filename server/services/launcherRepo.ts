@@ -12,6 +12,10 @@ import {
 import {normalizeMinecraftUuid, verifyMinecraftAccessTokenWithMojang} from './minecraftOAuth.ts';
 import {listPunishmentsByMinecraftUuid, type PunishmentRecordDto} from './punishmentsRepo.ts';
 import {resolveBadgesForMinecraftUuid, type PlayerBadgeDto} from './badgesRepo.ts';
+import {
+  resolveCatalogCosmeticAssetMap,
+  resolveOwnedCosmeticTextureUrl,
+} from './cosmeticAssets.ts';
 import type {StaffPaymentRecord} from './staffRepo.ts';
 import {generateRandomToken, sha256Hex} from '../utils/crypto.ts';
 
@@ -49,6 +53,11 @@ export interface LauncherCosmeticItem {
   cosmeticName: string;
   equipped: boolean;
   textureUrl: string | null;
+  modelFormat?: 'bbmodel';
+  assetVersion?: string;
+  modelUrl?: string;
+  modelSha256?: string;
+  textureSha256?: string | null;
   grantedAtIso: string;
 }
 
@@ -121,6 +130,11 @@ export interface ModVerifiedPlayerInfo {
     kind: string;
     name: string;
     textureUrl: string | null;
+    modelFormat?: 'bbmodel';
+    assetVersion?: string;
+    modelUrl?: string;
+    modelSha256?: string;
+    textureSha256?: string | null;
   }[];
 }
 
@@ -218,20 +232,22 @@ async function resolveLinkedActiveMapleUserForUuid(
     }
   | {ok: false; status: number; error: string}
 > {
-  const row = await db.queryOne<{
+  const rawRow = await db.queryOne<{
     user_id: string;
     handle: string;
     role: MapleUserRole;
     account_status: string;
     maple_account_completed: number | boolean;
+    ownership_verified: number | boolean;
   }>(
-    `SELECT lmi.user_id, u.handle, u.role, u.account_status, u.maple_account_completed
+    `SELECT lmi.user_id, u.handle, u.role, u.account_status, u.maple_account_completed, lmi.ownership_verified
      FROM linked_minecraft_identities lmi
      JOIN maple_users u ON u.id = lmi.user_id
-     WHERE lmi.minecraft_uuid = $1 AND lmi.ownership_verified = 1
+     WHERE lmi.minecraft_uuid = $1
      LIMIT 1`,
     [minecraftUuid],
   );
+  const row = rawRow && toBool(rawRow.ownership_verified) ? rawRow : null;
 
   if (!row) {
     return {
@@ -265,6 +281,7 @@ export async function getLauncherSnapshot(
   minecraftUuid: string,
   websiteUrl: string,
   message: string | null = null,
+  assetBaseUrl: string = websiteUrl,
 ): Promise<LauncherSnapshotDto | null> {
   const normalizedUuid = normalizeMinecraftUuid(minecraftUuid);
   if (!/^[0-9a-f]{32}$/.test(normalizedUuid)) {
@@ -283,7 +300,7 @@ export async function getLauncherSnapshot(
     return null;
   }
 
-  const [cosmeticRows, linkedRow] = await Promise.all([
+  const [cosmeticRows, linkedRowRaw, cosmeticAssetMap] = await Promise.all([
     db.queryAll<{
       cosmetic_id: string;
       cosmetic_name: string;
@@ -303,6 +320,7 @@ export async function getLauncherSnapshot(
       current_username: string;
       skin_url: string | null;
       skin_variant: string | null;
+      ownership_verified: number | boolean;
       handle: string;
       role: MapleUserRole;
       maple_account_completed: number | boolean;
@@ -311,16 +329,19 @@ export async function getLauncherSnapshot(
       discord_linked_at: string | null;
     }>(
       `SELECT lmi.user_id, lmi.current_username, lmi.skin_url, lmi.skin_variant,
-              u.handle, u.role, u.maple_account_completed,
+              lmi.ownership_verified, u.handle, u.role, u.maple_account_completed,
               d.discord_user_id, d.username AS discord_username, d.linked_at AS discord_linked_at
        FROM linked_minecraft_identities lmi
        JOIN maple_users u ON u.id = lmi.user_id
        LEFT JOIN linked_discord_identities d ON d.user_id = lmi.user_id
-       WHERE lmi.minecraft_uuid = $1 AND lmi.ownership_verified = 1
+       WHERE lmi.minecraft_uuid = $1
        LIMIT 1`,
       [normalizedUuid],
     ),
+    resolveCatalogCosmeticAssetMap(db, assetBaseUrl),
   ]);
+  const linkedRow =
+    linkedRowRaw && toBool(linkedRowRaw.ownership_verified) ? linkedRowRaw : null;
 
   let pendingLegacyClaimsCount = 0;
   if (linkedRow?.user_id) {
@@ -379,16 +400,28 @@ export async function getLauncherSnapshot(
     betaAccess: toBool(ent.beta_access),
     shardsBalance: Number(ent.shards_balance ?? 0),
     pendingShardsBalance: Number(ent.pending_shards_balance ?? 0),
-    cosmetics: cosmeticRows.map((c) => ({
-      id: c.cosmetic_id,
-      cosmeticId: c.cosmetic_id,
-      kind: c.kind || 'cosmetic',
-      name: c.cosmetic_name,
-      cosmeticName: c.cosmetic_name,
-      equipped: toBool(c.equipped),
-      textureUrl: c.texture_url ?? null,
-      grantedAtIso: c.granted_at,
-    })),
+    cosmetics: cosmeticRows.map((c) => {
+      const assetMeta = cosmeticAssetMap.get(c.cosmetic_id);
+      return {
+        id: c.cosmetic_id,
+        cosmeticId: c.cosmetic_id,
+        kind: c.kind || 'cosmetic',
+        name: c.cosmetic_name,
+        cosmeticName: c.cosmetic_name,
+        equipped: toBool(c.equipped),
+        textureUrl: resolveOwnedCosmeticTextureUrl(c.texture_url, assetMeta),
+        ...(assetMeta
+          ? {
+              modelFormat: assetMeta.modelFormat,
+              assetVersion: assetMeta.assetVersion,
+              modelUrl: assetMeta.modelUrl,
+              modelSha256: assetMeta.modelSha256,
+              textureSha256: assetMeta.textureSha256,
+            }
+          : {}),
+        grantedAtIso: c.granted_at,
+      };
+    }),
     badges,
     syncedSettings: parseSyncedSettings(ent.synced_settings_json),
     optionalMapleAccount: {
@@ -412,6 +445,7 @@ export async function exchangeMinecraftSession(
     deviceLabel?: string;
     ipAddress?: string | null;
     websiteUrl: string;
+    assetBaseUrl?: string;
     fetchImpl?: typeof fetch;
   },
 ): Promise<
@@ -469,7 +503,7 @@ export async function exchangeMinecraftSession(
       await tx.execute(
         `UPDATE linked_minecraft_identities
          SET current_username = $1, skin_url = $2, skin_variant = $3, updated_at = $4
-         WHERE user_id = $5 AND minecraft_uuid = $6 AND ownership_verified = 1`,
+         WHERE user_id = $5 AND minecraft_uuid = $6`,
         [
           profile.username,
           profile.skinUrl,
@@ -524,7 +558,13 @@ export async function exchangeMinecraftSession(
     });
   });
 
-  const snapshot = await getLauncherSnapshot(db, profile.minecraftUuid, params.websiteUrl);
+  const snapshot = await getLauncherSnapshot(
+    db,
+    profile.minecraftUuid,
+    params.websiteUrl,
+    null,
+    params.assetBaseUrl ?? params.websiteUrl,
+  );
   if (!snapshot) {
     return {ok: false, status: 500, error: 'Failed to load launcher entitlement snapshot.'};
   }
@@ -546,6 +586,7 @@ export async function refreshLauncherSession(
     refreshToken: string;
     ipAddress?: string | null;
     websiteUrl: string;
+    assetBaseUrl?: string;
   },
 ): Promise<
   | {
@@ -699,7 +740,13 @@ export async function refreshLauncherSession(
     };
   }
 
-  const snapshot = await getLauncherSnapshot(db, existing.minecraft_uuid, params.websiteUrl);
+  const snapshot = await getLauncherSnapshot(
+    db,
+    existing.minecraft_uuid,
+    params.websiteUrl,
+    null,
+    params.assetBaseUrl ?? params.websiteUrl,
+  );
   if (!snapshot) {
     return {ok: false, status: 500, error: 'Failed to load launcher entitlement snapshot.'};
   }
@@ -934,8 +981,17 @@ export async function revokeLauncherSessionById(
 
 export function isSafeLauncherRedirectUri(rawUri: string): boolean {
   try {
-    const parsed = new URL(rawUri.trim());
-    if (parsed.protocol === 'maple:' || parsed.protocol === 'mapleclient:') {
+    const trimmed = rawUri.trim();
+    if (!trimmed || /[\r\n\0]/.test(trimmed)) return false;
+    const parsed = new URL(trimmed);
+    if (parsed.username || parsed.password) {
+      return false;
+    }
+    if (
+      parsed.protocol === 'maple:' ||
+      parsed.protocol === 'mapleclient:' ||
+      parsed.protocol === 'maplelauncher:'
+    ) {
       return true;
     }
     if (
@@ -992,22 +1048,25 @@ export async function createPkceAuthorizationCode(
       ok: false,
       status: 400,
       code: 'INVALID_REDIRECT_URI',
-      error: 'redirectUri must use localhost/127.0.0.1 loopback or maple:// / mapleclient:// custom scheme.',
+      error:
+        'redirectUri must use localhost/127.0.0.1 loopback or maple:// / mapleclient:// / maplelauncher:// custom scheme.',
     };
   }
 
-  const mcRow = await db.queryOne<{
+  const mcRowRaw = await db.queryOne<{
     minecraft_uuid: string;
     current_username: string;
+    ownership_verified: number | boolean;
     account_status: string;
   }>(
-    `SELECT lmi.minecraft_uuid, lmi.current_username, u.account_status
+    `SELECT lmi.minecraft_uuid, lmi.current_username, lmi.ownership_verified, u.account_status
      FROM linked_minecraft_identities lmi
      JOIN maple_users u ON u.id = lmi.user_id
-     WHERE lmi.user_id = $1 AND lmi.ownership_verified = 1
+     WHERE lmi.user_id = $1
      LIMIT 1`,
     [params.userId],
   );
+  const mcRow = mcRowRaw && toBool(mcRowRaw.ownership_verified) ? mcRowRaw : null;
   if (!mcRow) {
     return {
       ok: false,
@@ -1067,6 +1126,7 @@ export async function exchangePkceAuthorizationCode(
     deviceLabel?: string;
     ipAddress?: string | null;
     websiteUrl: string;
+    assetBaseUrl?: string;
   },
 ): Promise<
   | {
@@ -1195,7 +1255,13 @@ export async function exchangePkceAuthorizationCode(
     return {ok: false, status: 401, code: 'PKCE_CODE_ALREADY_USED', error: 'Authorization code has already been used.'};
   }
 
-  const snapshot = await getLauncherSnapshot(db, mcUuid, params.websiteUrl);
+  const snapshot = await getLauncherSnapshot(
+    db,
+    mcUuid,
+    params.websiteUrl,
+    null,
+    params.assetBaseUrl ?? params.websiteUrl,
+  );
   if (!snapshot) {
     return {ok: false, status: 500, code: 'INTERNAL_ERROR', error: 'Failed to load launcher entitlement snapshot.'};
   }
@@ -1229,7 +1295,8 @@ export async function resolveLauncherAccessToken(
   if (!row || row.revoked_at) {
     return null;
   }
-  if (Date.parse(row.access_expires_at) <= Date.now()) {
+  const expiresMs = Date.parse(row.access_expires_at);
+  if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
     return null;
   }
 
@@ -1389,6 +1456,25 @@ export async function listLauncherTransactions(
   };
 }
 
+export async function getLauncherSyncedSettings(
+  db: MapleDatabase,
+  minecraftUuid: string,
+): Promise<LauncherSyncedSettings | null> {
+  const normalizedUuid = normalizeMinecraftUuid(minecraftUuid);
+  if (!/^[0-9a-f]{32}$/.test(normalizedUuid)) {
+    return null;
+  }
+  const row = await db.queryOne<{synced_settings_json: string | null}>(
+    `SELECT synced_settings_json FROM minecraft_entitlements WHERE minecraft_uuid = $1 LIMIT 1`,
+    [normalizedUuid],
+  );
+  return parseSyncedSettings(row?.synced_settings_json) ?? {
+    reduceMotion: null,
+    performancePackChoice: null,
+    updatedAt: null,
+  };
+}
+
 export async function updateLauncherSyncedSettings(
   db: MapleDatabase,
   minecraftUuid: string,
@@ -1492,6 +1578,7 @@ export async function listLauncherPunishments(
 export async function lookupVerifiedPlayersForMod(
   db: MapleDatabase,
   rawUuids: unknown[],
+  assetBaseUrl = '',
 ): Promise<{
   verifiedUuids: string[];
   players: Record<string, ModVerifiedPlayerInfo>;
@@ -1512,7 +1599,7 @@ export async function lookupVerifiedPlayersForMod(
   const placeholders = normalizedUuids.map((_, i) => `$${i + 1}`).join(', ');
   const params: SqlParam[] = [...normalizedUuids];
 
-  const [entitlements, linkedRows, cosmeticsRows] = await Promise.all([
+  const [entitlements, linkedRows, cosmeticsRows, cosmeticAssetMap] = await Promise.all([
     db.queryAll<{
       minecraft_uuid: string;
       current_username: string | null;
@@ -1528,12 +1615,13 @@ export async function lookupVerifiedPlayersForMod(
     db.queryAll<{
       minecraft_uuid: string;
       current_username: string;
+      ownership_verified: number | boolean;
       role: MapleUserRole;
     }>(
-      `SELECT lmi.minecraft_uuid, lmi.current_username, u.role
+      `SELECT lmi.minecraft_uuid, lmi.current_username, lmi.ownership_verified, u.role
        FROM linked_minecraft_identities lmi
        JOIN maple_users u ON u.id = lmi.user_id
-       WHERE lmi.minecraft_uuid IN (${placeholders}) AND lmi.ownership_verified = 1`,
+       WHERE lmi.minecraft_uuid IN (${placeholders})`,
       params,
     ),
     db.queryAll<{
@@ -1541,29 +1629,43 @@ export async function lookupVerifiedPlayersForMod(
       cosmetic_id: string;
       cosmetic_name: string;
       kind: string | null;
+      equipped: number | boolean;
       texture_url: string | null;
     }>(
-      `SELECT minecraft_uuid, cosmetic_id, cosmetic_name, kind, texture_url
+      `SELECT minecraft_uuid, cosmetic_id, cosmetic_name, kind, equipped, texture_url
        FROM minecraft_owned_cosmetics
-       WHERE minecraft_uuid IN (${placeholders}) AND status = 'active' AND equipped = 1`,
+       WHERE minecraft_uuid IN (${placeholders}) AND status = 'active'`,
       params,
     ),
+    resolveCatalogCosmeticAssetMap(db, assetBaseUrl),
   ]);
 
   const entMap = new Map(entitlements.map((e) => [e.minecraft_uuid, e]));
-  const linkMap = new Map(linkedRows.map((l) => [l.minecraft_uuid, l]));
-  const cosmeticsByUuid = new Map<
-    string,
-    {id: string; kind: string; name: string; textureUrl: string | null}[]
-  >();
+  const linkMap = new Map(
+    linkedRows
+      .filter((l) => toBool(l.ownership_verified))
+      .map((l) => [l.minecraft_uuid, l]),
+  );
+  const cosmeticsByUuid = new Map<string, ModVerifiedPlayerInfo['equippedCosmetics']>();
 
   for (const c of cosmeticsRows) {
+    if (!toBool(c.equipped)) continue;
+    const assetMeta = cosmeticAssetMap.get(c.cosmetic_id);
     const arr = cosmeticsByUuid.get(c.minecraft_uuid) ?? [];
     arr.push({
       id: c.cosmetic_id,
       kind: c.kind || 'cosmetic',
       name: c.cosmetic_name,
-      textureUrl: c.texture_url ?? null,
+      textureUrl: resolveOwnedCosmeticTextureUrl(c.texture_url, assetMeta),
+      ...(assetMeta
+        ? {
+            modelFormat: assetMeta.modelFormat,
+            assetVersion: assetMeta.assetVersion,
+            modelUrl: assetMeta.modelUrl,
+            modelSha256: assetMeta.modelSha256,
+            textureSha256: assetMeta.textureSha256,
+          }
+        : {}),
     });
     cosmeticsByUuid.set(c.minecraft_uuid, arr);
   }

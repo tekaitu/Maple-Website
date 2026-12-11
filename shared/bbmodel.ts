@@ -101,6 +101,21 @@ export interface BbmodelSummary {
   dimensions: {width: number; height: number; depth: number};
 }
 
+export const SUPPORTED_COSMETIC_MODEL_FORMATS = ['bbmodel'] as const;
+export type SupportedCosmeticModelFormat = (typeof SUPPORTED_COSMETIC_MODEL_FORMATS)[number];
+
+export interface CosmeticTextureAssetDto {
+  index: number;
+  id: string;
+  name: string;
+  contentType: string;
+  byteLength: number;
+  sha256: string;
+  url: string;
+  width: number | null;
+  height: number | null;
+}
+
 export interface StoreCosmeticDto {
   id: string;
   slug: string;
@@ -117,6 +132,13 @@ export interface StoreCosmeticDto {
   tebexPackageId: string | null;
   isPublished: boolean;
   sortOrder: number;
+  modelFormat?: SupportedCosmeticModelFormat;
+  assetVersion?: string;
+  modelUrl?: string;
+  modelSha256?: string;
+  textureUrl?: string | null;
+  textureSha256?: string | null;
+  textures?: CosmeticTextureAssetDto[];
   createdAtIso: string;
   updatedAtIso: string;
 }

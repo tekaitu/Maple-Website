@@ -9,7 +9,14 @@ import {
   listBadgeCatalog,
   resolveBadgesForMinecraftUuid,
 } from '../services/badgesRepo.ts';
-import {listStoreCosmetics} from '../services/cosmeticsRepo.ts';
+import {
+  decodeDataUriTexture,
+  resolveApprovedAssetCdnHosts,
+  resolveAssetBaseUrl,
+  serializeBbmodelAsset,
+  SUPPORTED_COSMETIC_MODEL_FORMATS,
+} from '../services/cosmeticAssets.ts';
+import {getStoreCosmeticById, listStoreCosmetics} from '../services/cosmeticsRepo.ts';
 import {
   getPlayerEntitlementSummary,
   listCosmeticBundles,
@@ -134,6 +141,7 @@ export function registerClientPlatformRoutes(
         deviceLabel: typeof body.deviceLabel === 'string' ? body.deviceLabel : undefined,
         ipAddress: getClientIp(req),
         websiteUrl: config.appUrl,
+        assetBaseUrl: resolveAssetBaseUrl(config),
         fetchImpl: minecraftFetch,
       });
       if (!result.ok) {
@@ -224,6 +232,7 @@ export function registerClientPlatformRoutes(
         deviceLabel: typeof body.deviceLabel === 'string' ? body.deviceLabel : undefined,
         ipAddress: getClientIp(req),
         websiteUrl: config.appUrl,
+        assetBaseUrl: resolveAssetBaseUrl(config),
       });
       if (!result.ok) {
         res.status(result.status).json({error: result.error, code: result.code, status: result.status});
@@ -261,6 +270,7 @@ export function registerClientPlatformRoutes(
         refreshToken,
         ipAddress: getClientIp(req),
         websiteUrl: config.appUrl,
+        assetBaseUrl: resolveAssetBaseUrl(config),
       });
       if (!result.ok) {
         res.status(result.status).json({
@@ -390,7 +400,13 @@ export function registerClientPlatformRoutes(
     async (req: LauncherAuthedRequest, res: Response) => {
       try {
         const auth = req.launcherAuth!;
-        const snapshot = await getLauncherSnapshot(db, auth.minecraftUuid, config.appUrl);
+        const snapshot = await getLauncherSnapshot(
+          db,
+          auth.minecraftUuid,
+          config.appUrl,
+          null,
+          assetBaseUrl,
+        );
         if (!snapshot) {
           res.status(404).json({error: 'Verified player record not found.', code: 'NOT_FOUND', status: 404});
           return;
@@ -420,7 +436,7 @@ export function registerClientPlatformRoutes(
       try {
         const auth = req.launcherAuth!;
         const [snapshot, summary] = await Promise.all([
-          getLauncherSnapshot(db, auth.minecraftUuid, config.appUrl),
+          getLauncherSnapshot(db, auth.minecraftUuid, config.appUrl, null, assetBaseUrl),
           getPlayerEntitlementSummary(db, auth.minecraftUuid),
         ]);
         if (!snapshot || !summary) {
@@ -494,34 +510,146 @@ export function registerClientPlatformRoutes(
     },
   );
 
-  // 3. Cosmetics & Badges
+  const assetBaseUrl = resolveAssetBaseUrl(config);
+  const approvedCdnHosts = resolveApprovedAssetCdnHosts(config);
+  const assetDeliveryDescriptor = {
+    supportedModelFormats: [...SUPPORTED_COSMETIC_MODEL_FORMATS],
+    approvedCdnHosts,
+    assetBaseUrl,
+    modelEndpointTemplate: '/api/v1/client/cosmetics/{cosmeticId}/model',
+    textureEndpointTemplate: '/api/v1/client/cosmetics/{cosmeticId}/textures/{textureIndex}',
+    checksumHeader: 'X-Maple-Asset-Sha256',
+    versionQueryParam: 'v',
+  };
+
+  async function authorizeCosmeticAssetAccess(
+    req: Request,
+    cosmetic: {id: string; slug: string; isPublished: boolean},
+  ): Promise<{ok: true} | {ok: false; status: 401 | 403; code: string; error: string}> {
+    if (cosmetic.isPublished) {
+      return {ok: true};
+    }
+
+    const launcherAuth = await resolveLauncherAccessToken(db, req.header('Authorization'));
+    const webSession = !launcherAuth
+      ? await resolveSession(db, req.cookies?.[SESSION_COOKIE_NAME] as string | undefined)
+      : null;
+
+    if (!launcherAuth && !webSession) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'UNAUTHORIZED',
+        error: 'Authentication required to access unpublished cosmetic assets.',
+      };
+    }
+
+    const role = webSession?.account.role;
+    if (role === 'admin' || role === 'staff' || role === 'moderator') {
+      return {ok: true};
+    }
+
+    const mcUuid =
+      launcherAuth?.minecraftUuid ??
+      (webSession?.account.linkedMinecraft?.ownershipVerifiedViaMicrosoft
+        ? webSession.account.linkedMinecraft.minecraftUuid
+        : null);
+
+    if (mcUuid) {
+      const owned = await db.queryOne<{id: string}>(
+        `SELECT id FROM minecraft_owned_cosmetics
+         WHERE minecraft_uuid = $1 AND (cosmetic_id = $2 OR cosmetic_id = $3) AND status = 'active'
+         LIMIT 1`,
+        [mcUuid, cosmetic.id, cosmetic.slug],
+      );
+      if (owned) {
+        return {ok: true};
+      }
+      const grant = await db.queryOne<{id: string}>(
+        `SELECT id FROM minecraft_entitlement_grants
+         WHERE minecraft_uuid = $1 AND entitlement_type = 'cosmetic'
+           AND (item_key = $2 OR item_key = $3) AND status = 'active'
+         LIMIT 1`,
+        [mcUuid, cosmetic.id, cosmetic.slug],
+      );
+      if (grant) {
+        return {ok: true};
+      }
+    }
+
+    return {
+      ok: false,
+      status: 403,
+      code: 'ASSET_OWNERSHIP_REQUIRED',
+      error: 'Cosmetic ownership verification failed for this unpublished asset.',
+    };
+  }
+
+  // 3. Cosmetics, 3D Asset Delivery & Badges
   app.get('/api/v1/client/cosmetics', readRateLimit, async (req: Request, res: Response) => {
     try {
       const auth = await resolveLauncherAccessToken(db, req.header('Authorization'));
       const [catalog, bundles] = await Promise.all([
-        listStoreCosmetics(db, {includeUnpublished: false}),
+        listStoreCosmetics(db, {includeUnpublished: false, assetBaseUrl}),
         listCosmeticBundles(db, {includeInactive: false}),
       ]);
+
+      const catalogByKey = new Map<string, (typeof catalog)[number]>();
+      for (const item of catalog) {
+        catalogByKey.set(item.id, item);
+        catalogByKey.set(item.slug, item);
+      }
+
+      const enrichedBundles = bundles.map((bundle) => ({
+        ...bundle,
+        items: bundle.cosmeticIds
+          .map((cid) => catalogByKey.get(cid))
+          .filter((c): c is NonNullable<typeof c> => Boolean(c))
+          .map((c) => ({
+            id: c.id,
+            slug: c.slug,
+            name: c.name,
+            category: c.category,
+            modelFormat: c.modelFormat ?? 'bbmodel',
+            assetVersion: c.assetVersion ?? null,
+            modelUrl: c.modelUrl ?? null,
+            modelSha256: c.modelSha256 ?? null,
+            textureUrl: c.textureUrl ?? null,
+            textureSha256: c.textureSha256 ?? null,
+          })),
+      }));
 
       if (!auth) {
         sendJsonWithEtag(
           req,
           res,
-          {authenticated: false, catalog, bundles},
+          {
+            authenticated: false,
+            assetDelivery: assetDeliveryDescriptor,
+            catalog,
+            bundles: enrichedBundles,
+          },
           'public, max-age=60',
         );
         return;
       }
 
-      const snapshot = await getLauncherSnapshot(db, auth.minecraftUuid, config.appUrl);
+      const snapshot = await getLauncherSnapshot(
+        db,
+        auth.minecraftUuid,
+        config.appUrl,
+        null,
+        assetBaseUrl,
+      );
       const ownedCosmetics = snapshot?.cosmetics ?? [];
       const equippedCosmetics = ownedCosmetics.filter((c) => c.equipped);
       res.setHeader('Cache-Control', 'private, max-age=15');
       res.json({
         authenticated: true,
         minecraftUuid: auth.minecraftUuid,
+        assetDelivery: assetDeliveryDescriptor,
         catalog,
-        bundles,
+        bundles: enrichedBundles,
         ownedCosmetics,
         equippedCosmetics,
       });
@@ -530,6 +658,130 @@ export function registerClientPlatformRoutes(
       res.status(500).json({error: 'Unable to load cosmetics.', code: 'INTERNAL_ERROR', status: 500});
     }
   });
+
+  app.get('/api/v1/client/cosmetics/:id/model', readRateLimit, async (req: Request, res: Response) => {
+    try {
+      const cosmetic = await getStoreCosmeticById(db, paramStr(req.params.id), {
+        includeUnpublished: true,
+        assetBaseUrl,
+      });
+      if (!cosmetic) {
+        res.status(404).json({
+          error: 'Cosmetic 3D model not found.',
+          code: 'NOT_FOUND',
+          status: 404,
+        });
+        return;
+      }
+
+      const access = await authorizeCosmeticAssetAccess(req, cosmetic);
+      if (!access.ok) {
+        res.status(access.status).json({error: access.error, code: access.code, status: access.status});
+        return;
+      }
+
+      const {json, sha256, assetVersion} = serializeBbmodelAsset(cosmetic.bbmodel);
+      const etag = `"${sha256.slice(0, 24)}"`;
+      const requestedVersion = typeof req.query.v === 'string' ? req.query.v.trim() : '';
+      const cacheControl = !cosmetic.isPublished
+        ? 'private, no-store'
+        : requestedVersion === assetVersion || requestedVersion === sha256
+          ? 'public, max-age=31536000, immutable'
+          : 'public, max-age=60';
+
+      res.setHeader('Cache-Control', cacheControl);
+      res.setHeader('ETag', etag);
+      res.setHeader('X-Maple-Asset-Sha256', sha256);
+      res.setHeader('X-Maple-Asset-Version', assetVersion);
+      res.setHeader('X-Maple-Model-Format', 'bbmodel');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+
+      const ifNoneMatch = req.header('If-None-Match');
+      if (ifNoneMatch && ifNoneMatch.split(',').map((s) => s.trim()).includes(etag)) {
+        res.status(304).end();
+        return;
+      }
+
+      res.status(200).type('application/json; charset=utf-8').send(json);
+    } catch (error) {
+      console.error('Client cosmetic model asset error:', error);
+      res.status(500).json({error: 'Unable to load cosmetic 3D model.', code: 'INTERNAL_ERROR', status: 500});
+    }
+  });
+
+  app.get(
+    '/api/v1/client/cosmetics/:id/textures/:textureIndex',
+    readRateLimit,
+    async (req: Request, res: Response) => {
+      try {
+        const cosmetic = await getStoreCosmeticById(db, paramStr(req.params.id), {
+          includeUnpublished: true,
+          assetBaseUrl,
+        });
+        if (!cosmetic) {
+          res.status(404).json({
+            error: 'Cosmetic texture asset not found.',
+            code: 'NOT_FOUND',
+            status: 404,
+          });
+          return;
+        }
+
+        const access = await authorizeCosmeticAssetAccess(req, cosmetic);
+        if (!access.ok) {
+          res.status(access.status).json({error: access.error, code: access.code, status: access.status});
+          return;
+        }
+
+        const rawIndex = paramStr(req.params.textureIndex);
+        if (!/^\d+$/.test(rawIndex)) {
+          res.status(400).json({
+            error: 'textureIndex must be a non-negative integer.',
+            code: 'VALIDATION_ERROR',
+            status: 400,
+          });
+          return;
+        }
+        const index = Number.parseInt(rawIndex, 10);
+        const tex = cosmetic.bbmodel.textures[index];
+        const decoded = decodeDataUriTexture(tex?.source);
+        if (!decoded) {
+          res.status(404).json({
+            error: 'Requested texture index does not contain an image payload.',
+            code: 'TEXTURE_NOT_FOUND',
+            status: 404,
+          });
+          return;
+        }
+
+        const versionTag = decoded.sha256.slice(0, 12);
+        const etag = `"${decoded.sha256.slice(0, 24)}"`;
+        const requestedVersion = typeof req.query.v === 'string' ? req.query.v.trim() : '';
+        const cacheControl = !cosmetic.isPublished
+          ? 'private, no-store'
+          : requestedVersion === versionTag || requestedVersion === decoded.sha256
+            ? 'public, max-age=31536000, immutable'
+            : 'public, max-age=60';
+
+        res.setHeader('Cache-Control', cacheControl);
+        res.setHeader('ETag', etag);
+        res.setHeader('X-Maple-Asset-Sha256', decoded.sha256);
+        res.setHeader('X-Maple-Asset-Version', versionTag);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+
+        const ifNoneMatch = req.header('If-None-Match');
+        if (ifNoneMatch && ifNoneMatch.split(',').map((s) => s.trim()).includes(etag)) {
+          res.status(304).end();
+          return;
+        }
+
+        res.status(200).type(decoded.contentType).send(decoded.buffer);
+      } catch (error) {
+        console.error('Client cosmetic texture asset error:', error);
+        res.status(500).json({error: 'Unable to load cosmetic texture.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
 
   app.post(
     '/api/v1/client/cosmetics/refresh',
@@ -540,7 +792,7 @@ export function registerClientPlatformRoutes(
         const auth = req.launcherAuth!;
         const [summary, snapshot] = await Promise.all([
           getPlayerEntitlementSummary(db, auth.minecraftUuid),
-          getLauncherSnapshot(db, auth.minecraftUuid, config.appUrl),
+          getLauncherSnapshot(db, auth.minecraftUuid, config.appUrl, null, assetBaseUrl),
         ]);
         const ownedCosmetics = snapshot?.cosmetics ?? [];
         const equippedCosmetics = ownedCosmetics.filter((c) => c.equipped);
@@ -576,7 +828,13 @@ export function registerClientPlatformRoutes(
           res.status(result.status).json({error: result.error, code: result.code, status: result.status});
           return;
         }
-        const snapshot = await getLauncherSnapshot(db, req.launcherAuth!.minecraftUuid, config.appUrl);
+        const snapshot = await getLauncherSnapshot(
+          db,
+          req.launcherAuth!.minecraftUuid,
+          config.appUrl,
+          null,
+          assetBaseUrl,
+        );
         res.json({
           ok: true,
           equippedIds: result.equippedIds,
@@ -611,7 +869,13 @@ export function registerClientPlatformRoutes(
         return;
       }
 
-      const snapshot = await getLauncherSnapshot(db, req.launcherAuth!.minecraftUuid, config.appUrl);
+      const snapshot = await getLauncherSnapshot(
+        db,
+        req.launcherAuth!.minecraftUuid,
+        config.appUrl,
+        null,
+        assetBaseUrl,
+      );
       res.json({
         ok: true,
         equippedCosmetics: snapshot?.cosmetics.filter((c) => c.equipped) ?? [],
@@ -644,14 +908,29 @@ export function registerClientPlatformRoutes(
         listBadgeCatalog(db, {includeInactive: false}),
         resolveLauncherAccessToken(db, req.header('Authorization')),
       ]);
+      const purchasableBadges = catalog.filter((b) => b.isPurchasable);
       if (!auth) {
-        sendJsonWithEtag(req, res, {catalog}, 'public, max-age=120');
+        sendJsonWithEtag(
+          req,
+          res,
+          {authenticated: false, catalog, purchasableBadges},
+          'public, max-age=120',
+        );
         return;
       }
-      const snapshot = await getLauncherSnapshot(db, auth.minecraftUuid, config.appUrl);
+      const snapshot = await getLauncherSnapshot(
+        db,
+        auth.minecraftUuid,
+        config.appUrl,
+        null,
+        assetBaseUrl,
+      );
       res.setHeader('Cache-Control', 'private, max-age=15');
       res.json({
+        authenticated: true,
+        minecraftUuid: auth.minecraftUuid,
         catalog,
+        purchasableBadges,
         playerBadges: snapshot?.badges ?? (await resolveBadgesForMinecraftUuid(db, auth.minecraftUuid)),
       });
     } catch (error) {
@@ -685,11 +964,18 @@ export function registerClientPlatformRoutes(
         ],
         auth: {
           exchangeEndpoint: '/api/v1/client/auth/exchange',
+          pkceHandoffPath: '/auth/launcher-handoff',
           pkceAuthorizeEndpoint: '/api/v1/client/auth/pkce/authorize',
           pkceExchangeEndpoint: '/api/v1/client/auth/pkce/exchange',
           refreshEndpoint: '/api/v1/client/auth/refresh',
           modTokenEndpoint: '/api/v1/client/auth/mod-token',
         },
+        store: {
+          catalogEndpoint: '/api/v1/store/catalog',
+          cosmeticsEndpoint: '/api/v1/client/cosmetics',
+          badgesEndpoint: '/api/v1/client/badges',
+        },
+        assetDelivery: assetDeliveryDescriptor,
         announcements,
         features: featureState,
       };
@@ -708,7 +994,7 @@ export function registerClientPlatformRoutes(
       try {
         const auth = req.launcherAuth!;
         const [snapshot, featureState] = await Promise.all([
-          getLauncherSnapshot(db, auth.minecraftUuid, config.appUrl),
+          getLauncherSnapshot(db, auth.minecraftUuid, config.appUrl, null, assetBaseUrl),
           getPublicFeatureState(db),
         ]);
         if (!snapshot) {
@@ -736,6 +1022,15 @@ export function registerClientPlatformRoutes(
               kind: c.kind,
               name: c.name,
               textureUrl: c.textureUrl,
+              ...(c.modelUrl
+                ? {
+                    modelFormat: c.modelFormat,
+                    assetVersion: c.assetVersion,
+                    modelUrl: c.modelUrl,
+                    modelSha256: c.modelSha256,
+                    textureSha256: c.textureSha256,
+                  }
+                : {}),
             })),
           features: featureState,
           syncedAtIso: snapshot.syncedAt,
@@ -770,7 +1065,7 @@ export function registerClientPlatformRoutes(
           res.status(400).json({error: 'uuids array is required.', code: 'VALIDATION_ERROR', status: 400});
           return;
         }
-        const result = await lookupVerifiedPlayersForMod(db, body.uuids);
+        const result = await lookupVerifiedPlayersForMod(db, body.uuids, assetBaseUrl);
         res.json(result);
       } catch (error) {
         console.error('Client mod players lookup error:', error);
@@ -786,7 +1081,7 @@ export function registerClientPlatformRoutes(
     async (req: Request, res: Response) => {
       try {
         const key = paramStr(req.params.uuidOrUsername);
-        const profile = await getPublicPlayerProfile(db, key);
+        const profile = await getPublicPlayerProfile(db, key, assetBaseUrl);
         if (!profile) {
           res.status(404).json({
             error: 'Player profile not found in Maple registry.',

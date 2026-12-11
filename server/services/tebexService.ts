@@ -1841,6 +1841,21 @@ export async function processTebexWebhook(
            WHERE id = $3`,
           [nowIso, nowIso, sub.id],
         );
+        await tx.execute(
+          `UPDATE minecraft_entitlement_grants
+           SET status = 'expired', updated_at = $1
+           WHERE minecraft_uuid = $2
+             AND entitlement_type = 'maple_plus'
+             AND source = 'tebex'
+             AND status = 'active'
+             AND (
+               id = $3
+               OR tebex_transaction_id IN (
+                 SELECT transaction_id FROM minecraft_maple_plus_tx_grants WHERE subscription_id = $4
+               )
+             )`,
+          [nowIso, sub.minecraft_uuid, `ent_mpsub_${sub.id}`, sub.id],
+        );
         await syncMinecraftMaplePlusAggregate(tx, sub.minecraft_uuid, nowIso);
         await appendFinancialAuditLog(tx, {
           eventType: 'maple_plus_ended',
