@@ -33,6 +33,7 @@ import {
   listOwnPaymentRecords,
   verifyDiscordBotLinkCode,
 } from '../services/staffRepo.ts';
+import {getPublicFeatureState} from '../services/featureFlagsRepo.ts';
 import {resolveSupportStaffContext} from '../services/supportRbac.ts';
 import {clearAuthCookie, SESSION_COOKIE_NAME, setAuthCookie} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
@@ -145,9 +146,10 @@ export function registerAuthAndAccountRoutes(
       const payments = session
         ? await listOwnPaymentRecords(db, session.userId, verifiedMcUuid)
         : [];
-      const [tebexCapabilities, supportStaff] = await Promise.all([
+      const [tebexCapabilities, supportStaff, publicFeatureState] = await Promise.all([
         getStoreCatalogCapabilities(db, config),
         resolveSupportStaffContext(db, session?.account),
+        getPublicFeatureState(db),
       ]);
       const staffTeamRow =
         supportStaff.isSupportStaff && supportStaff.teamId
@@ -211,6 +213,8 @@ export function registerAuthAndAccountRoutes(
           tebexCheckoutConfigured: tebexCapabilities.tebexCheckoutConfigured,
           tebexWebhookConfigured: tebexCapabilities.tebexWebhookConfigured,
           tebexProductAvailability: tebexCapabilities.productAvailability,
+          featureFlags: publicFeatureState.featureFlags,
+          publicBetaFeatures: publicFeatureState.publicFeatures,
         },
       });
     } catch (error) {

@@ -97,6 +97,11 @@ export function injectLinkPreviewIntoHtml(
   result = replaceMetaByProperty(result, 'og:title', preview.title);
   result = replaceMetaByProperty(result, 'og:description', preview.description);
   result = replaceMetaByProperty(result, 'og:image', imageUrl);
+  if (imageUrl.startsWith('https://')) {
+    result = replaceMetaByProperty(result, 'og:image:secure_url', imageUrl);
+  } else {
+    result = result.replace(/\s*<meta\b[^>]*\bproperty=["']og:image:secure_url["'][^>]*>/gi, '');
+  }
   result = replaceMetaByProperty(result, 'og:image:type', preview.imageType);
   result = replaceMetaByProperty(result, 'og:image:width', String(preview.imageWidth));
   result = replaceMetaByProperty(result, 'og:image:height', String(preview.imageHeight));

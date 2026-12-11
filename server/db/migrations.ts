@@ -2370,7 +2370,7 @@ async function ensureMigrationsTable(db: SqlExecutor): Promise<void> {
   );
 }
 
-export async function runMigrations(db: MapleDatabase): Promise<string[]> {
+async function runMigrationsUnlocked(db: MapleDatabase): Promise<string[]> {
   await ensureMigrationsTable(db);
   const existingRows = await db.queryAll<{version: string}>(
     `SELECT version FROM schema_migrations ORDER BY version ASC`,
@@ -2404,6 +2404,7 @@ export async function runMigrations(db: MapleDatabase): Promise<string[]> {
         );
       });
     }
+    appliedSet.add(migration.version);
     newlyApplied.push(`${migration.version}_${migration.name}`);
   }
 
@@ -2414,4 +2415,26 @@ export async function runMigrations(db: MapleDatabase): Promise<string[]> {
   await ensurePunishmentEscalationAndAgentPfpsSchema(db);
 
   return newlyApplied;
+}
+
+export async function runMigrations(db: MapleDatabase): Promise<string[]> {
+  if (db.withStartupLock) {
+    return db.withStartupLock((lockedDb) => runMigrationsUnlocked(lockedDb));
+  }
+  return runMigrationsUnlocked(db);
+}
+
+export async function runStartupMigrationsAndSeed(
+  db: MapleDatabase,
+  seedFn: (lockedDb: MapleDatabase) => Promise<void>,
+): Promise<string[]> {
+  const runBoth = async (targetDb: MapleDatabase): Promise<string[]> => {
+    const applied = await runMigrationsUnlocked(targetDb);
+    await seedFn(targetDb);
+    return applied;
+  };
+  if (db.withStartupLock) {
+    return db.withStartupLock(runBoth);
+  }
+  return runBoth(db);
 }

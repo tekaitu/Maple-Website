@@ -263,6 +263,38 @@ export interface PunishmentRecordDto {
   linkedRecordsCount?: number;
 }
 
+export type FeatureFlagKind = 'section' | 'feature';
+
+export interface PlatformFeatureFlagDto {
+  key: string;
+  label: string;
+  description: string;
+  buttonLabel: string;
+  targetPath: string;
+  kind: FeatureFlagKind;
+  sortOrder: number;
+  isBeta: boolean;
+  isEnabled: boolean;
+  isSystem: boolean;
+  updatedByHandle: string | null;
+  updatedAtIso: string;
+}
+
+export interface PublicFeatureButtonDto {
+  key: string;
+  label: string;
+  buttonLabel: string;
+  targetPath: string;
+  kind: FeatureFlagKind;
+  isBeta: boolean;
+}
+
+export interface PublicFeatureMapEntry {
+  enabled: boolean;
+  isBeta: boolean;
+  kind: FeatureFlagKind;
+}
+
 export interface PlatformCapabilities {
   discordOAuthConfigured: boolean;
   discordAutoJoinConfigured?: boolean;
@@ -275,6 +307,8 @@ export interface PlatformCapabilities {
   tebexCheckoutConfigured?: boolean;
   tebexWebhookConfigured?: boolean;
   tebexProductAvailability?: Record<string, boolean>;
+  featureFlags?: Record<string, PublicFeatureMapEntry>;
+  publicBetaFeatures?: PublicFeatureButtonDto[];
 }
 
 export interface TebexCheckoutSessionStatus {

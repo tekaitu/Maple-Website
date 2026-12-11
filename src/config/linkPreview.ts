@@ -22,6 +22,12 @@ export interface LinkPreviewRouteTemplate {
   robots: string;
 }
 
+const EMBED_IMAGE_PATH = '/assets/aistudio/86a5e91d-9650-4226-97d3-b42be2e7fdf5_afe7b161.png';
+const EMBED_IMAGE_ALT = 'Maple Client white maple leaf emblem on a warm orange gradient background';
+const EMBED_IMAGE_WIDTH = 1254;
+const EMBED_IMAGE_HEIGHT = 1254;
+const EMBED_IMAGE_TYPE = 'image/png';
+
 /**
  * Editable template controlling how Maple Client links appear when pasted
  * in chat apps (Discord, Slack, WhatsApp, iMessage, Telegram, X/Twitter).
@@ -33,11 +39,11 @@ export const LINK_PREVIEW_TEMPLATE = {
   twitterCard: 'summary_large_image' as const,
   defaultOrigin: 'https://mapleclient.net',
   defaultImage: {
-    path: '/assets/aistudio/2026-12-08_17.45.52_6776e8bd.png',
-    alt: 'Maple Client clean HUD and module menu showing FPS, Ping, Armor Status, Keystrokes, and Hitboxes',
-    width: 1440,
-    height: 900,
-    type: 'image/png',
+    path: EMBED_IMAGE_PATH,
+    alt: EMBED_IMAGE_ALT,
+    width: EMBED_IMAGE_WIDTH,
+    height: EMBED_IMAGE_HEIGHT,
+    type: EMBED_IMAGE_TYPE,
   },
   routes: {
     home: {
@@ -45,12 +51,11 @@ export const LINK_PREVIEW_TEMPLATE = {
       description:
         'Open-source Minecraft Java client built for pure FPS, modular HUD overlays, and launcher profiles across versions 1.8.9–1.21.4+.',
       canonicalPath: '/',
-      imagePath: '/assets/aistudio/2026-12-08_17.45.52_6776e8bd.png',
-      imageAlt:
-        'Maple Client clean HUD and module menu showing FPS, Ping, Armor Status, Keystrokes, and Hitboxes',
-      imageWidth: 1440,
-      imageHeight: 900,
-      imageType: 'image/png',
+      imagePath: EMBED_IMAGE_PATH,
+      imageAlt: EMBED_IMAGE_ALT,
+      imageWidth: EMBED_IMAGE_WIDTH,
+      imageHeight: EMBED_IMAGE_HEIGHT,
+      imageType: EMBED_IMAGE_TYPE,
       robots: 'index, follow',
     },
     store: {
@@ -58,12 +63,11 @@ export const LINK_PREVIEW_TEMPLATE = {
       description:
         "Preview upcoming Maple Client cloaks, wings, and nametags, browse Maple Leaf's bundles, and explore Maple+ membership perks.",
       canonicalPath: '/store',
-      imagePath: '/assets/aistudio/2026-12-08_17.45.52_6776e8bd.png',
-      imageAlt:
-        'Maple Client HUD and cosmetics preview for upcoming cloaks, wings, and Maple+ perks',
-      imageWidth: 1440,
-      imageHeight: 900,
-      imageType: 'image/png',
+      imagePath: EMBED_IMAGE_PATH,
+      imageAlt: EMBED_IMAGE_ALT,
+      imageWidth: EMBED_IMAGE_WIDTH,
+      imageHeight: EMBED_IMAGE_HEIGHT,
+      imageType: EMBED_IMAGE_TYPE,
       robots: 'index, follow',
     },
     support: {
@@ -71,11 +75,11 @@ export const LINK_PREVIEW_TEMPLATE = {
       description:
         'Browse Maple Client Help Center guides, search Knowledge Base articles, and submit or track your player support tickets.',
       canonicalPath: '/support',
-      imagePath: '/assets/aistudio/image_ce167d97.png',
-      imageAlt: 'Maple Client interface and Help Center support portal',
-      imageWidth: 1440,
-      imageHeight: 900,
-      imageType: 'image/png',
+      imagePath: EMBED_IMAGE_PATH,
+      imageAlt: EMBED_IMAGE_ALT,
+      imageWidth: EMBED_IMAGE_WIDTH,
+      imageHeight: EMBED_IMAGE_HEIGHT,
+      imageType: EMBED_IMAGE_TYPE,
       robots: 'index, follow',
     },
     support_new: {
@@ -83,11 +87,11 @@ export const LINK_PREVIEW_TEMPLATE = {
       description:
         'Open a support ticket with the Maple Client team for launcher help, account linking, or store questions.',
       canonicalPath: '/support/requests/new',
-      imagePath: '/assets/aistudio/image_ce167d97.png',
-      imageAlt: 'Maple Client support ticket submission portal',
-      imageWidth: 1440,
-      imageHeight: 900,
-      imageType: 'image/png',
+      imagePath: EMBED_IMAGE_PATH,
+      imageAlt: EMBED_IMAGE_ALT,
+      imageWidth: EMBED_IMAGE_WIDTH,
+      imageHeight: EMBED_IMAGE_HEIGHT,
+      imageType: EMBED_IMAGE_TYPE,
       robots: 'index, follow',
     },
     support_tickets: {
@@ -95,11 +99,11 @@ export const LINK_PREVIEW_TEMPLATE = {
       description:
         'View and reply to your active Maple Client support requests and ticket updates.',
       canonicalPath: '/support/requests',
-      imagePath: '/assets/aistudio/image_ce167d97.png',
-      imageAlt: 'Maple Client support tickets portal',
-      imageWidth: 1440,
-      imageHeight: 900,
-      imageType: 'image/png',
+      imagePath: EMBED_IMAGE_PATH,
+      imageAlt: EMBED_IMAGE_ALT,
+      imageWidth: EMBED_IMAGE_WIDTH,
+      imageHeight: EMBED_IMAGE_HEIGHT,
+      imageType: EMBED_IMAGE_TYPE,
       robots: 'noindex, nofollow',
     },
     support_article: {
@@ -107,11 +111,11 @@ export const LINK_PREVIEW_TEMPLATE = {
       description:
         'Read official Maple Client Knowledge Base guides for installation, HUD configuration, and account setup.',
       canonicalPath: '/support',
-      imagePath: '/assets/aistudio/image_ce167d97.png',
-      imageAlt: 'Maple Client Help Center Knowledge Base guide',
-      imageWidth: 1440,
-      imageHeight: 900,
-      imageType: 'image/png',
+      imagePath: EMBED_IMAGE_PATH,
+      imageAlt: EMBED_IMAGE_ALT,
+      imageWidth: EMBED_IMAGE_WIDTH,
+      imageHeight: EMBED_IMAGE_HEIGHT,
+      imageType: EMBED_IMAGE_TYPE,
       robots: 'index, follow',
     },
     support_agent: {
@@ -119,11 +123,11 @@ export const LINK_PREVIEW_TEMPLATE = {
       description:
         'Browse Maple Client Help Center guides, search Knowledge Base articles, and submit or track your player support tickets.',
       canonicalPath: '/support',
-      imagePath: '/assets/aistudio/2026-12-08_17.45.52_6776e8bd.png',
-      imageAlt: 'Maple Client clean HUD and module menu',
-      imageWidth: 1440,
-      imageHeight: 900,
-      imageType: 'image/png',
+      imagePath: EMBED_IMAGE_PATH,
+      imageAlt: EMBED_IMAGE_ALT,
+      imageWidth: EMBED_IMAGE_WIDTH,
+      imageHeight: EMBED_IMAGE_HEIGHT,
+      imageType: EMBED_IMAGE_TYPE,
       robots: 'noindex, nofollow',
     },
     support_admin: {
@@ -131,11 +135,11 @@ export const LINK_PREVIEW_TEMPLATE = {
       description:
         'Browse Maple Client Help Center guides, search Knowledge Base articles, and submit or track your player support tickets.',
       canonicalPath: '/support',
-      imagePath: '/assets/aistudio/2026-12-08_17.45.52_6776e8bd.png',
-      imageAlt: 'Maple Client clean HUD and module menu',
-      imageWidth: 1440,
-      imageHeight: 900,
-      imageType: 'image/png',
+      imagePath: EMBED_IMAGE_PATH,
+      imageAlt: EMBED_IMAGE_ALT,
+      imageWidth: EMBED_IMAGE_WIDTH,
+      imageHeight: EMBED_IMAGE_HEIGHT,
+      imageType: EMBED_IMAGE_TYPE,
       robots: 'noindex, nofollow',
     },
     account: {
@@ -143,11 +147,11 @@ export const LINK_PREVIEW_TEMPLATE = {
       description:
         "Sign in with Email or Microsoft, link your Minecraft Java and Discord profiles, and manage your Maple Leaf's wallet balance.",
       canonicalPath: '/account',
-      imagePath: '/assets/aistudio/image_ce167d97.png',
-      imageAlt: 'Maple Account portal for linking Minecraft Java and Discord',
-      imageWidth: 1440,
-      imageHeight: 900,
-      imageType: 'image/png',
+      imagePath: EMBED_IMAGE_PATH,
+      imageAlt: EMBED_IMAGE_ALT,
+      imageWidth: EMBED_IMAGE_WIDTH,
+      imageHeight: EMBED_IMAGE_HEIGHT,
+      imageType: EMBED_IMAGE_TYPE,
       robots: 'index, follow',
     },
     staff: {
@@ -155,11 +159,11 @@ export const LINK_PREVIEW_TEMPLATE = {
       description:
         'Open-source Minecraft Java client built for pure FPS, modular HUD overlays, and launcher profiles across versions 1.8.9–1.21.4+.',
       canonicalPath: '/',
-      imagePath: '/assets/aistudio/2026-12-08_17.45.52_6776e8bd.png',
-      imageAlt: 'Maple Client clean HUD and module menu',
-      imageWidth: 1440,
-      imageHeight: 900,
-      imageType: 'image/png',
+      imagePath: EMBED_IMAGE_PATH,
+      imageAlt: EMBED_IMAGE_ALT,
+      imageWidth: EMBED_IMAGE_WIDTH,
+      imageHeight: EMBED_IMAGE_HEIGHT,
+      imageType: EMBED_IMAGE_TYPE,
       robots: 'noindex, nofollow',
     },
   },
