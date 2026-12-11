@@ -22,6 +22,9 @@ function toSafeInitErrorMessage(error: unknown): string {
   if (message.includes('SESSION_SECRET')) {
     return 'Server session secret (SESSION_SECRET) is missing or insecure in deployment settings.';
   }
+  if (message.includes('DATABASE_URL')) {
+    return 'PostgreSQL DATABASE_URL is missing or invalid in Vercel deployment settings.';
+  }
   if (
     /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|timeout|password authentication failed|pg_hba|SSL|database/i.test(
       message,

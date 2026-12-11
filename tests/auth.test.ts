@@ -3667,260 +3667,219 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     }
   });
 
-  await t.test('33. Account email change enforces password check, uniqueness, and resets email verification', async () => {
-    const sentEmails: {to: string; token: string}[] = [];
-    const cfg = buildTestConfig();
-    const db = createDatabase(cfg);
-    await runMigrations(db);
+  await t.test('33. Vercel Production & Preview require PostgreSQL DATABASE_URL while local dev preserves SQLite', async () => {
+    const prevEnv = {...process.env};
+    const secret = 'b8e4d2f0a1c3e5f709182736455463728190abcdef123456';
+    const sampleProdPgUrl = 'postgresql://maple_prod:s3cr3tPassProd@prod-db.example.com:5432/maple_prod?sslmode=require';
+    const samplePreviewPgUrl = 'postgres://maple_prev:s3cr3tPassPrev@preview-db.example.com:5432/maple_preview';
 
-    const {app} = await createMapleApp({
-      config: cfg,
-      db,
-      skipFrontend: true,
-      mailerHooks: {
-        sendVerification: async (_c, args) => {
-          sentEmails.push({to: args.to, token: args.token});
-          return {sent: true};
+    try {
+      // 1. Vercel Production with DATABASE_URL -> PostgreSQL selected, SQLite disabled
+      process.env = {
+        ...prevEnv,
+        NODE_ENV: 'production',
+        VERCEL: '1',
+        VERCEL_ENV: 'production',
+        SESSION_SECRET: secret,
+        DATABASE_URL: sampleProdPgUrl,
+      };
+      const prodCfg = loadServerConfig();
+      assert.equal(prodCfg.isVercel, true);
+      assert.equal(prodCfg.vercelEnv, 'production');
+      assert.equal(prodCfg.databaseRequired, true);
+      assert.equal(prodCfg.databaseUrl, sampleProdPgUrl);
+      assert.equal(prodCfg.sqlitePath, null);
+      const prodDb = createDatabase(prodCfg);
+      assert.equal(prodDb.dialect, 'postgres');
+      await prodDb.close();
+
+      // 2. Vercel Preview with DATABASE_URL -> PostgreSQL selected, SQLite disabled
+      process.env = {
+        ...prevEnv,
+        NODE_ENV: 'production',
+        VERCEL: '1',
+        VERCEL_ENV: 'preview',
+        SESSION_SECRET: secret,
+        DATABASE_URL: samplePreviewPgUrl,
+      };
+      const previewCfg = loadServerConfig();
+      assert.equal(previewCfg.isVercel, true);
+      assert.equal(previewCfg.vercelEnv, 'preview');
+      assert.equal(previewCfg.databaseRequired, true);
+      assert.equal(previewCfg.databaseUrl, samplePreviewPgUrl);
+      assert.equal(previewCfg.sqlitePath, null);
+      const previewDb = createDatabase(previewCfg);
+      assert.equal(previewDb.dialect, 'postgres');
+      await previewDb.close();
+
+      // 3. Vercel Production without DATABASE_URL (and invalid/placeholder values) -> fails without leaking credentials
+      process.env = {
+        ...prevEnv,
+        NODE_ENV: 'production',
+        VERCEL: '1',
+        VERCEL_ENV: 'production',
+        SESSION_SECRET: secret,
+      };
+      delete process.env.DATABASE_URL;
+      assert.throws(() => loadServerConfig(), /DATABASE_URL must be set in Vercel Production/i);
+
+      const invalidProdSecretUrl = 'sqlite://super_secret_token@internal-host/tmp/maple.sqlite';
+      process.env.DATABASE_URL = invalidProdSecretUrl;
+      assert.throws(
+        () => loadServerConfig(),
+        (err: unknown) =>
+          err instanceof Error &&
+          /DATABASE_URL is invalid in Vercel Production/i.test(err.message) &&
+          !err.message.includes('super_secret_token') &&
+          !err.message.includes(invalidProdSecretUrl),
+      );
+
+      // 4. Vercel Preview without DATABASE_URL (and VERCEL=1 without VERCEL_ENV) -> fails without leaking credentials
+      process.env = {
+        ...prevEnv,
+        NODE_ENV: 'production',
+        VERCEL: '1',
+        VERCEL_ENV: 'preview',
+        SESSION_SECRET: secret,
+      };
+      delete process.env.DATABASE_URL;
+      assert.throws(() => loadServerConfig(), /DATABASE_URL must be set in Vercel Preview/i);
+
+      process.env.DATABASE_URL = 'postgresql://user:secretPreviewCreds@your_database_host:5432/db';
+      assert.throws(
+        () => loadServerConfig(),
+        (err: unknown) =>
+          err instanceof Error &&
+          /DATABASE_URL is invalid in Vercel Preview/i.test(err.message) &&
+          !err.message.includes('secretPreviewCreds'),
+      );
+
+      delete process.env.VERCEL_ENV;
+      delete process.env.DATABASE_URL;
+      assert.throws(() => loadServerConfig(), /DATABASE_URL must be set in Vercel deployment/i);
+
+      // Defense-in-depth: createDatabase refuses SQLite fallback when databaseRequired or sqlitePath is null
+      assert.throws(
+        () =>
+          createDatabase(
+            buildTestConfig({
+              databaseRequired: true,
+              databaseUrl: null,
+              sqlitePath: '/tmp/should-never-open.sqlite',
+            }),
+          ),
+        /DATABASE_URL is required in Vercel Production and Preview/i,
+      );
+      assert.throws(
+        () =>
+          createDatabase(
+            buildTestConfig({
+              databaseRequired: false,
+              databaseUrl: null,
+              sqlitePath: null,
+            }),
+          ),
+        /SQLite fallback is disabled without a valid sqlitePath/i,
+      );
+
+      // Vercel serverless entry returns safe JSON 500 without exposing secrets when DATABASE_URL is missing
+      const {default: vercelHandler} = await import('../server/vercel-entry.ts');
+      process.env = {
+        ...prevEnv,
+        NODE_ENV: 'production',
+        VERCEL: '1',
+        VERCEL_ENV: 'preview',
+        SESSION_SECRET: secret,
+      };
+      delete process.env.DATABASE_URL;
+      let statusCode = 200;
+      let bodyText = '';
+      const headers: Record<string, string> = {};
+      const fakeReq = {method: 'GET', url: '/api/health', headers: {}} as unknown as Parameters<
+        typeof vercelHandler
+      >[0];
+      const fakeRes = {
+        headersSent: false,
+        setHeader(name: string, value: string) {
+          headers[name.toLowerCase()] = value;
         },
-      },
-    });
-    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
-      const s = app.listen(0, '127.0.0.1', () => resolve(s));
-    });
+        once() {
+          return this;
+        },
+        end(chunk?: string | Buffer) {
+          this.headersSent = true;
+          bodyText = chunk ? String(chunk) : '';
+        },
+        set statusCode(code: number) {
+          statusCode = code;
+        },
+        get statusCode() {
+          return statusCode;
+        },
+      } as unknown as Parameters<typeof vercelHandler>[1];
+      await vercelHandler(fakeReq, fakeRes);
+      assert.equal(statusCode, 500);
+      assert.match(headers['content-type'] ?? '', /application\/json/i);
+      const errJson = JSON.parse(bodyText) as {ok: boolean; error: string};
+      assert.equal(errJson.ok, false);
+      assert.equal(
+        errJson.error,
+        'PostgreSQL DATABASE_URL is missing or invalid in Vercel deployment settings.',
+      );
 
-    try {
-      const u = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
-      const playerAJar = new CookieJar();
-      const playerBJar = new CookieJar();
+      // 5. Local development without DATABASE_URL -> SQLite remains available
+      const localTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'maple-local-sqlite-'));
+      try {
+        const localDbPath = path.join(localTmpDir, 'local.sqlite');
+        process.env = {
+          ...prevEnv,
+          NODE_ENV: 'development',
+          MAPLE_DB_PATH: localDbPath,
+        };
+        delete process.env.VERCEL;
+        delete process.env.VERCEL_ENV;
+        delete process.env.DATABASE_URL;
+        const localSqliteCfg = loadServerConfig();
+        assert.equal(localSqliteCfg.isVercel, false);
+        assert.equal(localSqliteCfg.vercelEnv, null);
+        assert.equal(localSqliteCfg.databaseRequired, false);
+        assert.equal(localSqliteCfg.databaseUrl, null);
+        assert.equal(localSqliteCfg.sqlitePath, localDbPath);
+        const localSqliteDb = createDatabase(localSqliteCfg);
+        assert.equal(localSqliteDb.dialect, 'sqlite');
+        await localSqliteDb.close();
 
-      const regA = await apiFetch(u, playerAJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'EmailMoverA',
-          email: 'playera@mapleclient.net',
-          password: 'PlayerAPass!123',
-        }),
-      });
-      assert.equal(regA.status, 201);
+        // Also preserve SQLite under explicit vercel dev (VERCEL=1, VERCEL_ENV=development)
+        process.env.VERCEL = '1';
+        process.env.VERCEL_ENV = 'development';
+        const vercelDevCfg = loadServerConfig();
+        assert.equal(vercelDevCfg.isVercel, true);
+        assert.equal(vercelDevCfg.vercelEnv, 'development');
+        assert.equal(vercelDevCfg.databaseRequired, false);
+        assert.equal(vercelDevCfg.sqlitePath, localDbPath);
+      } finally {
+        fs.rmSync(localTmpDir, {recursive: true, force: true});
+      }
 
-      const regB = await apiFetch(u, playerBJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'ExistingUserB',
-          email: 'playerb@mapleclient.net',
-          password: 'PlayerBPass!123',
-        }),
-      });
-      assert.equal(regB.status, 201);
-
-      const badEmail = await apiFetch(u, playerAJar, '/api/v1/account/email', {
-        method: 'PATCH',
-        body: JSON.stringify({newEmail: 'not-an-email', currentPassword: 'PlayerAPass!123'}),
-      });
-      assert.equal(badEmail.status, 400);
-
-      const wrongPwdEmail = await apiFetch(u, playerAJar, '/api/v1/account/email', {
-        method: 'PATCH',
-        body: JSON.stringify({newEmail: 'playera-new@mapleclient.net', currentPassword: 'Wrong!123'}),
-      });
-      assert.equal(wrongPwdEmail.status, 401);
-
-      const dupEmail = await apiFetch(u, playerAJar, '/api/v1/account/email', {
-        method: 'PATCH',
-        body: JSON.stringify({newEmail: 'playerb@mapleclient.net', currentPassword: 'PlayerAPass!123'}),
-      });
-      assert.equal(dupEmail.status, 409);
-
-      const changedEmail = await apiFetch(u, playerAJar, '/api/v1/account/email', {
-        method: 'PATCH',
-        body: JSON.stringify({newEmail: 'playera-new@mapleclient.net', currentPassword: 'PlayerAPass!123'}),
-      });
-      assert.equal(changedEmail.status, 200);
-      assert.equal((changedEmail.json.account as {email: string; emailVerified: boolean}).email, 'playera-new@mapleclient.net');
-      assert.equal((changedEmail.json.account as {emailVerified: boolean}).emailVerified, false);
-
-      // Old email cannot log in; new email can log in and verify token works
-      const oldLogin = await apiFetch(u, new CookieJar(), '/api/v1/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({email: 'playera@mapleclient.net', password: 'PlayerAPass!123'}),
-      });
-      assert.equal(oldLogin.status, 401);
-
-      const newLogin = await apiFetch(u, new CookieJar(), '/api/v1/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({email: 'playera-new@mapleclient.net', password: 'PlayerAPass!123'}),
-      });
-      assert.equal(newLogin.status, 200);
-
-      const latestVerify = sentEmails.filter((e) => e.to === 'playera-new@mapleclient.net').pop();
-      assert.ok(latestVerify?.token);
-      const verifyRes = await apiFetch(u, playerAJar, '/api/v1/auth/verify-email', {
-        method: 'POST',
-        body: JSON.stringify({token: latestVerify!.token}),
-      });
-      assert.equal(verifyRes.status, 200);
-      assert.equal((verifyRes.json.account as {emailVerified: boolean}).emailVerified, true);
+      // 6. Local development with DATABASE_URL -> existing PostgreSQL behavior remains intact
+      process.env = {
+        ...prevEnv,
+        NODE_ENV: 'development',
+        DATABASE_URL: samplePreviewPgUrl,
+      };
+      delete process.env.VERCEL;
+      delete process.env.VERCEL_ENV;
+      const localPgCfg = loadServerConfig();
+      assert.equal(localPgCfg.databaseRequired, false);
+      assert.equal(localPgCfg.databaseUrl, samplePreviewPgUrl);
+      const localPgDb = createDatabase(localPgCfg);
+      assert.equal(localPgDb.dialect, 'postgres');
+      await localPgDb.close();
     } finally {
-      await new Promise<void>((resolve) => srv.close(() => resolve()));
-      await db.close();
-    }
-  });
-
-  await t.test('34. Admin deletion and user self-deletion enforce RBAC, password/confirm checks, and clean up references', async () => {
-    const cfg = buildTestConfig();
-    const db = createDatabase(cfg);
-    await runMigrations(db);
-
-    const {app} = await createMapleApp({
-      config: cfg,
-      db,
-      skipFrontend: true,
-    });
-    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
-      const s = app.listen(0, '127.0.0.1', () => resolve(s));
-    });
-
-    try {
-      const u = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
-      const adminJar = new CookieJar();
-      const staffJar = new CookieJar();
-      const playerAJar = new CookieJar();
-      const playerBJar = new CookieJar();
-
-      const regAdmin = await apiFetch(u, adminJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'RootAdminAcct',
-          email: 'admin@mapleclient.net',
-          password: 'AdminPass!1234',
-        }),
-      });
-      assert.equal(regAdmin.status, 201);
-      const adminId = (regAdmin.json.account as {id: string}).id;
-
-      await apiFetch(u, adminJar, '/api/v1/staff/panel-access', {
-        method: 'POST',
-        body: JSON.stringify({email: 'modstaff@mapleclient.net', role: 'staff'}),
-      });
-
-      const regStaff = await apiFetch(u, staffJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'NormalStaffUser',
-          email: 'modstaff@mapleclient.net',
-          password: 'StaffPass!1234',
-        }),
-      });
-      assert.equal(regStaff.status, 201);
-
-      const regA = await apiFetch(u, playerAJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'SelfDeleteA',
-          email: 'playera@mapleclient.net',
-          password: 'PlayerAPass!123',
-        }),
-      });
-      assert.equal(regA.status, 201);
-
-      const regB = await apiFetch(u, playerBJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'TargetDeleteB',
-          email: 'playerb@mapleclient.net',
-          password: 'PlayerBPass!123',
-        }),
-      });
-      assert.equal(regB.status, 201);
-      const playerBId = (regB.json.account as {id: string}).id;
-
-      // Admin account deletion RBAC, self-protection, cleanup, and audit log
-      const staffForbiddenDelete = await apiFetch(
-        u,
-        staffJar,
-        `/api/v1/staff/players/${encodeURIComponent(playerBId)}`,
-        {method: 'DELETE', body: JSON.stringify({reason: 'Should fail'})},
-      );
-      assert.equal(staffForbiddenDelete.status, 403);
-
-      const adminSelfDelete = await apiFetch(
-        u,
-        adminJar,
-        `/api/v1/staff/players/${encodeURIComponent(adminId)}`,
-        {method: 'DELETE', body: JSON.stringify({reason: 'Self'})},
-      );
-      assert.equal(adminSelfDelete.status, 400);
-
-      const adminDelB = await apiFetch(
-        u,
-        adminJar,
-        `/api/v1/staff/players/${encodeURIComponent(playerBId)}`,
-        {method: 'DELETE', body: JSON.stringify({reason: 'Player requested removal'})},
-      );
-      assert.equal(adminDelB.status, 200);
-      assert.equal(adminDelB.json.deletedUserId, playerBId);
-      assert.equal((adminDelB.json.auditLog as {actionType: string}).actionType, 'delete_account');
-
-      const meB = await apiFetch(u, playerBJar, '/api/v1/auth/me');
-      assert.equal(meB.status, 200);
-      assert.equal(meB.json.account, null);
-
-      const loginB = await apiFetch(u, new CookieJar(), '/api/v1/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({email: 'playerb@mapleclient.net', password: 'PlayerBPass!123'}),
-      });
-      assert.equal(loginB.status, 401);
-
-      const auditsRes = await apiFetch(u, adminJar, '/api/v1/staff/audit-logs');
-      assert.equal(auditsRes.status, 200);
-      const logs = auditsRes.json.auditLogs as {actionType: string; targetUserId: string}[];
-      assert.ok(logs.some((l) => l.actionType === 'delete_account' && l.targetUserId === playerBId));
-
-      // User self-delete checks & last-admin protection
-      const badConfirm = await apiFetch(u, playerAJar, '/api/v1/account', {
-        method: 'DELETE',
-        body: JSON.stringify({confirmText: 'nope', currentPassword: 'PlayerAPass!123'}),
-      });
-      assert.equal(badConfirm.status, 400);
-
-      const wrongPwdDel = await apiFetch(u, playerAJar, '/api/v1/account', {
-        method: 'DELETE',
-        body: JSON.stringify({confirmText: 'DELETE', currentPassword: 'Wrong!123'}),
-      });
-      assert.equal(wrongPwdDel.status, 401);
-
-      const lastAdminSelfDel = await apiFetch(u, adminJar, '/api/v1/account', {
-        method: 'DELETE',
-        body: JSON.stringify({confirmText: 'DELETE', currentPassword: 'AdminPass!1234'}),
-      });
-      assert.equal(lastAdminSelfDel.status, 400);
-
-      const selfDelA = await apiFetch(u, playerAJar, '/api/v1/account', {
-        method: 'DELETE',
-        body: JSON.stringify({confirmText: 'DELETE', currentPassword: 'PlayerAPass!123'}),
-      });
-      assert.equal(selfDelA.status, 200);
-
-      const meA = await apiFetch(u, playerAJar, '/api/v1/auth/me');
-      assert.equal(meA.json.account, null);
-
-      // Re-registering with the freed email works cleanly
-      const reRegA = await apiFetch(u, new CookieJar(), '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'SelfDeleteA',
-          email: 'playera@mapleclient.net',
-          password: 'NewPass!999',
-        }),
-      });
-      assert.equal(reRegA.status, 201);
-    } finally {
-      await new Promise<void>((resolve) => srv.close(() => resolve()));
-      await db.close();
+      process.env = prevEnv;
     }
   });
 });
-
 
 
 

@@ -2,14 +2,45 @@ import type {MapleDatabase} from '../db/client.ts';
 import {SEEDED_AGENT_PFP_ICONS} from '../db/migrations.ts';
 import {DEFAULT_SUPPORT_ROLES} from './supportRbac.ts';
 
-export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
-  const nowIso = new Date().toISOString();
+const SUPPORT_SEED_VERSION = '1';
 
-  await db.execute(
-    `INSERT INTO support_ticket_seq (seq_key, next_num) VALUES ('default', 1) ON CONFLICT DO NOTHING`,
+export async function ensureSupportSeeded(outerDb: MapleDatabase): Promise<void> {
+  const status = await outerDb.queryOne<{
+    seed_version: string | null;
+    roles_cnt: number | string;
+    statuses_cnt: number | string;
+    priorities_cnt: number | string;
+    categories_cnt: number | string;
+    seq_cnt: number | string;
+  }>(
+    `SELECT
+       (SELECT value_json FROM support_settings WHERE setting_key = '__support_seed_version') AS seed_version,
+       (SELECT COUNT(*) FROM support_roles) AS roles_cnt,
+       (SELECT COUNT(*) FROM support_ticket_statuses) AS statuses_cnt,
+       (SELECT COUNT(*) FROM support_ticket_priorities) AS priorities_cnt,
+       (SELECT COUNT(*) FROM support_categories) AS categories_cnt,
+       (SELECT COUNT(*) FROM support_ticket_seq WHERE seq_key = 'default') AS seq_cnt`,
   );
 
-  for (const role of DEFAULT_SUPPORT_ROLES) {
+  if (
+    status?.seed_version === JSON.stringify({version: 1}) &&
+    Number(status.roles_cnt) > 0 &&
+    Number(status.statuses_cnt) > 0 &&
+    Number(status.priorities_cnt) > 0 &&
+    Number(status.categories_cnt) > 0 &&
+    Number(status.seq_cnt) > 0
+  ) {
+    return;
+  }
+
+  const nowIso = new Date().toISOString();
+
+  await outerDb.transaction(async (db) => {
+    await db.execute(
+      `INSERT INTO support_ticket_seq (seq_key, next_num) VALUES ('default', 1) ON CONFLICT DO NOTHING`,
+    );
+
+    for (const role of DEFAULT_SUPPORT_ROLES) {
     await db.execute(
       `INSERT INTO support_roles (slug, name, description, permissions_json, priority_order, is_system, created_at, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -891,4 +922,12 @@ export async function ensureSupportSeeded(db: MapleDatabase): Promise<void> {
       [key, JSON.stringify(val), nowIso],
     );
   }
+
+  await db.execute(
+    `INSERT INTO support_settings (setting_key, value_json, updated_at)
+     VALUES ('__support_seed_version', $1, $2)
+     ON CONFLICT (setting_key) DO UPDATE SET value_json = $1, updated_at = $2`,
+    [JSON.stringify({version: Number(SUPPORT_SEED_VERSION)}), nowIso],
+  );
+  });
 }

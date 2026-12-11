@@ -1,16 +1,21 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 
+export type VercelDeploymentEnv = 'production' | 'preview' | 'development';
+
 export interface ServerConfig {
   port: number;
   nodeEnv: string;
   isProduction: boolean;
+  isVercel?: boolean;
+  vercelEnv?: VercelDeploymentEnv | null;
+  databaseRequired?: boolean;
   appUrl: string;
   sessionSecret: string;
   sessionSecretEphemeral: boolean;
   databaseUrl: string | null;
   databaseSsl: boolean;
-  sqlitePath: string;
+  sqlitePath: string | null;
   discord: {
     clientId: string | null;
     clientSecret: string | null;
@@ -83,6 +88,14 @@ const INSECURE_SECRET_VALUES = new Set([
   'session-secret',
 ]);
 
+const PLACEHOLDER_DATABASE_URLS = new Set([
+  'changeme',
+  'your_database_url',
+  'your-database-url',
+  'postgres://user:password@host:5432/dbname',
+  'postgresql://user:password@host:5432/dbname',
+]);
+
 function cleanEnv(value: string | undefined): string | null {
   if (!value) return null;
   let trimmed = value.trim();
@@ -95,6 +108,32 @@ function cleanEnv(value: string | undefined): string | null {
   }
   if (!trimmed || trimmed === 'MY_APP_URL') return null;
   return trimmed;
+}
+
+function isValidPostgresDatabaseUrl(rawUrl: string): boolean {
+  const lower = rawUrl.toLowerCase();
+  if (
+    PLACEHOLDER_DATABASE_URLS.has(lower) ||
+    lower.includes('placeholder') ||
+    lower.includes('your_postgres') ||
+    lower.includes('your_database')
+  ) {
+    return false;
+  }
+
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
+      return false;
+    }
+    const socketHost = parsed.searchParams.get('host');
+    if (!parsed.hostname && !socketHost) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function isInsecureSecret(secret: string): boolean {
@@ -142,6 +181,21 @@ export function loadServerConfig(): ServerConfig {
   const isProduction = nodeEnv === 'production';
   const port = Number.parseInt(process.env.PORT ?? '3000', 10) || 3000;
 
+  const rawVercelFlag = cleanEnv(process.env.VERCEL);
+  const rawVercelEnv = cleanEnv(process.env.VERCEL_ENV)?.toLowerCase() ?? null;
+  const vercelEnv: VercelDeploymentEnv | null =
+    rawVercelEnv === 'production' || rawVercelEnv === 'preview' || rawVercelEnv === 'development'
+      ? rawVercelEnv
+      : null;
+  const isVercel = Boolean(
+    (rawVercelFlag && rawVercelFlag !== '0' && rawVercelFlag.toLowerCase() !== 'false') ||
+      vercelEnv !== null,
+  );
+  const isVercelProduction = vercelEnv === 'production';
+  const isVercelPreview = vercelEnv === 'preview';
+  const databaseRequired =
+    isVercelProduction || isVercelPreview || (isVercel && vercelEnv !== 'development');
+
   const vercelHost = cleanEnv(process.env.VERCEL_URL);
   const rawAppUrl =
     cleanEnv(process.env.APP_URL) ??
@@ -166,12 +220,29 @@ export function loadServerConfig(): ServerConfig {
   const sessionSecretEphemeral = !configuredSessionSecret;
 
   const databaseUrl = cleanEnv(process.env.DATABASE_URL);
+  if (databaseRequired) {
+    const deploymentLabel = isVercelProduction
+      ? 'Vercel Production'
+      : isVercelPreview
+        ? 'Vercel Preview'
+        : 'Vercel deployment';
+    if (!databaseUrl) {
+      throw new Error(
+        `FATAL: DATABASE_URL must be set in ${deploymentLabel}. PostgreSQL is mandatory and SQLite fallback is disabled.`,
+      );
+    }
+    if (!isValidPostgresDatabaseUrl(databaseUrl)) {
+      throw new Error(
+        `FATAL: DATABASE_URL is invalid in ${deploymentLabel} (must be a valid postgres:// or postgresql:// connection URL). Refusing to start.`,
+      );
+    }
+  }
+
   const databaseSsl = cleanEnv(process.env.DATABASE_SSL) !== 'false';
-  const sqlitePath =
-    cleanEnv(process.env.MAPLE_DB_PATH) ??
-    (process.env.VERCEL
-      ? '/tmp/maple.sqlite'
-      : path.resolve(process.cwd(), 'data', 'maple.sqlite'));
+  const sqlitePath = databaseRequired
+    ? null
+    : cleanEnv(process.env.MAPLE_DB_PATH) ??
+      (isVercel ? '/tmp/maple.sqlite' : path.resolve(process.cwd(), 'data', 'maple.sqlite'));
 
   const discordClientId =
     cleanEnv(process.env.DISCORD_CLIENT_ID) ?? cleanEnv(process.env.DISCORD_APPLICATION_ID);
@@ -303,6 +374,9 @@ export function loadServerConfig(): ServerConfig {
     port,
     nodeEnv,
     isProduction,
+    isVercel,
+    vercelEnv,
+    databaseRequired,
     appUrl,
     sessionSecret,
     sessionSecretEphemeral,

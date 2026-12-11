@@ -6,7 +6,7 @@ import {loadServerConfig} from './config/env.ts';
 import type {ServerConfig} from './config/env.ts';
 import {createDatabase} from './db/client.ts';
 import type {MapleDatabase} from './db/client.ts';
-import {runMigrations} from './db/migrations.ts';
+import {runStartupMigrationsAndSeed} from './db/migrations.ts';
 import {registerAuthAndAccountRoutes} from './routes/authRoutes.ts';
 import type {MailerHooks} from './routes/authRoutes.ts';
 import {registerDiscordBotRoutes} from './routes/discordBotRoutes.ts';
@@ -45,11 +45,12 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
   const config = options.config ?? loadServerConfig();
 
   const db = options.db ?? createDatabase(config);
-  const applied = await runMigrations(db);
+  const applied = await runStartupMigrationsAndSeed(db, (lockedDb) =>
+    ensureSupportSeeded(lockedDb),
+  );
   if (applied.length > 0) {
     console.info(`[Maple DB] Applied migrations: ${applied.join(', ')}`);
   }
-  await ensureSupportSeeded(db);
 
   const app = express();
   app.set('trust proxy', 1);
