@@ -176,10 +176,31 @@ function getDevEphemeralSecret(): string {
   return devEphemeralSecret;
 }
 
+function resolveCliPort(argv: string[]): number | null {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    let raw: string | undefined;
+    if (arg === '--port' || arg === '-p') {
+      raw = argv[i + 1];
+    } else if (arg.startsWith('--port=')) {
+      raw = arg.slice('--port='.length);
+    }
+    if (raw) {
+      const parsed = Number.parseInt(raw, 10);
+      if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) {
+        return parsed;
+      }
+    }
+  }
+  return null;
+}
+
 export function loadServerConfig(): ServerConfig {
   const nodeEnv = cleanEnv(process.env.NODE_ENV) ?? 'development';
   const isProduction = nodeEnv === 'production';
-  const port = Number.parseInt(process.env.PORT ?? '3000', 10) || 3000;
+  const cliPort = resolveCliPort(process.argv.slice(2));
+  const envPort = Number.parseInt(process.env.PORT ?? '3000', 10);
+  const port = cliPort ?? (Number.isInteger(envPort) && envPort > 0 && envPort <= 65535 ? envPort : 3000);
 
   const rawVercelFlag = cleanEnv(process.env.VERCEL);
   const rawVercelEnv = cleanEnv(process.env.VERCEL_ENV)?.toLowerCase() ?? null;

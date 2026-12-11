@@ -937,7 +937,11 @@ export async function processScheduledSupportWorkflows(
       scheduleRulesEvaluated,
     };
     if (errors.length > 0) {
-      console.warn(JSON.stringify({...baseLogPayload, errorsCount: errors.length}));
+      if (triggerSource === 'local_interval' && !config.isProduction) {
+        console.info(JSON.stringify({...baseLogPayload, errorsCount: errors.length}));
+      } else {
+        console.warn(JSON.stringify({...baseLogPayload, errorsCount: errors.length}));
+      }
     } else if (triggerSource !== 'local_interval' || dueProcessedCount > 0) {
       console.info(JSON.stringify(baseLogPayload));
     }
