@@ -19,15 +19,26 @@ export function createRateLimiter(options: {
     const cutoff = now - options.windowMs;
     existing.timestamps = existing.timestamps.filter((t) => t > cutoff);
 
+    res.setHeader('X-RateLimit-Limit', String(options.maxRequests));
+
     if (existing.timestamps.length >= options.maxRequests) {
+      const oldest = existing.timestamps[0] ?? now;
+      const retryAfterSeconds = Math.max(1, Math.ceil((oldest + options.windowMs - now) / 1000));
+      res.setHeader('X-RateLimit-Remaining', '0');
+      res.setHeader('Retry-After', String(retryAfterSeconds));
       res.status(429).json({
-        error: 'Too many requests. Please wait a minute before trying again.',
+        error: 'Too many requests. Please wait before trying again.',
+        code: 'RATE_LIMITED',
+        status: 429,
+        retryAfterSeconds,
       });
       return;
     }
 
     existing.timestamps.push(now);
     buckets.set(key, existing);
+    const remaining = Math.max(0, options.maxRequests - existing.timestamps.length);
+    res.setHeader('X-RateLimit-Remaining', String(remaining));
 
     if (buckets.size > 5000) {
       for (const [entryKey, bucket] of buckets.entries()) {

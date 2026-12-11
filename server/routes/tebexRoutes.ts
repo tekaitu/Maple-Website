@@ -1,10 +1,12 @@
 import type {Express, NextFunction, Request, Response} from 'express';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
+import {listBadgeCatalog} from '../services/badgesRepo.ts';
 import {
   syncMapleDiscordRoles,
   syncMapleDiscordRolesByMinecraftUuid,
 } from '../services/discordOAuth.ts';
+import {listCosmeticBundles} from '../services/entitlementsRepo.ts';
 import {
   createTebexCheckoutSession,
   getCheckoutSessionStatusForUser,
@@ -74,7 +76,11 @@ export function registerTebexRoutes(
 
   app.get('/api/v1/store/catalog', async (_req: Request, res: Response) => {
     try {
-      const capabilities = await getStoreCatalogCapabilities(db, config);
+      const [capabilities, bundles, badges] = await Promise.all([
+        getStoreCatalogCapabilities(db, config),
+        listCosmeticBundles(db, {includeInactive: false}).catch(() => []),
+        listBadgeCatalog(db, {includeInactive: false}).catch(() => []),
+      ]);
       res.json({
         ...capabilities,
         products: Object.values(MAPLE_STORE_PRODUCTS).map((p) => ({
@@ -86,6 +92,16 @@ export function registerTebexRoutes(
           maplePlusPlanId: p.maplePlusPlanId ?? null,
           checkoutEnabled: Boolean(capabilities.productAvailability[p.id]),
         })),
+        cosmeticBundles: bundles.map((b) => ({
+          ...b,
+          checkoutEnabled: Boolean(capabilities.productAvailability[b.id]),
+        })),
+        purchasableBadges: badges
+          .filter((b) => b.isPurchasable)
+          .map((b) => ({
+            ...b,
+            checkoutEnabled: Boolean(capabilities.productAvailability[b.id]),
+          })),
       });
     } catch (error) {
       console.error('[Maple Tebex] Catalog status error:', error);

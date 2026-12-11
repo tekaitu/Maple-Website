@@ -7,9 +7,11 @@ import {
   createStoreCosmetic,
   deleteStoreCosmetic,
   listStoreCosmetics,
+  purchaseCosmeticBundleWithShards,
   purchaseStoreCosmeticWithShards,
   updateStoreCosmetic,
 } from '../services/cosmeticsRepo.ts';
+import {listCosmeticBundles} from '../services/entitlementsRepo.ts';
 import {
   bulkUpdateFeatureFlags,
   COSMETICS_SHOWCASE_FLAG_KEY,
@@ -82,11 +84,14 @@ export function registerCosmeticsRoutes(
     try {
       const cosmeticsEnabled = await isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY);
       if (!cosmeticsEnabled) {
-        res.json({cosmetics: [], enabled: false, betaEnabled: false});
+        res.json({cosmetics: [], bundles: [], enabled: false, betaEnabled: false});
         return;
       }
-      const cosmetics = await listStoreCosmetics(db, {includeUnpublished: false});
-      res.json({cosmetics, enabled: true, betaEnabled: true});
+      const [cosmetics, bundles] = await Promise.all([
+        listStoreCosmetics(db, {includeUnpublished: false}),
+        listCosmeticBundles(db, {includeInactive: false}),
+      ]);
+      res.json({cosmetics, bundles, enabled: true, betaEnabled: true});
     } catch (error) {
       console.error('Public store cosmetics error:', error);
       res.status(500).json({error: 'Unable to load cosmetics catalog.'});
@@ -125,6 +130,43 @@ export function registerCosmeticsRoutes(
       } catch (error) {
         console.error('Store cosmetic purchase error:', error);
         res.status(500).json({error: 'Unable to complete cosmetic unlock.'});
+      }
+    },
+  );
+
+  // Unlock / buy a cosmetic bundle using Maple Leaf's balance
+  app.post(
+    '/api/v1/store/cosmetics/bundles/:id/purchase',
+    csrfMiddleware,
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const cosmeticsEnabled = await isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY);
+        if (!cosmeticsEnabled) {
+          res.status(403).json({
+            error: 'Store Cosmetics are currently turned off by Maple administrators.',
+          });
+          return;
+        }
+        const result = await purchaseCosmeticBundleWithShards(
+          db,
+          req.mapleSession!.account,
+          paramStr(req.params.id),
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({
+          ok: true,
+          bundleId: result.bundleId,
+          cosmeticIds: result.cosmeticIds,
+          newBalance: result.newBalance,
+          message: result.message,
+        });
+      } catch (error) {
+        console.error('Store cosmetic bundle purchase error:', error);
+        res.status(500).json({error: 'Unable to complete bundle unlock.'});
       }
     },
   );

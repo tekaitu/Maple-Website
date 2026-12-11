@@ -454,6 +454,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
         '0017_uuid_centric_ecosystem_architecture',
         '0018_punishment_escalation_and_agent_pfps',
         '0019_store_cosmetics_and_feature_flags',
+        '0020_unified_entitlements_badges_client_api',
       ]);
 
       // Historical 0006/0007 migration records were NOT rewritten
@@ -757,6 +758,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
         '0017_uuid_centric_ecosystem_architecture',
         '0018_punishment_escalation_and_agent_pfps',
         '0019_store_cosmetics_and_feature_flags',
+        '0020_unified_entitlements_badges_client_api',
       ]);
     } finally {
       await db.close();

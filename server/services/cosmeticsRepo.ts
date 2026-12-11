@@ -11,6 +11,7 @@ import {
   ensureMinecraftEntitlementRow,
   type AccountView,
 } from './accountRepo.ts';
+import {getCosmeticBundleById, grantEntitlement} from './entitlementsRepo.ts';
 import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
 
 interface StoreCosmeticRow extends Record<string, unknown> {
@@ -581,6 +582,29 @@ export async function purchaseStoreCosmeticWithShards(
       ],
     );
 
+    await grantEntitlement(tx, {
+      id: `ent_shards_${mcUuid}_${cosmetic.id}`,
+      minecraftUuid: mcUuid,
+      entitlementType: 'cosmetic',
+      itemKey: cosmetic.id,
+      source: 'shards_purchase',
+      grantedByUserId: account.id,
+      metadata: {
+        priceShards: cosmetic.priceShards,
+        ledgerId,
+      },
+      nowIso,
+    });
+
+    if (primaryTexture && primaryTexture.length <= 65_000) {
+      await tx.execute(
+        `UPDATE minecraft_owned_cosmetics
+         SET texture_url = COALESCE(texture_url, $1)
+         WHERE minecraft_uuid = $2 AND cosmetic_id = $3`,
+        [primaryTexture, mcUuid, cosmetic.id],
+      );
+    }
+
     return {
       ok: true as const,
       cosmeticId: cosmetic.id,
@@ -590,4 +614,118 @@ export async function purchaseStoreCosmeticWithShards(
   });
 
   return outcome;
+}
+
+export async function purchaseCosmeticBundleWithShards(
+  db: MapleDatabase,
+  account: AccountView,
+  bundleId: string,
+): Promise<
+  | {ok: true; bundleId: string; cosmeticIds: string[]; newBalance: number; message: string}
+  | {ok: false; status: number; error: string}
+> {
+  if (
+    !account.linkedMinecraft?.minecraftUuid ||
+    !account.linkedMinecraft.ownershipVerifiedViaMicrosoft
+  ) {
+    return {
+      ok: false,
+      status: 403,
+      error:
+        'Link and verify your Minecraft: Java Edition account via Microsoft before unlocking store bundles.',
+    };
+  }
+
+  const bundle = await getCosmeticBundleById(db, bundleId);
+  if (!bundle || !bundle.isActive || bundle.priceShards <= 0) {
+    return {ok: false, status: 404, error: 'Cosmetic bundle not found or unavailable for Maple Leaf purchase.'};
+  }
+
+  const normalizedUuid = normalizeMinecraftUuid(account.linkedMinecraft.minecraftUuid);
+  const lockClause = db.dialect === 'postgres' ? ' FOR UPDATE' : '';
+
+  return db.transaction(async (tx) => {
+    const mcUuid = await ensureMinecraftEntitlementRow(tx, {
+      minecraftUuid: normalizedUuid,
+      username: account.linkedMinecraft?.currentUsername,
+      skinUrl: account.linkedMinecraft?.skinPreviewUrl,
+      skinVariant: account.linkedMinecraft?.skinVariant,
+    });
+
+    const existingGrant = await tx.queryOne<{id: string}>(
+      `SELECT id FROM minecraft_entitlement_grants
+       WHERE minecraft_uuid = $1 AND entitlement_type = 'cosmetic_bundle' AND item_key = $2 AND status = 'active'
+       LIMIT 1`,
+      [mcUuid, bundle.id],
+    );
+    if (existingGrant) {
+      return {ok: false as const, status: 409, error: `You already own ${bundle.name}.`};
+    }
+
+    const ent = await tx.queryOne<{shards_balance: number}>(
+      `SELECT shards_balance FROM minecraft_entitlements WHERE minecraft_uuid = $1${lockClause}`,
+      [mcUuid],
+    );
+    const currentBalance = Math.max(0, Number(ent?.shards_balance ?? 0));
+    if (currentBalance < bundle.priceShards) {
+      return {
+        ok: false as const,
+        status: 400,
+        error: `You need ${bundle.priceShards.toLocaleString()} Maple Leaf's to unlock ${bundle.name} (current balance: ${currentBalance.toLocaleString()}).`,
+      };
+    }
+
+    const newBalance = currentBalance - bundle.priceShards;
+    const nowIso = new Date().toISOString();
+
+    await tx.execute(
+      `UPDATE minecraft_entitlements SET shards_balance = $1, updated_at = $2 WHERE minecraft_uuid = $3`,
+      [newBalance, nowIso, mcUuid],
+    );
+    await tx.execute(
+      `UPDATE maple_users SET shards_balance = $1, updated_at = $2 WHERE id = $3`,
+      [newBalance, nowIso, account.id],
+    );
+
+    const ledgerId = `mcled_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`;
+    await tx.execute(
+      `INSERT INTO minecraft_shards_ledger (
+         id, minecraft_uuid, initiated_by_user_id, payment_record_id, entry_type,
+         delta_shards, balance_after, reference_id, description, created_at
+       ) VALUES ($1, $2, $3, NULL, 'cosmetic_bundle_purchase', $4, $5, $6, $7, $8)`,
+      [
+        ledgerId,
+        mcUuid,
+        account.id,
+        -bundle.priceShards,
+        newBalance,
+        bundle.id,
+        `Unlocked ${bundle.name} (Cosmetic bundle)`,
+        nowIso,
+      ],
+    );
+
+    await grantEntitlement(tx, {
+      id: `ent_shards_${mcUuid}_${bundle.id}`,
+      minecraftUuid: mcUuid,
+      entitlementType: 'cosmetic_bundle',
+      itemKey: bundle.id,
+      source: 'shards_purchase',
+      grantedByUserId: account.id,
+      metadata: {
+        priceShards: bundle.priceShards,
+        ledgerId,
+        cosmeticIds: bundle.cosmeticIds,
+      },
+      nowIso,
+    });
+
+    return {
+      ok: true as const,
+      bundleId: bundle.id,
+      cosmeticIds: bundle.cosmeticIds,
+      newBalance,
+      message: `${bundle.name} (${bundle.cosmeticIds.length} cosmetics) unlocked and synced!`,
+    };
+  });
 }

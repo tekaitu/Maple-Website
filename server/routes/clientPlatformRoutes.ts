@@ -1,0 +1,805 @@
+import crypto from 'node:crypto';
+import type {Express, NextFunction, Request, Response} from 'express';
+import type {ServerConfig} from '../config/env.ts';
+import type {MapleDatabase} from '../db/client.ts';
+import {getOpenApiSpec} from '../docs/openApiSpec.ts';
+import {resolveSession} from '../services/accountRepo.ts';
+import {
+  getPublicPlayerProfile,
+  listBadgeCatalog,
+  resolveBadgesForMinecraftUuid,
+} from '../services/badgesRepo.ts';
+import {listStoreCosmetics} from '../services/cosmeticsRepo.ts';
+import {
+  getPlayerEntitlementSummary,
+  listCosmeticBundles,
+  listLauncherAnnouncements,
+} from '../services/entitlementsRepo.ts';
+import {getPublicFeatureState} from '../services/featureFlagsRepo.ts';
+import {
+  createPkceAuthorizationCode,
+  equipCosmeticFromLauncher,
+  exchangeMinecraftSession,
+  exchangePkceAuthorizationCode,
+  getLauncherSnapshot,
+  listLauncherSessions,
+  lookupVerifiedPlayersForMod,
+  mintModTokenFromLauncherSession,
+  refreshLauncherSession,
+  resolveLauncherAccessToken,
+  revokeLauncherSession,
+  revokeLauncherSessionById,
+  setEquippedCosmeticsBatch,
+} from '../services/launcherRepo.ts';
+import {SESSION_COOKIE_NAME} from '../utils/cookies.ts';
+import {createRateLimiter} from '../utils/rateLimit.ts';
+import {createRequireSessionMiddleware, type AuthedRequest} from './authRoutes.ts';
+import {
+  createRequireLauncherAuthMiddleware,
+  requireFullLauncherScope,
+  type LauncherAuthedRequest,
+} from './launcherRoutes.ts';
+
+function paramStr(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0] ?? '';
+  return value ?? '';
+}
+
+function getClientIp(req: Request): string | null {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.ip || null;
+}
+
+function sendJsonWithEtag(
+  req: Request,
+  res: Response,
+  payload: unknown,
+  cacheControl: string,
+): void {
+  const json = JSON.stringify(payload);
+  const etag = `"${crypto.createHash('sha256').update(json).digest('hex').slice(0, 24)}"`;
+  res.setHeader('Cache-Control', cacheControl);
+  res.setHeader('ETag', etag);
+  const ifNoneMatch = req.header('If-None-Match');
+  if (ifNoneMatch && ifNoneMatch.split(',').map((s) => s.trim()).includes(etag)) {
+    res.status(304).end();
+    return;
+  }
+  res.status(200).type('application/json').send(json);
+}
+
+export function registerClientPlatformRoutes(
+  app: Express,
+  deps: {
+    config: ServerConfig;
+    db: MapleDatabase;
+    csrfMiddleware: (req: Request, res: Response, next: NextFunction) => void;
+    minecraftFetch?: typeof fetch;
+  },
+): void {
+  const {config, db, csrfMiddleware, minecraftFetch} = deps;
+  const requireLauncherAuth = createRequireLauncherAuthMiddleware(db);
+  const requireWebSession = createRequireSessionMiddleware(db);
+
+  const authRateLimit = createRateLimiter({
+    windowMs: 60 * 1000,
+    maxRequests: 30,
+    keyPrefix: 'maple-client-auth',
+  });
+
+  const readRateLimit = createRateLimiter({
+    windowMs: 60 * 1000,
+    maxRequests: 120,
+    keyPrefix: 'maple-client-read',
+  });
+
+  const modLookupRateLimit = createRateLimiter({
+    windowMs: 60 * 1000,
+    maxRequests: 90,
+    keyPrefix: 'maple-client-mod-lookup',
+  });
+
+  const publicProfileRateLimit = createRateLimiter({
+    windowMs: 60 * 1000,
+    maxRequests: 120,
+    keyPrefix: 'maple-public-profile',
+  });
+
+  // Live OpenAPI 3.1 Specification Endpoints
+  app.get(['/api/v1/openapi.json', '/api/v1/client/openapi.json'], (req: Request, res: Response) => {
+    const spec = getOpenApiSpec(config.appUrl);
+    sendJsonWithEtag(req, res, spec, 'public, max-age=300');
+  });
+
+  // 1. Auth Endpoints (/api/v1/client/auth/*)
+  app.post('/api/v1/client/auth/exchange', authRateLimit, async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {minecraftAccessToken?: unknown; deviceLabel?: unknown};
+      const minecraftAccessToken =
+        typeof body.minecraftAccessToken === 'string' ? body.minecraftAccessToken : '';
+      if (!minecraftAccessToken.trim()) {
+        res.status(400).json({
+          error: 'A valid Minecraft Services access token is required.',
+          code: 'VALIDATION_ERROR',
+          status: 400,
+        });
+        return;
+      }
+
+      const result = await exchangeMinecraftSession(db, {
+        minecraftAccessToken,
+        deviceLabel: typeof body.deviceLabel === 'string' ? body.deviceLabel : undefined,
+        ipAddress: getClientIp(req),
+        websiteUrl: config.appUrl,
+        fetchImpl: minecraftFetch,
+      });
+      if (!result.ok) {
+        const code =
+          result.status === 403
+            ? 'MINECRAFT_OWNERSHIP_REQUIRED'
+            : result.status === 401
+              ? 'INVALID_MINECRAFT_TOKEN'
+              : 'EXCHANGE_FAILED';
+        res.status(result.status).json({error: result.error, code, status: result.status});
+        return;
+      }
+
+      res.status(200).json({
+        accessToken: result.accessToken,
+        refreshToken: result.refreshToken,
+        accessExpiresAtIso: result.accessExpiresAtIso,
+        refreshExpiresAtIso: result.refreshExpiresAtIso,
+        tokenType: result.tokenType,
+        account: result.snapshot,
+        snapshot: result.snapshot,
+      });
+    } catch (error) {
+      console.error('Client auth exchange error:', error);
+      res.status(500).json({
+        error: 'Unable to complete launcher authentication exchange.',
+        code: 'INTERNAL_ERROR',
+        status: 500,
+      });
+    }
+  });
+
+  app.post(
+    '/api/v1/client/auth/pkce/authorize',
+    csrfMiddleware,
+    authRateLimit,
+    requireWebSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {
+          codeChallenge?: unknown;
+          codeChallengeMethod?: unknown;
+          redirectUri?: unknown;
+          deviceLabel?: unknown;
+        };
+        const result = await createPkceAuthorizationCode(db, {
+          userId: req.mapleSession!.userId,
+          codeChallenge: typeof body.codeChallenge === 'string' ? body.codeChallenge : '',
+          codeChallengeMethod:
+            typeof body.codeChallengeMethod === 'string' ? body.codeChallengeMethod : 'S256',
+          redirectUri: typeof body.redirectUri === 'string' ? body.redirectUri : '',
+          deviceLabel: typeof body.deviceLabel === 'string' ? body.deviceLabel : undefined,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error, code: result.code, status: result.status});
+          return;
+        }
+        res.status(201).json({
+          code: result.code,
+          expiresAtIso: result.expiresAtIso,
+          redirectUri: result.redirectUri,
+          minecraftUuid: result.minecraftUuid,
+          username: result.username,
+        });
+      } catch (error) {
+        console.error('Client PKCE authorize error:', error);
+        res.status(500).json({
+          error: 'Unable to create PKCE authorization code.',
+          code: 'INTERNAL_ERROR',
+          status: 500,
+        });
+      }
+    },
+  );
+
+  app.post('/api/v1/client/auth/pkce/exchange', authRateLimit, async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        code?: unknown;
+        codeVerifier?: unknown;
+        redirectUri?: unknown;
+        deviceLabel?: unknown;
+      };
+      const result = await exchangePkceAuthorizationCode(db, {
+        code: typeof body.code === 'string' ? body.code : '',
+        codeVerifier: typeof body.codeVerifier === 'string' ? body.codeVerifier : '',
+        redirectUri: typeof body.redirectUri === 'string' ? body.redirectUri : '',
+        deviceLabel: typeof body.deviceLabel === 'string' ? body.deviceLabel : undefined,
+        ipAddress: getClientIp(req),
+        websiteUrl: config.appUrl,
+      });
+      if (!result.ok) {
+        res.status(result.status).json({error: result.error, code: result.code, status: result.status});
+        return;
+      }
+      res.status(200).json({
+        accessToken: result.accessToken,
+        refreshToken: result.refreshToken,
+        accessExpiresAtIso: result.accessExpiresAtIso,
+        refreshExpiresAtIso: result.refreshExpiresAtIso,
+        tokenType: result.tokenType,
+        account: result.snapshot,
+        snapshot: result.snapshot,
+      });
+    } catch (error) {
+      console.error('Client PKCE exchange error:', error);
+      res.status(500).json({
+        error: 'Unable to exchange PKCE authorization code.',
+        code: 'INTERNAL_ERROR',
+        status: 500,
+      });
+    }
+  });
+
+  app.post('/api/v1/client/auth/refresh', authRateLimit, async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {refreshToken?: unknown};
+      const refreshToken = typeof body.refreshToken === 'string' ? body.refreshToken : '';
+      if (!refreshToken.trim()) {
+        res.status(400).json({error: 'refreshToken is required.', code: 'VALIDATION_ERROR', status: 400});
+        return;
+      }
+
+      const result = await refreshLauncherSession(db, {
+        refreshToken,
+        ipAddress: getClientIp(req),
+        websiteUrl: config.appUrl,
+      });
+      if (!result.ok) {
+        res.status(result.status).json({
+          error: result.error,
+          code: result.code ?? 'REFRESH_FAILED',
+          status: result.status,
+        });
+        return;
+      }
+
+      res.status(200).json({
+        accessToken: result.accessToken,
+        refreshToken: result.refreshToken,
+        accessExpiresAtIso: result.accessExpiresAtIso,
+        refreshExpiresAtIso: result.refreshExpiresAtIso,
+        tokenType: result.tokenType,
+        account: result.snapshot,
+        snapshot: result.snapshot,
+      });
+    } catch (error) {
+      console.error('Client auth refresh error:', error);
+      res.status(500).json({error: 'Unable to refresh session.', code: 'INTERNAL_ERROR', status: 500});
+    }
+  });
+
+  app.post(
+    '/api/v1/client/auth/mod-token',
+    authRateLimit,
+    requireLauncherAuth,
+    requireFullLauncherScope,
+    async (req: LauncherAuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {deviceLabel?: unknown};
+        const result = await mintModTokenFromLauncherSession(db, {
+          launcherAuth: req.launcherAuth!,
+          deviceLabel: typeof body.deviceLabel === 'string' ? body.deviceLabel : undefined,
+          ipAddress: getClientIp(req),
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error, code: result.code, status: result.status});
+          return;
+        }
+        res.status(200).json(result);
+      } catch (error) {
+        console.error('Client mod-token error:', error);
+        res.status(500).json({error: 'Unable to mint scoped mod token.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+
+  app.post('/api/v1/client/auth/revoke', authRateLimit, async (req: Request, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {refreshToken?: unknown; revokeAll?: unknown};
+      const authHeader = req.header('Authorization') ?? '';
+      const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+      const accessToken = match?.[1]?.trim() ?? null;
+      const refreshToken = typeof body.refreshToken === 'string' ? body.refreshToken : null;
+      if (!accessToken && !refreshToken) {
+        res.status(400).json({
+          error: 'Provide a Bearer token or refreshToken to revoke.',
+          code: 'VALIDATION_ERROR',
+          status: 400,
+        });
+        return;
+      }
+
+      const result = await revokeLauncherSession(db, {
+        accessToken,
+        refreshToken,
+        revokeAllForUuid: body.revokeAll === true,
+      });
+      res.json({ok: true, revokedCount: result.revokedCount});
+    } catch (error) {
+      console.error('Client auth revoke error:', error);
+      res.status(500).json({error: 'Unable to revoke client session.', code: 'INTERNAL_ERROR', status: 500});
+    }
+  });
+
+  app.get(
+    '/api/v1/client/auth/sessions',
+    readRateLimit,
+    requireLauncherAuth,
+    async (req: LauncherAuthedRequest, res: Response) => {
+      try {
+        const sessions = await listLauncherSessions(
+          db,
+          req.launcherAuth!.minecraftUuid,
+          req.launcherAuth!.sessionId,
+        );
+        res.json({sessions});
+      } catch (error) {
+        console.error('Client sessions list error:', error);
+        res.status(500).json({error: 'Unable to load client sessions.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+
+  app.delete(
+    '/api/v1/client/auth/sessions/:sessionId',
+    authRateLimit,
+    requireLauncherAuth,
+    requireFullLauncherScope,
+    async (req: LauncherAuthedRequest, res: Response) => {
+      try {
+        const result = await revokeLauncherSessionById(
+          db,
+          req.launcherAuth!.minecraftUuid,
+          paramStr(req.params.sessionId),
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error, code: result.code, status: result.status});
+          return;
+        }
+        res.json({ok: true, revokedCount: result.revokedCount});
+      } catch (error) {
+        console.error('Client session delete error:', error);
+        res.status(500).json({error: 'Unable to revoke session.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+
+  // 2. Identity, Player & Unified Entitlements
+  app.get(
+    '/api/v1/client/identity',
+    readRateLimit,
+    requireLauncherAuth,
+    async (req: LauncherAuthedRequest, res: Response) => {
+      try {
+        const auth = req.launcherAuth!;
+        const snapshot = await getLauncherSnapshot(db, auth.minecraftUuid, config.appUrl);
+        if (!snapshot) {
+          res.status(404).json({error: 'Verified player record not found.', code: 'NOT_FOUND', status: 404});
+          return;
+        }
+        res.json({
+          minecraftUuid: auth.minecraftUuid,
+          username: snapshot.username,
+          skinUrl: snapshot.skinUrl,
+          skinVariant: snapshot.skinVariant,
+          minecraftVerified: true,
+          tokenScope: auth.tokenScope,
+          scopes: auth.scopes,
+          optionalMapleAccount: snapshot.optionalMapleAccount,
+        });
+      } catch (error) {
+        console.error('Client identity error:', error);
+        res.status(500).json({error: 'Unable to resolve verified identity.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/client/player',
+    readRateLimit,
+    requireLauncherAuth,
+    async (req: LauncherAuthedRequest, res: Response) => {
+      try {
+        const auth = req.launcherAuth!;
+        const [snapshot, summary] = await Promise.all([
+          getLauncherSnapshot(db, auth.minecraftUuid, config.appUrl),
+          getPlayerEntitlementSummary(db, auth.minecraftUuid),
+        ]);
+        if (!snapshot || !summary) {
+          res.status(404).json({error: 'Player profile not found.', code: 'NOT_FOUND', status: 404});
+          return;
+        }
+        res.json({
+          minecraftUuid: snapshot.minecraftUuid,
+          username: snapshot.username,
+          skinUrl: snapshot.skinUrl,
+          skinVariant: snapshot.skinVariant,
+          minecraftVerified: true,
+          tokenScope: auth.tokenScope,
+          scopes: auth.scopes,
+          role: snapshot.role,
+          maplePlus: summary.maplePlus,
+          betaAccess: summary.betaAccess,
+          creatorPartner: summary.creatorPartner,
+          serverPartner: summary.serverPartner,
+          shardsBalance: snapshot.shardsBalance,
+          pendingShardsBalance: snapshot.pendingShardsBalance,
+          badges: snapshot.badges,
+          cosmetics: snapshot.cosmetics,
+          syncedSettings: snapshot.syncedSettings,
+          optionalMapleAccount: snapshot.optionalMapleAccount,
+          snapshot,
+          entitlementSummary: summary,
+        });
+      } catch (error) {
+        console.error('Client player summary error:', error);
+        res.status(500).json({error: 'Unable to load player summary.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/client/entitlements',
+    readRateLimit,
+    requireLauncherAuth,
+    async (req: LauncherAuthedRequest, res: Response) => {
+      try {
+        const summary = await getPlayerEntitlementSummary(db, req.launcherAuth!.minecraftUuid);
+        if (!summary) {
+          res.status(404).json({error: 'Entitlements not found.', code: 'NOT_FOUND', status: 404});
+          return;
+        }
+        res.json(summary);
+      } catch (error) {
+        console.error('Client entitlements error:', error);
+        res.status(500).json({error: 'Unable to load entitlements.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/client/maple-plus',
+    readRateLimit,
+    requireLauncherAuth,
+    async (req: LauncherAuthedRequest, res: Response) => {
+      try {
+        const summary = await getPlayerEntitlementSummary(db, req.launcherAuth!.minecraftUuid);
+        if (!summary) {
+          res.status(404).json({error: 'Player not found.', code: 'NOT_FOUND', status: 404});
+          return;
+        }
+        res.json(summary.maplePlus);
+      } catch (error) {
+        console.error('Client maple-plus error:', error);
+        res.status(500).json({error: 'Unable to load Maple+ status.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+
+  // 3. Cosmetics & Badges
+  app.get('/api/v1/client/cosmetics', readRateLimit, async (req: Request, res: Response) => {
+    try {
+      const auth = await resolveLauncherAccessToken(db, req.header('Authorization'));
+      const [catalog, bundles] = await Promise.all([
+        listStoreCosmetics(db, {includeUnpublished: false}),
+        listCosmeticBundles(db, {includeInactive: false}),
+      ]);
+
+      if (!auth) {
+        sendJsonWithEtag(
+          req,
+          res,
+          {authenticated: false, catalog, bundles},
+          'public, max-age=60',
+        );
+        return;
+      }
+
+      const snapshot = await getLauncherSnapshot(db, auth.minecraftUuid, config.appUrl);
+      const ownedCosmetics = snapshot?.cosmetics ?? [];
+      const equippedCosmetics = ownedCosmetics.filter((c) => c.equipped);
+      res.setHeader('Cache-Control', 'private, max-age=15');
+      res.json({
+        authenticated: true,
+        minecraftUuid: auth.minecraftUuid,
+        catalog,
+        bundles,
+        ownedCosmetics,
+        equippedCosmetics,
+      });
+    } catch (error) {
+      console.error('Client cosmetics fetch error:', error);
+      res.status(500).json({error: 'Unable to load cosmetics.', code: 'INTERNAL_ERROR', status: 500});
+    }
+  });
+
+  app.post(
+    '/api/v1/client/cosmetics/refresh',
+    readRateLimit,
+    requireLauncherAuth,
+    async (req: LauncherAuthedRequest, res: Response) => {
+      try {
+        const auth = req.launcherAuth!;
+        const [summary, snapshot] = await Promise.all([
+          getPlayerEntitlementSummary(db, auth.minecraftUuid),
+          getLauncherSnapshot(db, auth.minecraftUuid, config.appUrl),
+        ]);
+        const ownedCosmetics = snapshot?.cosmetics ?? [];
+        const equippedCosmetics = ownedCosmetics.filter((c) => c.equipped);
+        res.json({
+          minecraftUuid: auth.minecraftUuid,
+          ownedCosmetics,
+          equippedCosmetics,
+          ownedCosmeticIds: summary?.ownedCosmeticIds ?? [],
+          refreshedAtIso: new Date().toISOString(),
+        });
+      } catch (error) {
+        console.error('Client cosmetics refresh error:', error);
+        res.status(500).json({error: 'Unable to refresh cosmetics inventory.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+
+  const handleBatchOrSingleEquip = async (
+    req: LauncherAuthedRequest,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const body = (req.body ?? {}) as {
+        cosmeticId?: unknown;
+        equipped?: unknown;
+        cosmeticIds?: unknown;
+      };
+
+      if (Array.isArray(body.cosmeticIds)) {
+        const ids = body.cosmeticIds.filter((c): c is string => typeof c === 'string');
+        const result = await setEquippedCosmeticsBatch(db, req.launcherAuth!.minecraftUuid, ids);
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error, code: result.code, status: result.status});
+          return;
+        }
+        const snapshot = await getLauncherSnapshot(db, req.launcherAuth!.minecraftUuid, config.appUrl);
+        res.json({
+          ok: true,
+          equippedIds: result.equippedIds,
+          equippedCosmetics: snapshot?.cosmetics.filter((c) => c.equipped) ?? [],
+          cosmetics: snapshot?.cosmetics ?? [],
+        });
+        return;
+      }
+
+      const cosmeticId = typeof body.cosmeticId === 'string' ? body.cosmeticId.trim() : '';
+      if (!cosmeticId) {
+        res.status(400).json({
+          error: 'Provide cosmeticId (with optional equipped boolean) or cosmeticIds array.',
+          code: 'VALIDATION_ERROR',
+          status: 400,
+        });
+        return;
+      }
+
+      const result = await equipCosmeticFromLauncher(
+        db,
+        req.launcherAuth!.minecraftUuid,
+        cosmeticId,
+        body.equipped !== false,
+      );
+      if (!result.ok) {
+        res.status(result.status).json({
+          error: result.error,
+          code: result.status === 404 ? 'COSMETIC_NOT_OWNED' : 'EQUIP_FAILED',
+          status: result.status,
+        });
+        return;
+      }
+
+      const snapshot = await getLauncherSnapshot(db, req.launcherAuth!.minecraftUuid, config.appUrl);
+      res.json({
+        ok: true,
+        equippedCosmetics: snapshot?.cosmetics.filter((c) => c.equipped) ?? [],
+        cosmetics: snapshot?.cosmetics ?? [],
+      });
+    } catch (error) {
+      console.error('Client cosmetics equipped error:', error);
+      res.status(500).json({error: 'Unable to update equipped cosmetics.', code: 'INTERNAL_ERROR', status: 500});
+    }
+  };
+
+  app.patch(
+    '/api/v1/client/cosmetics/equipped',
+    readRateLimit,
+    requireLauncherAuth,
+    requireFullLauncherScope,
+    handleBatchOrSingleEquip,
+  );
+  app.put(
+    '/api/v1/client/cosmetics/equipped',
+    readRateLimit,
+    requireLauncherAuth,
+    requireFullLauncherScope,
+    handleBatchOrSingleEquip,
+  );
+
+  app.get('/api/v1/client/badges', readRateLimit, async (req: Request, res: Response) => {
+    try {
+      const [catalog, auth] = await Promise.all([
+        listBadgeCatalog(db, {includeInactive: false}),
+        resolveLauncherAccessToken(db, req.header('Authorization')),
+      ]);
+      if (!auth) {
+        sendJsonWithEtag(req, res, {catalog}, 'public, max-age=120');
+        return;
+      }
+      const snapshot = await getLauncherSnapshot(db, auth.minecraftUuid, config.appUrl);
+      res.setHeader('Cache-Control', 'private, max-age=15');
+      res.json({
+        catalog,
+        playerBadges: snapshot?.badges ?? (await resolveBadgesForMinecraftUuid(db, auth.minecraftUuid)),
+      });
+    } catch (error) {
+      console.error('Client badges error:', error);
+      res.status(500).json({error: 'Unable to load badges.', code: 'INTERNAL_ERROR', status: 500});
+    }
+  });
+
+  // 4. Launcher Config & Mod Bootstrap / Lookup
+  app.get('/api/v1/client/launcher/config', readRateLimit, async (req: Request, res: Response) => {
+    try {
+      const [announcements, featureState] = await Promise.all([
+        listLauncherAnnouncements(db, {includeInactive: false}),
+        getPublicFeatureState(db),
+      ]);
+      const payload = {
+        platform: 'maple-backend-authority',
+        apiVersion: '1.0.0',
+        websiteUrl: config.appUrl,
+        supportedMinecraftVersions: [
+          '1.21.4',
+          '1.21.3',
+          '1.21.1',
+          '1.20.6',
+          '1.20.4',
+          '1.20.1',
+          '1.19.4',
+          '1.18.2',
+          '1.16.5',
+          '1.8.9',
+        ],
+        auth: {
+          exchangeEndpoint: '/api/v1/client/auth/exchange',
+          pkceAuthorizeEndpoint: '/api/v1/client/auth/pkce/authorize',
+          pkceExchangeEndpoint: '/api/v1/client/auth/pkce/exchange',
+          refreshEndpoint: '/api/v1/client/auth/refresh',
+          modTokenEndpoint: '/api/v1/client/auth/mod-token',
+        },
+        announcements,
+        features: featureState,
+      };
+      sendJsonWithEtag(req, res, payload, 'public, max-age=60');
+    } catch (error) {
+      console.error('Client launcher config error:', error);
+      res.status(500).json({error: 'Unable to load launcher configuration.', code: 'INTERNAL_ERROR', status: 500});
+    }
+  });
+
+  app.get(
+    '/api/v1/client/mod/bootstrap',
+    readRateLimit,
+    requireLauncherAuth,
+    async (req: LauncherAuthedRequest, res: Response) => {
+      try {
+        const auth = req.launcherAuth!;
+        const [snapshot, featureState] = await Promise.all([
+          getLauncherSnapshot(db, auth.minecraftUuid, config.appUrl),
+          getPublicFeatureState(db),
+        ]);
+        if (!snapshot) {
+          res.status(404).json({error: 'Player record not found.', code: 'NOT_FOUND', status: 404});
+          return;
+        }
+        res.setHeader('Cache-Control', 'private, max-age=15');
+        res.json({
+          minecraftUuid: snapshot.minecraftUuid,
+          username: snapshot.username,
+          mapleVerified: true,
+          tokenScope: auth.tokenScope,
+          scopes: auth.scopes,
+          maplePlus: {
+            active: snapshot.maplePlus,
+            tier: snapshot.entitlement.tier,
+            planId: snapshot.maplePlusPlanId,
+            expiresAtIso: snapshot.maplePlusExpiresAtIso,
+          },
+          badges: snapshot.badges.filter((b) => b.equipped),
+          equippedCosmetics: snapshot.cosmetics
+            .filter((c) => c.equipped)
+            .map((c) => ({
+              id: c.cosmeticId,
+              kind: c.kind,
+              name: c.name,
+              textureUrl: c.textureUrl,
+            })),
+          features: featureState,
+          syncedAtIso: snapshot.syncedAt,
+        });
+      } catch (error) {
+        console.error('Client mod bootstrap error:', error);
+        res.status(500).json({error: 'Unable to load mod bootstrap payload.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/client/mod/players/lookup',
+    modLookupRateLimit,
+    async (req: Request, res: Response) => {
+      try {
+        const launcherAuth = await resolveLauncherAccessToken(db, req.header('Authorization'));
+        const webSession = !launcherAuth
+          ? await resolveSession(db, req.cookies?.[SESSION_COOKIE_NAME] as string | undefined)
+          : null;
+        if (!launcherAuth && !webSession) {
+          res.status(401).json({
+            error: 'Valid Launcher or Mod Bearer token required.',
+            code: 'UNAUTHORIZED',
+            status: 401,
+          });
+          return;
+        }
+
+        const body = (req.body ?? {}) as {uuids?: unknown};
+        if (!Array.isArray(body.uuids)) {
+          res.status(400).json({error: 'uuids array is required.', code: 'VALIDATION_ERROR', status: 400});
+          return;
+        }
+        const result = await lookupVerifiedPlayersForMod(db, body.uuids);
+        res.json(result);
+      } catch (error) {
+        console.error('Client mod players lookup error:', error);
+        res.status(500).json({error: 'Unable to look up verified players.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+
+  // 5. Public PII-Free Player Profile (with ETag & Cache-Control)
+  app.get(
+    ['/api/v1/players/:uuidOrUsername/profile', '/api/v1/client/players/:uuidOrUsername/profile'],
+    publicProfileRateLimit,
+    async (req: Request, res: Response) => {
+      try {
+        const key = paramStr(req.params.uuidOrUsername);
+        const profile = await getPublicPlayerProfile(db, key);
+        if (!profile) {
+          res.status(404).json({
+            error: 'Player profile not found in Maple registry.',
+            code: 'PLAYER_NOT_FOUND',
+            status: 404,
+          });
+          return;
+        }
+        sendJsonWithEtag(req, res, profile, 'public, max-age=60');
+      } catch (error) {
+        console.error('Public player profile error:', error);
+        res.status(500).json({error: 'Unable to load public player profile.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+}

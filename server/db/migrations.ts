@@ -909,6 +909,14 @@ MIGRATION_REGISTRY.push(
       await ensureStoreCosmeticsAndFeatureFlagsSchema(tx);
     },
   },
+  {
+    version: '0020',
+    name: 'unified_entitlements_badges_client_api',
+    transactional: false,
+    run: async (tx) => {
+      await ensureUnifiedPlatformSchema(tx);
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -2814,6 +2822,445 @@ async function ensureStoreCosmeticsAndFeatureFlagsSchema(exec: SqlExecutor): Pro
         f.sortOrder,
         f.isBeta,
         f.isEnabled,
+        nowIso,
+      ],
+    );
+  }
+}
+
+export const SEEDED_MAPLE_BADGES: {
+  id: string;
+  name: string;
+  category: 'staff' | 'partner' | 'subscription' | 'purchasable' | 'earned';
+  colorHex: string;
+  colorToken: string;
+  iconKey: string;
+  description: string;
+  priority: number;
+  isPurchasable: number;
+  priceShards: number;
+  priceUsdCents: number;
+}[] = [
+  {
+    id: 'owner',
+    name: 'Owner',
+    category: 'staff',
+    colorHex: '#EF4444',
+    colorToken: 'red',
+    iconKey: 'crown',
+    description: 'Maple Client Founder & Owner.',
+    priority: 10,
+    isPurchasable: 0,
+    priceShards: 0,
+    priceUsdCents: 0,
+  },
+  {
+    id: 'manager',
+    name: 'Manager',
+    category: 'staff',
+    colorHex: '#EF4444',
+    colorToken: 'red',
+    iconKey: 'shield-alert',
+    description: 'Maple Client Operations Manager.',
+    priority: 20,
+    isPurchasable: 0,
+    priceShards: 0,
+    priceUsdCents: 0,
+  },
+  {
+    id: 'admin',
+    name: 'Admin',
+    category: 'staff',
+    colorHex: '#EF4444',
+    colorToken: 'red',
+    iconKey: 'shield',
+    description: 'Maple Client Platform Administrator.',
+    priority: 30,
+    isPurchasable: 0,
+    priceShards: 0,
+    priceUsdCents: 0,
+  },
+  {
+    id: 'developer',
+    name: 'Developer',
+    category: 'staff',
+    colorHex: '#3B82F6',
+    colorToken: 'blue',
+    iconKey: 'code',
+    description: 'Maple Client Core Engineer & Developer.',
+    priority: 40,
+    isPurchasable: 0,
+    priceShards: 0,
+    priceUsdCents: 0,
+  },
+  {
+    id: 'maple_team',
+    name: 'Maple Team',
+    category: 'staff',
+    colorHex: '#22C55E',
+    colorToken: 'green',
+    iconKey: 'leaf',
+    description: 'Official Maple Client Staff & Support Team.',
+    priority: 50,
+    isPurchasable: 0,
+    priceShards: 0,
+    priceUsdCents: 0,
+  },
+  {
+    id: 'creator_partner',
+    name: 'Creator Partner',
+    category: 'partner',
+    colorHex: '#A855F7',
+    colorToken: 'purple',
+    iconKey: 'video',
+    description: 'Official Maple Client Content Creator Partner.',
+    priority: 60,
+    isPurchasable: 0,
+    priceShards: 0,
+    priceUsdCents: 0,
+  },
+  {
+    id: 'server_partner',
+    name: 'Server Partner',
+    category: 'partner',
+    colorHex: '#F59E0B',
+    colorToken: 'amber',
+    iconKey: 'server',
+    description: 'Official Maple Client Partnered Server Representative.',
+    priority: 70,
+    isPurchasable: 0,
+    priceShards: 0,
+    priceUsdCents: 0,
+  },
+  {
+    id: 'maple_plus',
+    name: 'Maple+',
+    category: 'subscription',
+    colorHex: '#E25303',
+    colorToken: 'orange',
+    iconKey: 'sparkles',
+    description: 'Active Maple+ Subscriber.',
+    priority: 80,
+    isPurchasable: 0,
+    priceShards: 0,
+    priceUsdCents: 0,
+  },
+];
+
+async function ensureUnifiedPlatformSchema(exec: SqlExecutor): Promise<void> {
+  // 1. Unified Entitlement Grants Ledger (strictly separates paid Tebex vs admin grants)
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS minecraft_entitlement_grants (
+      id TEXT PRIMARY KEY,
+      minecraft_uuid TEXT NOT NULL,
+      entitlement_type TEXT NOT NULL CHECK (
+        entitlement_type IN ('maple_plus', 'cosmetic', 'cosmetic_bundle', 'badge', 'beta_access', 'creator_perk', 'partner_perk')
+      ),
+      item_key TEXT NOT NULL,
+      source TEXT NOT NULL CHECK (source IN ('tebex', 'admin_grant', 'shards_purchase', 'system_role', 'migration')),
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired', 'revoked')),
+      tebex_transaction_id TEXT,
+      tebex_package_id TEXT,
+      payment_record_id TEXT REFERENCES payment_records(id) ON DELETE SET NULL,
+      granted_by_user_id TEXT,
+      granted_at TEXT NOT NULL,
+      expires_at TEXT,
+      revoked_at TEXT,
+      revoked_by_user_id TEXT,
+      revoked_reason TEXT,
+      metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_mc_ent_grants_uuid_status ON minecraft_entitlement_grants(minecraft_uuid, status, entitlement_type)`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_mc_ent_grants_tebex_tx ON minecraft_entitlement_grants(tebex_transaction_id)`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_mc_ent_grants_payment_id ON minecraft_entitlement_grants(payment_record_id)`,
+  );
+
+  // 2. Badge Catalog & UUID-Bound Owned Badges
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS maple_badge_catalog (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL CHECK (category IN ('staff', 'partner', 'subscription', 'purchasable', 'earned')),
+      color_hex TEXT NOT NULL,
+      color_token TEXT NOT NULL,
+      icon_key TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      tebex_package_id TEXT,
+      price_shards INTEGER NOT NULL DEFAULT 0,
+      price_usd_cents INTEGER NOT NULL DEFAULT 0,
+      is_purchasable INTEGER NOT NULL DEFAULT 0,
+      is_public INTEGER NOT NULL DEFAULT 1,
+      priority INTEGER NOT NULL DEFAULT 100,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS minecraft_owned_badges (
+      id TEXT PRIMARY KEY,
+      minecraft_uuid TEXT NOT NULL,
+      badge_id TEXT NOT NULL REFERENCES maple_badge_catalog(id) ON DELETE CASCADE,
+      source TEXT NOT NULL CHECK (source IN ('tebex', 'admin_grant', 'shards_purchase', 'system_role', 'migration')),
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired', 'revoked')),
+      equipped INTEGER NOT NULL DEFAULT 1,
+      granted_by_user_id TEXT,
+      granted_at TEXT NOT NULL,
+      expires_at TEXT,
+      revoked_at TEXT,
+      revoked_by_user_id TEXT,
+      revoked_reason TEXT,
+      metadata_json TEXT NOT NULL DEFAULT '{}',
+      UNIQUE (minecraft_uuid, badge_id, source)
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_mc_owned_badges_uuid ON minecraft_owned_badges(minecraft_uuid, status)`,
+  );
+
+  // 3. Cosmetic Bundles
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS cosmetic_bundles (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      tebex_package_id TEXT,
+      price_shards INTEGER NOT NULL DEFAULT 0,
+      price_usd_cents INTEGER,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS cosmetic_bundle_items (
+      bundle_id TEXT NOT NULL REFERENCES cosmetic_bundles(id) ON DELETE CASCADE,
+      cosmetic_id TEXT NOT NULL,
+      PRIMARY KEY (bundle_id, cosmetic_id)
+    )`,
+  );
+
+  // 4. Launcher Announcements & Config
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS launcher_announcements (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      severity TEXT NOT NULL DEFAULT 'info' CHECK (severity IN ('info', 'warning', 'maintenance', 'release')),
+      cta_label TEXT,
+      cta_url TEXT,
+      min_version TEXT,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      starts_at TEXT,
+      ends_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+
+  // 5. Client PKCE Authorization Handoff Codes (for browser OAuth -> Launcher exchange)
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS client_pkce_codes (
+      code_hash TEXT PRIMARY KEY,
+      user_id TEXT,
+      minecraft_uuid TEXT NOT NULL,
+      code_challenge TEXT NOT NULL,
+      code_challenge_method TEXT NOT NULL DEFAULT 'S256',
+      redirect_uri TEXT NOT NULL,
+      device_label TEXT,
+      expires_at TEXT NOT NULL,
+      consumed_at TEXT,
+      created_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_client_pkce_codes_expires ON client_pkce_codes(expires_at)`,
+  );
+
+  // 6. Additive Scopes on launcher_sessions for least-privilege Mod tokens vs Launcher sessions
+  await ensureTableColumns(exec, 'launcher_sessions', [
+    {name: 'token_scope', ddl: `token_scope TEXT NOT NULL DEFAULT 'launcher'`},
+    {name: 'parent_session_id', ddl: `parent_session_id TEXT`},
+  ]);
+
+  // 7. Seed default role/partner/subscription badges idempotently
+  const nowIso = new Date().toISOString();
+  for (const b of SEEDED_MAPLE_BADGES) {
+    await exec.execute(
+      `INSERT INTO maple_badge_catalog (
+         id, name, category, color_hex, color_token, icon_key, description,
+         tebex_package_id, price_shards, price_usd_cents, is_purchasable,
+         is_public, priority, is_active, created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, $8, $9, $10, 1, $11, 1, $12, $12)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        b.id,
+        b.name,
+        b.category,
+        b.colorHex,
+        b.colorToken,
+        b.iconKey,
+        b.description,
+        b.priceShards,
+        b.priceUsdCents,
+        b.isPurchasable,
+        b.priority,
+        nowIso,
+      ],
+    );
+  }
+
+  // 8. Non-destructive idempotent backfill from existing subscriptions, entitlements & cosmetics
+  const subRows = await exec.queryAll<{
+    id: string;
+    minecraft_uuid: string;
+    plan_id: string;
+    tebex_recurring_reference: string | null;
+    latest_transaction_id: string | null;
+    initial_transaction_id: string | null;
+    payment_record_id: string | null;
+    status: string;
+    started_at: string;
+    current_period_end: string;
+    ended_at: string | null;
+  }>(
+    `SELECT id, minecraft_uuid, plan_id, tebex_recurring_reference, latest_transaction_id,
+            initial_transaction_id, payment_record_id, status, started_at, current_period_end, ended_at
+     FROM minecraft_maple_plus_subscriptions`,
+  );
+
+  const uuidsWithTebexPlus = new Set<string>();
+  for (const s of subRows) {
+    const mcUuid = s.minecraft_uuid.trim().toLowerCase().replace(/-/g, '');
+    if (s.status === 'active' || s.status === 'cancel_pending') {
+      uuidsWithTebexPlus.add(mcUuid);
+    }
+    const status =
+      s.status === 'active' || s.status === 'cancel_pending'
+        ? 'active'
+        : s.status === 'ended'
+          ? 'expired'
+          : 'revoked';
+    await exec.execute(
+      `INSERT INTO minecraft_entitlement_grants (
+         id, minecraft_uuid, entitlement_type, item_key, source, status,
+         tebex_transaction_id, tebex_package_id, payment_record_id,
+         granted_by_user_id, granted_at, expires_at, revoked_at, revoked_by_user_id,
+         revoked_reason, metadata_json, created_at, updated_at
+       ) VALUES ($1, $2, 'maple_plus', $3, 'tebex', $4, $5, NULL, $6, NULL, $7, $8, $9, NULL, $10, $11, $7, $12)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        `ent_mpsub_${s.id}`,
+        mcUuid,
+        `maple-plus-${s.plan_id}`,
+        status,
+        s.latest_transaction_id ?? s.initial_transaction_id,
+        s.payment_record_id,
+        s.started_at,
+        s.current_period_end,
+        status === 'revoked' ? (s.ended_at ?? nowIso) : null,
+        status === 'revoked' ? `tebex_${s.status}` : null,
+        JSON.stringify({subscriptionId: s.id, recurringReference: s.tebex_recurring_reference}),
+        nowIso,
+      ],
+    );
+  }
+
+  const entRows = await exec.queryAll<{
+    minecraft_uuid: string;
+    beta_access: number | boolean;
+    maple_plus: number | boolean;
+    maple_plus_plan_id: string | null;
+    maple_plus_expires_at: string | null;
+    created_at: string;
+  }>(
+    `SELECT minecraft_uuid, beta_access, maple_plus, maple_plus_plan_id, maple_plus_expires_at, created_at
+     FROM minecraft_entitlements`,
+  );
+
+  for (const e of entRows) {
+    const mcUuid = e.minecraft_uuid.trim().toLowerCase().replace(/-/g, '');
+    const isPlus = e.maple_plus === 1 || e.maple_plus === true;
+    if (isPlus && !uuidsWithTebexPlus.has(mcUuid)) {
+      await exec.execute(
+        `INSERT INTO minecraft_entitlement_grants (
+           id, minecraft_uuid, entitlement_type, item_key, source, status,
+           granted_at, expires_at, metadata_json, created_at, updated_at
+         ) VALUES ($1, $2, 'maple_plus', $3, 'admin_grant', 'active', $4, $5, $6, $4, $7)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          `ent_mpadm_${mcUuid}`,
+          mcUuid,
+          e.maple_plus_plan_id ? `maple-plus-${e.maple_plus_plan_id}` : 'maple-plus',
+          e.created_at || nowIso,
+          e.maple_plus_expires_at,
+          JSON.stringify({backfilledFrom: 'minecraft_entitlements'}),
+          nowIso,
+        ],
+      );
+    }
+    const isBeta = e.beta_access === 1 || e.beta_access === true;
+    if (isBeta) {
+      await exec.execute(
+        `INSERT INTO minecraft_entitlement_grants (
+           id, minecraft_uuid, entitlement_type, item_key, source, status,
+           granted_at, metadata_json, created_at, updated_at
+         ) VALUES ($1, $2, 'beta_access', 'beta_access', 'admin_grant', 'active', $3, $4, $3, $5)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          `ent_beta_${mcUuid}`,
+          mcUuid,
+          e.created_at || nowIso,
+          JSON.stringify({backfilledFrom: 'minecraft_entitlements'}),
+          nowIso,
+        ],
+      );
+    }
+  }
+
+  const ownedCosRows = await exec.queryAll<{
+    id: string;
+    minecraft_uuid: string;
+    cosmetic_id: string;
+    source_payment_id: string | null;
+    tebex_transaction_id: string | null;
+    status: string;
+    granted_at: string;
+    revoked_at: string | null;
+  }>(
+    `SELECT id, minecraft_uuid, cosmetic_id, source_payment_id, tebex_transaction_id, status, granted_at, revoked_at
+     FROM minecraft_owned_cosmetics`,
+  );
+  for (const c of ownedCosRows) {
+    const mcUuid = c.minecraft_uuid.trim().toLowerCase().replace(/-/g, '');
+    const src = c.tebex_transaction_id || c.source_payment_id ? 'tebex' : 'shards_purchase';
+    await exec.execute(
+      `INSERT INTO minecraft_entitlement_grants (
+         id, minecraft_uuid, entitlement_type, item_key, source, status,
+         tebex_transaction_id, payment_record_id, granted_at, revoked_at,
+         metadata_json, created_at, updated_at
+       ) VALUES ($1, $2, 'cosmetic', $3, $4, $5, $6, $7, $8, $9, $10, $8, $11)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        `ent_cos_${c.id}`,
+        mcUuid,
+        c.cosmetic_id,
+        src,
+        c.status === 'revoked' ? 'revoked' : 'active',
+        c.tebex_transaction_id,
+        c.source_payment_id,
+        c.granted_at || nowIso,
+        c.revoked_at,
+        JSON.stringify({ownedCosmeticId: c.id}),
         nowIso,
       ],
     );

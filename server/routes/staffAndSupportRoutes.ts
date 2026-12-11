@@ -10,10 +10,27 @@ import {
   type MapleUserRole,
 } from '../services/accountRepo.ts';
 import {
+  grantBadgeToPlayer,
+  listBadgeCatalog,
+  revokeAdminBadgeFromPlayer,
+  upsertBadgeCatalogItem,
+  type BadgeCategory,
+} from '../services/badgesRepo.ts';
+import {
   removeMapleDiscordRoles,
   syncMapleDiscordRoles,
   syncMapleDiscordRolesByMinecraftUuid,
 } from '../services/discordOAuth.ts';
+import {
+  getPlayerEntitlementSummary,
+  grantEntitlement,
+  listCosmeticBundles,
+  listLauncherAnnouncements,
+  revokeEntitlementById,
+  upsertCosmeticBundle,
+  upsertLauncherAnnouncement,
+  type EntitlementType,
+} from '../services/entitlementsRepo.ts';
 import {sendSupportReplyEmail, sendSupportTicketEmail} from '../services/mailer.ts';
 import {
   addPunishmentEvidence,
@@ -1527,4 +1544,366 @@ export function registerStaffAndSupportRoutes(
       res.status(500).json({error: 'Unable to record client punishment.'});
     }
   });
+
+  const requireAdminOnly = (req: AuthedRequest, res: Response, next: NextFunction): void => {
+    if (req.mapleSession?.account.role !== 'admin') {
+      res.status(403).json({
+        error: 'Administrator authorization required.',
+        code: 'ADMIN_REQUIRED',
+        status: 403,
+      });
+      return;
+    }
+    next();
+  };
+
+  // Unified Entitlements Admin Endpoints (isolates admin grants from paid Tebex entitlements)
+  app.get(
+    '/api/v1/staff/entitlements/:uuid',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const summary = await getPlayerEntitlementSummary(db, paramStr(req.params.uuid));
+        if (!summary) {
+          res.status(400).json({error: 'Invalid Minecraft UUID.', code: 'INVALID_UUID', status: 400});
+          return;
+        }
+        res.json(summary);
+      } catch (error) {
+        console.error('Staff entitlements fetch error:', error);
+        res.status(500).json({error: 'Unable to load player entitlements.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/entitlements/grant',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    requireAdminOnly,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {
+          minecraftUuid?: unknown;
+          entitlementType?: unknown;
+          itemKey?: unknown;
+          expiresAtIso?: unknown;
+          reason?: unknown;
+        };
+        const allowedTypes: EntitlementType[] = [
+          'maple_plus',
+          'cosmetic',
+          'cosmetic_bundle',
+          'badge',
+          'beta_access',
+          'creator_perk',
+          'partner_perk',
+        ];
+        const mcUuid = typeof body.minecraftUuid === 'string' ? body.minecraftUuid : '';
+        const entType =
+          typeof body.entitlementType === 'string' &&
+          allowedTypes.includes(body.entitlementType as EntitlementType)
+            ? (body.entitlementType as EntitlementType)
+            : null;
+        const itemKey = typeof body.itemKey === 'string' ? body.itemKey.trim() : '';
+
+        if (!mcUuid.trim() || !entType || !itemKey) {
+          res.status(400).json({
+            error: 'minecraftUuid, valid entitlementType, and itemKey are required.',
+            code: 'VALIDATION_ERROR',
+            status: 400,
+          });
+          return;
+        }
+
+        const grant = await db.transaction((tx) =>
+          grantEntitlement(tx, {
+            minecraftUuid: mcUuid,
+            entitlementType: entType,
+            itemKey,
+            source: 'admin_grant',
+            grantedByUserId: req.mapleSession!.userId,
+            expiresAtIso:
+              typeof body.expiresAtIso === 'string' && body.expiresAtIso.trim()
+                ? body.expiresAtIso.trim()
+                : null,
+            metadata: {
+              reason: typeof body.reason === 'string' ? body.reason.trim() : null,
+              grantedByHandle: req.mapleSession!.account.handle,
+            },
+          }),
+        );
+        const summary = await getPlayerEntitlementSummary(db, grant.minecraftUuid);
+        res.status(201).json({entitlement: grant, summary});
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unable to grant entitlement.';
+        res.status(400).json({error: msg, code: 'GRANT_FAILED', status: 400});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/entitlements/:grantId/revoke',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    requireAdminOnly,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {reason?: unknown};
+        const result = await db.transaction((tx) =>
+          revokeEntitlementById(tx, {
+            grantId: paramStr(req.params.grantId),
+            revokedByUserId: req.mapleSession!.userId,
+            reason: typeof body.reason === 'string' ? body.reason : undefined,
+            allowPaidRevoke: false,
+          }),
+        );
+        if (!result.ok) {
+          res.status(result.status).json({
+            error: result.error,
+            code: result.code,
+            status: result.status,
+          });
+          return;
+        }
+        const summary = await getPlayerEntitlementSummary(db, result.entitlement.minecraftUuid);
+        res.json({entitlement: result.entitlement, summary});
+      } catch (error) {
+        console.error('Staff entitlement revoke error:', error);
+        res.status(500).json({error: 'Unable to revoke entitlement.'});
+      }
+    },
+  );
+
+  // Badges Catalog & Assignment Endpoints
+  app.get(
+    '/api/v1/staff/badges',
+    requireSession,
+    requireStaff,
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        const badges = await listBadgeCatalog(db, {includeInactive: true});
+        res.json({badges});
+      } catch (error) {
+        console.error('Staff badges list error:', error);
+        res.status(500).json({error: 'Unable to load badge catalog.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/badges/catalog',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    requireAdminOnly,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const categories: BadgeCategory[] = ['staff', 'partner', 'subscription', 'purchasable', 'earned'];
+        const category =
+          typeof body.category === 'string' && categories.includes(body.category as BadgeCategory)
+            ? (body.category as BadgeCategory)
+            : 'earned';
+        const result = await upsertBadgeCatalogItem(db, {
+          id: typeof body.id === 'string' ? body.id : '',
+          name: typeof body.name === 'string' ? body.name : '',
+          category,
+          colorHex: typeof body.colorHex === 'string' ? body.colorHex : '#22C55E',
+          colorToken: typeof body.colorToken === 'string' ? body.colorToken : 'green',
+          iconKey: typeof body.iconKey === 'string' ? body.iconKey : undefined,
+          description: typeof body.description === 'string' ? body.description : undefined,
+          tebexPackageId: typeof body.tebexPackageId === 'string' ? body.tebexPackageId : null,
+          priceShards: body.priceShards !== undefined ? Number(body.priceShards) : undefined,
+          priceUsdCents: body.priceUsdCents !== undefined ? Number(body.priceUsdCents) : undefined,
+          isPurchasable: body.isPurchasable === true,
+          isPublic: body.isPublic !== false,
+          priority: body.priority !== undefined ? Number(body.priority) : undefined,
+          isActive: body.isActive !== false,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.status(201).json({badge: result.badge});
+      } catch (error) {
+        console.error('Staff upsert badge catalog error:', error);
+        res.status(500).json({error: 'Unable to save badge.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/badges/grant',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    requireAdminOnly,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {
+          minecraftUuid?: unknown;
+          badgeId?: unknown;
+          expiresAtIso?: unknown;
+          reason?: unknown;
+        };
+        const result = await grantBadgeToPlayer(db, {
+          minecraftUuid: typeof body.minecraftUuid === 'string' ? body.minecraftUuid : '',
+          badgeId: typeof body.badgeId === 'string' ? body.badgeId : '',
+          source: 'admin_grant',
+          grantedByUserId: req.mapleSession!.userId,
+          expiresAtIso: typeof body.expiresAtIso === 'string' ? body.expiresAtIso : null,
+          reason: typeof body.reason === 'string' ? body.reason : null,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.status(201).json({ok: true, badge: result.badge});
+      } catch (error) {
+        console.error('Staff grant badge error:', error);
+        res.status(500).json({error: 'Unable to grant badge.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/badges/revoke',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    requireAdminOnly,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {
+          minecraftUuid?: unknown;
+          badgeId?: unknown;
+          reason?: unknown;
+        };
+        const mcUuid = typeof body.minecraftUuid === 'string' ? body.minecraftUuid : '';
+        const badgeId = typeof body.badgeId === 'string' ? body.badgeId : '';
+        if (!mcUuid.trim() || !badgeId.trim()) {
+          res.status(400).json({error: 'minecraftUuid and badgeId are required.'});
+          return;
+        }
+        const resRevoke = await revokeAdminBadgeFromPlayer(db, {
+          minecraftUuid: mcUuid,
+          badgeId,
+          revokedByUserId: req.mapleSession!.userId,
+          reason: typeof body.reason === 'string' ? body.reason : undefined,
+        });
+        res.json({ok: true, ...resRevoke});
+      } catch (error) {
+        console.error('Staff revoke badge error:', error);
+        res.status(500).json({error: 'Unable to revoke badge.'});
+      }
+    },
+  );
+
+  // Cosmetic Bundles Management
+  app.get(
+    '/api/v1/staff/cosmetic-bundles',
+    requireSession,
+    requireStaff,
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        const bundles = await listCosmeticBundles(db, {includeInactive: true});
+        res.json({bundles});
+      } catch (error) {
+        console.error('Staff cosmetic bundles list error:', error);
+        res.status(500).json({error: 'Unable to load cosmetic bundles.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/cosmetic-bundles',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    requireAdminOnly,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const result = await upsertCosmeticBundle(db, {
+          id: typeof body.id === 'string' ? body.id : undefined,
+          name: typeof body.name === 'string' ? body.name : '',
+          description: typeof body.description === 'string' ? body.description : undefined,
+          tebexPackageId: typeof body.tebexPackageId === 'string' ? body.tebexPackageId : null,
+          priceShards: body.priceShards !== undefined ? Number(body.priceShards) : undefined,
+          priceUsdCents:
+            body.priceUsdCents === null || body.priceUsdCents === undefined || body.priceUsdCents === ''
+              ? null
+              : Number(body.priceUsdCents),
+          cosmeticIds: Array.isArray(body.cosmeticIds)
+            ? body.cosmeticIds.filter((c): c is string => typeof c === 'string')
+            : [],
+          isActive: body.isActive !== false,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.status(201).json({bundle: result.bundle});
+      } catch (error) {
+        console.error('Staff save cosmetic bundle error:', error);
+        res.status(500).json({error: 'Unable to save cosmetic bundle.'});
+      }
+    },
+  );
+
+  // Launcher Announcements Management
+  app.get(
+    '/api/v1/staff/launcher-announcements',
+    requireSession,
+    requireStaff,
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        const announcements = await listLauncherAnnouncements(db, {includeInactive: true});
+        res.json({announcements});
+      } catch (error) {
+        console.error('Staff launcher announcements list error:', error);
+        res.status(500).json({error: 'Unable to load launcher announcements.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/launcher-announcements',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    requireAdminOnly,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const result = await upsertLauncherAnnouncement(db, {
+          id: typeof body.id === 'string' ? body.id : undefined,
+          title: typeof body.title === 'string' ? body.title : '',
+          body: typeof body.body === 'string' ? body.body : '',
+          severity:
+            body.severity === 'warning' || body.severity === 'maintenance' || body.severity === 'release'
+              ? body.severity
+              : 'info',
+          ctaLabel: typeof body.ctaLabel === 'string' ? body.ctaLabel : null,
+          ctaUrl: typeof body.ctaUrl === 'string' ? body.ctaUrl : null,
+          minVersion: typeof body.minVersion === 'string' ? body.minVersion : null,
+          isActive: body.isActive !== false,
+          startsAtIso: typeof body.startsAtIso === 'string' ? body.startsAtIso : null,
+          endsAtIso: typeof body.endsAtIso === 'string' ? body.endsAtIso : null,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.status(201).json({announcement: result.announcement});
+      } catch (error) {
+        console.error('Staff launcher announcement save error:', error);
+        res.status(500).json({error: 'Unable to save launcher announcement.'});
+      }
+    },
+  );
 }

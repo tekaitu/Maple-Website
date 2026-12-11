@@ -11,11 +11,18 @@ import {
 } from './accountRepo.ts';
 import {normalizeMinecraftUuid, verifyMinecraftAccessTokenWithMojang} from './minecraftOAuth.ts';
 import {listPunishmentsByMinecraftUuid, type PunishmentRecordDto} from './punishmentsRepo.ts';
+import {resolveBadgesForMinecraftUuid, type PlayerBadgeDto} from './badgesRepo.ts';
 import type {StaffPaymentRecord} from './staffRepo.ts';
 import {generateRandomToken, sha256Hex} from '../utils/crypto.ts';
 
 export const LAUNCHER_ACCESS_TOKEN_TTL_MS = 15 * 60 * 1000;
+export const MOD_ACCESS_TOKEN_TTL_MS = 15 * 60 * 1000;
 export const LAUNCHER_REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const PKCE_CODE_TTL_MS = 5 * 60 * 1000;
+
+export type ClientTokenScope = 'launcher' | 'mod';
+export const LAUNCHER_SCOPES = ['launcher:read', 'launcher:write', 'mod:read'] as const;
+export const MOD_SCOPES = ['mod:read'] as const;
 
 export interface LauncherAuthContext {
   sessionId: string;
@@ -24,6 +31,8 @@ export interface LauncherAuthContext {
   minecraftUsername: string;
   linkedUserId: string | null;
   linkedAccountCompleted: boolean;
+  tokenScope: ClientTokenScope;
+  scopes: string[];
 }
 
 export interface LauncherSyncedSettings {
@@ -75,6 +84,7 @@ export interface LauncherSnapshotDto {
   shardsBalance: number;
   pendingShardsBalance: number;
   cosmetics: LauncherCosmeticItem[];
+  badges: PlayerBadgeDto[];
   syncedSettings: LauncherSyncedSettings | null;
   optionalMapleAccount: {
     linked: boolean;
@@ -105,12 +115,25 @@ export interface ModVerifiedPlayerInfo {
   mapleVerified: boolean;
   maplePlusActive: boolean;
   maplePlusPlanId: MaplePlusPlanId | null;
+  badges: PlayerBadgeDto[];
   equippedCosmetics: {
     id: string;
     kind: string;
     name: string;
     textureUrl: string | null;
   }[];
+}
+
+export interface ClientSessionInfoDto {
+  id: string;
+  familyId: string;
+  tokenScope: ClientTokenScope;
+  deviceLabel: string;
+  createdAtIso: string;
+  lastSeenAtIso: string;
+  accessExpiresAtIso: string;
+  refreshExpiresAtIso: string;
+  current: boolean;
 }
 
 interface LauncherSessionRow extends Record<string, unknown> {
@@ -128,6 +151,8 @@ interface LauncherSessionRow extends Record<string, unknown> {
   revoke_reason: string | null;
   device_label: string | null;
   ip_address: string | null;
+  token_scope?: string | null;
+  parent_session_id?: string | null;
   created_at: string;
   last_seen_at: string;
 }
@@ -152,6 +177,10 @@ function toBool(v: unknown): boolean {
 
 function createLauncherAccessToken(): string {
   return `mpl_la_${generateRandomToken(32)}`;
+}
+
+function createModAccessToken(): string {
+  return `mpl_md_${generateRandomToken(32)}`;
 }
 
 function createLauncherRefreshToken(): string {
@@ -307,6 +336,10 @@ export async function getLauncherSnapshot(
   const maplePlusActive = isMaplePlusActive(ent.maple_plus_expires_at, ent.maple_plus);
   const maplePlusPlanId = maplePlusActive ? normalizeMaplePlusPlanId(ent.maple_plus_plan_id) : null;
   const maplePlusExpiresAtIso = maplePlusActive ? ent.maple_plus_expires_at ?? null : null;
+  const badges = await resolveBadgesForMinecraftUuid(db, normalizedUuid, {
+    linkedRole: linkedRow?.role ?? null,
+    maplePlusActive,
+  });
   const username = ent.current_username || linkedRow?.current_username || normalizedUuid;
   const skinUrl =
     ent.skin_url ||
@@ -356,6 +389,7 @@ export async function getLauncherSnapshot(
       textureUrl: c.texture_url ?? null,
       grantedAtIso: c.granted_at,
     })),
+    badges,
     syncedSettings: parseSyncedSettings(ent.synced_settings_json),
     optionalMapleAccount: {
       linked: Boolean(linkedRow?.user_id),
@@ -692,29 +726,40 @@ export async function revokeLauncherSession(
   const nowIso = new Date().toISOString();
   let revokedCount = 0;
 
-  if (params.accessToken && params.accessToken.trim().startsWith('mpl_la_')) {
-    const accessHash = sha256Hex(params.accessToken.trim());
-    const row = await db.queryOne<{id: string; family_id: string; minecraft_uuid: string}>(
-      `SELECT id, family_id, minecraft_uuid FROM launcher_sessions WHERE access_token_hash = $1 LIMIT 1`,
-      [accessHash],
-    );
-    if (row) {
-      if (params.revokeAllForUuid) {
-        const res = await db.execute(
-          `UPDATE launcher_sessions
-           SET revoked_at = $1, revoke_reason = 'user_revoked_all'
-           WHERE minecraft_uuid = $2 AND revoked_at IS NULL`,
-          [nowIso, row.minecraft_uuid],
-        );
-        revokedCount += res.rowCount;
-      } else {
-        const res = await db.execute(
-          `UPDATE launcher_sessions
-           SET revoked_at = $1, revoke_reason = 'user_revoked'
-           WHERE family_id = $2 AND revoked_at IS NULL`,
-          [nowIso, row.family_id],
-        );
-        revokedCount += res.rowCount;
+  if (params.accessToken) {
+    const trimmedAccess = params.accessToken.trim();
+    if (trimmedAccess.startsWith('mpl_la_') || trimmedAccess.startsWith('mpl_md_')) {
+      const accessHash = sha256Hex(trimmedAccess);
+      const row = await db.queryOne<{id: string; family_id: string; minecraft_uuid: string; token_scope?: string | null}>(
+        `SELECT id, family_id, minecraft_uuid, token_scope FROM launcher_sessions WHERE access_token_hash = $1 LIMIT 1`,
+        [accessHash],
+      );
+      if (row) {
+        if (params.revokeAllForUuid) {
+          const res = await db.execute(
+            `UPDATE launcher_sessions
+             SET revoked_at = $1, revoke_reason = 'user_revoked_all'
+             WHERE minecraft_uuid = $2 AND revoked_at IS NULL`,
+            [nowIso, row.minecraft_uuid],
+          );
+          revokedCount += res.rowCount;
+        } else if (row.token_scope === 'mod' || trimmedAccess.startsWith('mpl_md_')) {
+          const res = await db.execute(
+            `UPDATE launcher_sessions
+             SET revoked_at = $1, revoke_reason = 'user_revoked'
+             WHERE id = $2 AND revoked_at IS NULL`,
+            [nowIso, row.id],
+          );
+          revokedCount += res.rowCount;
+        } else {
+          const res = await db.execute(
+            `UPDATE launcher_sessions
+             SET revoked_at = $1, revoke_reason = 'user_revoked'
+             WHERE (family_id = $2 OR parent_session_id = $3) AND revoked_at IS NULL`,
+            [nowIso, row.family_id, row.id],
+          );
+          revokedCount += res.rowCount;
+        }
       }
     }
   }
@@ -739,6 +784,433 @@ export async function revokeLauncherSession(
   return {revokedCount};
 }
 
+export async function mintModTokenFromLauncherSession(
+  db: MapleDatabase,
+  params: {
+    launcherAuth: LauncherAuthContext;
+    deviceLabel?: string;
+    ipAddress?: string | null;
+  },
+): Promise<
+  | {
+      ok: true;
+      accessToken: string;
+      tokenType: 'Bearer';
+      scope: 'mod';
+      scopes: string[];
+      accessExpiresAtIso: string;
+      minecraftUuid: string;
+      minecraftUsername: string;
+    }
+  | {ok: false; status: number; code: string; error: string}
+> {
+  if (params.launcherAuth.tokenScope !== 'launcher') {
+    return {
+      ok: false,
+      status: 403,
+      code: 'INSUFFICIENT_SCOPE',
+      error: 'Only a Launcher session token can mint a scoped Mod token.',
+    };
+  }
+
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const expiresIso = new Date(nowMs + MOD_ACCESS_TOKEN_TTL_MS).toISOString();
+  const modToken = createModAccessToken();
+  const modSessionId = `lmd_${crypto.randomUUID().replace(/-/g, '')}`;
+  const cleanDevice = params.deviceLabel?.trim().slice(0, 80) || 'Maple Fabric Mod';
+
+  await db.transaction(async (tx) => {
+    await tx.execute(
+      `INSERT INTO launcher_sessions (
+        id, family_id, minecraft_uuid, minecraft_username, user_id,
+        access_token_hash, refresh_token_hash,
+        access_expires_at, refresh_expires_at, rotated_from_id,
+        revoked_at, revoke_reason, device_label, ip_address,
+        token_scope, parent_session_id, created_at, last_seen_at
+      ) VALUES (
+        $1, $2, $3, $4, $5,
+        $6, $7,
+        $8, $8, NULL,
+        NULL, NULL, $9, $10,
+        'mod', $11, $12, $12
+      )`,
+      [
+        modSessionId,
+        params.launcherAuth.familyId,
+        params.launcherAuth.minecraftUuid,
+        params.launcherAuth.minecraftUsername,
+        params.launcherAuth.linkedUserId,
+        sha256Hex(modToken),
+        sha256Hex(`mod_no_refresh_${modSessionId}`),
+        expiresIso,
+        cleanDevice,
+        params.ipAddress ?? null,
+        params.launcherAuth.sessionId,
+        nowIso,
+      ],
+    );
+
+    await logIdentityOwnershipAudit(tx, {
+      eventType: 'mod_token_minted',
+      userId: params.launcherAuth.linkedUserId,
+      minecraftUuid: params.launcherAuth.minecraftUuid,
+      username: params.launcherAuth.minecraftUsername,
+      details: {
+        modSessionId,
+        parentSessionId: params.launcherAuth.sessionId,
+        scope: 'mod',
+      },
+    });
+  });
+
+  return {
+    ok: true,
+    accessToken: modToken,
+    tokenType: 'Bearer',
+    scope: 'mod',
+    scopes: [...MOD_SCOPES],
+    accessExpiresAtIso: expiresIso,
+    minecraftUuid: params.launcherAuth.minecraftUuid,
+    minecraftUsername: params.launcherAuth.minecraftUsername,
+  };
+}
+
+export async function listLauncherSessions(
+  db: MapleDatabase,
+  minecraftUuid: string,
+  currentSessionId?: string,
+): Promise<ClientSessionInfoDto[]> {
+  const normUuid = normalizeMinecraftUuid(minecraftUuid);
+  const nowIso = new Date().toISOString();
+  const rows = await db.queryAll<LauncherSessionRow>(
+    `SELECT id, family_id, token_scope, device_label, created_at, last_seen_at,
+            access_expires_at, refresh_expires_at
+     FROM launcher_sessions
+     WHERE minecraft_uuid = $1 AND revoked_at IS NULL AND refresh_expires_at > $2
+     ORDER BY last_seen_at DESC`,
+    [normUuid, nowIso],
+  );
+
+  return rows.map((r) => ({
+    id: r.id,
+    familyId: r.family_id,
+    tokenScope: r.token_scope === 'mod' ? 'mod' : 'launcher',
+    deviceLabel: r.device_label || 'Maple Launcher',
+    createdAtIso: r.created_at,
+    lastSeenAtIso: r.last_seen_at,
+    accessExpiresAtIso: r.access_expires_at,
+    refreshExpiresAtIso: r.refresh_expires_at,
+    current: Boolean(currentSessionId && r.id === currentSessionId),
+  }));
+}
+
+export async function revokeLauncherSessionById(
+  db: MapleDatabase,
+  minecraftUuid: string,
+  sessionId: string,
+): Promise<{ok: true; revokedCount: number} | {ok: false; status: number; code: string; error: string}> {
+  const normUuid = normalizeMinecraftUuid(minecraftUuid);
+  const target = await db.queryOne<{id: string; family_id: string; token_scope?: string | null}>(
+    `SELECT id, family_id, token_scope FROM launcher_sessions WHERE id = $1 AND minecraft_uuid = $2 LIMIT 1`,
+    [sessionId.trim(), normUuid],
+  );
+  if (!target) {
+    return {ok: false, status: 404, code: 'SESSION_NOT_FOUND', error: 'Client session not found.'};
+  }
+  const nowIso = new Date().toISOString();
+  const res =
+    target.token_scope === 'mod'
+      ? await db.execute(
+          `UPDATE launcher_sessions SET revoked_at = $1, revoke_reason = 'user_revoked_session' WHERE id = $2 AND revoked_at IS NULL`,
+          [nowIso, target.id],
+        )
+      : await db.execute(
+          `UPDATE launcher_sessions SET revoked_at = $1, revoke_reason = 'user_revoked_session' WHERE (family_id = $2 OR parent_session_id = $3) AND revoked_at IS NULL`,
+          [nowIso, target.family_id, target.id],
+        );
+  return {ok: true, revokedCount: res.rowCount};
+}
+
+export function isSafeLauncherRedirectUri(rawUri: string): boolean {
+  try {
+    const parsed = new URL(rawUri.trim());
+    if (parsed.protocol === 'maple:' || parsed.protocol === 'mapleclient:') {
+      return true;
+    }
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export async function createPkceAuthorizationCode(
+  db: MapleDatabase,
+  params: {
+    userId: string;
+    codeChallenge: string;
+    codeChallengeMethod: string;
+    redirectUri: string;
+    deviceLabel?: string;
+  },
+): Promise<
+  | {
+      ok: true;
+      code: string;
+      expiresAtIso: string;
+      redirectUri: string;
+      minecraftUuid: string;
+      username: string;
+    }
+  | {ok: false; status: number; code: string; error: string}
+> {
+  if (params.codeChallengeMethod !== 'S256') {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_PKCE_METHOD',
+      error: 'Only S256 PKCE codeChallengeMethod is supported.',
+    };
+  }
+  const challenge = params.codeChallenge.trim();
+  if (!/^[A-Za-z0-9_-]{43,128}$/.test(challenge)) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_PKCE_CHALLENGE',
+      error: 'Invalid PKCE codeChallenge format (expected base64url SHA-256 digest).',
+    };
+  }
+  if (!isSafeLauncherRedirectUri(params.redirectUri)) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_REDIRECT_URI',
+      error: 'redirectUri must use localhost/127.0.0.1 loopback or maple:// / mapleclient:// custom scheme.',
+    };
+  }
+
+  const mcRow = await db.queryOne<{
+    minecraft_uuid: string;
+    current_username: string;
+    account_status: string;
+  }>(
+    `SELECT lmi.minecraft_uuid, lmi.current_username, u.account_status
+     FROM linked_minecraft_identities lmi
+     JOIN maple_users u ON u.id = lmi.user_id
+     WHERE lmi.user_id = $1 AND lmi.ownership_verified = 1
+     LIMIT 1`,
+    [params.userId],
+  );
+  if (!mcRow) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'MINECRAFT_VERIFICATION_REQUIRED',
+      error: 'Link and verify your Minecraft: Java Edition account via Microsoft before authorizing the Launcher.',
+    };
+  }
+  if (mcRow.account_status !== 'active') {
+    return {
+      ok: false,
+      status: 403,
+      code: 'ACCOUNT_RESTRICTED',
+      error: `Your Maple Account is ${mcRow.account_status}.`,
+    };
+  }
+
+  const code = `mpl_pk_${generateRandomToken(24)}`;
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const expiresAtIso = new Date(nowMs + PKCE_CODE_TTL_MS).toISOString();
+  const normUuid = normalizeMinecraftUuid(mcRow.minecraft_uuid);
+
+  await db.execute(
+    `INSERT INTO client_pkce_codes (
+       code_hash, user_id, minecraft_uuid, code_challenge, code_challenge_method,
+       redirect_uri, device_label, expires_at, consumed_at, created_at
+     ) VALUES ($1, $2, $3, $4, 'S256', $5, $6, $7, NULL, $8)`,
+    [
+      sha256Hex(code),
+      params.userId,
+      normUuid,
+      challenge,
+      params.redirectUri.trim(),
+      params.deviceLabel?.trim().slice(0, 80) || 'Maple Launcher',
+      expiresAtIso,
+      nowIso,
+    ],
+  );
+
+  return {
+    ok: true,
+    code,
+    expiresAtIso,
+    redirectUri: params.redirectUri.trim(),
+    minecraftUuid: normUuid,
+    username: mcRow.current_username,
+  };
+}
+
+export async function exchangePkceAuthorizationCode(
+  db: MapleDatabase,
+  params: {
+    code: string;
+    codeVerifier: string;
+    redirectUri: string;
+    deviceLabel?: string;
+    ipAddress?: string | null;
+    websiteUrl: string;
+  },
+): Promise<
+  | {
+      ok: true;
+      accessToken: string;
+      refreshToken: string;
+      accessExpiresAtIso: string;
+      refreshExpiresAtIso: string;
+      tokenType: 'Bearer';
+      snapshot: LauncherSnapshotDto;
+    }
+  | {ok: false; status: number; code: string; error: string}
+> {
+  const rawCode = params.code.trim();
+  const verifier = params.codeVerifier.trim();
+  if (!rawCode.startsWith('mpl_pk_') || verifier.length < 43 || verifier.length > 128) {
+    return {ok: false, status: 400, code: 'INVALID_PKCE_REQUEST', error: 'Invalid authorization code or codeVerifier.'};
+  }
+
+  const codeHash = sha256Hex(rawCode);
+  const row = await db.queryOne<{
+    code_hash: string;
+    user_id: string | null;
+    minecraft_uuid: string;
+    code_challenge: string;
+    redirect_uri: string;
+    device_label: string | null;
+    expires_at: string;
+    consumed_at: string | null;
+  }>(`SELECT * FROM client_pkce_codes WHERE code_hash = $1`, [codeHash]);
+
+  if (!row) {
+    return {ok: false, status: 401, code: 'INVALID_PKCE_CODE', error: 'Authorization code not recognized.'};
+  }
+  if (row.consumed_at) {
+    return {ok: false, status: 401, code: 'PKCE_CODE_ALREADY_USED', error: 'Authorization code has already been used.'};
+  }
+  if (Date.parse(row.expires_at) <= Date.now()) {
+    return {ok: false, status: 401, code: 'PKCE_CODE_EXPIRED', error: 'Authorization code has expired.'};
+  }
+  if (row.redirect_uri !== params.redirectUri.trim()) {
+    return {ok: false, status: 401, code: 'PKCE_REDIRECT_MISMATCH', error: 'redirectUri does not match authorization request.'};
+  }
+
+  const derivedChallenge = crypto.createHash('sha256').update(verifier, 'utf8').digest('base64url');
+  const bufExpected = Buffer.from(row.code_challenge, 'utf8');
+  const bufActual = Buffer.from(derivedChallenge, 'utf8');
+  if (bufExpected.length !== bufActual.length || !crypto.timingSafeEqual(bufExpected, bufActual)) {
+    return {ok: false, status: 401, code: 'PKCE_VERIFIER_MISMATCH', error: 'PKCE codeVerifier check failed.'};
+  }
+
+  const mcUuid = normalizeMinecraftUuid(row.minecraft_uuid);
+  const linkedCheck = await resolveLinkedActiveMapleUserForUuid(db, mcUuid);
+  if (!linkedCheck.ok) {
+    return {ok: false, status: linkedCheck.status, code: 'ACCOUNT_RESTRICTED', error: linkedCheck.error};
+  }
+
+  const entRow = await db.queryOne<{current_username: string | null}>(
+    `SELECT current_username FROM minecraft_entitlements WHERE minecraft_uuid = $1`,
+    [mcUuid],
+  );
+  const username = entRow?.current_username || linkedCheck.handle || mcUuid.slice(0, 12);
+
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const accessExpiresAtIso = new Date(nowMs + LAUNCHER_ACCESS_TOKEN_TTL_MS).toISOString();
+  const refreshExpiresAtIso = new Date(nowMs + LAUNCHER_REFRESH_TOKEN_TTL_MS).toISOString();
+  const accessToken = createLauncherAccessToken();
+  const refreshToken = createLauncherRefreshToken();
+  const sessionId = `lch_${crypto.randomUUID().replace(/-/g, '')}`;
+  const familyId = `lfam_${crypto.randomUUID().replace(/-/g, '')}`;
+  const cleanDevice = params.deviceLabel?.trim().slice(0, 80) || row.device_label || 'Maple Launcher';
+
+  let raceLost = false;
+  await db.transaction(async (tx) => {
+    const upd = await tx.execute(
+      `UPDATE client_pkce_codes SET consumed_at = $1 WHERE code_hash = $2 AND consumed_at IS NULL`,
+      [nowIso, codeHash],
+    );
+    if (upd.rowCount !== 1) {
+      raceLost = true;
+      return;
+    }
+
+    await ensureMinecraftEntitlementRow(tx, {minecraftUuid: mcUuid});
+    await tx.execute(
+      `INSERT INTO launcher_sessions (
+        id, family_id, minecraft_uuid, minecraft_username, user_id,
+        access_token_hash, refresh_token_hash,
+        access_expires_at, refresh_expires_at, rotated_from_id,
+        revoked_at, revoke_reason, device_label, ip_address,
+        token_scope, created_at, last_seen_at
+      ) VALUES (
+        $1, $2, $3, $4, $5,
+        $6, $7,
+        $8, $9, NULL,
+        NULL, NULL, $10, $11,
+        'launcher', $12, $12
+      )`,
+      [
+        sessionId,
+        familyId,
+        mcUuid,
+        username,
+        linkedCheck.userId,
+        sha256Hex(accessToken),
+        sha256Hex(refreshToken),
+        accessExpiresAtIso,
+        refreshExpiresAtIso,
+        cleanDevice,
+        params.ipAddress ?? null,
+        nowIso,
+      ],
+    );
+
+    await logIdentityOwnershipAudit(tx, {
+      eventType: 'launcher_pkce_exchanged',
+      userId: linkedCheck.userId,
+      minecraftUuid: mcUuid,
+      username,
+      details: {sessionId, familyId, deviceLabel: cleanDevice},
+    });
+  });
+
+  if (raceLost) {
+    return {ok: false, status: 401, code: 'PKCE_CODE_ALREADY_USED', error: 'Authorization code has already been used.'};
+  }
+
+  const snapshot = await getLauncherSnapshot(db, mcUuid, params.websiteUrl);
+  if (!snapshot) {
+    return {ok: false, status: 500, code: 'INTERNAL_ERROR', error: 'Failed to load launcher entitlement snapshot.'};
+  }
+
+  return {
+    ok: true,
+    accessToken,
+    refreshToken,
+    accessExpiresAtIso,
+    refreshExpiresAtIso,
+    tokenType: 'Bearer',
+    snapshot,
+  };
+}
+
 export async function resolveLauncherAccessToken(
   db: MapleDatabase,
   authHeader: string | undefined,
@@ -746,7 +1218,7 @@ export async function resolveLauncherAccessToken(
   if (!authHeader) return null;
   const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
   const rawToken = match?.[1]?.trim() ?? '';
-  if (!rawToken.startsWith('mpl_la_')) {
+  if (!rawToken.startsWith('mpl_la_') && !rawToken.startsWith('mpl_md_')) {
     return null;
   }
 
@@ -759,6 +1231,18 @@ export async function resolveLauncherAccessToken(
   }
   if (Date.parse(row.access_expires_at) <= Date.now()) {
     return null;
+  }
+
+  const tokenScope: ClientTokenScope =
+    row.token_scope === 'mod' || rawToken.startsWith('mpl_md_') ? 'mod' : 'launcher';
+  if (tokenScope === 'mod' && row.parent_session_id) {
+    const parent = await db.queryOne<{revoked_at: string | null}>(
+      `SELECT revoked_at FROM launcher_sessions WHERE id = $1 LIMIT 1`,
+      [row.parent_session_id],
+    );
+    if (parent?.revoked_at) {
+      return null;
+    }
   }
 
   const linkedCheck = await resolveLinkedActiveMapleUserForUuid(db, row.minecraft_uuid);
@@ -778,6 +1262,8 @@ export async function resolveLauncherAccessToken(
     minecraftUsername: row.minecraft_username,
     linkedUserId: linkedCheck.userId,
     linkedAccountCompleted: linkedCheck.mapleAccountCompleted,
+    tokenScope,
+    scopes: tokenScope === 'mod' ? [...MOD_SCOPES] : [...LAUNCHER_SCOPES],
   };
 }
 
@@ -945,6 +1431,57 @@ export async function equipCosmeticFromLauncher(
   return equipCosmeticForMinecraftUuid(db, minecraftUuid, cosmeticId, equipped);
 }
 
+export async function setEquippedCosmeticsBatch(
+  db: MapleDatabase,
+  minecraftUuid: string,
+  cosmeticIds: string[],
+): Promise<{ok: true; equippedIds: string[]} | {ok: false; status: number; code: string; error: string}> {
+  const normUuid = normalizeMinecraftUuid(minecraftUuid);
+  const requested = Array.from(new Set(cosmeticIds.map((c) => c.trim()).filter(Boolean)));
+  const ownedRows = await db.queryAll<{id: string; cosmetic_id: string; kind: string | null}>(
+    `SELECT id, cosmetic_id, kind FROM minecraft_owned_cosmetics WHERE minecraft_uuid = $1 AND status = 'active'`,
+    [normUuid],
+  );
+  const ownedMap = new Map(ownedRows.map((r) => [r.cosmetic_id, r]));
+
+  for (const cid of requested) {
+    if (!ownedMap.has(cid)) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'COSMETIC_NOT_OWNED',
+        error: `Cosmetic ${cid} is not owned by the verified Minecraft account.`,
+      };
+    }
+  }
+
+  const chosenByKind = new Map<string, string>();
+  const finalIds: string[] = [];
+  for (const cid of requested) {
+    const row = ownedMap.get(cid)!;
+    const kindKey = (row.kind || 'cosmetic').toLowerCase();
+    chosenByKind.set(kindKey, row.cosmetic_id);
+  }
+  for (const cid of chosenByKind.values()) {
+    finalIds.push(cid);
+  }
+
+  await db.transaction(async (tx) => {
+    await tx.execute(
+      `UPDATE minecraft_owned_cosmetics SET equipped = 0 WHERE minecraft_uuid = $1 AND status = 'active'`,
+      [normUuid],
+    );
+    for (const cid of finalIds) {
+      await tx.execute(
+        `UPDATE minecraft_owned_cosmetics SET equipped = 1 WHERE minecraft_uuid = $1 AND cosmetic_id = $2 AND status = 'active'`,
+        [normUuid, cid],
+      );
+    }
+  });
+
+  return {ok: true, equippedIds: finalIds};
+}
+
 export async function listLauncherPunishments(
   db: MapleDatabase,
   minecraftUuid: string,
@@ -991,10 +1528,12 @@ export async function lookupVerifiedPlayersForMod(
     db.queryAll<{
       minecraft_uuid: string;
       current_username: string;
+      role: MapleUserRole;
     }>(
-      `SELECT minecraft_uuid, current_username
-       FROM linked_minecraft_identities
-       WHERE minecraft_uuid IN (${placeholders}) AND ownership_verified = 1`,
+      `SELECT lmi.minecraft_uuid, lmi.current_username, u.role
+       FROM linked_minecraft_identities lmi
+       JOIN maple_users u ON u.id = lmi.user_id
+       WHERE lmi.minecraft_uuid IN (${placeholders}) AND lmi.ownership_verified = 1`,
       params,
     ),
     db.queryAll<{
@@ -1044,6 +1583,10 @@ export async function lookupVerifiedPlayersForMod(
       : false;
     const maplePlusPlanId =
       maplePlusActive && ent ? normalizeMaplePlusPlanId(ent.maple_plus_plan_id) : null;
+    const badges = await resolveBadgesForMinecraftUuid(db, uuid, {
+      linkedRole: link?.role ?? null,
+      maplePlusActive,
+    });
 
     verifiedUuids.push(uuid);
     players[uuid] = {
@@ -1052,6 +1595,7 @@ export async function lookupVerifiedPlayersForMod(
       mapleVerified: true,
       maplePlusActive,
       maplePlusPlanId,
+      badges: badges.filter((b) => b.equipped),
       equippedCosmetics: cosmeticsByUuid.get(uuid) ?? [],
     };
   }

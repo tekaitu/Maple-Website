@@ -9,6 +9,7 @@ import {
   listLauncherPunishments,
   listLauncherTransactions,
   lookupVerifiedPlayersForMod,
+  mintModTokenFromLauncherSession,
   refreshLauncherSession,
   resolveLauncherAccessToken,
   revokeLauncherSession,
@@ -41,6 +42,8 @@ export function createRequireLauncherAuthMiddleware(db: MapleDatabase) {
       if (!auth) {
         res.status(401).json({
           error: 'Launcher authentication required or access token expired.',
+          code: 'UNAUTHORIZED',
+          status: 401,
         });
         return;
       }
@@ -48,9 +51,25 @@ export function createRequireLauncherAuthMiddleware(db: MapleDatabase) {
       next();
     } catch (error) {
       console.error('Launcher auth middleware error:', error);
-      res.status(500).json({error: 'Unable to validate launcher session.'});
+      res.status(500).json({error: 'Unable to validate launcher session.', code: 'INTERNAL_ERROR', status: 500});
     }
   };
+}
+
+export function requireFullLauncherScope(
+  req: LauncherAuthedRequest,
+  res: Response,
+  next: NextFunction,
+): void {
+  if (req.launcherAuth?.tokenScope !== 'launcher') {
+    res.status(403).json({
+      error: 'Mod tokens are read-only; a full Maple Launcher session token is required for this endpoint.',
+      code: 'INSUFFICIENT_SCOPE',
+      status: 403,
+    });
+    return;
+  }
+  next();
 }
 
 export function registerLauncherRoutes(
@@ -187,6 +206,31 @@ export function registerLauncherRoutes(
     }
   });
 
+  app.post(
+    '/api/v1/launcher/auth/mod-token',
+    authRateLimit,
+    requireLauncherAuth,
+    requireFullLauncherScope,
+    async (req: LauncherAuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {deviceLabel?: unknown};
+        const result = await mintModTokenFromLauncherSession(db, {
+          launcherAuth: req.launcherAuth!,
+          deviceLabel: typeof body.deviceLabel === 'string' ? body.deviceLabel : undefined,
+          ipAddress: getClientIp(req),
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error, code: result.code, status: result.status});
+          return;
+        }
+        res.status(200).json(result);
+      } catch (error) {
+        console.error('Launcher mod-token mint error:', error);
+        res.status(500).json({error: 'Unable to mint scoped mod token.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+
   app.get(
     '/api/v1/launcher/me',
     requireLauncherAuth,
@@ -215,6 +259,7 @@ export function registerLauncherRoutes(
   app.get(
     '/api/v1/launcher/transactions',
     requireLauncherAuth,
+    requireFullLauncherScope,
     async (req: LauncherAuthedRequest, res: Response) => {
       try {
         const result = await listLauncherTransactions(db, req.launcherAuth!.minecraftUuid);
@@ -258,12 +303,13 @@ export function registerLauncherRoutes(
     }
   };
 
-  app.post('/api/v1/launcher/cosmetics/equip', requireLauncherAuth, handleCosmeticEquip);
-  app.patch('/api/v1/launcher/cosmetics/equip', requireLauncherAuth, handleCosmeticEquip);
+  app.post('/api/v1/launcher/cosmetics/equip', requireLauncherAuth, requireFullLauncherScope, handleCosmeticEquip);
+  app.patch('/api/v1/launcher/cosmetics/equip', requireLauncherAuth, requireFullLauncherScope, handleCosmeticEquip);
 
   app.put(
     '/api/v1/launcher/settings',
     requireLauncherAuth,
+    requireFullLauncherScope,
     async (req: LauncherAuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as {
@@ -295,6 +341,7 @@ export function registerLauncherRoutes(
   app.get(
     '/api/v1/launcher/punishments',
     requireLauncherAuth,
+    requireFullLauncherScope,
     async (req: LauncherAuthedRequest, res: Response) => {
       try {
         const punishments = await listLauncherPunishments(db, req.launcherAuth!.minecraftUuid);
@@ -312,6 +359,7 @@ export function registerLauncherRoutes(
   app.get(
     '/api/v1/launcher/auth/discord-link-url',
     requireLauncherAuth,
+    requireFullLauncherScope,
     async (req: LauncherAuthedRequest, res: Response) => {
       try {
         const auth = req.launcherAuth!;
@@ -343,7 +391,7 @@ export function registerLauncherRoutes(
     modLookupRateLimit,
     (req: Request, res: Response, next: NextFunction) => {
       const auth = req.header('Authorization') ?? '';
-      if (/^Bearer\s+mpl_la_/i.test(auth.trim())) {
+      if (/^Bearer\s+mpl_(la|md)_/i.test(auth.trim())) {
         next();
         return;
       }

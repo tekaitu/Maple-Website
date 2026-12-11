@@ -14,6 +14,11 @@ import {
   type MaplePlusPlanId,
   type MapleUserRole,
 } from './accountRepo.ts';
+import {
+  grantEntitlement,
+  recomputeMinecraftAggregateEntitlements,
+  revokeAdminGrantsForMinecraftUuid,
+} from './entitlementsRepo.ts';
 import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
 import {generateNextTicketNumber} from './supportRepo.ts';
 
@@ -697,15 +702,44 @@ export async function updatePlayerByStaff(
 
       const prevBalance = Number(ent?.shards_balance ?? 0);
       const nextBalance = Math.max(0, prevBalance + delta);
-      const nextBeta = params.betaAccess !== undefined ? (params.betaAccess ? 1 : 0) : (toBool(ent?.beta_access) ? 1 : 0);
 
-      let nextMaplePlus = toBool(ent?.maple_plus) ? 1 : 0;
-      let nextMaplePlusPlanId = ent?.maple_plus_plan_id ?? null;
-      let nextMaplePlusExpiresAt = ent?.maple_plus_expires_at ?? null;
+      await tx.execute(
+        `UPDATE minecraft_entitlements
+         SET shards_balance = $1, updated_at = $2
+         WHERE minecraft_uuid = $3`,
+        [nextBalance, nowIso, targetMcUuid],
+      );
+
+      if (params.betaAccess === true) {
+        await grantEntitlement(tx, {
+          id: `ent_beta_${targetMcUuid}`,
+          minecraftUuid: targetMcUuid,
+          entitlementType: 'beta_access',
+          itemKey: 'beta_access',
+          source: 'admin_grant',
+          grantedByUserId: params.actorUserId,
+          metadata: {grantedByStaff: params.actorUserId},
+          nowIso,
+        });
+      } else if (params.betaAccess === false) {
+        await revokeAdminGrantsForMinecraftUuid(tx, {
+          minecraftUuid: targetMcUuid,
+          entitlementType: 'beta_access',
+          itemKey: 'beta_access',
+          revokedByUserId: params.actorUserId,
+          reason: 'Beta access revoked by staff',
+          nowIso,
+        });
+      }
+
       if (params.maplePlusAction === 'revoke') {
-        nextMaplePlus = 0;
-        nextMaplePlusPlanId = null;
-        nextMaplePlusExpiresAt = null;
+        await revokeAdminGrantsForMinecraftUuid(tx, {
+          minecraftUuid: targetMcUuid,
+          entitlementType: 'maple_plus',
+          revokedByUserId: params.actorUserId,
+          reason: 'Admin Maple+ grant revoked by staff',
+          nowIso,
+        });
       } else if (
         params.maplePlusAction === 'grant_3m' ||
         params.maplePlusAction === 'grant_6m' ||
@@ -715,26 +749,24 @@ export async function updatePlayerByStaff(
         const plan = MAPLE_PLUS_PLAN_CONFIG[planKey];
         const currentExpiryMs = ent?.maple_plus_expires_at ? Date.parse(ent.maple_plus_expires_at) : 0;
         const baseMs = Number.isFinite(currentExpiryMs) && currentExpiryMs > nowMs ? currentExpiryMs : nowMs;
-        nextMaplePlus = 1;
-        nextMaplePlusPlanId = plan.id;
-        nextMaplePlusExpiresAt = new Date(baseMs + plan.durationDays * 86_400_000).toISOString();
+        const grantedExpiresIso = new Date(baseMs + plan.durationDays * 86_400_000).toISOString();
+        await grantEntitlement(tx, {
+          id: `ent_mpadm_${targetMcUuid}`,
+          minecraftUuid: targetMcUuid,
+          entitlementType: 'maple_plus',
+          itemKey: `maple-plus-${plan.id}`,
+          source: 'admin_grant',
+          grantedByUserId: params.actorUserId,
+          expiresAtIso: grantedExpiresIso,
+          metadata: {planId: plan.id, grantedByStaff: params.actorUserId},
+          nowIso,
+        });
       }
 
-      await tx.execute(
-        `UPDATE minecraft_entitlements
-         SET beta_access = $1, shards_balance = $2, maple_plus = $3,
-             maple_plus_plan_id = $4, maple_plus_expires_at = $5, updated_at = $6
-         WHERE minecraft_uuid = $7`,
-        [
-          nextBeta,
-          nextBalance,
-          nextMaplePlus,
-          nextMaplePlusPlanId,
-          nextMaplePlusExpiresAt,
-          nowIso,
-          targetMcUuid,
-        ],
-      );
+      const recomputed = await recomputeMinecraftAggregateEntitlements(tx, targetMcUuid, nowIso);
+      const nextMaplePlus = recomputed.maplePlusActive ? 1 : 0;
+      const nextMaplePlusPlanId = recomputed.maplePlusPlanId;
+      const nextMaplePlusExpiresAt = recomputed.maplePlusExpiresAtIso;
 
       if (delta !== 0) {
         const paymentId = `pay_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;

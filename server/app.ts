@@ -9,6 +9,7 @@ import type {MapleDatabase} from './db/client.ts';
 import {runStartupMigrationsAndSeed} from './db/migrations.ts';
 import {registerAuthAndAccountRoutes} from './routes/authRoutes.ts';
 import type {MailerHooks} from './routes/authRoutes.ts';
+import {registerClientPlatformRoutes} from './routes/clientPlatformRoutes.ts';
 import {registerCosmeticsRoutes} from './routes/cosmeticsRoutes.ts';
 import {registerDiscordBotRoutes} from './routes/discordBotRoutes.ts';
 import type {RawBodyRequest} from './routes/discordBotRoutes.ts';
@@ -158,6 +159,12 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     config,
     db,
     csrfMiddleware,
+  });
+  registerClientPlatformRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
+    minecraftFetch: options.minecraftFetch,
   });
 
   return {app, config, db};

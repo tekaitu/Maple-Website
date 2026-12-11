@@ -8,9 +8,20 @@ import {
   type MaplePlusPlanId,
 } from './accountRepo.ts';
 import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
+import {
+  grantEntitlement,
+  recomputeMinecraftAggregateEntitlements,
+  restoreTebexEntitlementsForTransaction,
+  revokeTebexEntitlementsForTransaction,
+} from './entitlementsRepo.ts';
 import {sha256Hex} from '../utils/crypto.ts';
 
-export type MapleProductType = 'shards_bundle' | 'maple_plus' | 'cosmetic';
+export type MapleProductType =
+  | 'shards_bundle'
+  | 'maple_plus'
+  | 'cosmetic'
+  | 'cosmetic_bundle'
+  | 'badge';
 
 export interface MapleStoreProductDef {
   id: string;
@@ -22,6 +33,8 @@ export interface MapleStoreProductDef {
   maplePlusPlanId?: MaplePlusPlanId;
   durationDays?: number;
   cosmeticId?: string;
+  bundleId?: string;
+  badgeId?: string;
 }
 
 export const PREVIEW_ONLY_COSMETIC_IDS = new Set([
@@ -118,6 +131,114 @@ function isValidPackageId(raw: string | null | undefined): raw is string {
   return true;
 }
 
+async function resolveDynamicProductAndPackage(
+  exec: SqlExecutor,
+  productId: string,
+): Promise<{product: MapleStoreProductDef; tebexPackageId?: string} | null> {
+  const staticProd = MAPLE_STORE_PRODUCTS[productId];
+  if (staticProd) {
+    return {product: staticProd};
+  }
+
+  const cosmetic = await exec
+    .queryOne<{
+      id: string;
+      slug: string;
+      name: string;
+      price_usd_cents: number | null;
+      tebex_package_id: string | null;
+      is_published: number | boolean;
+    }>(
+      `SELECT id, slug, name, price_usd_cents, tebex_package_id, is_published
+       FROM store_cosmetic_catalog
+       WHERE id = $1 OR slug = $1
+       LIMIT 1`,
+      [productId],
+    )
+    .catch(() => null);
+  if (cosmetic && (cosmetic.is_published === true || cosmetic.is_published === 1)) {
+    return {
+      product: {
+        id: cosmetic.id,
+        name: cosmetic.name,
+        productType: 'cosmetic',
+        tebexAddType: 'single',
+        priceCents: Number(cosmetic.price_usd_cents ?? 0),
+        shardsAmount: 0,
+        cosmeticId: cosmetic.id,
+      },
+      tebexPackageId: cosmetic.tebex_package_id ?? undefined,
+    };
+  }
+
+  const bundle = await exec
+    .queryOne<{
+      id: string;
+      name: string;
+      price_usd_cents: number | null;
+      tebex_package_id: string | null;
+      is_active: number | boolean;
+    }>(
+      `SELECT id, name, price_usd_cents, tebex_package_id, is_active
+       FROM cosmetic_bundles
+       WHERE id = $1
+       LIMIT 1`,
+      [productId],
+    )
+    .catch(() => null);
+  if (bundle && (bundle.is_active === true || bundle.is_active === 1)) {
+    return {
+      product: {
+        id: bundle.id,
+        name: bundle.name,
+        productType: 'cosmetic_bundle',
+        tebexAddType: 'single',
+        priceCents: Number(bundle.price_usd_cents ?? 0),
+        shardsAmount: 0,
+        bundleId: bundle.id,
+      },
+      tebexPackageId: bundle.tebex_package_id ?? undefined,
+    };
+  }
+
+  const badge = await exec
+    .queryOne<{
+      id: string;
+      name: string;
+      price_usd_cents: number;
+      tebex_package_id: string | null;
+      is_purchasable: number | boolean;
+      is_active: number | boolean;
+    }>(
+      `SELECT id, name, price_usd_cents, tebex_package_id, is_purchasable, is_active
+       FROM maple_badge_catalog
+       WHERE id = $1 OR id = REPLACE($1, 'badge-', '')
+       LIMIT 1`,
+      [productId],
+    )
+    .catch(() => null);
+  if (
+    badge &&
+    (badge.is_active === true || badge.is_active === 1) &&
+    (badge.is_purchasable === true || badge.is_purchasable === 1)
+  ) {
+    return {
+      product: {
+        id: badge.id,
+        name: `${badge.name} Badge`,
+        productType: 'badge',
+        tebexAddType: 'single',
+        priceCents: Number(badge.price_usd_cents ?? 0),
+        shardsAmount: 0,
+        badgeId: badge.id,
+      },
+      tebexPackageId: badge.tebex_package_id ?? undefined,
+    };
+  }
+
+  return null;
+}
+
 export async function resolveEffectivePackageMappings(
   exec: SqlExecutor,
   config: ServerConfig,
@@ -129,17 +250,38 @@ export async function resolveEffectivePackageMappings(
     }
   }
 
-  const dbRows = await exec
-    .queryAll<{product_id: string; tebex_package_id: string | null; active: number | boolean}>(
-      `SELECT product_id, tebex_package_id, active FROM tebex_product_mappings`,
-    )
-    .catch(() => []);
+  const [dbRows, dynamicCosmetics, dynamicBundles, dynamicBadges] = await Promise.all([
+    exec
+      .queryAll<{product_id: string; tebex_package_id: string | null; active: number | boolean}>(
+        `SELECT product_id, tebex_package_id, active FROM tebex_product_mappings`,
+      )
+      .catch(() => []),
+    exec
+      .queryAll<{id: string; tebex_package_id: string | null}>(
+        `SELECT id, tebex_package_id FROM store_cosmetic_catalog WHERE is_published = 1 AND tebex_package_id IS NOT NULL`,
+      )
+      .catch(() => []),
+    exec
+      .queryAll<{id: string; tebex_package_id: string | null}>(
+        `SELECT id, tebex_package_id FROM cosmetic_bundles WHERE is_active = 1 AND tebex_package_id IS NOT NULL`,
+      )
+      .catch(() => []),
+    exec
+      .queryAll<{id: string; tebex_package_id: string | null}>(
+        `SELECT id, tebex_package_id FROM maple_badge_catalog WHERE is_active = 1 AND is_purchasable = 1 AND tebex_package_id IS NOT NULL`,
+      )
+      .catch(() => []),
+  ]);
 
   for (const row of dbRows) {
     const active = row.active === true || row.active === 1;
-    if (!MAPLE_STORE_PRODUCTS[row.product_id]) continue;
     if (active && isValidPackageId(row.tebex_package_id)) {
       merged[row.product_id] = row.tebex_package_id.trim();
+    }
+  }
+  for (const row of [...dynamicCosmetics, ...dynamicBundles, ...dynamicBadges]) {
+    if (isValidPackageId(row.tebex_package_id) && !merged[row.id]) {
+      merged[row.id] = row.tebex_package_id.trim();
     }
   }
 
@@ -156,7 +298,7 @@ export async function getStoreCatalogCapabilities(
 }> {
   const mappings = await resolveEffectivePackageMappings(exec, config);
   const productAvailability: Record<string, boolean> = {};
-  for (const productId of Object.keys(MAPLE_STORE_PRODUCTS)) {
+  for (const productId of new Set([...Object.keys(MAPLE_STORE_PRODUCTS), ...Object.keys(mappings)])) {
     productAvailability[productId] = Boolean(config.tebex.configured && mappings[productId]);
   }
   return {
@@ -294,17 +436,18 @@ export async function createTebexCheckoutSession(
     };
   }
 
-  const product = MAPLE_STORE_PRODUCTS[normalizedProductId];
-  if (!product) {
+  const resolvedProd = await resolveDynamicProductAndPackage(db, normalizedProductId);
+  if (!resolvedProd) {
     return {
       ok: false,
       status: 400,
       error: 'Unknown store product selected.',
     };
   }
+  const product = resolvedProd.product;
 
   const mappings = await resolveEffectivePackageMappings(db, config);
-  const tebexPackageId = mappings[product.id];
+  const tebexPackageId = mappings[product.id] ?? resolvedProd.tebexPackageId ?? '';
   if (!isValidPackageId(tebexPackageId)) {
     return {
       ok: false,
@@ -824,10 +967,11 @@ async function resolveVerifiedCheckoutSession(
     return {ok: false, reason: 'Preview-only cosmetics cannot be delivered.'};
   }
 
-  const product = MAPLE_STORE_PRODUCTS[sessionRow.product_id];
-  if (!product) {
+  const resolvedProd = await resolveDynamicProductAndPackage(exec, sessionRow.product_id);
+  if (!resolvedProd) {
     return {ok: false, reason: `Unknown Maple product ${sessionRow.product_id}.`};
   }
+  const product = resolvedProd.product;
 
   return {
     ok: true,
@@ -848,40 +992,7 @@ async function syncMinecraftMaplePlusAggregate(
   minecraftUuid: string,
   nowIso: string,
 ): Promise<void> {
-  const normUuid = normalizeMinecraftUuid(minecraftUuid);
-  const subs = await exec.queryAll<{
-    plan_id: MaplePlusPlanId;
-    status: string;
-    current_period_end: string;
-  }>(
-    `SELECT plan_id, status, current_period_end
-     FROM minecraft_maple_plus_subscriptions
-     WHERE minecraft_uuid = $1 AND status IN ('active', 'cancel_pending')
-     ORDER BY current_period_end DESC`,
-    [normUuid],
-  );
-
-  const nowMs = Date.now();
-  const activeSub = subs.find((s) => {
-    const endMs = Date.parse(s.current_period_end);
-    return Number.isFinite(endMs) && endMs > nowMs;
-  });
-
-  if (activeSub) {
-    await exec.execute(
-      `UPDATE minecraft_entitlements
-       SET maple_plus = 1, maple_plus_plan_id = $1, maple_plus_expires_at = $2, updated_at = $3
-       WHERE minecraft_uuid = $4`,
-      [activeSub.plan_id, activeSub.current_period_end, nowIso, normUuid],
-    );
-  } else {
-    await exec.execute(
-      `UPDATE minecraft_entitlements
-       SET maple_plus = 0, maple_plus_expires_at = $1, updated_at = $2
-       WHERE minecraft_uuid = $3`,
-      [nowIso, nowIso, normUuid],
-    );
-  }
+  await recomputeMinecraftAggregateEntitlements(exec, minecraftUuid, nowIso);
 }
 
 async function applyMaplePlusGrantOnce(
@@ -1016,12 +1127,23 @@ async function applyMaplePlusGrantOnce(
     ],
   );
 
-  await exec.execute(
-    `UPDATE minecraft_entitlements
-     SET maple_plus = 1, maple_plus_plan_id = $1, maple_plus_expires_at = $2, updated_at = $3
-     WHERE minecraft_uuid = $4`,
-    [params.planId, nextExpiryIso, params.nowIso, normUuid],
-  );
+  await grantEntitlement(exec, {
+    id: `ent_tebex_${params.transactionId}_maple_plus`,
+    minecraftUuid: normUuid,
+    entitlementType: 'maple_plus',
+    itemKey: `maple-plus-${params.planId}`,
+    source: 'tebex',
+    tebexTransactionId: params.transactionId,
+    paymentRecordId: params.paymentRecordId,
+    grantedByUserId: params.initiatedByUserId,
+    expiresAtIso: nextExpiryIso,
+    metadata: {
+      grantType: params.grantType,
+      subscriptionId: subId,
+      recurringReference: params.recurringReference,
+    },
+    nowIso: params.nowIso,
+  });
 
   return {applied: true, periodEndIso: nextExpiryIso};
 }
@@ -1391,23 +1513,18 @@ export async function processTebexWebhook(
             createdAt: nowIso,
           });
         } else if (product.productType === 'cosmetic' && product.cosmeticId) {
-          await tx.execute(
-            `INSERT INTO minecraft_owned_cosmetics (
-               id, minecraft_uuid, cosmetic_id, cosmetic_name, kind, equipped,
-               texture_url, source_payment_id, tebex_transaction_id, status, granted_at, revoked_at
-             ) VALUES ($1, $2, $3, $4, 'cosmetic', 0, NULL, $5, $6, 'active', $7, NULL)
-             ON CONFLICT (minecraft_uuid, cosmetic_id) DO UPDATE
-               SET status = 'active', revoked_at = NULL`,
-            [
-              `mcos_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
-              minecraftUuid,
-              product.cosmeticId,
-              product.name,
-              newPaymentId,
-              txId,
-              nowIso,
-            ],
-          );
+          await grantEntitlement(tx, {
+            id: `ent_tebex_${txId}_${product.cosmeticId}`,
+            minecraftUuid,
+            entitlementType: 'cosmetic',
+            itemKey: product.cosmeticId,
+            source: 'tebex',
+            tebexTransactionId: txId,
+            tebexPackageId,
+            paymentRecordId: newPaymentId,
+            grantedByUserId: initiatorRow?.id ?? null,
+            nowIso,
+          });
 
           await appendFinancialAuditLog(tx, {
             eventType: 'cosmetic_granted',
@@ -1423,6 +1540,66 @@ export async function processTebexWebhook(
             amountCents: effectiveAmountCents,
             currency: details.currency,
             details: {cosmeticId: product.cosmeticId, minecraftUuid},
+            createdAt: nowIso,
+          });
+        } else if (product.productType === 'cosmetic_bundle' && product.bundleId) {
+          await grantEntitlement(tx, {
+            id: `ent_tebex_${txId}_${product.bundleId}`,
+            minecraftUuid,
+            entitlementType: 'cosmetic_bundle',
+            itemKey: product.bundleId,
+            source: 'tebex',
+            tebexTransactionId: txId,
+            tebexPackageId,
+            paymentRecordId: newPaymentId,
+            grantedByUserId: initiatorRow?.id ?? null,
+            nowIso,
+          });
+
+          await appendFinancialAuditLog(tx, {
+            eventType: 'cosmetic_bundle_granted',
+            source: 'tebex_webhook',
+            actorType: 'tebex_webhook',
+            userId: initiatorRow?.id ?? userId,
+            minecraftUuid,
+            paymentRecordId: newPaymentId,
+            tebexTransactionId: txId,
+            tebexWebhookId: webhookId,
+            productId: product.id,
+            tebexPackageId,
+            amountCents: effectiveAmountCents,
+            currency: details.currency,
+            details: {bundleId: product.bundleId, minecraftUuid},
+            createdAt: nowIso,
+          });
+        } else if (product.productType === 'badge' && product.badgeId) {
+          await grantEntitlement(tx, {
+            id: `ent_tebex_${txId}_${product.badgeId}`,
+            minecraftUuid,
+            entitlementType: 'badge',
+            itemKey: product.badgeId,
+            source: 'tebex',
+            tebexTransactionId: txId,
+            tebexPackageId,
+            paymentRecordId: newPaymentId,
+            grantedByUserId: initiatorRow?.id ?? null,
+            nowIso,
+          });
+
+          await appendFinancialAuditLog(tx, {
+            eventType: 'badge_granted',
+            source: 'tebex_webhook',
+            actorType: 'tebex_webhook',
+            userId: initiatorRow?.id ?? userId,
+            minecraftUuid,
+            paymentRecordId: newPaymentId,
+            tebexTransactionId: txId,
+            tebexWebhookId: webhookId,
+            productId: product.id,
+            tebexPackageId,
+            amountCents: effectiveAmountCents,
+            currency: details.currency,
+            details: {badgeId: product.badgeId, minecraftUuid},
             createdAt: nowIso,
           });
         }
@@ -1802,27 +1979,31 @@ export async function processTebexWebhook(
               }
             }
 
-            if (targetMcUuid && pay.bundle_id.startsWith('maple-plus-')) {
-              await tx.execute(
-                `UPDATE minecraft_maple_plus_subscriptions
-                 SET status = 'active', ended_at = NULL, updated_at = $1
-                 WHERE (payment_record_id = $2 OR initial_transaction_id = $3) AND status = 'disputed'`,
-                [nowIso, pay.id, txId],
-              );
-              await tx.execute(
-                `UPDATE minecraft_maple_plus_tx_grants SET revoked = 0, revoked_at = NULL WHERE transaction_id = $1`,
-                [txId],
-              );
-              await syncMinecraftMaplePlusAggregate(tx, targetMcUuid, nowIso);
-            }
-
             if (targetMcUuid) {
+              if (pay.bundle_id.startsWith('maple-plus-')) {
+                await tx.execute(
+                  `UPDATE minecraft_maple_plus_subscriptions
+                   SET status = 'active', ended_at = NULL, updated_at = $1
+                   WHERE (payment_record_id = $2 OR initial_transaction_id = $3) AND status = 'disputed'`,
+                  [nowIso, pay.id, txId],
+                );
+                await tx.execute(
+                  `UPDATE minecraft_maple_plus_tx_grants SET revoked = 0, revoked_at = NULL WHERE transaction_id = $1`,
+                  [txId],
+                );
+              }
               await tx.execute(
                 `UPDATE minecraft_owned_cosmetics
                  SET status = 'active', revoked_at = NULL
                  WHERE source_payment_id = $1 AND status = 'revoked'`,
                 [pay.id],
               );
+              await restoreTebexEntitlementsForTransaction(tx, {
+                minecraftUuid: targetMcUuid,
+                tebexTransactionId: txId,
+                paymentRecordId: pay.id,
+                nowIso,
+              });
             }
 
             await appendFinancialAuditLog(tx, {
@@ -1918,27 +2099,32 @@ export async function processTebexWebhook(
             }
           }
 
-          if (targetMcUuid && pay.bundle_id.startsWith('maple-plus-')) {
-            await tx.execute(
-              `UPDATE minecraft_maple_plus_subscriptions
-               SET status = $1, ended_at = COALESCE(ended_at, $2), updated_at = $2
-               WHERE payment_record_id = $3 OR initial_transaction_id = $4 OR latest_transaction_id = $4`,
-              [targetStatus, nowIso, pay.id, txId],
-            );
-            await tx.execute(
-              `UPDATE minecraft_maple_plus_tx_grants SET revoked = 1, revoked_at = COALESCE(revoked_at, $1) WHERE transaction_id = $2`,
-              [nowIso, txId],
-            );
-            await syncMinecraftMaplePlusAggregate(tx, targetMcUuid, nowIso);
-          }
-
           if (targetMcUuid) {
+            if (pay.bundle_id.startsWith('maple-plus-')) {
+              await tx.execute(
+                `UPDATE minecraft_maple_plus_subscriptions
+                 SET status = $1, ended_at = COALESCE(ended_at, $2), updated_at = $2
+                 WHERE payment_record_id = $3 OR initial_transaction_id = $4 OR latest_transaction_id = $4`,
+                [targetStatus, nowIso, pay.id, txId],
+              );
+              await tx.execute(
+                `UPDATE minecraft_maple_plus_tx_grants SET revoked = 1, revoked_at = COALESCE(revoked_at, $1) WHERE transaction_id = $2`,
+                [nowIso, txId],
+              );
+            }
             await tx.execute(
               `UPDATE minecraft_owned_cosmetics
-               SET status = 'revoked', revoked_at = COALESCE(revoked_at, $1)
+               SET status = 'revoked', equipped = 0, revoked_at = COALESCE(revoked_at, $1)
                WHERE source_payment_id = $2 AND status = 'active'`,
               [nowIso, pay.id],
             );
+            await revokeTebexEntitlementsForTransaction(tx, {
+              minecraftUuid: targetMcUuid,
+              tebexTransactionId: txId,
+              paymentRecordId: pay.id,
+              reason: `Tebex ${eventType}`,
+              nowIso,
+            });
           }
 
           await appendFinancialAuditLog(tx, {
