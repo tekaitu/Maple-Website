@@ -4,6 +4,7 @@ import type {AddressInfo} from 'node:net';
 import test from 'node:test';
 import {createMapleApiApp} from '../server/app.ts';
 import type {ServerConfig} from '../server/config/env.ts';
+import {ensureMinecraftEntitlementRow} from '../server/services/accountRepo.ts';
 import {computeTebexWebhookSignature} from '../server/services/tebexService.ts';
 
 function buildTebexTestConfig(): ServerConfig {
@@ -192,6 +193,25 @@ test('Tebex Headless checkout, HMAC webhook verification, idempotent delivery, M
       body: JSON.stringify({productId: 'bundle-1200', userId: 'usr_someone_else'}),
     });
     assert.equal(spoofChk.status, 403);
+
+    // Unlinked account checkout denied (403) until Minecraft Java Edition is verified
+    const unlinkedChk = await apiFetch(url, jar, '/api/v1/store/checkout', {
+      method: 'POST',
+      body: JSON.stringify({productId: 'bundle-1200'}),
+    });
+    assert.equal(unlinkedChk.status, 403);
+
+    // Link verified Minecraft UUID for TebexBuyer
+    const mcUuid = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const nowIso = new Date().toISOString();
+    await ensureMinecraftEntitlementRow(db, {minecraftUuid: mcUuid, username: 'TebexBuyerMC'});
+    await db.execute(
+      `INSERT INTO linked_minecraft_identities (
+         id, user_id, microsoft_subject, minecraft_uuid, current_username,
+         skin_url, skin_variant, ownership_verified, verified_at, updated_at
+       ) VALUES ($1, $2, $3, $4, 'TebexBuyerMC', '', 'classic', 1, $5, $5)`,
+      ['mc_tebex_buyer', userId, 'msa_tebex_buyer', mcUuid, nowIso],
+    );
 
     // 4. Valid Leaf's checkout creates Tebex session without crediting before webhook
     const chk = await apiFetch(url, jar, '/api/v1/store/checkout', {

@@ -1,9 +1,9 @@
 import type {MapleDatabase, SqlExecutor} from './client.ts';
 
-interface MigrationDefinition {
+export interface MigrationDefinition {
   version: string;
   name: string;
-  noTransaction?: boolean;
+  transactional: boolean;
   statements?: (dialect: 'sqlite' | 'postgres') => string[];
   run?: (tx: SqlExecutor) => Promise<void>;
 }
@@ -44,10 +44,11 @@ const SUPPORT_TICKETS_EXTRA_COLUMNS: {name: string; ddl: string; isIntBool?: boo
   {name: 'csat_cancelled', ddl: `csat_cancelled INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
 ];
 
-const MIGRATIONS: MigrationDefinition[] = [
+export const MIGRATION_REGISTRY: MigrationDefinition[] = [
   {
     version: '0001',
     name: 'initial_maple_auth_core',
+    transactional: true,
     statements: () => [
       `CREATE TABLE IF NOT EXISTS maple_users (
         id TEXT PRIMARY KEY,
@@ -147,6 +148,7 @@ const MIGRATIONS: MigrationDefinition[] = [
   {
     version: '0002',
     name: 'staff_payments_support_discord_bot',
+    transactional: true,
     statements: () => [
       `ALTER TABLE maple_users ADD COLUMN role TEXT NOT NULL DEFAULT 'player'`,
       `ALTER TABLE maple_users ADD COLUMN account_status TEXT NOT NULL DEFAULT 'active'`,
@@ -206,6 +208,7 @@ const MIGRATIONS: MigrationDefinition[] = [
   {
     version: '0003',
     name: 'discord_guild_join_tracking',
+    transactional: true,
     statements: () => [
       `ALTER TABLE linked_discord_identities ADD COLUMN guilds_join_authorized INTEGER NOT NULL DEFAULT 0`,
       `ALTER TABLE linked_discord_identities ADD COLUMN guild_join_status TEXT NOT NULL DEFAULT 'authorization_required'`,
@@ -216,6 +219,7 @@ const MIGRATIONS: MigrationDefinition[] = [
   {
     version: '0004',
     name: 'discord_bot_link_sessions',
+    transactional: true,
     statements: () => [
       `CREATE TABLE IF NOT EXISTS discord_bot_link_sessions (
         id TEXT PRIMARY KEY,
@@ -238,6 +242,7 @@ const MIGRATIONS: MigrationDefinition[] = [
   {
     version: '0005',
     name: 'admin_audit_logs',
+    transactional: true,
     statements: () => [
       `CREATE TABLE IF NOT EXISTS admin_audit_logs (
         id TEXT PRIMARY KEY,
@@ -260,6 +265,7 @@ const MIGRATIONS: MigrationDefinition[] = [
   {
     version: '0006',
     name: 'staff_accessibility_preferences',
+    transactional: true,
     statements: () => [
       `CREATE TABLE IF NOT EXISTS staff_accessibility_preferences (
         user_id TEXT PRIMARY KEY REFERENCES maple_users(id) ON DELETE CASCADE,
@@ -273,6 +279,7 @@ const MIGRATIONS: MigrationDefinition[] = [
   {
     version: '0007',
     name: 'maple_plus_and_panel_email_access',
+    transactional: true,
     statements: () => [
       `ALTER TABLE maple_users ADD COLUMN maple_plus_plan_id TEXT`,
       `ALTER TABLE maple_users ADD COLUMN maple_plus_expires_at TEXT`,
@@ -288,6 +295,7 @@ const MIGRATIONS: MigrationDefinition[] = [
   {
     version: '0008',
     name: 'maple_plus_flag',
+    transactional: true,
     statements: () => [
       `ALTER TABLE maple_users ADD COLUMN maple_plus INTEGER NOT NULL DEFAULT 0`,
       `UPDATE maple_users SET maple_plus = 1 WHERE maple_plus_expires_at IS NOT NULL`,
@@ -296,6 +304,7 @@ const MIGRATIONS: MigrationDefinition[] = [
   {
     version: '0009',
     name: 'tebex_checkout_webhooks_and_ledger',
+    transactional: true,
     statements: () => [
       `ALTER TABLE payment_records ADD COLUMN verification_source TEXT NOT NULL DEFAULT 'staff_manual'`,
       `ALTER TABLE payment_records ADD COLUMN delivery_status TEXT NOT NULL DEFAULT 'pending'`,
@@ -433,7 +442,14 @@ const MIGRATIONS: MigrationDefinition[] = [
   {
     version: '0010',
     name: 'maple_support_platform',
-    statements: () => [
+    transactional: true,
+    run: async (tx) => {
+      await run0010MapleSupportPlatform(tx);
+    },
+  },
+];
+
+const SUPPORT_0010_STATEMENTS: string[] = [
       `CREATE TABLE IF NOT EXISTS support_ticket_seq (
         seq_key TEXT PRIMARY KEY,
         next_num INTEGER NOT NULL DEFAULT 1
@@ -781,11 +797,13 @@ const MIGRATIONS: MigrationDefinition[] = [
         updated_by_user_id TEXT,
         updated_at TEXT NOT NULL
       )`,
-    ],
-  },
+];
+
+MIGRATION_REGISTRY.push(
   {
     version: '0011',
     name: 'support_cron_reliability',
+    transactional: true,
     statements: () => [
       `CREATE TABLE IF NOT EXISTS support_cron_locks (
         lock_name TEXT PRIMARY KEY,
@@ -809,7 +827,7 @@ const MIGRATIONS: MigrationDefinition[] = [
   {
     version: '0012',
     name: 'sequential_ticket_numbers',
-    noTransaction: true,
+    transactional: true,
     run: async (tx) => {
       await ensureTableColumns(tx, 'support_tickets', [
         {name: 'ticket_code', ddl: `ticket_code TEXT`},
@@ -820,92 +838,78 @@ const MIGRATIONS: MigrationDefinition[] = [
   },
   {
     version: '0013',
-    name: 'kb_real_counters_reset',
-    noTransaction: true,
+    name: 'reconcile_support_platform_schema',
+    transactional: false,
     run: async (tx) => {
-      await runSchemaStep(
-        tx,
-        'reset_seeded_kb_fake_counts',
-        `UPDATE support_kb_articles
-         SET views_count = 0, helpful_yes = 0, helpful_no = 0, is_popular = 0
-         WHERE id IN (
-           'kba_link_minecraft',
-           'kba_fps_tuning',
-           'kba_crash_logs',
-           'kba_store_tebex',
-           'kba_discord_sync',
-           'kba_launcher_install'
-         )
-           AND NOT EXISTS (
-             SELECT 1 FROM support_kb_votes v WHERE v.article_id = support_kb_articles.id
-           )`,
-      );
+      await reconcileSupportPlatformSchema(tx);
     },
   },
   {
     version: '0014',
-    name: 'clean_reply_email_template',
-    noTransaction: true,
+    name: 'support_custom_field_validation',
+    transactional: true,
     run: async (tx) => {
-      const cleanReplyTpl =
-        'Hello {{customer_name}},\n\nYour support request ({{ticket_id}}) has received a new reply from {{agent_name}} on Maple Support.\n\n{{reply_message}}\n\nNeed to add more details? Click the button below to view your ticket and respond.\n\n{{button}}';
+      await ensureTableColumns(tx, 'support_custom_fields', SUPPORT_CUSTOM_FIELDS_EXTRA_COLUMNS);
+    },
+  },
+  {
+    version: '0015',
+    name: 'cleanup_agent_public_reply_email_template',
+    transactional: true,
+    run: async (tx) => {
+      const compactReplyTpl =
+        'Hello {{customer_name}},\n\nYou have a new reply on your ticket ({{ticket_id}}):\n\n{{reply_message}}\n\nReply directly to this email if you need anything else.';
       await tx.execute(
         `UPDATE support_email_templates
-         SET body_template = $1
+         SET body_template = $1,
+             updated_at = $2
          WHERE template_key = 'agent_public_reply'
            AND (
              body_template LIKE '%You can view the full conversation%'
              OR body_template LIKE '%@{{agent_name}}%'
              OR body_template LIKE '%@{{customer_name}}%'
+             OR body_template LIKE '%{{button}}%'
+             OR body_template LIKE '%{{action_button}}%'
            )`,
-        [cleanReplyTpl],
+        [compactReplyTpl, new Date().toISOString()],
       );
-    },
-  },
-  {
-    version: '0015',
-    name: 'reply_template_button_placeholder',
-    noTransaction: true,
-    run: async (tx) => {
-      const row = await tx
-        .queryOne<{body_template: string}>(
-          `SELECT body_template FROM support_email_templates WHERE template_key = 'agent_public_reply'`,
-        )
-        .catch(() => null);
-      if (row && !/\{\{\s*(button|action_button)\s*\}\}/.test(row.body_template)) {
-        const updated = `${row.body_template.trim()}\n\n{{button}}`;
-        await tx.execute(
-          `UPDATE support_email_templates SET body_template = $1 WHERE template_key = 'agent_public_reply'`,
-          [updated],
-        );
-      }
     },
   },
   {
     version: '0016',
     name: 'agent_icons_and_cross_platform_punishments',
-    noTransaction: true,
+    transactional: false,
     run: async (tx) => {
       await ensureExtendedIconsAndPunishmentsSchema(tx);
     },
   },
-];
-
-const SUPPORT_BASE_TABLE_DDL = `CREATE TABLE IF NOT EXISTS support_tickets (
-  id TEXT PRIMARY KEY,
-  user_id TEXT REFERENCES maple_users(id) ON DELETE SET NULL,
-  sender_name TEXT NOT NULL,
-  sender_email TEXT NOT NULL,
-  category TEXT NOT NULL,
-  subject TEXT NOT NULL,
-  message TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved', 'closed')),
-  email_delivered INTEGER NOT NULL DEFAULT 0,
-  assigned_staff_id TEXT,
-  staff_reply_note TEXT,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-)`;
+  {
+    version: '0017',
+    name: 'uuid_centric_ecosystem_architecture',
+    transactional: false,
+    run: async (tx) => {
+      await ensureUuidEcosystemSchema(tx);
+      await backfillUuidEcosystemData(tx);
+    },
+  },
+  {
+    version: '0018',
+    name: 'punishment_escalation_and_agent_pfps',
+    transactional: false,
+    run: async (tx) => {
+      await ensurePunishmentEscalationAndAgentPfpsSchema(tx);
+    },
+  },
+  {
+    version: '0019',
+    name: 'store_cosmetics_and_feature_flags',
+    transactional: false,
+    run: async (tx) => {
+      await ensureTableColumns(tx, 'support_custom_fields', SUPPORT_CUSTOM_FIELDS_EXTRA_COLUMNS);
+      await ensureStoreCosmeticsAndFeatureFlagsSchema(tx);
+    },
+  },
+);
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
   {name: 'avatar_icon_id', ddl: `avatar_icon_id TEXT`},
@@ -915,12 +919,6 @@ const SUPPORT_STAFF_EXTRA_COLUMNS = [
 const SUPPORT_CUSTOM_FIELDS_EXTRA_COLUMNS = [
   {name: 'validation_json', ddl: `validation_json TEXT NOT NULL DEFAULT '{}'`},
 ];
-
-const SUPPORT_TABLE_REQUIRED_COLUMNS: Record<string, {name: string; ddl: string; isIntBool?: boolean; defaultVal?: string}[]> = {
-  support_tickets: SUPPORT_TICKETS_EXTRA_COLUMNS.map((c) => ({...c})),
-  support_staff_members: SUPPORT_STAFF_EXTRA_COLUMNS.map((c) => ({...c})),
-  support_custom_fields: SUPPORT_CUSTOM_FIELDS_EXTRA_COLUMNS.map((c) => ({...c})),
-};
 
 function formatDbErrorMeta(err: unknown): string {
   if (!err || typeof err !== 'object') return String(err);
@@ -1009,21 +1007,393 @@ async function ensureTableColumns(
   }
 }
 
+async function getExistingColumnSet(exec: SqlExecutor, tableName: string): Promise<Set<string>> {
+  if (exec.dialect === 'postgres') {
+    try {
+      const rows = await exec.queryAll<{column_name: string}>(
+        `SELECT column_name
+         FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = $1`,
+        [tableName],
+      );
+      return new Set(rows.map((r) => r.column_name));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('information_schema')) {
+        throw err;
+      }
+    }
+  }
+  const cols = await exec.queryAll<{name: string}>(`PRAGMA table_info(${tableName})`);
+  return new Set(cols.map((c) => c.name));
+}
+
+async function run0010MapleSupportPlatform(exec: SqlExecutor): Promise<void> {
+  const createStatements = SUPPORT_0010_STATEMENTS.filter((sql) =>
+    sql.trimStart().startsWith('CREATE TABLE'),
+  );
+  for (const sql of createStatements) {
+    await exec.execute(sql);
+  }
+
+  await ensureTableColumns(exec, 'support_tickets', SUPPORT_TICKETS_EXTRA_COLUMNS);
+  await ensureTableColumns(exec, 'support_settings', [
+    {name: 'setting_key', ddl: `setting_key TEXT`},
+    {name: 'value_json', ddl: `value_json TEXT NOT NULL DEFAULT '{}'`},
+    {name: 'updated_by_user_id', ddl: `updated_by_user_id TEXT`},
+    {name: 'updated_at', ddl: `updated_at TEXT NOT NULL DEFAULT ''`},
+  ]);
+  await ensureTableColumns(exec, 'support_ticket_messages', [
+    {name: 'author_name', ddl: `author_name TEXT NOT NULL DEFAULT 'Support'`},
+    {name: 'author_handle', ddl: `author_handle TEXT`},
+    {name: 'visibility', ddl: `visibility TEXT NOT NULL DEFAULT 'public'`},
+    {name: 'formatting', ddl: `formatting TEXT NOT NULL DEFAULT 'plain'`},
+    {name: 'attachments_json', ddl: `attachments_json TEXT NOT NULL DEFAULT '[]'`},
+    {name: 'is_automated', ddl: `is_automated INTEGER NOT NULL DEFAULT 0`},
+    {name: 'updated_at', ddl: `updated_at TEXT NOT NULL DEFAULT ''`},
+  ]);
+
+  const msgCols = await getExistingColumnSet(exec, 'support_ticket_messages');
+  if (msgCols.has('author_handle')) {
+    await exec.execute(
+      `UPDATE support_ticket_messages
+       SET author_name = CASE WHEN author_name = '' OR author_name = 'Support' THEN COALESCE(NULLIF(author_handle, ''), 'Support') ELSE author_name END,
+           updated_at = CASE WHEN updated_at = '' THEN COALESCE(created_at, '') ELSE updated_at END`,
+    );
+  }
+  if (msgCols.has('is_internal_note')) {
+    await exec.execute(
+      `UPDATE support_ticket_messages
+       SET visibility = CASE WHEN is_internal_note = 1 THEN 'internal' ELSE 'public' END`,
+    );
+  }
+
+  await exec.execute(`UPDATE support_tickets SET ticket_code = id WHERE ticket_code IS NULL`);
+  await exec.execute(
+    `UPDATE support_tickets
+     SET workflow_status = CASE status
+       WHEN 'open' THEN 'new'
+       WHEN 'in_progress' THEN 'pending'
+       WHEN 'resolved' THEN 'solved'
+       WHEN 'closed' THEN 'closed'
+       ELSE 'new'
+     END`,
+  );
+
+  const indexStatements = SUPPORT_0010_STATEMENTS.filter(
+    (sql) =>
+      sql.trimStart().startsWith('CREATE INDEX') ||
+      sql.trimStart().startsWith('CREATE UNIQUE INDEX'),
+  );
+  for (const sql of indexStatements) {
+    await exec.execute(sql);
+  }
+  await exec.execute(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_support_settings_setting_key ON support_settings(setting_key)`,
+  );
+}
+
+interface PgColumnMeta {
+  [key: string]: unknown;
+  column_name: string;
+  is_nullable: string;
+  column_default: string | null;
+  data_type: string;
+}
+
+const RECONCILE_TABLE_REQUIRED_COLUMNS: Record<
+  string,
+  {primaryKeys: Set<string>; columns: {name: string; ddl: string}[]}
+> = {
+  support_settings: {
+    primaryKeys: new Set(['setting_key']),
+    columns: [
+      {name: 'setting_key', ddl: `TEXT`},
+      {name: 'value_json', ddl: `TEXT NOT NULL DEFAULT '{}'`},
+      {name: 'updated_by_user_id', ddl: `TEXT`},
+      {name: 'updated_at', ddl: `TEXT NOT NULL DEFAULT ''`},
+    ],
+  },
+  support_automation_rules: {
+    primaryKeys: new Set(['id']),
+    columns: [
+      {name: 'id', ddl: `TEXT`},
+      {name: 'name', ddl: `TEXT NOT NULL DEFAULT ''`},
+      {name: 'description', ddl: `TEXT NOT NULL DEFAULT ''`},
+      {name: 'trigger_event', ddl: `TEXT NOT NULL DEFAULT 'ticket_created'`},
+      {name: 'conditions_json', ddl: `TEXT NOT NULL DEFAULT '[]'`},
+      {name: 'actions_json', ddl: `TEXT NOT NULL DEFAULT '[]'`},
+      {name: 'priority_order', ddl: `INTEGER NOT NULL DEFAULT 10`},
+      {name: 'run_once_per_ticket', ddl: `INTEGER NOT NULL DEFAULT 1`},
+      {name: 'is_enabled', ddl: `INTEGER NOT NULL DEFAULT 1`},
+      {name: 'last_run_at', ddl: `TEXT`},
+      {name: 'run_count', ddl: `INTEGER NOT NULL DEFAULT 0`},
+      {name: 'created_by_user_id', ddl: `TEXT`},
+      {name: 'created_at', ddl: `TEXT NOT NULL DEFAULT ''`},
+      {name: 'updated_at', ddl: `TEXT NOT NULL DEFAULT ''`},
+    ],
+  },
+  support_ticket_messages: {
+    primaryKeys: new Set(['id']),
+    columns: [
+      {name: 'author_name', ddl: `TEXT NOT NULL DEFAULT 'Support'`},
+      {name: 'author_handle', ddl: `TEXT`},
+      {name: 'visibility', ddl: `TEXT NOT NULL DEFAULT 'public'`},
+      {name: 'formatting', ddl: `TEXT NOT NULL DEFAULT 'plain'`},
+      {name: 'attachments_json', ddl: `TEXT NOT NULL DEFAULT '[]'`},
+      {name: 'is_automated', ddl: `INTEGER NOT NULL DEFAULT 0`},
+      {name: 'updated_at', ddl: `TEXT NOT NULL DEFAULT ''`},
+    ],
+  },
+  support_cron_locks: {
+    primaryKeys: new Set(['lock_name']),
+    columns: [
+      {name: 'lock_name', ddl: `TEXT`},
+      {name: 'owner_token', ddl: `TEXT NOT NULL DEFAULT ''`},
+      {name: 'locked_until', ddl: `TEXT NOT NULL DEFAULT ''`},
+      {name: 'acquired_at', ddl: `TEXT NOT NULL DEFAULT ''`},
+    ],
+  },
+  support_cron_runs: {
+    primaryKeys: new Set(['id']),
+    columns: [
+      {name: 'id', ddl: `TEXT`},
+      {name: 'trigger_source', ddl: `TEXT NOT NULL DEFAULT 'cron_http'`},
+      {name: 'status', ddl: `TEXT NOT NULL DEFAULT 'running'`},
+      {name: 'started_at', ddl: `TEXT NOT NULL DEFAULT ''`},
+      {name: 'finished_at', ddl: `TEXT`},
+      {name: 'duration_ms', ddl: `INTEGER`},
+      {name: 'summary_json', ddl: `TEXT NOT NULL DEFAULT '{}'`},
+      {name: 'errors_json', ddl: `TEXT NOT NULL DEFAULT '[]'`},
+    ],
+  },
+  support_audit_logs: {
+    primaryKeys: new Set(['id']),
+    columns: [
+      {name: 'details_json', ddl: `TEXT NOT NULL DEFAULT '{}'`},
+      {name: 'ip_address', ddl: `TEXT`},
+    ],
+  },
+  support_tickets: {
+    primaryKeys: new Set(['id']),
+    columns: SUPPORT_TICKETS_EXTRA_COLUMNS.map((c) => ({
+      name: c.name,
+      ddl: c.ddl.slice(c.name.length + 1),
+    })),
+  },
+  support_custom_fields: {
+    primaryKeys: new Set(['id']),
+    columns: SUPPORT_CUSTOM_FIELDS_EXTRA_COLUMNS.map((c) => ({
+      name: c.name,
+      ddl: c.ddl.slice(c.name.length + 1),
+    })),
+  },
+};
+
+function defaultSqlLiteralForPgColumn(colName: string, dataType: string): string {
+  const lowerType = dataType.toLowerCase();
+  if (lowerType.includes('int') || lowerType === 'numeric' || lowerType === 'bigint' || lowerType === 'smallint') {
+    return '0';
+  }
+  if (lowerType === 'boolean') {
+    return 'false';
+  }
+  if (colName.endsWith('_json')) {
+    return `'{}'`;
+  }
+  return `''`;
+}
+
+async function tableExists(exec: SqlExecutor, name: string): Promise<boolean> {
+  if (exec.dialect === 'postgres') {
+    try {
+      const r = await exec.queryOne<{ok: number}>(
+        `SELECT 1 AS ok FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1`,
+        [name],
+      );
+      return Boolean(r);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('information_schema')) throw err;
+    }
+  }
+  const r = await exec.queryOne<{name: string}>(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name = $1`,
+    [name],
+  );
+  return Boolean(r);
+}
+
+async function resetLegacyFakeKbCounts(exec: SqlExecutor): Promise<void> {
+  if (
+    (await tableExists(exec, 'support_kb_articles')) &&
+    (await tableExists(exec, 'support_kb_votes'))
+  ) {
+    await exec.execute(
+      `UPDATE support_kb_articles
+       SET views_count = 0,
+           helpful_yes = 0,
+           helpful_no = 0,
+           is_popular = 0
+       WHERE id IN (
+         'kba_link_minecraft',
+         'kba_fps_tuning',
+         'kba_crash_logs',
+         'kba_store_tebex',
+         'kba_discord_sync',
+         'kba_launcher_install'
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM support_kb_votes v WHERE v.article_id = support_kb_articles.id
+       )`,
+    );
+  }
+}
+
+async function reconcileSupportPlatformSchema(exec: SqlExecutor): Promise<void> {
+  if (exec.dialect !== 'postgres') {
+    await ensureTableColumns(exec, 'support_tickets', SUPPORT_TICKETS_EXTRA_COLUMNS);
+    await ensureTableColumns(exec, 'support_custom_fields', SUPPORT_CUSTOM_FIELDS_EXTRA_COLUMNS);
+    await ensureTableColumns(exec, 'support_staff_members', SUPPORT_STAFF_EXTRA_COLUMNS);
+    await resetLegacyFakeKbCounts(exec);
+    return;
+  }
+
+  let hasInformationSchema = true;
+  for (const [tableName, spec] of Object.entries(RECONCILE_TABLE_REQUIRED_COLUMNS)) {
+    let existingCols: PgColumnMeta[];
+    try {
+      existingCols = await exec.queryAll<PgColumnMeta>(
+        `SELECT column_name, is_nullable, column_default, data_type
+         FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = $1`,
+        [tableName],
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('information_schema')) {
+        hasInformationSchema = false;
+        break;
+      }
+      throw err;
+    }
+
+    const colMap = new Map(existingCols.map((c) => [c.column_name, c]));
+
+    // 1. Add missing current columns safely
+    for (const reqCol of spec.columns) {
+      if (!colMap.has(reqCol.name)) {
+        await exec.execute(`ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS ${reqCol.name} ${reqCol.ddl}`);
+      }
+    }
+
+    // 2. Relax legacy NOT NULL columns lacking DEFAULTs (without dropping legacy data)
+    for (const col of existingCols) {
+      if (spec.primaryKeys.has(col.column_name)) continue;
+      if (col.is_nullable === 'NO' && col.column_default === null) {
+        const defVal = defaultSqlLiteralForPgColumn(col.column_name, col.data_type);
+        await exec.execute(
+          `ALTER TABLE ${tableName} ALTER COLUMN ${col.column_name} SET DEFAULT ${defVal}, ALTER COLUMN ${col.column_name} DROP NOT NULL`,
+        );
+      }
+    }
+
+    // 3. Backfill support_audit_logs.details_json from legacy metadata_json when present
+    if (tableName === 'support_audit_logs' && colMap.has('metadata_json')) {
+      await exec.execute(
+        `UPDATE support_audit_logs
+         SET details_json = COALESCE(NULLIF(details_json, ''), metadata_json, '{}')
+         WHERE details_json IS NULL OR details_json = '' OR details_json = '{}'`,
+      );
+    }
+  }
+
+  if (!hasInformationSchema) {
+    await ensureTableColumns(exec, 'support_tickets', SUPPORT_TICKETS_EXTRA_COLUMNS);
+    await ensureTableColumns(exec, 'support_custom_fields', SUPPORT_CUSTOM_FIELDS_EXTRA_COLUMNS);
+    await ensureTableColumns(exec, 'support_staff_members', SUPPORT_STAFF_EXTRA_COLUMNS);
+    return;
+  }
+
+  await exec.execute(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_support_settings_setting_key ON support_settings(setting_key)`,
+  );
+
+  // 4. Reconcile support_ticket_messages.author_type CHECK constraint (preserve unrelated CHECK constraints)
+  const msgChecks = await exec.queryAll<{conname: string; def: string}>(
+    `SELECT c.conname, pg_get_constraintdef(c.oid) AS def
+     FROM pg_constraint c
+     JOIN pg_class rel ON rel.oid = c.conrelid
+     JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+     WHERE nsp.nspname = current_schema() AND rel.relname = 'support_ticket_messages' AND c.contype = 'c'`,
+  );
+  const authorTypeChecks = msgChecks.filter((c) => c.def.includes('author_type'));
+  const hasCompatibleAuthorCheck =
+    authorTypeChecks.length > 0 &&
+    authorTypeChecks.every(
+      (c) =>
+        c.def.includes("'agent'") &&
+        c.def.includes("'customer'") &&
+        c.def.includes("'staff'") &&
+        c.def.includes("'system'"),
+    );
+  if (authorTypeChecks.length > 0 && !hasCompatibleAuthorCheck) {
+    for (const c of authorTypeChecks) {
+      const safeName = c.conname.replace(/"/g, '');
+      await exec.execute(
+        `ALTER TABLE support_ticket_messages DROP CONSTRAINT IF EXISTS "${safeName}"`,
+      );
+    }
+    await exec.execute(
+      `ALTER TABLE support_ticket_messages ADD CONSTRAINT chk_support_ticket_messages_author_type CHECK (author_type IN ('customer', 'agent', 'staff', 'system'))`,
+    );
+  }
+
+  // 5. Reconcile support_cron_runs.status CHECK constraint
+  const cronChecks = await exec.queryAll<{conname: string; def: string}>(
+    `SELECT c.conname, pg_get_constraintdef(c.oid) AS def
+     FROM pg_constraint c
+     JOIN pg_class rel ON rel.oid = c.conrelid
+     JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+     WHERE nsp.nspname = current_schema() AND rel.relname = 'support_cron_runs' AND c.contype = 'c'`,
+  );
+  const statusChecks = cronChecks.filter((c) => c.def.includes('status'));
+  const hasCompatibleCronCheck =
+    statusChecks.length > 0 &&
+    statusChecks.every(
+      (c) =>
+        c.def.includes("'running'") &&
+        c.def.includes("'completed'") &&
+        c.def.includes("'partial_failure'") &&
+        c.def.includes("'skipped_concurrent'") &&
+        c.def.includes("'failed'"),
+    );
+  if (statusChecks.length > 0 && !hasCompatibleCronCheck) {
+    for (const c of statusChecks) {
+      const safeName = c.conname.replace(/"/g, '');
+      await exec.execute(
+        `ALTER TABLE support_cron_runs DROP CONSTRAINT IF EXISTS "${safeName}"`,
+      );
+    }
+    await exec.execute(
+      `ALTER TABLE support_cron_runs ADD CONSTRAINT chk_support_cron_runs_status CHECK (status IN ('running', 'completed', 'partial_failure', 'skipped_concurrent', 'failed'))`,
+    );
+  }
+
+  await resetLegacyFakeKbCounts(exec);
+}
+
 async function ensureSequentialTicketNumbers(
   exec: SqlExecutor,
   options: {convertLegacy?: boolean; forceResyncSeq?: boolean} = {},
 ): Promise<void> {
-  await runSchemaStep(
-    exec,
-    'create_support_ticket_seq_table',
+  await exec.execute(
     `CREATE TABLE IF NOT EXISTS support_ticket_seq (
       seq_key TEXT PRIMARY KEY,
       next_num INTEGER NOT NULL DEFAULT 1
     )`,
   );
-  await runSchemaStep(
-    exec,
-    'create_support_tickets_number_idx',
+  await exec.execute(
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_support_tickets_number ON support_tickets(ticket_number) WHERE ticket_number IS NOT NULL`,
   );
 
@@ -1095,37 +1465,6 @@ async function ensureSequentialTicketNumbers(
       );
     }
   }
-}
-
-async function ensureSupportPlatformSchema(exec: SqlExecutor): Promise<void> {
-  await runSchemaStep(exec, 'create_support_tickets', SUPPORT_BASE_TABLE_DDL, {fatal: true});
-
-  const modernStatements = MIGRATIONS.filter(
-    (m) => m.version === '0010' || m.version === '0011',
-  ).flatMap((m) => (m.statements ? m.statements(exec.dialect) : []));
-
-  const tableStatements = modernStatements.filter((sql) =>
-    sql.trimStart().startsWith('CREATE TABLE'),
-  );
-  for (let i = 0; i < tableStatements.length; i++) {
-    await runSchemaStep(exec, `create_support_table_${i}`, tableStatements[i], {fatal: true});
-  }
-
-  for (const [tableName, columns] of Object.entries(SUPPORT_TABLE_REQUIRED_COLUMNS)) {
-    await ensureTableColumns(exec, tableName, columns);
-  }
-
-  const indexStatements = modernStatements.filter(
-    (sql) =>
-      sql.trimStart().startsWith('CREATE INDEX') ||
-      sql.trimStart().startsWith('CREATE UNIQUE INDEX'),
-  );
-  for (let i = 0; i < indexStatements.length; i++) {
-    await runSchemaStep(exec, `create_support_index_${i}`, indexStatements[i]);
-  }
-
-  await ensureSequentialTicketNumbers(exec, {convertLegacy: true, forceResyncSeq: false});
-  await ensureExtendedIconsAndPunishmentsSchema(exec);
 }
 
 export const SEEDED_AGENT_PFP_ICONS = [
@@ -1643,27 +1982,55 @@ async function ensurePunishmentEscalationAndAgentPfpsSchema(exec: SqlExecutor): 
       }
     }
   } else {
-    // PostgreSQL CHECK constraints widening (idempotent)
-    await runSchemaStep(
-      exec,
-      'pg_widen_maple_punishments_platform_check',
-      `ALTER TABLE maple_punishments DROP CONSTRAINT IF EXISTS maple_punishments_platform_check`,
-    );
-    await runSchemaStep(
-      exec,
-      'pg_add_maple_punishments_platform_check',
-      `ALTER TABLE maple_punishments ADD CONSTRAINT maple_punishments_platform_check CHECK (platform IN ('discord', 'client', 'website', 'support'))`,
-    );
-    await runSchemaStep(
-      exec,
-      'pg_widen_maple_punishment_evidences_check',
-      `ALTER TABLE maple_punishment_evidences DROP CONSTRAINT IF EXISTS maple_punishment_evidences_evidence_type_check`,
-    );
-    await runSchemaStep(
-      exec,
-      'pg_add_maple_punishment_evidences_check',
-      `ALTER TABLE maple_punishment_evidences ADD CONSTRAINT maple_punishment_evidences_evidence_type_check CHECK (evidence_type IN ('file', 'image', 'text', 'video', 'link', 'log', 'url', 'note'))`,
-    );
+    // PostgreSQL CHECK constraints widening (idempotent; safely ignored on mocked SQLite harnesses)
+    let pgConstraintReady = false;
+    try {
+      const punChecks = await exec.queryAll<{conname: string; def: string}>(
+        `SELECT c.conname, pg_get_constraintdef(c.oid) AS def
+         FROM pg_constraint c
+         JOIN pg_class rel ON rel.oid = c.conrelid
+         JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+         WHERE nsp.nspname = current_schema() AND rel.relname = 'maple_punishments' AND c.contype = 'c'`,
+      );
+      pgConstraintReady = true;
+      const platformChecks = punChecks.filter((c) => c.def.includes('platform'));
+      if (platformChecks.length > 0 && !platformChecks.every((c) => c.def.includes("'support'"))) {
+        for (const c of platformChecks) {
+          await exec.execute(
+            `ALTER TABLE maple_punishments DROP CONSTRAINT IF EXISTS "${c.conname.replace(/"/g, '')}"`,
+          );
+        }
+        await exec.execute(
+          `ALTER TABLE maple_punishments ADD CONSTRAINT maple_punishments_platform_check CHECK (platform IN ('discord', 'client', 'website', 'support'))`,
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('pg_constraint')) {
+        throw err;
+      }
+    }
+
+    if (pgConstraintReady) {
+      const evChecks = await exec.queryAll<{conname: string; def: string}>(
+        `SELECT c.conname, pg_get_constraintdef(c.oid) AS def
+         FROM pg_constraint c
+         JOIN pg_class rel ON rel.oid = c.conrelid
+         JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+         WHERE nsp.nspname = current_schema() AND rel.relname = 'maple_punishment_evidences' AND c.contype = 'c'`,
+      );
+      const typeChecks = evChecks.filter((c) => c.def.includes('evidence_type'));
+      if (typeChecks.length > 0 && !typeChecks.every((c) => c.def.includes("'video'"))) {
+        for (const c of typeChecks) {
+          await exec.execute(
+            `ALTER TABLE maple_punishment_evidences DROP CONSTRAINT IF EXISTS "${c.conname.replace(/"/g, '')}"`,
+          );
+        }
+        await exec.execute(
+          `ALTER TABLE maple_punishment_evidences ADD CONSTRAINT maple_punishment_evidences_evidence_type_check CHECK (evidence_type IN ('file', 'image', 'text', 'video', 'link', 'log', 'url', 'note'))`,
+        );
+      }
+    }
   }
 
   // Ensure compact no-button default body on untouched seeded agent_public_reply template
@@ -1916,25 +2283,44 @@ async function ensureUuidEcosystemSchema(exec: SqlExecutor): Promise<void> {
 export async function backfillUuidEcosystemData(exec: SqlExecutor): Promise<void> {
   const nowIso = new Date().toISOString();
 
+  const hasAuthIdentities = await tableExists(exec, 'auth_identities');
+  const hasLinkedMc = await tableExists(exec, 'linked_minecraft_identities');
+
   // 1. Mark pre-existing email-registered, staff/admin, or ticket-owning users as completed Maple Accounts.
   await exec.execute(
-    `UPDATE maple_users
-     SET maple_account_completed = 1,
-         maple_account_completed_at = COALESCE(maple_account_completed_at, created_at, $1)
-     WHERE maple_account_completed = 0
-       AND (
-         role IN ('admin', 'staff', 'moderator')
-         OR EXISTS (
-           SELECT 1 FROM auth_identities ai
-           WHERE ai.user_id = maple_users.id AND ai.provider = 'email'
-         )
-         OR EXISTS (
-           SELECT 1 FROM support_tickets st
-           WHERE st.user_id = maple_users.id
-         )
-       )`,
+    hasAuthIdentities
+      ? `UPDATE maple_users
+         SET maple_account_completed = 1,
+             maple_account_completed_at = COALESCE(maple_account_completed_at, created_at, $1)
+         WHERE maple_account_completed = 0
+           AND (
+             role IN ('admin', 'staff', 'moderator')
+             OR EXISTS (
+               SELECT 1 FROM auth_identities ai
+               WHERE ai.user_id = maple_users.id AND ai.provider = 'email'
+             )
+             OR EXISTS (
+               SELECT 1 FROM support_tickets st
+               WHERE st.user_id = maple_users.id
+             )
+           )`
+      : `UPDATE maple_users
+         SET maple_account_completed = 1,
+             maple_account_completed_at = COALESCE(maple_account_completed_at, created_at, $1)
+         WHERE maple_account_completed = 0
+           AND (
+             role IN ('admin', 'staff', 'moderator')
+             OR EXISTS (
+               SELECT 1 FROM support_tickets st
+               WHERE st.user_id = maple_users.id
+             )
+           )`,
     [nowIso],
   );
+
+  if (!hasLinkedMc) {
+    return;
+  }
 
   // 2. Migrate verified Minecraft users into canonical UUID-centric entitlement tables.
   type VerifiedUserRow = {
@@ -2315,50 +2701,149 @@ export async function backfillUuidEcosystemData(exec: SqlExecutor): Promise<void
   }
 }
 
-interface MigrationDefinitionWithTxFlag extends MigrationDefinition {
-  noTransaction?: boolean;
+async function ensureStoreCosmeticsAndFeatureFlagsSchema(exec: SqlExecutor): Promise<void> {
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS store_cosmetic_catalog (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL,
+      description TEXT NOT NULL,
+      price_shards INTEGER NOT NULL DEFAULT 0,
+      price_usd_cents INTEGER,
+      bbmodel_json TEXT NOT NULL,
+      bbmodel_filename TEXT NOT NULL,
+      cube_count INTEGER NOT NULL DEFAULT 0,
+      texture_count INTEGER NOT NULL DEFAULT 0,
+      compatibility TEXT NOT NULL DEFAULT '1.8.9 – 1.21.4+',
+      tebex_package_id TEXT,
+      is_published INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 50,
+      created_by_user_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_store_cosmetic_catalog_pub ON store_cosmetic_catalog(is_published, sort_order)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS platform_feature_flags (
+      key TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      description TEXT NOT NULL,
+      button_label TEXT NOT NULL,
+      target_path TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'section',
+      sort_order INTEGER NOT NULL DEFAULT 50,
+      is_beta INTEGER NOT NULL DEFAULT 0,
+      is_enabled INTEGER NOT NULL DEFAULT 1,
+      is_system INTEGER NOT NULL DEFAULT 0,
+      updated_by_user_id TEXT,
+      updated_by_handle TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_platform_feature_flags_sort ON platform_feature_flags(sort_order, is_system)`,
+  );
+
+  const nowIso = new Date().toISOString();
+  const seededFlags: {
+    key: string;
+    label: string;
+    description: string;
+    buttonLabel: string;
+    targetPath: string;
+    kind: string;
+    sortOrder: number;
+    isBeta: number;
+    isEnabled: number;
+  }[] = [
+    {
+      key: 'beta_cosmetics_showcase',
+      label: 'Store · Cosmetics',
+      description: 'Interactive 3D cosmetics catalog and Leaf unlock showcase inside Store.',
+      buttonLabel: 'Store Cosmetics',
+      targetPath: '/store',
+      kind: 'section',
+      sortOrder: 10,
+      isBeta: 0,
+      isEnabled: 1,
+    },
+    {
+      key: 'section_downloads',
+      label: 'Download Section',
+      description: 'Download Maple Launcher and installer section on the homepage.',
+      buttonLabel: 'Download',
+      targetPath: '/#download',
+      kind: 'section',
+      sortOrder: 20,
+      isBeta: 1,
+      isEnabled: 1,
+    },
+    {
+      key: 'section_launcher',
+      label: 'Launcher Section',
+      description: 'Maple Launcher showcase section and release overview.',
+      buttonLabel: 'Launcher',
+      targetPath: '/#launcher',
+      kind: 'section',
+      sortOrder: 30,
+      isBeta: 0,
+      isEnabled: 1,
+    },
+  ];
+
+  for (const f of seededFlags) {
+    await exec.execute(
+      `INSERT INTO platform_feature_flags (
+         key, label, description, button_label, target_path, kind, sort_order,
+         is_beta, is_enabled, is_system, updated_by_user_id, updated_by_handle, created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, NULL, NULL, $10, $10)
+       ON CONFLICT (key) DO NOTHING`,
+      [
+        f.key,
+        f.label,
+        f.description,
+        f.buttonLabel,
+        f.targetPath,
+        f.kind,
+        f.sortOrder,
+        f.isBeta,
+        f.isEnabled,
+        nowIso,
+      ],
+    );
+  }
 }
 
-const MIGRATIONS_AFTER_0005: MigrationDefinitionWithTxFlag[] = [
-  {
-    version: '0006',
-    name: 'maple_support_platform',
-    noTransaction: true,
-    run: async (tx) => {
-      await ensureSupportPlatformSchema(tx);
-    },
-  },
-  {
-    version: '0007',
-    name: 'maple_support_platform_ensure',
-    noTransaction: true,
-    run: async (tx) => {
-      await ensureSupportPlatformSchema(tx);
-    },
-  },
-  {
-    version: '0017',
-    name: 'uuid_centric_ecosystem_architecture',
-    noTransaction: true,
-    run: async (tx) => {
-      await ensureUuidEcosystemSchema(tx);
-      await backfillUuidEcosystemData(tx);
-    },
-  },
-  {
-    version: '0018',
-    name: 'punishment_escalation_and_agent_pfps',
-    noTransaction: true,
-    run: async (tx) => {
-      await ensurePunishmentEscalationAndAgentPfpsSchema(tx);
-    },
-  },
-];
-
-const ALL_MIGRATIONS: MigrationDefinitionWithTxFlag[] = [
-  ...MIGRATIONS,
-  ...MIGRATIONS_AFTER_0005,
-];
+async function repairLegacy0006And0007Objects(exec: SqlExecutor): Promise<void> {
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS staff_accessibility_preferences (
+      user_id TEXT PRIMARY KEY REFERENCES maple_users(id) ON DELETE CASCADE,
+      text_scale INTEGER NOT NULL DEFAULT 100,
+      high_contrast INTEGER NOT NULL DEFAULT 0,
+      reduced_motion INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+  await ensureTableColumns(exec, 'maple_users', [
+    {name: 'maple_plus_plan_id', ddl: `maple_plus_plan_id TEXT`},
+    {name: 'maple_plus_expires_at', ddl: `maple_plus_expires_at TEXT`},
+  ]);
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS panel_access_emails (
+      email_lower TEXT PRIMARY KEY,
+      role TEXT NOT NULL DEFAULT 'staff' CHECK (role IN ('moderator', 'staff', 'admin')),
+      granted_by_user_id TEXT,
+      granted_by_handle TEXT,
+      created_at TEXT NOT NULL
+    )`,
+  );
+}
 
 async function ensureMigrationsTable(db: SqlExecutor): Promise<void> {
   await db.execute(
@@ -2376,13 +2861,25 @@ async function runMigrationsUnlocked(db: MapleDatabase): Promise<string[]> {
     `SELECT version FROM schema_migrations ORDER BY version ASC`,
   );
   const appliedSet = new Set(existingRows.map((row) => row.version));
+
+  // If historical 0006/0007 stamps were recorded from an older Support branch before 0008,
+  // repair the missing 0006/0007 auth/panel objects idempotently without modifying migration history.
+  if ((appliedSet.has('0006') || appliedSet.has('0007')) && !appliedSet.has('0008')) {
+    await repairLegacy0006And0007Objects(db);
+  }
+
   const newlyApplied: string[] = [];
 
-  for (const migration of ALL_MIGRATIONS) {
+  for (const migration of MIGRATION_REGISTRY) {
     if (appliedSet.has(migration.version)) continue;
-    if (migration.noTransaction) {
+    if (!migration.transactional) {
       if (migration.run) {
         await migration.run(db);
+      } else if (migration.statements) {
+        const statements = migration.statements(db.dialect);
+        for (const sql of statements) {
+          await db.execute(sql);
+        }
       }
       await db.execute(
         `INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING`,
@@ -2407,12 +2904,6 @@ async function runMigrationsUnlocked(db: MapleDatabase): Promise<string[]> {
     appliedSet.add(migration.version);
     newlyApplied.push(`${migration.version}_${migration.name}`);
   }
-
-  // Defensive check: ensure Support Platform & UUID Ecosystem schemas exist even if another branch/deployment
-  // previously stamped migration version numbers into schema_migrations with partial tables.
-  await ensureSupportPlatformSchema(db);
-  await ensureUuidEcosystemSchema(db);
-  await ensurePunishmentEscalationAndAgentPfpsSchema(db);
 
   return newlyApplied;
 }

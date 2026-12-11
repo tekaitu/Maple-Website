@@ -9,6 +9,7 @@ import type {MapleDatabase} from './db/client.ts';
 import {runStartupMigrationsAndSeed} from './db/migrations.ts';
 import {registerAuthAndAccountRoutes} from './routes/authRoutes.ts';
 import type {MailerHooks} from './routes/authRoutes.ts';
+import {registerCosmeticsRoutes} from './routes/cosmeticsRoutes.ts';
 import {registerDiscordBotRoutes} from './routes/discordBotRoutes.ts';
 import type {RawBodyRequest} from './routes/discordBotRoutes.ts';
 import {registerLauncherRoutes} from './routes/launcherRoutes.ts';
@@ -64,13 +65,15 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     },
   });
   const isLargeJsonUploadPath = (req: express.Request): boolean => {
-    if (req.method !== 'POST' && req.method !== 'PUT') return false;
+    if (req.method !== 'POST' && req.method !== 'PUT' && req.method !== 'PATCH') return false;
     if (req.path === '/api/v1/support/attachments') return true;
     if (req.path === '/api/v1/support/admin/icons') return true;
     if (req.path === '/api/v1/staff/punishments') return true;
     if (req.path === '/api/v1/discord/bot/punishments') return true;
     if (req.path === '/api/v1/client/punishments') return true;
     if (/^\/api\/v1\/staff\/punishments\/[^/]+\/evidences$/.test(req.path)) return true;
+    if (req.path === '/api/v1/staff/cosmetics') return true;
+    if (/^\/api\/v1\/staff\/cosmetics\/[^/]+$/.test(req.path)) return true;
     return false;
   };
   app.use((req, res, next) => {
@@ -150,6 +153,11 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     db,
     csrfMiddleware,
     minecraftFetch: options.minecraftFetch,
+  });
+  registerCosmeticsRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
   });
 
   return {app, config, db};

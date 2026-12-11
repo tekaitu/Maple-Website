@@ -239,6 +239,7 @@ export async function sendSupportTemplateEmail(
   subject: string;
   html: string;
   text: string;
+  errorMessage?: string;
 }> {
   const nowIso = new Date().toISOString();
 
@@ -437,6 +438,7 @@ export async function sendSupportTemplateEmail(
     ctaUrl: isReplyTemplate ? undefined : ctaUrl,
     omitBottomCta,
     compact: isReplyTemplate,
+    showReplyAboveLine: true,
     securityNotice: isReplyTemplate
       ? hasDuplicateReplyClosing
         ? ''
@@ -538,5 +540,12 @@ export async function sendSupportTemplateEmail(
     );
   }
 
-  return {status, logId, subject, html: renderedHtml, text: bodyText};
+  return {
+    status,
+    logId,
+    subject,
+    html: renderedHtml,
+    text: bodyText,
+    ...(errorMessage ? {errorMessage} : {}),
+  };
 }

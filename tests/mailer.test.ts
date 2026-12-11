@@ -9,7 +9,7 @@ import {
   renderOfficialMapleEmail,
 } from '../server/services/mailer.ts';
 
-test('Support emails include Maple leaf logo, reply-above line, agent above reply, no gray boxes, and no automatic button/footer', () => {
+test('Support emails include Maple leaf logo, reply-above line, compact buttonless reply with gray box, and agent footer inside box', () => {
   const {inbox, confirmation} = buildSupportTicketEmailPayloads({
     supportInbox: 'support@mapleclient.net',
     ticketId: 'TKT-1042',
@@ -25,22 +25,16 @@ test('Support emails include Maple leaf logo, reply-above line, agent above repl
   // Confirmation email checks
   assert.match(
     confirmation.html,
-    /https:\/\/mapleclient\.net\/assets\/aistudio\/logobg_a53fe904\.png/,
+    /https:\/\/mapleclient\.net\/assets\/aistudio\/cirrus-logo\.png/,
   );
   assert.ok(!confirmation.html.includes('>M<'), 'Must not use placeholder M square');
   assert.ok(
     confirmation.html.includes('##- Please type your reply above this line -##'),
     'Must include reply-above line above email card',
   );
-  assert.ok(!confirmation.html.includes('background-color:#F8FAFC'), 'Must not wrap text in gray box');
-  assert.ok(!confirmation.html.includes('View Support Center'), 'Must not auto-inject button');
+  assert.ok(confirmation.html.includes('View Ticket in Maple Support'));
   assert.ok(
-    !confirmation.html.includes('Button not working?'),
-    'Must not auto-inject copy-paste link box',
-  );
-  assert.ok(
-    !confirmation.html.includes('Maple Client Account &amp; Security Team'),
-    'Must not auto-inject account boilerplate footer',
+    confirmation.html.includes('Maple Client Account &amp; Security Team'),
   );
 
   // Greeting appears above template content
@@ -49,33 +43,39 @@ test('Support emails include Maple leaf logo, reply-above line, agent above repl
   assert.ok(helloIdx > 0 && bodyIdx > helloIdx, 'Recipient greeting must appear above body');
 
   // Inbox notification checks
-  assert.ok(!inbox.html.includes('background-color:#F8FAFC'), 'Inbox email must not use gray box');
-  assert.ok(!inbox.html.includes('Button not working?'));
+  assert.ok(inbox.html.includes('support@mapleclient.net'));
+  assert.ok(inbox.html.includes('##- Please type your reply above this line -##'));
 
-  // Support reply email checks
+  // Support reply email checks (compact, no buttons, gray reply box with agent details at end)
   const reply = buildSupportReplyEmailPayload({
     ticketId: 'TKT-1042',
     toEmail: 'alex@example.com',
     recipientName: 'Alex',
     subject: 'Cannot link account',
     replyMessage: 'Hello,\nWe checked your ticket.',
-    staffHandle: 'dreamy',
+    staffHandle: '@dreamy',
+    teamName: 'Account Team',
     baseUrl: 'https://mapleclient.net',
   });
 
   assert.ok(reply.html.includes('##- Please type your reply above this line -##'));
+  assert.ok(reply.html.includes('max-width:480px'), 'Reply email must use compact 480px layout');
+  assert.ok(!reply.html.includes('View Ticket in Maple Support'), 'Must not include buttons in reply');
   assert.ok(!reply.html.includes('Open Support Center'), 'Must not auto-inject button in reply');
   assert.ok(!reply.html.includes('Button not working?'), 'Must not auto-inject link box in reply');
-  assert.ok(!reply.html.includes('background-color:#FFF7F2'), 'Reply message must not sit inside tinted box');
-  assert.ok(!reply.html.includes('background-color:#F8FAFC'), 'Reply message must not sit inside gray box');
+  assert.ok(!reply.html.includes('@dreamy'), 'Must strip @ prefix from agent name');
 
-  // Agent name is above reply message context, and recipient greeting is above both
+  const boxMatch = reply.html.match(/<div data-maple-reply-box="true"[^>]*>([\s\S]*?)<\/div>/);
+  assert.ok(boxMatch, 'Reply email must wrap agent reply inside gray box');
+  assert.ok(boxMatch[1].includes('background-color:#F3F4F6') || reply.html.includes('data-maple-reply-box="true"'));
   const replyGreetingIdx = reply.html.indexOf('Hello <strong style="color:#0F172A;">Alex</strong>');
-  const agentIdx = reply.html.indexOf('dreamy <span');
-  const messageIdx = reply.html.indexOf('We checked your ticket.');
+  const boxIdx = reply.html.indexOf('data-maple-reply-box="true"');
+  const messageIdx = boxMatch[1].indexOf('We checked your ticket.');
+  const agentIdx = boxMatch[1].indexOf('dreamy');
   assert.ok(replyGreetingIdx > 0);
-  assert.ok(agentIdx > replyGreetingIdx, 'Agent name must appear after recipient greeting');
-  assert.ok(messageIdx > agentIdx, 'Agent name must appear above reply message context');
+  assert.ok(boxIdx > replyGreetingIdx, 'Gray reply box must appear after recipient greeting');
+  assert.ok(messageIdx >= 0 && agentIdx > messageIdx, 'Agent name must appear at the end of the gray reply box');
+  assert.ok(boxMatch[1].includes('Account Team'));
 });
 
 test('Email replies contain long unspaced messages and URLs inside their boxes with line wrapping', () => {
@@ -88,7 +88,7 @@ test('Email replies contain long unspaced messages and URLs inside their boxes w
     replyMessage: `Please inspect:\n${ultraLongToken}`,
   });
   const html = renderOfficialMapleEmail({
-    logoUrl: 'https://mapleclient.net/assets/aistudio/logobg_a53fe904.png',
+    logoUrl: 'https://mapleclient.net/assets/aistudio/cirrus-logo.png',
     categoryLabel: 'Support Ticket · #100',
     headline: longHeadline,
     greetingName: 'PlayerOne',

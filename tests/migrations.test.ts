@@ -450,6 +450,10 @@ test('Maple Database Migration Safety Suite', async (t) => {
         '0013_reconcile_support_platform_schema',
         '0014_support_custom_field_validation',
         '0015_cleanup_agent_public_reply_email_template',
+        '0016_agent_icons_and_cross_platform_punishments',
+        '0017_uuid_centric_ecosystem_architecture',
+        '0018_punishment_escalation_and_agent_pfps',
+        '0019_store_cosmetics_and_feature_flags',
       ]);
 
       // Historical 0006/0007 migration records were NOT rewritten
@@ -749,6 +753,10 @@ test('Maple Database Migration Safety Suite', async (t) => {
         '0013_reconcile_support_platform_schema',
         '0014_support_custom_field_validation',
         '0015_cleanup_agent_public_reply_email_template',
+        '0016_agent_icons_and_cross_platform_punishments',
+        '0017_uuid_centric_ecosystem_architecture',
+        '0018_punishment_escalation_and_agent_pfps',
+        '0019_store_cosmetics_and_feature_flags',
       ]);
     } finally {
       await db.close();

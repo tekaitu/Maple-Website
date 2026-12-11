@@ -525,7 +525,7 @@ export async function processScheduledSupportWorkflows(
                 ticketId: t.id,
                 ticketCode,
                 stage: 'inactivity_1',
-                message: 'Inactivity reminder #1 email delivery failed; ticket left at stage 0 for retry.',
+                message: `Inactivity reminder #1 email delivery failed; ticket left at stage 0 for retry.${mail.errorMessage ? ` (${mail.errorMessage})` : ''}`,
               });
               continue;
             }
@@ -579,7 +579,7 @@ export async function processScheduledSupportWorkflows(
                 ticketId: t.id,
                 ticketCode,
                 stage: 'inactivity_2',
-                message: 'Inactivity reminder #2 email delivery failed; ticket left at stage 1 for retry.',
+                message: `Inactivity reminder #2 email delivery failed; ticket left at stage 1 for retry.${mail.errorMessage ? ` (${mail.errorMessage})` : ''}`,
               });
               continue;
             }
@@ -633,7 +633,7 @@ export async function processScheduledSupportWorkflows(
                 ticketId: t.id,
                 ticketCode,
                 stage: 'inactivity_auto_solve',
-                message: 'Auto-solve notification email failed; ticket left pending for retry.',
+                message: `Auto-solve notification email failed; ticket left pending for retry.${mail.errorMessage ? ` (${mail.errorMessage})` : ''}`,
               });
               continue;
             }
@@ -704,7 +704,7 @@ export async function processScheduledSupportWorkflows(
                 ticketId: t.id,
                 ticketCode,
                 stage: 'inactivity_auto_close',
-                message: 'Auto-close notification email failed; ticket left solved for retry.',
+                message: `Auto-close notification email failed; ticket left solved for retry.${mail.errorMessage ? ` (${mail.errorMessage})` : ''}`,
               });
               continue;
             }
@@ -820,7 +820,7 @@ export async function processScheduledSupportWorkflows(
               ticketId: t.id,
               ticketCode,
               stage: 'csat',
-              message: 'CSAT survey email delivery failed; left queued for retry.',
+              message: `CSAT survey email delivery failed; left queued for retry.${mail.errorMessage ? ` (${mail.errorMessage})` : ''}`,
             });
             continue;
           }
@@ -938,9 +938,22 @@ export async function processScheduledSupportWorkflows(
     };
     if (errors.length > 0) {
       if (triggerSource === 'local_interval' && !config.isProduction) {
-        console.info(JSON.stringify({...baseLogPayload, errorsCount: errors.length}));
+        console.info(
+          JSON.stringify({
+            ...baseLogPayload,
+            event: 'support_cron_dev_notice',
+            errorsCount: errors.length,
+            firstError: errors[0]?.message,
+          }),
+        );
       } else {
-        console.warn(JSON.stringify({...baseLogPayload, errorsCount: errors.length}));
+        console.warn(
+          JSON.stringify({
+            ...baseLogPayload,
+            errorsCount: errors.length,
+            firstError: errors[0]?.message,
+          }),
+        );
       }
     } else if (triggerSource !== 'local_interval' || dueProcessedCount > 0) {
       console.info(JSON.stringify(baseLogPayload));
