@@ -39,13 +39,6 @@ const TEAM_MEMBERS: TeamMember[] = [
     uuid: 'e749ade2af174eb9b7ae7150493d7599',
     role: 'Manager',
   },
-  {
-    id: '__4p',
-    name: '__4p',
-    ign: '__4p',
-    uuid: 'f39deeabefad40b5a89b283bbaacef71',
-    role: 'Admin',
-  },
 ];
 
 function extractPixelFaceDataUrl(skinCanvas: HTMLCanvasElement): string | null {
@@ -139,7 +132,7 @@ export function TeamSection() {
         </Reveal>
 
         <Reveal delay={0.06}>
-          <div className="mt-10 grid grid-cols-1 gap-x-8 gap-y-7 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
+          <div className="mt-10 grid grid-cols-1 gap-x-8 gap-y-7 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
             {TEAM_MEMBERS.map((member) => (
               <div key={member.id} className="flex items-center gap-4">
                 <MinecraftFaceAvatar member={member} />
