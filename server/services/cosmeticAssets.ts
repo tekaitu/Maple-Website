@@ -19,6 +19,7 @@ export interface CosmeticAssetMetadataDto {
   modelSha256: string;
   textureUrl: string | null;
   textureSha256: string | null;
+  previewImageUrl: string | null;
   textures: CosmeticTextureAssetDto[];
 }
 
@@ -101,7 +102,7 @@ export function serializeBbmodelAsset(model: NormalizedBbmodel): {
 }
 
 export function buildCosmeticAssetMetadata(
-  cosmetic: {id: string; bbmodel: NormalizedBbmodel},
+  cosmetic: {id: string; bbmodel: NormalizedBbmodel; previewImageData?: string | null},
   assetBaseUrl = '',
 ): CosmeticAssetMetadataDto {
   const base = assetBaseUrl.trim().replace(/\/+$/, '');
@@ -128,6 +129,14 @@ export function buildCosmeticAssetMetadata(
     });
   }
 
+  let previewImageUrl: string | null = null;
+  if (cosmetic.previewImageData) {
+    const decodedPreview = decodeDataUriTexture(cosmetic.previewImageData);
+    if (decodedPreview) {
+      previewImageUrl = `${base}/api/v1/client/cosmetics/${encodedId}/preview?v=${decodedPreview.sha256.slice(0, 12)}`;
+    }
+  }
+
   return {
     modelFormat: 'bbmodel',
     assetVersion,
@@ -135,6 +144,7 @@ export function buildCosmeticAssetMetadata(
     modelSha256,
     textureUrl: textures[0]?.url ?? null,
     textureSha256: textures[0]?.sha256 ?? null,
+    previewImageUrl,
     textures,
   };
 }

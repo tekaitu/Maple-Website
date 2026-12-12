@@ -813,18 +813,28 @@ export async function revokeLauncherSession(
 
   if (params.refreshToken && params.refreshToken.trim().startsWith('mpl_lr_')) {
     const refreshHash = sha256Hex(params.refreshToken.trim());
-    const row = await db.queryOne<{id: string; family_id: string}>(
-      `SELECT id, family_id FROM launcher_sessions WHERE refresh_token_hash = $1 LIMIT 1`,
+    const row = await db.queryOne<{id: string; family_id: string; minecraft_uuid: string}>(
+      `SELECT id, family_id, minecraft_uuid FROM launcher_sessions WHERE refresh_token_hash = $1 LIMIT 1`,
       [refreshHash],
     );
     if (row) {
-      const res = await db.execute(
-        `UPDATE launcher_sessions
-         SET revoked_at = $1, revoke_reason = 'user_revoked'
-         WHERE family_id = $2 AND revoked_at IS NULL`,
-        [nowIso, row.family_id],
-      );
-      revokedCount += res.rowCount;
+      if (params.revokeAllForUuid) {
+        const res = await db.execute(
+          `UPDATE launcher_sessions
+           SET revoked_at = $1, revoke_reason = 'user_revoked_all'
+           WHERE minecraft_uuid = $2 AND revoked_at IS NULL`,
+          [nowIso, row.minecraft_uuid],
+        );
+        revokedCount += res.rowCount;
+      } else {
+        const res = await db.execute(
+          `UPDATE launcher_sessions
+           SET revoked_at = $1, revoke_reason = 'user_revoked'
+           WHERE family_id = $2 AND revoked_at IS NULL`,
+          [nowIso, row.family_id],
+        );
+        revokedCount += res.rowCount;
+      }
     }
   }
 

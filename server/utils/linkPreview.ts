@@ -12,6 +12,8 @@ function escapeHtmlAttr(value: string): string {
     .replace(/>/g, '&gt;');
 }
 
+const SAFE_HOST_RE = /^[a-z0-9.-]+(?::\d{1,5})?$/i;
+
 function resolveRequestOrigin(req: Request, fallbackOrigin: string): string {
   const rawHost =
     (typeof req.headers['x-forwarded-host'] === 'string'
@@ -22,16 +24,31 @@ function resolveRequestOrigin(req: Request, fallbackOrigin: string): string {
       ? req.headers['x-forwarded-proto'].split(',')[0]
       : undefined) ?? req.protocol;
 
-  const cleanHost = rawHost?.trim().replace(/[^a-zA-Z0-9.:-]/g, '');
-  if (!cleanHost) {
+  const cleanHost = rawHost?.trim() ?? '';
+  if (!cleanHost || !SAFE_HOST_RE.test(cleanHost)) {
     return fallbackOrigin.replace(/\/+$/, '');
   }
 
-  const isLocalHost =
-    cleanHost.startsWith('localhost') ||
-    cleanHost.startsWith('127.0.0.1') ||
-    cleanHost.startsWith('0.0.0.0');
-  const proto = rawProto === 'http' || isLocalHost ? (rawProto || 'http') : 'https';
+  const hostLower = cleanHost.toLowerCase();
+  const hostname = hostLower.split(':')[0];
+  let fallbackHost = '';
+  try {
+    fallbackHost = new URL(fallbackOrigin).host.toLowerCase();
+  } catch {
+    // ignore invalid fallbackOrigin
+  }
+
+  const isLocalHost = hostname === 'localhost' || hostname === '127.0.0.1';
+  const isOfficialHost =
+    hostname === 'mapleclient.net' ||
+    hostname.endsWith('.mapleclient.net') ||
+    (fallbackHost !== '' && hostLower === fallbackHost);
+
+  if (!isOfficialHost && !isLocalHost) {
+    return fallbackOrigin.replace(/\/+$/, '');
+  }
+
+  const proto = rawProto === 'http' || isLocalHost ? (rawProto === 'https' ? 'https' : 'http') : 'https';
   return `${proto}://${cleanHost}`;
 }
 

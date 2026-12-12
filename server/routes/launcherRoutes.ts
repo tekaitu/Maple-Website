@@ -26,11 +26,7 @@ export interface LauncherAuthedRequest extends Request {
 }
 
 function getClientIp(req: Request): string | null {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
-  }
-  return req.ip || null;
+  return req.ip || req.socket?.remoteAddress || null;
 }
 
 export function createRequireLauncherAuthMiddleware(db: MapleDatabase) {

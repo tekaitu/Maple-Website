@@ -173,6 +173,41 @@ export function clearAuthCookie(
   }
 }
 
+const SAFE_HOST_HEADER_RE = /^[a-z0-9.-]+(?::\d{1,5})?$/i;
+
+export function resolveTrustedBaseUrl(req: Request, config: ServerConfig): string {
+  const rawHost = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
+  if (!rawHost || !SAFE_HOST_HEADER_RE.test(rawHost)) {
+    return config.appUrl;
+  }
+
+  const hostLower = rawHost.toLowerCase();
+  const hostname = hostLower.split(':')[0];
+
+  let appHost = '';
+  try {
+    appHost = new URL(config.appUrl).host.toLowerCase();
+  } catch {
+    // ignore invalid appUrl
+  }
+
+  const isLocalHost = hostname === 'localhost' || hostname === '127.0.0.1';
+  const isOfficialDomain =
+    hostname === 'mapleclient.net' || hostname.endsWith('.mapleclient.net');
+  const matchesConfiguredAppHost = Boolean(appHost && hostLower === appHost);
+
+  if (
+    matchesConfiguredAppHost ||
+    isOfficialDomain ||
+    (!config.isProduction && isLocalHost)
+  ) {
+    const proto = isHttpsContext(req, config) ? 'https' : 'http';
+    return `${proto}://${rawHost}`;
+  }
+
+  return config.appUrl;
+}
+
 function isOriginAllowed(originOrReferer: string, req: Request, config: ServerConfig): boolean {
   try {
     const parsed = new URL(originOrReferer);
@@ -186,10 +221,8 @@ function isOriginAllowed(originOrReferer: string, req: Request, config: ServerCo
     if (
       parsed.hostname === 'mapleclient.net' ||
       parsed.hostname.endsWith('.mapleclient.net') ||
-      parsed.hostname.endsWith('.vercel.app') ||
-      parsed.hostname.endsWith('.run.app') ||
-      parsed.hostname === 'localhost' ||
-      parsed.hostname === '127.0.0.1'
+      (!config.isProduction &&
+        (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))
     ) {
       return true;
     }

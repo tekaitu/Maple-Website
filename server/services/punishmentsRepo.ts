@@ -1328,14 +1328,15 @@ export async function resolveTargetCandidates(
   platform?: PunishmentPlatform,
 ): Promise<PunishmentTargetCandidate[]> {
   const clean = stripLeadingAt(query.trim());
-  const pattern = clean ? `%${clean.toLowerCase()}%` : '%';
+  const escapedClean = clean.toLowerCase().replace(/([!%_])/g, '!$1');
+  const pattern = clean ? `%${escapedClean}%` : '%';
 
   const [users, discords, minecrafts, allPunishments] = await Promise.all([
     clean
       ? db.queryAll<{id: string; handle: string; primary_email: string | null; account_status: string}>(
           `SELECT id, handle, primary_email, account_status
            FROM maple_users
-           WHERE id = $1 OR handle_lower LIKE $2 OR COALESCE(primary_email_lower, '') LIKE $2
+           WHERE id = $1 OR handle_lower LIKE $2 ESCAPE '!' OR COALESCE(primary_email_lower, '') LIKE $2 ESCAPE '!'
            LIMIT 15`,
           [clean, pattern],
         )
@@ -1349,7 +1350,7 @@ export async function resolveTargetCandidates(
       ? db.queryAll<{user_id: string; discord_user_id: string; username: string}>(
           `SELECT user_id, discord_user_id, username
            FROM linked_discord_identities
-           WHERE discord_user_id = $1 OR LOWER(username) LIKE $2 OR LOWER(global_name) LIKE $2
+           WHERE discord_user_id = $1 OR LOWER(username) LIKE $2 ESCAPE '!' OR LOWER(global_name) LIKE $2 ESCAPE '!'
            LIMIT 15`,
           [clean, pattern],
         )
@@ -1363,7 +1364,7 @@ export async function resolveTargetCandidates(
       ? db.queryAll<{user_id: string; minecraft_uuid: string; current_username: string}>(
           `SELECT user_id, minecraft_uuid, current_username
            FROM linked_minecraft_identities
-           WHERE LOWER(REPLACE(minecraft_uuid, '-', '')) = $1 OR LOWER(current_username) LIKE $2
+           WHERE LOWER(REPLACE(minecraft_uuid, '-', '')) = $1 OR LOWER(current_username) LIKE $2 ESCAPE '!'
            LIMIT 15`,
           [clean.toLowerCase().replace(/-/g, ''), pattern],
         )

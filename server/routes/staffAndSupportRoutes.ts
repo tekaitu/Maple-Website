@@ -82,7 +82,7 @@ import {
   type PaymentStatus,
   type SupportTicketStatus,
 } from '../services/staffRepo.ts';
-import {SESSION_COOKIE_NAME} from '../utils/cookies.ts';
+import {resolveTrustedBaseUrl, SESSION_COOKIE_NAME} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
 import {
   createRequireCompletedMapleAccountMiddleware,
@@ -96,15 +96,7 @@ export interface SupportMailerHooks {
 }
 
 function resolveBaseUrl(req: Request, config: ServerConfig): string {
-  const host = req.headers.host;
-  if (!host) return config.appUrl;
-  const proto =
-    req.secure ||
-    (typeof req.headers['x-forwarded-proto'] === 'string' &&
-      req.headers['x-forwarded-proto'].split(',')[0].trim() === 'https')
-      ? 'https'
-      : 'http';
-  return `${proto}://${host}`;
+  return resolveTrustedBaseUrl(req, config);
 }
 
 function paramStr(value: string | string[] | undefined): string {

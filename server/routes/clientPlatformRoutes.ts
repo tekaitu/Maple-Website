@@ -29,6 +29,7 @@ import {
   exchangeMinecraftSession,
   exchangePkceAuthorizationCode,
   getLauncherSnapshot,
+  listLauncherPunishments,
   listLauncherSessions,
   lookupVerifiedPlayersForMod,
   mintModTokenFromLauncherSession,
@@ -53,11 +54,7 @@ function paramStr(value: string | string[] | undefined): string {
 }
 
 function getClientIp(req: Request): string | null {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
-  }
-  return req.ip || null;
+  return req.ip || req.socket?.remoteAddress || null;
 }
 
 function sendJsonWithEtag(
@@ -447,14 +444,16 @@ export function registerClientPlatformRoutes(
     async (req: LauncherAuthedRequest, res: Response) => {
       try {
         const auth = req.launcherAuth!;
-        const [snapshot, summary] = await Promise.all([
+        const [snapshot, summary, punishments] = await Promise.all([
           getLauncherSnapshot(db, auth.minecraftUuid, config.appUrl, null, assetBaseUrl),
           getPlayerEntitlementSummary(db, auth.minecraftUuid),
+          listLauncherPunishments(db, auth.minecraftUuid),
         ]);
         if (!snapshot || !summary) {
           res.status(404).json({error: 'Player profile not found.', code: 'NOT_FOUND', status: 404});
           return;
         }
+        const hasActivePunishments = punishments.some((p) => p.status === 'active');
         res.json({
           minecraftUuid: snapshot.minecraftUuid,
           username: snapshot.username,
@@ -470,6 +469,7 @@ export function registerClientPlatformRoutes(
           serverPartner: summary.serverPartner,
           shardsBalance: snapshot.shardsBalance,
           pendingShardsBalance: snapshot.pendingShardsBalance,
+          hasActivePunishments,
           badges: snapshot.badges,
           cosmetics: snapshot.cosmetics,
           syncedSettings: snapshot.syncedSettings,

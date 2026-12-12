@@ -14,6 +14,7 @@ import {
   MAPLE_STORE_PRODUCTS,
   processTebexWebhook,
 } from '../services/tebexService.ts';
+import {resolveTrustedBaseUrl} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
 import {createRequireSessionMiddleware, type AuthedRequest} from './authRoutes.ts';
 
@@ -23,36 +24,11 @@ export interface TebexRawBodyRequest extends Request {
 }
 
 function resolveTrustedReturnBaseUrl(req: Request, config: ServerConfig): string {
-  const host = req.headers.host;
-  if (!host) return config.appUrl;
-
-  const proto =
-    req.secure ||
-    (typeof req.headers['x-forwarded-proto'] === 'string' &&
-      req.headers['x-forwarded-proto'].split(',')[0].trim() === 'https')
-      ? 'https'
-      : 'http';
-
-  const hostname = host.split(':')[0].toLowerCase();
-  if (
-    hostname === 'mapleclient.net' ||
-    hostname === 'www.mapleclient.net' ||
-    hostname.endsWith('.vercel.app') ||
-    hostname.endsWith('.run.app') ||
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1'
-  ) {
-    return `${proto}://${host}`;
-  }
-  return config.appUrl;
+  return resolveTrustedBaseUrl(req, config);
 }
 
 function extractClientIp(req: Request): string {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.trim()) {
-    return fwd.split(',')[0].trim();
-  }
-  return req.socket.remoteAddress ?? '';
+  return req.ip || req.socket?.remoteAddress || '';
 }
 
 export function registerTebexRoutes(

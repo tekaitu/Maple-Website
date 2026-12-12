@@ -1946,10 +1946,11 @@ export function registerSupportPlatformRoutes(
               `SELECT name FROM support_teams WHERE is_active = 1 ORDER BY name ASC LIMIT 1`,
             );
         const cleanTestHandle = stripLeadingAt(req.supportStaff!.handle);
-        const rawHost = typeof req.headers.host === 'string' ? req.headers.host : '';
-        const previewAppUrl = rawHost.startsWith('localhost:')
-          ? `${req.protocol}://${rawHost}`
-          : config.appUrl;
+        const rawHost = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
+        const previewAppUrl =
+          !config.isProduction && /^localhost:\d{1,5}$/i.test(rawHost)
+            ? `${req.protocol}://${rawHost}`
+            : config.appUrl;
         const previewConfig = previewAppUrl === config.appUrl ? config : {...config, appUrl: previewAppUrl};
         const dispatch = await sendSupportTemplateEmail(db, previewConfig, {
           templateKey: templateKey as SupportTemplateKey,

@@ -962,6 +962,14 @@ MIGRATION_REGISTRY.push(
       await ensureExpandedTebexProductTypes(tx);
     },
   },
+  {
+    version: '0023',
+    name: 'ecosystem_roles_badges_cosmetics_partners',
+    transactional: false,
+    run: async (tx) => {
+      await ensureEcosystemTransformationSchema(tx);
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -3431,6 +3439,632 @@ async function ensureExpandedTebexProductTypes(exec: SqlExecutor): Promise<void>
     await exec.execute(`ALTER TABLE tebex_checkout_sessions_new RENAME TO tebex_checkout_sessions`);
     await exec.execute(`CREATE INDEX IF NOT EXISTS idx_tebex_checkout_user_id ON tebex_checkout_sessions(user_id)`);
     await exec.execute(`CREATE INDEX IF NOT EXISTS idx_tebex_checkout_tx_id ON tebex_checkout_sessions(tebex_transaction_id)`);
+  }
+}
+
+const CANONICAL_IDENTITY_ROLES: {
+  id: string;
+  slug: string;
+  name: string;
+  iconColorHex: string;
+  iconColorName: string;
+  displayOrder: number;
+  isStaffRole: boolean;
+  staffPanelRole: 'admin' | 'staff' | 'moderator' | null;
+  description: string;
+}[] = [
+  {
+    id: 'owner',
+    slug: 'owner',
+    name: 'Owner',
+    iconColorHex: '#EF4444',
+    iconColorName: 'Red',
+    displayOrder: 10,
+    isStaffRole: true,
+    staffPanelRole: 'admin',
+    description: 'Maple Client founder and root ecosystem owner.',
+  },
+  {
+    id: 'manager',
+    slug: 'manager',
+    name: 'Manager',
+    iconColorHex: '#EF4444',
+    iconColorName: 'Red',
+    displayOrder: 20,
+    isStaffRole: true,
+    staffPanelRole: 'admin',
+    description: 'Senior Maple Client operations and team manager.',
+  },
+  {
+    id: 'admin',
+    slug: 'admin',
+    name: 'Admin',
+    iconColorHex: '#EF4444',
+    iconColorName: 'Red',
+    displayOrder: 30,
+    isStaffRole: true,
+    staffPanelRole: 'admin',
+    description: 'Maple Client administrator.',
+  },
+  {
+    id: 'development',
+    slug: 'development',
+    name: 'Development',
+    iconColorHex: '#3B82F6',
+    iconColorName: 'Blue',
+    displayOrder: 40,
+    isStaffRole: true,
+    staffPanelRole: 'staff',
+    description: 'Maple Client core engineering and mod development.',
+  },
+  {
+    id: 'head',
+    slug: 'head',
+    name: 'Head',
+    iconColorHex: '#EAB308',
+    iconColorName: 'Yellow',
+    displayOrder: 50,
+    isStaffRole: true,
+    staffPanelRole: 'staff',
+    description: 'Maple Client department lead.',
+  },
+  {
+    id: 'moderation',
+    slug: 'moderation',
+    name: 'Moderation',
+    iconColorHex: '#06B6D4',
+    iconColorName: 'Cyan',
+    displayOrder: 60,
+    isStaffRole: true,
+    staffPanelRole: 'moderator',
+    description: 'Maple Client moderation and player safety team.',
+  },
+  {
+    id: 'production',
+    slug: 'production',
+    name: 'Production',
+    iconColorHex: '#22C55E',
+    iconColorName: 'Green',
+    displayOrder: 70,
+    isStaffRole: true,
+    staffPanelRole: 'staff',
+    description: 'Maple cosmetics, media, and creative production team.',
+  },
+  {
+    id: 'creator',
+    slug: 'creator',
+    name: 'Creator',
+    iconColorHex: '#A855F7',
+    iconColorName: 'Purple',
+    displayOrder: 80,
+    isStaffRole: false,
+    staffPanelRole: null,
+    description: 'Verified Maple Client content creator.',
+  },
+  {
+    id: 'partner',
+    slug: 'partner',
+    name: 'Partner',
+    iconColorHex: '#D946EF',
+    iconColorName: 'Magenta',
+    displayOrder: 90,
+    isStaffRole: false,
+    staffPanelRole: null,
+    description: 'Official Maple Partner Server representative.',
+  },
+  {
+    id: 'player',
+    slug: 'player',
+    name: 'Player',
+    iconColorHex: '#F4F4F5',
+    iconColorName: 'Silver',
+    displayOrder: 999,
+    isStaffRole: false,
+    staffPanelRole: null,
+    description: 'Verified Maple Client player identity.',
+  },
+];
+
+async function ensureEcosystemTransformationSchema(exec: SqlExecutor): Promise<void> {
+  // 1. Canonical Primary & Secondary Identity Roles
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS maple_identity_roles (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      icon_color_hex TEXT NOT NULL,
+      icon_color_name TEXT NOT NULL,
+      display_order INTEGER NOT NULL DEFAULT 100,
+      is_staff_role INTEGER NOT NULL DEFAULT 0,
+      staff_panel_role TEXT CHECK (staff_panel_role IS NULL OR staff_panel_role IN ('player', 'moderator', 'staff', 'admin')),
+      description TEXT NOT NULL DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+
+  const nowIso = new Date().toISOString();
+  for (const r of CANONICAL_IDENTITY_ROLES) {
+    await exec.execute(
+      `INSERT INTO maple_identity_roles (
+         id, slug, name, icon_color_hex, icon_color_name, display_order,
+         is_staff_role, staff_panel_role, description, is_active, created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $10)
+       ON CONFLICT (id) DO UPDATE SET
+         name = EXCLUDED.name,
+         icon_color_hex = EXCLUDED.icon_color_hex,
+         icon_color_name = EXCLUDED.icon_color_name,
+         display_order = EXCLUDED.display_order,
+         is_staff_role = EXCLUDED.is_staff_role,
+         staff_panel_role = EXCLUDED.staff_panel_role,
+         description = EXCLUDED.description,
+         updated_at = EXCLUDED.updated_at`,
+      [
+        r.id,
+        r.slug,
+        r.name,
+        r.iconColorHex,
+        r.iconColorName,
+        r.displayOrder,
+        r.isStaffRole ? 1 : 0,
+        r.staffPanelRole,
+        r.description,
+        nowIso,
+      ],
+    );
+  }
+
+  // Strictly at most one Primary Role per verified Minecraft UUID
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS minecraft_primary_roles (
+      minecraft_uuid TEXT PRIMARY KEY,
+      user_id TEXT REFERENCES maple_users(id) ON DELETE SET NULL,
+      role_id TEXT NOT NULL REFERENCES maple_identity_roles(id),
+      assigned_by_user_id TEXT,
+      assigned_by_handle TEXT,
+      reason TEXT,
+      assigned_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS minecraft_secondary_roles (
+      id TEXT PRIMARY KEY,
+      minecraft_uuid TEXT NOT NULL,
+      user_id TEXT REFERENCES maple_users(id) ON DELETE SET NULL,
+      role_id TEXT NOT NULL REFERENCES maple_identity_roles(id),
+      assigned_by_user_id TEXT,
+      assigned_by_handle TEXT,
+      reason TEXT,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired', 'revoked')),
+      assigned_at TEXT NOT NULL,
+      expires_at TEXT,
+      revoked_at TEXT,
+      revoked_by_user_id TEXT,
+      revoked_by_handle TEXT,
+      revoked_reason TEXT
+    )`,
+  );
+  await exec.execute(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_mc_secondary_role_active
+     ON minecraft_secondary_roles(minecraft_uuid, role_id)
+     WHERE status = 'active'`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_mc_secondary_role_uuid ON minecraft_secondary_roles(minecraft_uuid, status)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS role_assignment_audit_logs (
+      id TEXT PRIMARY KEY,
+      minecraft_uuid TEXT NOT NULL,
+      target_user_id TEXT,
+      target_username TEXT,
+      actor_user_id TEXT NOT NULL,
+      actor_handle TEXT NOT NULL,
+      action_type TEXT NOT NULL CHECK (action_type IN ('assign_primary', 'change_primary', 'clear_primary', 'assign_secondary', 'revoke_secondary', 'expire_secondary')),
+      role_id TEXT NOT NULL,
+      previous_role_id TEXT,
+      reason TEXT,
+      expires_at TEXT,
+      created_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_role_audit_uuid ON role_assignment_audit_logs(minecraft_uuid, created_at DESC)`,
+  );
+
+  // Backfill existing admin/moderator linked identities into minecraft_primary_roles non-destructively
+  const staffLinkedRows = await exec.queryAll<{
+    minecraft_uuid: string;
+    user_id: string;
+    role: string;
+    ownership_verified: number | boolean;
+  }>(
+    `SELECT lmi.minecraft_uuid, lmi.user_id, u.role, lmi.ownership_verified
+     FROM linked_minecraft_identities lmi
+     JOIN maple_users u ON u.id = lmi.user_id
+     WHERE u.role IN ('admin', 'moderator')`,
+  );
+  for (const row of staffLinkedRows) {
+    if (row.ownership_verified !== 1 && row.ownership_verified !== true) continue;
+    const normUuid = row.minecraft_uuid.trim().toLowerCase().replace(/-/g, '');
+    const mappedRoleId = row.role === 'admin' ? 'admin' : 'moderation';
+    await exec.execute(
+      `INSERT INTO minecraft_primary_roles (
+         minecraft_uuid, user_id, role_id, assigned_by_user_id, assigned_by_handle, reason, assigned_at, updated_at
+       ) VALUES ($1, $2, $3, NULL, 'Migration0023', 'Backfilled from maple_users role', $4, $4)
+       ON CONFLICT (minecraft_uuid) DO NOTHING`,
+      [normUuid, row.user_id, mappedRoleId, nowIso],
+    );
+  }
+
+  // 2. Cosmetics catalog extensions (archive/restore, preview image, compatibility warnings)
+  await ensureTableColumns(exec, 'store_cosmetic_catalog', [
+    {name: 'is_archived', ddl: `is_archived INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
+    {name: 'archived_at', ddl: `archived_at TEXT`},
+    {name: 'preview_image_data', ddl: `preview_image_data TEXT`},
+    {name: 'compatibility_warnings_json', ddl: `compatibility_warnings_json TEXT NOT NULL DEFAULT '[]'`},
+  ]);
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_store_cosmetic_catalog_archive
+     ON store_cosmetic_catalog(is_archived, is_published, sort_order)`,
+  );
+
+  // 3. Widen badge category & entitlement/badge source CHECK constraints (both PG and SQLite)
+  await widenBadgeAndEntitlementConstraints(exec);
+
+  await ensureTableColumns(exec, 'maple_badge_catalog', [
+    {name: 'icon_asset_url', ddl: `icon_asset_url TEXT`},
+    {name: 'preview_image_url', ddl: `preview_image_url TEXT`},
+    {name: 'acquisition_source', ddl: `acquisition_source TEXT NOT NULL DEFAULT 'staff_grant'`},
+    {name: 'availability_condition', ddl: `availability_condition TEXT`},
+    {name: 'associated_partner_id', ddl: `associated_partner_id TEXT`},
+    {name: 'is_published', ddl: `is_published INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+    {name: 'is_archived', ddl: `is_archived INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
+    {name: 'archived_at', ddl: `archived_at TEXT`},
+  ]);
+
+  // Deduplicate existing multi-equipped rows per player before creating partial unique index
+  const equippedRows = await exec.queryAll<{
+    id: string;
+    minecraft_uuid: string;
+    granted_at: string;
+  }>(
+    `SELECT id, minecraft_uuid, granted_at
+     FROM minecraft_owned_badges
+     WHERE equipped = 1 AND status = 'active'
+     ORDER BY minecraft_uuid ASC, granted_at DESC, id ASC`,
+  );
+  const seenEquippedUuids = new Set<string>();
+  for (const row of equippedRows) {
+    if (!seenEquippedUuids.has(row.minecraft_uuid)) {
+      seenEquippedUuids.add(row.minecraft_uuid);
+    } else {
+      await exec.execute(`UPDATE minecraft_owned_badges SET equipped = 0 WHERE id = $1`, [row.id]);
+    }
+  }
+  await exec.execute(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_mc_one_equipped_badge
+     ON minecraft_owned_badges(minecraft_uuid)
+     WHERE equipped = 1 AND status = 'active'`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS badge_ownership_history (
+      id TEXT PRIMARY KEY,
+      minecraft_uuid TEXT NOT NULL,
+      badge_id TEXT NOT NULL,
+      action_type TEXT NOT NULL CHECK (action_type IN ('granted', 'revoked', 'equipped', 'unequipped', 'expired', 'partner_granted', 'partner_revoked', 'tebex_granted', 'tebex_revoked')),
+      source TEXT,
+      actor_user_id TEXT,
+      actor_handle TEXT,
+      partner_server_id TEXT,
+      reason TEXT,
+      metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_badge_history_lookup ON badge_ownership_history(badge_id, created_at DESC)`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_badge_history_uuid ON badge_ownership_history(minecraft_uuid, created_at DESC)`,
+  );
+
+  // 4. Partner Servers & Trusted Server-to-Server Plugin Integrations
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS partner_servers (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      logo_url TEXT,
+      description TEXT NOT NULL DEFAULT '',
+      minecraft_address TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'community',
+      website_url TEXT,
+      discord_invite TEXT,
+      status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'archived')),
+      is_featured INTEGER NOT NULL DEFAULT 0,
+      display_priority INTEGER NOT NULL DEFAULT 100,
+      partner_badge_id TEXT REFERENCES maple_badge_catalog(id) ON DELETE SET NULL,
+      badge_policy TEXT NOT NULL DEFAULT 'first_join' CHECK (badge_policy IN ('none', 'first_join', 'min_visits', 'only_while_active')),
+      badge_min_visits INTEGER NOT NULL DEFAULT 1,
+      revoke_badge_when_inactive INTEGER NOT NULL DEFAULT 0,
+      created_by_user_id TEXT,
+      archived_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_partner_servers_status ON partner_servers(status, is_featured, display_priority)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS partner_server_integrations (
+      id TEXT PRIMARY KEY,
+      partner_server_id TEXT NOT NULL REFERENCES partner_servers(id) ON DELETE CASCADE,
+      label TEXT NOT NULL DEFAULT 'Primary Plugin Key',
+      key_id TEXT NOT NULL UNIQUE,
+      secret_ciphertext TEXT NOT NULL,
+      secret_preview TEXT NOT NULL,
+      allowed_scopes_json TEXT NOT NULL DEFAULT '["join_event","badge_eligibility"]',
+      is_enabled INTEGER NOT NULL DEFAULT 1,
+      last_used_at TEXT,
+      last_event_id TEXT,
+      created_by_user_id TEXT,
+      created_by_handle TEXT,
+      revoked_at TEXT,
+      revoked_by_user_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_partner_integrations_server ON partner_server_integrations(partner_server_id, is_enabled)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS partner_integration_events (
+      id TEXT PRIMARY KEY,
+      partner_server_id TEXT NOT NULL REFERENCES partner_servers(id) ON DELETE CASCADE,
+      integration_id TEXT REFERENCES partner_server_integrations(id) ON DELETE SET NULL,
+      event_id TEXT NOT NULL,
+      event_type TEXT NOT NULL CHECK (event_type IN ('player_join', 'player_quit', 'heartbeat', 'badge_sync')),
+      minecraft_uuid TEXT,
+      minecraft_username TEXT,
+      event_timestamp TEXT NOT NULL,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      processing_result TEXT NOT NULL DEFAULT 'accepted',
+      badge_granted_id TEXT,
+      source_ip TEXT,
+      created_at TEXT NOT NULL,
+      UNIQUE (partner_server_id, event_id)
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_partner_events_recent ON partner_integration_events(partner_server_id, created_at DESC)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS partner_player_visits (
+      partner_server_id TEXT NOT NULL REFERENCES partner_servers(id) ON DELETE CASCADE,
+      minecraft_uuid TEXT NOT NULL,
+      last_username TEXT,
+      visit_count INTEGER NOT NULL DEFAULT 0,
+      first_joined_at TEXT NOT NULL,
+      last_joined_at TEXT NOT NULL,
+      badge_granted_at TEXT,
+      PRIMARY KEY (partner_server_id, minecraft_uuid)
+    )`,
+  );
+}
+
+async function widenBadgeAndEntitlementConstraints(exec: SqlExecutor): Promise<void> {
+  if (exec.dialect === 'postgres') {
+    try {
+      const specs: {table: string; keyword: string; name: string; checkSql: string}[] = [
+        {
+          table: 'maple_badge_catalog',
+          keyword: 'category',
+          name: 'maple_badge_catalog_category_check',
+          checkSql: `CHECK (category IN ('staff', 'partner', 'subscription', 'purchasable', 'earned', 'event', 'special', 'creator', 'community'))`,
+        },
+        {
+          table: 'minecraft_owned_badges',
+          keyword: 'source',
+          name: 'minecraft_owned_badges_source_check',
+          checkSql: `CHECK (source IN ('tebex', 'admin_grant', 'shards_purchase', 'system_role', 'migration', 'partner_plugin'))`,
+        },
+        {
+          table: 'minecraft_entitlement_grants',
+          keyword: 'source',
+          name: 'minecraft_entitlement_grants_source_check',
+          checkSql: `CHECK (source IN ('tebex', 'admin_grant', 'shards_purchase', 'migration', 'partner_plugin'))`,
+        },
+      ];
+      for (const s of specs) {
+        const constraints = await exec.queryAll<{conname: string}>(
+          `SELECT c.conname
+           FROM pg_constraint c
+           JOIN pg_class t ON c.conrelid = t.oid
+           JOIN pg_namespace n ON n.oid = t.relnamespace
+           WHERE n.nspname = current_schema()
+             AND t.relname = $1
+             AND c.contype = 'c'
+             AND pg_get_constraintdef(c.oid) LIKE $2`,
+          [s.table, `%${s.keyword}%`],
+        );
+        for (const row of constraints) {
+          const safeName = row.conname.replace(/"/g, '""');
+          await exec.execute(`ALTER TABLE ${s.table} DROP CONSTRAINT IF EXISTS "${safeName}"`);
+        }
+        await exec.execute(`ALTER TABLE ${s.table} ADD CONSTRAINT ${s.name} ${s.checkSql}`);
+      }
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('pg_constraint') && !msg.includes('information_schema')) {
+        throw err;
+      }
+    }
+  }
+
+  await exec.execute(`PRAGMA foreign_keys = OFF`);
+  try {
+    const badgeSchema = await exec.queryOne<{sql: string}>(
+      `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'maple_badge_catalog'`,
+    );
+    if (badgeSchema?.sql && !badgeSchema.sql.includes("'event'")) {
+      const existingCols = await getExistingColumnSet(exec, 'maple_badge_catalog');
+      const allCols = [
+        'id', 'name', 'category', 'color_hex', 'color_token', 'icon_key', 'description',
+        'tebex_package_id', 'price_shards', 'price_usd_cents', 'is_purchasable', 'is_public',
+        'priority', 'is_active', 'created_at', 'updated_at',
+        'icon_asset_url', 'preview_image_url', 'acquisition_source', 'availability_condition',
+        'associated_partner_id', 'is_published', 'is_archived', 'archived_at',
+      ];
+      const copyCols = allCols.filter((c) => existingCols.has(c));
+      await exec.execute(`DROP TABLE IF EXISTS maple_badge_catalog_v0023`);
+      await exec.execute(
+        `CREATE TABLE maple_badge_catalog_v0023 (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          category TEXT NOT NULL CHECK (category IN ('staff', 'partner', 'subscription', 'purchasable', 'earned', 'event', 'special', 'creator', 'community')),
+          color_hex TEXT NOT NULL,
+          color_token TEXT NOT NULL,
+          icon_key TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          tebex_package_id TEXT,
+          price_shards INTEGER NOT NULL DEFAULT 0,
+          price_usd_cents INTEGER NOT NULL DEFAULT 0,
+          is_purchasable INTEGER NOT NULL DEFAULT 0,
+          is_public INTEGER NOT NULL DEFAULT 1,
+          priority INTEGER NOT NULL DEFAULT 100,
+          is_active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          icon_asset_url TEXT,
+          preview_image_url TEXT,
+          acquisition_source TEXT NOT NULL DEFAULT 'staff_grant',
+          availability_condition TEXT,
+          associated_partner_id TEXT,
+          is_published INTEGER NOT NULL DEFAULT 1,
+          is_archived INTEGER NOT NULL DEFAULT 0,
+          archived_at TEXT
+        )`,
+      );
+      if (copyCols.length > 0) {
+        const colList = copyCols.join(', ');
+        await exec.execute(
+          `INSERT INTO maple_badge_catalog_v0023 (${colList}) SELECT ${colList} FROM maple_badge_catalog`,
+        );
+      }
+      await exec.execute(`DROP TABLE maple_badge_catalog`);
+      await exec.execute(`ALTER TABLE maple_badge_catalog_v0023 RENAME TO maple_badge_catalog`);
+    }
+
+    const ownedBadgeSchema = await exec.queryOne<{sql: string}>(
+      `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'minecraft_owned_badges'`,
+    );
+    if (ownedBadgeSchema?.sql && !ownedBadgeSchema.sql.includes("'partner_plugin'")) {
+      const existingCols = await getExistingColumnSet(exec, 'minecraft_owned_badges');
+      const allCols = [
+        'id', 'minecraft_uuid', 'badge_id', 'source', 'status', 'equipped',
+        'granted_by_user_id', 'granted_at', 'expires_at', 'revoked_at',
+        'revoked_by_user_id', 'revoked_reason', 'metadata_json',
+      ];
+      const copyCols = allCols.filter((c) => existingCols.has(c));
+      await exec.execute(`DROP TABLE IF EXISTS minecraft_owned_badges_v0023`);
+      await exec.execute(
+        `CREATE TABLE minecraft_owned_badges_v0023 (
+          id TEXT PRIMARY KEY,
+          minecraft_uuid TEXT NOT NULL,
+          badge_id TEXT NOT NULL REFERENCES maple_badge_catalog(id) ON DELETE CASCADE,
+          source TEXT NOT NULL CHECK (source IN ('tebex', 'admin_grant', 'shards_purchase', 'system_role', 'migration', 'partner_plugin')),
+          status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired', 'revoked')),
+          equipped INTEGER NOT NULL DEFAULT 0,
+          granted_by_user_id TEXT,
+          granted_at TEXT NOT NULL,
+          expires_at TEXT,
+          revoked_at TEXT,
+          revoked_by_user_id TEXT,
+          revoked_reason TEXT,
+          metadata_json TEXT NOT NULL DEFAULT '{}',
+          UNIQUE (minecraft_uuid, badge_id, source)
+        )`,
+      );
+      if (copyCols.length > 0) {
+        const colList = copyCols.join(', ');
+        await exec.execute(
+          `INSERT INTO minecraft_owned_badges_v0023 (${colList}) SELECT ${colList} FROM minecraft_owned_badges`,
+        );
+      }
+      await exec.execute(`DROP TABLE minecraft_owned_badges`);
+      await exec.execute(`ALTER TABLE minecraft_owned_badges_v0023 RENAME TO minecraft_owned_badges`);
+      await exec.execute(
+        `CREATE INDEX IF NOT EXISTS idx_mc_owned_badges_uuid ON minecraft_owned_badges(minecraft_uuid, status)`,
+      );
+    }
+
+    const grantsSchema = await exec.queryOne<{sql: string}>(
+      `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'minecraft_entitlement_grants'`,
+    );
+    if (grantsSchema?.sql && !grantsSchema.sql.includes("'partner_plugin'")) {
+      const existingCols = await getExistingColumnSet(exec, 'minecraft_entitlement_grants');
+      const allCols = [
+        'id', 'minecraft_uuid', 'entitlement_type', 'item_key', 'source', 'status',
+        'tebex_transaction_id', 'tebex_package_id', 'payment_record_id', 'granted_by_user_id',
+        'granted_at', 'expires_at', 'revoked_at', 'revoked_by_user_id', 'revoked_reason',
+        'metadata_json', 'created_at', 'updated_at',
+      ];
+      const copyCols = allCols.filter((c) => existingCols.has(c));
+      await exec.execute(`DROP TABLE IF EXISTS minecraft_entitlement_grants_v0023`);
+      await exec.execute(
+        `CREATE TABLE minecraft_entitlement_grants_v0023 (
+          id TEXT PRIMARY KEY,
+          minecraft_uuid TEXT NOT NULL,
+          entitlement_type TEXT NOT NULL CHECK (entitlement_type IN ('maple_plus', 'cosmetic', 'cosmetic_bundle', 'badge', 'beta_access', 'creator_perk', 'partner_perk')),
+          item_key TEXT NOT NULL,
+          source TEXT NOT NULL CHECK (source IN ('tebex', 'admin_grant', 'shards_purchase', 'migration', 'partner_plugin')),
+          status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired', 'revoked')),
+          tebex_transaction_id TEXT,
+          tebex_package_id TEXT,
+          payment_record_id TEXT,
+          granted_by_user_id TEXT,
+          granted_at TEXT NOT NULL,
+          expires_at TEXT,
+          revoked_at TEXT,
+          revoked_by_user_id TEXT,
+          revoked_reason TEXT,
+          metadata_json TEXT NOT NULL DEFAULT '{}',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )`,
+      );
+      if (copyCols.length > 0) {
+        const colList = copyCols.join(', ');
+        await exec.execute(
+          `INSERT INTO minecraft_entitlement_grants_v0023 (${colList}) SELECT ${colList} FROM minecraft_entitlement_grants`,
+        );
+      }
+      await exec.execute(`DROP TABLE minecraft_entitlement_grants`);
+      await exec.execute(`ALTER TABLE minecraft_entitlement_grants_v0023 RENAME TO minecraft_entitlement_grants`);
+      await exec.execute(
+        `CREATE INDEX IF NOT EXISTS idx_mc_ent_grants_uuid ON minecraft_entitlement_grants(minecraft_uuid, entitlement_type, status)`,
+      );
+      await exec.execute(
+        `CREATE INDEX IF NOT EXISTS idx_mc_ent_grants_tebex_tx ON minecraft_entitlement_grants(tebex_transaction_id)`,
+      );
+      await exec.execute(
+        `CREATE INDEX IF NOT EXISTS idx_mc_ent_grants_payment_id ON minecraft_entitlement_grants(payment_record_id)`,
+      );
+    }
+  } finally {
+    await exec.execute(`PRAGMA foreign_keys = ON`);
   }
 }
 

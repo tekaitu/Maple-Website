@@ -25,7 +25,8 @@ export type EntitlementSource =
   | 'admin_grant'
   | 'shards_purchase'
   | 'system_role'
-  | 'migration';
+  | 'migration'
+  | 'partner_plugin';
 
 export type EntitlementStatus = 'active' | 'expired' | 'revoked';
 
@@ -516,6 +517,54 @@ async function activateOwnedCosmeticRow(
   );
 }
 
+export type BadgeHistoryActionType =
+  | 'granted'
+  | 'revoked'
+  | 'equipped'
+  | 'unequipped'
+  | 'expired'
+  | 'partner_granted'
+  | 'partner_revoked'
+  | 'tebex_granted'
+  | 'tebex_revoked';
+
+export async function recordBadgeOwnershipHistory(
+  exec: SqlExecutor,
+  input: {
+    minecraftUuid: string;
+    badgeId: string;
+    actionType: BadgeHistoryActionType;
+    source?: string | null;
+    actorUserId?: string | null;
+    actorHandle?: string | null;
+    partnerServerId?: string | null;
+    reason?: string | null;
+    metadata?: Record<string, unknown>;
+    nowIso?: string;
+  },
+): Promise<void> {
+  const nowIso = input.nowIso ?? new Date().toISOString();
+  await exec.execute(
+    `INSERT INTO badge_ownership_history (
+       id, minecraft_uuid, badge_id, action_type, source,
+       actor_user_id, actor_handle, partner_server_id, reason, metadata_json, created_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    [
+      `bhist_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+      normalizeMinecraftUuid(input.minecraftUuid),
+      input.badgeId,
+      input.actionType,
+      input.source ?? null,
+      input.actorUserId ?? null,
+      input.actorHandle ?? null,
+      input.partnerServerId ?? null,
+      input.reason ? input.reason.slice(0, 300) : null,
+      JSON.stringify(input.metadata ?? {}),
+      nowIso,
+    ],
+  );
+}
+
 async function activateOwnedBadgeRow(
   exec: SqlExecutor,
   params: {
@@ -538,10 +587,13 @@ async function activateOwnedBadgeRow(
     `INSERT INTO minecraft_owned_badges (
        id, minecraft_uuid, badge_id, source, status, equipped,
        granted_by_user_id, granted_at, expires_at, revoked_at, revoked_by_user_id, revoked_reason, metadata_json
-     ) VALUES ($1, $2, $3, $4, 'active', 1, $5, $6, $7, NULL, NULL, NULL, $8)
+     ) VALUES ($1, $2, $3, $4, 'active', 0, $5, $6, $7, NULL, NULL, NULL, $8)
      ON CONFLICT (minecraft_uuid, badge_id, source) DO UPDATE SET
        status = 'active',
-       equipped = 1,
+       equipped = CASE
+         WHEN minecraft_owned_badges.status = 'active' AND minecraft_owned_badges.equipped = 1 THEN 1
+         ELSE 0
+       END,
        expires_at = EXCLUDED.expires_at,
        revoked_at = NULL,
        revoked_by_user_id = NULL,
@@ -558,6 +610,27 @@ async function activateOwnedBadgeRow(
       params.metadataJson,
     ],
   );
+
+  const parsedMeta = parseJsonRecord(params.metadataJson);
+  const actionType: BadgeHistoryActionType =
+    params.source === 'partner_plugin'
+      ? 'partner_granted'
+      : params.source === 'tebex'
+        ? 'tebex_granted'
+        : 'granted';
+
+  await recordBadgeOwnershipHistory(exec, {
+    minecraftUuid: params.minecraftUuid,
+    badgeId: params.badgeId,
+    actionType,
+    source: params.source,
+    actorUserId: params.grantedByUserId,
+    partnerServerId:
+      typeof parsedMeta.partnerServerId === 'string' ? parsedMeta.partnerServerId : null,
+    reason: typeof parsedMeta.reason === 'string' ? parsedMeta.reason : null,
+    metadata: parsedMeta,
+    nowIso: params.nowIso,
+  });
 }
 
 async function syncCosmeticOwnershipAfterGrantChange(
@@ -630,12 +703,14 @@ export async function revokeEntitlementById(
   if (existing.entitlement_type === 'cosmetic') {
     await syncCosmeticOwnershipAfterGrantChange(exec, existing.minecraft_uuid, existing.item_key, nowIso);
   } else if (existing.entitlement_type === 'cosmetic_bundle') {
+    const escapedParentId = existing.id.replace(/([!%_])/g, '!$1');
     const childGrants = await exec.queryAll<RawEntitlementRow>(
       `SELECT * FROM minecraft_entitlement_grants
-       WHERE id LIKE $1 AND minecraft_uuid = $2 AND status = 'active'`,
-      [`${existing.id}_%`, existing.minecraft_uuid],
+       WHERE id LIKE $1 ESCAPE '!' AND minecraft_uuid = $2 AND entitlement_type = 'cosmetic' AND status = 'active'`,
+      [`${escapedParentId}_%`, existing.minecraft_uuid],
     );
     for (const cg of childGrants) {
+      if (!cg.id.startsWith(`${existing.id}_`)) continue;
       await exec.execute(
         `UPDATE minecraft_entitlement_grants
          SET status = 'revoked', revoked_at = COALESCE(revoked_at, $1),
@@ -655,6 +730,21 @@ export async function revokeEntitlementById(
        WHERE minecraft_uuid = $4 AND badge_id = $5 AND source = $6`,
       [nowIso, params.revokedByUserId, reason, existing.minecraft_uuid, existing.item_key, existing.source],
     );
+    const revokeAction: BadgeHistoryActionType =
+      existing.source === 'partner_plugin'
+        ? 'partner_revoked'
+        : existing.source === 'tebex'
+          ? 'tebex_revoked'
+          : 'revoked';
+    await recordBadgeOwnershipHistory(exec, {
+      minecraftUuid: existing.minecraft_uuid,
+      badgeId: existing.item_key,
+      actionType: revokeAction,
+      source: existing.source,
+      actorUserId: params.revokedByUserId,
+      reason,
+      nowIso,
+    });
   }
 
   await recomputeMinecraftAggregateEntitlements(exec, existing.minecraft_uuid, nowIso);

@@ -119,16 +119,6 @@ export async function getPublicFeatureState(db: MapleDatabase): Promise<{
       isBeta: item.isBeta,
       kind: item.kind,
     };
-    if (item.isEnabled && item.isBeta) {
-      publicFeatures.push({
-        key: item.key,
-        label: item.label,
-        buttonLabel: item.buttonLabel,
-        targetPath: item.targetPath,
-        kind: item.kind,
-        isBeta: item.isBeta,
-      });
-    }
   }
 
   return {featureFlags, publicFeatures};

@@ -31,6 +31,7 @@ import type {
 import {
   clearAuthCookie,
   OAUTH_BIND_COOKIE_NAME,
+  resolveTrustedBaseUrl,
   SESSION_COOKIE_NAME,
   setAuthCookie,
 } from '../utils/cookies.ts';
@@ -129,25 +130,9 @@ function resolveCallbackUrl(req: Request, config: ServerConfig, configuredUri: s
       : process.env.MICROSOFT_REDIRECT_URI?.trim();
   if (envExplicit) return envExplicit;
 
-  const host = req.headers.host;
-  if (!host) return configuredUri;
-
-  const proto =
-    req.secure ||
-    (typeof req.headers['x-forwarded-proto'] === 'string' &&
-      req.headers['x-forwarded-proto'].split(',')[0].trim() === 'https')
-      ? 'https'
-      : 'http';
-  const hostname = host.split(':')[0].toLowerCase();
-  if (
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1' ||
-    hostname.endsWith('.run.app') ||
-    hostname.endsWith('.vercel.app') ||
-    hostname === 'mapleclient.net' ||
-    hostname === 'www.mapleclient.net'
-  ) {
-    return `${proto}://${host}${pathSuffix}`;
+  const baseUrl = resolveTrustedBaseUrl(req, config);
+  if (baseUrl) {
+    return `${baseUrl}${pathSuffix}`;
   }
   return configuredUri || `${config.appUrl}${pathSuffix}`;
 }

@@ -36,7 +36,7 @@ import {
 } from '../services/staffRepo.ts';
 import {getPublicFeatureState} from '../services/featureFlagsRepo.ts';
 import {resolveSupportStaffContext} from '../services/supportRbac.ts';
-import {clearAuthCookie, SESSION_COOKIE_NAME, setAuthCookie} from '../utils/cookies.ts';
+import {clearAuthCookie, resolveTrustedBaseUrl, SESSION_COOKIE_NAME, setAuthCookie} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
 
 export interface MailerHooks {
@@ -54,24 +54,12 @@ export interface AuthedRequest extends Request {
 
 function getClientMeta(req: Request): {userAgent: string; ipAddress: string} {
   const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
-  const fwd = req.headers['x-forwarded-for'];
-  const ip =
-    typeof fwd === 'string'
-      ? fwd.split(',')[0].trim()
-      : req.socket.remoteAddress ?? '';
+  const ip = req.ip || req.socket?.remoteAddress || '';
   return {userAgent: ua, ipAddress: ip};
 }
 
 function resolveRequestBaseUrl(req: Request, config: ServerConfig): string {
-  const host = req.headers.host;
-  if (!host) return config.appUrl;
-  const proto =
-    req.secure ||
-    (typeof req.headers['x-forwarded-proto'] === 'string' &&
-      req.headers['x-forwarded-proto'].split(',')[0].trim() === 'https')
-      ? 'https'
-      : 'http';
-  return `${proto}://${host}`;
+  return resolveTrustedBaseUrl(req, config);
 }
 
 export function createRequireSessionMiddleware(db: MapleDatabase) {

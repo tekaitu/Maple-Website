@@ -23,7 +23,7 @@ import {
 import {syncMapleDiscordRoles} from '../services/discordOAuth.ts';
 import {createRequireSessionMiddleware} from './authRoutes.ts';
 import type {AuthedRequest} from './authRoutes.ts';
-import {SESSION_COOKIE_NAME} from '../utils/cookies.ts';
+import {resolveTrustedBaseUrl, SESSION_COOKIE_NAME} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
 
 export interface RawBodyRequest extends Request {
@@ -31,28 +31,7 @@ export interface RawBodyRequest extends Request {
 }
 
 function resolveTrustedLinkBaseUrl(req: Request, config: ServerConfig): string {
-  const host = req.headers.host;
-  if (!host) return config.appUrl;
-
-  const proto =
-    req.secure ||
-    (typeof req.headers['x-forwarded-proto'] === 'string' &&
-      req.headers['x-forwarded-proto'].split(',')[0].trim() === 'https')
-      ? 'https'
-      : 'http';
-
-  const hostname = host.split(':')[0].toLowerCase();
-  if (
-    hostname === 'mapleclient.net' ||
-    hostname === 'www.mapleclient.net' ||
-    hostname.endsWith('.vercel.app') ||
-    hostname.endsWith('.run.app') ||
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1'
-  ) {
-    return `${proto}://${host}`;
-  }
-  return config.appUrl;
+  return resolveTrustedBaseUrl(req, config);
 }
 
 function verifyDiscordBotSecret(req: Request, secret: string): boolean {

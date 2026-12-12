@@ -651,7 +651,7 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           summary: 'Authoritative owner player summary (entitlements, Maple+, cosmetics, badges, settings)',
           security: [{BearerAuth: []}],
           responses: {
-            '200': {description: 'Full authoritative owner snapshot and entitlement summary'},
+            '200': {description: 'Full authoritative owner snapshot, entitlement summary, and hasActivePunishments flag'},
             '401': errorResponse('Authentication required'),
           },
         },

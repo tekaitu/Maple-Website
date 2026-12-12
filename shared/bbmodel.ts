@@ -1,9 +1,17 @@
-export type CosmeticCategory = 'cloaks' | 'wings' | 'hats' | 'nametags' | 'pets' | 'other';
+export type CosmeticCategory =
+  | 'cloaks'
+  | 'wings'
+  | 'hats'
+  | 'back_items'
+  | 'nametags'
+  | 'pets'
+  | 'other';
 
 export const COSMETIC_CATEGORY_LABELS: Record<CosmeticCategory, string> = {
   cloaks: 'Cloaks & Capes',
   wings: 'Wings & Auras',
   hats: 'Hats & Crowns',
+  back_items: 'Back Items',
   nametags: 'Nametags & Emblems',
   pets: 'Companions & Pets',
   other: 'Custom Cosmetics',
@@ -13,6 +21,7 @@ export const VALID_COSMETIC_CATEGORIES = new Set<CosmeticCategory>([
   'cloaks',
   'wings',
   'hats',
+  'back_items',
   'nametags',
   'pets',
   'other',
@@ -116,6 +125,18 @@ export interface CosmeticTextureAssetDto {
   height: number | null;
 }
 
+export interface BbmodelCompatibilityWarning {
+  code:
+    | 'animations_unsupported'
+    | 'non_cube_helpers_skipped'
+    | 'mesh_elements_partial'
+    | 'missing_texture_source'
+    | 'high_complexity'
+    | 'unused_display_transforms';
+  severity: 'info' | 'warning';
+  message: string;
+}
+
 export interface StoreCosmeticDto {
   id: string;
   slug: string;
@@ -129,8 +150,12 @@ export interface StoreCosmeticDto {
   cubeCount: number;
   textureCount: number;
   compatibility: string;
+  compatibilityWarnings?: BbmodelCompatibilityWarning[];
   tebexPackageId: string | null;
   isPublished: boolean;
+  isArchived?: boolean;
+  archivedAtIso?: string | null;
+  previewImageUrl?: string | null;
   sortOrder: number;
   modelFormat?: SupportedCosmeticModelFormat;
   assetVersion?: string;
@@ -559,6 +584,91 @@ export function parseAndValidateBbmodel(
   };
 
   return {ok: true, model, summary};
+}
+
+export function inspectBbmodelCompatibilityWarnings(
+  rawInput: unknown,
+  normalizedModel?: NormalizedBbmodel,
+): BbmodelCompatibilityWarning[] {
+  const warnings: BbmodelCompatibilityWarning[] = [];
+  let rawObj: Record<string, unknown> | null = null;
+  if (typeof rawInput === 'string') {
+    try {
+      const parsed = JSON.parse(rawInput.replace(/^\uFEFF/, '').trim());
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        rawObj = parsed as Record<string, unknown>;
+      }
+    } catch {
+      rawObj = null;
+    }
+  } else if (rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)) {
+    rawObj = rawInput as Record<string, unknown>;
+  }
+
+  if (rawObj && Array.isArray(rawObj.animations) && rawObj.animations.length > 0) {
+    warnings.push({
+      code: 'animations_unsupported',
+      severity: 'warning',
+      message: `Contains ${rawObj.animations.length} Blockbench keyframe animation(s). The web preview renders static base geometry only.`,
+    });
+  }
+
+  if (rawObj && Array.isArray(rawObj.elements)) {
+    const skippedCount = rawObj.elements.filter((el) => {
+      if (!el || typeof el !== 'object') return false;
+      const t = String((el as Record<string, unknown>).type ?? 'cube')
+        .trim()
+        .toLowerCase();
+      return t !== 'cube' && t !== 'mesh';
+    }).length;
+    if (skippedCount > 0) {
+      warnings.push({
+        code: 'non_cube_helpers_skipped',
+        severity: 'info',
+        message: `Contains ${skippedCount} non-geometry helper node(s) (locators/null objects) that are omitted from rendered meshes.`,
+      });
+    }
+  }
+
+  if (rawObj && rawObj.display && typeof rawObj.display === 'object' && Object.keys(rawObj.display).length > 0) {
+    warnings.push({
+      code: 'unused_display_transforms',
+      severity: 'info',
+      message: 'Includes Blockbench item display transforms which do not alter cosmetic anchor positioning in-client.',
+    });
+  }
+
+  const model = normalizedModel;
+  if (model) {
+    const meshCount = model.elements.filter((el) => el.type === 'mesh').length;
+    if (meshCount > 0) {
+      warnings.push({
+        code: 'mesh_elements_partial',
+        severity: 'warning',
+        message: `Uses ${meshCount} freeform mesh element(s); web viewer renders triangulated preview, verify in-client Fabric renderer support.`,
+      });
+    }
+    const missingTextures = model.textures.filter((t) => !t.source || !t.source.trim()).length;
+    if (model.textures.length === 0 || missingTextures > 0) {
+      warnings.push({
+        code: 'missing_texture_source',
+        severity: 'warning',
+        message:
+          model.textures.length === 0
+            ? 'No embedded textures detected; upload a PNG/WebP texture or the model will render untextured.'
+            : `${missingTextures} of ${model.textures.length} texture slot(s) lack embedded image data.`,
+      });
+    }
+    if (model.elements.length > 350 || model.textures.length > 8) {
+      warnings.push({
+        code: 'high_complexity',
+        severity: 'warning',
+        message: `High element/texture count (${model.elements.length} elements, ${model.textures.length} textures) may reduce FPS on lower-end clients.`,
+      });
+    }
+  }
+
+  return warnings;
 }
 
 // Pure cross-runtime RGBA -> base64 PNG encoder (stored DEFLATE, zero external deps)

@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
 import type {MapleDatabase} from '../db/client.ts';
 import {
+  inspectBbmodelCompatibilityWarnings,
   normalizeCosmeticCategory,
   parseAndValidateBbmodel,
+  type BbmodelCompatibilityWarning,
   type CosmeticCategory,
   type NormalizedBbmodel,
   type StoreCosmeticDto,
@@ -12,7 +14,7 @@ import {
   type AccountView,
 } from './accountRepo.ts';
 import {getCosmeticBundleById, grantEntitlement} from './entitlementsRepo.ts';
-import {buildCosmeticAssetMetadata} from './cosmeticAssets.ts';
+import {buildCosmeticAssetMetadata, decodeDataUriTexture} from './cosmeticAssets.ts';
 import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
 
 interface StoreCosmeticRow extends Record<string, unknown> {
@@ -28,8 +30,12 @@ interface StoreCosmeticRow extends Record<string, unknown> {
   cube_count: number;
   texture_count: number;
   compatibility: string;
+  compatibility_warnings_json?: string | null;
   tebex_package_id: string | null;
   is_published: number | boolean;
+  is_archived?: number | boolean;
+  archived_at?: string | null;
+  preview_image_data?: string | null;
   sort_order: number;
   created_at: string;
   updated_at: string;
@@ -49,11 +55,31 @@ function slugifyCosmeticName(raw: string): string {
   return base || 'maple-cosmetic';
 }
 
+function parseWarningsJson(
+  rawJson: string | null | undefined,
+  parsedModel: NormalizedBbmodel,
+): BbmodelCompatibilityWarning[] {
+  if (rawJson && rawJson.trim()) {
+    try {
+      const parsed = JSON.parse(rawJson) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed as BbmodelCompatibilityWarning[];
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return inspectBbmodelCompatibilityWarnings(undefined, parsedModel);
+}
+
 function mapCosmeticRow(row: StoreCosmeticRow, assetBaseUrl = ''): StoreCosmeticDto | null {
   try {
     const parsed = parseAndValidateBbmodel(row.bbmodel_json);
     if (!parsed.ok) return null;
-    const assetMeta = buildCosmeticAssetMetadata({id: row.id, bbmodel: parsed.model}, assetBaseUrl);
+    const assetMeta = buildCosmeticAssetMetadata(
+      {id: row.id, bbmodel: parsed.model, previewImageData: row.preview_image_data},
+      assetBaseUrl,
+    );
     return {
       id: row.id,
       slug: row.slug,
@@ -70,8 +96,11 @@ function mapCosmeticRow(row: StoreCosmeticRow, assetBaseUrl = ''): StoreCosmetic
       cubeCount: Number(row.cube_count ?? parsed.summary.cubeCount),
       textureCount: Number(row.texture_count ?? parsed.summary.textureCount),
       compatibility: row.compatibility || '1.8.9 – 1.21.4+',
+      compatibilityWarnings: parseWarningsJson(row.compatibility_warnings_json, parsed.model),
       tebexPackageId: row.tebex_package_id ?? null,
       isPublished: toBool(row.is_published),
+      isArchived: toBool(row.is_archived),
+      archivedAtIso: row.archived_at ?? null,
       sortOrder: Number(row.sort_order ?? 50),
       ...assetMeta,
       createdAtIso: row.created_at,
@@ -85,20 +114,25 @@ function mapCosmeticRow(row: StoreCosmeticRow, assetBaseUrl = ''): StoreCosmetic
 
 export async function listStoreCosmetics(
   db: MapleDatabase,
-  options: {includeUnpublished?: boolean; assetBaseUrl?: string} = {},
+  options: {includeUnpublished?: boolean; includeArchived?: boolean; assetBaseUrl?: string} = {},
 ): Promise<StoreCosmeticDto[]> {
   const rows = await db.queryAll<StoreCosmeticRow>(
     `SELECT id, slug, name, category, description, price_shards, price_usd_cents,
             bbmodel_json, bbmodel_filename, cube_count, texture_count,
-            compatibility, tebex_package_id, is_published, sort_order,
+            compatibility, compatibility_warnings_json, tebex_package_id,
+            is_published, is_archived, archived_at, preview_image_data, sort_order,
             created_at, updated_at
      FROM store_cosmetic_catalog
-     ORDER BY sort_order ASC, created_at DESC`,
+     ORDER BY is_archived ASC, sort_order ASC, created_at DESC`,
   );
 
   const items: StoreCosmeticDto[] = [];
   for (const row of rows) {
-    if (!options.includeUnpublished && !toBool(row.is_published)) {
+    const archived = toBool(row.is_archived);
+    if (archived && !options.includeArchived) {
+      continue;
+    }
+    if (!options.includeUnpublished && (!toBool(row.is_published) || archived)) {
       continue;
     }
     const mapped = mapCosmeticRow(row, options.assetBaseUrl ?? '');
@@ -110,14 +144,15 @@ export async function listStoreCosmetics(
 export async function getStoreCosmeticById(
   db: MapleDatabase,
   idOrSlug: string,
-  options: {includeUnpublished?: boolean; assetBaseUrl?: string} = {},
+  options: {includeUnpublished?: boolean; includeArchived?: boolean; assetBaseUrl?: string} = {},
 ): Promise<StoreCosmeticDto | null> {
   const key = idOrSlug.trim();
   if (!key) return null;
   const row = await db.queryOne<StoreCosmeticRow>(
     `SELECT id, slug, name, category, description, price_shards, price_usd_cents,
             bbmodel_json, bbmodel_filename, cube_count, texture_count,
-            compatibility, tebex_package_id, is_published, sort_order,
+            compatibility, compatibility_warnings_json, tebex_package_id,
+            is_published, is_archived, archived_at, preview_image_data, sort_order,
             created_at, updated_at
      FROM store_cosmetic_catalog
      WHERE id = $1 OR slug = $1
@@ -125,8 +160,33 @@ export async function getStoreCosmeticById(
     [key],
   );
   if (!row) return null;
-  if (!options.includeUnpublished && !toBool(row.is_published)) return null;
+  const archived = toBool(row.is_archived);
+  if (archived && !options.includeArchived && !options.includeUnpublished) return null;
+  if (!options.includeUnpublished && (!toBool(row.is_published) || archived)) return null;
   return mapCosmeticRow(row, options.assetBaseUrl ?? '');
+}
+
+export async function getStoreCosmeticPreviewImage(
+  db: MapleDatabase,
+  idOrSlug: string,
+): Promise<{cosmetic: StoreCosmeticDto; dataUri: string} | null> {
+  const key = idOrSlug.trim();
+  if (!key) return null;
+  const row = await db.queryOne<StoreCosmeticRow>(
+    `SELECT id, slug, name, category, description, price_shards, price_usd_cents,
+            bbmodel_json, bbmodel_filename, cube_count, texture_count,
+            compatibility, compatibility_warnings_json, tebex_package_id,
+            is_published, is_archived, archived_at, preview_image_data, sort_order,
+            created_at, updated_at
+     FROM store_cosmetic_catalog
+     WHERE id = $1 OR slug = $1
+     LIMIT 1`,
+    [key],
+  );
+  if (!row || !row.preview_image_data) return null;
+  const cosmetic = mapCosmeticRow(row, '');
+  if (!cosmetic) return null;
+  return {cosmetic, dataUri: row.preview_image_data};
 }
 
 export async function createStoreCosmetic(
@@ -140,6 +200,7 @@ export async function createStoreCosmetic(
     priceUsdCents: number | null;
     bbmodel: unknown;
     bbmodelFilename?: string;
+    previewImageData?: string | null;
     compatibility?: string;
     tebexPackageId?: string | null;
     isPublished?: boolean;
@@ -175,6 +236,16 @@ export async function createStoreCosmetic(
   if (!parsedModel.ok) {
     return {ok: false, status: 400, error: parsedModel.error};
   }
+  const warnings = inspectBbmodelCompatibilityWarnings(input.bbmodel, parsedModel.model);
+
+  let cleanPreviewData: string | null = null;
+  if (typeof input.previewImageData === 'string' && input.previewImageData.trim()) {
+    const trimmed = input.previewImageData.trim();
+    if (trimmed.length > 4_000_000 || !decodeDataUriTexture(trimmed)) {
+      return {ok: false, status: 400, error: 'Preview image must be a valid PNG/JPG/WEBP/GIF data URI under 4 MB.'};
+    }
+    cleanPreviewData = trimmed;
+  }
 
   const category: CosmeticCategory = normalizeCosmeticCategory(input.category);
   const compatibility =
@@ -208,9 +279,10 @@ export async function createStoreCosmetic(
       `INSERT INTO store_cosmetic_catalog (
          id, slug, name, category, description, price_shards, price_usd_cents,
          bbmodel_json, bbmodel_filename, cube_count, texture_count,
-         compatibility, tebex_package_id, is_published, sort_order,
+         compatibility, compatibility_warnings_json, tebex_package_id,
+         is_published, is_archived, archived_at, preview_image_data, sort_order,
          created_by_user_id, created_at, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)`,
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 0, NULL, $16, $17, $18, $19, $19)`,
       [
         id,
         slug,
@@ -224,8 +296,10 @@ export async function createStoreCosmetic(
         parsedModel.summary.cubeCount,
         parsedModel.summary.textureCount,
         compatibility,
+        JSON.stringify(warnings),
         tebexPackageId,
         isPublished ? 1 : 0,
+        cleanPreviewData,
         sortOrder,
         actor.userId,
         nowIso,
@@ -253,6 +327,7 @@ export async function createStoreCosmetic(
 
   const created = await getStoreCosmeticById(db, id, {
     includeUnpublished: true,
+    includeArchived: true,
     assetBaseUrl: input.assetBaseUrl ?? '',
   });
   if (!created) {
@@ -273,14 +348,23 @@ export async function updateStoreCosmetic(
     priceUsdCents?: number | null;
     bbmodel?: unknown;
     bbmodelFilename?: string;
+    previewImageData?: string | null;
     compatibility?: string;
     tebexPackageId?: string | null;
     isPublished?: boolean;
+    isArchived?: boolean;
     sortOrder?: number;
     assetBaseUrl?: string;
   },
 ): Promise<{ok: true; cosmetic: StoreCosmeticDto} | {ok: false; status: number; error: string}> {
-  const existing = await getStoreCosmeticById(db, idOrSlug, {includeUnpublished: true});
+  const existingRow = await db.queryOne<StoreCosmeticRow>(
+    `SELECT * FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
+    [idOrSlug.trim()],
+  );
+  if (!existingRow) {
+    return {ok: false, status: 404, error: 'Cosmetic not found.'};
+  }
+  const existing = mapCosmeticRow(existingRow);
   if (!existing) {
     return {ok: false, status: 404, error: 'Cosmetic not found.'};
   }
@@ -325,12 +409,27 @@ export async function updateStoreCosmetic(
   let nextModel: NormalizedBbmodel = existing.bbmodel;
   let nextCubeCount = existing.cubeCount;
   let nextTextureCount = existing.textureCount;
+  let nextWarnings = existing.compatibilityWarnings ?? [];
   if (patch.bbmodel !== undefined) {
     const parsed = parseAndValidateBbmodel(patch.bbmodel);
     if (!parsed.ok) return {ok: false, status: 400, error: parsed.error};
     nextModel = parsed.model;
     nextCubeCount = parsed.summary.cubeCount;
     nextTextureCount = parsed.summary.textureCount;
+    nextWarnings = inspectBbmodelCompatibilityWarnings(patch.bbmodel, parsed.model);
+  }
+
+  let nextPreviewData = existingRow.preview_image_data ?? null;
+  if (patch.previewImageData !== undefined) {
+    if (patch.previewImageData === null || patch.previewImageData === '') {
+      nextPreviewData = null;
+    } else {
+      const trimmed = patch.previewImageData.trim();
+      if (trimmed.length > 4_000_000 || !decodeDataUriTexture(trimmed)) {
+        return {ok: false, status: 400, error: 'Preview image must be a valid PNG/JPG/WEBP/GIF data URI under 4 MB.'};
+      }
+      nextPreviewData = trimmed;
+    }
   }
 
   const nextCategory =
@@ -349,14 +448,18 @@ export async function updateStoreCosmetic(
         ? patch.tebexPackageId.trim().slice(0, 80)
         : null
       : existing.tebexPackageId;
-  const nextPublished =
-    patch.isPublished !== undefined ? patch.isPublished : existing.isPublished;
+  const nowIso = new Date().toISOString();
+  const nextArchived = patch.isArchived !== undefined ? patch.isArchived : Boolean(existing.isArchived);
+  const nextPublished = nextArchived
+    ? false
+    : patch.isPublished !== undefined
+      ? patch.isPublished
+      : existing.isPublished;
+  const nextArchivedAt = nextArchived ? (existing.archivedAtIso ?? nowIso) : null;
   const nextSortOrder =
     patch.sortOrder !== undefined && Number.isFinite(patch.sortOrder)
       ? Math.max(0, Math.min(9999, Math.round(patch.sortOrder)))
       : existing.sortOrder;
-
-  const nowIso = new Date().toISOString();
 
   await db.transaction(async (tx) => {
     await tx.execute(
@@ -371,11 +474,15 @@ export async function updateStoreCosmetic(
            cube_count = $8,
            texture_count = $9,
            compatibility = $10,
-           tebex_package_id = $11,
-           is_published = $12,
-           sort_order = $13,
-           updated_at = $14
-       WHERE id = $15`,
+           compatibility_warnings_json = $11,
+           tebex_package_id = $12,
+           is_published = $13,
+           is_archived = $14,
+           archived_at = $15,
+           preview_image_data = $16,
+           sort_order = $17,
+           updated_at = $18
+       WHERE id = $19`,
       [
         nextName,
         nextCategory,
@@ -387,8 +494,12 @@ export async function updateStoreCosmetic(
         nextCubeCount,
         nextTextureCount,
         nextCompatibility,
+        JSON.stringify(nextWarnings),
         nextTebexId,
         nextPublished ? 1 : 0,
+        nextArchived ? 1 : 0,
+        nextArchivedAt,
+        nextPreviewData,
         nextSortOrder,
         nowIso,
         existing.id,
@@ -409,7 +520,7 @@ export async function updateStoreCosmetic(
         'update_cosmetic',
         existing.priceShards,
         nextPriceShards,
-        `Updated cosmetic (published=${nextPublished ? 'true' : 'false'})`,
+        `Updated cosmetic (published=${nextPublished ? 'true' : 'false'}, archived=${nextArchived ? 'true' : 'false'})`,
         nowIso,
       ],
     );
@@ -417,6 +528,7 @@ export async function updateStoreCosmetic(
 
   const updated = await getStoreCosmeticById(db, existing.id, {
     includeUnpublished: true,
+    includeArchived: true,
     assetBaseUrl: patch.assetBaseUrl ?? '',
   });
   if (!updated) {
@@ -425,12 +537,95 @@ export async function updateStoreCosmetic(
   return {ok: true, cosmetic: updated};
 }
 
+export async function archiveStoreCosmetic(
+  db: MapleDatabase,
+  actor: {userId: string; handle: string},
+  idOrSlug: string,
+  archived: boolean,
+  assetBaseUrl = '',
+): Promise<{ok: true; cosmetic: StoreCosmeticDto} | {ok: false; status: number; error: string}> {
+  return updateStoreCosmetic(db, actor, idOrSlug, {
+    isArchived: archived,
+    ...(archived ? {isPublished: false} : {}),
+    assetBaseUrl,
+  });
+}
+
+export async function updateStoreCosmeticTexture(
+  db: MapleDatabase,
+  actor: {userId: string; handle: string},
+  idOrSlug: string,
+  input: {textureIndex?: number; name?: string; dataUri: string; assetBaseUrl?: string},
+): Promise<{ok: true; cosmetic: StoreCosmeticDto} | {ok: false; status: number; error: string}> {
+  const existing = await getStoreCosmeticById(db, idOrSlug, {
+    includeUnpublished: true,
+    includeArchived: true,
+  });
+  if (!existing) {
+    return {ok: false, status: 404, error: 'Cosmetic not found.'};
+  }
+  const cleanUri = input.dataUri.trim();
+  const decoded = decodeDataUriTexture(cleanUri);
+  if (!decoded || cleanUri.length > 4_000_000) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Texture must be a valid base64 PNG/JPG/WEBP/GIF data URI under 4 MB.',
+    };
+  }
+
+  const nextModel: NormalizedBbmodel = {
+    ...existing.bbmodel,
+    textures: existing.bbmodel.textures.map((t) => ({...t})),
+  };
+  const idx =
+    typeof input.textureIndex === 'number' && Number.isInteger(input.textureIndex) && input.textureIndex >= 0
+      ? input.textureIndex
+      : 0;
+  const texName = input.name?.trim().slice(0, 120) || `texture_${idx}.png`;
+
+  if (idx < nextModel.textures.length) {
+    nextModel.textures[idx] = {
+      ...nextModel.textures[idx],
+      name: input.name?.trim() ? texName : nextModel.textures[idx].name || texName,
+      source: cleanUri.replace(/\s+/g, ''),
+    };
+  } else {
+    nextModel.textures.push({
+      id: String(nextModel.textures.length),
+      name: texName,
+      source: cleanUri.replace(/\s+/g, ''),
+      visible: true,
+    });
+  }
+
+  return updateStoreCosmetic(db, actor, existing.id, {
+    bbmodel: nextModel,
+    assetBaseUrl: input.assetBaseUrl,
+  });
+}
+
+export async function updateStoreCosmeticPreviewImage(
+  db: MapleDatabase,
+  actor: {userId: string; handle: string},
+  idOrSlug: string,
+  input: {dataUri: string | null; assetBaseUrl?: string},
+): Promise<{ok: true; cosmetic: StoreCosmeticDto} | {ok: false; status: number; error: string}> {
+  return updateStoreCosmetic(db, actor, idOrSlug, {
+    previewImageData: input.dataUri,
+    assetBaseUrl: input.assetBaseUrl,
+  });
+}
+
 export async function deleteStoreCosmetic(
   db: MapleDatabase,
   actor: {userId: string; handle: string},
   idOrSlug: string,
 ): Promise<{ok: true} | {ok: false; status: number; error: string}> {
-  const existing = await getStoreCosmeticById(db, idOrSlug, {includeUnpublished: true});
+  const existing = await getStoreCosmeticById(db, idOrSlug, {
+    includeUnpublished: true,
+    includeArchived: true,
+  });
   if (!existing) {
     return {ok: false, status: 404, error: 'Cosmetic not found.'};
   }
