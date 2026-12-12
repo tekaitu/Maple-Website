@@ -13,6 +13,13 @@ import {normalizeMinecraftUuid, verifyMinecraftAccessTokenWithMojang} from './mi
 import {listPunishmentsByMinecraftUuid, type PunishmentRecordDto} from './punishmentsRepo.ts';
 import {resolveBadgesForMinecraftUuid, type PlayerBadgeDto} from './badgesRepo.ts';
 import {
+  resolveIdentityPresentationsBatch,
+  resolvePlayerIdentityPresentation,
+  type IdentityRoleDto,
+  type MapleIconPresentationDto,
+  type PlayerSecondaryRoleDto,
+} from './rolesRepo.ts';
+import {
   resolveCatalogCosmeticAssetMap,
   resolveOwnedCosmeticTextureUrl,
 } from './cosmeticAssets.ts';
@@ -93,6 +100,10 @@ export interface LauncherSnapshotDto {
   shardsBalance: number;
   pendingShardsBalance: number;
   cosmetics: LauncherCosmeticItem[];
+  primaryRole: IdentityRoleDto;
+  secondaryRoles: PlayerSecondaryRoleDto[];
+  mapleIcon: MapleIconPresentationDto;
+  equippedBadge: PlayerBadgeDto | null;
   badges: PlayerBadgeDto[];
   syncedSettings: LauncherSyncedSettings | null;
   optionalMapleAccount: {
@@ -122,8 +133,12 @@ export interface ModVerifiedPlayerInfo {
   minecraftUuid: string;
   username: string | null;
   mapleVerified: boolean;
+  primaryRole: IdentityRoleDto;
+  secondaryRoles: PlayerSecondaryRoleDto[];
+  mapleIcon: MapleIconPresentationDto;
   maplePlusActive: boolean;
   maplePlusPlanId: MaplePlusPlanId | null;
+  equippedBadge: PlayerBadgeDto | null;
   badges: PlayerBadgeDto[];
   equippedCosmetics: {
     id: string;
@@ -357,10 +372,17 @@ export async function getLauncherSnapshot(
   const maplePlusActive = isMaplePlusActive(ent.maple_plus_expires_at, ent.maple_plus);
   const maplePlusPlanId = maplePlusActive ? normalizeMaplePlusPlanId(ent.maple_plus_plan_id) : null;
   const maplePlusExpiresAtIso = maplePlusActive ? ent.maple_plus_expires_at ?? null : null;
-  const badges = await resolveBadgesForMinecraftUuid(db, normalizedUuid, {
-    linkedRole: linkedRow?.role ?? null,
-    maplePlusActive,
-  });
+  const [badges, identityPresentation] = await Promise.all([
+    resolveBadgesForMinecraftUuid(db, normalizedUuid, {
+      linkedRole: linkedRow?.role ?? null,
+      maplePlusActive,
+    }),
+    resolvePlayerIdentityPresentation(db, normalizedUuid, {
+      linkedAdminRole: linkedRow?.role ?? null,
+      maplePlusActive,
+    }),
+  ]);
+  const equippedBadge = badges.find((b) => b.equipped) ?? null;
   const username = ent.current_username || linkedRow?.current_username || normalizedUuid;
   const skinUrl =
     ent.skin_url ||
@@ -422,6 +444,10 @@ export async function getLauncherSnapshot(
         grantedAtIso: c.granted_at,
       };
     }),
+    primaryRole: identityPresentation.primaryRole,
+    secondaryRoles: identityPresentation.secondaryRoles,
+    mapleIcon: identityPresentation.mapleIcon,
+    equippedBadge,
     badges,
     syncedSettings: parseSyncedSettings(ent.synced_settings_json),
     optionalMapleAccount: {
@@ -1680,6 +1706,19 @@ export async function lookupVerifiedPlayersForMod(
     cosmeticsByUuid.set(c.minecraft_uuid, arr);
   }
 
+  const presentationItems = normalizedUuids
+    .filter((uuid) => entMap.has(uuid) || linkMap.has(uuid))
+    .map((uuid) => {
+      const ent = entMap.get(uuid);
+      const link = linkMap.get(uuid);
+      return {
+        minecraftUuid: uuid,
+        linkedAdminRole: link?.role ?? null,
+        maplePlusActive: ent ? isMaplePlusActive(ent.maple_plus_expires_at, ent.maple_plus) : false,
+      };
+    });
+  const presentationsByUuid = await resolveIdentityPresentationsBatch(db, presentationItems);
+
   const verifiedUuids: string[] = [];
   const players: Record<string, ModVerifiedPlayerInfo> = {};
 
@@ -1695,19 +1734,32 @@ export async function lookupVerifiedPlayersForMod(
       : false;
     const maplePlusPlanId =
       maplePlusActive && ent ? normalizeMaplePlusPlanId(ent.maple_plus_plan_id) : null;
-    const badges = await resolveBadgesForMinecraftUuid(db, uuid, {
-      linkedRole: link?.role ?? null,
-      maplePlusActive,
-    });
+    const [badges, identityPresentation] = await Promise.all([
+      resolveBadgesForMinecraftUuid(db, uuid, {
+        linkedRole: link?.role ?? null,
+        maplePlusActive,
+      }),
+      presentationsByUuid.get(uuid)
+        ? Promise.resolve(presentationsByUuid.get(uuid)!)
+        : resolvePlayerIdentityPresentation(db, uuid, {
+            linkedAdminRole: link?.role ?? null,
+            maplePlusActive,
+          }),
+    ]);
+    const equippedBadge = badges.find((b) => b.equipped) ?? null;
 
     verifiedUuids.push(uuid);
     players[uuid] = {
       minecraftUuid: uuid,
       username: ent?.current_username ?? link?.current_username ?? null,
       mapleVerified: true,
+      primaryRole: identityPresentation.primaryRole,
+      secondaryRoles: identityPresentation.secondaryRoles,
+      mapleIcon: identityPresentation.mapleIcon,
       maplePlusActive,
       maplePlusPlanId,
-      badges: badges.filter((b) => b.equipped),
+      equippedBadge,
+      badges: equippedBadge ? [equippedBadge] : [],
       equippedCosmetics: cosmeticsByUuid.get(uuid) ?? [],
     };
   }

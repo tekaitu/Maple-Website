@@ -4,12 +4,15 @@ import type {MapleDatabase} from '../db/client.ts';
 import {resolveSession} from '../services/accountRepo.ts';
 import {SESSION_COOKIE_NAME} from '../utils/cookies.ts';
 import {
+  archiveStoreCosmetic,
   createStoreCosmetic,
   deleteStoreCosmetic,
   listStoreCosmetics,
   purchaseCosmeticBundleWithShards,
   purchaseStoreCosmeticWithShards,
   updateStoreCosmetic,
+  updateStoreCosmeticPreviewImage,
+  updateStoreCosmeticTexture,
 } from '../services/cosmeticsRepo.ts';
 import {listCosmeticBundles} from '../services/entitlementsRepo.ts';
 import {resolveAssetBaseUrl} from '../services/cosmeticAssets.ts';
@@ -320,10 +323,12 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics',
     requireSession,
     requireStaff,
-    async (_req: AuthedRequest, res: Response) => {
+    async (req: AuthedRequest, res: Response) => {
       try {
+        const includeArchived = req.query.includeArchived !== 'false';
         const cosmetics = await listStoreCosmetics(db, {
           includeUnpublished: true,
+          includeArchived,
           assetBaseUrl: resolveAssetBaseUrl(config),
         });
         res.json({cosmetics});
@@ -357,6 +362,10 @@ export function registerCosmeticsRoutes(
             bbmodel: body.bbmodel ?? body.bbmodelJson,
             bbmodelFilename:
               typeof body.bbmodelFilename === 'string' ? body.bbmodelFilename : 'model.bbmodel',
+            previewImageData:
+              typeof body.previewImageData === 'string' || body.previewImageData === null
+                ? body.previewImageData
+                : undefined,
             compatibility:
               typeof body.compatibility === 'string' ? body.compatibility : '1.8.9 – 1.21.4+',
             tebexPackageId: typeof body.tebexPackageId === 'string' ? body.tebexPackageId : null,
@@ -408,6 +417,12 @@ export function registerCosmeticsRoutes(
             ...(typeof body.bbmodelFilename === 'string'
               ? {bbmodelFilename: body.bbmodelFilename}
               : {}),
+            ...(body.previewImageData !== undefined
+              ? {
+                  previewImageData:
+                    typeof body.previewImageData === 'string' ? body.previewImageData : null,
+                }
+              : {}),
             ...(typeof body.compatibility === 'string'
               ? {compatibility: body.compatibility}
               : {}),
@@ -418,6 +433,7 @@ export function registerCosmeticsRoutes(
                 }
               : {}),
             ...(typeof body.isPublished === 'boolean' ? {isPublished: body.isPublished} : {}),
+            ...(typeof body.isArchived === 'boolean' ? {isArchived: body.isArchived} : {}),
             ...(body.sortOrder !== undefined ? {sortOrder: Number(body.sortOrder)} : {}),
             assetBaseUrl: resolveAssetBaseUrl(config),
           },
@@ -430,6 +446,98 @@ export function registerCosmeticsRoutes(
       } catch (error) {
         console.error('Staff update cosmetic error:', error);
         res.status(500).json({error: 'Unable to update store cosmetic.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/cosmetics/:id/archive',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const archive = req.body?.archive !== false;
+        const result = await archiveStoreCosmetic(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          paramStr(req.params.id),
+          archive,
+          resolveAssetBaseUrl(config),
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({cosmetic: result.cosmetic});
+      } catch (error) {
+        console.error('Staff archive cosmetic error:', error);
+        res.status(500).json({error: 'Unable to update cosmetic archive status.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/cosmetics/:id/texture',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {
+          textureIndex?: unknown;
+          name?: unknown;
+          dataUri?: unknown;
+        };
+        const result = await updateStoreCosmeticTexture(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          paramStr(req.params.id),
+          {
+            textureIndex:
+              typeof body.textureIndex === 'number' ? body.textureIndex : undefined,
+            name: typeof body.name === 'string' ? body.name : undefined,
+            dataUri: typeof body.dataUri === 'string' ? body.dataUri : '',
+            assetBaseUrl: resolveAssetBaseUrl(config),
+          },
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({cosmetic: result.cosmetic});
+      } catch (error) {
+        console.error('Staff update cosmetic texture error:', error);
+        res.status(500).json({error: 'Unable to update cosmetic texture.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/cosmetics/:id/preview',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {dataUri?: unknown};
+        const result = await updateStoreCosmeticPreviewImage(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          paramStr(req.params.id),
+          {
+            dataUri: typeof body.dataUri === 'string' ? body.dataUri : null,
+            assetBaseUrl: resolveAssetBaseUrl(config),
+          },
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({cosmetic: result.cosmetic});
+      } catch (error) {
+        console.error('Staff update cosmetic preview error:', error);
+        res.status(500).json({error: 'Unable to update cosmetic preview image.'});
       }
     },
   );

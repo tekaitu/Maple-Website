@@ -108,6 +108,119 @@ export interface PanelAccessEmailRecord {
   linkedMinecraftUsername: string | null;
 }
 
+export interface IdentityRoleDto {
+  id: string;
+  slug: string;
+  name: string;
+  iconColorHex: string;
+  iconColorName: string;
+  displayOrder: number;
+  isStaffRole: boolean;
+  staffPanelRole: MapleUserRole | null;
+  description: string;
+}
+
+export interface PlayerSecondaryRoleDto {
+  id: string;
+  roleId: string;
+  slug: string;
+  name: string;
+  iconColorHex: string;
+  iconColorName: string;
+  assignedByHandle: string | null;
+  reason: string | null;
+  assignedAtIso: string;
+  expiresAtIso: string | null;
+}
+
+export interface MapleIconPresentationDto {
+  permanent: true;
+  unequippable: true;
+  colorHex: string;
+  colorName: string;
+  source: 'primary_role' | 'maple_plus' | 'default';
+  roleId: string;
+  roleName: string;
+}
+
+export interface RoleManagementPlayerDto {
+  minecraftUuid: string;
+  minecraftUsername: string | null;
+  ownershipVerified: boolean;
+  mapleAccountId: string | null;
+  mapleHandle: string | null;
+  adminPermissionRole: MapleUserRole | null;
+  maplePlusActive: boolean;
+  primaryRole: IdentityRoleDto;
+  primaryAssignedAtIso: string | null;
+  primaryAssignedByHandle: string | null;
+  primaryReason: string | null;
+  secondaryRoles: PlayerSecondaryRoleDto[];
+  mapleIcon: MapleIconPresentationDto;
+}
+
+export interface RoleAuditLogDto {
+  id: string;
+  minecraftUuid: string;
+  targetUserId: string | null;
+  targetUsername: string | null;
+  actorUserId: string;
+  actorHandle: string;
+  actionType:
+    | 'assign_primary'
+    | 'change_primary'
+    | 'clear_primary'
+    | 'assign_secondary'
+    | 'revoke_secondary'
+    | 'expire_secondary';
+  roleId: string;
+  previousRoleId: string | null;
+  reason: string | null;
+  expiresAtIso: string | null;
+  createdAtIso: string;
+}
+
+export type BadgeCategory =
+  | 'staff'
+  | 'partner'
+  | 'subscription'
+  | 'purchasable'
+  | 'earned'
+  | 'event'
+  | 'special'
+  | 'creator'
+  | 'community';
+
+export interface PlayerBadgeDto {
+  id: string;
+  name: string;
+  category: BadgeCategory;
+  colorHex: string;
+  colorToken: string;
+  iconKey: string;
+  iconAssetUrl: string | null;
+  previewImageUrl: string | null;
+  priority: number;
+  source: string;
+  equipped: boolean;
+  expiresAtIso: string | null;
+}
+
+export interface BadgeOwnershipHistoryDto {
+  id: string;
+  minecraftUuid: string;
+  minecraftUsername: string | null;
+  badgeId: string;
+  badgeName: string | null;
+  actionType: string;
+  source: string | null;
+  actorUserId: string | null;
+  actorHandle: string | null;
+  partnerServerId: string | null;
+  reason: string | null;
+  createdAtIso: string;
+}
+
 export interface MapleAccount {
   id: string;
   handle: string;
@@ -128,12 +241,18 @@ export interface MapleAccount {
   linkedMinecraft: LinkedMinecraftIdentity | null;
   shardsBalance: number;
   pendingShardsBalance: number;
+  primaryRole?: IdentityRoleDto | null;
+  secondaryRoles?: PlayerSecondaryRoleDto[];
+  mapleIcon?: MapleIconPresentationDto | null;
+  badges?: PlayerBadgeDto[];
+  equippedBadge?: PlayerBadgeDto | null;
   ownedCosmetics?: {
     cosmeticId: string;
     cosmeticName: string;
     kind?: string;
     equipped?: boolean;
     textureUrl?: string | null;
+    previewImageUrl?: string | null;
     modelFormat?: 'bbmodel';
     assetVersion?: string;
     modelUrl?: string;
@@ -330,13 +449,21 @@ export interface StoreCosmeticItem {
   id: string;
   slug: string;
   name: string;
-  category: 'cloaks' | 'wings' | 'hats' | 'nametags' | 'pets' | 'other';
+  category: 'cloaks' | 'wings' | 'hats' | 'back_items' | 'nametags' | 'pets' | 'other';
   description: string;
   priceShards: number;
   priceUsdCents: number | null;
   compatibility: string;
+  compatibilityWarnings?: {
+    code: string;
+    severity: 'info' | 'warning';
+    message: string;
+  }[];
   tebexPackageId: string | null;
   isPublished: boolean;
+  isArchived?: boolean;
+  archivedAtIso?: string | null;
+  previewImageUrl?: string | null;
   sortOrder: number;
   modelFormat?: 'bbmodel';
   assetVersion?: string;
@@ -361,16 +488,24 @@ export interface StoreCosmeticBundleItem {
 export interface StoreBadgeCatalogItem {
   id: string;
   name: string;
-  category: 'staff' | 'partner' | 'subscription' | 'purchasable' | 'earned';
+  category: BadgeCategory;
   colorHex: string;
   colorToken: string;
   iconKey: string;
+  iconAssetUrl?: string | null;
+  previewImageUrl?: string | null;
   description: string;
+  acquisitionSource?: string;
+  availabilityCondition?: string | null;
+  associatedPartnerId?: string | null;
   tebexPackageId: string | null;
   priceShards: number;
   priceUsdCents: number;
   isPurchasable: boolean;
   isPublic: boolean;
+  isPublished?: boolean;
+  isArchived?: boolean;
+  archivedAtIso?: string | null;
   priority: number;
   isActive: boolean;
   checkoutEnabled?: boolean;
@@ -382,6 +517,110 @@ export interface StoreCatalogResponse {
   productAvailability: Record<string, boolean>;
   cosmeticBundles?: StoreCosmeticBundleItem[];
   purchasableBadges?: StoreBadgeCatalogItem[];
+}
+
+export type PartnerServerStatus = 'draft' | 'published' | 'archived';
+export type PartnerBadgePolicy = 'none' | 'first_join' | 'min_visits' | 'only_while_active';
+export type PartnerCampaignMode = 'cumulative' | 'continuous';
+export type PartnerCampaignStatus = 'active' | 'paused' | 'extended' | 'ended';
+
+export interface PartnerServerDto {
+  id: string;
+  slug: string;
+  name: string;
+  logoUrl: string | null;
+  description: string;
+  minecraftAddress: string;
+  category: string;
+  websiteUrl: string | null;
+  discordInvite: string | null;
+  status: PartnerServerStatus;
+  isFeatured: boolean;
+  displayPriority: number;
+  partnerBadgeId: string | null;
+  badgePolicy: PartnerBadgePolicy;
+  badgeMinVisits: number;
+  revokeBadgeWhenInactive: boolean;
+  createdByUserId: string | null;
+  createdAtIso: string;
+  updatedAtIso: string;
+  archivedAtIso: string | null;
+}
+
+export interface PartnerIntegrationDto {
+  id: string;
+  partnerServerId: string;
+  keyId: string;
+  label: string;
+  secretLast4: string;
+  allowedScopes: string[];
+  isEnabled: boolean;
+  revokedAtIso: string | null;
+  lastEventAtIso: string | null;
+  lastEventStatus: string | null;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+export interface PartnerIntegrationEventDto {
+  id: string;
+  partnerServerId: string;
+  keyId: string;
+  eventId: string;
+  eventType: string;
+  minecraftUuid: string | null;
+  minecraftUsername: string | null;
+  processingResult: string;
+  badgeGrantedId: string | null;
+  signatureValid: boolean;
+  receivedAtIso: string;
+}
+
+export interface PartnerCampaignDto {
+  id: string;
+  partnerServerId: string;
+  badgeId: string;
+  name: string;
+  description: string;
+  status: PartnerCampaignStatus;
+  startsAtIso: string;
+  endsAtIso: string;
+  requiredPlaytimeMinutes: number;
+  playtimeMode: PartnerCampaignMode;
+  minSeparateVisits: number;
+  retainAfterEnd: boolean;
+  createdByUserId: string | null;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+export interface PartnerCampaignProgressDto {
+  campaignId: string;
+  partnerServerId: string;
+  minecraftUuid: string;
+  lastUsername: string | null;
+  eligibleSecondsTotal: number;
+  maxContinuousSeconds: number;
+  separateVisitCount: number;
+  eligibleUnlocked: boolean;
+  badgeGrantedAtIso: string | null;
+  entitlementGrantId: string | null;
+  updatedAtIso: string;
+}
+
+export interface PartnerOverviewResponse {
+  servers: (PartnerServerDto & {
+    campaigns: PartnerCampaignDto[];
+    playerStats?: {
+      visitCount: number;
+      activeOnPartner: boolean;
+      lastSeenAtIso: string | null;
+      badgeGranted: boolean;
+    } | null;
+    playerProgress?: PartnerCampaignProgressDto[];
+  })[];
+  campaigns: PartnerCampaignDto[];
+  progress: PartnerCampaignProgressDto[];
 }
 
 export type PaymentStatus = 'pending' | 'completed' | 'refunded' | 'disputed' | 'failed';

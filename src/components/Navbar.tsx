@@ -478,6 +478,8 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 />
                 <MapleAccountIcon
                   isMaplePlus={isMaplePlusSubscriber}
+                  iconColorHex={account?.mapleIcon?.colorHex}
+                  roleTitle={account?.primaryRole?.name}
                   sizeClassName="h-4 w-4"
                 />
                 <span className="max-w-[96px] truncate whitespace-nowrap">
@@ -494,6 +496,8 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 />
                 <MapleAccountIcon
                   isMaplePlus={isMaplePlusSubscriber}
+                  iconColorHex={account?.mapleIcon?.colorHex}
+                  roleTitle={account?.primaryRole?.name}
                   sizeClassName="h-4 w-4"
                   invertRegular={route.page === 'account'}
                 />
@@ -600,6 +604,8 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 />
                 <MapleAccountIcon
                   isMaplePlus={isMaplePlusSubscriber}
+                  iconColorHex={account?.mapleIcon?.colorHex}
+                  roleTitle={account?.primaryRole?.name}
                   sizeClassName="h-4 w-4"
                 />
                 <span className="max-w-[72px] truncate whitespace-nowrap">
@@ -852,6 +858,8 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   />
                   <MapleAccountIcon
                     isMaplePlus={isMaplePlusSubscriber}
+                    iconColorHex={account?.mapleIcon?.colorHex}
+                    roleTitle={account?.primaryRole?.name}
                     sizeClassName="h-5 w-5"
                     invertRegular
                   />

@@ -637,6 +637,16 @@ export async function searchPlayersForRoleManagement(
   });
 }
 
+export async function getRoleManagementPlayer(
+  db: MapleDatabase,
+  minecraftUuid: string,
+): Promise<RoleManagementPlayerDto | null> {
+  const normUuid = normalizeMinecraftUuid(minecraftUuid);
+  if (!/^[0-9a-f]{32}$/.test(normUuid)) return null;
+  const results = await searchPlayersForRoleManagement(db, {search: normUuid, limit: 5});
+  return results.find((p) => p.minecraftUuid === normUuid) ?? null;
+}
+
 async function resolveActorPrimaryRoleId(
   exec: SqlExecutor,
   actorUserId: string,

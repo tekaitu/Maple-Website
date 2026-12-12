@@ -970,6 +970,14 @@ MIGRATION_REGISTRY.push(
       await ensureEcosystemTransformationSchema(tx);
     },
   },
+  {
+    version: '0024',
+    name: 'partner_badge_campaigns',
+    transactional: false,
+    run: async (tx) => {
+      await ensurePartnerBadgeCampaignsSchema(tx);
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -3677,80 +3685,88 @@ async function ensureEcosystemTransformationSchema(exec: SqlExecutor): Promise<v
   );
 
   // Backfill existing admin/moderator linked identities into minecraft_primary_roles non-destructively
-  const staffLinkedRows = await exec.queryAll<{
-    minecraft_uuid: string;
-    user_id: string;
-    role: string;
-    ownership_verified: number | boolean;
-  }>(
-    `SELECT lmi.minecraft_uuid, lmi.user_id, u.role, lmi.ownership_verified
-     FROM linked_minecraft_identities lmi
-     JOIN maple_users u ON u.id = lmi.user_id
-     WHERE u.role IN ('admin', 'moderator')`,
-  );
-  for (const row of staffLinkedRows) {
-    if (row.ownership_verified !== 1 && row.ownership_verified !== true) continue;
-    const normUuid = row.minecraft_uuid.trim().toLowerCase().replace(/-/g, '');
-    const mappedRoleId = row.role === 'admin' ? 'admin' : 'moderation';
-    await exec.execute(
-      `INSERT INTO minecraft_primary_roles (
-         minecraft_uuid, user_id, role_id, assigned_by_user_id, assigned_by_handle, reason, assigned_at, updated_at
-       ) VALUES ($1, $2, $3, NULL, 'Migration0023', 'Backfilled from maple_users role', $4, $4)
-       ON CONFLICT (minecraft_uuid) DO NOTHING`,
-      [normUuid, row.user_id, mappedRoleId, nowIso],
+  if ((await tableExists(exec, 'linked_minecraft_identities')) && (await tableExists(exec, 'maple_users'))) {
+    const staffLinkedRows = await exec.queryAll<{
+      minecraft_uuid: string;
+      user_id: string;
+      role: string;
+      ownership_verified: number | boolean;
+    }>(
+      `SELECT lmi.minecraft_uuid, lmi.user_id, u.role, lmi.ownership_verified
+       FROM linked_minecraft_identities lmi
+       JOIN maple_users u ON u.id = lmi.user_id
+       WHERE u.role IN ('admin', 'moderator')`,
     );
+    for (const row of staffLinkedRows) {
+      if (row.ownership_verified !== 1 && row.ownership_verified !== true) continue;
+      const normUuid = row.minecraft_uuid.trim().toLowerCase().replace(/-/g, '');
+      const mappedRoleId = row.role === 'admin' ? 'admin' : 'moderation';
+      await exec.execute(
+        `INSERT INTO minecraft_primary_roles (
+           minecraft_uuid, user_id, role_id, assigned_by_user_id, assigned_by_handle, reason, assigned_at, updated_at
+         ) VALUES ($1, $2, $3, NULL, 'Migration0023', 'Backfilled from maple_users role', $4, $4)
+         ON CONFLICT (minecraft_uuid) DO NOTHING`,
+        [normUuid, row.user_id, mappedRoleId, nowIso],
+      );
+    }
   }
 
   // 2. Cosmetics catalog extensions (archive/restore, preview image, compatibility warnings)
-  await ensureTableColumns(exec, 'store_cosmetic_catalog', [
-    {name: 'is_archived', ddl: `is_archived INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
-    {name: 'archived_at', ddl: `archived_at TEXT`},
-    {name: 'preview_image_data', ddl: `preview_image_data TEXT`},
-    {name: 'compatibility_warnings_json', ddl: `compatibility_warnings_json TEXT NOT NULL DEFAULT '[]'`},
-  ]);
-  await exec.execute(
-    `CREATE INDEX IF NOT EXISTS idx_store_cosmetic_catalog_archive
-     ON store_cosmetic_catalog(is_archived, is_published, sort_order)`,
-  );
+  if (await tableExists(exec, 'store_cosmetic_catalog')) {
+    await ensureTableColumns(exec, 'store_cosmetic_catalog', [
+      {name: 'is_archived', ddl: `is_archived INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
+      {name: 'archived_at', ddl: `archived_at TEXT`},
+      {name: 'preview_image_data', ddl: `preview_image_data TEXT`},
+      {name: 'compatibility_warnings_json', ddl: `compatibility_warnings_json TEXT NOT NULL DEFAULT '[]'`},
+    ]);
+    await exec.execute(
+      `CREATE INDEX IF NOT EXISTS idx_store_cosmetic_catalog_archive
+       ON store_cosmetic_catalog(is_archived, is_published, sort_order)`,
+    );
+  }
 
   // 3. Widen badge category & entitlement/badge source CHECK constraints (both PG and SQLite)
   await widenBadgeAndEntitlementConstraints(exec);
 
-  await ensureTableColumns(exec, 'maple_badge_catalog', [
-    {name: 'icon_asset_url', ddl: `icon_asset_url TEXT`},
-    {name: 'preview_image_url', ddl: `preview_image_url TEXT`},
-    {name: 'acquisition_source', ddl: `acquisition_source TEXT NOT NULL DEFAULT 'staff_grant'`},
-    {name: 'availability_condition', ddl: `availability_condition TEXT`},
-    {name: 'associated_partner_id', ddl: `associated_partner_id TEXT`},
-    {name: 'is_published', ddl: `is_published INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
-    {name: 'is_archived', ddl: `is_archived INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
-    {name: 'archived_at', ddl: `archived_at TEXT`},
-  ]);
+  if (await tableExists(exec, 'maple_badge_catalog')) {
+    await ensureTableColumns(exec, 'maple_badge_catalog', [
+      {name: 'icon_asset_url', ddl: `icon_asset_url TEXT`},
+      {name: 'preview_image_url', ddl: `preview_image_url TEXT`},
+      {name: 'acquisition_source', ddl: `acquisition_source TEXT NOT NULL DEFAULT 'staff_grant'`},
+      {name: 'availability_condition', ddl: `availability_condition TEXT`},
+      {name: 'associated_partner_id', ddl: `associated_partner_id TEXT`},
+      {name: 'is_published', ddl: `is_published INTEGER NOT NULL DEFAULT 1`, isIntBool: true, defaultVal: '1'},
+      {name: 'is_archived', ddl: `is_archived INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
+      {name: 'archived_at', ddl: `archived_at TEXT`},
+    ]);
+  }
 
   // Deduplicate existing multi-equipped rows per player before creating partial unique index
-  const equippedRows = await exec.queryAll<{
-    id: string;
-    minecraft_uuid: string;
-    granted_at: string;
-  }>(
-    `SELECT id, minecraft_uuid, granted_at
-     FROM minecraft_owned_badges
-     WHERE equipped = 1 AND status = 'active'
-     ORDER BY minecraft_uuid ASC, granted_at DESC, id ASC`,
-  );
-  const seenEquippedUuids = new Set<string>();
-  for (const row of equippedRows) {
-    if (!seenEquippedUuids.has(row.minecraft_uuid)) {
-      seenEquippedUuids.add(row.minecraft_uuid);
-    } else {
-      await exec.execute(`UPDATE minecraft_owned_badges SET equipped = 0 WHERE id = $1`, [row.id]);
+  if (await tableExists(exec, 'minecraft_owned_badges')) {
+    const equippedRows = await exec.queryAll<{
+      id: string;
+      minecraft_uuid: string;
+      granted_at: string;
+    }>(
+      `SELECT id, minecraft_uuid, granted_at
+       FROM minecraft_owned_badges
+       WHERE equipped = 1 AND status = 'active'
+       ORDER BY minecraft_uuid ASC, granted_at DESC, id ASC`,
+    );
+    const seenEquippedUuids = new Set<string>();
+    for (const row of equippedRows) {
+      if (!seenEquippedUuids.has(row.minecraft_uuid)) {
+        seenEquippedUuids.add(row.minecraft_uuid);
+      } else {
+        await exec.execute(`UPDATE minecraft_owned_badges SET equipped = 0 WHERE id = $1`, [row.id]);
+      }
     }
+    await exec.execute(
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_mc_one_equipped_badge
+       ON minecraft_owned_badges(minecraft_uuid)
+       WHERE equipped = 1 AND status = 'active'`,
+    );
   }
-  await exec.execute(
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_mc_one_equipped_badge
-     ON minecraft_owned_badges(minecraft_uuid)
-     WHERE equipped = 1 AND status = 'active'`,
-  );
 
   await exec.execute(
     `CREATE TABLE IF NOT EXISTS badge_ownership_history (
@@ -3887,6 +3903,7 @@ async function widenBadgeAndEntitlementConstraints(exec: SqlExecutor): Promise<v
         },
       ];
       for (const s of specs) {
+        if (!(await tableExists(exec, s.table))) continue;
         const constraints = await exec.queryAll<{conname: string}>(
           `SELECT c.conname
            FROM pg_constraint c
@@ -4066,6 +4083,85 @@ async function widenBadgeAndEntitlementConstraints(exec: SqlExecutor): Promise<v
   } finally {
     await exec.execute(`PRAGMA foreign_keys = ON`);
   }
+}
+
+async function ensurePartnerBadgeCampaignsSchema(exec: SqlExecutor): Promise<void> {
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS partner_badge_campaigns (
+      id TEXT PRIMARY KEY,
+      partner_server_id TEXT NOT NULL REFERENCES partner_servers(id) ON DELETE CASCADE,
+      badge_id TEXT NOT NULL REFERENCES maple_badge_catalog(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      starts_at TEXT NOT NULL,
+      ends_at TEXT NOT NULL,
+      required_playtime_minutes INTEGER NOT NULL DEFAULT 0,
+      playtime_mode TEXT NOT NULL DEFAULT 'cumulative' CHECK (playtime_mode IN ('cumulative', 'continuous')),
+      min_separate_visits INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'extended', 'ended')),
+      retain_after_end INTEGER NOT NULL DEFAULT 1,
+      created_by_user_id TEXT,
+      updated_by_user_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_partner_campaigns_server
+     ON partner_badge_campaigns(partner_server_id, status, ends_at)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS partner_player_sessions (
+      id TEXT PRIMARY KEY,
+      partner_server_id TEXT NOT NULL REFERENCES partner_servers(id) ON DELETE CASCADE,
+      integration_id TEXT REFERENCES partner_server_integrations(id) ON DELETE SET NULL,
+      campaign_id TEXT NOT NULL REFERENCES partner_badge_campaigns(id) ON DELETE CASCADE,
+      minecraft_uuid TEXT NOT NULL,
+      minecraft_username TEXT,
+      server_session_id TEXT,
+      started_at TEXT NOT NULL,
+      last_heartbeat_at TEXT NOT NULL,
+      ended_at TEXT,
+      eligible_seconds INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed', 'invalidated')),
+      join_event_id TEXT,
+      quit_event_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_partner_open_session
+     ON partner_player_sessions(partner_server_id, campaign_id, minecraft_uuid)
+     WHERE status = 'open'`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_partner_sessions_lookup
+     ON partner_player_sessions(campaign_id, minecraft_uuid, status)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS partner_campaign_progress (
+      partner_server_id TEXT NOT NULL REFERENCES partner_servers(id) ON DELETE CASCADE,
+      campaign_id TEXT NOT NULL REFERENCES partner_badge_campaigns(id) ON DELETE CASCADE,
+      minecraft_uuid TEXT NOT NULL,
+      last_username TEXT,
+      eligible_seconds_total INTEGER NOT NULL DEFAULT 0,
+      max_continuous_seconds INTEGER NOT NULL DEFAULT 0,
+      separate_visit_count INTEGER NOT NULL DEFAULT 0,
+      visit_dates_json TEXT NOT NULL DEFAULT '[]',
+      eligible_unlocked INTEGER NOT NULL DEFAULT 0,
+      badge_granted_at TEXT,
+      entitlement_grant_id TEXT,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (campaign_id, minecraft_uuid)
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_partner_campaign_progress_uuid
+     ON partner_campaign_progress(minecraft_uuid, partner_server_id)`,
+  );
 }
 
 async function repairLegacy0006And0007Objects(exec: SqlExecutor): Promise<void> {

@@ -600,7 +600,7 @@ test('Admin-only cosmetics catalog, DB beta feature flag gating & atomic cosmeti
       '/api/v1/staff/features/beta_cosmetics_showcase',
       {method: 'DELETE', body: JSON.stringify({})},
     );
-    assert.equal(delSystemBlocked.status, 400);
+    assert.equal(delSystemBlocked.status, 403);
 
     const delCustomOk = await apiFetch(
       baseUrl,

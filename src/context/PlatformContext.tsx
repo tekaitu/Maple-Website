@@ -115,6 +115,8 @@ interface PlatformContextValue {
   }) => Promise<AuthResult>;
   claimLegacyEntitlements: () => Promise<AuthResult>;
   equipCosmetic: (cosmeticId: string, equipped: boolean) => Promise<AuthResult>;
+  equipBadge: (badgeId: string) => Promise<AuthResult>;
+  unequipBadge: () => Promise<AuthResult>;
   startOAuthFlow: (provider: 'discord' | 'microsoft', mode: 'login' | 'link') => Promise<AuthResult>;
   unlinkDiscord: () => Promise<AuthResult>;
   unlinkMinecraft: () => Promise<AuthResult>;
@@ -822,6 +824,36 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     [],
   );
 
+  const equipBadge = useCallback(async (badgeId: string): Promise<AuthResult> => {
+    const res = await mapleApiRequest<{account?: MapleAccount}>(
+      '/api/v1/account/badges/equip',
+      {
+        method: 'POST',
+        body: JSON.stringify({badgeId}),
+      },
+    );
+    if (!res.ok || !res.data.account) {
+      return {ok: false, error: res.data.error ?? 'Could not equip badge.'};
+    }
+    setAccount(res.data.account);
+    return {ok: true};
+  }, []);
+
+  const unequipBadge = useCallback(async (): Promise<AuthResult> => {
+    const res = await mapleApiRequest<{account?: MapleAccount}>(
+      '/api/v1/account/badges/unequip',
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+      },
+    );
+    if (!res.ok || !res.data.account) {
+      return {ok: false, error: res.data.error ?? 'Could not unequip badge.'};
+    }
+    setAccount(res.data.account);
+    return {ok: true};
+  }, []);
+
   const createDiscordLinkCode = useCallback(async () => {
     const res = await mapleApiRequest<DiscordLinkCodeResult>('/api/v1/discord/link-code', {
       method: 'POST',
@@ -983,6 +1015,8 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       completeMapleAccount,
       claimLegacyEntitlements,
       equipCosmetic,
+      equipBadge,
+      unequipBadge,
       startOAuthFlow,
       unlinkDiscord,
       unlinkMinecraft,
@@ -1031,6 +1065,8 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       completeMapleAccount,
       claimLegacyEntitlements,
       equipCosmetic,
+      equipBadge,
+      unequipBadge,
       startOAuthFlow,
       unlinkDiscord,
       unlinkMinecraft,

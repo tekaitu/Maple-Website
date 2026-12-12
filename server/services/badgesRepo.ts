@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type {MapleDatabase} from '../db/client.ts';
+import type {MapleDatabase, SqlExecutor} from '../db/client.ts';
 import {
   isMaplePlusActive,
   type MapleUserRole,
@@ -206,7 +206,7 @@ function mapBadgeCatalogRow(row: RawBadgeCatalogRow): BadgeCatalogDto {
 }
 
 export async function listBadgeCatalog(
-  db: MapleDatabase,
+  db: SqlExecutor,
   options: {includeInactive?: boolean; includeArchived?: boolean} = {},
 ): Promise<BadgeCatalogDto[]> {
   const rows = await db.queryAll<RawBadgeCatalogRow>(
@@ -486,7 +486,7 @@ export async function revokeAdminBadgeFromPlayer(
  * Strictly enforces at most 1 equipped badge at a time.
  */
 export async function resolveBadgesForMinecraftUuid(
-  db: MapleDatabase,
+  db: SqlExecutor,
   minecraftUuid: string,
   _options: {
     linkedRole?: MapleUserRole | null;

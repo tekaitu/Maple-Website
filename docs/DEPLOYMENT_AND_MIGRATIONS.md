@@ -23,12 +23,12 @@ Configure these environment variables in Vercel / hosting secrets manager (see `
 
 Migration `0020` in `server/db/migrations.ts` is **purely additive and idempotent** across both **PostgreSQL** and local **SQLite**:
 
-- Creates `minecraft_entitlement_grants` + unique index `idx_meg_unique_source_ref` on `(minecraft_uuid, entitlement_type, item_id, source, source_ref)`
-- Creates `maple_badge_catalog` + `minecraft_owned_badges` + `equipped_badge_id` column on `minecraft_accounts`
+- Creates `minecraft_entitlement_grants` with indexes on `(minecraft_uuid, status, entitlement_type)`, `tebex_transaction_id`, and `payment_record_id`
+- Creates `maple_badge_catalog` + `minecraft_owned_badges` (`minecraft_entitlements` holds aggregate player flags & settings)
 - Creates `cosmetic_bundles`, `cosmetic_bundle_items`, `launcher_announcements`, `client_pkce_codes`
 - Adds `token_scope` and `parent_session_id` to `launcher_sessions`
-- Seeds `SEEDED_MAPLE_BADGES` (`owner_admin`, `developer`, `maple_team`, `creator_partner`, `server_partner`, `maple_plus`) idempotently (`ON CONFLICT DO NOTHING`)
-- Backfills legacy `maple_plus_active`, `beta_access`, `unlocked_cosmetics`, and `accounts.role` grants into `minecraft_entitlement_grants` (`source = 'migration'` / `'system_role'`) idempotently (`ON CONFLICT DO NOTHING`).
+- Seeds `SEEDED_MAPLE_BADGES` (`owner`, `manager`, `admin`, `developer`, `maple_team`, `creator_partner`, `server_partner`, `maple_plus`) idempotently (`ON CONFLICT DO NOTHING`)
+- Backfills legacy `maple_plus`, `beta_access`, `minecraft_maple_plus_subscriptions`, and `minecraft_owned_cosmetics` grants into `minecraft_entitlement_grants` (`source = 'tebex'` / `'shards_purchase'` / `'admin_grant'`) idempotently (`ON CONFLICT DO NOTHING`).
 
 ### Safe Rollout Rules
 1. Always validate against Staging / Preview DB before Production.
@@ -45,9 +45,9 @@ Migration `0020` in `server/db/migrations.ts` is **purely additive and idempoten
 
 1. Run full test suite (all tests use isolated temporary SQLite databases — never Production):
    ```bash
-   npm test
+   npx tsx --test tests/*.test.ts
    ```
-   and run `node --test tests/migrations.test.ts tests/tebex.test.ts tests/platformContract.test.ts`.
+   including `tests/migrations.test.ts`, `tests/tebex.test.ts`, and `tests/platformContract.test.ts`.
 2. Run TypeScript + Vite build verification:
    ```bash
    npm run lint

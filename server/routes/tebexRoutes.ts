@@ -28,7 +28,12 @@ function resolveTrustedReturnBaseUrl(req: Request, config: ServerConfig): string
 }
 
 function extractClientIp(req: Request): string {
-  return req.ip || req.socket?.remoteAddress || '';
+  if (process.env.VERCEL === '1') {
+    const vercelIp = req.header('x-vercel-forwarded-for')?.split(',')[0]?.trim();
+    if (vercelIp) return vercelIp;
+    return req.ip || req.socket?.remoteAddress || '';
+  }
+  return req.socket?.remoteAddress || '';
 }
 
 export function registerTebexRoutes(

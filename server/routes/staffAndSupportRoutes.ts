@@ -10,10 +10,13 @@ import {
   type MapleUserRole,
 } from '../services/accountRepo.ts';
 import {
+  archiveBadgeCatalogItem,
   grantBadgeToPlayer,
   listBadgeCatalog,
+  listBadgeOwnershipHistory,
   revokeAdminBadgeFromPlayer,
   upsertBadgeCatalogItem,
+  VALID_BADGE_CATEGORIES,
   type BadgeCategory,
 } from '../services/badgesRepo.ts';
 import {
@@ -1551,7 +1554,7 @@ export function registerStaffAndSupportRoutes(
 
   // Unified Entitlements Admin Endpoints (isolates admin grants from paid Tebex entitlements)
   app.get(
-    '/api/v1/staff/entitlements/:uuid',
+    ['/api/v1/staff/entitlements/:uuid', '/api/v1/staff/entitlements/player/:uuid'],
     requireSession,
     requireStaff,
     async (req: AuthedRequest, res: Response) => {
@@ -1675,9 +1678,13 @@ export function registerStaffAndSupportRoutes(
     '/api/v1/staff/badges',
     requireSession,
     requireStaff,
-    async (_req: AuthedRequest, res: Response) => {
+    async (req: AuthedRequest, res: Response) => {
       try {
-        const badges = await listBadgeCatalog(db, {includeInactive: true});
+        const includeArchived = req.query.includeArchived !== 'false';
+        const badges = await listBadgeCatalog(db, {
+          includeInactive: true,
+          includeArchived,
+        });
         res.json({badges});
       } catch (error) {
         console.error('Staff badges list error:', error);
@@ -1695,9 +1702,9 @@ export function registerStaffAndSupportRoutes(
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as Record<string, unknown>;
-        const categories: BadgeCategory[] = ['staff', 'partner', 'subscription', 'purchasable', 'earned'];
         const category =
-          typeof body.category === 'string' && categories.includes(body.category as BadgeCategory)
+          typeof body.category === 'string' &&
+          VALID_BADGE_CATEGORIES.includes(body.category as BadgeCategory)
             ? (body.category as BadgeCategory)
             : 'earned';
         const result = await upsertBadgeCatalogItem(db, {
@@ -1707,12 +1714,32 @@ export function registerStaffAndSupportRoutes(
           colorHex: typeof body.colorHex === 'string' ? body.colorHex : '#22C55E',
           colorToken: typeof body.colorToken === 'string' ? body.colorToken : 'green',
           iconKey: typeof body.iconKey === 'string' ? body.iconKey : undefined,
+          iconAssetUrl:
+            typeof body.iconAssetUrl === 'string' || body.iconAssetUrl === null
+              ? body.iconAssetUrl
+              : undefined,
+          previewImageUrl:
+            typeof body.previewImageUrl === 'string' || body.previewImageUrl === null
+              ? body.previewImageUrl
+              : undefined,
           description: typeof body.description === 'string' ? body.description : undefined,
+          acquisitionSource:
+            typeof body.acquisitionSource === 'string' ? body.acquisitionSource : undefined,
+          availabilityCondition:
+            typeof body.availabilityCondition === 'string' || body.availabilityCondition === null
+              ? body.availabilityCondition
+              : undefined,
+          associatedPartnerId:
+            typeof body.associatedPartnerId === 'string' || body.associatedPartnerId === null
+              ? body.associatedPartnerId
+              : undefined,
           tebexPackageId: typeof body.tebexPackageId === 'string' ? body.tebexPackageId : null,
           priceShards: body.priceShards !== undefined ? Number(body.priceShards) : undefined,
           priceUsdCents: body.priceUsdCents !== undefined ? Number(body.priceUsdCents) : undefined,
           isPurchasable: body.isPurchasable === true,
           isPublic: body.isPublic !== false,
+          isPublished: body.isPublished !== false,
+          isArchived: body.isArchived === true,
           priority: body.priority !== undefined ? Number(body.priority) : undefined,
           isActive: body.isActive !== false,
         });
@@ -1724,6 +1751,49 @@ export function registerStaffAndSupportRoutes(
       } catch (error) {
         console.error('Staff upsert badge catalog error:', error);
         res.status(500).json({error: 'Unable to save badge.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/badges/:id/archive',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    requireAdminOnly,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const archive = req.body?.archive !== false;
+        const result = await archiveBadgeCatalogItem(db, paramStr(req.params.id), archive);
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({badge: result.badge});
+      } catch (error) {
+        console.error('Staff archive badge error:', error);
+        res.status(500).json({error: 'Unable to update badge archive state.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/staff/badges/history',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const limitRaw = Number(req.query.limit);
+        const history = await listBadgeOwnershipHistory(db, {
+          badgeId: typeof req.query.badgeId === 'string' ? req.query.badgeId : undefined,
+          minecraftUuid:
+            typeof req.query.minecraftUuid === 'string' ? req.query.minecraftUuid : undefined,
+          limit: Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : 80,
+        });
+        res.json({history});
+      } catch (error) {
+        console.error('Staff badge history error:', error);
+        res.status(500).json({error: 'Unable to load badge ownership history.'});
       }
     },
   );

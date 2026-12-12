@@ -16,6 +16,8 @@ import type {RawBodyRequest} from './routes/discordBotRoutes.ts';
 import {registerLauncherRoutes} from './routes/launcherRoutes.ts';
 import {registerOAuthRoutes} from './routes/oauthRoutes.ts';
 import type {OAuthProviderOverrides} from './routes/oauthRoutes.ts';
+import {registerPartnerRoutes} from './routes/partnerRoutes.ts';
+import {registerRolesRoutes} from './routes/rolesRoutes.ts';
 import {registerStaffAndSupportRoutes} from './routes/staffAndSupportRoutes.ts';
 import type {SupportMailerHooks} from './routes/staffAndSupportRoutes.ts';
 import {registerSupportPlatformRoutes} from './routes/supportPlatformRoutes.ts';
@@ -57,7 +59,13 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  const largeUploadParser = express.json({limit: '12mb'});
+  const largeUploadParser = express.json({
+    limit: '12mb',
+    verify: (req, _res, buf) => {
+      (req as unknown as RawBodyRequest).rawBody = buf.toString('utf8');
+      (req as unknown as TebexRawBodyRequest).rawBodyBuffer = buf;
+    },
+  });
   const defaultJsonParser = express.json({
     limit: '256kb',
     verify: (req, _res, buf) => {
@@ -74,7 +82,8 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     if (req.path === '/api/v1/client/punishments') return true;
     if (/^\/api\/v1\/staff\/punishments\/[^/]+\/evidences$/.test(req.path)) return true;
     if (req.path === '/api/v1/staff/cosmetics') return true;
-    if (/^\/api\/v1\/staff\/cosmetics\/[^/]+$/.test(req.path)) return true;
+    if (/^\/api\/v1\/staff\/cosmetics\/[^/]+(\/(archive|texture|preview))?$/.test(req.path)) return true;
+    if (req.path === '/api/v1/staff/badges/catalog') return true;
     return false;
   };
   app.use((req, res, next) => {
@@ -165,6 +174,16 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     db,
     csrfMiddleware,
     minecraftFetch: options.minecraftFetch,
+  });
+  registerRolesRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
+  });
+  registerPartnerRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
   });
 
   app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {

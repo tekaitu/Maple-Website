@@ -87,12 +87,13 @@ test('Security regression: bundle entitlement LIKE wildcard escaping prevents re
     await ensureMinecraftEntitlementRow(db, {minecraftUuid: mcUuid, username: 'WildcardTest'});
 
     await db.execute(
-      `INSERT INTO minecraft_store_cosmetics (
-         id, name, category, description, price_shards, price_usd_cents, tebex_package_id,
-         bbmodel_json, model_sha256, texture_count, preview_image, is_published, created_at, updated_at
+      `INSERT INTO store_cosmetic_catalog (
+         id, slug, name, category, description, price_shards, price_usd_cents,
+         bbmodel_json, bbmodel_filename, cube_count, texture_count, compatibility,
+         tebex_package_id, is_published, sort_order, created_at, updated_at
        ) VALUES
-         ('cos_bundle_item', 'Bundle Item', 'cloaks', '', 100, 100, NULL, '{}', 'hash1', 0, '', 1, $1, $1),
-         ('cos_sibling_item', 'Sibling Item', 'hats', '', 100, 100, NULL, '{}', 'hash2', 0, '', 1, $1, $1)`,
+         ('cos_bundle_item', 'cos-bundle-item', 'Bundle Item', 'cloaks', '', 100, 100, '{}', 'bundle.bbmodel', 0, 0, '1.8.9 - 1.21.4+', NULL, 1, 10, $1, $1),
+         ('cos_sibling_item', 'cos-sibling-item', 'Sibling Item', 'hats', '', 100, 100, '{}', 'sibling.bbmodel', 0, 0, '1.8.9 - 1.21.4+', NULL, 1, 20, $1, $1)`,
       [nowIso],
     );
 
@@ -102,19 +103,19 @@ test('Security regression: bundle entitlement LIKE wildcard escaping prevents re
 
     await db.execute(
       `INSERT INTO minecraft_entitlement_grants (
-         id, minecraft_uuid, entitlement_type, item_key, source, status, created_at, updated_at
+         id, minecraft_uuid, entitlement_type, item_key, source, status, granted_at, created_at, updated_at
        ) VALUES
-         ($1, $2, 'cosmetic_bundle', 'test_bundle', 'admin_grant', 'active', $3, $3),
-         ($4, $2, 'cosmetic', 'cos_bundle_item', 'admin_grant', 'active', $3, $3),
-         ($5, $2, 'cosmetic', 'cos_sibling_item', 'admin_grant', 'active', $3, $3)`,
+         ($1, $2, 'cosmetic_bundle', 'test_bundle', 'admin_grant', 'active', $3, $3, $3),
+         ($4, $2, 'cosmetic', 'cos_bundle_item', 'admin_grant', 'active', $3, $3, $3),
+         ($5, $2, 'cosmetic', 'cos_sibling_item', 'admin_grant', 'active', $3, $3, $3)`,
       [parentId, mcUuid, nowIso, childId, siblingId],
     );
     await db.execute(
       `INSERT INTO minecraft_owned_cosmetics (
-         id, minecraft_uuid, cosmetic_id, equipped, source, acquired_at
+         id, minecraft_uuid, cosmetic_id, cosmetic_name, kind, equipped, status, granted_at
        ) VALUES
-         ('own_1', $1, 'cos_bundle_item', 0, 'admin_grant', $2),
-         ('own_2', $1, 'cos_sibling_item', 0, 'admin_grant', $2)`,
+         ('own_1', $1, 'cos_bundle_item', 'Bundle Item', 'cosmetic', 0, 'active', $2),
+         ('own_2', $1, 'cos_sibling_item', 'Sibling Item', 'cosmetic', 0, 'active', $2)`,
       [mcUuid, nowIso],
     );
 
@@ -128,8 +129,8 @@ test('Security regression: bundle entitlement LIKE wildcard escaping prevents re
 
     const summary = await getPlayerEntitlementSummary(db, mcUuid);
     assert.ok(summary);
-    assert.equal(summary.ownedCosmetics.includes('cos_bundle_item'), false);
-    assert.equal(summary.ownedCosmetics.includes('cos_sibling_item'), true);
+    assert.equal(summary.ownedCosmeticIds.includes('cos_bundle_item'), false);
+    assert.equal(summary.ownedCosmeticIds.includes('cos_sibling_item'), true);
   } finally {
     await db.close();
   }
@@ -208,30 +209,59 @@ test('Security regression: Host header poisoning does not alter password-reset e
     });
     assert.equal(reg.status, 201);
 
-    const forgot = await fetch(`${url}/api/v1/auth/forgot-password`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'maple-web',
+    const httpMod = await import('node:http');
+    const port = (srv.address() as AddressInfo).port;
+    const rawPost = (reqPath: string, payload: unknown, extraHeaders: Record<string, string>) =>
+      new Promise<{status: number; text: string}>((resolve, reject) => {
+        const bodyStr = JSON.stringify(payload);
+        const req = httpMod.request(
+          {
+            hostname: '127.0.0.1',
+            port,
+            path: reqPath,
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Content-Length': String(Buffer.byteLength(bodyStr)),
+              'X-Requested-With': 'maple-web',
+              ...extraHeaders,
+            },
+          },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+            res.on('end', () => {
+              resolve({status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString('utf8')});
+            });
+          },
+        );
+        req.on('error', reject);
+        req.write(bodyStr);
+        req.end();
+      });
+
+    const forgot = await rawPost(
+      '/api/v1/auth/forgot-password',
+      {email: 'hosttest@mapleclient.net'},
+      {
         Host: 'evil.attacker.example',
+        'X-Forwarded-Host': 'evil.attacker.example',
       },
-      body: JSON.stringify({email: 'hosttest@mapleclient.net'}),
-    });
+    );
     assert.equal(forgot.status, 200);
     assert.equal(capturedResetBaseUrls.length, 1);
     assert.equal(capturedResetBaseUrls[0], 'https://mapleclient.net');
 
-    const oauthStart = await fetch(`${url}/api/v1/oauth/microsoft/start`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'maple-web',
+    const oauthStart = await rawPost(
+      '/api/v1/oauth/microsoft/start',
+      {mode: 'login'},
+      {
         Host: 'evil.attacker.example',
+        'X-Forwarded-Host': 'evil.attacker.example',
       },
-      body: JSON.stringify({mode: 'login'}),
-    });
+    );
     assert.equal(oauthStart.status, 200);
-    const oauthJson = (await oauthStart.json()) as {authorizationUrl: string};
+    const oauthJson = JSON.parse(oauthStart.text) as {authorizationUrl: string};
     const redirectUri = new URL(oauthJson.authorizationUrl).searchParams.get('redirect_uri');
     assert.equal(redirectUri, 'https://mapleclient.net/api/auth/microsoft/callback');
   } finally {
@@ -299,8 +329,8 @@ test('Security regression: revokeAll via refreshToken revokes all sessions & /cl
       {
         targetMinecraftUuid: mcUuid,
         targetMinecraftUsername: 'PunishedHero',
-        punishmentType: 'ban',
-        platform: 'minecraft',
+        punishmentType: 'perm_ban',
+        platform: 'client',
         reasonText: 'Security regression punishment flag test',
       },
     );

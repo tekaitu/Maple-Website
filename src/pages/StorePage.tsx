@@ -129,6 +129,7 @@ const LIVE_CATEGORY_TABS: {id: StoreCategory; label: string}[] = [
   {id: 'cloaks', label: 'Cloaks & Capes'},
   {id: 'wings', label: 'Wings & Auras'},
   {id: 'hats', label: 'Hats & Crowns'},
+  {id: 'back_items', label: 'Back Items'},
   {id: 'nametags', label: 'Nametags & Emblems'},
   {id: 'pets', label: 'Companions & Pets'},
   {id: 'other', label: 'Custom'},
@@ -437,12 +438,14 @@ export function StorePage({onExternalAction}: StorePageProps) {
               <span>Back to Home</span>
             </button>
 
-            <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-[#A5A09B]">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-[#A5A09B]">
               <span>
                 Store Status:{' '}
                 {storeCheckoutLive ? 'Live via Tebex' : 'Pending Tebex Configuration'}
               </span>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="hidden sm:inline">
+                ·
+              </span>
               <span>
                 {liveCatalogCount > 0
                   ? `Catalog: ${liveCatalogCount} Live Item${liveCatalogCount === 1 ? '' : 's'}`
@@ -467,7 +470,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
               <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base dark:text-[#D2CCC6]">
                 {storeCheckoutLive || liveCatalogCount > 0
                   ? "Purchase Maple Leaf's bundles, Maple+ subscriptions, cosmetics, bundles, and badges via verified Tebex checkout or Maple Leaf's balance. Deliveries anchor directly to your verified Minecraft UUID."
-                  : "Preview upcoming Maple Client cosmetics, animated cloaks, wings, and Maple Leaf's bundles. Configured Tebex packages and published .bbmodel cosmetics appear here automatically."}
+                  : "Preview upcoming Maple Client cosmetics, animated cloaks, wings, and Maple Leaf's bundles. Configured Tebex packages and released Maple Client cosmetics appear here automatically."}
               </p>
             </div>
 
@@ -625,6 +628,8 @@ export function StorePage({onExternalAction}: StorePageProps) {
                 {account && (
                   <MapleAccountIcon
                     isMaplePlus={Boolean(account.maplePlus || account.maplePlusActive)}
+                    iconColorHex={account.mapleIcon?.colorHex}
+                    roleTitle={account.primaryRole?.name}
                     sizeClassName="h-5 w-5"
                   />
                 )}
@@ -736,9 +741,9 @@ export function StorePage({onExternalAction}: StorePageProps) {
                 >
                   <div>
                     <div className="flex items-center justify-between gap-3">
-                      {item.textureUrl ? (
+                      {(item.previewImageUrl ?? item.textureUrl) ? (
                         <img
-                          src={item.textureUrl}
+                          src={item.previewImageUrl ?? item.textureUrl ?? ''}
                           alt={item.name}
                           className="h-11 w-11 rounded-xl border border-slate-900/10 bg-slate-100 object-contain p-1 dark:border-white/15 dark:bg-[#141416]"
                         />
@@ -761,6 +766,15 @@ export function StorePage({onExternalAction}: StorePageProps) {
                     <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#A5A09B]">
                       {item.description}
                     </p>
+                    {item.compatibilityWarnings && item.compatibilityWarnings.length > 0 && (
+                      <p
+                        title={item.compatibilityWarnings.map((w) => w.message).join(' | ')}
+                        className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+                      >
+                        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>{item.compatibilityWarnings[0].message}</span>
+                      </p>
+                    )}
                   </div>
 
                   <div className="mt-6 space-y-3 border-t border-slate-900/[0.06] pt-4 dark:border-white/[0.08]">

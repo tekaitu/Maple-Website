@@ -1,6 +1,7 @@
 import {FormEvent, useEffect, useState} from 'react';
 import {
   AlertTriangle,
+  Award,
   Check,
   CheckCircle2,
   Coins,
@@ -13,6 +14,7 @@ import {
   Mail,
   RefreshCw,
   Search,
+  Server,
   Shield,
   ShieldCheck,
   Trash2,
@@ -22,11 +24,15 @@ import {
 } from 'lucide-react';
 import {AccountAvatar} from '../components/AccountAvatar';
 import {DiscordIcon, MicrosoftIcon} from '../components/Icons';
-import {MapleAccountIcon, MaplePlusBadge} from '../components/MaplePlusBadge';
+import {MapleAccountIcon, MaplePlusBadge, MaplePlusGoldTag} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {AuthResult, mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {AccountSubPage, normalizeSafeReturnTo} from '../lib/router';
-import {DiscordBotLinkSessionInfo, PunishmentRecordDto} from '../types/platform';
+import {
+  DiscordBotLinkSessionInfo,
+  PartnerOverviewResponse,
+  PunishmentRecordDto,
+} from '../types/platform';
 
 const ACCOUNT_TABS: {id: AccountSubPage; label: string; icon: typeof LayoutDashboard}[] = [
   {id: 'overview', label: 'Overview', icon: LayoutDashboard},
@@ -103,6 +109,8 @@ export function AccountPage() {
     completeMapleAccount,
     claimLegacyEntitlements,
     equipCosmetic,
+    equipBadge,
+    unequipBadge,
     startOAuthFlow,
     unlinkDiscord,
     unlinkMinecraft,
@@ -183,22 +191,30 @@ export function AccountPage() {
   const [completeBusy, setCompleteBusy] = useState(false);
   const [claimBusy, setClaimBusy] = useState(false);
   const [cosmeticBusyId, setCosmeticBusyId] = useState<string | null>(null);
+  const [badgeBusyId, setBadgeBusyId] = useState<string | null>(null);
+  const [partnerOverview, setPartnerOverview] = useState<PartnerOverviewResponse | null>(null);
 
   const [accountPunishments, setAccountPunishments] = useState<PunishmentRecordDto[]>([]);
 
   useEffect(() => {
     if (!account) {
       setAccountPunishments([]);
+      setPartnerOverview(null);
       return;
     }
     let cancelled = false;
-    void mapleApiRequest<{punishments: PunishmentRecordDto[]}>('/api/v1/account/punishments').then(
-      (res) => {
-        if (!cancelled && res.ok) {
-          setAccountPunishments(res.data.punishments ?? []);
-        }
-      },
-    );
+    void Promise.all([
+      mapleApiRequest<{punishments: PunishmentRecordDto[]}>('/api/v1/account/punishments'),
+      mapleApiRequest<PartnerOverviewResponse>('/api/v1/account/partners'),
+    ]).then(([punRes, partRes]) => {
+      if (cancelled) return;
+      if (punRes.ok) {
+        setAccountPunishments(punRes.data.punishments ?? []);
+      }
+      if (partRes.ok && Array.isArray(partRes.data.servers)) {
+        setPartnerOverview(partRes.data);
+      }
+    });
     return () => {
       cancelled = true;
     };
@@ -1288,15 +1304,40 @@ export function AccountPage() {
             />
             <div>
               <div className="flex flex-wrap items-center gap-2">
+                <MapleAccountIcon
+                  isMaplePlus={Boolean(account.maplePlus || account.maplePlusActive)}
+                  iconColorHex={account.mapleIcon?.colorHex}
+                  roleTitle={account.primaryRole?.name}
+                  sizeClassName="h-6 w-6"
+                />
                 <h1 className="font-display text-xl font-extrabold text-slate-950 dark:text-white">
                   {account.linkedMinecraft
                     ? account.linkedMinecraft.currentUsername
                     : account.handle}
                 </h1>
-                <MapleAccountIcon
-                  isMaplePlus={Boolean(account.maplePlus || account.maplePlusActive)}
-                  sizeClassName="h-6 w-6"
-                />
+                {(account.maplePlus || account.maplePlusActive) && <MaplePlusGoldTag />}
+                {account.primaryRole && (
+                  <span
+                    className="rounded-md border px-2 py-0.5 text-[10px] font-bold"
+                    style={{
+                      borderColor: `${account.primaryRole.iconColorHex}55`,
+                      color:
+                        account.primaryRole.iconColorHex === '#F4F4F5'
+                          ? undefined
+                          : account.primaryRole.iconColorHex,
+                    }}
+                  >
+                    {account.primaryRole.name}
+                  </span>
+                )}
+                {(account.secondaryRoles ?? []).map((sr) => (
+                  <span
+                    key={sr.id}
+                    className="rounded-md border border-slate-900/12 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:border-white/12 dark:bg-[#202024] dark:text-[#D2CCC6]"
+                  >
+                    {sr.name}
+                  </span>
+                ))}
                 {account.linkedMinecraft && (
                   <span className="font-mono text-xs font-medium text-slate-500 dark:text-[#A5A09B]">
                     {account.handle}
@@ -1492,11 +1533,197 @@ export function AccountPage() {
                     <div>
                       <dt className="text-slate-500 dark:text-[#A5A09B]">Role &amp; Access</dt>
                       <dd className="mt-1 font-mono uppercase text-slate-950 dark:text-white">
-                        {account.role} {account.betaAccess ? '· BETA' : ''}
+                        {account.primaryRole?.name ?? account.role} {account.betaAccess ? '· BETA' : ''}
                       </dd>
                     </div>
                   </dl>
                 </div>
+
+                {/* Cosmetic Profile Badges (Single Equipped Rule) */}
+                <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="flex items-center gap-2 font-display text-base font-bold text-slate-950 dark:text-white">
+                        <Award className="h-4 w-4 text-[#E25303]" aria-hidden="true" />
+                        <span>Profile Badges</span>
+                      </h2>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
+                        Equip one badge at a time to display across the Maple Website, Launcher, and Mod.
+                      </p>
+                    </div>
+                    {account.equippedBadge && (
+                      <button
+                        type="button"
+                        disabled={badgeBusyId !== null}
+                        onClick={() => {
+                          setBadgeBusyId('__unequip__');
+                          void unequipBadge().then((res) => {
+                            setBadgeBusyId(null);
+                            if (!res.ok) {
+                              setStatusBanner({
+                                ok: false,
+                                text: res.error ?? 'Could not unequip badge.',
+                              });
+                            }
+                          });
+                        }}
+                        className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
+                      >
+                        {badgeBusyId === '__unequip__' ? 'Removing…' : 'Unequip Active Badge'}
+                      </button>
+                    )}
+                  </div>
+
+                  {!account.badges || account.badges.length === 0 ? (
+                    <p className="mt-4 text-xs text-slate-500 dark:text-[#A5A09B]">
+                      No badges unlocked yet. Unlock badges through Partner Server campaigns, Store
+                      purchases, or Maple events.
+                    </p>
+                  ) : (
+                    <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      {account.badges.map((badge) => {
+                        const isBusy = badgeBusyId === badge.id;
+                        return (
+                          <div
+                            key={badge.id}
+                            className={`flex items-center justify-between gap-3 rounded-xl border p-3 text-xs ${
+                              badge.equipped
+                                ? 'border-emerald-500/45 bg-emerald-50/70 dark:border-emerald-400/35 dark:bg-emerald-950/30'
+                                : 'border-slate-900/10 bg-slate-50 dark:border-white/10 dark:bg-[#141416]'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <span
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 dark:border-white/15"
+                                style={{
+                                  backgroundColor: `${badge.colorHex}20`,
+                                  color: badge.colorHex,
+                                }}
+                              >
+                                <Award className="h-4 w-4" />
+                              </span>
+                              <div>
+                                <p className="font-bold text-slate-950 dark:text-white">
+                                  {badge.name}
+                                </p>
+                                <p className="font-mono text-[10px] uppercase text-slate-500 dark:text-[#A5A09B]">
+                                  {badge.category}
+                                  {badge.expiresAtIso
+                                    ? ` · Exp ${new Date(badge.expiresAtIso).toLocaleDateString()}`
+                                    : ''}
+                                </p>
+                              </div>
+                            </div>
+
+                            {badge.equipped ? (
+                              <span className="rounded-lg bg-emerald-600 px-2.5 py-1 font-mono text-[10px] font-bold text-white">
+                                EQUIPPED
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={badgeBusyId !== null || !account.linkedMinecraft?.ownershipVerifiedViaMicrosoft}
+                                onClick={() => {
+                                  setBadgeBusyId(badge.id);
+                                  void equipBadge(badge.id).then((res) => {
+                                    setBadgeBusyId(null);
+                                    if (!res.ok) {
+                                      setStatusBanner({
+                                        ok: false,
+                                        text: res.error ?? 'Could not equip badge.',
+                                      });
+                                    }
+                                  });
+                                }}
+                                className="rounded-lg border border-slate-900/15 bg-white px-2.5 py-1 font-mono text-[10px] font-bold text-slate-800 hover:border-[#E25303] disabled:opacity-50 dark:border-white/15 dark:bg-[#202024] dark:text-white"
+                              >
+                                {isBusy ? 'SAVING' : 'EQUIP'}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Partner Servers & Time-Limited Campaigns */}
+                {partnerOverview && partnerOverview.servers.length > 0 && (
+                  <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
+                    <div className="flex items-center gap-2">
+                      <Server className="h-4 w-4 text-[#E25303]" aria-hidden="true" />
+                      <h2 className="font-display text-base font-bold text-slate-950 dark:text-white">
+                        Partner Servers &amp; Badge Campaigns
+                      </h2>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
+                      Play on official Maple Partner Servers with your linked Minecraft account to
+                      unlock time-limited partner badges.
+                    </p>
+                    <div className="mt-4 space-y-3">
+                      {partnerOverview.servers.map((srv) => (
+                        <div
+                          key={srv.id}
+                          className="rounded-xl border border-slate-900/10 bg-slate-50 p-4 text-xs dark:border-white/10 dark:bg-[#141416]"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <p className="font-bold text-slate-950 dark:text-white">{srv.name}</p>
+                              <p className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                                {srv.minecraftAddress} · {srv.category}
+                              </p>
+                            </div>
+                            {srv.playerStats && (
+                              <span className="font-mono text-[11px] text-slate-700 dark:text-[#D2CCC6]">
+                                {srv.playerStats.visitCount} visit(s)
+                                {srv.playerStats.badgeGranted ? ' · Partner Badge Unlocked' : ''}
+                              </span>
+                            )}
+                          </div>
+
+                          {srv.campaigns.length > 0 && (
+                            <div className="mt-3 space-y-2 border-t border-slate-900/10 pt-3 dark:border-white/10">
+                              {srv.campaigns.map((camp) => {
+                                const prog = srv.playerProgress?.find(
+                                  (p) => p.campaignId === camp.id,
+                                );
+                                const requiredSec = camp.requiredPlaytimeMinutes * 60;
+                                const trackedSec =
+                                  camp.playtimeMode === 'continuous'
+                                    ? (prog?.maxContinuousSeconds ?? 0)
+                                    : (prog?.eligibleSecondsTotal ?? 0);
+                                const pct = Math.min(
+                                  100,
+                                  requiredSec > 0 ? Math.round((trackedSec / requiredSec) * 100) : 0,
+                                );
+                                return (
+                                  <div key={camp.id} className="space-y-1">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="font-semibold text-slate-900 dark:text-white">
+                                        {camp.name} ({camp.status})
+                                      </span>
+                                      <span className="font-mono text-[11px] text-slate-600 dark:text-[#A5A09B]">
+                                        {Math.floor(trackedSec / 60)}/{camp.requiredPlaytimeMinutes}m
+                                        ({camp.playtimeMode}) · {prog?.separateVisitCount ?? 0}/
+                                        {camp.minSeparateVisits} visits
+                                      </span>
+                                    </div>
+                                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
+                                      <div
+                                        className="h-full rounded-full bg-[#E25303]"
+                                        style={{width: `${pct}%`}}
+                                      />
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {accountPunishments.length > 0 && (
                   <div className="rounded-2xl border border-amber-500/30 bg-white/95 p-6 dark:border-amber-400/25 dark:bg-[#19191D]/90">
@@ -1638,9 +1865,18 @@ export function AccountPage() {
                             key={cosmetic.cosmeticId}
                             className="flex items-center justify-between gap-2 rounded-xl border border-slate-900/10 bg-slate-50 px-3.5 py-2.5 text-xs dark:border-white/10 dark:bg-[#141416]"
                           >
-                            <span className="font-semibold text-slate-950 dark:text-white">
-                              {cosmetic.cosmeticName}
-                            </span>
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              {(cosmetic.previewImageUrl ?? cosmetic.textureUrl) && (
+                                <img
+                                  src={cosmetic.previewImageUrl ?? cosmetic.textureUrl ?? ''}
+                                  alt={cosmetic.cosmeticName}
+                                  className="h-7 w-7 shrink-0 rounded-lg border border-slate-900/10 bg-white object-contain p-0.5 dark:border-white/15 dark:bg-[#19191D]"
+                                />
+                              )}
+                              <span className="truncate font-semibold text-slate-950 dark:text-white">
+                                {cosmetic.cosmeticName}
+                              </span>
+                            </div>
                             <button
                               type="button"
                               disabled={isBusy}

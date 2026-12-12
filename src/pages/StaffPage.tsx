@@ -1,6 +1,7 @@
 import {FormEvent, useCallback, useEffect, useRef, useState} from 'react';
 import {
   AlertTriangle,
+  Award,
   Ban,
   CheckCircle2,
   ClipboardList,
@@ -20,9 +21,12 @@ import {
   RefreshCw,
   Search,
   Send,
+  Server,
   Settings2,
   Shield,
   ShieldAlert,
+  Sliders,
+  Sparkles,
   Trash2,
   UserPlus,
   Users,
@@ -31,6 +35,11 @@ import {
 } from 'lucide-react';
 import {MapleAccountIcon} from '../components/MaplePlusBadge';
 import {MapleSelect} from '../components/MapleSelect';
+import {StaffBadgesSection} from '../components/staff/StaffBadgesSection';
+import {StaffCosmeticsSection} from '../components/staff/StaffCosmeticsSection';
+import {StaffFeaturesSection} from '../components/staff/StaffFeaturesSection';
+import {StaffPartnersSection} from '../components/staff/StaffPartnersSection';
+import {StaffRolesSection} from '../components/staff/StaffRolesSection';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {
   calculateDiscountedUsd,
@@ -65,6 +74,11 @@ type StaffSection =
   | 'webhooks'
   | 'financial'
   | 'players'
+  | 'roles'
+  | 'badges'
+  | 'partners'
+  | 'cosmetics'
+  | 'features'
   | 'punishments'
   | 'support'
   | 'audit'
@@ -1493,6 +1507,11 @@ export function StaffPage() {
                 {id: 'webhooks' as const, label: 'Tebex Webhooks', icon: RefreshCw},
                 {id: 'financial' as const, label: 'Financial Audit', icon: Coins},
                 {id: 'players' as const, label: 'Players', icon: Users},
+                {id: 'roles' as const, label: 'Roles & Icons', icon: Crown},
+                {id: 'badges' as const, label: 'Badges', icon: Award},
+                {id: 'partners' as const, label: 'Partner Servers', icon: Server},
+                {id: 'cosmetics' as const, label: 'Cosmetics', icon: Sparkles},
+                {id: 'features' as const, label: 'Sections & Beta', icon: Sliders},
                 {id: 'punishments' as const, label: 'Punishments', icon: Gavel},
                 {id: 'support' as const, label: 'Support Inbox', icon: Inbox},
                 {id: 'audit' as const, label: 'Balance Audit', icon: ClipboardList},
@@ -3558,6 +3577,30 @@ export function StaffPage() {
                   </table>
                 </div>
               </div>
+            )}
+
+            {section === 'roles' && (
+              <StaffRolesSection actorRole={account.role} onFeedback={setActionFeedback} />
+            )}
+
+            {section === 'badges' && (
+              <StaffBadgesSection actorRole={account.role} onFeedback={setActionFeedback} />
+            )}
+
+            {section === 'partners' && (
+              <StaffPartnersSection actorRole={account.role} onFeedback={setActionFeedback} />
+            )}
+
+            {section === 'cosmetics' && (
+              <StaffCosmeticsSection
+                actorRole={account.role}
+                onFeedback={setActionFeedback}
+                onOpenFeaturesTab={() => setSection('features')}
+              />
+            )}
+
+            {section === 'features' && (
+              <StaffFeaturesSection actorRole={account.role} onFeedback={setActionFeedback} />
             )}
           </div>
         </div>

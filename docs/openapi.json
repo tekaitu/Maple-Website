@@ -255,6 +255,7 @@
               "cloaks",
               "wings",
               "hats",
+              "back_items",
               "nametags",
               "pets",
               "other"
@@ -432,11 +433,15 @@
           "category": {
             "type": "string",
             "enum": [
-              "staff",
               "partner",
-              "subscription",
+              "event",
+              "special",
+              "creator",
+              "community",
               "purchasable",
-              "earned"
+              "earned",
+              "subscription",
+              "staff"
             ]
           },
           "colorHex": {
@@ -462,7 +467,9 @@
               "admin_grant",
               "shards_purchase",
               "system_role",
-              "migration"
+              "migration",
+              "partner_plugin",
+              "partner_campaign"
             ]
           },
           "equipped": {
@@ -500,11 +507,15 @@
           "category": {
             "type": "string",
             "enum": [
-              "staff",
               "partner",
-              "subscription",
+              "event",
+              "special",
+              "creator",
+              "community",
               "purchasable",
-              "earned"
+              "earned",
+              "subscription",
+              "staff"
             ]
           },
           "colorHex": {
@@ -1717,7 +1728,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Full authoritative owner snapshot and entitlement summary"
+            "description": "Full authoritative owner snapshot, entitlement summary, and hasActivePunishments flag"
           },
           "401": {
             "description": "Authentication required",
@@ -2046,6 +2057,71 @@
         }
       }
     },
+    "/api/v1/client/cosmetics/{id}/preview": {
+      "get": {
+        "tags": [
+          "Client Cosmetics & Badges"
+        ],
+        "summary": "Download custom cosmetic preview thumbnail image with ETag and SHA-256 verification headers",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Binary image stream (PNG/WebP/JPEG)"
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "401": {
+            "description": "Authentication required for unpublished cosmetic preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cosmetic ownership verification required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Cosmetic preview not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/client/cosmetics/refresh": {
       "post": {
         "tags": [
@@ -2243,6 +2319,190 @@
                       }
                     }
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/client/badges/equip": {
+      "post": {
+        "tags": [
+          "Client Cosmetics & Badges"
+        ],
+        "summary": "Atomically equip a single owned badge (unequipping any previously equipped badge)",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Equipped badge updated"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Badge not owned or insufficient token scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Client Cosmetics & Badges"
+        ],
+        "summary": "Atomically equip a single owned badge (PATCH alias)",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Equipped badge updated"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Client Cosmetics & Badges"
+        ],
+        "summary": "Atomically equip a single owned badge (PUT alias)",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Equipped badge updated"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/client/badges/unequip": {
+      "post": {
+        "tags": [
+          "Client Cosmetics & Badges"
+        ],
+        "summary": "Unequip active badge so no profile badge is currently equipped",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Badge unequipped"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires full Launcher token scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/client/partners": {
+      "get": {
+        "tags": [
+          "Client Launcher & Mod"
+        ],
+        "summary": "List published Maple partner servers and active time-limited badge campaigns",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Partner servers list"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/client/partners/progress": {
+      "get": {
+        "tags": [
+          "Client Launcher & Mod"
+        ],
+        "summary": "Partner server statistics and badge campaign progress for the authenticated Minecraft UUID",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Partner servers and player campaign progress"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -3999,6 +4259,44 @@
         }
       }
     },
+    "/api/v1/staff/entitlements/player/{uuid}": {
+      "get": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Alias for staff lookup of unified entitlements for a Minecraft UUID",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Player unified entitlement summary"
+          },
+          "400": {
+            "description": "Invalid Minecraft UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staff/entitlements/grant": {
       "post": {
         "tags": [
@@ -4060,7 +4358,7 @@
         "tags": [
           "Website & Store Authority"
         ],
-        "summary": "List all badges (including inactive) for Staff panel",
+        "summary": "List all badges (including inactive/archived) for Staff panel",
         "security": [
           {
             "CookieAuth": []
@@ -4087,6 +4385,52 @@
         "responses": {
           "201": {
             "description": "Badge saved"
+          }
+        }
+      }
+    },
+    "/api/v1/staff/badges/{id}/archive": {
+      "post": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Archive or restore a badge catalog entry (Admin only)",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Badge archive status updated"
+          }
+        }
+      }
+    },
+    "/api/v1/staff/badges/history": {
+      "get": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Inspect badge ownership, equip, grant, and revoke audit history",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Badge ownership history"
           }
         }
       }
@@ -4132,7 +4476,7 @@
         "tags": [
           "Website & Store Authority"
         ],
-        "summary": "List all store cosmetics (including unpublished) for Staff panel",
+        "summary": "List all store cosmetics (including unpublished and archived) for Staff panel",
         "security": [
           {
             "CookieAuth": []
@@ -4235,6 +4579,90 @@
         }
       }
     },
+    "/api/v1/staff/cosmetics/{id}/archive": {
+      "post": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Archive or restore a store cosmetic (Staff/Admin)",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cosmetic archive status updated"
+          }
+        }
+      }
+    },
+    "/api/v1/staff/cosmetics/{id}/texture": {
+      "post": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Replace or add an embedded texture PNG/WebP for an existing cosmetic (Staff/Admin)",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cosmetic texture updated"
+          }
+        }
+      }
+    },
+    "/api/v1/staff/cosmetics/{id}/preview": {
+      "post": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Upload or clear a custom preview thumbnail image for a cosmetic (Staff/Admin)",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cosmetic preview image updated"
+          }
+        }
+      }
+    },
     "/api/v1/staff/cosmetic-bundles": {
       "get": {
         "tags": [
@@ -4299,6 +4727,55 @@
         "responses": {
           "201": {
             "description": "Announcement saved"
+          }
+        }
+      }
+    },
+    "/api/v1/partner/events": {
+      "post": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Ingest HMAC-SHA256 signed partner server plugin event (session_start, heartbeat, session_end, join, leave)",
+        "responses": {
+          "200": {
+            "description": "Duplicate event acknowledged idempotently"
+          },
+          "202": {
+            "description": "Event processed"
+          },
+          "401": {
+            "description": "Invalid HMAC signature or timestamp",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Integration disabled or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/roles/catalog": {
+      "get": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "List all Maple identity roles and permanent Maple Icon colors",
+        "responses": {
+          "200": {
+            "description": "Identity roles catalog"
           }
         }
       }

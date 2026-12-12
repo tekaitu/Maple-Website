@@ -176,7 +176,10 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             id: {type: 'string'},
             slug: {type: 'string'},
             name: {type: 'string'},
-            category: {type: 'string', enum: ['cloaks', 'wings', 'hats', 'nametags', 'pets', 'other']},
+            category: {
+              type: 'string',
+              enum: ['cloaks', 'wings', 'hats', 'back_items', 'nametags', 'pets', 'other'],
+            },
             description: {type: 'string'},
             priceShards: {type: 'integer'},
             priceUsdCents: {type: ['integer', 'null']},
@@ -222,12 +225,28 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           properties: {
             id: {type: 'string', example: 'maple_plus'},
             name: {type: 'string', example: 'Maple+'},
-            category: {type: 'string', enum: ['staff', 'partner', 'subscription', 'purchasable', 'earned']},
+            category: {
+              type: 'string',
+              enum: [
+                'partner',
+                'event',
+                'special',
+                'creator',
+                'community',
+                'purchasable',
+                'earned',
+                'subscription',
+                'staff',
+              ],
+            },
             colorHex: {type: 'string', example: '#E25303'},
             colorToken: {type: 'string', example: 'orange'},
             iconKey: {type: 'string', example: 'sparkles'},
             priority: {type: 'integer', example: 80},
-            source: {type: 'string', enum: ['tebex', 'admin_grant', 'shards_purchase', 'system_role', 'migration']},
+            source: {
+              type: 'string',
+              enum: ['tebex', 'admin_grant', 'shards_purchase', 'system_role', 'migration', 'partner_plugin', 'partner_campaign'],
+            },
             equipped: {type: 'boolean'},
             expiresAtIso: {type: ['string', 'null'], format: 'date-time'},
           },
@@ -238,7 +257,20 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           properties: {
             id: {type: 'string'},
             name: {type: 'string'},
-            category: {type: 'string', enum: ['staff', 'partner', 'subscription', 'purchasable', 'earned']},
+            category: {
+              type: 'string',
+              enum: [
+                'partner',
+                'event',
+                'special',
+                'creator',
+                'community',
+                'purchasable',
+                'earned',
+                'subscription',
+                'staff',
+              ],
+            },
             colorHex: {type: 'string'},
             colorToken: {type: 'string'},
             iconKey: {type: 'string'},
@@ -753,6 +785,21 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           },
         },
       },
+      '/api/v1/client/cosmetics/{id}/preview': {
+        get: {
+          tags: ['Client Cosmetics & Badges'],
+          summary: 'Download custom cosmetic preview thumbnail image with ETag and SHA-256 verification headers',
+          security: [{BearerAuth: []}, {CookieAuth: []}, {}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Binary image stream (PNG/WebP/JPEG)'},
+            '304': {description: 'Not Modified'},
+            '401': errorResponse('Authentication required for unpublished cosmetic preview'),
+            '403': errorResponse('Cosmetic ownership verification required'),
+            '404': errorResponse('Cosmetic preview not found'),
+          },
+        },
+      },
       '/api/v1/client/cosmetics/refresh': {
         post: {
           tags: ['Client Cosmetics & Badges'],
@@ -833,6 +880,70 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
                 },
               },
             },
+          },
+        },
+      },
+      '/api/v1/client/badges/equip': {
+        post: {
+          tags: ['Client Cosmetics & Badges'],
+          summary: 'Atomically equip a single owned badge (unequipping any previously equipped badge)',
+          security: [{BearerAuth: []}],
+          responses: {
+            '200': {description: 'Equipped badge updated'},
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Badge not owned or insufficient token scope'),
+          },
+        },
+        patch: {
+          tags: ['Client Cosmetics & Badges'],
+          summary: 'Atomically equip a single owned badge (PATCH alias)',
+          security: [{BearerAuth: []}],
+          responses: {
+            '200': {description: 'Equipped badge updated'},
+            '401': errorResponse('Authentication required'),
+          },
+        },
+        put: {
+          tags: ['Client Cosmetics & Badges'],
+          summary: 'Atomically equip a single owned badge (PUT alias)',
+          security: [{BearerAuth: []}],
+          responses: {
+            '200': {description: 'Equipped badge updated'},
+            '401': errorResponse('Authentication required'),
+          },
+        },
+      },
+      '/api/v1/client/badges/unequip': {
+        post: {
+          tags: ['Client Cosmetics & Badges'],
+          summary: 'Unequip active badge so no profile badge is currently equipped',
+          security: [{BearerAuth: []}],
+          responses: {
+            '200': {description: 'Badge unequipped'},
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Requires full Launcher token scope'),
+          },
+        },
+      },
+      '/api/v1/client/partners': {
+        get: {
+          tags: ['Client Launcher & Mod'],
+          summary: 'List published Maple partner servers and active time-limited badge campaigns',
+          security: [{BearerAuth: []}],
+          responses: {
+            '200': {description: 'Partner servers list'},
+            '401': errorResponse('Authentication required'),
+          },
+        },
+      },
+      '/api/v1/client/partners/progress': {
+        get: {
+          tags: ['Client Launcher & Mod'],
+          summary: 'Partner server statistics and badge campaign progress for the authenticated Minecraft UUID',
+          security: [{BearerAuth: []}],
+          responses: {
+            '200': {description: 'Partner servers and player campaign progress'},
+            '401': errorResponse('Authentication required'),
           },
         },
       },
@@ -1421,6 +1532,18 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           },
         },
       },
+      '/api/v1/staff/entitlements/player/{uuid}': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Alias for staff lookup of unified entitlements for a Minecraft UUID',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'uuid', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Player unified entitlement summary'},
+            '400': errorResponse('Invalid Minecraft UUID'),
+          },
+        },
+      },
       '/api/v1/staff/entitlements/grant': {
         post: {
           tags: ['Website & Store Authority'],
@@ -1441,7 +1564,7 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
       '/api/v1/staff/badges': {
         get: {
           tags: ['Website & Store Authority'],
-          summary: 'List all badges (including inactive) for Staff panel',
+          summary: 'List all badges (including inactive/archived) for Staff panel',
           security: [{CookieAuth: []}],
           responses: {'200': {description: 'Badge catalog'}},
         },
@@ -1452,6 +1575,23 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           summary: 'Create or update a badge catalog entry (Admin only)',
           security: [{CookieAuth: []}],
           responses: {'201': {description: 'Badge saved'}},
+        },
+      },
+      '/api/v1/staff/badges/{id}/archive': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Archive or restore a badge catalog entry (Admin only)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Badge archive status updated'}},
+        },
+      },
+      '/api/v1/staff/badges/history': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Inspect badge ownership, equip, grant, and revoke audit history',
+          security: [{CookieAuth: []}],
+          responses: {'200': {description: 'Badge ownership history'}},
         },
       },
       '/api/v1/staff/badges/grant': {
@@ -1473,7 +1613,7 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
       '/api/v1/staff/cosmetics': {
         get: {
           tags: ['Website & Store Authority'],
-          summary: 'List all store cosmetics (including unpublished) for Staff panel',
+          summary: 'List all store cosmetics (including unpublished and archived) for Staff panel',
           security: [{CookieAuth: []}],
           responses: {'200': {description: 'Staff cosmetic catalog'}},
         },
@@ -1498,6 +1638,33 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           security: [{CookieAuth: []}],
           parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
           responses: {'200': {description: 'Cosmetic deleted'}, '404': errorResponse('Cosmetic not found')},
+        },
+      },
+      '/api/v1/staff/cosmetics/{id}/archive': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Archive or restore a store cosmetic (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Cosmetic archive status updated'}},
+        },
+      },
+      '/api/v1/staff/cosmetics/{id}/texture': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Replace or add an embedded texture PNG/WebP for an existing cosmetic (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Cosmetic texture updated'}},
+        },
+      },
+      '/api/v1/staff/cosmetics/{id}/preview': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Upload or clear a custom preview thumbnail image for a cosmetic (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Cosmetic preview image updated'}},
         },
       },
       '/api/v1/staff/cosmetic-bundles': {
@@ -1526,6 +1693,25 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           summary: 'Create or update a launcher announcement (Admin only)',
           security: [{CookieAuth: []}],
           responses: {'201': {description: 'Announcement saved'}},
+        },
+      },
+      '/api/v1/partner/events': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Ingest HMAC-SHA256 signed partner server plugin event (session_start, heartbeat, session_end, join, leave)',
+          responses: {
+            '200': {description: 'Duplicate event acknowledged idempotently'},
+            '202': {description: 'Event processed'},
+            '401': errorResponse('Invalid HMAC signature or timestamp'),
+            '403': errorResponse('Integration disabled or revoked'),
+          },
+        },
+      },
+      '/api/v1/roles/catalog': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'List all Maple identity roles and permanent Maple Icon colors',
+          responses: {'200': {description: 'Identity roles catalog'}},
         },
       },
     },

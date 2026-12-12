@@ -15,6 +15,16 @@ import {
   resolveCatalogCosmeticAssetMap,
   resolveOwnedCosmeticTextureUrl,
 } from './cosmeticAssets.ts';
+import {
+  resolveBadgesForMinecraftUuid,
+  type PlayerBadgeDto,
+} from './badgesRepo.ts';
+import {
+  resolvePlayerIdentityPresentation,
+  type IdentityRoleDto,
+  type MapleIconPresentationDto,
+  type PlayerSecondaryRoleDto,
+} from './rolesRepo.ts';
 
 export type MapleUserRole = 'player' | 'moderator' | 'staff' | 'admin';
 export type MapleAccountStatus = 'active' | 'suspended' | 'banned';
@@ -106,6 +116,11 @@ export interface AccountView {
   } | null;
   shardsBalance: number;
   pendingShardsBalance: number;
+  primaryRole: IdentityRoleDto | null;
+  secondaryRoles: PlayerSecondaryRoleDto[];
+  mapleIcon: MapleIconPresentationDto | null;
+  badges: PlayerBadgeDto[];
+  equippedBadge: PlayerBadgeDto | null;
   ownedCosmetics: {
     cosmeticId: string;
     cosmeticName: string;
@@ -516,6 +531,20 @@ export async function getAccountViewByUserId(
   const completedFlag =
     toBool(user.maple_account_completed) || hasEmailAuth || isStaffRole(resolvedRole);
 
+  const [identityPresentation, badges] = verifiedMcUuid
+    ? await Promise.all([
+        resolvePlayerIdentityPresentation(exec, verifiedMcUuid, {
+          linkedAdminRole: resolvedRole,
+          maplePlusActive,
+        }).catch(() => null),
+        resolveBadgesForMinecraftUuid(exec, verifiedMcUuid, {
+          linkedRole: resolvedRole,
+          maplePlusActive,
+        }).catch(() => [] as PlayerBadgeDto[]),
+      ])
+    : [null, [] as PlayerBadgeDto[]];
+  const equippedBadge = badges.find((b) => b.equipped) ?? null;
+
   return {
     id: user.id,
     handle: user.handle,
@@ -566,6 +595,11 @@ export async function getAccountViewByUserId(
       : null,
     shardsBalance: mcEnt ? Number(mcEnt.shards_balance ?? 0) : 0,
     pendingShardsBalance: mcEnt ? Number(mcEnt.pending_shards_balance ?? 0) : 0,
+    primaryRole: identityPresentation?.primaryRole ?? null,
+    secondaryRoles: identityPresentation?.secondaryRoles ?? [],
+    mapleIcon: identityPresentation?.mapleIcon ?? null,
+    badges,
+    equippedBadge,
     ownedCosmetics: ownedCosmeticsRows.map((c) => {
       const assetMeta = cosmeticAssetMap.get(c.cosmetic_id);
       return {
@@ -2146,12 +2180,27 @@ export async function equipCosmeticForMinecraftUuid(
   equipped: boolean,
 ): Promise<{ok: true} | {ok: false; status: number; error: string}> {
   const normalizedUuid = normalizeMinecraftUuid(minecraftUuid);
-  const target = await db.queryOne<{id: string; kind: string; status: string}>(
+  const cleanKey = cosmeticId.trim();
+  let target = await db.queryOne<{id: string; kind: string; status: string}>(
     `SELECT id, kind, status
      FROM minecraft_owned_cosmetics
      WHERE minecraft_uuid = $1 AND cosmetic_id = $2`,
-    [normalizedUuid, cosmeticId],
+    [normalizedUuid, cleanKey],
   );
+  if (!target && cleanKey) {
+    const catalogMatch = await db.queryOne<{id: string}>(
+      `SELECT id FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
+      [cleanKey],
+    );
+    if (catalogMatch && catalogMatch.id !== cleanKey) {
+      target = await db.queryOne<{id: string; kind: string; status: string}>(
+        `SELECT id, kind, status
+         FROM minecraft_owned_cosmetics
+         WHERE minecraft_uuid = $1 AND cosmetic_id = $2`,
+        [normalizedUuid, catalogMatch.id],
+      );
+    }
+  }
   if (!target || target.status !== 'active') {
     return {
       ok: false,

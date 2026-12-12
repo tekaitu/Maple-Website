@@ -51,23 +51,33 @@ Rate-limited endpoints emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and (o
 - `POST /api/v1/client/cosmetics/refresh` — Re-reads authoritative cosmetic inventory/equip state (`mpl_la_` required).
 - `PATCH /api/v1/client/cosmetics/equipped` — Update equipped cosmetics (`{ cosmeticId, equipped? }` or `{ cosmeticIds: string[] }`). (`mpl_la_` required)
 - `PUT /api/v1/client/cosmetics/equipped` — Full replacement (`{ cosmeticIds: string[] }`) with ownership enforcement (`403 COSMETIC_NOT_OWNED`). (`mpl_la_` required)
-- `GET /api/v1/client/badges` — Public `catalog`, `purchasableBadges`, and (when authenticated) the caller's resolved `playerBadges`.
+- `GET /api/v1/client/cosmetics/:id/preview` — Custom cosmetic preview image PNG/WebP/JPEG (falls back to texture index 0) with `X-Maple-Asset-Sha256`, `ETag`, and ownership rules for unpublished items.
+- `GET /api/v1/client/badges` — Public `catalog`, `purchasableBadges`, and (when authenticated) `equippedBadge` + `playerBadges`.
+- `POST|PATCH|PUT /api/v1/client/badges/equip` — Atomically equip a single owned badge (`{ badgeId }`, unequipping any previous active badge; `mpl_la_` required).
+- `POST /api/v1/client/badges/unequip` — Clear the active equipped badge (`mpl_la_` required).
+- `GET /api/v1/client/partners` & `GET /api/v1/client/partners/progress` — Published partner servers and player playtime campaign progress.
 
 ### Launcher Config, Mod Endpoints & Public Profiles
 - `GET /api/v1/client/launcher/config` — Public Launcher bootstrap config, `auth.pkceHandoffPath` (`/auth/launcher-handoff`), `assetDelivery`, feature flags (`betaFeatures`), announcements, auth endpoints, and store info (`ETag`, `Cache-Control: public, max-age=60`).
-- `GET /api/v1/client/mod/bootstrap` — Authenticated (`mpl_la_` or `mpl_md_`) Mod bootstrap payload: verified caller identity, active entitlements, badges, equipped cosmetics (with 3D asset metadata), and feature flags.
-- `POST /api/v1/client/mod/players/lookup` — Batch lookup up to `50` UUIDs (`{ uuids: string[] }`) returning only public cosmetics (with `modelUrl`/`modelSha256`/`textureUrl`/`textureSha256`), badges, Maple+ status, and username for verified Maple players (never PII).
+- `GET /api/v1/client/mod/bootstrap` — Authenticated (`mpl_la_` or `mpl_md_`) Mod bootstrap payload: verified caller identity (`primaryRole`, `secondaryRoles`, `mapleIcon`, `equippedBadge`, `badges` [single equipped]), active entitlements, equipped cosmetics (with 3D asset metadata), `assetDelivery`, and feature flags.
+- `POST /api/v1/client/mod/players/lookup` — Batch lookup up to `50` UUIDs (`{ uuids: string[] }`) returning only public cosmetics (with `modelUrl`/`modelSha256`/`textureUrl`/`textureSha256`), `primaryRole`, `secondaryRoles`, `mapleIcon`, `equippedBadge`, Maple+ status (`+Maple`), and username for verified Maple players (never PII).
 - `GET /api/v1/players/:uuidOrUsername/profile` & `GET /api/v1/client/players/:uuidOrUsername/profile` — Public PII-free player profile (`ETag`, `Cache-Control: public, max-age=60`). Never exposes email, Maple account ID, staff notes, tickets, payments, or punishments.
 
 ---
 
-## 3. Store, Legacy Launcher Compatibility & Admin Authority
+## 3. Store, Partner Integrations & Admin Authority
 
 - **Website & Store (Preserved):**
   - `GET /api/v1/features` — Public website section visibility and beta feature flags (`flags`, `betaFeatures`).
+  - `GET /api/v1/roles/catalog` — Public list of Maple identity roles and permanent Maple Icon colors.
+  - `GET /api/v1/account/badges`, `POST|PATCH /api/v1/account/badges/equip`, `POST /api/v1/account/badges/unequip` — Website account atomic single-badge equip/unequip.
+  - `GET /api/v1/partners` & `GET /api/v1/account/partners` — Public partner server directory and authenticated player campaign progress.
   - `GET /api/v1/store/catalog` — Static products (`maple-plus-*`, `bundle-1200`, `bundle-3000`, `bundle-6000`, `bundle-12000`) + `cosmeticBundles` + `purchasableBadges`.
   - `GET /api/v1/store/cosmetics`, `POST /api/v1/store/cosmetics/:id/purchase`, `POST /api/v1/store/cosmetics/bundles/:id/purchase`
   - `POST /api/v1/store/checkout`, `GET /api/v1/store/checkout/:sessionId`, `POST /api/webhooks/tebex`
+- **Partner Server Official Plugin Ingestion (`POST /api/v1/partner/events`):**
+  - Authenticates with `X-Maple-Partner-Key`, `X-Maple-Timestamp` (epoch seconds, ±300s replay window), and `X-Maple-Signature: sha256=<HMAC_SHA256(secret, "${timestamp}.${rawBody}")>`.
+  - Supports idempotent `eventId` ingestion (`join`, `session_start`, `heartbeat`, `session_end`, `leave`) with anti-overlap session accounting across `cumulative` and `continuous` playtime campaigns, `minSeparateVisits`, and campaign lifecycle states (`active`, `paused`, `extended`, `ended`).
 - **Legacy Launcher Endpoints (Preserved 100% compatible):**
   - `POST /api/v1/launcher/auth/exchange`, `/refresh`, `/revoke`, `/mod-token`
   - `GET /api/v1/launcher/auth/discord-link-url` (`mpl_la_` required; `409 MAPLE_ACCOUNT_LINK_REQUIRED` when unlinked)
@@ -78,22 +88,18 @@ Rate-limited endpoints emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and (o
   - `POST /api/v1/mod/verified-players` (accepts `mpl_la_` or `mpl_md_`)
 - **Staff & Admin Authority (`manage_users` / `manage_cosmetics`):**
   - `GET /api/v1/staff/features`, `POST /api/v1/staff/features`, `PATCH /api/v1/staff/features/bulk`, `PATCH|DELETE /api/v1/staff/features/:key`
-  - `GET /api/v1/staff/entitlements/:uuid`, `POST /api/v1/staff/entitlements/grant`, `POST /api/v1/staff/entitlements/:grantId/revoke` (`409 PAID_ENTITLEMENT_PROTECTED` if attempting to revoke a paid `tebex`/`shards_purchase` grant without `forcePaidRevoke: true`)
-  - `GET /api/v1/staff/badges`, `POST /api/v1/staff/badges/catalog`, `POST /api/v1/staff/badges/grant`, `POST /api/v1/staff/badges/revoke`
-  - `GET|POST /api/v1/staff/cosmetics`, `PATCH|DELETE /api/v1/staff/cosmetics/:id`
-  - `GET/POST /api/v1/staff/cosmetic-bundles`
-  - `GET/POST /api/v1/staff/launcher-announcements`
+  - `GET /api/v1/staff/roles/search`, `GET /api/v1/staff/roles/players/:uuid`, `PUT /api/v1/staff/roles/players/:uuid/primary`, `POST /api/v1/staff/roles/players/:uuid/secondary`, `DELETE /api/v1/staff/roles/players/:uuid/secondary/:roleId`, `GET /api/v1/staff/roles/audit-logs`
+  - `GET /api/v1/staff/entitlements/:uuid`, `GET /api/v1/staff/entitlements/player/:uuid`, `POST /api/v1/staff/entitlements/grant`, `POST /api/v1/staff/entitlements/:grantId/revoke` (`409 PAID_ENTITLEMENT_PROTECTED` if attempting to revoke a paid `tebex`/`shards_purchase` grant)
+  - `GET /api/v1/staff/badges`, `POST /api/v1/staff/badges/catalog`, `POST /api/v1/staff/badges/:id/archive`, `GET /api/v1/staff/badges/history`, `POST /api/v1/staff/badges/grant`, `POST /api/v1/staff/badges/revoke`
+  - `GET|POST /api/v1/staff/cosmetics`, `PATCH|DELETE /api/v1/staff/cosmetics/:id`, `POST /api/v1/staff/cosmetics/:id/archive`, `POST /api/v1/staff/cosmetics/:id/texture`, `POST /api/v1/staff/cosmetics/:id/preview`
+  - `GET|POST /api/v1/staff/partners`, `PATCH|DELETE /api/v1/staff/partners/:id`, `POST /api/v1/staff/partners/:id/archive`, `GET|POST /api/v1/staff/partners/:id/integrations`, `POST .../rotate`, `PATCH .../toggle`, `POST .../revoke`, `GET .../events`, `GET|POST /api/v1/staff/partners/:id/campaigns`, `POST .../(pause|resume|extend|end)`, `GET .../(progress|grants)`
+  - `GET/POST /api/v1/staff/cosmetic-bundles`, `GET/POST /api/v1/staff/launcher-announcements`
 
 ---
 
-## 4. Badge Taxonomy & Canonical Colors
+## 4. Identity Roles, Permanent Maple Icon & Cosmetic Badges
 
-| Badge ID | Display Name | Color Hex | Source |
-|---|---|---|---|
-| `owner`, `manager`, `admin` | Owner / Manager / Admin | `#EF4444` (Red) | `system_role` / `admin_grant` |
-| `developer` | Developer | `#3B82F6` (Blue) | `system_role` / `admin_grant` |
-| `maple_team` | Maple Team | `#22C55E` (Green) | `system_role` / `admin_grant` |
-| `creator_partner` | Creator Partner | `#A855F7` (Purple) | `admin_grant` |
-| `server_partner` | Server Partner | `#F59E0B` (Amber) | `admin_grant` |
-| `maple_plus` | Maple+ | `#E25303` (Orange) | `tebex` / `admin_grant` |
-| Custom purchasable badges | Admin defined | Configured hex | `tebex` / `shards_purchase` / `admin_grant` |
+- **Permanent Maple Icon (`mapleIcon`):** Non-equippable maple leaf emblem always shown beside verified IGNs; its hex color comes from the player's **Primary Role** (`#EF4444` Red Owner/Manager/Admin, `#2563EB` Blue Development, `#F59E0B` Gold Head/Production, `#10B981` Emerald Moderation, `#A855F7` Purple Creator, `#F97316` Orange Partner, `#EAB308` Gold Maple+ cosmetic subscriber, `#F4F4F5` Silver Player).
+- **Maple+ (`+Maple` Gold Indicator):** Purely cosmetic supporter tier; never grants administrative or moderation privileges.
+- **Single-Badge Equip Rule:** Each player owns a wardrobe of badges across 9 categories (`partner`, `event`, `special`, `creator`, `community`, `purchasable`, `earned`, `subscription`, `staff`) and may keep at most **one** equipped badge (`equippedBadge`) at a time across Website, Launcher, and Mod.
+

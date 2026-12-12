@@ -71,6 +71,9 @@ export interface PartnerIntegrationEventDto {
   createdAtIso: string;
 }
 
+export type PartnerCampaignMode = 'cumulative' | 'continuous';
+export type PartnerCampaignStatus = 'active' | 'paused' | 'extended' | 'ended';
+
 export interface PlayerPartnerParticipationDto {
   partnerServerId: string;
   partnerServerName: string;
@@ -79,6 +82,54 @@ export interface PlayerPartnerParticipationDto {
   firstJoinedAtIso: string;
   lastJoinedAtIso: string;
   badgeGrantedAtIso: string | null;
+}
+
+export interface PartnerCampaignDto {
+  id: string;
+  partnerServerId: string;
+  partnerServerName?: string | null;
+  badgeId: string;
+  badgeName?: string | null;
+  badgeColorHex?: string | null;
+  badgeIconKey?: string | null;
+  name: string;
+  description: string;
+  startsAtIso: string;
+  endsAtIso: string;
+  requiredPlaytimeMinutes: number;
+  playtimeMode: PartnerCampaignMode;
+  minSeparateVisits: number;
+  status: PartnerCampaignStatus;
+  effectiveStatus: 'scheduled' | PartnerCampaignStatus;
+  isLive: boolean;
+  retainAfterEnd: boolean;
+  createdByUserId: string | null;
+  updatedByUserId: string | null;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+export interface PartnerCampaignProgressDto {
+  partnerServerId: string;
+  partnerServerName?: string | null;
+  campaignId: string;
+  campaignName?: string | null;
+  badgeId?: string | null;
+  badgeName?: string | null;
+  minecraftUuid: string;
+  lastUsername: string | null;
+  eligibleSecondsTotal: number;
+  maxContinuousSeconds: number;
+  requiredSeconds: number;
+  playtimeMode: PartnerCampaignMode;
+  separateVisitCount: number;
+  minSeparateVisits: number;
+  visitDates: string[];
+  eligibleUnlocked: boolean;
+  badgeGrantedAtIso: string | null;
+  entitlementGrantId: string | null;
+  percentComplete: number;
+  updatedAtIso: string;
 }
 
 interface RawPartnerServerRow extends Record<string, unknown> {
@@ -260,6 +311,37 @@ export async function getPartnerServerById(
   return row ? mapPartnerServerRow(row) : null;
 }
 
+async function insertPartnerAdminAuditLog(
+  exec: SqlExecutor,
+  params: {
+    actorUserId: string | null;
+    actorHandle: string | null;
+    targetId: string;
+    targetLabel: string;
+    actionType: string;
+    reason: string;
+    nowIso?: string;
+  },
+): Promise<void> {
+  const nowIso = params.nowIso ?? new Date().toISOString();
+  await exec.execute(
+    `INSERT INTO admin_audit_logs (
+       id, actor_user_id, actor_handle, target_user_id, target_handle,
+       action_type, previous_balance, amount_removed, new_balance, reason, created_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, 0, 0, 0, $7, $8)`,
+    [
+      `paud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+      params.actorUserId ?? 'system',
+      params.actorHandle ?? 'Staff',
+      params.targetId,
+      params.targetLabel.slice(0, 120),
+      params.actionType,
+      params.reason.slice(0, 400),
+      nowIso,
+    ],
+  );
+}
+
 export async function createPartnerServer(
   db: MapleDatabase,
   input: {
@@ -280,6 +362,7 @@ export async function createPartnerServer(
     revokeBadgeWhenInactive?: boolean;
   },
   actorUserId: string | null,
+  actorHandle: string | null = null,
 ): Promise<{ok: true; server: PartnerServerDto} | {ok: false; status: number; error: string}> {
   const name = input.name.trim().slice(0, 80);
   if (name.length < 2) {
@@ -364,6 +447,15 @@ export async function createPartnerServer(
   );
 
   const created = await getPartnerServerById(db, id);
+  await insertPartnerAdminAuditLog(db, {
+    actorUserId,
+    actorHandle,
+    targetId: id,
+    targetLabel: name,
+    actionType: 'partner_server_created',
+    reason: `Created partner server ${name} (${slug}) with status=${status}`,
+    nowIso,
+  }).catch(() => null);
   return {ok: true, server: created!};
 }
 
@@ -386,6 +478,7 @@ export async function updatePartnerServer(
     badgeMinVisits?: number;
     revokeBadgeWhenInactive?: boolean;
   },
+  actor: {actorUserId?: string | null; actorHandle?: string | null} = {},
 ): Promise<{ok: true; server: PartnerServerDto} | {ok: false; status: number; error: string}> {
   const existing = await getPartnerServerById(db, serverId);
   if (!existing) {
@@ -493,6 +586,15 @@ export async function updatePartnerServer(
   );
 
   const updated = await getPartnerServerById(db, existing.id);
+  await insertPartnerAdminAuditLog(db, {
+    actorUserId: actor.actorUserId ?? null,
+    actorHandle: actor.actorHandle ?? null,
+    targetId: existing.id,
+    targetLabel: updated?.name ?? existing.name,
+    actionType: 'partner_server_updated',
+    reason: `Updated partner server ${existing.slug} (status=${status})`,
+    nowIso,
+  }).catch(() => null);
   return {ok: true, server: updated!};
 }
 
@@ -500,10 +602,16 @@ export async function archivePartnerServer(
   db: MapleDatabase,
   serverId: string,
   archive: boolean,
+  actor: {actorUserId?: string | null; actorHandle?: string | null} = {},
 ): Promise<{ok: true; server: PartnerServerDto} | {ok: false; status: number; error: string}> {
-  return updatePartnerServer(db, serverId, {
-    status: archive ? 'archived' : 'draft',
-  });
+  return updatePartnerServer(
+    db,
+    serverId,
+    {
+      status: archive ? 'archived' : 'draft',
+    },
+    actor,
+  );
 }
 
 export async function deletePartnerServer(
@@ -586,6 +694,15 @@ export async function createPartnerIntegration(
     `SELECT * FROM partner_server_integrations WHERE id = $1`,
     [id],
   );
+  await insertPartnerAdminAuditLog(db, {
+    actorUserId: input.actorUserId,
+    actorHandle: input.actorHandle,
+    targetId: server.id,
+    targetLabel: server.name,
+    actionType: 'partner_integration_created',
+    reason: `Created integration key ${keyId} (${label})`,
+    nowIso,
+  }).catch(() => null);
   return {
     ok: true,
     integration: mapPartnerIntegrationRow(row!),
@@ -598,6 +715,7 @@ export async function rotatePartnerIntegrationSecret(
   encryptionSecret: string,
   partnerServerId: string,
   integrationId: string,
+  actor: {actorUserId?: string | null; actorHandle?: string | null} = {},
 ): Promise<
   | {ok: true; integration: PartnerIntegrationDto; plaintextSecret: string}
   | {ok: false; status: number; error: string}
@@ -631,6 +749,15 @@ export async function rotatePartnerIntegrationSecret(
     `SELECT * FROM partner_server_integrations WHERE id = $1`,
     [existing.id],
   );
+  await insertPartnerAdminAuditLog(db, {
+    actorUserId: actor.actorUserId ?? null,
+    actorHandle: actor.actorHandle ?? null,
+    targetId: partnerServerId,
+    targetLabel: existing.key_id,
+    actionType: 'partner_integration_rotated',
+    reason: `Rotated integration secret for key ${existing.key_id}`,
+    nowIso,
+  }).catch(() => null);
   return {
     ok: true,
     integration: mapPartnerIntegrationRow(updated!),
@@ -643,6 +770,7 @@ export async function setPartnerIntegrationEnabled(
   partnerServerId: string,
   integrationId: string,
   isEnabled: boolean,
+  actor: {actorUserId?: string | null; actorHandle?: string | null} = {},
 ): Promise<{ok: true; integration: PartnerIntegrationDto} | {ok: false; status: number; error: string}> {
   const existing = await db.queryOne<RawPartnerIntegrationRow>(
     `SELECT * FROM partner_server_integrations WHERE id = $1 AND partner_server_id = $2 LIMIT 1`,
@@ -663,6 +791,15 @@ export async function setPartnerIntegrationEnabled(
     `SELECT * FROM partner_server_integrations WHERE id = $1`,
     [existing.id],
   );
+  await insertPartnerAdminAuditLog(db, {
+    actorUserId: actor.actorUserId ?? null,
+    actorHandle: actor.actorHandle ?? null,
+    targetId: partnerServerId,
+    targetLabel: existing.key_id,
+    actionType: isEnabled ? 'partner_integration_enabled' : 'partner_integration_disabled',
+    reason: `${isEnabled ? 'Enabled' : 'Disabled'} integration key ${existing.key_id}`,
+    nowIso,
+  }).catch(() => null);
   return {ok: true, integration: mapPartnerIntegrationRow(updated!)};
 }
 
@@ -671,6 +808,7 @@ export async function revokePartnerIntegration(
   partnerServerId: string,
   integrationId: string,
   actorUserId: string | null,
+  actorHandle: string | null = null,
 ): Promise<{ok: true; integration: PartnerIntegrationDto} | {ok: false; status: number; error: string}> {
   const existing = await db.queryOne<RawPartnerIntegrationRow>(
     `SELECT * FROM partner_server_integrations WHERE id = $1 AND partner_server_id = $2 LIMIT 1`,
@@ -693,6 +831,15 @@ export async function revokePartnerIntegration(
     `SELECT * FROM partner_server_integrations WHERE id = $1`,
     [existing.id],
   );
+  await insertPartnerAdminAuditLog(db, {
+    actorUserId,
+    actorHandle,
+    targetId: partnerServerId,
+    targetLabel: existing.key_id,
+    actionType: 'partner_integration_revoked',
+    reason: `Revoked integration key ${existing.key_id}`,
+    nowIso,
+  }).catch(() => null);
   return {ok: true, integration: mapPartnerIntegrationRow(updated!)};
 }
 
@@ -808,6 +955,616 @@ function verifyPartnerHmacSignature(
 }
 
 const MAX_PARTNER_CLOCK_SKEW_MS = 5 * 60 * 1000;
+const MAX_HEARTBEAT_STEP_SECONDS = 300;
+const SEPARATE_VISIT_GAP_MS = 30 * 60 * 1000;
+
+interface RawPartnerCampaignRow extends Record<string, unknown> {
+  id: string;
+  partner_server_id: string;
+  partner_server_name?: string | null;
+  badge_id: string;
+  badge_name?: string | null;
+  badge_color_hex?: string | null;
+  badge_icon_key?: string | null;
+  name: string;
+  description: string;
+  starts_at: string;
+  ends_at: string;
+  required_playtime_minutes: number;
+  playtime_mode: PartnerCampaignMode;
+  min_separate_visits: number;
+  status: PartnerCampaignStatus;
+  retain_after_end: number | boolean;
+  created_by_user_id: string | null;
+  updated_by_user_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapPartnerCampaignRow(row: RawPartnerCampaignRow, nowMs = Date.now()): PartnerCampaignDto {
+  const startsMs = Date.parse(row.starts_at);
+  const endsMs = Date.parse(row.ends_at);
+  let effectiveStatus: 'scheduled' | PartnerCampaignStatus = row.status;
+  let isLive = false;
+  if (row.status === 'active' || row.status === 'extended') {
+    if (Number.isFinite(startsMs) && nowMs < startsMs) {
+      effectiveStatus = 'scheduled';
+    } else if (Number.isFinite(endsMs) && nowMs > endsMs) {
+      effectiveStatus = 'ended';
+    } else {
+      isLive = true;
+    }
+  }
+  return {
+    id: row.id,
+    partnerServerId: row.partner_server_id,
+    ...(row.partner_server_name !== undefined ? {partnerServerName: row.partner_server_name ?? null} : {}),
+    badgeId: row.badge_id,
+    ...(row.badge_name !== undefined ? {badgeName: row.badge_name ?? null} : {}),
+    ...(row.badge_color_hex !== undefined ? {badgeColorHex: row.badge_color_hex ?? null} : {}),
+    ...(row.badge_icon_key !== undefined ? {badgeIconKey: row.badge_icon_key ?? null} : {}),
+    name: row.name,
+    description: row.description ?? '',
+    startsAtIso: row.starts_at,
+    endsAtIso: row.ends_at,
+    requiredPlaytimeMinutes: Number(row.required_playtime_minutes ?? 0),
+    playtimeMode: row.playtime_mode === 'continuous' ? 'continuous' : 'cumulative',
+    minSeparateVisits: Math.max(1, Number(row.min_separate_visits ?? 1)),
+    status: row.status,
+    effectiveStatus,
+    isLive,
+    retainAfterEnd: toBool(row.retain_after_end),
+    createdByUserId: row.created_by_user_id ?? null,
+    updatedByUserId: row.updated_by_user_id ?? null,
+    createdAtIso: row.created_at,
+    updatedAtIso: row.updated_at,
+  };
+}
+
+function parseVisitTokens(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) {
+      return parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+function computeCampaignPercent(params: {
+  eligibleSecondsTotal: number;
+  maxContinuousSeconds: number;
+  requiredSeconds: number;
+  playtimeMode: PartnerCampaignMode;
+  separateVisitCount: number;
+  minSeparateVisits: number;
+  badgeGrantedAtIso: string | null;
+}): number {
+  if (params.badgeGrantedAtIso) return 100;
+  const playProgress =
+    params.requiredSeconds <= 0
+      ? 1
+      : Math.min(
+          1,
+          (params.playtimeMode === 'continuous'
+            ? params.maxContinuousSeconds
+            : params.eligibleSecondsTotal) / params.requiredSeconds,
+        );
+  const visitProgress =
+    params.minSeparateVisits <= 0
+      ? 1
+      : Math.min(1, params.separateVisitCount / params.minSeparateVisits);
+  return Math.round(((playProgress + visitProgress) / 2) * 100);
+}
+
+export async function listPartnerCampaigns(
+  db: SqlExecutor,
+  partnerServerId: string,
+  options: {includeEnded?: boolean; nowMs?: number} = {},
+): Promise<PartnerCampaignDto[]> {
+  const rows = await db.queryAll<RawPartnerCampaignRow>(
+    `SELECT c.*, ps.name AS partner_server_name,
+            bc.name AS badge_name, bc.color_hex AS badge_color_hex, bc.icon_key AS badge_icon_key
+     FROM partner_badge_campaigns c
+     JOIN partner_servers ps ON ps.id = c.partner_server_id
+     LEFT JOIN maple_badge_catalog bc ON bc.id = c.badge_id
+     WHERE c.partner_server_id = $1
+     ORDER BY c.starts_at DESC, c.created_at DESC`,
+    [partnerServerId.trim()],
+  );
+  const mapped = rows.map((r) => mapPartnerCampaignRow(r, options.nowMs ?? Date.now()));
+  if (options.includeEnded === false) {
+    return mapped.filter((c) => c.effectiveStatus !== 'ended');
+  }
+  return mapped;
+}
+
+export async function getPartnerCampaignById(
+  db: SqlExecutor,
+  campaignId: string,
+  nowMs = Date.now(),
+): Promise<PartnerCampaignDto | null> {
+  const row = await db.queryOne<RawPartnerCampaignRow>(
+    `SELECT c.*, ps.name AS partner_server_name,
+            bc.name AS badge_name, bc.color_hex AS badge_color_hex, bc.icon_key AS badge_icon_key
+     FROM partner_badge_campaigns c
+     JOIN partner_servers ps ON ps.id = c.partner_server_id
+     LEFT JOIN maple_badge_catalog bc ON bc.id = c.badge_id
+     WHERE c.id = $1
+     LIMIT 1`,
+    [campaignId.trim()],
+  );
+  return row ? mapPartnerCampaignRow(row, nowMs) : null;
+}
+
+export async function createPartnerCampaign(
+  db: MapleDatabase,
+  input: {
+    partnerServerId: string;
+    badgeId: string;
+    name: string;
+    description?: string;
+    startsAtIso: string;
+    endsAtIso: string;
+    requiredPlaytimeMinutes?: number;
+    playtimeMode?: PartnerCampaignMode;
+    minSeparateVisits?: number;
+    retainAfterEnd?: boolean;
+    actorUserId: string | null;
+    actorHandle?: string | null;
+  },
+): Promise<{ok: true; campaign: PartnerCampaignDto} | {ok: false; status: number; error: string}> {
+  const server = await getPartnerServerById(db, input.partnerServerId);
+  if (!server) {
+    return {ok: false, status: 404, error: 'Partner server not found.'};
+  }
+  const badgeId = input.badgeId.trim();
+  const badgeRow = await db.queryOne<{id: string; name: string; is_archived?: number | boolean}>(
+    `SELECT id, name, is_archived FROM maple_badge_catalog WHERE id = $1 LIMIT 1`,
+    [badgeId],
+  );
+  if (!badgeRow || toBool(badgeRow.is_archived)) {
+    return {ok: false, status: 404, error: 'Active campaign badge was not found in badge catalog.'};
+  }
+
+  const name = input.name.trim().slice(0, 100);
+  if (name.length < 2) {
+    return {ok: false, status: 400, error: 'Campaign name must be at least 2 characters.'};
+  }
+  const startsMs = Date.parse(input.startsAtIso);
+  const endsMs = Date.parse(input.endsAtIso);
+  if (!Number.isFinite(startsMs) || !Number.isFinite(endsMs) || endsMs <= startsMs) {
+    return {ok: false, status: 400, error: 'Valid startsAtIso and endsAtIso (endsAt > startsAt) are required.'};
+  }
+  const requiredPlaytimeMinutes = Math.max(
+    0,
+    Math.min(43200, Math.round(Number(input.requiredPlaytimeMinutes ?? 0))),
+  );
+  const playtimeMode: PartnerCampaignMode =
+    input.playtimeMode === 'continuous' ? 'continuous' : 'cumulative';
+  const minSeparateVisits = Math.max(1, Math.min(365, Math.round(Number(input.minSeparateVisits ?? 1))));
+  const retainAfterEnd = input.retainAfterEnd !== false;
+
+  const id = `pcmp_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+  const nowIso = new Date().toISOString();
+
+  await db.execute(
+    `INSERT INTO partner_badge_campaigns (
+       id, partner_server_id, badge_id, name, description,
+       starts_at, ends_at, required_playtime_minutes, playtime_mode,
+       min_separate_visits, status, retain_after_end,
+       created_by_user_id, updated_by_user_id, created_at, updated_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active', $11, $12, $12, $13, $13)`,
+    [
+      id,
+      server.id,
+      badgeRow.id,
+      name,
+      (input.description ?? '').trim().slice(0, 600),
+      new Date(startsMs).toISOString(),
+      new Date(endsMs).toISOString(),
+      requiredPlaytimeMinutes,
+      playtimeMode,
+      minSeparateVisits,
+      retainAfterEnd ? 1 : 0,
+      input.actorUserId,
+      nowIso,
+    ],
+  );
+
+  await insertPartnerAdminAuditLog(db, {
+    actorUserId: input.actorUserId,
+    actorHandle: input.actorHandle ?? null,
+    targetId: server.id,
+    targetLabel: `${server.name} · ${name}`,
+    actionType: 'partner_campaign_created',
+    reason: `Created campaign "${name}" (${playtimeMode}, ${requiredPlaytimeMinutes}m, ${minSeparateVisits} visits) for badge ${badgeRow.id}`,
+    nowIso,
+  }).catch(() => null);
+
+  const created = await getPartnerCampaignById(db, id);
+  return {ok: true, campaign: created!};
+}
+
+export async function updatePartnerCampaign(
+  db: MapleDatabase,
+  partnerServerId: string,
+  campaignId: string,
+  patch: {
+    name?: string;
+    description?: string;
+    startsAtIso?: string;
+    endsAtIso?: string;
+    requiredPlaytimeMinutes?: number;
+    playtimeMode?: PartnerCampaignMode;
+    minSeparateVisits?: number;
+    retainAfterEnd?: boolean;
+    actorUserId?: string | null;
+    actorHandle?: string | null;
+  },
+): Promise<{ok: true; campaign: PartnerCampaignDto} | {ok: false; status: number; error: string}> {
+  const existing = await getPartnerCampaignById(db, campaignId);
+  if (!existing || existing.partnerServerId !== partnerServerId.trim()) {
+    return {ok: false, status: 404, error: 'Partner campaign not found.'};
+  }
+  const name = patch.name !== undefined ? patch.name.trim().slice(0, 100) : existing.name;
+  if (name.length < 2) {
+    return {ok: false, status: 400, error: 'Campaign name must be at least 2 characters.'};
+  }
+  const startsMs = Date.parse(patch.startsAtIso ?? existing.startsAtIso);
+  const endsMs = Date.parse(patch.endsAtIso ?? existing.endsAtIso);
+  if (!Number.isFinite(startsMs) || !Number.isFinite(endsMs) || endsMs <= startsMs) {
+    return {ok: false, status: 400, error: 'Valid startsAtIso and endsAtIso (endsAt > startsAt) are required.'};
+  }
+  const requiredPlaytimeMinutes =
+    patch.requiredPlaytimeMinutes !== undefined
+      ? Math.max(0, Math.min(43200, Math.round(Number(patch.requiredPlaytimeMinutes))))
+      : existing.requiredPlaytimeMinutes;
+  const playtimeMode: PartnerCampaignMode =
+    patch.playtimeMode === 'continuous' || patch.playtimeMode === 'cumulative'
+      ? patch.playtimeMode
+      : existing.playtimeMode;
+  const minSeparateVisits =
+    patch.minSeparateVisits !== undefined
+      ? Math.max(1, Math.min(365, Math.round(Number(patch.minSeparateVisits))))
+      : existing.minSeparateVisits;
+  const retainAfterEnd = patch.retainAfterEnd ?? existing.retainAfterEnd;
+  const nowIso = new Date().toISOString();
+
+  await db.execute(
+    `UPDATE partner_badge_campaigns
+     SET name = $1,
+         description = $2,
+         starts_at = $3,
+         ends_at = $4,
+         required_playtime_minutes = $5,
+         playtime_mode = $6,
+         min_separate_visits = $7,
+         retain_after_end = $8,
+         updated_by_user_id = $9,
+         updated_at = $10
+     WHERE id = $11`,
+    [
+      name,
+      patch.description !== undefined ? patch.description.trim().slice(0, 600) : existing.description,
+      new Date(startsMs).toISOString(),
+      new Date(endsMs).toISOString(),
+      requiredPlaytimeMinutes,
+      playtimeMode,
+      minSeparateVisits,
+      retainAfterEnd ? 1 : 0,
+      patch.actorUserId ?? null,
+      nowIso,
+      existing.id,
+    ],
+  );
+
+  await insertPartnerAdminAuditLog(db, {
+    actorUserId: patch.actorUserId ?? null,
+    actorHandle: patch.actorHandle ?? null,
+    targetId: existing.partnerServerId,
+    targetLabel: name,
+    actionType: 'partner_campaign_updated',
+    reason: `Updated partner campaign ${existing.id}`,
+    nowIso,
+  }).catch(() => null);
+
+  const updated = await getPartnerCampaignById(db, existing.id);
+  return {ok: true, campaign: updated!};
+}
+
+export async function setPartnerCampaignStatus(
+  db: MapleDatabase,
+  input: {
+    partnerServerId: string;
+    campaignId: string;
+    status: PartnerCampaignStatus;
+    endsAtIso?: string;
+    extendMinutes?: number;
+    actorUserId: string | null;
+    actorHandle?: string | null;
+    reason?: string;
+  },
+): Promise<{ok: true; campaign: PartnerCampaignDto} | {ok: false; status: number; error: string}> {
+  const existing = await getPartnerCampaignById(db, input.campaignId);
+  if (!existing || existing.partnerServerId !== input.partnerServerId.trim()) {
+    return {ok: false, status: 404, error: 'Partner campaign not found.'};
+  }
+
+  let nextEndsAtIso = existing.endsAtIso;
+  if (input.endsAtIso) {
+    const parsedEnd = Date.parse(input.endsAtIso);
+    const parsedStart = Date.parse(existing.startsAtIso);
+    if (!Number.isFinite(parsedEnd) || parsedEnd <= parsedStart) {
+      return {ok: false, status: 400, error: 'Extended endsAtIso must be valid and after startsAtIso.'};
+    }
+    nextEndsAtIso = new Date(parsedEnd).toISOString();
+  } else if (typeof input.extendMinutes === 'number' && Number.isFinite(input.extendMinutes) && input.extendMinutes > 0) {
+    const baseMs = Math.max(Date.now(), Date.parse(existing.endsAtIso));
+    nextEndsAtIso = new Date(baseMs + Math.round(input.extendMinutes) * 60 * 1000).toISOString();
+  }
+
+  const nowIso = new Date().toISOString();
+  await db.transaction(async (tx) => {
+    await tx.execute(
+      `UPDATE partner_badge_campaigns
+       SET status = $1,
+           ends_at = $2,
+           updated_by_user_id = $3,
+           updated_at = $4
+       WHERE id = $5`,
+      [input.status, nextEndsAtIso, input.actorUserId, nowIso, existing.id],
+    );
+    if (input.status === 'paused' || input.status === 'ended') {
+      await tx.execute(
+        `UPDATE partner_player_sessions
+         SET status = 'closed',
+             ended_at = COALESCE(ended_at, $1),
+             updated_at = $1
+         WHERE campaign_id = $2 AND status = 'open'`,
+        [nowIso, existing.id],
+      );
+    }
+    if (input.status === 'ended' && !existing.retainAfterEnd) {
+      const grantedRows = await tx.queryAll<{entitlement_grant_id: string}>(
+        `SELECT entitlement_grant_id
+         FROM partner_campaign_progress
+         WHERE campaign_id = $1 AND entitlement_grant_id IS NOT NULL`,
+        [existing.id],
+      );
+      for (const row of grantedRows) {
+        await revokeEntitlementById(tx, {
+          grantId: row.entitlement_grant_id,
+          revokedByUserId: input.actorUserId,
+          reason: `Temporary campaign "${existing.name}" ended`,
+          nowIso,
+        });
+      }
+    }
+    await insertPartnerAdminAuditLog(tx, {
+      actorUserId: input.actorUserId,
+      actorHandle: input.actorHandle ?? null,
+      targetId: existing.partnerServerId,
+      targetLabel: existing.name,
+      actionType: `partner_campaign_${input.status}`,
+      reason: input.reason?.trim() || `Set campaign ${existing.name} status=${input.status} (ends=${nextEndsAtIso})`,
+      nowIso,
+    }).catch(() => null);
+  });
+
+  const updated = await getPartnerCampaignById(db, existing.id);
+  return {ok: true, campaign: updated!};
+}
+
+export async function listCampaignProgress(
+  db: SqlExecutor,
+  partnerServerId: string,
+  campaignId: string,
+  limit = 100,
+): Promise<PartnerCampaignProgressDto[]> {
+  const campaign = await getPartnerCampaignById(db, campaignId);
+  if (!campaign || campaign.partnerServerId !== partnerServerId.trim()) return [];
+  const requiredSeconds = campaign.requiredPlaytimeMinutes * 60;
+  const rows = await db.queryAll<{
+    partner_server_id: string;
+    campaign_id: string;
+    minecraft_uuid: string;
+    last_username: string | null;
+    eligible_seconds_total: number;
+    max_continuous_seconds: number;
+    separate_visit_count: number;
+    visit_dates_json: string;
+    eligible_unlocked: number | boolean;
+    badge_granted_at: string | null;
+    entitlement_grant_id: string | null;
+    updated_at: string;
+  }>(
+    `SELECT *
+     FROM partner_campaign_progress
+     WHERE partner_server_id = $1 AND campaign_id = $2
+     ORDER BY CASE WHEN badge_granted_at IS NULL THEN 1 ELSE 0 END ASC,
+              badge_granted_at DESC,
+              eligible_seconds_total DESC
+     LIMIT $3`,
+    [partnerServerId.trim(), campaign.id, Math.max(1, Math.min(250, limit))],
+  );
+  return rows.map((r) => {
+    const eligibleSecondsTotal = Number(r.eligible_seconds_total ?? 0);
+    const maxContinuousSeconds = Number(r.max_continuous_seconds ?? 0);
+    const separateVisitCount = Number(r.separate_visit_count ?? 0);
+    const badgeGrantedAtIso = r.badge_granted_at ?? null;
+    return {
+      partnerServerId: r.partner_server_id,
+      campaignId: r.campaign_id,
+      campaignName: campaign.name,
+      badgeId: campaign.badgeId,
+      badgeName: campaign.badgeName ?? null,
+      minecraftUuid: r.minecraft_uuid,
+      lastUsername: r.last_username ?? null,
+      eligibleSecondsTotal,
+      maxContinuousSeconds,
+      requiredSeconds,
+      playtimeMode: campaign.playtimeMode,
+      separateVisitCount,
+      minSeparateVisits: campaign.minSeparateVisits,
+      visitDates: parseVisitTokens(r.visit_dates_json),
+      eligibleUnlocked: toBool(r.eligible_unlocked),
+      badgeGrantedAtIso,
+      entitlementGrantId: r.entitlement_grant_id ?? null,
+      percentComplete: computeCampaignPercent({
+        eligibleSecondsTotal,
+        maxContinuousSeconds,
+        requiredSeconds,
+        playtimeMode: campaign.playtimeMode,
+        separateVisitCount,
+        minSeparateVisits: campaign.minSeparateVisits,
+        badgeGrantedAtIso,
+      }),
+      updatedAtIso: r.updated_at,
+    };
+  });
+}
+
+export async function listCampaignGrants(
+  db: SqlExecutor,
+  partnerServerId: string,
+  campaignId: string,
+  limit = 100,
+): Promise<PartnerCampaignProgressDto[]> {
+  const all = await listCampaignProgress(db, partnerServerId, campaignId, limit);
+  return all.filter((p) => Boolean(p.badgeGrantedAtIso));
+}
+
+export async function getPlayerPartnerOverview(
+  db: MapleDatabase,
+  minecraftUuid: string | null,
+): Promise<{
+  servers: Array<PartnerServerDto & {activeCampaigns: PartnerCampaignDto[]}>;
+  participations: PlayerPartnerParticipationDto[];
+  campaignProgress: PartnerCampaignProgressDto[];
+}> {
+  const [servers, allCampaignRows] = await Promise.all([
+    listPartnerServers(db, {status: 'published', includeArchived: false}),
+    db.queryAll<RawPartnerCampaignRow>(
+      `SELECT c.*, ps.name AS partner_server_name,
+              bc.name AS badge_name, bc.color_hex AS badge_color_hex, bc.icon_key AS badge_icon_key
+       FROM partner_badge_campaigns c
+       JOIN partner_servers ps ON ps.id = c.partner_server_id
+       LEFT JOIN maple_badge_catalog bc ON bc.id = c.badge_id
+       WHERE ps.status = 'published'
+       ORDER BY c.starts_at DESC`,
+    ),
+  ]);
+  const nowMs = Date.now();
+  const campaignsByServer = new Map<string, PartnerCampaignDto[]>();
+  for (const row of allCampaignRows) {
+    const mapped = mapPartnerCampaignRow(row, nowMs);
+    if (mapped.status === 'ended' && !mapped.retainAfterEnd) continue;
+    if (!mapped.isLive && mapped.effectiveStatus !== 'scheduled') continue;
+    const arr = campaignsByServer.get(mapped.partnerServerId) ?? [];
+    arr.push(mapped);
+    campaignsByServer.set(mapped.partnerServerId, arr);
+  }
+
+  const enrichedServers = servers.map((s) => ({
+    ...s,
+    activeCampaigns: campaignsByServer.get(s.id) ?? [],
+  }));
+
+  const normUuid = minecraftUuid ? normalizeMinecraftUuid(minecraftUuid) : '';
+  if (!/^[0-9a-f]{32}$/.test(normUuid)) {
+    return {
+      servers: enrichedServers,
+      participations: [],
+      campaignProgress: [],
+    };
+  }
+
+  const [participations, progressRows] = await Promise.all([
+    listPartnerParticipationForPlayer(db, normUuid),
+    db.queryAll<{
+      partner_server_id: string;
+      partner_server_name: string;
+      campaign_id: string;
+      campaign_name: string;
+      badge_id: string;
+      badge_name: string | null;
+      required_playtime_minutes: number;
+      playtime_mode: PartnerCampaignMode;
+      min_separate_visits: number;
+      minecraft_uuid: string;
+      last_username: string | null;
+      eligible_seconds_total: number;
+      max_continuous_seconds: number;
+      separate_visit_count: number;
+      visit_dates_json: string;
+      eligible_unlocked: number | boolean;
+      badge_granted_at: string | null;
+      entitlement_grant_id: string | null;
+      updated_at: string;
+    }>(
+      `SELECT p.*, ps.name AS partner_server_name,
+              c.name AS campaign_name, c.badge_id, bc.name AS badge_name,
+              c.required_playtime_minutes, c.playtime_mode, c.min_separate_visits
+       FROM partner_campaign_progress p
+       JOIN partner_servers ps ON ps.id = p.partner_server_id
+       JOIN partner_badge_campaigns c ON c.id = p.campaign_id
+       LEFT JOIN maple_badge_catalog bc ON bc.id = c.badge_id
+       WHERE p.minecraft_uuid = $1
+       ORDER BY p.updated_at DESC`,
+      [normUuid],
+    ),
+  ]);
+
+  const campaignProgress: PartnerCampaignProgressDto[] = progressRows.map((r) => {
+    const requiredSeconds = Number(r.required_playtime_minutes ?? 0) * 60;
+    const eligibleSecondsTotal = Number(r.eligible_seconds_total ?? 0);
+    const maxContinuousSeconds = Number(r.max_continuous_seconds ?? 0);
+    const separateVisitCount = Number(r.separate_visit_count ?? 0);
+    const minSeparateVisits = Math.max(1, Number(r.min_separate_visits ?? 1));
+    const playtimeMode: PartnerCampaignMode =
+      r.playtime_mode === 'continuous' ? 'continuous' : 'cumulative';
+    return {
+      partnerServerId: r.partner_server_id,
+      partnerServerName: r.partner_server_name,
+      campaignId: r.campaign_id,
+      campaignName: r.campaign_name,
+      badgeId: r.badge_id,
+      badgeName: r.badge_name ?? null,
+      minecraftUuid: r.minecraft_uuid,
+      lastUsername: r.last_username ?? null,
+      eligibleSecondsTotal,
+      maxContinuousSeconds,
+      requiredSeconds,
+      playtimeMode,
+      separateVisitCount,
+      minSeparateVisits,
+      visitDates: parseVisitTokens(r.visit_dates_json),
+      eligibleUnlocked: toBool(r.eligible_unlocked),
+      badgeGrantedAtIso: r.badge_granted_at ?? null,
+      entitlementGrantId: r.entitlement_grant_id ?? null,
+      percentComplete: computeCampaignPercent({
+        eligibleSecondsTotal,
+        maxContinuousSeconds,
+        requiredSeconds,
+        playtimeMode,
+        separateVisitCount,
+        minSeparateVisits,
+        badgeGrantedAtIso: r.badge_granted_at ?? null,
+      }),
+      updatedAtIso: r.updated_at,
+    };
+  });
+
+  return {
+    servers: enrichedServers,
+    participations,
+    campaignProgress,
+  };
+}
 
 export async function ingestPartnerPluginEvent(
   db: MapleDatabase,
@@ -818,6 +1575,7 @@ export async function ingestPartnerPluginEvent(
     signatureHeader: string | undefined;
     rawBody: string;
     sourceIp: string | null;
+    nowMs?: number;
   },
 ): Promise<
   | {
@@ -828,12 +1586,14 @@ export async function ingestPartnerPluginEvent(
       processingResult: string;
       badgeGrantedId: string | null;
       visitCount: number | null;
+      grantedCampaignBadgeIds?: string[];
     }
   | {ok: false; status: number; code: string; error: string}
 > {
   const keyId = params.keyId?.trim();
   const timestampHeader = params.timestampHeader?.trim();
   const signatureHeader = params.signatureHeader?.trim();
+  const referenceNowMs = typeof params.nowMs === 'number' && Number.isFinite(params.nowMs) ? params.nowMs : Date.now();
 
   if (!keyId || !timestampHeader || !signatureHeader) {
     return {
@@ -845,7 +1605,7 @@ export async function ingestPartnerPluginEvent(
   }
 
   const tsMs = parseTimestampMs(timestampHeader);
-  if (tsMs === null || Math.abs(Date.now() - tsMs) > MAX_PARTNER_CLOCK_SKEW_MS) {
+  if (tsMs === null || Math.abs(referenceNowMs - tsMs) > MAX_PARTNER_CLOCK_SKEW_MS) {
     return {
       ok: false,
       status: 401,
@@ -943,6 +1703,10 @@ export async function ingestPartnerPluginEvent(
     typeof body.minecraftUsername === 'string'
       ? body.minecraftUsername.trim().slice(0, 32)
       : null;
+  const serverSessionId =
+    typeof body.sessionId === 'string' && body.sessionId.trim()
+      ? body.sessionId.trim().slice(0, 100)
+      : null;
 
   if (eventType !== 'heartbeat' && !/^[0-9a-f]{32}$/.test(normUuid)) {
     return {
@@ -953,7 +1717,7 @@ export async function ingestPartnerPluginEvent(
     };
   }
 
-  const nowIso = new Date().toISOString();
+  const nowIso = new Date(referenceNowMs).toISOString();
   const eventTimestampIso = new Date(tsMs).toISOString();
 
   return db.transaction(async (tx) => {
@@ -982,9 +1746,10 @@ export async function ingestPartnerPluginEvent(
 
     let visitCount: number | null = null;
     let badgeGrantedId: string | null = null;
-    let processingResult = 'accepted';
+    const grantedCampaignBadgeIds: string[] = [];
+    let processingResult = eventType === 'heartbeat' && !normUuid ? 'server_heartbeat' : 'accepted';
 
-    if (eventType !== 'heartbeat' && /^[0-9a-f]{32}$/.test(normUuid)) {
+    if (/^[0-9a-f]{32}$/.test(normUuid)) {
       await ensureMinecraftEntitlementRow(tx, {
         minecraftUuid: normUuid,
         username,
@@ -1025,7 +1790,7 @@ export async function ingestPartnerPluginEvent(
         }
       }
 
-      if (server.partnerBadgeId) {
+      if (eventType !== 'heartbeat' && server.partnerBadgeId) {
         const badgeRow = await tx.queryOne<{id: string; is_active: number | boolean; is_archived?: number | boolean}>(
           `SELECT id, is_active, is_archived FROM maple_badge_catalog WHERE id = $1`,
           [server.partnerBadgeId],
@@ -1122,6 +1887,235 @@ export async function ingestPartnerPluginEvent(
           }
         }
       }
+
+      // Time-limited partner badge campaigns (server-authoritative playtime + separate visits)
+      const campaignRows = await tx.queryAll<RawPartnerCampaignRow>(
+        `SELECT * FROM partner_badge_campaigns
+         WHERE partner_server_id = $1 AND status IN ('active', 'extended')`,
+        [server.id],
+      );
+
+      for (const campRow of campaignRows) {
+        const startsMs = Date.parse(campRow.starts_at);
+        const endsMs = Date.parse(campRow.ends_at);
+        if (!Number.isFinite(startsMs) || !Number.isFinite(endsMs)) continue;
+
+        if (referenceNowMs < startsMs || referenceNowMs > endsMs) {
+          // Close any lingering open session outside campaign window without crediting out-of-window time
+          if (eventType === 'player_quit') {
+            await tx.execute(
+              `UPDATE partner_player_sessions
+               SET status = 'closed', ended_at = COALESCE(ended_at, $1), quit_event_id = $2, updated_at = $1
+               WHERE partner_server_id = $3 AND campaign_id = $4 AND minecraft_uuid = $5 AND status = 'open'`,
+              [nowIso, eventId, server.id, campRow.id, normUuid],
+            );
+          }
+          continue;
+        }
+
+        const effectiveMs = Math.min(referenceNowMs, endsMs);
+        const effectiveIso = new Date(effectiveMs).toISOString();
+        const eventDay = effectiveIso.slice(0, 10);
+
+        let progressRow = await tx.queryOne<{
+          eligible_seconds_total: number;
+          max_continuous_seconds: number;
+          separate_visit_count: number;
+          visit_dates_json: string;
+          eligible_unlocked: number | boolean;
+          badge_granted_at: string | null;
+          entitlement_grant_id: string | null;
+          updated_at: string;
+        }>(
+          `SELECT * FROM partner_campaign_progress
+           WHERE campaign_id = $1 AND minecraft_uuid = $2
+           LIMIT 1`,
+          [campRow.id, normUuid],
+        );
+
+        let eligibleSecondsTotal = progressRow ? Number(progressRow.eligible_seconds_total ?? 0) : 0;
+        let maxContinuousSeconds = progressRow ? Number(progressRow.max_continuous_seconds ?? 0) : 0;
+        let visitTokens = parseVisitTokens(progressRow?.visit_dates_json);
+        let separateVisitCount = progressRow ? Number(progressRow.separate_visit_count ?? 0) : 0;
+        let eligibleUnlocked = progressRow ? toBool(progressRow.eligible_unlocked) : false;
+        let campaignBadgeGrantedAt = progressRow?.badge_granted_at ?? null;
+        let campaignGrantId = progressRow?.entitlement_grant_id ?? null;
+
+        if (eventType === 'player_join') {
+          const prevClosed = await tx.queryOne<{ended_at: string | null; last_heartbeat_at: string}>(
+            `SELECT ended_at, last_heartbeat_at
+             FROM partner_player_sessions
+             WHERE partner_server_id = $1 AND campaign_id = $2 AND minecraft_uuid = $3
+             ORDER BY created_at DESC
+             LIMIT 1`,
+            [server.id, campRow.id, normUuid],
+          );
+
+          // Anti-overlap: close any existing open session before creating a new one
+          await tx.execute(
+            `UPDATE partner_player_sessions
+             SET status = 'closed',
+                 ended_at = COALESCE(ended_at, $1),
+                 updated_at = $1
+             WHERE partner_server_id = $2 AND campaign_id = $3 AND minecraft_uuid = $4 AND status = 'open'`,
+            [effectiveIso, server.id, campRow.id, normUuid],
+          );
+
+          await tx.execute(
+            `INSERT INTO partner_player_sessions (
+               id, partner_server_id, integration_id, campaign_id, minecraft_uuid,
+               minecraft_username, server_session_id, started_at, last_heartbeat_at,
+               ended_at, eligible_seconds, status, join_event_id, quit_event_id, created_at, updated_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, NULL, 0, 'open', $9, NULL, $8, $8)`,
+            [
+              `psess_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+              server.id,
+              integration.id,
+              campRow.id,
+              normUuid,
+              username,
+              serverSessionId,
+              effectiveIso,
+              eventId,
+            ],
+          );
+
+          // Separate visit check: count when new calendar day OR >= 30m elapsed since prior session ended
+          const prevRefMs = prevClosed
+            ? Date.parse(prevClosed.ended_at || prevClosed.last_heartbeat_at)
+            : NaN;
+          const isNewCalendarDay = !visitTokens.some((tok) => tok.startsWith(eventDay));
+          const isEnoughGapSinceLastSession =
+            Number.isFinite(prevRefMs) && effectiveMs - prevRefMs >= SEPARATE_VISIT_GAP_MS;
+
+          if (visitTokens.length === 0 || isNewCalendarDay || isEnoughGapSinceLastSession) {
+            const visitToken = isNewCalendarDay ? eventDay : `${eventDay}@${Math.floor(effectiveMs / 1000)}`;
+            visitTokens = [...visitTokens, visitToken];
+            separateVisitCount = visitTokens.length;
+          }
+        } else if (eventType === 'heartbeat' || eventType === 'player_quit') {
+          const openSession = await tx.queryOne<{
+            id: string;
+            last_heartbeat_at: string;
+            eligible_seconds: number;
+          }>(
+            `SELECT id, last_heartbeat_at, eligible_seconds
+             FROM partner_player_sessions
+             WHERE partner_server_id = $1 AND campaign_id = $2 AND minecraft_uuid = $3 AND status = 'open'
+             LIMIT 1`,
+            [server.id, campRow.id, normUuid],
+          );
+
+          if (openSession) {
+            const lastHbMs = Math.max(startsMs, Date.parse(openSession.last_heartbeat_at));
+            const rawDelta = Math.floor((effectiveMs - lastHbMs) / 1000);
+            const deltaSeconds = Math.max(0, Math.min(MAX_HEARTBEAT_STEP_SECONDS, rawDelta));
+            const nextSessionSeconds = Number(openSession.eligible_seconds ?? 0) + deltaSeconds;
+            eligibleSecondsTotal += deltaSeconds;
+            if (nextSessionSeconds > maxContinuousSeconds) {
+              maxContinuousSeconds = nextSessionSeconds;
+            }
+            await tx.execute(
+              `UPDATE partner_player_sessions
+               SET eligible_seconds = $1,
+                   last_heartbeat_at = $2,
+                   ended_at = $3,
+                   status = $4,
+                   quit_event_id = COALESCE($5, quit_event_id),
+                   updated_at = $2
+               WHERE id = $6`,
+              [
+                nextSessionSeconds,
+                effectiveIso,
+                eventType === 'player_quit' ? effectiveIso : null,
+                eventType === 'player_quit' ? 'closed' : 'open',
+                eventType === 'player_quit' ? eventId : null,
+                openSession.id,
+              ],
+            );
+          }
+        }
+
+        const requiredSeconds = Math.max(0, Number(campRow.required_playtime_minutes ?? 0)) * 60;
+        const minSeparateVisits = Math.max(1, Number(campRow.min_separate_visits ?? 1));
+        const mode: PartnerCampaignMode = campRow.playtime_mode === 'continuous' ? 'continuous' : 'cumulative';
+        const playtimeQualified =
+          mode === 'continuous'
+            ? maxContinuousSeconds >= requiredSeconds
+            : eligibleSecondsTotal >= requiredSeconds;
+        const visitsQualified = separateVisitCount >= minSeparateVisits;
+
+        if (playtimeQualified && visitsQualified) {
+          eligibleUnlocked = true;
+          if (!campaignBadgeGrantedAt) {
+            const campBadgeRow = await tx.queryOne<{id: string; is_active: number | boolean; is_archived?: number | boolean}>(
+              `SELECT id, is_active, is_archived FROM maple_badge_catalog WHERE id = $1 LIMIT 1`,
+              [campRow.badge_id],
+            );
+            const campBadgeAvailable =
+              Boolean(campBadgeRow) &&
+              toBool(campBadgeRow!.is_active) &&
+              !toBool(campBadgeRow!.is_archived);
+            if (campBadgeAvailable) {
+              const grantRes = await grantEntitlement(tx, {
+                minecraftUuid: normUuid,
+                entitlementType: 'badge',
+                itemKey: campRow.badge_id,
+                source: 'partner_plugin',
+                grantedByUserId: null,
+                metadata: {
+                  partnerServerId: server.id,
+                  partnerServerName: server.name,
+                  campaignId: campRow.id,
+                  campaignName: campRow.name,
+                  eventId,
+                  reason: `Completed partner campaign "${campRow.name}" on ${server.name}`,
+                },
+                nowIso: effectiveIso,
+              });
+              campaignBadgeGrantedAt = effectiveIso;
+              campaignGrantId = grantRes.id ?? campaignGrantId;
+              grantedCampaignBadgeIds.push(campRow.badge_id);
+              if (!badgeGrantedId) {
+                badgeGrantedId = campRow.badge_id;
+              }
+              processingResult = 'campaign_badge_granted';
+            }
+          }
+        }
+
+        await tx.execute(
+          `INSERT INTO partner_campaign_progress (
+             partner_server_id, campaign_id, minecraft_uuid, last_username,
+             eligible_seconds_total, max_continuous_seconds, separate_visit_count,
+             visit_dates_json, eligible_unlocked, badge_granted_at, entitlement_grant_id, updated_at
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+           ON CONFLICT (campaign_id, minecraft_uuid) DO UPDATE SET
+             last_username = COALESCE(EXCLUDED.last_username, partner_campaign_progress.last_username),
+             eligible_seconds_total = EXCLUDED.eligible_seconds_total,
+             max_continuous_seconds = EXCLUDED.max_continuous_seconds,
+             separate_visit_count = EXCLUDED.separate_visit_count,
+             visit_dates_json = EXCLUDED.visit_dates_json,
+             eligible_unlocked = EXCLUDED.eligible_unlocked,
+             badge_granted_at = COALESCE(partner_campaign_progress.badge_granted_at, EXCLUDED.badge_granted_at),
+             entitlement_grant_id = COALESCE(partner_campaign_progress.entitlement_grant_id, EXCLUDED.entitlement_grant_id),
+             updated_at = EXCLUDED.updated_at`,
+          [
+            server.id,
+            campRow.id,
+            normUuid,
+            username,
+            eligibleSecondsTotal,
+            maxContinuousSeconds,
+            separateVisitCount,
+            JSON.stringify(visitTokens),
+            eligibleUnlocked ? 1 : 0,
+            campaignBadgeGrantedAt,
+            campaignGrantId,
+            effectiveIso,
+          ],
+        );
+      }
     }
 
     await tx.execute(
@@ -1162,6 +2156,7 @@ export async function ingestPartnerPluginEvent(
       processingResult,
       badgeGrantedId,
       visitCount,
+      grantedCampaignBadgeIds,
     };
   });
 }

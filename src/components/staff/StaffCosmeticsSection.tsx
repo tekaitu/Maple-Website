@@ -1,10 +1,15 @@
 import {FormEvent, useCallback, useEffect, useState} from 'react';
 import {
+  AlertTriangle,
+  Archive,
+  ArchiveRestore,
   Box,
   CheckCircle2,
   Edit3,
   Eye,
   EyeOff,
+  ImagePlus,
+  Layers,
   Plus,
   Power,
   Sparkles,
@@ -21,7 +26,7 @@ import {
   type StoreCosmeticDto,
 } from '../../../shared/bbmodel';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
-import type {MapleUserRole} from '../../types/platform';
+import type {MapleUserRole, StoreCosmeticBundleItem} from '../../types/platform';
 import {BbmodelViewer} from '../BbmodelViewer';
 import {MapleShardIcon} from '../MapleShardIcon';
 
@@ -38,6 +43,8 @@ export function StaffCosmeticsSection({
 }: StaffCosmeticsSectionProps) {
   const {capabilities, refreshSession} = usePlatform();
   const [cosmetics, setCosmetics] = useState<StoreCosmeticDto[]>([]);
+  const [bundles, setBundles] = useState<StoreCosmeticBundleItem[]>([]);
+  const [archiveFilter, setArchiveFilter] = useState<'all' | 'active' | 'archived'>('all');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [togglingBeta, setTogglingBeta] = useState(false);
@@ -46,6 +53,7 @@ export function StaffCosmeticsSection({
   const cosmeticsSectionEnabled = cosmeticsSectionState ? cosmeticsSectionState.enabled : true;
   const cosmeticsSectionIsBeta = Boolean(cosmeticsSectionState?.isBeta);
   const canToggleBeta = actorRole === 'admin' || actorRole === 'staff';
+  const isAdmin = actorRole === 'admin';
 
   // Upload / Edit Form State
   const [showForm, setShowForm] = useState(false);
@@ -59,6 +67,7 @@ export function StaffCosmeticsSection({
   const [tebexIdInput, setTebexIdInput] = useState('');
   const [sortOrderInput, setSortOrderInput] = useState('50');
   const [isPublishedInput, setIsPublishedInput] = useState(true);
+  const [previewDataInput, setPreviewDataInput] = useState<string | null>(null);
 
   const [bbmodelFilename, setBbmodelFilename] = useState('');
   const [parsedModel, setParsedModel] = useState<NormalizedBbmodel | null>(null);
@@ -66,14 +75,31 @@ export function StaffCosmeticsSection({
   const [modelError, setModelError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
 
+  // Bundle form state
+  const [showBundleForm, setShowBundleForm] = useState(false);
+  const [bundleIdInput, setBundleIdInput] = useState('');
+  const [bundleNameInput, setBundleNameInput] = useState('');
+  const [bundleDescInput, setBundleDescInput] = useState('');
+  const [bundleShardsInput, setBundleShardsInput] = useState('2500');
+  const [bundleUsdInput, setBundleUsdInput] = useState('');
+  const [bundleTebexInput, setBundleTebexInput] = useState('');
+  const [bundleCosmeticIds, setBundleCosmeticIds] = useState<string[]>([]);
+  const [bundleActiveInput, setBundleActiveInput] = useState(true);
+
   const loadCosmetics = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await mapleApiRequest<{cosmetics: StoreCosmeticDto[]}>(
-        '/api/v1/staff/cosmetics',
-      );
-      if (res.ok) {
-        setCosmetics(res.data.cosmetics ?? []);
+      const [cosRes, bunRes] = await Promise.all([
+        mapleApiRequest<{cosmetics: StoreCosmeticDto[]}>(
+          '/api/v1/staff/cosmetics?includeArchived=true',
+        ),
+        mapleApiRequest<{bundles: StoreCosmeticBundleItem[]}>('/api/v1/staff/cosmetic-bundles'),
+      ]);
+      if (cosRes.ok) {
+        setCosmetics(cosRes.data.cosmetics ?? []);
+      }
+      if (bunRes.ok && Array.isArray(bunRes.data.bundles)) {
+        setBundles(bunRes.data.bundles);
       }
     } finally {
       setLoading(false);
@@ -95,6 +121,7 @@ export function StaffCosmeticsSection({
     setTebexIdInput('');
     setSortOrderInput('50');
     setIsPublishedInput(true);
+    setPreviewDataInput(null);
     setBbmodelFilename('');
     setParsedModel(null);
     setModelSummary(null);
@@ -114,6 +141,7 @@ export function StaffCosmeticsSection({
     setTebexIdInput(cosmetic.tebexPackageId ?? '');
     setSortOrderInput(String(cosmetic.sortOrder));
     setIsPublishedInput(cosmetic.isPublished);
+    setPreviewDataInput(null);
     setBbmodelFilename(cosmetic.bbmodelFilename);
     const recheck = parseAndValidateBbmodel(cosmetic.bbmodel);
     if (recheck.ok) {
@@ -154,6 +182,17 @@ export function StaffCosmeticsSection({
     }
   };
 
+  const readImageFileAsDataUri = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') resolve(reader.result);
+        else reject(new Error('Invalid image data.'));
+      };
+      reader.onerror = () => reject(new Error('Could not read image file.'));
+      reader.readAsDataURL(file);
+    });
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!parsedModel) {
@@ -169,7 +208,7 @@ export function StaffCosmeticsSection({
           ? Math.round(priceUsdNum * 100)
           : null;
 
-      const payload = {
+      const payload: Record<string, unknown> = {
         name: nameInput.trim(),
         category: categoryInput,
         description: descriptionInput.trim(),
@@ -182,6 +221,9 @@ export function StaffCosmeticsSection({
         bbmodel: parsedModel,
         bbmodelFilename: bbmodelFilename || 'cosmetic.bbmodel',
       };
+      if (previewDataInput) {
+        payload.previewImageData = previewDataInput;
+      }
 
       const url = editingId
         ? `/api/v1/staff/cosmetics/${encodeURIComponent(editingId)}`
@@ -237,6 +279,84 @@ export function StaffCosmeticsSection({
     }
   };
 
+  const handleToggleArchived = async (cosmetic: StoreCosmeticDto) => {
+    setBusy(true);
+    onFeedback(null);
+    try {
+      const nextArchive = !cosmetic.isArchived;
+      const res = await mapleApiRequest<{cosmetic?: StoreCosmeticDto}>(
+        `/api/v1/staff/cosmetics/${encodeURIComponent(cosmetic.id)}/archive`,
+        {
+          method: 'POST',
+          body: JSON.stringify({archive: nextArchive}),
+        },
+      );
+      if (!res.ok) {
+        onFeedback({ok: false, text: res.data.error ?? 'Could not update archive status.'});
+        return;
+      }
+      onFeedback({
+        ok: true,
+        text: `${cosmetic.name} has been ${nextArchive ? 'archived' : 'restored'}.`,
+      });
+      await loadCosmetics();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReplaceTexture = async (cosmetic: StoreCosmeticDto, file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    onFeedback(null);
+    try {
+      const dataUri = await readImageFileAsDataUri(file);
+      const res = await mapleApiRequest<{cosmetic?: StoreCosmeticDto}>(
+        `/api/v1/staff/cosmetics/${encodeURIComponent(cosmetic.id)}/texture`,
+        {
+          method: 'POST',
+          body: JSON.stringify({textureIndex: 0, name: file.name, dataUri}),
+        },
+      );
+      if (!res.ok) {
+        onFeedback({ok: false, text: res.data.error ?? 'Could not update texture image.'});
+        return;
+      }
+      onFeedback({ok: true, text: `Updated texture for ${cosmetic.name}.`});
+      await loadCosmetics();
+    } catch {
+      onFeedback({ok: false, text: 'Could not read texture image file.'});
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReplacePreview = async (cosmetic: StoreCosmeticDto, file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    onFeedback(null);
+    try {
+      const dataUri = await readImageFileAsDataUri(file);
+      const res = await mapleApiRequest<{cosmetic?: StoreCosmeticDto}>(
+        `/api/v1/staff/cosmetics/${encodeURIComponent(cosmetic.id)}/preview`,
+        {
+          method: 'POST',
+          body: JSON.stringify({dataUri}),
+        },
+      );
+      if (!res.ok) {
+        onFeedback({ok: false, text: res.data.error ?? 'Could not update preview image.'});
+        return;
+      }
+      onFeedback({ok: true, text: `Updated custom preview image for ${cosmetic.name}.`});
+      await loadCosmetics();
+    } catch {
+      onFeedback({ok: false, text: 'Could not read preview image file.'});
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleDelete = async (cosmetic: StoreCosmeticDto) => {
     setBusy(true);
     onFeedback(null);
@@ -285,11 +405,60 @@ export function StaffCosmeticsSection({
     }
   };
 
+  const handleSaveBundle = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!isAdmin) return;
+    setBusy(true);
+    onFeedback(null);
+    try {
+      const usdNum = bundleUsdInput.trim() ? Number(bundleUsdInput.trim()) : null;
+      const priceUsdCents =
+        usdNum !== null && Number.isFinite(usdNum) && usdNum >= 0
+          ? Math.round(usdNum * 100)
+          : null;
+      const res = await mapleApiRequest<{bundle?: StoreCosmeticBundleItem}>(
+        '/api/v1/staff/cosmetic-bundles',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            id: bundleIdInput.trim() || undefined,
+            name: bundleNameInput.trim(),
+            description: bundleDescInput.trim(),
+            tebexPackageId: bundleTebexInput.trim() || null,
+            priceShards: Math.max(0, Math.round(Number(bundleShardsInput) || 0)),
+            priceUsdCents,
+            cosmeticIds: bundleCosmeticIds,
+            isActive: bundleActiveInput,
+          }),
+        },
+      );
+      if (!res.ok || !res.data.bundle) {
+        onFeedback({ok: false, text: res.data.error ?? 'Could not save cosmetic bundle.'});
+        return;
+      }
+      onFeedback({ok: true, text: `Saved cosmetic bundle ${res.data.bundle.name}.`});
+      setShowBundleForm(false);
+      setBundleIdInput('');
+      setBundleNameInput('');
+      setBundleDescInput('');
+      setBundleCosmeticIds([]);
+      await loadCosmetics();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const visibleCosmetics = cosmetics.filter((c) => {
+    if (archiveFilter === 'active') return !c.isArchived;
+    if (archiveFilter === 'archived') return Boolean(c.isArchived);
+    return true;
+  });
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E25303]/25 bg-white/95 p-4 dark:border-white/12 dark:bg-[#2E1001]/90">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E25303]/25 bg-white/95 p-4 dark:border-white/12 dark:bg-[#19191D]/90">
         <div className="flex items-start gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#FFF3EC] text-[#E25303] dark:bg-[#160701] dark:text-[#F09A5A]">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#FFF3EC] text-[#E25303] dark:bg-[#141416] dark:text-[#F09A5A]">
             <Sparkles className="h-4 w-4" aria-hidden="true" />
           </div>
           <div>
@@ -301,18 +470,18 @@ export function StaffCosmeticsSection({
                 className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
                   cosmeticsSectionEnabled
                     ? 'bg-emerald-600/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
-                    : 'bg-slate-200 text-slate-700 dark:bg-white/10 dark:text-[#C99B83]'
+                    : 'bg-slate-200 text-slate-700 dark:bg-white/10 dark:text-[#A5A09B]'
                 }`}
               >
                 {cosmeticsSectionEnabled ? 'Active in Store' : 'Hidden'}
               </span>
               {cosmeticsSectionIsBeta && (
-                <span className="rounded-md border border-[#E25303]/30 bg-[#FFF3EC] px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[#C74602] dark:border-[#F09A5A]/35 dark:bg-[#160701] dark:text-[#F09A5A]">
+                <span className="rounded-md border border-[#E25303]/30 bg-[#FFF3EC] px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[#C74602] dark:border-[#F09A5A]/35 dark:bg-[#141416] dark:text-[#F09A5A]">
                   Beta
                 </span>
               )}
             </div>
-            <p className="mt-0.5 text-[11px] text-slate-600 dark:text-[#E8C5B3]">
+            <p className="mt-0.5 text-[11px] text-slate-600 dark:text-[#A5A09B]">
               {cosmeticsSectionEnabled
                 ? 'Published cosmetics below appear directly inside /store for players.'
                 : 'Store cosmetics are currently hidden from visitors.'}
@@ -325,7 +494,7 @@ export function StaffCosmeticsSection({
             <button
               type="button"
               onClick={onOpenFeaturesTab}
-              className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#160701] dark:text-[#F4D9CA]"
+              className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]"
             >
               Sections &amp; Beta
             </button>
@@ -357,45 +526,58 @@ export function StaffCosmeticsSection({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-display text-base font-extrabold text-slate-950 dark:text-white">
-            Store Cosmetics
+            Store Cosmetics (.bbmodel Pipeline)
           </h2>
-          <p className="text-xs text-slate-600 dark:text-[#E8C5B3]">
-            Upload cosmetic <code className="font-mono">.bbmodel</code> assets, preview their real
-            colors live, and set the Maple Leaf&apos;s price &amp; description shown in the Store.
+          <p className="text-xs text-slate-600 dark:text-[#A5A09B]">
+            Upload <code className="font-mono">.bbmodel</code> assets, replace textures or preview thumbnails,
+            archive items, and set Maple Leaf&apos;s or USD prices.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            if (showForm) {
-              setShowForm(false);
-              resetForm();
-            } else {
-              resetForm();
-              setShowForm(true);
-            }
-          }}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-white dark:text-black"
-        >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{showForm ? 'Cancel' : 'Upload Cosmetic'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={archiveFilter}
+            onChange={(e) => setArchiveFilter(e.target.value as 'all' | 'active' | 'archived')}
+            aria-label="Filter cosmetics by archive status"
+            className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
+          >
+            <option value="all">All Cosmetics</option>
+            <option value="active">Active Only</option>
+            <option value="archived">Archived Only</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (showForm) {
+                setShowForm(false);
+                resetForm();
+              } else {
+                resetForm();
+                setShowForm(true);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-white dark:text-black"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{showForm ? 'Cancel' : 'Upload Cosmetic'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Upload / Edit .bbmodel Form */}
       {showForm && (
         <form
           onSubmit={(e) => void handleSubmit(e)}
-          className="grid grid-cols-1 gap-5 rounded-xl border border-[#E25303]/30 bg-white p-5 lg:grid-cols-12 dark:border-white/15 dark:bg-[#2E1001]"
+          className="grid grid-cols-1 gap-5 rounded-xl border border-[#E25303]/30 bg-white p-5 lg:grid-cols-12 dark:border-white/15 dark:bg-[#19191D]"
         >
           <div className="space-y-3 lg:col-span-5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wide text-[#E25303] dark:text-[#FFB58A]">
+              <span className="text-xs font-bold uppercase tracking-wide text-[#E25303] dark:text-[#F09A5A]">
                 Cosmetic Preview
               </span>
               {bbmodelFilename && (
-                <span className="font-mono text-[11px] text-slate-500 dark:text-[#C99B83]">
+                <span className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
                   {bbmodelFilename}
                 </span>
               )}
@@ -415,7 +597,7 @@ export function StaffCosmeticsSection({
               }}
               className={`overflow-hidden rounded-xl border transition-colors ${
                 dragActive
-                  ? 'border-[#E25303] bg-slate-200 dark:border-[#FFB58A] dark:bg-[#24242b]'
+                  ? 'border-[#E25303] bg-slate-200 dark:border-[#F09A5A] dark:bg-[#24242b]'
                   : 'border-slate-900/10 bg-gradient-to-b from-slate-100 to-slate-200 dark:border-white/12 dark:from-[#1f1f24] dark:to-[#131317]'
               }`}
             >
@@ -442,19 +624,38 @@ export function StaffCosmeticsSection({
               )}
             </div>
 
-            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[#E25303]/45 bg-[#FFF7F2] px-4 py-2.5 text-xs font-bold text-[#E25303] transition-colors hover:bg-[#FFEFE5] dark:border-[#FF8A47]/45 dark:bg-[#190903] dark:text-[#FFB58A]">
-              <Upload className="h-4 w-4" aria-hidden="true" />
-              <span>{parsedModel ? 'Replace .bbmodel File' : 'Choose .bbmodel File'}</span>
-              <input
-                type="file"
-                accept=".bbmodel,.json,application/json,text/plain"
-                onChange={(e) => {
-                  void handleBbmodelFile(e.target.files?.[0]);
-                  e.target.value = '';
-                }}
-                className="sr-only"
-              />
-            </label>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#E25303]/45 bg-[#FFF7F2] px-3 py-2 text-xs font-bold text-[#E25303] transition-colors hover:bg-[#FFEFE5] dark:border-[#F09A5A]/45 dark:bg-[#141416] dark:text-[#F09A5A]">
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{parsedModel ? 'Replace .bbmodel' : 'Choose .bbmodel'}</span>
+                <input
+                  type="file"
+                  accept=".bbmodel,.json,application/json,text/plain"
+                  onChange={(e) => {
+                    void handleBbmodelFile(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                  className="sr-only"
+                />
+              </label>
+
+              <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]">
+                <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{previewDataInput ? 'Preview Selected' : 'Store Thumbnail'}</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      void readImageFileAsDataUri(file).then(setPreviewDataInput);
+                    }
+                    e.target.value = '';
+                  }}
+                  className="sr-only"
+                />
+              </label>
+            </div>
 
             {modelSummary && (
               <p className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
@@ -490,7 +691,7 @@ export function StaffCosmeticsSection({
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
                   Cosmetic Name
                 </label>
                 <input
@@ -498,18 +699,18 @@ export function StaffCosmeticsSection({
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
                   placeholder="Cosmetic display name"
-                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
                   Category
                 </label>
                 <select
                   value={categoryInput}
                   onChange={(e) => setCategoryInput(e.target.value as CosmeticCategory)}
-                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                 >
                   {(Object.keys(COSMETIC_CATEGORY_LABELS) as CosmeticCategory[]).map((cat) => (
                     <option key={cat} value={cat}>
@@ -520,7 +721,7 @@ export function StaffCosmeticsSection({
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
                   Price (Maple Leaf&apos;s)
                 </label>
                 <input
@@ -529,12 +730,12 @@ export function StaffCosmeticsSection({
                   min={0}
                   value={priceShardsInput}
                   onChange={(e) => setPriceShardsInput(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
                   Optional Reference Price (USD $)
                 </label>
                 <input
@@ -544,38 +745,37 @@ export function StaffCosmeticsSection({
                   value={priceUsdInput}
                   onChange={(e) => setPriceUsdInput(e.target.value)}
                   placeholder="Optional (e.g. 9.99)"
-                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
                   Compatibility
                 </label>
                 <input
                   value={compatibilityInput}
                   onChange={(e) => setCompatibilityInput(e.target.value)}
                   placeholder="1.8.9 – 1.21.4+"
-                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
-                  Display Order
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
+                  Tebex Package ID (Optional)
                 </label>
                 <input
-                  type="number"
-                  min={0}
-                  value={sortOrderInput}
-                  onChange={(e) => setSortOrderInput(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                  value={tebexIdInput}
+                  onChange={(e) => setTebexIdInput(e.target.value)}
+                  placeholder="Optional Tebex ID"
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
+              <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
                 Store Description
               </label>
               <textarea
@@ -584,12 +784,12 @@ export function StaffCosmeticsSection({
                 value={descriptionInput}
                 onChange={(e) => setDescriptionInput(e.target.value)}
                 placeholder="Describe this cosmetic, its animations, and visual style for players..."
-                className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
+                className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
               />
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
                 <input
                   type="checkbox"
                   checked={isPublishedInput}
@@ -616,19 +816,19 @@ export function StaffCosmeticsSection({
 
       {/* Cosmetics Catalog List */}
       {loading ? (
-        <div className="rounded-xl border border-slate-900/10 bg-white/95 p-8 text-center text-xs text-slate-500 dark:border-white/12 dark:bg-[#2E1001]/90 dark:text-[#C99B83]">
+        <div className="rounded-xl border border-slate-900/10 bg-white/95 p-8 text-center text-xs text-slate-500 dark:border-white/12 dark:bg-[#19191D]/90 dark:text-[#A5A09B]">
           Loading store cosmetics…
         </div>
-      ) : cosmetics.length === 0 ? (
-        <div className="rounded-xl border border-slate-900/10 bg-white/95 p-8 text-center text-xs text-slate-500 dark:border-white/12 dark:bg-[#2E1001]/90 dark:text-[#C99B83]">
-          No cosmetics uploaded yet. Click &ldquo;Upload Cosmetic&rdquo; to add one.
+      ) : visibleCosmetics.length === 0 ? (
+        <div className="rounded-xl border border-slate-900/10 bg-white/95 p-8 text-center text-xs text-slate-500 dark:border-white/12 dark:bg-[#19191D]/90 dark:text-[#A5A09B]">
+          No cosmetics in this view yet. Click &ldquo;Upload Cosmetic&rdquo; to add one.
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {cosmetics.map((cos) => (
+          {visibleCosmetics.map((cos) => (
             <div
               key={cos.id}
-              className="flex flex-col justify-between overflow-hidden rounded-xl border border-slate-900/10 bg-white/95 dark:border-white/12 dark:bg-[#2E1001]/90"
+              className="flex flex-col justify-between overflow-hidden rounded-xl border border-slate-900/10 bg-white/95 dark:border-white/12 dark:bg-[#19191D]/90"
             >
               <div>
                 <div className="relative border-b border-slate-900/10 bg-gradient-to-b from-slate-100 to-slate-200 dark:border-white/10 dark:from-[#1f1f24] dark:to-[#131317]">
@@ -641,12 +841,16 @@ export function StaffCosmeticsSection({
                   />
                   <span
                     className={`absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
-                      cos.isPublished
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-slate-700 text-white'
+                      cos.isArchived
+                        ? 'bg-amber-600 text-white'
+                        : cos.isPublished
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-700 text-white'
                     }`}
                   >
-                    {cos.isPublished ? (
+                    {cos.isArchived ? (
+                      <span>Archived</span>
+                    ) : cos.isPublished ? (
                       <>
                         <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                         <span>Live</span>
@@ -660,7 +864,7 @@ export function StaffCosmeticsSection({
                 <div className="p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wide text-[#E25303] dark:text-[#FFB58A]">
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-[#E25303] dark:text-[#F09A5A]">
                         {COSMETIC_CATEGORY_LABELS[cos.category]}
                       </p>
                       <h3 className="font-display text-sm font-extrabold text-slate-950 dark:text-white">
@@ -673,60 +877,281 @@ export function StaffCosmeticsSection({
                     </span>
                   </div>
 
-                  <p className="mt-1.5 line-clamp-2 text-xs text-slate-600 dark:text-[#E8C5B3]">
+                  <p className="mt-1.5 line-clamp-2 text-xs text-slate-600 dark:text-[#A5A09B]">
                     {cos.description}
                   </p>
-                  <p className="mt-2 font-mono text-[10px] text-slate-500 dark:text-[#C99B83]">
-                    {cos.bbmodelFilename} · {cos.cubeCount} cubes
+                  <p className="mt-2 font-mono text-[10px] text-slate-500 dark:text-[#A5A09B]">
+                    {cos.bbmodelFilename} · {cos.cubeCount} elements · {cos.textureCount} textures
                   </p>
+                  {cos.compatibilityWarnings && cos.compatibilityWarnings.length > 0 && (
+                    <div
+                      title={cos.compatibilityWarnings.map((w) => w.message).join(' | ')}
+                      className="mt-2 inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                    >
+                      <AlertTriangle className="h-3 w-3" />
+                      <span>
+                        {cos.compatibilityWarnings.length} model notice
+                        {cos.compatibilityWarnings.length === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 border-t border-slate-900/10 px-4 py-2.5 dark:border-white/10">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleTogglePublished(cos)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#160701] dark:text-[#F4D9CA]"
-                >
-                  {cos.isPublished ? (
-                    <>
-                      <EyeOff className="h-3 w-3" />
-                      <span>Hide</span>
-                    </>
-                  ) : (
-                    <>
-                      <Eye className="h-3 w-3" />
-                      <span>Publish</span>
-                    </>
-                  )}
-                </button>
+              <div className="space-y-2 border-t border-slate-900/10 px-4 py-2.5 dark:border-white/10">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleTogglePublished(cos)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-900/12 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]"
+                  >
+                    {cos.isPublished ? (
+                      <>
+                        <EyeOff className="h-3 w-3" />
+                        <span>Hide</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-3 w-3" />
+                        <span>Publish</span>
+                      </>
+                    )}
+                  </button>
 
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => startEdit(cos)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-900/12 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-[#E25303] dark:border-white/15 dark:bg-[#240B03] dark:text-white"
-                  >
-                    <Edit3 className="h-3 w-3" />
-                    <span>Edit</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-label={`Delete ${cos.name}`}
-                    onClick={() => void handleDelete(cos)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => startEdit(cos)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-900/12 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-[#E25303] dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                    >
+                      <Edit3 className="h-3 w-3" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleToggleArchived(cos)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-900/12 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]"
+                    >
+                      {cos.isArchived ? (
+                        <>
+                          <ArchiveRestore className="h-3 w-3" />
+                          <span>Restore</span>
+                        </>
+                      ) : (
+                        <>
+                          <Archive className="h-3 w-3" />
+                          <span>Archive</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label={`Delete ${cos.name}`}
+                      onClick={() => void handleDelete(cos)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-50 px-2 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 text-[10px]">
+                  <label className="cursor-pointer rounded border border-slate-900/12 bg-slate-50 px-2 py-0.5 font-semibold text-slate-600 hover:text-slate-950 dark:border-white/12 dark:bg-[#141416] dark:text-[#A5A09B] dark:hover:text-white">
+                    Replace Texture
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="sr-only"
+                      onChange={(e) => {
+                        void handleReplaceTexture(cos, e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  <label className="cursor-pointer rounded border border-slate-900/12 bg-slate-50 px-2 py-0.5 font-semibold text-slate-600 hover:text-slate-950 dark:border-white/12 dark:bg-[#141416] dark:text-[#A5A09B] dark:hover:text-white">
+                    Upload Thumbnail
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="sr-only"
+                      onChange={(e) => {
+                        void handleReplacePreview(cos, e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
                 </div>
               </div>
             </div>
           ))}
         </div>
       )}
+
+      {/* Cosmetic Bundles Section */}
+      <div className="rounded-xl border border-slate-900/10 bg-white/95 p-5 dark:border-white/12 dark:bg-[#19191D]/90">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Layers className="h-4 w-4 text-[#E25303]" />
+            <div>
+              <h3 className="font-display text-sm font-bold text-slate-950 dark:text-white">
+                Cosmetic Bundles
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                Group multiple cosmetics into a single store bundle.
+              </p>
+            </div>
+          </div>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowBundleForm((p) => !p)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{showBundleForm ? 'Cancel' : 'New Bundle'}</span>
+            </button>
+          )}
+        </div>
+
+        {showBundleForm && isAdmin && (
+          <form onSubmit={(e) => void handleSaveBundle(e)} className="mt-4 space-y-3 border-t border-slate-900/10 pt-4 dark:border-white/10">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <input
+                required
+                value={bundleNameInput}
+                onChange={(e) => setBundleNameInput(e.target.value)}
+                placeholder="Bundle display name"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+              />
+              <input
+                type="number"
+                min={0}
+                value={bundleShardsInput}
+                onChange={(e) => setBundleShardsInput(e.target.value)}
+                placeholder="Price (Maple Leaf's)"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+              />
+              <input
+                type="number"
+                step="0.01"
+                min={0}
+                value={bundleUsdInput}
+                onChange={(e) => setBundleUsdInput(e.target.value)}
+                placeholder="Optional USD ($)"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+              />
+              <input
+                value={bundleTebexInput}
+                onChange={(e) => setBundleTebexInput(e.target.value)}
+                placeholder="Optional Tebex Package ID"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+              />
+              <input
+                value={bundleIdInput}
+                onChange={(e) => setBundleIdInput(e.target.value)}
+                placeholder="Optional Bundle ID slug"
+                className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+              />
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                <input
+                  type="checkbox"
+                  checked={bundleActiveInput}
+                  onChange={(e) => setBundleActiveInput(e.target.checked)}
+                />
+                <span>Active in Store</span>
+              </label>
+            </div>
+            <textarea
+              rows={2}
+              value={bundleDescInput}
+              onChange={(e) => setBundleDescInput(e.target.value)}
+              placeholder="Bundle description..."
+              className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+            />
+            <div>
+              <p className="text-[11px] font-semibold uppercase text-slate-500 dark:text-[#A5A09B]">
+                Included Cosmetics
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                {cosmetics.map((c) => {
+                  const checked = bundleCosmeticIds.includes(c.id);
+                  return (
+                    <label
+                      key={c.id}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1 text-xs dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setBundleCosmeticIds((prev) =>
+                            checked ? prev.filter((id) => id !== c.id) : [...prev, c.id],
+                          )
+                        }
+                      />
+                      <span>{c.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded-lg bg-[#E25303] px-4 py-2 text-xs font-bold text-white hover:bg-[#C74602] dark:bg-white dark:text-black"
+            >
+              Save Cosmetic Bundle
+            </button>
+          </form>
+        )}
+
+        {bundles.length === 0 ? (
+          <p className="mt-3 text-xs text-slate-500 dark:text-[#A5A09B]">
+            No cosmetic bundles configured yet.
+          </p>
+        ) : (
+          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+            {bundles.map((b) => (
+              <div
+                key={b.id}
+                className="flex items-start justify-between gap-2 rounded-lg border border-slate-900/10 bg-slate-50 p-3 text-xs dark:border-white/10 dark:bg-[#141416]"
+              >
+                <div>
+                  <p className="font-bold text-slate-950 dark:text-white">{b.name}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-600 dark:text-[#A5A09B]">
+                    {b.cosmeticIds.length} cosmetic{b.cosmeticIds.length === 1 ? '' : 's'} ·{' '}
+                    {b.priceShards.toLocaleString()} Maple Leaf&apos;s
+                    {b.priceUsdCents ? ` / $${(b.priceUsdCents / 100).toFixed(2)}` : ''}
+                  </p>
+                </div>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBundleIdInput(b.id);
+                      setBundleNameInput(b.name);
+                      setBundleDescInput(b.description);
+                      setBundleShardsInput(String(b.priceShards));
+                      setBundleUsdInput(b.priceUsdCents ? (b.priceUsdCents / 100).toFixed(2) : '');
+                      setBundleTebexInput(b.tebexPackageId ?? '');
+                      setBundleCosmeticIds(b.cosmeticIds);
+                      setBundleActiveInput(b.isActive);
+                      setShowBundleForm(true);
+                    }}
+                    className="rounded border border-slate-900/12 bg-white px-2 py-1 text-[10px] font-semibold text-slate-700 dark:border-white/15 dark:bg-[#202024] dark:text-white"
+                  >
+                    Edit
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -25,6 +25,11 @@ import {
   verifyEmailToken,
 } from '../services/accountRepo.ts';
 import type {AccountView} from '../services/accountRepo.ts';
+import {
+  equipBadgeForMinecraftUuid,
+  resolveBadgesForMinecraftUuid,
+  unequipBadgeForMinecraftUuid,
+} from '../services/badgesRepo.ts';
 import {getStoreCatalogCapabilities} from '../services/tebexService.ts';
 import {resolveAssetBaseUrl} from '../services/cosmeticAssets.ts';
 import {removeMapleDiscordRoles, syncMapleDiscordRoles} from '../services/discordOAuth.ts';
@@ -745,6 +750,132 @@ export function registerAuthAndAccountRoutes(
       } catch (error) {
         console.error('Cosmetic equip error:', error);
         res.status(500).json({error: 'Unable to update cosmetic equip state.'});
+      }
+    },
+  );
+
+  app.get('/api/v1/account/badges', requireSession, async (req: AuthedRequest, res: Response) => {
+    try {
+      const account = req.mapleSession!.account;
+      const mcUuid =
+        account.linkedMinecraft?.ownershipVerifiedViaMicrosoft && account.linkedMinecraft.minecraftUuid
+          ? account.linkedMinecraft.minecraftUuid
+          : null;
+      const badges = mcUuid ? await resolveBadgesForMinecraftUuid(db, mcUuid) : [];
+      res.json({
+        badges,
+        equippedBadge: badges.find((b) => b.equipped) ?? null,
+      });
+    } catch (error) {
+      console.error('Account badges list error:', error);
+      res.status(500).json({error: 'Unable to load account badges.'});
+    }
+  });
+
+  const handleAccountBadgeEquip = async (req: AuthedRequest, res: Response): Promise<void> => {
+    try {
+      const account = req.mapleSession!.account;
+      if (!account.linkedMinecraft?.ownershipVerifiedViaMicrosoft) {
+        res.status(403).json({
+          error: 'Link and verify a Minecraft: Java Edition account before managing badges.',
+        });
+        return;
+      }
+      const body = (req.body ?? {}) as {badgeId?: unknown; equipped?: unknown};
+      const badgeId = typeof body.badgeId === 'string' ? body.badgeId.trim() : '';
+      if (body.equipped === false) {
+        const unequipRes = await unequipBadgeForMinecraftUuid(db, {
+          minecraftUuid: account.linkedMinecraft.minecraftUuid,
+          actorUserId: account.id,
+          actorHandle: account.handle,
+        });
+        if (!unequipRes.ok) {
+          res.status(unequipRes.status).json({error: unequipRes.error});
+          return;
+        }
+        const refreshed = await resolveSession(
+          db,
+          req.cookies?.[SESSION_COOKIE_NAME] as string | undefined,
+          {assetBaseUrl: resolveAssetBaseUrl(config)},
+        );
+        res.json({
+          ok: true,
+          equippedBadge: null,
+          badges: unequipRes.badges,
+          account: refreshed?.account ?? account,
+        });
+        return;
+      }
+      if (!badgeId) {
+        res.status(400).json({error: 'badgeId is required.'});
+        return;
+      }
+      const equipRes = await equipBadgeForMinecraftUuid(db, {
+        minecraftUuid: account.linkedMinecraft.minecraftUuid,
+        badgeId,
+        actorUserId: account.id,
+        actorHandle: account.handle,
+      });
+      if (!equipRes.ok) {
+        res.status(equipRes.status).json({error: equipRes.error, code: equipRes.code});
+        return;
+      }
+      const refreshed = await resolveSession(
+        db,
+        req.cookies?.[SESSION_COOKIE_NAME] as string | undefined,
+        {assetBaseUrl: resolveAssetBaseUrl(config)},
+      );
+      res.json({
+        ok: true,
+        equippedBadge: equipRes.equippedBadge,
+        badges: equipRes.badges,
+        account: refreshed?.account ?? account,
+      });
+    } catch (error) {
+      console.error('Account badge equip error:', error);
+      res.status(500).json({error: 'Unable to update equipped badge.'});
+    }
+  };
+
+  app.post('/api/v1/account/badges/equip', csrfMiddleware, requireSession, handleAccountBadgeEquip);
+  app.patch('/api/v1/account/badges/equip', csrfMiddleware, requireSession, handleAccountBadgeEquip);
+
+  app.post(
+    '/api/v1/account/badges/unequip',
+    csrfMiddleware,
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const account = req.mapleSession!.account;
+        if (!account.linkedMinecraft?.ownershipVerifiedViaMicrosoft) {
+          res.status(403).json({
+            error: 'Link and verify a Minecraft: Java Edition account before managing badges.',
+          });
+          return;
+        }
+        const unequipRes = await unequipBadgeForMinecraftUuid(db, {
+          minecraftUuid: account.linkedMinecraft.minecraftUuid,
+          actorUserId: account.id,
+          actorHandle: account.handle,
+        });
+        if (!unequipRes.ok) {
+          res.status(unequipRes.status).json({error: unequipRes.error});
+          return;
+        }
+        const refreshed = await resolveSession(
+          db,
+          req.cookies?.[SESSION_COOKIE_NAME] as string | undefined,
+          {assetBaseUrl: resolveAssetBaseUrl(config)},
+        );
+        res.json({
+          ok: true,
+          equippedBadge: null,
+          badges: unequipRes.badges,
+          account: refreshed?.account ?? account,
+        });
+      } catch (error) {
+        console.error('Account badge unequip error:', error);
+        res.status(500).json({error: 'Unable to unequip badge.'});
       }
     },
   );
