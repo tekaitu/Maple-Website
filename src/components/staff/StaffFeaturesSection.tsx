@@ -1,14 +1,17 @@
-import {FormEvent, useCallback, useEffect, useMemo, useState} from 'react';
+import {FormEvent, useCallback, useEffect, useState} from 'react';
 import {
   CheckSquare,
+  Edit3,
   Eye,
   EyeOff,
-  Layers,
   Plus,
+  RefreshCw,
   Search,
+  ShieldAlert,
   Sparkles,
-  Tag,
+  Square,
   Trash2,
+  X,
 } from 'lucide-react';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
 import type {
@@ -22,27 +25,32 @@ interface StaffFeaturesSectionProps {
   onFeedback: (feedback: {ok: boolean; text: string} | null) => void;
 }
 
-type KindFilter = 'all' | FeatureFlagKind;
-
 export function StaffFeaturesSection({actorRole, onFeedback}: StaffFeaturesSectionProps) {
   const {refreshSession} = usePlatform();
   const [features, setFeatures] = useState<PlatformFeatureFlagDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
-  const [kindFilter, setKindFilter] = useState<KindFilter>('all');
+  const [kindFilter, setKindFilter] = useState<'all' | FeatureFlagKind>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
 
-  const [kindInput, setKindInput] = useState<FeatureFlagKind>('section');
+  // Create / Edit modal state
+  const [showForm, setShowForm] = useState(false);
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [keyInput, setKeyInput] = useState('');
   const [labelInput, setLabelInput] = useState('');
-  const [targetPathInput, setTargetPathInput] = useState('/store');
+  const [buttonLabelInput, setButtonLabelInput] = useState('');
   const [descriptionInput, setDescriptionInput] = useState('');
+  const [targetPathInput, setTargetPathInput] = useState('/store');
+  const [kindInput, setKindInput] = useState<FeatureFlagKind>('section');
+  const [sortOrderInput, setSortOrderInput] = useState('50');
   const [isBetaInput, setIsBetaInput] = useState(true);
-  const [isEnabledInput, setIsEnabledInput] = useState(true);
+  const [isEnabledInput, setIsEnabledInput] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  const canManageFeatures = actorRole === 'admin' || actorRole === 'staff';
+  const canEdit = actorRole === 'admin' || actorRole === 'staff';
 
   const loadFeatures = useCallback(async () => {
     setLoading(true);
@@ -52,128 +60,139 @@ export function StaffFeaturesSection({actorRole, onFeedback}: StaffFeaturesSecti
       );
       if (res.ok && Array.isArray(res.data.features)) {
         setFeatures(res.data.features);
+      } else {
+        onFeedback({
+          ok: false,
+          text: res.data.error ?? 'Unable to load website sections and feature flags.',
+        });
       }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onFeedback]);
 
   useEffect(() => {
     void loadFeatures();
   }, [loadFeatures]);
 
-  const filteredFeatures = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return features.filter((flag) => {
-      if (kindFilter !== 'all' && flag.kind !== kindFilter) return false;
-      if (!q) return true;
-      return (
-        flag.label.toLowerCase().includes(q) ||
-        flag.description.toLowerCase().includes(q) ||
-        flag.targetPath.toLowerCase().includes(q) ||
-        flag.key.toLowerCase().includes(q)
-      );
-    });
-  }, [features, kindFilter, searchQuery]);
-
-  const sectionFlags = useMemo(
-    () => filteredFeatures.filter((f) => f.kind === 'section'),
-    [filteredFeatures],
-  );
-
-  const featureFlags = useMemo(
-    () => filteredFeatures.filter((f) => f.kind === 'feature'),
-    [filteredFeatures],
-  );
-
-  const betaCount = useMemo(() => features.filter((f) => f.isBeta).length, [features]);
-  const activeCount = useMemo(() => features.filter((f) => f.isEnabled).length, [features]);
-
-  const selectedSet = useMemo(() => new Set(selectedKeys), [selectedKeys]);
-  const allVisibleSelected =
-    filteredFeatures.length > 0 && filteredFeatures.every((f) => selectedSet.has(f.key));
-
-  const toggleSelectKey = (key: string) => {
-    setSelectedKeys((prev) =>
-      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
-    );
+  const resetForm = () => {
+    setEditingKey(null);
+    setKeyInput('');
+    setLabelInput('');
+    setButtonLabelInput('');
+    setDescriptionInput('');
+    setTargetPathInput('/store');
+    setKindInput('section');
+    setSortOrderInput('50');
+    setIsBetaInput(true);
+    setIsEnabledInput(false);
   };
 
-  const toggleSelectAllVisible = () => {
-    if (allVisibleSelected) {
-      const visible = new Set(filteredFeatures.map((f) => f.key));
-      setSelectedKeys((prev) => prev.filter((k) => !visible.has(k)));
-    } else {
-      const merged = new Set(selectedKeys);
-      for (const flag of filteredFeatures) merged.add(flag.key);
-      setSelectedKeys(Array.from(merged));
-    }
+  const startCreate = () => {
+    resetForm();
+    setShowForm(true);
   };
 
-  const handleToggleEnabled = async (flag: PlatformFeatureFlagDto) => {
-    if (!canManageFeatures) return;
-    setBusyKey(flag.key);
+  const startEdit = (flag: PlatformFeatureFlagDto) => {
+    setEditingKey(flag.key);
+    setKeyInput(flag.key);
+    setLabelInput(flag.label);
+    setButtonLabelInput(flag.buttonLabel);
+    setDescriptionInput(flag.description);
+    setTargetPathInput(flag.targetPath);
+    setKindInput(flag.kind);
+    setSortOrderInput(String(flag.sortOrder));
+    setIsBetaInput(flag.isBeta);
+    setIsEnabledInput(flag.isEnabled);
+    setShowForm(true);
+  };
+
+  const handleSubmitForm = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!canEdit) return;
+    setSubmitting(true);
     onFeedback(null);
     try {
-      const nextEnabled = !flag.isEnabled;
-      const res = await mapleApiRequest<{feature?: PlatformFeatureFlagDto}>(
-        `/api/v1/staff/features/${encodeURIComponent(flag.key)}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({isEnabled: nextEnabled}),
-        },
-      );
+      const sortOrderNum = Number.parseInt(sortOrderInput, 10);
+      const payload = {
+        ...(editingKey ? {} : {key: keyInput.trim() || undefined}),
+        label: labelInput.trim(),
+        buttonLabel: buttonLabelInput.trim() || labelInput.trim(),
+        description: descriptionInput.trim(),
+        targetPath: targetPathInput.trim() || '/store',
+        kind: kindInput,
+        sortOrder: Number.isFinite(sortOrderNum) ? sortOrderNum : 50,
+        isBeta: isBetaInput,
+        isEnabled: isEnabledInput,
+      };
+
+      const res = editingKey
+        ? await mapleApiRequest<{feature?: PlatformFeatureFlagDto}>(
+            `/api/v1/staff/features/${encodeURIComponent(editingKey)}`,
+            {method: 'PATCH', body: JSON.stringify(payload)},
+          )
+        : await mapleApiRequest<{feature?: PlatformFeatureFlagDto}>('/api/v1/staff/features', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+
       if (!res.ok || !res.data.feature) {
         onFeedback({
           ok: false,
-          text: res.data.error ?? `Unable to update ${flag.label}.`,
+          text: res.data.error ?? 'Could not save feature flag.',
         });
         return;
       }
-      await Promise.all([loadFeatures(), refreshSession()]);
+
       onFeedback({
         ok: true,
-        text: nextEnabled
-          ? `${res.data.feature.label} is now visible across the website.`
-          : `${res.data.feature.label} is now hidden from the public website.`,
+        text: editingKey
+          ? `Updated "${res.data.feature.label}".`
+          : `Created feature flag "${res.data.feature.label}".`,
       });
+      setShowForm(false);
+      resetForm();
+      await Promise.all([loadFeatures(), refreshSession()]);
     } finally {
-      setBusyKey(null);
+      setSubmitting(false);
     }
   };
 
-  const handleToggleBetaBadge = async (flag: PlatformFeatureFlagDto) => {
-    if (!canManageFeatures) return;
+  const handlePatchFlag = async (
+    flag: PlatformFeatureFlagDto,
+    patch: {isEnabled?: boolean; isBeta?: boolean},
+  ) => {
+    if (!canEdit) return;
     setBusyKey(flag.key);
     onFeedback(null);
     try {
-      const nextBeta = !flag.isBeta;
       const res = await mapleApiRequest<{feature?: PlatformFeatureFlagDto}>(
         `/api/v1/staff/features/${encodeURIComponent(flag.key)}`,
         {
           method: 'PATCH',
-          body: JSON.stringify({isBeta: nextBeta}),
+          body: JSON.stringify(patch),
         },
       );
       if (!res.ok || !res.data.feature) {
-        onFeedback({ok: false, text: res.data.error ?? 'Unable to update Beta label.'});
+        onFeedback({ok: false, text: res.data.error ?? 'Could not update feature state.'});
         return;
       }
-      await Promise.all([loadFeatures(), refreshSession()]);
+      setFeatures((prev) =>
+        prev.map((item) => (item.key === flag.key ? res.data.feature! : item)),
+      );
       onFeedback({
         ok: true,
-        text: nextBeta
-          ? `${res.data.feature.label} is now marked as Beta.`
-          : `Removed Beta badge from ${res.data.feature.label}.`,
+        text: `Updated "${res.data.feature.label}" (${res.data.feature.isEnabled ? 'Enabled' : 'Disabled'}${res.data.feature.isBeta ? ' · Beta' : ''}).`,
       });
+      await refreshSession();
     } finally {
       setBusyKey(null);
     }
   };
 
-  const handleBulkUpdate = async (patch: {isBeta?: boolean; isEnabled?: boolean}) => {
-    if (!canManageFeatures || selectedKeys.length === 0) return;
-    setBusyKey('__bulk__');
+  const handleBulkPatch = async (patch: {isEnabled?: boolean; isBeta?: boolean}) => {
+    if (!canEdit || selectedKeys.length === 0) return;
+    setBulkBusy(true);
     onFeedback(null);
     try {
       const res = await mapleApiRequest<{features?: PlatformFeatureFlagDto[]}>(
@@ -187,215 +206,487 @@ export function StaffFeaturesSection({actorRole, onFeedback}: StaffFeaturesSecti
         onFeedback({ok: false, text: res.data.error ?? 'Bulk update failed.'});
         return;
       }
-      const count = selectedKeys.length;
+      onFeedback({
+        ok: true,
+        text: `Updated ${selectedKeys.length} selected feature flag(s).`,
+      });
       setSelectedKeys([]);
       await Promise.all([loadFeatures(), refreshSession()]);
-      const actionLabel =
-        patch.isBeta === true
-          ? 'marked as Beta'
-          : patch.isBeta === false
-            ? 'cleared from Beta'
-            : patch.isEnabled === true
-              ? 'set Active for visitors'
-              : 'hidden from visitors';
-      onFeedback({
-        ok: true,
-        text: `${count} selected ${count === 1 ? 'item' : 'items'} ${actionLabel}.`,
-      });
     } finally {
-      setBusyKey(null);
+      setBulkBusy(false);
     }
   };
 
-  const handleCreateFeature = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!canManageFeatures) return;
-    setBusyKey('__create__');
-    onFeedback(null);
-    try {
-      const cleanLabel = labelInput.trim();
-      const res = await mapleApiRequest<{feature?: PlatformFeatureFlagDto}>(
-        '/api/v1/staff/features',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            kind: kindInput,
-            label: cleanLabel,
-            buttonLabel: cleanLabel,
-            targetPath: targetPathInput.trim() || '/store',
-            description: descriptionInput.trim(),
-            isBeta: isBetaInput,
-            isEnabled: isEnabledInput,
-          }),
-        },
-      );
-      if (!res.ok || !res.data.feature) {
-        onFeedback({ok: false, text: res.data.error ?? 'Unable to create entry.'});
-        return;
-      }
-      setKindInput('section');
-      setLabelInput('');
-      setTargetPathInput('/store');
-      setDescriptionInput('');
-      setIsBetaInput(true);
-      setIsEnabledInput(true);
-      setShowCreateForm(false);
-      await Promise.all([loadFeatures(), refreshSession()]);
-      onFeedback({
-        ok: true,
-        text: `Added "${res.data.feature.label}" to Sections & Beta.`,
-      });
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleDeleteFeature = async (flag: PlatformFeatureFlagDto) => {
-    if (!canManageFeatures || flag.isSystem) return;
+  const handleDeleteFlag = async (flag: PlatformFeatureFlagDto) => {
+    if (!canEdit || flag.isSystem) return;
     setBusyKey(flag.key);
     onFeedback(null);
     try {
       const res = await mapleApiRequest<{ok?: boolean}>(
         `/api/v1/staff/features/${encodeURIComponent(flag.key)}`,
-        {method: 'DELETE', body: JSON.stringify({})},
+        {method: 'DELETE'},
       );
       if (!res.ok) {
-        onFeedback({ok: false, text: res.data.error ?? 'Unable to delete entry.'});
+        onFeedback({ok: false, text: res.data.error ?? 'Unable to delete feature flag.'});
         return;
       }
       setSelectedKeys((prev) => prev.filter((k) => k !== flag.key));
+      onFeedback({ok: true, text: `Deleted feature flag "${flag.label}".`});
       await Promise.all([loadFeatures(), refreshSession()]);
-      onFeedback({ok: true, text: `Deleted "${flag.label}".`});
     } finally {
       setBusyKey(null);
     }
   };
 
-  const renderGroup = (title: string, subtitle: string, items: PlatformFeatureFlagDto[]) => {
-    if (items.length === 0) return null;
+  const toggleSelectKey = (key: string) => {
+    setSelectedKeys((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
+    );
+  };
+
+  const q = searchQuery.trim().toLowerCase();
+  const visibleFeatures = features.filter((item) => {
+    if (kindFilter !== 'all' && item.kind !== kindFilter) return false;
+    if (!q) return true;
     return (
-      <div className="space-y-2.5">
-        <div className="flex items-baseline justify-between gap-2 px-0.5">
-          <div>
-            <h3 className="font-display text-xs font-extrabold uppercase tracking-[0.14em] text-[#E25303] dark:text-[#F09A5A]">
-              {title}
+      item.key.toLowerCase().includes(q) ||
+      item.label.toLowerCase().includes(q) ||
+      item.description.toLowerCase().includes(q) ||
+      item.targetPath.toLowerCase().includes(q)
+    );
+  });
+
+  const enabledCount = features.filter((f) => f.isEnabled).length;
+  const betaCount = features.filter((f) => f.isBeta).length;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-900/10 bg-white/95 p-5 dark:border-white/12 dark:bg-[#19191D]/90">
+        <div>
+          <h2 className="font-display text-lg font-bold text-slate-950 dark:text-white">
+            Website Sections &amp; Feature Flags
+          </h2>
+          <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
+            Toggle live platform sections, beta tags, and feature flags across Maple Website and
+            Client configuration. {enabledCount} enabled · {betaCount} marked beta ·{' '}
+            {features.length} total.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void loadFeatures()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-[#E25303]/45 dark:border-white/12 dark:bg-[#141416] dark:text-[#D2CCC6]"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>Refresh</span>
+          </button>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={startCreate}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-[#c84702]"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>New Feature Flag</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {!canEdit && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-50/90 p-3.5 text-xs text-amber-950 dark:border-amber-400/30 dark:bg-amber-950/30 dark:text-amber-200">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <p>
+            Moderators have read-only visibility into website feature flags. Staff or Admin access is
+            required to toggle or create flags.
+          </p>
+        </div>
+      )}
+
+      {/* Create / Edit Form */}
+      {showForm && canEdit && (
+        <form
+          onSubmit={handleSubmitForm}
+          className="space-y-4 rounded-xl border border-[#E25303]/30 bg-white p-5 shadow-sm dark:border-[#F09A5A]/30 dark:bg-[#19191D]"
+        >
+          <div className="flex items-center justify-between border-b border-slate-900/10 pb-3 dark:border-white/10">
+            <h3 className="font-display text-base font-bold text-slate-950 dark:text-white">
+              {editingKey ? `Edit Flag: ${editingKey}` : 'Create Section or Feature Flag'}
             </h3>
-            <p className="text-[11px] text-slate-600 dark:text-[#C99B83]">{subtitle}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setShowForm(false);
+                resetForm();
+              }}
+              aria-label="Close feature flag form"
+              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
-          <span className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#C99B83]">
-            {items.length} {items.length === 1 ? 'item' : 'items'}
-          </span>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div>
+              <label
+                htmlFor="feature-flag-label"
+                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
+              >
+                Label *
+              </label>
+              <input
+                id="feature-flag-label"
+                type="text"
+                required
+                minLength={2}
+                maxLength={80}
+                value={labelInput}
+                onChange={(e) => setLabelInput(e.target.value)}
+                placeholder="Cosmetics Showcase"
+                className="w-full rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-900 dark:border-white/12 dark:bg-[#141416] dark:text-white"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="feature-flag-key"
+                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
+              >
+                Key {editingKey ? '(immutable)' : '(optional slug)'}
+              </label>
+              <input
+                id="feature-flag-key"
+                type="text"
+                disabled={Boolean(editingKey)}
+                value={keyInput}
+                onChange={(e) => setKeyInput(e.target.value)}
+                placeholder="auto-generated if blank"
+                className="w-full rounded-lg border border-slate-900/12 bg-white px-3 py-2 font-mono text-xs text-slate-900 disabled:opacity-60 dark:border-white/12 dark:bg-[#141416] dark:text-white"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="feature-flag-kind"
+                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
+              >
+                Kind
+              </label>
+              <select
+                id="feature-flag-kind"
+                value={kindInput}
+                onChange={(e) => setKindInput(e.target.value === 'feature' ? 'feature' : 'section')}
+                className="w-full rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-900 dark:border-white/12 dark:bg-[#141416] dark:text-white"
+              >
+                <option value="section">Website Section</option>
+                <option value="feature">Platform Feature</option>
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="feature-flag-button"
+                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
+              >
+                Button Label
+              </label>
+              <input
+                id="feature-flag-button"
+                type="text"
+                maxLength={48}
+                value={buttonLabelInput}
+                onChange={(e) => setButtonLabelInput(e.target.value)}
+                placeholder="Explore Store"
+                className="w-full rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-900 dark:border-white/12 dark:bg-[#141416] dark:text-white"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="feature-flag-path"
+                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
+              >
+                Target Route Path
+              </label>
+              <input
+                id="feature-flag-path"
+                type="text"
+                value={targetPathInput}
+                onChange={(e) => setTargetPathInput(e.target.value)}
+                placeholder="/store"
+                className="w-full rounded-lg border border-slate-900/12 bg-white px-3 py-2 font-mono text-xs text-slate-900 dark:border-white/12 dark:bg-[#141416] dark:text-white"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="feature-flag-sort"
+                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
+              >
+                Sort Order
+              </label>
+              <input
+                id="feature-flag-sort"
+                type="number"
+                min={0}
+                max={9999}
+                value={sortOrderInput}
+                onChange={(e) => setSortOrderInput(e.target.value)}
+                className="w-full rounded-lg border border-slate-900/12 bg-white px-3 py-2 font-mono text-xs tabular-nums text-slate-900 dark:border-white/12 dark:bg-[#141416] dark:text-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="feature-flag-desc"
+              className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
+            >
+              Description
+            </label>
+            <textarea
+              id="feature-flag-desc"
+              rows={2}
+              maxLength={300}
+              value={descriptionInput}
+              onChange={(e) => setDescriptionInput(e.target.value)}
+              placeholder="Explain what this section or feature controls across the platform."
+              className="w-full rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-900 dark:border-white/12 dark:bg-[#141416] dark:text-white"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-6">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800 dark:text-[#E8E2DC]">
+              <input
+                type="checkbox"
+                checked={isEnabledInput}
+                onChange={(e) => setIsEnabledInput(e.target.checked)}
+                className="h-4 w-4 rounded accent-[#E25303]"
+              />
+              <span>Enabled on Live Site</span>
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800 dark:text-[#E8E2DC]">
+              <input
+                type="checkbox"
+                checked={isBetaInput}
+                onChange={(e) => setIsBetaInput(e.target.checked)}
+                className="h-4 w-4 rounded accent-[#E25303]"
+              />
+              <span>Mark as Beta</span>
+            </label>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setShowForm(false);
+                resetForm();
+              }}
+              className="rounded-lg border border-slate-900/12 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 dark:border-white/12 dark:bg-[#141416] dark:text-[#D2CCC6]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="rounded-lg bg-[#E25303] px-4 py-2 text-xs font-bold text-white hover:bg-[#c84702] disabled:opacity-50"
+            >
+              {submitting ? 'Saving…' : editingKey ? 'Save Changes' : 'Create Flag'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Filter & Bulk Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {(['all', 'section', 'feature'] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setKindFilter(k)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold capitalize transition-colors ${
+                kindFilter === k
+                  ? 'bg-[#E25303] text-white'
+                  : 'border border-slate-900/12 bg-white text-slate-600 hover:text-slate-900 dark:border-white/12 dark:bg-[#19191D] dark:text-[#A5A09B] dark:hover:text-white'
+              }`}
+            >
+              {k === 'all' ? 'All Entries' : k === 'section' ? 'Sections' : 'Features'}
+            </button>
+          ))}
+
+          <div className="relative ml-1">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search key, label, or route…"
+              aria-label="Search website sections and feature flags"
+              className="w-56 rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-900 dark:border-white/12 dark:bg-[#19191D] dark:text-white"
+            />
+          </div>
         </div>
 
-        <div className="divide-y divide-slate-900/8 overflow-hidden rounded-xl border border-slate-900/10 bg-white/95 dark:divide-white/10 dark:border-white/12 dark:bg-[#2E1001]/90">
-          {items.map((flag) => {
-            const busy = busyKey === flag.key || busyKey === '__bulk__';
-            const checked = selectedSet.has(flag.key);
+        {canEdit && selectedKeys.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#E25303]/30 bg-[#FFF7F2] px-3 py-1.5 dark:border-[#F09A5A]/30 dark:bg-[#19191D]">
+            <span className="text-xs font-bold text-[#E25303] dark:text-[#F09A5A]">
+              {selectedKeys.length} selected
+            </span>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => void handleBulkPatch({isEnabled: true})}
+              className="rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              Enable
+            </button>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => void handleBulkPatch({isEnabled: false})}
+              className="rounded-md bg-slate-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+            >
+              Disable
+            </button>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => setSelectedKeys([])}
+              className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 dark:text-[#A5A09B] dark:hover:text-white"
+            >
+              Clear
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Feature List */}
+      {loading ? (
+        <div className="rounded-xl border border-slate-900/10 bg-white/95 p-8 text-center text-xs text-slate-500 dark:border-white/12 dark:bg-[#19191D]/90 dark:text-[#A5A09B]">
+          Loading website sections and feature flags…
+        </div>
+      ) : visibleFeatures.length === 0 ? (
+        <div className="rounded-xl border border-slate-900/10 bg-white/95 p-8 text-center text-xs text-slate-500 dark:border-white/12 dark:bg-[#19191D]/90 dark:text-[#A5A09B]">
+          No sections or feature flags match the current filter.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {visibleFeatures.map((flag) => {
+            const isBusy = busyKey === flag.key;
+            const isSelected = selectedKeys.includes(flag.key);
             return (
               <div
                 key={flag.key}
-                data-testid={`feature-flag-card-${flag.key}`}
-                className={`flex flex-col justify-between gap-3 px-4 py-3.5 transition-colors sm:flex-row sm:items-center ${
-                  checked ? 'bg-[#FFF3EC]/70 dark:bg-[#160701]/70' : ''
-                }`}
+                className="flex flex-col justify-between gap-4 rounded-xl border border-slate-900/10 bg-white/95 p-4 transition-colors hover:border-slate-900/20 sm:flex-row sm:items-center dark:border-white/12 dark:bg-[#19191D]/90 dark:hover:border-white/20"
               >
-                <div className="flex min-w-0 flex-1 items-start gap-3">
-                  {canManageFeatures && (
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      data-testid={`select-feature-${flag.key}`}
+                <div className="flex items-start gap-3">
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => toggleSelectKey(flag.key)}
                       aria-label={`Select ${flag.label}`}
-                      onChange={() => toggleSelectKey(flag.key)}
-                      className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 accent-[#E25303]"
-                    />
+                      className="mt-0.5 text-slate-400 hover:text-[#E25303] dark:hover:text-[#F09A5A]"
+                    >
+                      {isSelected ? (
+                        <CheckSquare className="h-4 w-4 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+                      ) : (
+                        <Square className="h-4 w-4" aria-hidden="true" />
+                      )}
+                    </button>
                   )}
 
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-display text-sm font-extrabold text-slate-950 dark:text-white">
+                      <span className="font-display text-sm font-bold text-slate-950 dark:text-white">
                         {flag.label}
                       </span>
-
-                      {flag.isBeta && (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-[#E25303]/30 bg-[#FFF3EC] px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#C74602] dark:border-[#F09A5A]/35 dark:bg-[#160701] dark:text-[#F09A5A]">
-                          Beta
-                        </span>
-                      )}
-
-                      <span
-                        className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
-                          flag.isEnabled
-                            ? 'bg-emerald-600/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
-                            : 'bg-slate-200/80 text-slate-600 dark:bg-white/10 dark:text-[#C99B83]'
-                        }`}
-                      >
-                        {flag.isEnabled ? 'Visible' : 'Hidden'}
-                      </span>
-
-                      <span className="font-mono text-[11px] text-slate-400 dark:text-[#C99B83]/80">
-                        {flag.targetPath}
+                      <span className="text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
+                        {flag.kind === 'section' ? 'Section' : 'Feature'}
+                        {flag.isSystem ? ' · System' : ''}
+                        {flag.isBeta ? ' · Beta' : ''}
                       </span>
                     </div>
 
-                    <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-[#E8C5B3]">
-                      {flag.description}
-                      {flag.updatedByHandle ? (
-                        <span className="ml-2 font-mono text-[10px] text-slate-400 dark:text-[#C99B83]/75">
-                          · @{flag.updatedByHandle}
-                        </span>
-                      ) : null}
+                    <p className="text-xs text-slate-600 dark:text-[#A5A09B]">
+                      {flag.description || 'No description provided.'}
                     </p>
+
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500 dark:text-[#9A948E]">
+                      <span>{flag.key}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{flag.targetPath}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">Order {flag.sortOrder}</span>
+                      {flag.updatedByHandle && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>Updated by {flag.updatedByHandle}</span>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
 
-                <div className="flex shrink-0 flex-wrap items-center gap-2 pl-7 sm:pl-0">
+                <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                   <button
                     type="button"
-                    data-testid={`toggle-beta-${flag.key}`}
-                    disabled={busy || !canManageFeatures}
-                    onClick={() => void handleToggleBetaBadge(flag)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
-                      flag.isBeta
-                        ? 'border-[#E25303]/45 bg-[#FFF3EC] text-[#C74602] hover:bg-[#FFE6D8] dark:border-[#F09A5A]/45 dark:bg-[#160701] dark:text-[#F09A5A] dark:hover:bg-[#240D03]'
-                        : 'border-slate-900/12 bg-white text-slate-700 hover:border-[#E25303]/40 hover:text-[#E25303] dark:border-white/15 dark:bg-[#160701] dark:text-[#F4D9CA]'
-                    }`}
-                  >
-                    <Tag className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{flag.isBeta ? 'Beta: ON' : 'Mark Beta'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    data-testid={`toggle-feature-${flag.key}`}
-                    disabled={busy || !canManageFeatures}
-                    onClick={() => void handleToggleEnabled(flag)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                    disabled={!canEdit || isBusy}
+                    onClick={() => void handlePatchFlag(flag, {isEnabled: !flag.isEnabled})}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors disabled:opacity-50 ${
                       flag.isEnabled
-                        ? 'border border-slate-900/12 bg-slate-50 text-slate-800 hover:border-red-500/40 hover:bg-red-50 hover:text-red-700 dark:border-white/15 dark:bg-[#160701] dark:text-white dark:hover:bg-red-950/50 dark:hover:text-red-300'
-                        : 'bg-[#E25303] text-white hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]'
+                        ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                        : 'border border-slate-900/12 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-white/12 dark:bg-[#141416] dark:text-[#D2CCC6] dark:hover:bg-white/10'
                     }`}
                   >
                     {flag.isEnabled ? (
                       <>
                         <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{busy ? 'Saving…' : 'Active'}</span>
+                        <span>Enabled</span>
                       </>
                     ) : (
                       <>
                         <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{busy ? 'Saving…' : 'Hidden'}</span>
+                        <span>Disabled</span>
                       </>
                     )}
                   </button>
 
-                  {!flag.isSystem && canManageFeatures && (
+                  <button
+                    type="button"
+                    disabled={!canEdit || isBusy}
+                    onClick={() => void handlePatchFlag(flag, {isBeta: !flag.isBeta})}
+                    title="Toggle Beta label"
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                      flag.isBeta
+                        ? 'border border-amber-500/40 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-400/35 dark:bg-amber-950/30 dark:text-amber-300'
+                        : 'border border-slate-900/12 bg-white text-slate-600 hover:text-slate-900 dark:border-white/12 dark:bg-[#141416] dark:text-[#A5A09B] dark:hover:text-white'
+                    }`}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{flag.isBeta ? 'Beta On' : 'Beta Off'}</span>
+                  </button>
+
+                  {canEdit && (
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={isBusy}
+                      onClick={() => startEdit(flag)}
+                      aria-label={`Edit ${flag.label}`}
+                      className="rounded-lg border border-slate-900/12 bg-white p-1.5 text-slate-600 hover:border-[#E25303]/45 hover:text-[#E25303] dark:border-white/12 dark:bg-[#141416] dark:text-[#D2CCC6] dark:hover:border-[#F09A5A]/45 dark:hover:text-[#F09A5A]"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+
+                  {canEdit && !flag.isSystem && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleDeleteFlag(flag)}
                       aria-label={`Delete ${flag.label}`}
-                      onClick={() => void handleDeleteFeature(flag)}
-                      className="rounded-lg border border-red-500/30 bg-red-50 p-1.5 text-red-700 hover:bg-red-100 disabled:opacity-50 dark:bg-red-950/40 dark:text-red-300"
+                      className="rounded-lg border border-red-500/25 bg-red-50/80 p-1.5 text-red-700 hover:bg-red-100 disabled:opacity-50 dark:border-red-400/25 dark:bg-red-950/30 dark:text-red-300"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -404,312 +695,6 @@ export function StaffFeaturesSection({actorRole, onFeedback}: StaffFeaturesSecti
               </div>
             );
           })}
-        </div>
-      </div>
-    );
-  };
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="font-display text-base font-extrabold text-slate-950 dark:text-white">
-            Website Sections &amp; Beta Selector
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-600 dark:text-[#E8C5B3]">
-            Select which website sections or features carry a{' '}
-            <span className="font-semibold text-[#E25303] dark:text-[#F09A5A]">Beta</span> badge or
-            toggle their visibility across Maple Client without cluttering the navigation menu.
-          </p>
-        </div>
-
-        {canManageFeatures && (
-          <button
-            type="button"
-            onClick={() => setShowCreateForm((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{showCreateForm ? 'Cancel' : 'Add Custom Entry'}</span>
-          </button>
-        )}
-      </div>
-
-      {/* Summary & Filters */}
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-900/10 bg-white/95 p-3.5 sm:flex-row sm:items-center sm:justify-between dark:border-white/12 dark:bg-[#2E1001]/90">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              {id: 'all', label: `All (${features.length})`},
-              {
-                id: 'section',
-                label: `Website Sections (${features.filter((f) => f.kind === 'section').length})`,
-              },
-              {
-                id: 'feature',
-                label: `Features (${features.filter((f) => f.kind === 'feature').length})`,
-              },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setKindFilter(tab.id)}
-              className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                kindFilter === tab.id
-                  ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
-                  : 'text-slate-600 hover:bg-slate-100 dark:text-[#F4D9CA] dark:hover:bg-[#381402]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[200px] flex-1 sm:flex-initial">
-            <Search
-              className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-400"
-              aria-hidden="true"
-            />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter sections or routes..."
-              className="w-full rounded-lg border border-slate-900/12 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#160701] dark:text-white"
-            />
-          </div>
-
-          {canManageFeatures && filteredFeatures.length > 0 && (
-            <button
-              type="button"
-              onClick={toggleSelectAllVisible}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#160701] dark:text-[#F4D9CA]"
-            >
-              <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{allVisibleSelected ? 'Deselect All' : 'Select All'}</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Live Snapshot Strip */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border border-slate-900/10 bg-white/95 px-4 py-3 dark:border-white/12 dark:bg-[#2E1001]/90">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
-            Marked as Beta
-          </p>
-          <p className="mt-0.5 font-mono text-lg font-extrabold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
-            {betaCount}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-900/10 bg-white/95 px-4 py-3 dark:border-white/12 dark:bg-[#2E1001]/90">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
-            Visible Sections
-          </p>
-          <p className="mt-0.5 font-mono text-lg font-extrabold tabular-nums text-slate-950 dark:text-white">
-            {activeCount} / {features.length}
-          </p>
-        </div>
-        <div className="col-span-2 rounded-xl border border-slate-900/10 bg-white/95 px-4 py-3 sm:col-span-1 dark:border-white/12 dark:bg-[#2E1001]/90">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
-            Selected
-          </p>
-          <p className="mt-0.5 font-mono text-lg font-extrabold tabular-nums text-slate-950 dark:text-white">
-            {selectedKeys.length}
-          </p>
-        </div>
-      </div>
-
-      {/* Bulk Action Bar */}
-      {canManageFeatures && selectedKeys.length > 0 && (
-        <div
-          data-testid="bulk-features-bar"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E25303]/35 bg-[#FFF3EC] px-4 py-3 dark:border-[#F09A5A]/40 dark:bg-[#2E1001]"
-        >
-          <div className="flex items-center gap-2 text-xs font-bold text-[#C74602] dark:text-[#FFB58A]">
-            <Sparkles className="h-4 w-4" aria-hidden="true" />
-            <span>
-              {selectedKeys.length} {selectedKeys.length === 1 ? 'section' : 'sections'} selected
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={busyKey === '__bulk__'}
-              onClick={() => void handleBulkUpdate({isBeta: true})}
-              className="rounded-lg bg-[#E25303] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-50 dark:bg-white dark:text-black"
-            >
-              Mark Selected Beta
-            </button>
-            <button
-              type="button"
-              disabled={busyKey === '__bulk__'}
-              onClick={() => void handleBulkUpdate({isBeta: false})}
-              className="rounded-lg border border-slate-900/15 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 dark:border-white/15 dark:bg-[#160701] dark:text-white"
-            >
-              Clear Beta Tag
-            </button>
-            <button
-              type="button"
-              disabled={busyKey === '__bulk__'}
-              onClick={() => void handleBulkUpdate({isEnabled: true})}
-              className="rounded-lg border border-emerald-600/35 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 dark:bg-emerald-950/50 dark:text-emerald-200"
-            >
-              Make Active
-            </button>
-            <button
-              type="button"
-              disabled={busyKey === '__bulk__'}
-              onClick={() => void handleBulkUpdate({isEnabled: false})}
-              className="rounded-lg border border-red-500/35 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 dark:bg-red-950/50 dark:text-red-200"
-            >
-              Hide Selected
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedKeys([])}
-              className="px-2 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-950 dark:text-[#C99B83] dark:hover:text-white"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {!canManageFeatures && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-50 p-3 text-xs font-medium text-amber-800 dark:border-amber-400/30 dark:bg-amber-950/40 dark:text-amber-200">
-          Only Admins or Staff can mark sections as Beta or adjust visibility.
-        </div>
-      )}
-
-      {showCreateForm && canManageFeatures && (
-        <form
-          onSubmit={(e) => void handleCreateFeature(e)}
-          className="space-y-3 rounded-xl border border-[#E25303]/30 bg-white p-5 dark:border-white/15 dark:bg-[#2E1001]"
-        >
-          <div className="flex items-center gap-2">
-            <Layers className="h-4 w-4 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
-            <h3 className="font-display text-sm font-extrabold text-slate-950 dark:text-white">
-              Add Website Section or Feature
-            </h3>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
-                Category
-              </label>
-              <select
-                value={kindInput}
-                onChange={(e) => setKindInput(e.target.value as FeatureFlagKind)}
-                className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
-              >
-                <option value="section">Website Section</option>
-                <option value="feature">Platform Feature</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
-                Display Name
-              </label>
-              <input
-                required
-                value={labelInput}
-                onChange={(e) => setLabelInput(e.target.value)}
-                placeholder="e.g. Replay Studio"
-                className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
-                Target Page / Anchor
-              </label>
-              <select
-                value={targetPathInput}
-                onChange={(e) => setTargetPathInput(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
-              >
-                <option value="/store">/store</option>
-                <option value="/account">/account</option>
-                <option value="/support">/support</option>
-                <option value="/#features">/#features</option>
-                <option value="/#launcher">/#launcher</option>
-                <option value="/#download">/#download</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
-              Description
-            </label>
-            <input
-              required
-              value={descriptionInput}
-              onChange={(e) => setDescriptionInput(e.target.value)}
-              placeholder="Describe what this section or feature controls..."
-              className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex flex-wrap items-center gap-4">
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]">
-                <input
-                  type="checkbox"
-                  checked={isBetaInput}
-                  onChange={(e) => setIsBetaInput(e.target.checked)}
-                  className="accent-[#E25303]"
-                />
-                <span>Mark as Beta</span>
-              </label>
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-[#F4D9CA]">
-                <input
-                  type="checkbox"
-                  checked={isEnabledInput}
-                  onChange={(e) => setIsEnabledInput(e.target.checked)}
-                  className="accent-[#E25303]"
-                />
-                <span>Visible on website</span>
-              </label>
-            </div>
-
-            <button
-              type="submit"
-              disabled={busyKey === '__create__'}
-              className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-bold text-white hover:bg-[#C74602] disabled:opacity-50 dark:bg-white dark:text-black"
-            >
-              {busyKey === '__create__' ? 'Saving…' : 'Save Entry'}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {loading ? (
-        <div className="rounded-xl border border-slate-900/10 bg-white/95 p-8 text-center text-xs text-slate-500 dark:border-white/12 dark:bg-[#2E1001]/90 dark:text-[#C99B83]">
-          Loading website sections &amp; features…
-        </div>
-      ) : filteredFeatures.length === 0 ? (
-        <div className="rounded-xl border border-slate-900/10 bg-white/95 p-8 text-center text-xs text-slate-500 dark:border-white/12 dark:bg-[#2E1001]/90 dark:text-[#C99B83]">
-          No matching website sections or features.
-        </div>
-      ) : (
-        <div className="space-y-6">
-          {renderGroup(
-            'Website Sections',
-            'Choose which Store and Homepage sections show a Beta tag or stay hidden.',
-            sectionFlags,
-          )}
-          {renderGroup(
-            'Platform Features',
-            'Control Beta labels and availability for core Maple platform experiences.',
-            featureFlags,
-          )}
         </div>
       )}
     </div>
