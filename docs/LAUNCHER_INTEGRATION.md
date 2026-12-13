@@ -78,7 +78,7 @@ Before launching the game:
    Authorization: Bearer mpl_md_...
    If-None-Match: "<previous-etag>"
    ```
-   Returns the player's own verified identity, `maplePlus`, `entitlements`, `badges`, `equippedCosmetics`, `settings`, and the published `cosmeticsCatalog` + `badgesCatalog`. Cache `ETag` to avoid downloading unchanged catalogs (`304 Not Modified`).
+   Returns the player's verified identity (`rank`, `role`, `primaryRole`, `secondaryRoles`, `mapleIcon`), `maplePlus` + `maplePlusActive`, `equippedBadgeId`, `equippedBadge`, `badges` [single equipped], `equippedCosmetics` (including `previewUrl` and 3D `.bbmodel` asset metadata), `approvedCdnHosts` + `assetDelivery`, and flattened boolean `features` (`featureDetails` retains full metadata). Send `If-None-Match` to receive `304 Not Modified` when unchanged.
 
 2. **Rendering Other Maple Players in Multiplayer:**
    Batch up to 50 visible player UUIDs per request:
@@ -92,8 +92,9 @@ Before launching the game:
    }
    ```
    Returns verified Maple players with:
-   - `equippedCosmetics` (including `.bbmodel` / texture asset URLs)
-   - `badges` (ordered by priority, with exact `colorHex` and `iconKey`)
+   - `rank`, `role`, `primaryRole`, `secondaryRoles`, `mapleIcon`
+   - `equippedCosmetics` (including `.bbmodel` / texture / `previewUrl` asset URLs)
+   - `equippedBadgeId`, `equippedBadge`, `badges` (single equipped badge with `iconUrl`, `previewUrl`, `partnerId`, `colorHex`, `iconKey`)
    - `maplePlusActive`
    - `username`, `skinUrl`, `skinVariant`
 
@@ -102,5 +103,17 @@ Before launching the game:
    - Maintain a local TTL cache (~60s) keyed by `minecraftUuid` inside the Mod; avoid hammering `/mod/players/lookup` every tick or chunk reload.
    - Public fallback profile endpoint (`GET /api/v1/players/:uuidOrUsername/profile`) supports `ETag` + `If-None-Match` (`Cache-Control: public, max-age=60`).
 
-4. **Cosmetic Equipping (Launcher UI Only):**
-   Use `PATCH /api/v1/client/cosmetics/equipped` (`{ "cosmeticId": "autumn-cloak", "equipped": true }` or `{ "cosmeticIds": ["autumn-cloak"] }`) or `PUT /api/v1/client/cosmetics/equipped` (`{ "cosmeticIds": ["autumn-cloak"] }`) with the `mpl_la_` token, then call `POST /api/v1/client/cosmetics/refresh` if syncing after an external browser purchase.
+4. **Cosmetic & Badge Equipping (Launcher UI Only):**
+   - Cosmetics: `PATCH /api/v1/client/cosmetics/equipped` (`{ "cosmeticId": "autumn-cloak", "equipped": true }` or `{ "cosmeticIds": ["autumn-cloak"] }`) or `PUT /api/v1/client/cosmetics/equipped` (`{ "cosmeticIds": ["autumn-cloak"] }`) with `mpl_la_`, then call `POST /api/v1/client/cosmetics/refresh` after browser purchases.
+   - Badges: `GET /api/v1/client/badges/equipped` reads the active badge; `PATCH /api/v1/client/badges/equipped` (`{ "badgeId": "winter_launch_26" }` or `{ "badgeId": null }`) equips or clears the single active badge.
+   - Partner Servers: `GET /api/v1/client/servers/partners` (optional `Bearer` token; supports `ETag` when unauthenticated).
+
+---
+
+## 5. Friends, Presence & 1-to-1 Direct Messages
+
+Both Launcher (`mpl_la_*`) and Fabric Mod (`mpl_md_*`) tokens are accepted across `/api/v1/client/social/*`:
+- **Presence Heartbeats:** Send `POST /api/v1/client/social/presence/heartbeat` (`{ status: "online" | "away" | "offline", clientSurface: "launcher" | "mod", serverAddress? }`) every 45–60 seconds (server TTL is `120s`).
+- **Incremental Updates:** Poll `GET /api/v1/client/social/events?after=<cursorIso>` and persist `cursorIso` between polls for new `dm_message`, `friend_request`, `friendship_created`, and `presence_update` deltas.
+- See [`docs/FRIENDS_CHAT_API_CONTRACT.md`](FRIENDS_CHAT_API_CONTRACT.md) for complete schemas, privacy settings, cursor pagination, and `clientNonce` idempotency.
+

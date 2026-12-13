@@ -990,6 +990,14 @@ MIGRATION_REGISTRY.push(
       await ensureSeparateMapleIconsAndEmptyBadgesSchema(tx);
     },
   },
+  {
+    version: '0026',
+    name: 'friends_presence_chat',
+    transactional: false,
+    run: async (tx) => {
+      await ensureFriendsPresenceChatSchema(tx);
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -4242,6 +4250,180 @@ async function ensureSeparateMapleIconsAndEmptyBadgesSchema(exec: SqlExecutor): 
       }
     }
   }
+}
+
+async function ensureFriendsPresenceChatSchema(exec: SqlExecutor): Promise<void> {
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS maple_social_privacy_settings (
+      minecraft_uuid TEXT PRIMARY KEY,
+      friend_requests_policy TEXT NOT NULL DEFAULT 'everyone' CHECK (friend_requests_policy IN ('everyone', 'friends_of_friends', 'nobody')),
+      presence_policy TEXT NOT NULL DEFAULT 'friends' CHECK (presence_policy IN ('everyone', 'friends', 'nobody')),
+      dm_policy TEXT NOT NULL DEFAULT 'friends' CHECK (dm_policy IN ('everyone', 'friends', 'nobody')),
+      updated_at TEXT NOT NULL
+    )`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS maple_friend_requests (
+      id TEXT PRIMARY KEY,
+      sender_uuid TEXT NOT NULL,
+      recipient_uuid TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected', 'cancelled')),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      responded_at TEXT
+    )`,
+  );
+  await exec.execute(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_friend_req_active_pair
+     ON maple_friend_requests(sender_uuid, recipient_uuid)
+     WHERE status = 'pending'`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_friend_req_recipient
+     ON maple_friend_requests(recipient_uuid, status, created_at)`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_friend_req_sender
+     ON maple_friend_requests(sender_uuid, status, created_at)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS maple_friendships (
+      id TEXT PRIMARY KEY,
+      user_a_uuid TEXT NOT NULL,
+      user_b_uuid TEXT NOT NULL,
+      initiated_by_uuid TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE (user_a_uuid, user_b_uuid)
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_friendships_a
+     ON maple_friendships(user_a_uuid, created_at)`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_friendships_b
+     ON maple_friendships(user_b_uuid, created_at)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS maple_player_blocks (
+      blocker_uuid TEXT NOT NULL,
+      blocked_uuid TEXT NOT NULL,
+      reason TEXT,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (blocker_uuid, blocked_uuid)
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_blocks_blocked
+     ON maple_player_blocks(blocked_uuid)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS maple_player_presence (
+      minecraft_uuid TEXT PRIMARY KEY,
+      status TEXT NOT NULL DEFAULT 'offline' CHECK (status IN ('online', 'away', 'offline')),
+      client_surface TEXT NOT NULL DEFAULT 'launcher' CHECK (client_surface IN ('launcher', 'mod', 'web')),
+      server_address TEXT,
+      last_heartbeat_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_presence_expires
+     ON maple_player_presence(expires_at, status)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS maple_dm_conversations (
+      id TEXT PRIMARY KEY,
+      participant_a_uuid TEXT NOT NULL,
+      participant_b_uuid TEXT NOT NULL,
+      last_message_id TEXT,
+      last_message_preview TEXT,
+      last_message_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (participant_a_uuid, participant_b_uuid)
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_dm_conv_a
+     ON maple_dm_conversations(participant_a_uuid, updated_at)`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_dm_conv_b
+     ON maple_dm_conversations(participant_b_uuid, updated_at)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS maple_dm_messages (
+      id TEXT PRIMARY KEY,
+      conversation_id TEXT NOT NULL REFERENCES maple_dm_conversations(id) ON DELETE CASCADE,
+      sender_uuid TEXT NOT NULL,
+      recipient_uuid TEXT NOT NULL,
+      body TEXT NOT NULL,
+      client_nonce TEXT,
+      created_at TEXT NOT NULL,
+      edited_at TEXT,
+      deleted_at TEXT
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_dm_messages_conv_cursor
+     ON maple_dm_messages(conversation_id, created_at DESC, id DESC)`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_dm_messages_recipient_created
+     ON maple_dm_messages(recipient_uuid, created_at DESC)`,
+  );
+  await exec.execute(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_dm_messages_idempotency
+     ON maple_dm_messages(conversation_id, sender_uuid, client_nonce)
+     WHERE client_nonce IS NOT NULL`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS maple_dm_read_states (
+      conversation_id TEXT NOT NULL REFERENCES maple_dm_conversations(id) ON DELETE CASCADE,
+      minecraft_uuid TEXT NOT NULL,
+      last_read_message_id TEXT,
+      last_read_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (conversation_id, minecraft_uuid)
+    )`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS maple_social_reports (
+      id TEXT PRIMARY KEY,
+      reporter_uuid TEXT NOT NULL,
+      reported_uuid TEXT NOT NULL,
+      category TEXT NOT NULL CHECK (category IN ('spam', 'harassment', 'impersonation', 'scam', 'inappropriate_content', 'other')),
+      reason TEXT NOT NULL,
+      conversation_id TEXT,
+      message_id TEXT,
+      message_excerpt TEXT,
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'reviewing', 'resolved', 'dismissed')),
+      reviewed_by_user_id TEXT,
+      review_note TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      resolved_at TEXT
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_social_reports_status
+     ON maple_social_reports(status, created_at DESC)`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_social_reports_reported
+     ON maple_social_reports(reported_uuid, created_at DESC)`,
+  );
 }
 
 async function repairLegacy0006And0007Objects(exec: SqlExecutor): Promise<void> {

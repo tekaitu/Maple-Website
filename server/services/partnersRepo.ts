@@ -37,6 +37,14 @@ export interface PartnerServerDto {
   archivedAtIso: string | null;
   createdAtIso: string;
   updatedAtIso: string;
+  address?: string;
+  featured?: boolean;
+  discordUrl?: string | null;
+  tags?: string[];
+  iconUrl?: string | null;
+  bannerUrl?: string | null;
+  partnerTag?: string | null;
+  rewardBadgeId?: string | null;
 }
 
 export interface PartnerIntegrationDto {
@@ -1514,6 +1522,14 @@ export async function getPlayerPartnerOverview(
 
   const enrichedServers = servers.map((s) => ({
     ...s,
+    address: s.minecraftAddress,
+    featured: s.isFeatured,
+    discordUrl: s.discordInvite,
+    tags: s.category ? [s.category] : [],
+    iconUrl: s.logoUrl,
+    bannerUrl: null as string | null,
+    partnerTag: s.partnerBadgeName ?? null,
+    rewardBadgeId: s.partnerBadgeId,
     activeCampaigns: campaignsByServer.get(s.id) ?? [],
   }));
 

@@ -460,6 +460,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
         '0023_ecosystem_roles_badges_cosmetics_partners',
         '0024_partner_badge_campaigns',
         '0025_separate_maple_icons_and_empty_badges',
+        '0026_friends_presence_chat',
       ]);
 
       // Historical 0006/0007 migration records were NOT rewritten
@@ -769,6 +770,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
         '0023_ecosystem_roles_badges_cosmetics_partners',
         '0024_partner_badge_campaigns',
         '0025_separate_maple_icons_and_empty_badges',
+        '0026_friends_presence_chat',
       ]);
     } finally {
       await db.close();
@@ -1622,9 +1624,10 @@ test('Maple Database Migration Safety Suite', async (t) => {
       '0023_ecosystem_roles_badges_cosmetics_partners',
       '0024_partner_badge_campaigns',
       '0025_separate_maple_icons_and_empty_badges',
+      '0026_friends_presence_chat',
     ]);
 
-    // Case 2: All 0001..0025 stamped while maple_badge_catalog is missing
+    // Case 2: All 0001..0026 stamped while maple_badge_catalog is missing
     const allVersions = MIGRATION_REGISTRY.map((m) => m.version);
     const res2 = await runPgFkScenario(allVersions);
     assert.ok(res2.existingTables.has('maple_badge_catalog'));

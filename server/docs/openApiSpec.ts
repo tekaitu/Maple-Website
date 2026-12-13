@@ -57,7 +57,12 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
       {
         name: 'Client Launcher & Mod',
         description:
-          'Launcher bootstrap configuration, announcements, feature flags, Mod bootstrap payload, and batch verified-player lookup.',
+          'Launcher bootstrap configuration, announcements, feature flags, Mod bootstrap payload, partner servers, and batch verified-player lookup.',
+      },
+      {
+        name: 'Client Social, Presence & DMs',
+        description:
+          'Authenticated Maple friends, requests, blocks, privacy-gated online presence, 1-to-1 private DMs with cursor pagination, incremental delta polling, and abuse reporting.',
       },
       {
         name: 'Public Player Profiles',
@@ -194,8 +199,12 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             modelUrl: {type: 'string', format: 'uri'},
             modelSha256: {type: 'string', pattern: '^[0-9a-f]{64}$'},
             textureUrl: {type: ['string', 'null'], format: 'uri'},
+            previewImageUrl: {type: ['string', 'null'], format: 'uri'},
+            previewUrl: {type: ['string', 'null'], format: 'uri'},
             textureSha256: {type: ['string', 'null'], pattern: '^[0-9a-f]{64}$'},
             textures: {type: 'array', items: {$ref: '#/components/schemas/CosmeticTextureAsset'}},
+            owned: {type: 'boolean'},
+            equipped: {type: 'boolean'},
             bbmodel: {type: 'object', additionalProperties: true},
             bbmodelFilename: {type: 'string'},
             createdAtIso: {type: 'string', format: 'date-time'},
@@ -254,9 +263,12 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             colorToken: {type: 'string', example: 'orange'},
             iconKey: {type: 'string', example: 'custom-upload'},
             iconAssetUrl: {type: ['string', 'null']},
+            iconUrl: {type: ['string', 'null'], format: 'uri'},
             previewImageUrl: {type: ['string', 'null']},
+            previewUrl: {type: ['string', 'null'], format: 'uri'},
             associationType: {type: 'string', enum: ['partner_server', 'event']},
             associatedPartnerId: {type: ['string', 'null']},
+            partnerId: {type: ['string', 'null']},
             associatedPartnerName: {type: ['string', 'null']},
             eventName: {type: ['string', 'null']},
             priority: {type: 'integer', example: 80},
@@ -290,7 +302,9 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             colorToken: {type: 'string'},
             iconKey: {type: 'string'},
             iconAssetUrl: {type: ['string', 'null']},
+            iconUrl: {type: ['string', 'null'], format: 'uri'},
             previewImageUrl: {type: ['string', 'null']},
+            previewUrl: {type: ['string', 'null'], format: 'uri'},
             hasUploadedImage: {type: 'boolean'},
             imageMimeType: {type: ['string', 'null']},
             imageSha256: {type: ['string', 'null']},
@@ -298,6 +312,7 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             availabilityCondition: {type: ['string', 'null']},
             associationType: {type: 'string', enum: ['partner_server', 'event']},
             associatedPartnerId: {type: ['string', 'null']},
+            partnerId: {type: ['string', 'null']},
             associatedPartnerName: {type: ['string', 'null']},
             eventName: {type: ['string', 'null']},
             campaignDeadlineIso: {type: ['string', 'null'], format: 'date-time'},
@@ -448,7 +463,9 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             minecraftVerified: {type: 'boolean'},
             verifiedBadge: {type: 'boolean', const: true},
             accountId: {type: ['string', 'null']},
-            role: {type: ['string', 'null']},
+            rank: {type: 'string', example: 'player'},
+            role: {type: 'string', example: 'player'},
+            adminPanelRole: {type: ['string', 'null']},
             discord: {
               type: 'object',
               required: ['linked', 'discordId', 'username', 'linkedAt'],
@@ -471,12 +488,14 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
               },
             },
             maplePlus: {type: 'boolean'},
+            maplePlusActive: {type: 'boolean'},
             maplePlusPlanId: {type: ['string', 'null']},
             maplePlusExpiresAtIso: {type: ['string', 'null']},
             betaAccess: {type: 'boolean'},
             shardsBalance: {type: 'integer'},
             pendingShardsBalance: {type: 'integer'},
             mapleIcon: {$ref: '#/components/schemas/MapleIconPresentation'},
+            equippedBadgeId: {type: ['string', 'null']},
             equippedBadge: {oneOf: [{$ref: '#/components/schemas/PlayerBadge'}, {type: 'null'}]},
             badges: {type: 'array', items: {$ref: '#/components/schemas/PlayerBadge'}},
             cosmetics: {type: 'array', items: {$ref: '#/components/schemas/LauncherCosmeticItem'}},
@@ -486,6 +505,129 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             optionalMapleAccount: {type: 'object', additionalProperties: true},
             syncedAt: {type: 'string', format: 'date-time'},
             message: {type: ['string', 'null']},
+          },
+        },
+        SocialPlayerCard: {
+          type: 'object',
+          required: ['minecraftUuid', 'username', 'skinUrl', 'skinVariant', 'mapleVerified', 'rank', 'primaryRole', 'mapleIcon', 'maplePlusActive', 'equippedBadgeId', 'equippedBadge'],
+          properties: {
+            minecraftUuid: {type: 'string', pattern: '^[0-9a-f]{32}$'},
+            username: {type: 'string'},
+            skinUrl: {type: 'string', format: 'uri'},
+            skinVariant: {type: 'string', enum: ['classic', 'slim']},
+            mapleVerified: {type: 'boolean', const: true},
+            rank: {type: 'string'},
+            primaryRole: {type: 'object', additionalProperties: true},
+            mapleIcon: {$ref: '#/components/schemas/MapleIconPresentation'},
+            maplePlusActive: {type: 'boolean'},
+            equippedBadgeId: {type: ['string', 'null']},
+            equippedBadge: {oneOf: [{$ref: '#/components/schemas/PlayerBadge'}, {type: 'null'}]},
+          },
+        },
+        SocialPrivacySettings: {
+          type: 'object',
+          required: ['minecraftUuid', 'friendRequestsPolicy', 'presencePolicy', 'dmPolicy', 'updatedAtIso'],
+          properties: {
+            minecraftUuid: {type: 'string', pattern: '^[0-9a-f]{32}$'},
+            friendRequestsPolicy: {type: 'string', enum: ['everyone', 'friends_of_friends', 'nobody']},
+            presencePolicy: {type: 'string', enum: ['everyone', 'friends', 'nobody']},
+            dmPolicy: {type: 'string', enum: ['everyone', 'friends', 'nobody']},
+            updatedAtIso: {type: ['string', 'null'], format: 'date-time'},
+          },
+        },
+        SocialPresence: {
+          type: 'object',
+          required: ['minecraftUuid', 'status', 'clientSurface', 'serverAddress', 'lastSeenAtIso', 'expiresAtIso', 'hidden'],
+          properties: {
+            minecraftUuid: {type: 'string', pattern: '^[0-9a-f]{32}$'},
+            status: {type: 'string', enum: ['online', 'away', 'offline']},
+            clientSurface: {type: ['string', 'null'], enum: ['launcher', 'mod', 'web', null]},
+            serverAddress: {type: ['string', 'null']},
+            lastSeenAtIso: {type: ['string', 'null'], format: 'date-time'},
+            expiresAtIso: {type: ['string', 'null'], format: 'date-time'},
+            hidden: {type: 'boolean'},
+          },
+        },
+        SocialFriend: {
+          type: 'object',
+          required: ['friendshipId', 'sinceIso', 'player', 'presence'],
+          properties: {
+            friendshipId: {type: 'string'},
+            sinceIso: {type: 'string', format: 'date-time'},
+            player: {$ref: '#/components/schemas/SocialPlayerCard'},
+            presence: {$ref: '#/components/schemas/SocialPresence'},
+          },
+        },
+        SocialFriendRequest: {
+          type: 'object',
+          required: ['id', 'direction', 'status', 'senderUuid', 'recipientUuid', 'createdAtIso', 'updatedAtIso', 'respondedAtIso', 'player'],
+          properties: {
+            id: {type: 'string'},
+            direction: {type: 'string', enum: ['incoming', 'outgoing']},
+            status: {type: 'string', enum: ['pending', 'accepted', 'rejected', 'cancelled']},
+            senderUuid: {type: 'string', pattern: '^[0-9a-f]{32}$'},
+            recipientUuid: {type: 'string', pattern: '^[0-9a-f]{32}$'},
+            createdAtIso: {type: 'string', format: 'date-time'},
+            updatedAtIso: {type: 'string', format: 'date-time'},
+            respondedAtIso: {type: ['string', 'null'], format: 'date-time'},
+            player: {$ref: '#/components/schemas/SocialPlayerCard'},
+          },
+        },
+        DmMessage: {
+          type: 'object',
+          required: ['id', 'conversationId', 'senderUuid', 'recipientUuid', 'body', 'clientNonce', 'createdAtIso', 'editedAtIso', 'deletedAtIso'],
+          properties: {
+            id: {type: 'string'},
+            conversationId: {type: 'string'},
+            senderUuid: {type: 'string', pattern: '^[0-9a-f]{32}$'},
+            recipientUuid: {type: 'string', pattern: '^[0-9a-f]{32}$'},
+            body: {type: 'string'},
+            clientNonce: {type: ['string', 'null']},
+            createdAtIso: {type: 'string', format: 'date-time'},
+            editedAtIso: {type: ['string', 'null'], format: 'date-time'},
+            deletedAtIso: {type: ['string', 'null'], format: 'date-time'},
+          },
+        },
+        DmConversation: {
+          type: 'object',
+          required: ['id', 'peerUuid', 'peer', 'peerPresence', 'lastMessageId', 'lastMessagePreview', 'lastMessageAtIso', 'unreadCount', 'canSendDirectMessage', 'createdAtIso', 'updatedAtIso'],
+          properties: {
+            id: {type: 'string'},
+            peerUuid: {type: 'string', pattern: '^[0-9a-f]{32}$'},
+            peer: {$ref: '#/components/schemas/SocialPlayerCard'},
+            peerPresence: {$ref: '#/components/schemas/SocialPresence'},
+            lastMessageId: {type: ['string', 'null']},
+            lastMessagePreview: {type: ['string', 'null']},
+            lastMessageAtIso: {type: ['string', 'null'], format: 'date-time'},
+            unreadCount: {type: 'integer'},
+            lastReadMessageId: {type: ['string', 'null']},
+            lastReadAtIso: {type: ['string', 'null'], format: 'date-time'},
+            canSendDirectMessage: {type: 'boolean'},
+            dmDisabledReason: {type: ['string', 'null']},
+            createdAtIso: {type: 'string', format: 'date-time'},
+            updatedAtIso: {type: 'string', format: 'date-time'},
+          },
+        },
+        SocialReport: {
+          type: 'object',
+          required: ['id', 'reporterUuid', 'reportedUuid', 'category', 'reason', 'status', 'createdAtIso', 'updatedAtIso'],
+          properties: {
+            id: {type: 'string'},
+            reporterUuid: {type: 'string'},
+            reporterUsername: {type: ['string', 'null']},
+            reportedUuid: {type: 'string'},
+            reportedUsername: {type: ['string', 'null']},
+            category: {type: 'string', enum: ['spam', 'harassment', 'impersonation', 'scam', 'inappropriate_content', 'other']},
+            reason: {type: 'string'},
+            conversationId: {type: ['string', 'null']},
+            messageId: {type: ['string', 'null']},
+            messageExcerpt: {type: ['string', 'null']},
+            status: {type: 'string', enum: ['open', 'reviewing', 'resolved', 'dismissed']},
+            reviewedByUserId: {type: ['string', 'null']},
+            reviewNote: {type: ['string', 'null']},
+            createdAtIso: {type: 'string', format: 'date-time'},
+            updatedAtIso: {type: 'string', format: 'date-time'},
+            resolvedAtIso: {type: ['string', 'null'], format: 'date-time'},
           },
         },
         AuthExchangeResponse: {
@@ -942,6 +1084,38 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           },
         },
       },
+      '/api/v1/client/badges/equipped': {
+        get: {
+          tags: ['Client Cosmetics & Badges'],
+          summary: 'Fetch the currently equipped Player Badge and owned badge list for the authenticated Minecraft UUID',
+          security: [{BearerAuth: []}],
+          responses: {
+            '200': {description: 'Equipped badge state'},
+            '401': errorResponse('Authentication required'),
+          },
+        },
+        patch: {
+          tags: ['Client Cosmetics & Badges'],
+          summary: 'Equip a single owned badge ({ badgeId }) or clear active badge ({ badgeId: null })',
+          security: [{BearerAuth: []}],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {badgeId: {type: ['string', 'null']}},
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {description: 'Equipped badge updated (includes badgeId, equippedBadgeId, equippedBadge, badges, snapshot, account)'},
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Badge not owned or insufficient token scope'),
+          },
+        },
+      },
       '/api/v1/client/badges/equip': {
         post: {
           tags: ['Client Cosmetics & Badges'],
@@ -992,6 +1166,17 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           responses: {
             '200': {description: 'Partner servers list'},
             '401': errorResponse('Authentication required'),
+          },
+        },
+      },
+      '/api/v1/client/servers/partners': {
+        get: {
+          tags: ['Client Launcher & Mod'],
+          summary: 'List published Maple partner servers with optional Launcher/Mod Bearer authentication and ETag support',
+          security: [{}, {BearerAuth: []}],
+          responses: {
+            '200': {description: 'Partner servers catalog with optional authenticated campaign progress'},
+            '304': {description: 'Not Modified'},
           },
         },
       },
@@ -1793,6 +1978,341 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           tags: ['Website & Store Authority'],
           summary: 'List all Maple identity roles and permanent Maple Icon colors',
           responses: {'200': {description: 'Identity roles catalog'}},
+        },
+      },
+      '/api/v1/client/social/players/search': {
+        get: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Search verified Maple players by username prefix/substring or Minecraft UUID (excludes blocked relationships)',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          parameters: [
+            {name: 'q', in: 'query', required: true, schema: {type: 'string', minLength: 2}},
+            {name: 'limit', in: 'query', required: false, schema: {type: 'integer', minimum: 1, maximum: 25}},
+          ],
+          responses: {
+            '200': {description: 'Matching verified Maple players'},
+            '400': errorResponse('Query must be at least 2 characters'),
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Verified Minecraft account required'),
+          },
+        },
+      },
+      '/api/v1/client/social/relationship/{minecraftUuid}': {
+        get: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Inspect friendship, pending request, block, and messaging eligibility against a target UUID',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          parameters: [{name: 'minecraftUuid', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Relationship summary'},
+            '400': errorResponse('Invalid Minecraft UUID'),
+            '404': errorResponse('Player not found'),
+          },
+        },
+      },
+      '/api/v1/client/social/friends': {
+        get: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'List friends of the authenticated player with privacy-gated online presence',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          responses: {
+            '200': {description: 'Friends list'},
+            '401': errorResponse('Authentication required'),
+          },
+        },
+      },
+      '/api/v1/client/social/friends/requests': {
+        get: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'List incoming and outgoing pending friend requests',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          responses: {'200': {description: 'Incoming and outgoing friend requests'}},
+        },
+        post: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Send a friend request (auto-accepts mutual simultaneous requests)',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    targetUuid: {type: 'string'},
+                    targetUsername: {type: 'string'},
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {description: 'Mutual simultaneous friend request auto-accepted'},
+            '201': {description: 'Pending friend request created'},
+            '400': errorResponse('Validation failed or self action'),
+            '403': errorResponse('Blocked or recipient privacy policy disallows friend requests'),
+            '404': errorResponse('Player not found'),
+            '409': errorResponse('Already friends or duplicate request pending'),
+          },
+        },
+      },
+      '/api/v1/client/social/friends/requests/{requestId}/accept': {
+        post: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Accept an incoming friend request',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          parameters: [{name: 'requestId', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Friend request accepted'},
+            '403': errorResponse('Not recipient or blocked'),
+            '404': errorResponse('Friend request not found'),
+            '409': errorResponse('Request already handled'),
+          },
+        },
+      },
+      '/api/v1/client/social/friends/requests/{requestId}/reject': {
+        post: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Reject an incoming friend request',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          parameters: [{name: 'requestId', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Friend request rejected'},
+            '403': errorResponse('Not recipient'),
+            '404': errorResponse('Friend request not found'),
+          },
+        },
+      },
+      '/api/v1/client/social/friends/requests/{requestId}': {
+        delete: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Cancel an outgoing pending friend request',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          parameters: [{name: 'requestId', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Outgoing friend request cancelled'},
+            '403': errorResponse('Not sender'),
+            '404': errorResponse('Friend request not found'),
+          },
+        },
+      },
+      '/api/v1/client/social/friends/{minecraftUuid}': {
+        delete: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Remove an existing friend',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          parameters: [{name: 'minecraftUuid', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Friend removed'}},
+        },
+      },
+      '/api/v1/client/social/blocks': {
+        get: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'List players blocked by the caller',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          responses: {'200': {description: 'Blocked players list'}},
+        },
+        post: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Block a player (also removes any friendship and cancels pending friend requests)',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          responses: {'201': {description: 'Player blocked'}},
+        },
+      },
+      '/api/v1/client/social/blocks/{minecraftUuid}': {
+        delete: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Unblock a previously blocked player',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          parameters: [{name: 'minecraftUuid', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Player unblocked'}},
+        },
+      },
+      '/api/v1/client/social/presence/heartbeat': {
+        post: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Publish authenticated online/away/offline presence heartbeat with 120s server TTL',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: {type: 'string', enum: ['online', 'away', 'offline']},
+                    clientSurface: {type: 'string', enum: ['launcher', 'mod', 'web']},
+                    serverAddress: {type: ['string', 'null']},
+                  },
+                },
+              },
+            },
+          },
+          responses: {'200': {description: 'Updated presence record'}},
+        },
+      },
+      '/api/v1/client/social/presence': {
+        get: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Batch privacy-gated presence lookup for up to 50 Minecraft UUIDs',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          parameters: [{name: 'uuids', in: 'query', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Batch presence map'}},
+        },
+      },
+      '/api/v1/client/social/conversations': {
+        get: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'List 1-to-1 private DM conversations ordered by recent activity',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          responses: {'200': {description: '1-to-1 DM conversations'}},
+        },
+        post: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Open or return canonical 1-to-1 DM conversation with a verified player',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    peerUuid: {type: 'string'},
+                    peerUsername: {type: 'string'},
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {description: 'Existing DM conversation returned'},
+            '201': {description: 'New DM conversation opened'},
+            '403': errorResponse('Blocked or peer DM privacy policy restricts opening conversation'),
+          },
+        },
+      },
+      '/api/v1/client/social/conversations/{conversationId}/messages': {
+        get: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Fetch 1-to-1 DM messages with cursor pagination (before / after / limit)',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          parameters: [
+            {name: 'conversationId', in: 'path', required: true, schema: {type: 'string'}},
+            {name: 'before', in: 'query', required: false, schema: {type: 'string'}},
+            {name: 'after', in: 'query', required: false, schema: {type: 'string'}},
+            {name: 'limit', in: 'query', required: false, schema: {type: 'integer', minimum: 1, maximum: 100}},
+          ],
+          responses: {'200': {description: 'Cursor-paginated DM messages'}},
+        },
+        post: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Send a plain-text 1-to-1 DM with clientNonce idempotency and privacy/block checks',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          parameters: [{name: 'conversationId', in: 'path', required: true, schema: {type: 'string'}}],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['body'],
+                  properties: {
+                    body: {type: 'string', minLength: 1, maxLength: 1000},
+                    clientNonce: {type: 'string', maxLength: 80},
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {description: 'Deduplicated idempotent DM returned'},
+            '201': {description: 'DM message sent'},
+            '400': errorResponse('Validation failed'),
+            '403': errorResponse('Blocked or DM privacy policy disallows message'),
+            '404': errorResponse('Conversation not found'),
+          },
+        },
+      },
+      '/api/v1/client/social/conversations/{conversationId}/read': {
+        post: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Advance caller read marker and recompute unreadCount for a DM conversation',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          parameters: [{name: 'conversationId', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Read state updated'}},
+        },
+      },
+      '/api/v1/client/social/events': {
+        get: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Serverless-compatible authenticated incremental delta poll for DM messages, friend requests, friendships, and visible presence updates',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          parameters: [{name: 'after', in: 'query', required: false, schema: {type: 'string', format: 'date-time'}}],
+          responses: {'200': {description: 'Incremental social events and next cursorIso'}},
+        },
+      },
+      '/api/v1/client/social/privacy': {
+        get: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Get caller social privacy settings (friendRequestsPolicy, presencePolicy, dmPolicy)',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          responses: {'200': {description: 'Current privacy settings'}},
+        },
+        patch: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Update caller social privacy settings',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    friendRequestsPolicy: {type: 'string', enum: ['everyone', 'friends_of_friends', 'nobody']},
+                    presencePolicy: {type: 'string', enum: ['everyone', 'friends', 'nobody']},
+                    dmPolicy: {type: 'string', enum: ['everyone', 'friends', 'nobody']},
+                  },
+                },
+              },
+            },
+          },
+          responses: {'200': {description: 'Updated privacy settings'}},
+        },
+      },
+      '/api/v1/client/social/reports': {
+        post: {
+          tags: ['Client Social, Presence & DMs'],
+          summary: 'Submit a player/DM abuse report (captures message excerpt when messageId is supplied)',
+          security: [{BearerAuth: []}, {CookieAuth: []}],
+          responses: {'201': {description: 'Abuse report recorded'}},
+        },
+      },
+      '/api/v1/staff/social/reports': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'List player social/DM abuse reports for Staff moderation',
+          security: [{CookieAuth: []}],
+          responses: {
+            '200': {description: 'Social moderation reports'},
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Staff authorization required'),
+          },
+        },
+      },
+      '/api/v1/staff/social/reports/{id}': {
+        patch: {
+          tags: ['Website & Store Authority'],
+          summary: 'Update review status and moderation note on a social abuse report (Staff only)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Social report updated'},
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Staff authorization required'),
+            '404': errorResponse('Report not found'),
+          },
         },
       },
     },

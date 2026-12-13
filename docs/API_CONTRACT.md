@@ -52,17 +52,29 @@ Rate-limited endpoints emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and (o
 - `PATCH /api/v1/client/cosmetics/equipped` — Update equipped cosmetics (`{ cosmeticId, equipped? }` or `{ cosmeticIds: string[] }`). (`mpl_la_` required)
 - `PUT /api/v1/client/cosmetics/equipped` — Full replacement (`{ cosmeticIds: string[] }`) with ownership enforcement (`403 COSMETIC_NOT_OWNED`). (`mpl_la_` required)
 - `GET /api/v1/client/cosmetics/:id/preview` — Custom cosmetic preview image PNG/WebP/JPEG (falls back to texture index 0) with `X-Maple-Asset-Sha256`, `ETag`, and ownership rules for unpublished items.
-- `GET /api/v1/client/badges` — Published `catalog` (starts empty until staff creates and publishes custom badges), `purchasableBadges`, and (when authenticated) `equippedBadge` + `playerBadges`.
-- `GET /api/v1/client/badges/:id/image` & `GET /api/v1/badges/:id/image` — Binary raster image (`PNG`, `WEBP`, `JPEG`, `GIF`) for a custom-uploaded badge with `X-Content-Type-Options: nosniff` and `ETag` caching (unpublished draft previews require signed-in Staff on `/api/v1/badges/:id/image`).
+- `GET /api/v1/client/badges` — Published `catalog` (with `iconUrl`, `previewUrl`, `partnerId` aliases and `assetBaseUrl`), `purchasableBadges`, `equippedBadgeId`, and (when authenticated) `equippedBadge`, `badges`, `playerBadges`. (`ETag` + `Vary: Authorization`)
+- `GET /api/v1/client/badges/equipped` — Currently equipped single badge (`badgeId`, `equippedBadgeId`, `badge`, `equippedBadge`, `playerBadges`, `badges`; `mpl_la_` or `mpl_md_` allowed).
+- `PATCH /api/v1/client/badges/equipped` — Atomically equip (`{ badgeId: "<id>" }`) or clear (`{ badgeId: null }`) active badge (`mpl_la_` required; returns `badgeId`, `equippedBadgeId`, `badge`, `equippedBadge`, `playerBadges`, `badges`, `snapshot`, `account`).
+- `GET /api/v1/client/badges/:id/image` & `GET /api/v1/badges/:id/image` — Binary raster image (`PNG`, `WEBP`, `JPEG`, `GIF`) for a custom-uploaded badge with `X-Content-Type-Options: nosniff`, `ETag`, and narrow public read-only CORS headers on published assets (unpublished draft previews require signed-in Staff on `/api/v1/badges/:id/image`).
 - `POST|PATCH|PUT /api/v1/client/badges/equip` — Atomically equip a single owned badge (`{ badgeId }`, unequipping any previous active badge; `mpl_la_` required).
 - `POST /api/v1/client/badges/unequip` — Clear the active equipped badge (`mpl_la_` required).
-- `GET /api/v1/client/partners` & `GET /api/v1/client/partners/progress` — Published partner servers and player playtime campaign progress.
+- `GET /api/v1/client/servers/partners` — Optional-auth published partner server catalog (`ETag` when unauthenticated, `playerProgress` when authenticated, with client-aligned `address`/`featured`/`discordUrl`/`tags`/`iconUrl`/`partnerTag`/`rewardBadgeId` fields).
+- `GET /api/v1/client/partners` & `GET /api/v1/client/partners/progress` — Authenticated partner servers and player playtime campaign progress.
 
 ### Launcher Config, Mod Endpoints & Public Profiles
-- `GET /api/v1/client/launcher/config` — Public Launcher bootstrap config, `auth.pkceHandoffPath` (`/auth/launcher-handoff`), `assetDelivery`, feature flags (`betaFeatures`), announcements, auth endpoints, and store info (`ETag`, `Cache-Control: public, max-age=60`).
-- `GET /api/v1/client/mod/bootstrap` — Authenticated (`mpl_la_` or `mpl_md_`) Mod bootstrap payload: verified caller identity (`primaryRole`, `secondaryRoles`, `mapleIcon`, `equippedBadge`, `badges` [single equipped]), active entitlements, equipped cosmetics (with 3D asset metadata), `assetDelivery`, and feature flags.
-- `POST /api/v1/client/mod/players/lookup` — Batch lookup up to `50` UUIDs (`{ uuids: string[] }`) returning only public cosmetics (with `modelUrl`/`modelSha256`/`textureUrl`/`textureSha256`), `primaryRole`, `secondaryRoles`, `mapleIcon`, `equippedBadge`, Maple+ status (`+Maple`), and username for verified Maple players (never PII).
+- `GET /api/v1/client/launcher/config` — Public Launcher bootstrap config, `auth.pkceHandoffPath` (`/auth/launcher-handoff`), `supportedMinecraftVersions` (including `1.21.11`), `assetDelivery`, feature flags (`betaFeatures`), announcements, auth endpoints, and store info (`ETag`, `Cache-Control: public, max-age=60`).
+- `GET /api/v1/client/mod/bootstrap` — Authenticated (`mpl_la_` or `mpl_md_`) Mod bootstrap payload with `ETag`/`304` (`Vary: Authorization`): verified caller identity (`rank`, `role = primaryRole.id`, `primaryRole`, `secondaryRoles`, `mapleIcon`, `equippedBadgeId`, `equippedBadge`, `badges`), active entitlements, equipped cosmetics (with 3D asset metadata and `previewUrl`), top-level `approvedCdnHosts` + `assetDelivery`, and flat `features: Record<string, boolean>` (plus `featureDetails`).
+- `POST /api/v1/client/mod/players/lookup` — Batch lookup up to `50` UUIDs (`{ uuids: string[] }`) returning only public cosmetics (with `modelUrl`/`modelSha256`/`textureUrl`/`previewUrl`/`textureSha256`), `rank`, `role`, `primaryRole`, `secondaryRoles`, `mapleIcon`, `equippedBadgeId`, `equippedBadge`, Maple+ status (`+Maple`), and username for verified Maple players (never PII).
 - `GET /api/v1/players/:uuidOrUsername/profile` & `GET /api/v1/client/players/:uuidOrUsername/profile` — Public PII-free player profile (`ETag`, `Cache-Control: public, max-age=60`). Never exposes email, Maple account ID, staff notes, tickets, payments, or punishments.
+
+### Friends, Online Presence, 1-to-1 Private DMs & Safety (`/api/v1/client/social/*`)
+See **[`docs/FRIENDS_CHAT_API_CONTRACT.md`](FRIENDS_CHAT_API_CONTRACT.md)** for full schemas, privacy rules, rate limits, and error codes. Summary:
+- Accepts Launcher `mpl_la_*`, Fabric Mod `mpl_md_*`, or Website `maple_session` (when linked to a Microsoft-verified Minecraft UUID).
+- **Discovery & Safety:** `GET /api/v1/client/social/players/search`, `GET /api/v1/client/social/relationship/:minecraftUuid`, `GET|PATCH /api/v1/client/social/privacy`, `POST /api/v1/client/social/reports`
+- **Friends & Blocks:** `GET /api/v1/client/social/friends`, `GET|POST /api/v1/client/social/friends/requests`, `POST /api/v1/client/social/friends/requests/:requestId/(accept|reject)`, `DELETE /api/v1/client/social/friends/requests/:requestId`, `DELETE /api/v1/client/social/friends/:minecraftUuid`, `GET|POST /api/v1/client/social/blocks`, `DELETE /api/v1/client/social/blocks/:minecraftUuid`
+- **Presence & Events:** `POST /api/v1/client/social/presence/heartbeat` (120s TTL), `GET /api/v1/client/social/presence?uuids=...`, `GET /api/v1/client/social/events?after=...`
+- **1-to-1 DMs:** `GET|POST /api/v1/client/social/conversations`, `GET|POST /api/v1/client/social/conversations/:conversationId/messages` (cursor pagination + `clientNonce` idempotency), `POST /api/v1/client/social/conversations/:conversationId/read`
+- **Staff Moderation:** `GET /api/v1/staff/social/reports`, `PATCH /api/v1/staff/social/reports/:id`
 
 ---
 
@@ -95,6 +107,7 @@ Rate-limited endpoints emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and (o
   - `GET|POST /api/v1/staff/cosmetics`, `PATCH|DELETE /api/v1/staff/cosmetics/:id`, `POST /api/v1/staff/cosmetics/:id/archive`, `POST /api/v1/staff/cosmetics/:id/texture`, `POST /api/v1/staff/cosmetics/:id/preview`
   - `GET|POST /api/v1/staff/partners`, `PATCH|DELETE /api/v1/staff/partners/:id`, `POST /api/v1/staff/partners/:id/archive`, `GET|POST /api/v1/staff/partners/:id/integrations`, `POST .../rotate`, `PATCH .../toggle`, `POST .../revoke`, `GET .../events`, `GET|POST /api/v1/staff/partners/:id/campaigns`, `POST .../(pause|resume|extend|end)`, `GET .../(progress|grants)`
   - `GET/POST /api/v1/staff/cosmetic-bundles`, `GET/POST /api/v1/staff/launcher-announcements`
+  - `GET /api/v1/staff/social/reports`, `PATCH /api/v1/staff/social/reports/:id`
 
 ---
 
@@ -103,5 +116,6 @@ Rate-limited endpoints emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and (o
 - **Official Maple Icon (`mapleIcon` — Mandatory, Unequippable, Pre-Username):** Every verified IGN is preceded by its official supplied PNG Maple Icon based on **Primary Role** (`#EF4444` Red Owner/Manager/Admin, `#3B82F6` Blue Development, `#EAB308` Yellow Head, `#06B6D4` Cyan Moderation, `#22C55E` Green Production, `#A855F7` Purple Creator, `#D946EF` Magenta Partner, `#EC4899` Pink Booster, `#EAB308` Gold `+Maple` only when Primary Role is `player`, `#F4F4F5` Silver Regular User). Secondary roles never override the Maple Icon.
 - **Maple+ (`+Maple` Gold Indicator):** Purely cosmetic supporter tier shown optionally after the username; never grants administrative or moderation privileges.
 - **Player Badges (Optional, Equippable, Post-Username):** Initial badge catalog starts **empty (`0` rows)** until staff manually creates and publishes custom-uploaded Partner Server or Event badges across 7 allowed categories (`partner`, `event`, `special`, `creator`, `community`, `purchasable`, `earned`). Staff/role/subscription badges are prohibited. Players may keep at most **one** equipped badge (`equippedBadge`) at a time across Website, Launcher, and Mod (`[Maple Icon] Username [Optional +Maple] [Optional Equipped Badge]`).
+
 
 

@@ -8,13 +8,14 @@ export function createRateLimiter(options: {
   windowMs: number;
   maxRequests: number;
   keyPrefix: string;
+  keyFn?: (req: Request) => string;
 }) {
   const buckets = new Map<string, Bucket>();
 
   return (req: Request, res: Response, next: NextFunction): void => {
     const now = Date.now();
-    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
-    const key = `${options.keyPrefix}:${ip}`;
+    const subject = options.keyFn ? options.keyFn(req) : (req.ip || req.socket?.remoteAddress || 'unknown');
+    const key = `${options.keyPrefix}:${subject}`;
     const existing = buckets.get(key) ?? {timestamps: []};
     const cutoff = now - options.windowMs;
     existing.timestamps = existing.timestamps.filter((t) => t > cutoff);

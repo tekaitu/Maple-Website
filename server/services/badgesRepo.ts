@@ -53,7 +53,9 @@ export interface BadgeCatalogDto {
   colorToken: string;
   iconKey: string;
   iconAssetUrl: string | null;
+  iconUrl?: string | null;
   previewImageUrl: string | null;
+  previewUrl?: string | null;
   hasUploadedImage: boolean;
   imageMimeType: string | null;
   imageSha256: string | null;
@@ -62,6 +64,7 @@ export interface BadgeCatalogDto {
   availabilityCondition: string | null;
   associationType: MapleBadgeAssociationType;
   associatedPartnerId: string | null;
+  partnerId?: string | null;
   associatedPartnerName?: string | null;
   eventName: string | null;
   campaignDeadlineIso: string | null;
@@ -86,10 +89,13 @@ export interface PlayerBadgeDto {
   colorToken: string;
   iconKey: string;
   iconAssetUrl: string | null;
+  iconUrl?: string | null;
   previewImageUrl: string | null;
+  previewUrl?: string | null;
   associationType?: MapleBadgeAssociationType;
   eventName?: string | null;
   associatedPartnerId?: string | null;
+  partnerId?: string | null;
   priority: number;
   source: EntitlementSource;
   equipped: boolean;
@@ -117,6 +123,7 @@ export interface PublicPlayerProfileDto {
   skinUrl: string;
   skinVariant: 'classic' | 'slim';
   mapleVerified: true;
+  rank?: string;
   primaryRole: IdentityRoleDto;
   secondaryRoles: PlayerSecondaryRoleDto[];
   mapleIcon: MapleIconPresentationDto;
@@ -125,6 +132,7 @@ export interface PublicPlayerProfileDto {
     indicator: '+Maple' | null;
     colorHex: '#EAB308' | null;
   };
+  equippedBadgeId?: string | null;
   equippedBadge: PlayerBadgeDto | null;
   badges: PlayerBadgeDto[];
   equippedCosmetics: {
@@ -196,15 +204,36 @@ function sanitizeAssetUrl(raw: string | null | undefined): string | null {
   }
 }
 
-function mapBadgeCatalogRow(row: RawBadgeCatalogRow): BadgeCatalogDto {
+function toAbsoluteAssetUrl(url: string | null, assetBaseUrl = ''): string | null {
+  if (!url) return null;
+  const cleanBase = assetBaseUrl.trim().replace(/\/+$/, '');
+  if (!cleanBase) return url;
+  if (url.startsWith('/')) {
+    return `${cleanBase}${url}`;
+  }
+  return url;
+}
+
+function mapBadgeCatalogRow(row: RawBadgeCatalogRow, assetBaseUrl = ''): BadgeCatalogDto {
   const hasUploadedImage = Boolean(row.image_data_uri && row.image_data_uri.trim().length > 0);
   const sha = row.image_sha256 ?? null;
+  const versionSuffix = sha ? `?v=${sha.slice(0, 12)}` : '';
+  const encodedId = encodeURIComponent(row.id);
   const servedImageUrl = hasUploadedImage
-    ? `/api/v1/badges/${encodeURIComponent(row.id)}/image${sha ? `?v=${sha.slice(0, 12)}` : ''}`
+    ? `/api/v1/badges/${encodedId}/image${versionSuffix}`
+    : null;
+  const servedClientImageUrl = hasUploadedImage
+    ? `/api/v1/client/badges/${encodedId}/image${versionSuffix}`
     : null;
   const safeExternalUrl = sanitizeAssetUrl(row.icon_asset_url);
   const safePreviewUrl = sanitizeAssetUrl(row.preview_image_url);
   const resolvedImageUrl = servedImageUrl ?? safeExternalUrl;
+  const resolvedClientIconUrl =
+    toAbsoluteAssetUrl(servedClientImageUrl, assetBaseUrl) ??
+    toAbsoluteAssetUrl(safeExternalUrl, assetBaseUrl);
+  const resolvedPreviewImageUrl = servedImageUrl ?? safePreviewUrl ?? resolvedImageUrl;
+  const resolvedClientPreviewUrl =
+    resolvedClientIconUrl ?? toAbsoluteAssetUrl(safePreviewUrl, assetBaseUrl);
   const assocType: MapleBadgeAssociationType =
     row.association_type === 'partner_server' ||
     (row.associated_partner_id && row.associated_partner_id.trim().length > 0)
@@ -219,7 +248,9 @@ function mapBadgeCatalogRow(row: RawBadgeCatalogRow): BadgeCatalogDto {
     colorToken: row.color_token,
     iconKey: row.icon_key,
     iconAssetUrl: resolvedImageUrl,
-    previewImageUrl: servedImageUrl ?? safePreviewUrl ?? resolvedImageUrl,
+    iconUrl: resolvedClientIconUrl,
+    previewImageUrl: resolvedPreviewImageUrl,
+    previewUrl: resolvedClientPreviewUrl,
     hasUploadedImage,
     imageMimeType: row.image_mime_type ?? null,
     imageSha256: sha,
@@ -228,6 +259,7 @@ function mapBadgeCatalogRow(row: RawBadgeCatalogRow): BadgeCatalogDto {
     availabilityCondition: row.availability_condition ?? null,
     associationType: assocType,
     associatedPartnerId: row.associated_partner_id ?? null,
+    partnerId: row.associated_partner_id ?? null,
     ...(row.associated_partner_name !== undefined
       ? {associatedPartnerName: row.associated_partner_name ?? null}
       : {}),
@@ -249,7 +281,12 @@ function mapBadgeCatalogRow(row: RawBadgeCatalogRow): BadgeCatalogDto {
 
 export async function listBadgeCatalog(
   db: SqlExecutor,
-  options: {includeInactive?: boolean; includeArchived?: boolean; includeUnpublished?: boolean} = {},
+  options: {
+    includeInactive?: boolean;
+    includeArchived?: boolean;
+    includeUnpublished?: boolean;
+    assetBaseUrl?: string;
+  } = {},
 ): Promise<BadgeCatalogDto[]> {
   const rows = await db.queryAll<RawBadgeCatalogRow>(
     `SELECT bc.*, ps.name AS associated_partner_name
@@ -257,7 +294,7 @@ export async function listBadgeCatalog(
      LEFT JOIN partner_servers ps ON ps.id = bc.associated_partner_id
      ORDER BY bc.priority ASC, bc.name ASC`,
   );
-  const mapped = rows.map(mapBadgeCatalogRow);
+  const mapped = rows.map((row) => mapBadgeCatalogRow(row, options.assetBaseUrl ?? ''));
   return mapped.filter((b) => {
     if (!options.includeArchived && b.isArchived) return false;
     if (!options.includeInactive && !b.isActive) return false;
@@ -269,6 +306,7 @@ export async function listBadgeCatalog(
 export async function getBadgeById(
   db: MapleDatabase,
   badgeId: string,
+  options: {assetBaseUrl?: string} = {},
 ): Promise<BadgeCatalogDto | null> {
   const row = await db.queryOne<RawBadgeCatalogRow>(
     `SELECT bc.*, ps.name AS associated_partner_name
@@ -277,7 +315,7 @@ export async function getBadgeById(
      WHERE bc.id = $1`,
     [badgeId.trim()],
   );
-  return row ? mapBadgeCatalogRow(row) : null;
+  return row ? mapBadgeCatalogRow(row, options.assetBaseUrl ?? '') : null;
 }
 
 export async function getBadgeImageAsset(
@@ -734,9 +772,10 @@ export async function revokeAdminBadgeFromPlayer(
 export async function resolveBadgesForMinecraftUuid(
   db: SqlExecutor,
   minecraftUuid: string,
-  _options: {
+  options: {
     linkedRole?: MapleUserRole | null;
     maplePlusActive?: boolean;
+    assetBaseUrl?: string;
   } = {},
 ): Promise<PlayerBadgeDto[]> {
   const normUuid = normalizeMinecraftUuid(minecraftUuid);
@@ -756,7 +795,11 @@ export async function resolveBadgesForMinecraftUuid(
        ORDER BY equipped DESC, granted_at DESC`,
       [normUuid],
     ),
-    listBadgeCatalog(db, {includeInactive: false, includeArchived: false}),
+    listBadgeCatalog(db, {
+      includeInactive: false,
+      includeArchived: false,
+      assetBaseUrl: options.assetBaseUrl ?? '',
+    }),
   ]);
 
   const catalogMap = new Map(catalog.map((b) => [b.id, b]));
@@ -782,10 +825,13 @@ export async function resolveBadgesForMinecraftUuid(
         colorToken: cat.colorToken,
         iconKey: cat.iconKey,
         iconAssetUrl: cat.iconAssetUrl,
+        iconUrl: cat.iconUrl ?? cat.iconAssetUrl,
         previewImageUrl: cat.previewImageUrl,
+        previewUrl: cat.previewUrl ?? cat.previewImageUrl,
         associationType: cat.associationType,
         eventName: cat.eventName,
         associatedPartnerId: cat.associatedPartnerId,
+        partnerId: cat.associatedPartnerId,
         priority: cat.priority,
         source: row.source,
         equipped: wantsEquipped,
@@ -817,6 +863,7 @@ export async function equipBadgeForMinecraftUuid(
     badgeId: string;
     actorUserId?: string | null;
     actorHandle?: string | null;
+    assetBaseUrl?: string;
   },
 ): Promise<
   | {ok: true; equippedBadge: PlayerBadgeDto; badges: PlayerBadgeDto[]}
@@ -914,7 +961,9 @@ export async function equipBadgeForMinecraftUuid(
     return txResult;
   }
 
-  const badges = await resolveBadgesForMinecraftUuid(db, normUuid);
+  const badges = await resolveBadgesForMinecraftUuid(db, normUuid, {
+    assetBaseUrl: params.assetBaseUrl ?? '',
+  });
   const equippedBadge = badges.find((b) => b.id === badgeId && b.equipped) ?? badges[0];
   return {
     ok: true,
@@ -929,6 +978,7 @@ export async function unequipBadgeForMinecraftUuid(
     minecraftUuid: string;
     actorUserId?: string | null;
     actorHandle?: string | null;
+    assetBaseUrl?: string;
   },
 ): Promise<{ok: true; equippedBadge: null; badges: PlayerBadgeDto[]} | {ok: false; status: number; error: string}> {
   const normUuid = normalizeMinecraftUuid(params.minecraftUuid);
@@ -961,7 +1011,9 @@ export async function unequipBadgeForMinecraftUuid(
     }
   });
 
-  const badges = await resolveBadgesForMinecraftUuid(db, normUuid);
+  const badges = await resolveBadgesForMinecraftUuid(db, normUuid, {
+    assetBaseUrl: params.assetBaseUrl ?? '',
+  });
   return {ok: true, equippedBadge: null, badges};
 }
 
@@ -1144,7 +1196,7 @@ export async function getPublicPlayerProfile(
       linkedAdminRole: linkedRole,
       maplePlusActive,
     }),
-    resolveBadgesForMinecraftUuid(db, targetUuid),
+    resolveBadgesForMinecraftUuid(db, targetUuid, {assetBaseUrl}),
     db.queryAll<{
       cosmetic_id: string;
       cosmetic_name: string;
@@ -1168,6 +1220,7 @@ export async function getPublicPlayerProfile(
     skinUrl,
     skinVariant,
     mapleVerified: true,
+    rank: identity.primaryRole.id,
     primaryRole: identity.primaryRole,
     secondaryRoles: identity.secondaryRoles,
     mapleIcon: identity.mapleIcon,
@@ -1176,6 +1229,7 @@ export async function getPublicPlayerProfile(
       indicator: identity.maplePlus.indicator,
       colorHex: identity.maplePlus.colorHex,
     },
+    equippedBadgeId: equippedBadge?.id ?? null,
     equippedBadge,
     badges: equippedBadge ? [equippedBadge] : [],
     equippedCosmetics: equippedRows.map((c) => {

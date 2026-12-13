@@ -156,6 +156,7 @@ export interface StoreCosmeticDto {
   isArchived?: boolean;
   archivedAtIso?: string | null;
   previewImageUrl?: string | null;
+  previewUrl?: string | null;
   sortOrder: number;
   modelFormat?: SupportedCosmeticModelFormat;
   assetVersion?: string;

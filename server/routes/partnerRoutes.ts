@@ -1,7 +1,9 @@
+import crypto from 'node:crypto';
 import type {Express, NextFunction, Request, Response} from 'express';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
 import {isStaffRole, resolveSession} from '../services/accountRepo.ts';
+import {resolveLauncherAccessToken} from '../services/launcherRepo.ts';
 import {
   archivePartnerServer,
   createPartnerCampaign,
@@ -174,6 +176,42 @@ export function registerPartnerRoutes(
         res.json({servers: overview.servers});
       } catch (error) {
         console.error('[Maple Partners] Client partner catalog error:', error);
+        res.status(500).json({error: 'Unable to load partner servers.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/client/servers/partners',
+    clientReadRateLimit,
+    async (req: Request, res: Response) => {
+      try {
+        const auth = await resolveLauncherAccessToken(db, req.header('Authorization'));
+        const overview = await getPlayerPartnerOverview(db, auth?.minecraftUuid ?? null);
+        if (!auth) {
+          const payload = {authenticated: false, servers: overview.servers};
+          const json = JSON.stringify(payload);
+          const etag = `"${crypto.createHash('sha256').update(json).digest('hex').slice(0, 24)}"`;
+          res.setHeader('Cache-Control', 'public, max-age=60');
+          res.setHeader('ETag', etag);
+          const ifNoneMatch = req.header('If-None-Match');
+          if (ifNoneMatch && ifNoneMatch.split(',').map((s) => s.trim()).includes(etag)) {
+            res.status(304).end();
+            return;
+          }
+          res.status(200).type('application/json').send(json);
+          return;
+        }
+        res.setHeader('Cache-Control', 'private, max-age=15');
+        res.setHeader('Vary', 'Authorization');
+        res.json({
+          authenticated: true,
+          minecraftUuid: auth.minecraftUuid,
+          servers: overview.servers,
+          playerProgress: overview.campaignProgress,
+        });
+      } catch (error) {
+        console.error('[Maple Partners] Client servers/partners error:', error);
         res.status(500).json({error: 'Unable to load partner servers.'});
       }
     },

@@ -69,17 +69,35 @@ function sendJsonWithEtag(
   res: Response,
   payload: unknown,
   cacheControl: string,
+  extraHeaders?: Record<string, string>,
+  etagSource?: unknown,
 ): void {
   const json = JSON.stringify(payload);
-  const etag = `"${crypto.createHash('sha256').update(json).digest('hex').slice(0, 24)}"`;
+  const hashInput = etagSource !== undefined ? JSON.stringify(etagSource) : json;
+  const etag = `"${crypto.createHash('sha256').update(hashInput).digest('hex').slice(0, 24)}"`;
   res.setHeader('Cache-Control', cacheControl);
   res.setHeader('ETag', etag);
+  if (extraHeaders) {
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      res.setHeader(k, v);
+    }
+  }
   const ifNoneMatch = req.header('If-None-Match');
   if (ifNoneMatch && ifNoneMatch.split(',').map((s) => s.trim()).includes(etag)) {
     res.status(304).end();
     return;
   }
   res.status(200).type('application/json').send(json);
+}
+
+function setPublicAssetCorsHeaders(res: Response): void {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'If-None-Match');
+  res.setHeader(
+    'Access-Control-Expose-Headers',
+    'ETag, X-Maple-Asset-Sha256, X-Maple-Asset-Version, X-Maple-Model-Format',
+  );
 }
 
 export function registerClientPlatformRoutes(
@@ -435,6 +453,14 @@ export function registerClientPlatformRoutes(
           minecraftVerified: true,
           tokenScope: auth.tokenScope,
           scopes: auth.scopes,
+          rank: snapshot.rank,
+          role: snapshot.role,
+          primaryRole: snapshot.primaryRole,
+          secondaryRoles: snapshot.secondaryRoles,
+          mapleIcon: snapshot.mapleIcon,
+          maplePlus: snapshot.maplePlus,
+          equippedBadgeId: snapshot.equippedBadgeId,
+          equippedBadge: snapshot.equippedBadge,
           optionalMapleAccount: snapshot.optionalMapleAccount,
         });
       } catch (error) {
@@ -469,14 +495,22 @@ export function registerClientPlatformRoutes(
           minecraftVerified: true,
           tokenScope: auth.tokenScope,
           scopes: auth.scopes,
+          rank: snapshot.rank,
           role: snapshot.role,
+          adminPanelRole: snapshot.adminPanelRole,
+          primaryRole: snapshot.primaryRole,
+          secondaryRoles: snapshot.secondaryRoles,
+          mapleIcon: snapshot.mapleIcon,
           maplePlus: summary.maplePlus,
+          maplePlusActive: summary.maplePlus.active,
           betaAccess: summary.betaAccess,
           creatorPartner: summary.creatorPartner,
           serverPartner: summary.serverPartner,
           shardsBalance: snapshot.shardsBalance,
           pendingShardsBalance: snapshot.pendingShardsBalance,
           hasActivePunishments,
+          equippedBadgeId: snapshot.equippedBadgeId,
+          equippedBadge: snapshot.equippedBadge,
           badges: snapshot.badges,
           cosmetics: snapshot.cosmetics,
           syncedSettings: snapshot.syncedSettings,
@@ -592,6 +626,50 @@ export function registerClientPlatformRoutes(
     };
   }
 
+  // Narrow read-only CORS preflight ONLY for published cosmetic/badge GET assets
+  app.use(async (req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== 'OPTIONS') {
+      next();
+      return;
+    }
+    const cosmeticMatch = /^\/api\/v1\/client\/cosmetics\/([^/]+)\/(?:model|textures\/\d+|preview)$/.exec(
+      req.path,
+    );
+    if (cosmeticMatch) {
+      try {
+        const cosmetic = await getStoreCosmeticById(db, decodeURIComponent(cosmeticMatch[1]), {
+          includeUnpublished: false,
+          assetBaseUrl,
+        });
+        if (!cosmetic) {
+          res.status(404).end();
+          return;
+        }
+        setPublicAssetCorsHeaders(res);
+        res.status(204).end();
+      } catch {
+        res.status(404).end();
+      }
+      return;
+    }
+    const badgeMatch = /^\/api\/v1\/(?:client\/)?badges\/([^/]+)\/image$/.exec(req.path);
+    if (badgeMatch) {
+      try {
+        const asset = await getBadgeImageAsset(db, decodeURIComponent(badgeMatch[1]));
+        if (!asset || asset.isArchived || !asset.isPublished || !asset.isActive) {
+          res.status(404).end();
+          return;
+        }
+        setPublicAssetCorsHeaders(res);
+        res.status(204).end();
+      } catch {
+        res.status(404).end();
+      }
+      return;
+    }
+    next();
+  });
+
   // 3. Cosmetics, 3D Asset Delivery & Badges
   app.get('/api/v1/client/cosmetics', readRateLimit, async (req: Request, res: Response) => {
     try {
@@ -623,6 +701,8 @@ export function registerClientPlatformRoutes(
             modelSha256: c.modelSha256 ?? null,
             textureUrl: c.textureUrl ?? null,
             textureSha256: c.textureSha256 ?? null,
+            previewUrl: c.previewUrl ?? c.previewImageUrl ?? null,
+            previewImageUrl: c.previewImageUrl ?? null,
           })),
       }));
 
@@ -650,16 +730,30 @@ export function registerClientPlatformRoutes(
       );
       const ownedCosmetics = snapshot?.cosmetics ?? [];
       const equippedCosmetics = ownedCosmetics.filter((c) => c.equipped);
-      res.setHeader('Cache-Control', 'private, max-age=15');
-      res.json({
-        authenticated: true,
-        minecraftUuid: auth.minecraftUuid,
-        assetDelivery: assetDeliveryDescriptor,
-        catalog,
-        bundles: enrichedBundles,
-        ownedCosmetics,
-        equippedCosmetics,
-      });
+      const ownedIds = new Set(ownedCosmetics.map((c) => c.cosmeticId));
+      const equippedIds = new Set(equippedCosmetics.map((c) => c.cosmeticId));
+      const playerCatalog = catalog.map((item) => ({
+        ...item,
+        previewUrl: item.previewUrl ?? item.previewImageUrl ?? null,
+        owned: ownedIds.has(item.id) || ownedIds.has(item.slug),
+        equipped: equippedIds.has(item.id) || equippedIds.has(item.slug),
+      }));
+
+      sendJsonWithEtag(
+        req,
+        res,
+        {
+          authenticated: true,
+          minecraftUuid: auth.minecraftUuid,
+          assetDelivery: assetDeliveryDescriptor,
+          catalog: playerCatalog,
+          bundles: enrichedBundles,
+          ownedCosmetics,
+          equippedCosmetics,
+        },
+        'private, max-age=15',
+        {Vary: 'Authorization'},
+      );
     } catch (error) {
       console.error('Client cosmetics fetch error:', error);
       res.status(500).json({error: 'Unable to load cosmetics.', code: 'INTERNAL_ERROR', status: 500});
@@ -702,6 +796,9 @@ export function registerClientPlatformRoutes(
       res.setHeader('X-Maple-Asset-Version', assetVersion);
       res.setHeader('X-Maple-Model-Format', 'bbmodel');
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      if (cosmetic.isPublished) {
+        setPublicAssetCorsHeaders(res);
+      }
 
       const ifNoneMatch = req.header('If-None-Match');
       if (ifNoneMatch && ifNoneMatch.split(',').map((s) => s.trim()).includes(etag)) {
@@ -775,6 +872,9 @@ export function registerClientPlatformRoutes(
         res.setHeader('X-Maple-Asset-Sha256', decoded.sha256);
         res.setHeader('X-Maple-Asset-Version', versionTag);
         res.setHeader('X-Content-Type-Options', 'nosniff');
+        if (cosmetic.isPublished) {
+          setPublicAssetCorsHeaders(res);
+        }
 
         const ifNoneMatch = req.header('If-None-Match');
         if (ifNoneMatch && ifNoneMatch.split(',').map((s) => s.trim()).includes(etag)) {
@@ -840,6 +940,9 @@ export function registerClientPlatformRoutes(
       res.setHeader('X-Maple-Asset-Sha256', decoded.sha256);
       res.setHeader('X-Maple-Asset-Version', versionTag);
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      if (cosmetic.isPublished) {
+        setPublicAssetCorsHeaders(res);
+      }
 
       const ifNoneMatch = req.header('If-None-Match');
       if (ifNoneMatch && ifNoneMatch.split(',').map((s) => s.trim()).includes(etag)) {
@@ -872,6 +975,9 @@ export function registerClientPlatformRoutes(
           ownedCosmetics,
           equippedCosmetics,
           ownedCosmeticIds: summary?.ownedCosmeticIds ?? [],
+          cosmetics: ownedCosmetics,
+          snapshot,
+          account: snapshot,
           refreshedAtIso: new Date().toISOString(),
         });
       } catch (error) {
@@ -911,6 +1017,8 @@ export function registerClientPlatformRoutes(
           equippedIds: result.equippedIds,
           equippedCosmetics: snapshot?.cosmetics.filter((c) => c.equipped) ?? [],
           cosmetics: snapshot?.cosmetics ?? [],
+          snapshot,
+          account: snapshot,
         });
         return;
       }
@@ -951,6 +1059,8 @@ export function registerClientPlatformRoutes(
         ok: true,
         equippedCosmetics: snapshot?.cosmetics.filter((c) => c.equipped) ?? [],
         cosmetics: snapshot?.cosmetics ?? [],
+        snapshot,
+        account: snapshot,
       });
     } catch (error) {
       console.error('Client cosmetics equipped error:', error);
@@ -990,6 +1100,7 @@ export function registerClientPlatformRoutes(
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('ETag', etag);
       res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+      setPublicAssetCorsHeaders(res);
       res.send(asset.bytes);
     } catch (error) {
       console.error('Client badge image error:', error);
@@ -1000,7 +1111,7 @@ export function registerClientPlatformRoutes(
   app.get('/api/v1/client/badges', readRateLimit, async (req: Request, res: Response) => {
     try {
       const [catalog, auth] = await Promise.all([
-        listBadgeCatalog(db, {includeInactive: false}),
+        listBadgeCatalog(db, {includeInactive: false, assetBaseUrl}),
         resolveLauncherAccessToken(db, req.header('Authorization')),
       ]);
       const purchasableBadges = catalog.filter((b) => b.isPurchasable);
@@ -1021,21 +1132,149 @@ export function registerClientPlatformRoutes(
         assetBaseUrl,
       );
       const playerBadges =
-        snapshot?.badges ?? (await resolveBadgesForMinecraftUuid(db, auth.minecraftUuid));
-      res.setHeader('Cache-Control', 'private, max-age=15');
-      res.json({
-        authenticated: true,
-        minecraftUuid: auth.minecraftUuid,
-        catalog,
-        purchasableBadges,
-        equippedBadge: snapshot?.equippedBadge ?? playerBadges.find((b) => b.equipped) ?? null,
-        playerBadges,
-      });
+        snapshot?.badges ?? (await resolveBadgesForMinecraftUuid(db, auth.minecraftUuid, {assetBaseUrl}));
+      const equippedBadge = snapshot?.equippedBadge ?? playerBadges.find((b) => b.equipped) ?? null;
+      sendJsonWithEtag(
+        req,
+        res,
+        {
+          authenticated: true,
+          minecraftUuid: auth.minecraftUuid,
+          catalog,
+          purchasableBadges,
+          equippedBadgeId: equippedBadge?.id ?? null,
+          equippedBadge,
+          playerBadges,
+          badges: playerBadges,
+        },
+        'private, max-age=15',
+        {Vary: 'Authorization'},
+      );
     } catch (error) {
       console.error('Client badges error:', error);
       res.status(500).json({error: 'Unable to load badges.', code: 'INTERNAL_ERROR', status: 500});
     }
   });
+
+  app.get(
+    '/api/v1/client/badges/equipped',
+    readRateLimit,
+    requireLauncherAuth,
+    async (req: LauncherAuthedRequest, res: Response) => {
+      try {
+        const auth = req.launcherAuth!;
+        const playerBadges = await resolveBadgesForMinecraftUuid(db, auth.minecraftUuid, {
+          assetBaseUrl,
+        });
+        const equippedBadge = playerBadges.find((b) => b.equipped) ?? null;
+        res.setHeader('Cache-Control', 'private, max-age=15');
+        res.setHeader('Vary', 'Authorization');
+        res.json({
+          badgeId: equippedBadge?.id ?? null,
+          equippedBadgeId: equippedBadge?.id ?? null,
+          badge: equippedBadge,
+          equippedBadge,
+          playerBadges,
+          badges: playerBadges,
+        });
+      } catch (error) {
+        console.error('Client get equipped badge error:', error);
+        res.status(500).json({error: 'Unable to load equipped badge.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+
+  app.patch(
+    '/api/v1/client/badges/equipped',
+    readRateLimit,
+    requireLauncherAuth,
+    requireFullLauncherScope,
+    async (req: LauncherAuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {badgeId?: unknown};
+        const rawBadgeId = body.badgeId;
+        if (rawBadgeId !== null && typeof rawBadgeId !== 'string') {
+          res.status(400).json({
+            error: 'badgeId must be a badge string ID or null.',
+            code: 'VALIDATION_ERROR',
+            status: 400,
+          });
+          return;
+        }
+        const auth = req.launcherAuth!;
+        const badgeId = typeof rawBadgeId === 'string' ? rawBadgeId.trim() : '';
+
+        if (!badgeId) {
+          const unequipRes = await unequipBadgeForMinecraftUuid(db, {
+            minecraftUuid: auth.minecraftUuid,
+            assetBaseUrl,
+          });
+          if (!unequipRes.ok) {
+            res.status(unequipRes.status).json({
+              error: unequipRes.error,
+              code: 'UNEQUIP_FAILED',
+              status: unequipRes.status,
+            });
+            return;
+          }
+          const snapshot = await getLauncherSnapshot(
+            db,
+            auth.minecraftUuid,
+            config.appUrl,
+            null,
+            assetBaseUrl,
+          );
+          res.json({
+            ok: true,
+            badgeId: null,
+            equippedBadgeId: null,
+            badge: null,
+            equippedBadge: null,
+            playerBadges: unequipRes.badges,
+            badges: unequipRes.badges,
+            snapshot,
+            account: snapshot,
+          });
+          return;
+        }
+
+        const result = await equipBadgeForMinecraftUuid(db, {
+          minecraftUuid: auth.minecraftUuid,
+          badgeId,
+          assetBaseUrl,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({
+            error: result.error,
+            code: result.code,
+            status: result.status,
+          });
+          return;
+        }
+        const snapshot = await getLauncherSnapshot(
+          db,
+          auth.minecraftUuid,
+          config.appUrl,
+          null,
+          assetBaseUrl,
+        );
+        res.json({
+          ok: true,
+          badgeId: result.equippedBadge.id,
+          equippedBadgeId: result.equippedBadge.id,
+          badge: result.equippedBadge,
+          equippedBadge: result.equippedBadge,
+          playerBadges: result.badges,
+          badges: result.badges,
+          snapshot,
+          account: snapshot,
+        });
+      } catch (error) {
+        console.error('Client patch equipped badge error:', error);
+        res.status(500).json({error: 'Unable to update equipped badge.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
 
   const handleLauncherBadgeEquip = async (
     req: LauncherAuthedRequest,
@@ -1047,6 +1286,7 @@ export function registerClientPlatformRoutes(
       if (body.equipped === false) {
         const unequipRes = await unequipBadgeForMinecraftUuid(db, {
           minecraftUuid: req.launcherAuth!.minecraftUuid,
+          assetBaseUrl,
         });
         if (!unequipRes.ok) {
           res.status(unequipRes.status).json({
@@ -1058,8 +1298,11 @@ export function registerClientPlatformRoutes(
         }
         res.json({
           ok: true,
+          badgeId: null,
+          equippedBadgeId: null,
           equippedBadge: null,
           playerBadges: unequipRes.badges,
+          badges: unequipRes.badges,
         });
         return;
       }
@@ -1074,6 +1317,7 @@ export function registerClientPlatformRoutes(
       const result = await equipBadgeForMinecraftUuid(db, {
         minecraftUuid: req.launcherAuth!.minecraftUuid,
         badgeId,
+        assetBaseUrl,
       });
       if (!result.ok) {
         res.status(result.status).json({
@@ -1085,8 +1329,11 @@ export function registerClientPlatformRoutes(
       }
       res.json({
         ok: true,
+        badgeId: result.equippedBadge.id,
+        equippedBadgeId: result.equippedBadge.id,
         equippedBadge: result.equippedBadge,
         playerBadges: result.badges,
+        badges: result.badges,
       });
     } catch (error) {
       console.error('Client badge equip error:', error);
@@ -1125,6 +1372,7 @@ export function registerClientPlatformRoutes(
       try {
         const result = await unequipBadgeForMinecraftUuid(db, {
           minecraftUuid: req.launcherAuth!.minecraftUuid,
+          assetBaseUrl,
         });
         if (!result.ok) {
           res.status(result.status).json({
@@ -1136,8 +1384,11 @@ export function registerClientPlatformRoutes(
         }
         res.json({
           ok: true,
+          badgeId: null,
+          equippedBadgeId: null,
           equippedBadge: null,
           playerBadges: result.badges,
+          badges: result.badges,
         });
       } catch (error) {
         console.error('Client badge unequip error:', error);
@@ -1158,6 +1409,10 @@ export function registerClientPlatformRoutes(
         apiVersion: '1.0.0',
         websiteUrl: config.appUrl,
         supportedMinecraftVersions: [
+          '1.21.11',
+          '1.21.10',
+          '1.21.8',
+          '1.21.5',
           '1.21.4',
           '1.21.3',
           '1.21.1',
@@ -1208,16 +1463,22 @@ export function registerClientPlatformRoutes(
           res.status(404).json({error: 'Player record not found.', code: 'NOT_FOUND', status: 404});
           return;
         }
-        res.setHeader('Cache-Control', 'private, max-age=15');
-        res.json({
+        const flatFeatures: Record<string, boolean> = {};
+        for (const [key, entry] of Object.entries(featureState.featureFlags)) {
+          flatFeatures[key] = Boolean(entry.enabled);
+        }
+        const cacheableBootstrapState = {
           minecraftUuid: snapshot.minecraftUuid,
           username: snapshot.username,
           mapleVerified: true,
           tokenScope: auth.tokenScope,
           scopes: auth.scopes,
+          rank: snapshot.rank,
+          role: snapshot.role,
           primaryRole: snapshot.primaryRole,
           secondaryRoles: snapshot.secondaryRoles,
           mapleIcon: snapshot.mapleIcon,
+          maplePlusActive: snapshot.maplePlus,
           maplePlus: {
             active: snapshot.maplePlus,
             indicator: snapshot.maplePlus ? '+Maple' : null,
@@ -1227,8 +1488,10 @@ export function registerClientPlatformRoutes(
             planId: snapshot.maplePlusPlanId,
             expiresAtIso: snapshot.maplePlusExpiresAtIso,
           },
+          equippedBadgeId: snapshot.equippedBadge?.id ?? null,
           equippedBadge: snapshot.equippedBadge,
           badges: snapshot.equippedBadge ? [snapshot.equippedBadge] : [],
+          approvedCdnHosts: assetDeliveryDescriptor.approvedCdnHosts,
           assetDelivery: assetDeliveryDescriptor,
           equippedCosmetics: snapshot.cosmetics
             .filter((c) => c.equipped)
@@ -1237,6 +1500,7 @@ export function registerClientPlatformRoutes(
               kind: c.kind,
               name: c.name,
               textureUrl: c.textureUrl,
+              previewUrl: c.previewUrl ?? null,
               ...(c.modelUrl
                 ? {
                     modelFormat: c.modelFormat,
@@ -1247,9 +1511,21 @@ export function registerClientPlatformRoutes(
                   }
                 : {}),
             })),
-          features: featureState,
+          features: flatFeatures,
+          featureDetails: featureState,
+        };
+        const payload = {
+          ...cacheableBootstrapState,
           syncedAtIso: snapshot.syncedAt,
-        });
+        };
+        sendJsonWithEtag(
+          req,
+          res,
+          payload,
+          'private, max-age=15',
+          {Vary: 'Authorization'},
+          cacheableBootstrapState,
+        );
       } catch (error) {
         console.error('Client mod bootstrap error:', error);
         res.status(500).json({error: 'Unable to load mod bootstrap payload.', code: 'INTERNAL_ERROR', status: 500});

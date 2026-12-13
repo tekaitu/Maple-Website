@@ -37,11 +37,23 @@ Migration `0025` cleanly separates **Official Maple Icons** (mandatory pre-usern
 - Adds 7-step manual badge workflow columns to `maple_badge_catalog` (`association_type`, `event_name`, `campaign_deadline_at`, `image_data_uri`, `image_mime_type`, `image_sha256`, `published_at`, `is_published`)
 - Revokes and cleans up legacy auto-seeded synthetic role/`+Maple` badge entries while preserving any paid `tebex`/`shards_purchase`/campaign badge records as archived so existing Store purchase history is never lost.
 
+## 2c. Database Migration `0026_friends_presence_chat`
+
+Migration `0026` in `server/db/migrations.ts` is **purely additive and idempotent** across both **PostgreSQL** and **SQLite**, introducing persistence for Friends, Online Presence, 1-to-1 DMs, Privacy Settings, and Safety Moderation:
+
+- `maple_social_privacy_settings` — per-UUID `friend_requests_policy`, `presence_policy`, and `dm_policy`
+- `maple_friend_requests` — pending/accepted/rejected/cancelled friend requests with active-pair partial unique index `idx_friend_req_active_pair`
+- `maple_friendships` — canonical ordered pairs (`user_a_uuid < user_b_uuid`) with unique constraint
+- `maple_player_blocks` — `(blocker_uuid, blocked_uuid)` block list
+- `maple_player_presence` — TTL-expiring online/away/offline heartbeats (`expires_at`, `client_surface`, `server_address`)
+- `maple_dm_conversations`, `maple_dm_messages`, `maple_dm_read_states` — canonical 1-to-1 DM threads (`participant_a_uuid < participant_b_uuid`), cursor-indexed messages with `client_nonce` partial unique idempotency index, and per-participant read receipts
+- `maple_social_reports` — player & DM abuse reports with optional immutable `message_excerpt` snapshot and staff review tracking
+
 ### Safe Rollout Rules
-1. Always validate against Staging / Preview DB before Production.
+1. Always validate against Staging / Preview DB before Production (do **not** run ad-hoc migrations directly against Production).
 2. PostgreSQL startup uses `pg_advisory_lock` inside `withStartupLock()` in `server/db/migrations.ts` to prevent concurrent cold starts from racing migrations.
-3. No destructive `DROP`, `TRUNCATE`, or `ALTER COLUMN TYPE` operations exist in `0020` or `0025`.
-4. After changing any code inside `server/`, rebuild the Vercel bundle before deploying:
+3. No destructive `DROP`, `TRUNCATE`, or `ALTER COLUMN TYPE` operations exist in `0020`, `0025`, or `0026`.
+4. After changing any code inside `server/`, rebuild the Vercel bundle before deploying to Preview:
    ```bash
    node scripts/build-vercel-api.mjs
    ```

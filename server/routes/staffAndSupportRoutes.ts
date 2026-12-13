@@ -1703,6 +1703,12 @@ export function registerStaffAndSupportRoutes(
         'Cache-Control',
         asset.isPublished ? 'public, max-age=300, stale-while-revalidate=600' : 'private, no-store',
       );
+      if (asset.isPublished && asset.isActive) {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'If-None-Match');
+        res.setHeader('Access-Control-Expose-Headers', 'ETag');
+      }
       res.send(asset.bytes);
     } catch (error) {
       console.error('Badge image fetch error:', error);

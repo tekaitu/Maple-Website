@@ -60,6 +60,7 @@ export interface LauncherCosmeticItem {
   cosmeticName: string;
   equipped: boolean;
   textureUrl: string | null;
+  previewUrl?: string | null;
   modelFormat?: 'bbmodel';
   assetVersion?: string;
   modelUrl?: string;
@@ -79,7 +80,9 @@ export interface LauncherSnapshotDto {
   minecraftVerified: true;
   verifiedBadge: true;
   accountId: string | null;
-  role: MapleUserRole | null;
+  rank: string;
+  role: string;
+  adminPanelRole: MapleUserRole | null;
   discord: {
     linked: boolean;
     discordId: string | null;
@@ -94,6 +97,7 @@ export interface LauncherSnapshotDto {
     badge: 'maple_plus' | 'none';
   };
   maplePlus: boolean;
+  maplePlusActive: boolean;
   maplePlusPlanId: MaplePlusPlanId | null;
   maplePlusExpiresAtIso: string | null;
   betaAccess: boolean;
@@ -103,6 +107,7 @@ export interface LauncherSnapshotDto {
   primaryRole: IdentityRoleDto;
   secondaryRoles: PlayerSecondaryRoleDto[];
   mapleIcon: MapleIconPresentationDto;
+  equippedBadgeId: string | null;
   equippedBadge: PlayerBadgeDto | null;
   badges: PlayerBadgeDto[];
   syncedSettings: LauncherSyncedSettings | null;
@@ -133,11 +138,14 @@ export interface ModVerifiedPlayerInfo {
   minecraftUuid: string;
   username: string | null;
   mapleVerified: boolean;
+  rank: string;
+  role: string;
   primaryRole: IdentityRoleDto;
   secondaryRoles: PlayerSecondaryRoleDto[];
   mapleIcon: MapleIconPresentationDto;
   maplePlusActive: boolean;
   maplePlusPlanId: MaplePlusPlanId | null;
+  equippedBadgeId: string | null;
   equippedBadge: PlayerBadgeDto | null;
   badges: PlayerBadgeDto[];
   equippedCosmetics: {
@@ -145,6 +153,7 @@ export interface ModVerifiedPlayerInfo {
     kind: string;
     name: string;
     textureUrl: string | null;
+    previewUrl?: string | null;
     modelFormat?: 'bbmodel';
     assetVersion?: string;
     modelUrl?: string;
@@ -376,6 +385,7 @@ export async function getLauncherSnapshot(
     resolveBadgesForMinecraftUuid(db, normalizedUuid, {
       linkedRole: linkedRow?.role ?? null,
       maplePlusActive,
+      assetBaseUrl,
     }),
     resolvePlayerIdentityPresentation(db, normalizedUuid, {
       linkedAdminRole: linkedRow?.role ?? null,
@@ -402,7 +412,9 @@ export async function getLauncherSnapshot(
     minecraftVerified: true,
     verifiedBadge: true,
     accountId: linkedRow?.user_id ?? null,
-    role: linkedRow?.role ?? null,
+    rank: identityPresentation.primaryRole.id,
+    role: identityPresentation.primaryRole.id,
+    adminPanelRole: linkedRow?.role ?? null,
     discord: {
       linked: Boolean(linkedRow?.discord_user_id),
       discordId: linkedRow?.discord_user_id ?? null,
@@ -417,6 +429,7 @@ export async function getLauncherSnapshot(
       badge: maplePlusActive ? 'maple_plus' : 'none',
     },
     maplePlus: maplePlusActive,
+    maplePlusActive,
     maplePlusPlanId,
     maplePlusExpiresAtIso,
     betaAccess: toBool(ent.beta_access),
@@ -434,6 +447,7 @@ export async function getLauncherSnapshot(
         textureUrl: resolveOwnedCosmeticTextureUrl(c.texture_url, assetMeta),
         ...(assetMeta
           ? {
+              previewUrl: assetMeta.previewUrl,
               modelFormat: assetMeta.modelFormat,
               assetVersion: assetMeta.assetVersion,
               modelUrl: assetMeta.modelUrl,
@@ -447,6 +461,7 @@ export async function getLauncherSnapshot(
     primaryRole: identityPresentation.primaryRole,
     secondaryRoles: identityPresentation.secondaryRoles,
     mapleIcon: identityPresentation.mapleIcon,
+    equippedBadgeId: equippedBadge?.id ?? null,
     equippedBadge,
     badges,
     syncedSettings: parseSyncedSettings(ent.synced_settings_json),
@@ -1695,6 +1710,7 @@ export async function lookupVerifiedPlayersForMod(
       textureUrl: resolveOwnedCosmeticTextureUrl(c.texture_url, assetMeta),
       ...(assetMeta
         ? {
+            previewUrl: assetMeta.previewUrl,
             modelFormat: assetMeta.modelFormat,
             assetVersion: assetMeta.assetVersion,
             modelUrl: assetMeta.modelUrl,
@@ -1738,6 +1754,7 @@ export async function lookupVerifiedPlayersForMod(
       resolveBadgesForMinecraftUuid(db, uuid, {
         linkedRole: link?.role ?? null,
         maplePlusActive,
+        assetBaseUrl,
       }),
       presentationsByUuid.get(uuid)
         ? Promise.resolve(presentationsByUuid.get(uuid)!)
@@ -1753,11 +1770,14 @@ export async function lookupVerifiedPlayersForMod(
       minecraftUuid: uuid,
       username: ent?.current_username ?? link?.current_username ?? null,
       mapleVerified: true,
+      rank: identityPresentation.primaryRole.id,
+      role: identityPresentation.primaryRole.id,
       primaryRole: identityPresentation.primaryRole,
       secondaryRoles: identityPresentation.secondaryRoles,
       mapleIcon: identityPresentation.mapleIcon,
       maplePlusActive,
       maplePlusPlanId,
+      equippedBadgeId: equippedBadge?.id ?? null,
       equippedBadge,
       badges: equippedBadge ? [equippedBadge] : [],
       equippedCosmetics: cosmeticsByUuid.get(uuid) ?? [],

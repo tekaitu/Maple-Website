@@ -18,6 +18,7 @@ import {registerOAuthRoutes} from './routes/oauthRoutes.ts';
 import type {OAuthProviderOverrides} from './routes/oauthRoutes.ts';
 import {registerPartnerRoutes} from './routes/partnerRoutes.ts';
 import {registerRolesRoutes} from './routes/rolesRoutes.ts';
+import {registerSocialRoutes} from './routes/socialRoutes.ts';
 import {registerStaffAndSupportRoutes} from './routes/staffAndSupportRoutes.ts';
 import type {SupportMailerHooks} from './routes/staffAndSupportRoutes.ts';
 import {registerSupportPlatformRoutes} from './routes/supportPlatformRoutes.ts';
@@ -262,6 +263,11 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     csrfMiddleware,
   });
   registerPartnerRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
+  });
+  registerSocialRoutes(app, {
     config,
     db,
     csrfMiddleware,

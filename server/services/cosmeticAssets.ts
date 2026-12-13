@@ -20,6 +20,7 @@ export interface CosmeticAssetMetadataDto {
   textureUrl: string | null;
   textureSha256: string | null;
   previewImageUrl: string | null;
+  previewUrl: string | null;
   textures: CosmeticTextureAssetDto[];
 }
 
@@ -145,6 +146,7 @@ export function buildCosmeticAssetMetadata(
     textureUrl: textures[0]?.url ?? null,
     textureSha256: textures[0]?.sha256 ?? null,
     previewImageUrl,
+    previewUrl: previewImageUrl,
     textures,
   };
 }
@@ -165,10 +167,10 @@ export async function resolveCatalogCosmeticAssetMap(
   assetBaseUrl = '',
 ): Promise<Map<string, CosmeticAssetMetadataDto>> {
   const out = new Map<string, CosmeticAssetMetadataDto>();
-  let rows: {id: string; slug: string; bbmodel_json: string}[] = [];
+  let rows: {id: string; slug: string; bbmodel_json: string; preview_image_data?: string | null}[] = [];
   try {
-    rows = await db.queryAll<{id: string; slug: string; bbmodel_json: string}>(
-      `SELECT id, slug, bbmodel_json FROM store_cosmetic_catalog`,
+    rows = await db.queryAll<{id: string; slug: string; bbmodel_json: string; preview_image_data?: string | null}>(
+      `SELECT id, slug, bbmodel_json, preview_image_data FROM store_cosmetic_catalog`,
     );
   } catch {
     return out;
@@ -178,7 +180,10 @@ export async function resolveCatalogCosmeticAssetMap(
     try {
       const parsed = parseAndValidateBbmodel(row.bbmodel_json);
       if (!parsed.ok) continue;
-      const meta = buildCosmeticAssetMetadata({id: row.id, bbmodel: parsed.model}, assetBaseUrl);
+      const meta = buildCosmeticAssetMetadata(
+        {id: row.id, bbmodel: parsed.model, previewImageData: row.preview_image_data},
+        assetBaseUrl,
+      );
       out.set(row.id, meta);
       if (row.slug) {
         out.set(row.slug, meta);
