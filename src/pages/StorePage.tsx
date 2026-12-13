@@ -18,7 +18,12 @@ import {ComponentType, useCallback, useEffect, useState} from 'react';
 import {COSMETIC_CATEGORY_LABELS, type CosmeticCategory} from '../../shared/bbmodel';
 import {ActionLink} from '../components/ActionLink';
 import {DiscordIcon} from '../components/Icons';
-import {MapleAccountIcon, MaplePlusBadge} from '../components/MaplePlusBadge';
+import {
+  EquippedBadgeEmblem,
+  MapleAccountIcon,
+  MaplePlusBadge,
+  MaplePlusGoldTag,
+} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {ExternalLinkType} from '../config/site';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
@@ -100,7 +105,7 @@ const COSMETIC_PREVIEWS: CosmeticPreviewItem[] = [
     category: 'nametags',
     categoryLabel: 'Nametags & Emotes',
     description:
-      'Custom golden-amber nametag badge rendered cleanly beside your IGN for linked Maple Accounts.',
+      'Custom golden-amber nametag styling synced beside your verified Maple Account IGN.',
     compatibility: 'Synced to Maple Account',
     icon: Sparkles,
   },
@@ -618,20 +623,33 @@ export function StorePage({onExternalAction}: StorePageProps) {
               <MapleShardIcon className="h-7 w-7" />
             </div>
             <div>
-              <p className="flex items-center gap-1.5 text-xs font-semibold text-[#E25303] dark:text-[#F09A5A]">
+              <p className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[#E25303] dark:text-[#F09A5A]">
                 <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {account
-                    ? `${account.linkedMinecraft?.currentUsername ?? `@${account.handle}`} Wallet`
-                    : "Maple Leaf's Wallet"}
-                </span>
-                {account && (
-                  <MapleAccountIcon
-                    isMaplePlus={Boolean(account.maplePlus || account.maplePlusActive)}
-                    iconColorHex={account.mapleIcon?.colorHex}
-                    roleTitle={account.primaryRole?.name}
-                    sizeClassName="h-5 w-5"
-                  />
+                {account ? (
+                  <>
+                    <MapleAccountIcon
+                      isMaplePlus={Boolean(account.maplePlus || account.maplePlusActive)}
+                      primaryRoleId={account.primaryRole?.id}
+                      iconColorHex={account.mapleIcon?.colorHex}
+                      iconAssetPath={account.mapleIcon?.iconAssetPath}
+                      source={account.mapleIcon?.source}
+                      roleTitle={account.primaryRole?.name}
+                      sizeClassName="h-4 w-4"
+                    />
+                    <span>
+                      {account.linkedMinecraft?.currentUsername ?? `@${account.handle}`}
+                    </span>
+                    {(account.maplePlus || account.maplePlusActive) && <MaplePlusGoldTag />}
+                    {account.equippedBadge && (
+                      <EquippedBadgeEmblem
+                        badge={account.equippedBadge}
+                        sizeClassName="h-4 w-4"
+                      />
+                    )}
+                    <span>Wallet</span>
+                  </>
+                ) : (
+                  <span>Maple Leaf&apos;s Wallet</span>
                 )}
               </p>
               {account ? (
@@ -919,15 +937,15 @@ export function StorePage({onExternalAction}: StorePageProps) {
           </div>
         )}
 
-        {/* Purchasable Profile Badges */}
+        {/* Purchasable Partner & Event Player Badges */}
         {purchasableBadges.length > 0 && activeCategory !== 'shards' && (
           <div className="mt-10">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/10 pb-3 dark:border-white/10">
               <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
-                Supporter Badges
+                Player Badges
               </h2>
               <span className="text-xs text-slate-500 dark:text-[#A5A09B]">
-                Displayed in-game beside verified Maple players
+                Optional Partner Server &amp; Event emblems displayed after your IGN when equipped
               </span>
             </div>
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -944,9 +962,17 @@ export function StorePage({onExternalAction}: StorePageProps) {
                     <div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
-                          <svg className="h-3 w-3 shrink-0" viewBox="0 0 12 12" aria-hidden="true">
-                            <circle cx="6" cy="6" r="5" fill={badge.colorHex} />
-                          </svg>
+                          <EquippedBadgeEmblem
+                            badge={{
+                              id: badge.id,
+                              name: badge.name,
+                              iconAssetUrl: badge.iconAssetUrl,
+                              previewImageUrl: badge.previewImageUrl,
+                              eventName: badge.eventName,
+                              associatedPartnerName: badge.associatedPartnerName,
+                            }}
+                            sizeClassName="h-6 w-6"
+                          />
                           <span>{badge.name}</span>
                         </span>
                         {badge.priceUsdCents > 0 && (
@@ -958,6 +984,18 @@ export function StorePage({onExternalAction}: StorePageProps) {
                       <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
                         {badge.description}
                       </p>
+                      {(badge.associatedPartnerName || badge.eventName || badge.campaignDeadlineIso) && (
+                        <p className="mt-2 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                          {badge.associatedPartnerName
+                            ? `Partner: ${badge.associatedPartnerName}`
+                            : badge.eventName
+                              ? `Event: ${badge.eventName}`
+                              : ''}
+                          {badge.campaignDeadlineIso
+                            ? ` · Ends ${new Date(badge.campaignDeadlineIso).toLocaleDateString()}`
+                            : ''}
+                        </p>
+                      )}
                     </div>
                     <div className="mt-4 border-t border-slate-900/[0.06] pt-3.5 dark:border-white/[0.08]">
                       {tebexReady ? (

@@ -52,7 +52,7 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
       {
         name: 'Client Cosmetics & Badges',
         description:
-          '3D bbmodel cosmetic catalog, CDN/asset delivery with SHA-256 checksums, bundles, ownership inventory, equipping, and role/partner/subscription/purchasable badges.',
+          '3D bbmodel cosmetic catalog, CDN/asset delivery with SHA-256 checksums, bundles, ownership inventory, equipping, and optional custom-uploaded partner/event player badges (distinct from mandatory pre-username Official Maple Icons).',
       },
       {
         name: 'Client Launcher & Mod',
@@ -219,12 +219,25 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             updatedAtIso: {type: 'string', format: 'date-time'},
           },
         },
+        MapleIconPresentation: {
+          type: 'object',
+          required: ['roleId', 'label', 'colorHex', 'colorName', 'iconAssetPath', 'iconAssetUrl', 'source'],
+          properties: {
+            roleId: {type: 'string', example: 'admin'},
+            label: {type: 'string', example: 'Admin'},
+            colorHex: {type: 'string', example: '#EF4444'},
+            colorName: {type: 'string', example: 'Red'},
+            iconAssetPath: {type: 'string', example: '/assets/aistudio/Administration_2de08661.png'},
+            iconAssetUrl: {type: 'string', format: 'uri'},
+            source: {type: 'string', enum: ['primary_role', 'maple_plus', 'default']},
+          },
+        },
         PlayerBadge: {
           type: 'object',
           required: ['id', 'name', 'category', 'colorHex', 'colorToken', 'iconKey', 'priority', 'source', 'equipped'],
           properties: {
-            id: {type: 'string', example: 'maple_plus'},
-            name: {type: 'string', example: 'Maple+'},
+            id: {type: 'string', example: 'winter_launch_2026'},
+            name: {type: 'string', example: 'Winter Launch'},
             category: {
               type: 'string',
               enum: [
@@ -235,13 +248,17 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
                 'community',
                 'purchasable',
                 'earned',
-                'subscription',
-                'staff',
               ],
             },
             colorHex: {type: 'string', example: '#E25303'},
             colorToken: {type: 'string', example: 'orange'},
-            iconKey: {type: 'string', example: 'sparkles'},
+            iconKey: {type: 'string', example: 'custom-upload'},
+            iconAssetUrl: {type: ['string', 'null']},
+            previewImageUrl: {type: ['string', 'null']},
+            associationType: {type: 'string', enum: ['partner_server', 'event']},
+            associatedPartnerId: {type: ['string', 'null']},
+            associatedPartnerName: {type: ['string', 'null']},
+            eventName: {type: ['string', 'null']},
             priority: {type: 'integer', example: 80},
             source: {
               type: 'string',
@@ -267,19 +284,31 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
                 'community',
                 'purchasable',
                 'earned',
-                'subscription',
-                'staff',
               ],
             },
             colorHex: {type: 'string'},
             colorToken: {type: 'string'},
             iconKey: {type: 'string'},
+            iconAssetUrl: {type: ['string', 'null']},
+            previewImageUrl: {type: ['string', 'null']},
+            hasUploadedImage: {type: 'boolean'},
+            imageMimeType: {type: ['string', 'null']},
+            imageSha256: {type: ['string', 'null']},
             description: {type: 'string'},
+            availabilityCondition: {type: ['string', 'null']},
+            associationType: {type: 'string', enum: ['partner_server', 'event']},
+            associatedPartnerId: {type: ['string', 'null']},
+            associatedPartnerName: {type: ['string', 'null']},
+            eventName: {type: ['string', 'null']},
+            campaignDeadlineIso: {type: ['string', 'null'], format: 'date-time'},
             tebexPackageId: {type: ['string', 'null']},
             priceShards: {type: 'integer'},
             priceUsdCents: {type: 'integer'},
             isPurchasable: {type: 'boolean'},
             isPublic: {type: 'boolean'},
+            isPublished: {type: 'boolean'},
+            isArchived: {type: 'boolean'},
+            publishedAtIso: {type: ['string', 'null'], format: 'date-time'},
             priority: {type: 'integer'},
             isActive: {type: 'boolean'},
           },
@@ -351,6 +380,8 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
               required: ['active'],
               properties: {active: {type: 'boolean'}},
             },
+            mapleIcon: {$ref: '#/components/schemas/MapleIconPresentation'},
+            equippedBadge: {oneOf: [{$ref: '#/components/schemas/PlayerBadge'}, {type: 'null'}]},
             badges: {type: 'array', items: {$ref: '#/components/schemas/PlayerBadge'}},
             equippedCosmetics: {type: 'array', items: {$ref: '#/components/schemas/EquippedCosmeticSummary'}},
             updatedAtIso: {type: 'string', format: 'date-time'},
@@ -445,6 +476,8 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             betaAccess: {type: 'boolean'},
             shardsBalance: {type: 'integer'},
             pendingShardsBalance: {type: 'integer'},
+            mapleIcon: {$ref: '#/components/schemas/MapleIconPresentation'},
+            equippedBadge: {oneOf: [{$ref: '#/components/schemas/PlayerBadge'}, {type: 'null'}]},
             badges: {type: 'array', items: {$ref: '#/components/schemas/PlayerBadge'}},
             cosmetics: {type: 'array', items: {$ref: '#/components/schemas/LauncherCosmeticItem'}},
             syncedSettings: {
@@ -856,10 +889,35 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           },
         },
       },
+      '/api/v1/client/badges/{id}/image': {
+        get: {
+          tags: ['Client Cosmetics & Badges'],
+          summary: 'Download custom-uploaded raster image for a published Player Badge with ETag caching',
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Binary badge image (PNG/WebP/JPEG/GIF) with X-Content-Type-Options: nosniff and ETag'},
+            '304': {description: 'Not Modified'},
+            '404': errorResponse('Published badge image not found'),
+          },
+        },
+      },
+      '/api/v1/badges/{id}/image': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Download custom-uploaded raster image for a Player Badge (drafts require signed-in Staff session)',
+          security: [{}, {CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Binary badge image (PNG/WebP/JPEG/GIF) with X-Content-Type-Options: nosniff and ETag'},
+            '304': {description: 'Not Modified'},
+            '404': errorResponse('Badge image not found'),
+          },
+        },
+      },
       '/api/v1/client/badges': {
         get: {
           tags: ['Client Cosmetics & Badges'],
-          summary: 'Public Maple badge catalog, purchasable badge subset, and (when authenticated) resolved player badges',
+          summary: 'Published Maple badge catalog, purchasable badge subset, and (when authenticated) resolved player badges',
           security: [{BearerAuth: []}, {}],
           responses: {
             '200': {
@@ -874,6 +932,7 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
                       minecraftUuid: {type: 'string'},
                       catalog: {type: 'array', items: {$ref: '#/components/schemas/BadgeCatalogItem'}},
                       purchasableBadges: {type: 'array', items: {$ref: '#/components/schemas/BadgeCatalogItem'}},
+                      equippedBadge: {oneOf: [{$ref: '#/components/schemas/PlayerBadge'}, {type: 'null'}]},
                       playerBadges: {type: 'array', items: {$ref: '#/components/schemas/PlayerBadge'}},
                     },
                   },
@@ -1572,9 +1631,31 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
       '/api/v1/staff/badges/catalog': {
         post: {
           tags: ['Website & Store Authority'],
-          summary: 'Create or update a badge catalog entry (Admin only)',
+          summary: 'Create or update a 7-step custom Player Badge catalog entry (Admin only)',
           security: [{CookieAuth: []}],
           responses: {'201': {description: 'Badge saved'}},
+        },
+      },
+      '/api/v1/staff/badges/{id}/publish': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Publish or unpublish an existing Player Badge catalog entry (Admin only)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          requestBody: {
+            content: {
+              'application/json': {
+                schema: {type: 'object', properties: {publish: {type: 'boolean', default: true}}},
+              },
+            },
+          },
+          responses: {
+            '200': {description: 'Badge publish status updated'},
+            '400': errorResponse('Badge fails publish prerequisites (image/partner/event/criteria)'),
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Admin authorization required'),
+            '404': errorResponse('Badge not found'),
+          },
         },
       },
       '/api/v1/staff/badges/{id}/archive': {

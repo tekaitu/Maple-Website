@@ -6,6 +6,7 @@ import {getOpenApiSpec} from '../docs/openApiSpec.ts';
 import {resolveSession} from '../services/accountRepo.ts';
 import {
   equipBadgeForMinecraftUuid,
+  getBadgeImageAsset,
   getPublicPlayerProfile,
   listBadgeCatalog,
   resolveBadgesForMinecraftUuid,
@@ -971,6 +972,30 @@ export function registerClientPlatformRoutes(
     requireFullLauncherScope,
     handleBatchOrSingleEquip,
   );
+
+  app.get('/api/v1/client/badges/:id/image', readRateLimit, async (req: Request, res: Response) => {
+    try {
+      const badgeId = Array.isArray(req.params.id) ? req.params.id[0] ?? '' : req.params.id ?? '';
+      const asset = await getBadgeImageAsset(db, badgeId);
+      if (!asset || asset.isArchived || !asset.isPublished || !asset.isActive) {
+        res.status(404).json({error: 'Badge image not found.', code: 'BADGE_IMAGE_NOT_FOUND', status: 404});
+        return;
+      }
+      const etag = `"${asset.sha256}"`;
+      if (req.header('if-none-match') === etag) {
+        res.status(304).end();
+        return;
+      }
+      res.setHeader('Content-Type', asset.mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+      res.send(asset.bytes);
+    } catch (error) {
+      console.error('Client badge image error:', error);
+      res.status(500).json({error: 'Unable to load badge image.', code: 'INTERNAL_ERROR', status: 500});
+    }
+  });
 
   app.get('/api/v1/client/badges', readRateLimit, async (req: Request, res: Response) => {
     try {

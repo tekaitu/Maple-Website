@@ -1,4 +1,8 @@
 import type {MapleDatabase, SqlExecutor} from './client.ts';
+import {
+  LEGACY_SYNTHETIC_ROLE_BADGE_IDS,
+  OFFICIAL_MAPLE_ICON_ASSETS,
+} from '../../shared/mapleIcons.ts';
 
 export interface MigrationDefinition {
   version: string;
@@ -976,6 +980,14 @@ MIGRATION_REGISTRY.push(
     transactional: false,
     run: async (tx) => {
       await ensurePartnerBadgeCampaignsSchema(tx);
+    },
+  },
+  {
+    version: '0025',
+    name: 'separate_maple_icons_and_empty_badges',
+    transactional: false,
+    run: async (tx) => {
+      await ensureSeparateMapleIconsAndEmptyBadgesSchema(tx);
     },
   },
 );
@@ -2892,7 +2904,7 @@ async function ensureStoreCosmeticsAndFeatureFlagsSchema(exec: SqlExecutor): Pro
 export const SEEDED_MAPLE_BADGES: {
   id: string;
   name: string;
-  category: 'staff' | 'partner' | 'subscription' | 'purchasable' | 'earned';
+  category: 'partner' | 'event' | 'special' | 'creator' | 'community' | 'purchasable' | 'earned';
   colorHex: string;
   colorToken: string;
   iconKey: string;
@@ -2901,112 +2913,7 @@ export const SEEDED_MAPLE_BADGES: {
   isPurchasable: number;
   priceShards: number;
   priceUsdCents: number;
-}[] = [
-  {
-    id: 'owner',
-    name: 'Owner',
-    category: 'staff',
-    colorHex: '#EF4444',
-    colorToken: 'red',
-    iconKey: 'crown',
-    description: 'Maple Client Founder & Owner.',
-    priority: 10,
-    isPurchasable: 0,
-    priceShards: 0,
-    priceUsdCents: 0,
-  },
-  {
-    id: 'manager',
-    name: 'Manager',
-    category: 'staff',
-    colorHex: '#EF4444',
-    colorToken: 'red',
-    iconKey: 'shield-alert',
-    description: 'Maple Client Operations Manager.',
-    priority: 20,
-    isPurchasable: 0,
-    priceShards: 0,
-    priceUsdCents: 0,
-  },
-  {
-    id: 'admin',
-    name: 'Admin',
-    category: 'staff',
-    colorHex: '#EF4444',
-    colorToken: 'red',
-    iconKey: 'shield',
-    description: 'Maple Client Platform Administrator.',
-    priority: 30,
-    isPurchasable: 0,
-    priceShards: 0,
-    priceUsdCents: 0,
-  },
-  {
-    id: 'developer',
-    name: 'Developer',
-    category: 'staff',
-    colorHex: '#3B82F6',
-    colorToken: 'blue',
-    iconKey: 'code',
-    description: 'Maple Client Core Engineer & Developer.',
-    priority: 40,
-    isPurchasable: 0,
-    priceShards: 0,
-    priceUsdCents: 0,
-  },
-  {
-    id: 'maple_team',
-    name: 'Maple Team',
-    category: 'staff',
-    colorHex: '#22C55E',
-    colorToken: 'green',
-    iconKey: 'leaf',
-    description: 'Official Maple Client Staff & Support Team.',
-    priority: 50,
-    isPurchasable: 0,
-    priceShards: 0,
-    priceUsdCents: 0,
-  },
-  {
-    id: 'creator_partner',
-    name: 'Creator Partner',
-    category: 'partner',
-    colorHex: '#A855F7',
-    colorToken: 'purple',
-    iconKey: 'video',
-    description: 'Official Maple Client Content Creator Partner.',
-    priority: 60,
-    isPurchasable: 0,
-    priceShards: 0,
-    priceUsdCents: 0,
-  },
-  {
-    id: 'server_partner',
-    name: 'Server Partner',
-    category: 'partner',
-    colorHex: '#F59E0B',
-    colorToken: 'amber',
-    iconKey: 'server',
-    description: 'Official Maple Client Partnered Server Representative.',
-    priority: 70,
-    isPurchasable: 0,
-    priceShards: 0,
-    priceUsdCents: 0,
-  },
-  {
-    id: 'maple_plus',
-    name: 'Maple+',
-    category: 'subscription',
-    colorHex: '#E25303',
-    colorToken: 'orange',
-    iconKey: 'sparkles',
-    description: 'Active Maple+ Subscriber.',
-    priority: 80,
-    isPurchasable: 0,
-    priceShards: 0,
-    priceUsdCents: 0,
-  },
-];
+}[] = [];
 
 async function ensureUnifiedPlatformSchema(exec: SqlExecutor): Promise<void> {
   // 1. Unified Entitlement Grants Ledger (strictly separates paid Tebex vs admin grants)
@@ -3153,32 +3060,8 @@ async function ensureUnifiedPlatformSchema(exec: SqlExecutor): Promise<void> {
     {name: 'parent_session_id', ddl: `parent_session_id TEXT`},
   ]);
 
-  // 7. Seed default role/partner/subscription badges idempotently
+  // 7. Badge catalog starts intentionally empty (0 rows) — admins create badges manually.
   const nowIso = new Date().toISOString();
-  for (const b of SEEDED_MAPLE_BADGES) {
-    await exec.execute(
-      `INSERT INTO maple_badge_catalog (
-         id, name, category, color_hex, color_token, icon_key, description,
-         tebex_package_id, price_shards, price_usd_cents, is_purchasable,
-         is_public, priority, is_active, created_at, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, $8, $9, $10, 1, $11, 1, $12, $12)
-       ON CONFLICT (id) DO NOTHING`,
-      [
-        b.id,
-        b.name,
-        b.category,
-        b.colorHex,
-        b.colorToken,
-        b.iconKey,
-        b.description,
-        b.priceShards,
-        b.priceUsdCents,
-        b.isPurchasable,
-        b.priority,
-        nowIso,
-      ],
-    );
-  }
 
   // 8. Non-destructive idempotent backfill from existing subscriptions, entitlements & cosmetics
   const subRows = await exec.queryAll<{
@@ -3456,6 +3339,7 @@ const CANONICAL_IDENTITY_ROLES: {
   name: string;
   iconColorHex: string;
   iconColorName: string;
+  iconAssetPath: string;
   displayOrder: number;
   isStaffRole: boolean;
   staffPanelRole: 'admin' | 'staff' | 'moderator' | null;
@@ -3467,6 +3351,7 @@ const CANONICAL_IDENTITY_ROLES: {
     name: 'Owner',
     iconColorHex: '#EF4444',
     iconColorName: 'Red',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.administration,
     displayOrder: 10,
     isStaffRole: true,
     staffPanelRole: 'admin',
@@ -3478,6 +3363,7 @@ const CANONICAL_IDENTITY_ROLES: {
     name: 'Manager',
     iconColorHex: '#EF4444',
     iconColorName: 'Red',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.administration,
     displayOrder: 20,
     isStaffRole: true,
     staffPanelRole: 'admin',
@@ -3489,6 +3375,7 @@ const CANONICAL_IDENTITY_ROLES: {
     name: 'Admin',
     iconColorHex: '#EF4444',
     iconColorName: 'Red',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.administration,
     displayOrder: 30,
     isStaffRole: true,
     staffPanelRole: 'admin',
@@ -3500,6 +3387,7 @@ const CANONICAL_IDENTITY_ROLES: {
     name: 'Development',
     iconColorHex: '#3B82F6',
     iconColorName: 'Blue',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.development,
     displayOrder: 40,
     isStaffRole: true,
     staffPanelRole: 'staff',
@@ -3511,6 +3399,7 @@ const CANONICAL_IDENTITY_ROLES: {
     name: 'Head',
     iconColorHex: '#EAB308',
     iconColorName: 'Yellow',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.head,
     displayOrder: 50,
     isStaffRole: true,
     staffPanelRole: 'staff',
@@ -3522,6 +3411,7 @@ const CANONICAL_IDENTITY_ROLES: {
     name: 'Moderation',
     iconColorHex: '#06B6D4',
     iconColorName: 'Cyan',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.moderation,
     displayOrder: 60,
     isStaffRole: true,
     staffPanelRole: 'moderator',
@@ -3533,6 +3423,7 @@ const CANONICAL_IDENTITY_ROLES: {
     name: 'Production',
     iconColorHex: '#22C55E',
     iconColorName: 'Green',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.production,
     displayOrder: 70,
     isStaffRole: true,
     staffPanelRole: 'staff',
@@ -3544,6 +3435,7 @@ const CANONICAL_IDENTITY_ROLES: {
     name: 'Creator',
     iconColorHex: '#A855F7',
     iconColorName: 'Purple',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.creator,
     displayOrder: 80,
     isStaffRole: false,
     staffPanelRole: null,
@@ -3555,10 +3447,23 @@ const CANONICAL_IDENTITY_ROLES: {
     name: 'Partner',
     iconColorHex: '#D946EF',
     iconColorName: 'Magenta',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.partner,
     displayOrder: 90,
     isStaffRole: false,
     staffPanelRole: null,
     description: 'Official Maple Partner Server representative.',
+  },
+  {
+    id: 'booster',
+    slug: 'booster',
+    name: 'Booster',
+    iconColorHex: '#EC4899',
+    iconColorName: 'Pink',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.booster,
+    displayOrder: 95,
+    isStaffRole: false,
+    staffPanelRole: null,
+    description: 'Maple Discord server booster.',
   },
   {
     id: 'player',
@@ -3566,6 +3471,7 @@ const CANONICAL_IDENTITY_ROLES: {
     name: 'Player',
     iconColorHex: '#F4F4F5',
     iconColorName: 'Silver',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.regular_user,
     displayOrder: 999,
     isStaffRole: false,
     staffPanelRole: null,
@@ -3573,36 +3479,23 @@ const CANONICAL_IDENTITY_ROLES: {
   },
 ];
 
-async function ensureEcosystemTransformationSchema(exec: SqlExecutor): Promise<void> {
-  // 1. Canonical Primary & Secondary Identity Roles
-  await exec.execute(
-    `CREATE TABLE IF NOT EXISTS maple_identity_roles (
-      id TEXT PRIMARY KEY,
-      slug TEXT NOT NULL UNIQUE,
-      name TEXT NOT NULL,
-      icon_color_hex TEXT NOT NULL,
-      icon_color_name TEXT NOT NULL,
-      display_order INTEGER NOT NULL DEFAULT 100,
-      is_staff_role INTEGER NOT NULL DEFAULT 0,
-      staff_panel_role TEXT CHECK (staff_panel_role IS NULL OR staff_panel_role IN ('player', 'moderator', 'staff', 'admin')),
-      description TEXT NOT NULL DEFAULT '',
-      is_active INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    )`,
-  );
+async function syncCanonicalIdentityRoles(exec: SqlExecutor): Promise<void> {
+  await ensureTableColumns(exec, 'maple_identity_roles', [
+    {name: 'icon_asset_path', ddl: `icon_asset_path TEXT`},
+  ]);
 
   const nowIso = new Date().toISOString();
   for (const r of CANONICAL_IDENTITY_ROLES) {
     await exec.execute(
       `INSERT INTO maple_identity_roles (
-         id, slug, name, icon_color_hex, icon_color_name, display_order,
+         id, slug, name, icon_color_hex, icon_color_name, icon_asset_path, display_order,
          is_staff_role, staff_panel_role, description, is_active, created_at, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $10)
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, $11)
        ON CONFLICT (id) DO UPDATE SET
          name = EXCLUDED.name,
          icon_color_hex = EXCLUDED.icon_color_hex,
          icon_color_name = EXCLUDED.icon_color_name,
+         icon_asset_path = EXCLUDED.icon_asset_path,
          display_order = EXCLUDED.display_order,
          is_staff_role = EXCLUDED.is_staff_role,
          staff_panel_role = EXCLUDED.staff_panel_role,
@@ -3614,6 +3507,7 @@ async function ensureEcosystemTransformationSchema(exec: SqlExecutor): Promise<v
         r.name,
         r.iconColorHex,
         r.iconColorName,
+        r.iconAssetPath,
         r.displayOrder,
         r.isStaffRole ? 1 : 0,
         r.staffPanelRole,
@@ -3622,6 +3516,29 @@ async function ensureEcosystemTransformationSchema(exec: SqlExecutor): Promise<v
       ],
     );
   }
+}
+
+async function ensureEcosystemTransformationSchema(exec: SqlExecutor): Promise<void> {
+  // 1. Canonical Primary & Secondary Identity Roles
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS maple_identity_roles (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      icon_color_hex TEXT NOT NULL,
+      icon_color_name TEXT NOT NULL,
+      icon_asset_path TEXT,
+      display_order INTEGER NOT NULL DEFAULT 100,
+      is_staff_role INTEGER NOT NULL DEFAULT 0,
+      staff_panel_role TEXT CHECK (staff_panel_role IS NULL OR staff_panel_role IN ('player', 'moderator', 'staff', 'admin')),
+      description TEXT NOT NULL DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+
+  await syncCanonicalIdentityRoles(exec);
 
   // Strictly at most one Primary Role per verified Minecraft UUID
   await exec.execute(
@@ -3697,6 +3614,7 @@ async function ensureEcosystemTransformationSchema(exec: SqlExecutor): Promise<v
        JOIN maple_users u ON u.id = lmi.user_id
        WHERE u.role IN ('admin', 'moderator')`,
     );
+    const nowIso = new Date().toISOString();
     for (const row of staffLinkedRows) {
       if (row.ownership_verified !== 1 && row.ownership_verified !== true) continue;
       const normUuid = row.minecraft_uuid.trim().toLowerCase().replace(/-/g, '');
@@ -4162,6 +4080,115 @@ async function ensurePartnerBadgeCampaignsSchema(exec: SqlExecutor): Promise<voi
     `CREATE INDEX IF NOT EXISTS idx_partner_campaign_progress_uuid
      ON partner_campaign_progress(minecraft_uuid, partner_server_id)`,
   );
+}
+
+async function ensureSeparateMapleIconsAndEmptyBadgesSchema(exec: SqlExecutor): Promise<void> {
+  // 1. Sync official Maple Icon PNG asset paths + Booster role cleanly
+  if (await tableExists(exec, 'maple_identity_roles')) {
+    await syncCanonicalIdentityRoles(exec);
+  }
+
+  // 2. Extend maple_badge_catalog for manual 7-step creation workflow (image upload, partner/event association, deadline, publish lifecycle)
+  if (await tableExists(exec, 'maple_badge_catalog')) {
+    await ensureTableColumns(exec, 'maple_badge_catalog', [
+      {name: 'association_type', ddl: `association_type TEXT NOT NULL DEFAULT 'event'`},
+      {name: 'event_name', ddl: `event_name TEXT`},
+      {name: 'campaign_deadline_at', ddl: `campaign_deadline_at TEXT`},
+      {name: 'image_data_uri', ddl: `image_data_uri TEXT`},
+      {name: 'image_mime_type', ddl: `image_mime_type TEXT`},
+      {name: 'image_sha256', ddl: `image_sha256 TEXT`},
+      {name: 'published_at', ddl: `published_at TEXT`},
+      {name: 'is_published', ddl: `is_published INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
+    ]);
+
+    const nowIso = new Date().toISOString();
+
+    // Remove/deactivate legacy auto-seeded role & +Maple synthetic badges safely without touching paid/Tebex history
+    for (const legacyId of LEGACY_SYNTHETIC_ROLE_BADGE_IDS) {
+      if (await tableExists(exec, 'minecraft_owned_badges')) {
+        await exec.execute(
+          `UPDATE minecraft_owned_badges
+           SET status = 'revoked',
+               equipped = 0,
+               revoked_at = COALESCE(revoked_at, $1),
+               revoked_reason = COALESCE(revoked_reason, 'Separated Official Maple Icons from Player Badges (0025)')
+           WHERE badge_id = $2
+             AND source IN ('system_role', 'admin_grant', 'migration')
+             AND status = 'active'`,
+          [nowIso, legacyId],
+        );
+      }
+
+      if (await tableExists(exec, 'minecraft_entitlement_grants')) {
+        await exec.execute(
+          `UPDATE minecraft_entitlement_grants
+           SET status = 'revoked',
+               revoked_at = COALESCE(revoked_at, $1),
+               revoked_reason = COALESCE(revoked_reason, 'Separated Official Maple Icons from Player Badges (0025)'),
+               updated_at = $1
+           WHERE entitlement_type = 'badge'
+             AND item_key = $2
+             AND source IN ('admin_grant', 'migration')
+             AND status = 'active'`,
+          [nowIso, legacyId],
+        );
+      }
+
+      // Check if any real paid / Tebex / shards_purchase / campaign grant references this ID
+      let hasPaidOrCampaignRef = false;
+      if (await tableExists(exec, 'minecraft_owned_badges')) {
+        const paidRow = await exec.queryOne<{cnt: number | string}>(
+          `SELECT COUNT(*) AS cnt FROM minecraft_owned_badges
+           WHERE badge_id = $1 AND source IN ('tebex', 'shards_purchase')`,
+          [legacyId],
+        );
+        if (Number(paidRow?.cnt ?? 0) > 0) hasPaidOrCampaignRef = true;
+      }
+      if (!hasPaidOrCampaignRef && (await tableExists(exec, 'payment_records'))) {
+        const payRow = await exec.queryOne<{cnt: number | string}>(
+          `SELECT COUNT(*) AS cnt FROM payment_records WHERE bundle_id = $1`,
+          [legacyId],
+        );
+        if (Number(payRow?.cnt ?? 0) > 0) hasPaidOrCampaignRef = true;
+      }
+      if (!hasPaidOrCampaignRef && (await tableExists(exec, 'partner_badge_campaigns'))) {
+        const campRow = await exec.queryOne<{cnt: number | string}>(
+          `SELECT COUNT(*) AS cnt FROM partner_badge_campaigns WHERE badge_id = $1`,
+          [legacyId],
+        );
+        if (Number(campRow?.cnt ?? 0) > 0) hasPaidOrCampaignRef = true;
+      }
+
+      if (!hasPaidOrCampaignRef) {
+        if (await tableExists(exec, 'partner_servers')) {
+          await exec.execute(
+            `UPDATE partner_servers SET partner_badge_id = NULL WHERE partner_badge_id = $1`,
+            [legacyId],
+          );
+        }
+        if (await tableExists(exec, 'minecraft_owned_badges')) {
+          await exec.execute(
+            `DELETE FROM minecraft_owned_badges WHERE badge_id = $1`,
+            [legacyId],
+          );
+        }
+        await exec.execute(`DELETE FROM maple_badge_catalog WHERE id = $1`, [legacyId]);
+      } else {
+        await exec.execute(
+          `UPDATE maple_badge_catalog
+           SET is_active = 0,
+               is_published = 0,
+               is_public = 0,
+               is_purchasable = 0,
+               is_archived = 1,
+               archived_at = COALESCE(archived_at, $1),
+               updated_at = $1
+           WHERE id = $2`,
+          [nowIso, legacyId],
+        );
+      }
+    }
+  }
 }
 
 async function repairLegacy0006And0007Objects(exec: SqlExecutor): Promise<void> {

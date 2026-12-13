@@ -27,13 +27,20 @@ Migration `0020` in `server/db/migrations.ts` is **purely additive and idempoten
 - Creates `maple_badge_catalog` + `minecraft_owned_badges` (`minecraft_entitlements` holds aggregate player flags & settings)
 - Creates `cosmetic_bundles`, `cosmetic_bundle_items`, `launcher_announcements`, `client_pkce_codes`
 - Adds `token_scope` and `parent_session_id` to `launcher_sessions`
-- Seeds `SEEDED_MAPLE_BADGES` (`owner`, `manager`, `admin`, `developer`, `maple_team`, `creator_partner`, `server_partner`, `maple_plus`) idempotently (`ON CONFLICT DO NOTHING`)
 - Backfills legacy `maple_plus`, `beta_access`, `minecraft_maple_plus_subscriptions`, and `minecraft_owned_cosmetics` grants into `minecraft_entitlement_grants` (`source = 'tebex'` / `'shards_purchase'` / `'admin_grant'`) idempotently (`ON CONFLICT DO NOTHING`).
+
+## 2b. Database Migration `0025_separate_maple_icons_and_empty_badges`
+
+Migration `0025` cleanly separates **Official Maple Icons** (mandatory pre-username PNG role/tier indicators) from **Player Badges** (optional post-username custom Partner Server / Event emblems):
+
+- Updates `maple_identity_roles` with canonical official PNG `icon_asset_path` mappings (including `booster`) and official role colors
+- Adds 7-step manual badge workflow columns to `maple_badge_catalog` (`association_type`, `event_name`, `campaign_deadline_at`, `image_data_uri`, `image_mime_type`, `image_sha256`, `published_at`, `is_published`)
+- Revokes and cleans up legacy auto-seeded synthetic role/`+Maple` badge entries while preserving any paid `tebex`/`shards_purchase`/campaign badge records as archived so existing Store purchase history is never lost.
 
 ### Safe Rollout Rules
 1. Always validate against Staging / Preview DB before Production.
 2. PostgreSQL startup uses `pg_advisory_lock` inside `withStartupLock()` in `server/db/migrations.ts` to prevent concurrent cold starts from racing migrations.
-3. No destructive `DROP`, `TRUNCATE`, or `ALTER COLUMN TYPE` operations exist in `0020`.
+3. No destructive `DROP`, `TRUNCATE`, or `ALTER COLUMN TYPE` operations exist in `0020` or `0025`.
 4. After changing any code inside `server/`, rebuild the Vercel bundle before deploying:
    ```bash
    node scripts/build-vercel-api.mjs

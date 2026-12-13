@@ -1,7 +1,6 @@
 import {FormEvent, useCallback, useEffect, useRef, useState} from 'react';
 import {
   AlertTriangle,
-  Award,
   Ban,
   CheckCircle2,
   ClipboardList,
@@ -27,13 +26,18 @@ import {
   ShieldAlert,
   Sliders,
   Sparkles,
+  Tag,
   Trash2,
   UserPlus,
   Users,
   Video,
   X,
 } from 'lucide-react';
-import {MapleAccountIcon} from '../components/MaplePlusBadge';
+import {
+  EquippedBadgeEmblem,
+  MapleAccountIcon,
+  MaplePlusGoldTag,
+} from '../components/MaplePlusBadge';
 import {MapleSelect} from '../components/MapleSelect';
 import {StaffBadgesSection} from '../components/staff/StaffBadgesSection';
 import {StaffCosmeticsSection} from '../components/staff/StaffCosmeticsSection';
@@ -1508,7 +1512,7 @@ export function StaffPage() {
                 {id: 'financial' as const, label: 'Financial Audit', icon: Coins},
                 {id: 'players' as const, label: 'Players', icon: Users},
                 {id: 'roles' as const, label: 'Roles & Icons', icon: Crown},
-                {id: 'badges' as const, label: 'Badges', icon: Award},
+                {id: 'badges' as const, label: 'Badges', icon: Tag},
                 {id: 'partners' as const, label: 'Partner Servers', icon: Server},
                 {id: 'cosmetics' as const, label: 'Cosmetics', icon: Sparkles},
                 {id: 'features' as const, label: 'Sections & Beta', icon: Sliders},
@@ -2205,11 +2209,23 @@ export function StaffPage() {
                           >
                             <td className="px-3.5 py-2.5">
                               <p className="inline-flex items-center gap-1.5 font-semibold text-slate-950 dark:text-white">
-                                <span>{pl.minecraftUsername ?? pl.handle}</span>
                                 <MapleAccountIcon
                                   isMaplePlus={Boolean(pl.maplePlus || pl.maplePlusActive)}
+                                  primaryRoleId={pl.primaryRole?.id}
+                                  iconAssetPath={pl.mapleIcon?.iconAssetPath}
+                                  source={pl.mapleIcon?.source}
+                                  iconColorHex={pl.mapleIcon?.colorHex}
+                                  roleTitle={pl.primaryRole?.name}
                                   sizeClassName="h-4 w-4"
                                 />
+                                <span>{pl.minecraftUsername ?? pl.handle}</span>
+                                {(pl.maplePlus || pl.maplePlusActive) && <MaplePlusGoldTag />}
+                                {pl.equippedBadge && (
+                                  <EquippedBadgeEmblem
+                                    badge={pl.equippedBadge}
+                                    sizeClassName="h-3.5 w-3.5"
+                                  />
+                                )}
                               </p>
                               <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
                                 {pl.minecraftUsername ? `${pl.handle} · ` : ''}
@@ -2244,16 +2260,31 @@ export function StaffPage() {
                       <div className="space-y-4">
                         <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-900/10 pb-3 dark:border-white/10">
                           <div>
-                            <h2 className="flex items-center gap-1.5 font-display text-lg font-bold text-slate-950 dark:text-white">
-                              <span>
-                                {selectedPlayer.minecraftUsername ?? selectedPlayer.handle}
-                              </span>
+                            <h2 className="flex flex-wrap items-center gap-1.5 font-display text-lg font-bold text-slate-950 dark:text-white">
                               <MapleAccountIcon
                                 isMaplePlus={Boolean(
                                   selectedPlayer.maplePlus || selectedPlayer.maplePlusActive,
                                 )}
+                                primaryRoleId={selectedPlayer.primaryRole?.id}
+                                iconAssetPath={selectedPlayer.mapleIcon?.iconAssetPath}
+                                source={selectedPlayer.mapleIcon?.source}
+                                iconColorHex={selectedPlayer.mapleIcon?.colorHex}
+                                roleTitle={selectedPlayer.primaryRole?.name}
                                 sizeClassName="h-5 w-5"
                               />
+                              <span>
+                                {selectedPlayer.minecraftUsername ?? selectedPlayer.handle}
+                              </span>
+                              {(selectedPlayer.maplePlus || selectedPlayer.maplePlusActive) && (
+                                <MaplePlusGoldTag />
+                              )}
+                              {selectedPlayer.equippedBadge && (
+                                <EquippedBadgeEmblem
+                                  badge={selectedPlayer.equippedBadge}
+                                  sizeClassName="h-4 w-4"
+                                  showNamePill
+                                />
+                              )}
                             </h2>
                             <p className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
                               {selectedPlayer.handle} · {selectedPlayer.id} ·{' '}

@@ -459,6 +459,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
         '0022_expand_tebex_product_types',
         '0023_ecosystem_roles_badges_cosmetics_partners',
         '0024_partner_badge_campaigns',
+        '0025_separate_maple_icons_and_empty_badges',
       ]);
 
       // Historical 0006/0007 migration records were NOT rewritten
@@ -767,6 +768,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
         '0022_expand_tebex_product_types',
         '0023_ecosystem_roles_badges_cosmetics_partners',
         '0024_partner_badge_campaigns',
+        '0025_separate_maple_icons_and_empty_badges',
       ]);
     } finally {
       await db.close();

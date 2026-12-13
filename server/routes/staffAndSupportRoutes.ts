@@ -11,12 +11,13 @@ import {
 } from '../services/accountRepo.ts';
 import {
   archiveBadgeCatalogItem,
+  getBadgeImageAsset,
   grantBadgeToPlayer,
   listBadgeCatalog,
   listBadgeOwnershipHistory,
   revokeAdminBadgeFromPlayer,
+  setBadgePublishedState,
   upsertBadgeCatalogItem,
-  VALID_BADGE_CATEGORIES,
   type BadgeCategory,
 } from '../services/badgesRepo.ts';
 import {
@@ -1674,6 +1675,41 @@ export function registerStaffAndSupportRoutes(
   );
 
   // Badges Catalog & Assignment Endpoints
+  app.get('/api/v1/badges/:id/image', async (req: Request, res: Response) => {
+    try {
+      const asset = await getBadgeImageAsset(db, paramStr(req.params.id));
+      if (!asset || asset.isArchived) {
+        res.status(404).json({error: 'Badge image not found.'});
+        return;
+      }
+      if (!asset.isPublished || !asset.isActive) {
+        // Draft/inactive badge preview images are only served to signed-in staff
+        const rawToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+        const session = rawToken ? await resolveSession(db, rawToken).catch(() => null) : null;
+        if (!session || !isStaffRole(session.account.role)) {
+          res.status(404).json({error: 'Badge image not found.'});
+          return;
+        }
+      }
+      const etag = `"${asset.sha256}"`;
+      if (req.header('if-none-match') === etag) {
+        res.status(304).end();
+        return;
+      }
+      res.setHeader('Content-Type', asset.mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('ETag', etag);
+      res.setHeader(
+        'Cache-Control',
+        asset.isPublished ? 'public, max-age=300, stale-while-revalidate=600' : 'private, no-store',
+      );
+      res.send(asset.bytes);
+    } catch (error) {
+      console.error('Badge image fetch error:', error);
+      res.status(500).json({error: 'Unable to load badge image.'});
+    }
+  });
+
   app.get(
     '/api/v1/staff/badges',
     requireSession,
@@ -1684,6 +1720,7 @@ export function registerStaffAndSupportRoutes(
         const badges = await listBadgeCatalog(db, {
           includeInactive: true,
           includeArchived,
+          includeUnpublished: true,
         });
         res.json({badges});
       } catch (error) {
@@ -1702,18 +1739,18 @@ export function registerStaffAndSupportRoutes(
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as Record<string, unknown>;
-        const category =
-          typeof body.category === 'string' &&
-          VALID_BADGE_CATEGORIES.includes(body.category as BadgeCategory)
-            ? (body.category as BadgeCategory)
-            : 'earned';
+        const rawCat = typeof body.category === 'string' ? body.category.trim().toLowerCase() : 'event';
         const result = await upsertBadgeCatalogItem(db, {
           id: typeof body.id === 'string' ? body.id : '',
           name: typeof body.name === 'string' ? body.name : '',
-          category,
-          colorHex: typeof body.colorHex === 'string' ? body.colorHex : '#22C55E',
-          colorToken: typeof body.colorToken === 'string' ? body.colorToken : 'green',
+          category: rawCat as BadgeCategory,
+          colorHex: typeof body.colorHex === 'string' ? body.colorHex : '#E25303',
+          colorToken: typeof body.colorToken === 'string' ? body.colorToken : 'orange',
           iconKey: typeof body.iconKey === 'string' ? body.iconKey : undefined,
+          imageDataUri:
+            typeof body.imageDataUri === 'string' || body.imageDataUri === null
+              ? body.imageDataUri
+              : undefined,
           iconAssetUrl:
             typeof body.iconAssetUrl === 'string' || body.iconAssetUrl === null
               ? body.iconAssetUrl
@@ -1729,16 +1766,28 @@ export function registerStaffAndSupportRoutes(
             typeof body.availabilityCondition === 'string' || body.availabilityCondition === null
               ? body.availabilityCondition
               : undefined,
+          associationType:
+            body.associationType === 'partner_server' || body.associationType === 'event'
+              ? body.associationType
+              : undefined,
           associatedPartnerId:
             typeof body.associatedPartnerId === 'string' || body.associatedPartnerId === null
               ? body.associatedPartnerId
+              : undefined,
+          eventName:
+            typeof body.eventName === 'string' || body.eventName === null
+              ? body.eventName
+              : undefined,
+          campaignDeadlineIso:
+            typeof body.campaignDeadlineIso === 'string' || body.campaignDeadlineIso === null
+              ? body.campaignDeadlineIso
               : undefined,
           tebexPackageId: typeof body.tebexPackageId === 'string' ? body.tebexPackageId : null,
           priceShards: body.priceShards !== undefined ? Number(body.priceShards) : undefined,
           priceUsdCents: body.priceUsdCents !== undefined ? Number(body.priceUsdCents) : undefined,
           isPurchasable: body.isPurchasable === true,
           isPublic: body.isPublic !== false,
-          isPublished: body.isPublished !== false,
+          isPublished: typeof body.isPublished === 'boolean' ? body.isPublished : undefined,
           isArchived: body.isArchived === true,
           priority: body.priority !== undefined ? Number(body.priority) : undefined,
           isActive: body.isActive !== false,
@@ -1751,6 +1800,28 @@ export function registerStaffAndSupportRoutes(
       } catch (error) {
         console.error('Staff upsert badge catalog error:', error);
         res.status(500).json({error: 'Unable to save badge.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/badges/:id/publish',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    requireAdminOnly,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const publish = req.body?.publish !== false;
+        const result = await setBadgePublishedState(db, paramStr(req.params.id), publish);
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({badge: result.badge});
+      } catch (error) {
+        console.error('Staff publish badge error:', error);
+        res.status(500).json({error: 'Unable to update badge publish state.'});
       }
     },
   );

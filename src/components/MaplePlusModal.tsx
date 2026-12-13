@@ -1,6 +1,5 @@
 import {Check, Sparkles, X} from 'lucide-react';
 import {useEffect, useState} from 'react';
-import {siteConfig} from '../config/site';
 import {MAPLE_PLUS_PERKS, MAPLE_PLUS_PLANS, formatUsdPrice} from '../data/platformCatalog';
 import {usePlatform} from '../context/PlatformContext';
 import type {MaplePlusPlanId} from '../types/platform';
@@ -291,14 +290,7 @@ export function MaplePlusModal() {
               disabled={submitting || (Boolean(account) && !planCheckoutAvailable)}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E25303] to-amber-500 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-[#E25303]/25 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden">
-                <img
-                  src={siteConfig.assets.maplePlusIcon}
-                  alt=""
-                  aria-hidden="true"
-                  className="block h-full w-full -translate-x-[1.5%] translate-y-[1.8%] scale-[1.65] object-contain object-center brightness-0 invert"
-                />
-              </span>
+              <MaplePlusBadge sizeClassName="h-5 w-5" />
               {submitting
                 ? 'Redirecting to Tebex…'
                 : !account

@@ -558,17 +558,45 @@ test('Store catalog exposes published cosmetics, bundles, purchasable badges, Te
         colorHex: '#E25303',
         colorToken: 'orange',
         iconKey: 'flame',
+        imageDataUri: encodePixelArtPngDataUri(8, 8, () => [226, 83, 3, 255]),
         description: 'Purchasable supporter badge.',
+        associationType: 'event',
+        eventName: 'Ember Store Drop',
+        availabilityCondition: 'Unlockable via Maple Store Tebex checkout.',
         tebexPackageId: '700203',
         priceShards: 0,
         priceUsdCents: 499,
         isPurchasable: true,
         isPublic: true,
+        isPublished: true,
         priority: 85,
         isActive: true,
       }),
     });
     assert.equal(badgeCreate.status, 201);
+
+    const eventBadgeCreate = await apiFetch(url, adminJar, '/api/v1/staff/badges/catalog', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: 'event_star_vip',
+        name: 'Star Event VIP',
+        category: 'event',
+        colorHex: '#A855F7',
+        colorToken: 'purple',
+        iconKey: 'star',
+        imageDataUri: encodePixelArtPngDataUri(8, 8, () => [168, 85, 247, 255]),
+        description: 'Limited creator showcase event badge.',
+        associationType: 'event',
+        eventName: 'Creator Showcase 2026',
+        availabilityCondition: 'Granted manually to Showcase participants.',
+        isPurchasable: false,
+        isPublic: true,
+        isPublished: true,
+        priority: 90,
+        isActive: true,
+      }),
+    });
+    assert.equal(eventBadgeCreate.status, 201);
 
     // 2. Verify /api/v1/store/catalog exposes bundles, purchasableBadges, and checkout availability
     const catRes = await apiFetch(url, null, '/api/v1/store/catalog');
@@ -636,7 +664,7 @@ test('Store catalog exposes published cosmetics, bundles, purchasable badges, Te
     // 4. Grant an admin badge separately, refund Tebex bundle tx, and confirm admin grant survives
     const adminGrant = await apiFetch(url, adminJar, '/api/v1/staff/badges/grant', {
       method: 'POST',
-      body: JSON.stringify({minecraftUuid: mcUuid, badgeId: 'creator_partner'}),
+      body: JSON.stringify({minecraftUuid: mcUuid, badgeId: 'event_star_vip'}),
     });
     assert.equal(adminGrant.status, 201);
 
@@ -680,7 +708,7 @@ test('Store catalog exposes published cosmetics, bundles, purchasable badges, Te
     );
     assert.ok(
       badgesAuthJson.playerBadges.some(
-        (b) => b.id === 'creator_partner' && b.source === 'admin_grant',
+        (b) => b.id === 'event_star_vip' && b.source === 'admin_grant',
       ),
     );
 

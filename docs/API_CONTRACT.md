@@ -52,7 +52,8 @@ Rate-limited endpoints emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and (o
 - `PATCH /api/v1/client/cosmetics/equipped` — Update equipped cosmetics (`{ cosmeticId, equipped? }` or `{ cosmeticIds: string[] }`). (`mpl_la_` required)
 - `PUT /api/v1/client/cosmetics/equipped` — Full replacement (`{ cosmeticIds: string[] }`) with ownership enforcement (`403 COSMETIC_NOT_OWNED`). (`mpl_la_` required)
 - `GET /api/v1/client/cosmetics/:id/preview` — Custom cosmetic preview image PNG/WebP/JPEG (falls back to texture index 0) with `X-Maple-Asset-Sha256`, `ETag`, and ownership rules for unpublished items.
-- `GET /api/v1/client/badges` — Public `catalog`, `purchasableBadges`, and (when authenticated) `equippedBadge` + `playerBadges`.
+- `GET /api/v1/client/badges` — Published `catalog` (starts empty until staff creates and publishes custom badges), `purchasableBadges`, and (when authenticated) `equippedBadge` + `playerBadges`.
+- `GET /api/v1/client/badges/:id/image` & `GET /api/v1/badges/:id/image` — Binary raster image (`PNG`, `WEBP`, `JPEG`, `GIF`) for a custom-uploaded badge with `X-Content-Type-Options: nosniff` and `ETag` caching (unpublished draft previews require signed-in Staff on `/api/v1/badges/:id/image`).
 - `POST|PATCH|PUT /api/v1/client/badges/equip` — Atomically equip a single owned badge (`{ badgeId }`, unequipping any previous active badge; `mpl_la_` required).
 - `POST /api/v1/client/badges/unequip` — Clear the active equipped badge (`mpl_la_` required).
 - `GET /api/v1/client/partners` & `GET /api/v1/client/partners/progress` — Published partner servers and player playtime campaign progress.
@@ -90,16 +91,17 @@ Rate-limited endpoints emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and (o
   - `GET /api/v1/staff/features`, `POST /api/v1/staff/features`, `PATCH /api/v1/staff/features/bulk`, `PATCH|DELETE /api/v1/staff/features/:key`
   - `GET /api/v1/staff/roles/search`, `GET /api/v1/staff/roles/players/:uuid`, `PUT /api/v1/staff/roles/players/:uuid/primary`, `POST /api/v1/staff/roles/players/:uuid/secondary`, `DELETE /api/v1/staff/roles/players/:uuid/secondary/:roleId`, `GET /api/v1/staff/roles/audit-logs`
   - `GET /api/v1/staff/entitlements/:uuid`, `GET /api/v1/staff/entitlements/player/:uuid`, `POST /api/v1/staff/entitlements/grant`, `POST /api/v1/staff/entitlements/:grantId/revoke` (`409 PAID_ENTITLEMENT_PROTECTED` if attempting to revoke a paid `tebex`/`shards_purchase` grant)
-  - `GET /api/v1/staff/badges`, `POST /api/v1/staff/badges/catalog`, `POST /api/v1/staff/badges/:id/archive`, `GET /api/v1/staff/badges/history`, `POST /api/v1/staff/badges/grant`, `POST /api/v1/staff/badges/revoke`
+  - `GET /api/v1/staff/badges`, `POST /api/v1/staff/badges/catalog`, `POST /api/v1/staff/badges/:id/publish`, `POST /api/v1/staff/badges/:id/archive`, `GET /api/v1/staff/badges/history`, `POST /api/v1/staff/badges/grant`, `POST /api/v1/staff/badges/revoke`
   - `GET|POST /api/v1/staff/cosmetics`, `PATCH|DELETE /api/v1/staff/cosmetics/:id`, `POST /api/v1/staff/cosmetics/:id/archive`, `POST /api/v1/staff/cosmetics/:id/texture`, `POST /api/v1/staff/cosmetics/:id/preview`
   - `GET|POST /api/v1/staff/partners`, `PATCH|DELETE /api/v1/staff/partners/:id`, `POST /api/v1/staff/partners/:id/archive`, `GET|POST /api/v1/staff/partners/:id/integrations`, `POST .../rotate`, `PATCH .../toggle`, `POST .../revoke`, `GET .../events`, `GET|POST /api/v1/staff/partners/:id/campaigns`, `POST .../(pause|resume|extend|end)`, `GET .../(progress|grants)`
   - `GET/POST /api/v1/staff/cosmetic-bundles`, `GET/POST /api/v1/staff/launcher-announcements`
 
 ---
 
-## 4. Identity Roles, Permanent Maple Icon & Cosmetic Badges
+## 4. Official Maple Icons, `+Maple`, and Player Badges (Strictly Separated)
 
-- **Permanent Maple Icon (`mapleIcon`):** Non-equippable maple leaf emblem always shown beside verified IGNs; its hex color comes from the player's **Primary Role** (`#EF4444` Red Owner/Manager/Admin, `#2563EB` Blue Development, `#F59E0B` Gold Head/Production, `#10B981` Emerald Moderation, `#A855F7` Purple Creator, `#F97316` Orange Partner, `#EAB308` Gold Maple+ cosmetic subscriber, `#F4F4F5` Silver Player).
-- **Maple+ (`+Maple` Gold Indicator):** Purely cosmetic supporter tier; never grants administrative or moderation privileges.
-- **Single-Badge Equip Rule:** Each player owns a wardrobe of badges across 9 categories (`partner`, `event`, `special`, `creator`, `community`, `purchasable`, `earned`, `subscription`, `staff`) and may keep at most **one** equipped badge (`equippedBadge`) at a time across Website, Launcher, and Mod.
+- **Official Maple Icon (`mapleIcon` — Mandatory, Unequippable, Pre-Username):** Every verified IGN is preceded by its official supplied PNG Maple Icon based on **Primary Role** (`#EF4444` Red Owner/Manager/Admin, `#3B82F6` Blue Development, `#EAB308` Yellow Head, `#06B6D4` Cyan Moderation, `#22C55E` Green Production, `#A855F7` Purple Creator, `#D946EF` Magenta Partner, `#EC4899` Pink Booster, `#EAB308` Gold `+Maple` only when Primary Role is `player`, `#F4F4F5` Silver Regular User). Secondary roles never override the Maple Icon.
+- **Maple+ (`+Maple` Gold Indicator):** Purely cosmetic supporter tier shown optionally after the username; never grants administrative or moderation privileges.
+- **Player Badges (Optional, Equippable, Post-Username):** Initial badge catalog starts **empty (`0` rows)** until staff manually creates and publishes custom-uploaded Partner Server or Event badges across 7 allowed categories (`partner`, `event`, `special`, `creator`, `community`, `purchasable`, `earned`). Staff/role/subscription badges are prohibited. Players may keep at most **one** equipped badge (`equippedBadge`) at a time across Website, Launcher, and Mod (`[Maple Icon] Username [Optional +Maple] [Optional Equipped Badge]`).
+
 

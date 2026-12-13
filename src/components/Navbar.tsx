@@ -29,7 +29,7 @@ import {AccountAvatar} from './AccountAvatar';
 import {ActionLink} from './ActionLink';
 import {MapleLogo} from './CirrusLogo';
 import {DiscordIcon} from './Icons';
-import {MapleAccountIcon, MaplePlusBadge} from './MaplePlusBadge';
+import {EquippedBadgeEmblem, MapleAccountIcon, MaplePlusBadge} from './MaplePlusBadge';
 import {MapleShardIcon} from './MapleShardIcon';
 
 interface NavbarProps {
@@ -478,13 +478,19 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 />
                 <MapleAccountIcon
                   isMaplePlus={isMaplePlusSubscriber}
+                  primaryRoleId={account?.primaryRole?.id}
                   iconColorHex={account?.mapleIcon?.colorHex}
+                  iconAssetPath={account?.mapleIcon?.iconAssetPath}
+                  source={account?.mapleIcon?.source}
                   roleTitle={account?.primaryRole?.name}
                   sizeClassName="h-4 w-4"
                 />
                 <span className="max-w-[96px] truncate whitespace-nowrap">
                   {displayUsername ?? 'Sign in'}
                 </span>
+                {account?.equippedBadge && (
+                  <EquippedBadgeEmblem badge={account.equippedBadge} sizeClassName="h-3.5 w-3.5" />
+                )}
               </>
             ) : account ? (
               <>
@@ -496,14 +502,19 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 />
                 <MapleAccountIcon
                   isMaplePlus={isMaplePlusSubscriber}
-                  iconColorHex={account?.mapleIcon?.colorHex}
-                  roleTitle={account?.primaryRole?.name}
+                  primaryRoleId={account.primaryRole?.id}
+                  iconColorHex={account.mapleIcon?.colorHex}
+                  iconAssetPath={account.mapleIcon?.iconAssetPath}
+                  source={account.mapleIcon?.source}
+                  roleTitle={account.primaryRole?.name}
                   sizeClassName="h-4 w-4"
-                  invertRegular={route.page === 'account'}
                 />
                 <span className="max-w-[96px] truncate whitespace-nowrap">
                   {displayUsername}
                 </span>
+                {account.equippedBadge && (
+                  <EquippedBadgeEmblem badge={account.equippedBadge} sizeClassName="h-3.5 w-3.5" />
+                )}
               </>
             ) : (
               <User className="h-4 w-4" aria-hidden="true" />
@@ -604,13 +615,19 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                 />
                 <MapleAccountIcon
                   isMaplePlus={isMaplePlusSubscriber}
-                  iconColorHex={account?.mapleIcon?.colorHex}
-                  roleTitle={account?.primaryRole?.name}
+                  primaryRoleId={account.primaryRole?.id}
+                  iconColorHex={account.mapleIcon?.colorHex}
+                  iconAssetPath={account.mapleIcon?.iconAssetPath}
+                  source={account.mapleIcon?.source}
+                  roleTitle={account.primaryRole?.name}
                   sizeClassName="h-4 w-4"
                 />
                 <span className="max-w-[72px] truncate whitespace-nowrap">
                   {displayUsername}
                 </span>
+                {account.equippedBadge && (
+                  <EquippedBadgeEmblem badge={account.equippedBadge} sizeClassName="h-3.5 w-3.5" />
+                )}
               </>
             ) : (
               <User className="h-4 w-4" />
@@ -858,10 +875,12 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   />
                   <MapleAccountIcon
                     isMaplePlus={isMaplePlusSubscriber}
-                    iconColorHex={account?.mapleIcon?.colorHex}
-                    roleTitle={account?.primaryRole?.name}
+                    primaryRoleId={account.primaryRole?.id}
+                    iconColorHex={account.mapleIcon?.colorHex}
+                    iconAssetPath={account.mapleIcon?.iconAssetPath}
+                    source={account.mapleIcon?.source}
+                    roleTitle={account.primaryRole?.name}
                     sizeClassName="h-5 w-5"
-                    invertRegular
                   />
                 </>
               ) : (
@@ -870,6 +889,9 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               <span>
                 {displayUsername ?? 'Sign in with Microsoft'}
               </span>
+              {account?.equippedBadge && (
+                <EquippedBadgeEmblem badge={account.equippedBadge} sizeClassName="h-4 w-4" />
+              )}
             </button>
           </nav>
         </div>

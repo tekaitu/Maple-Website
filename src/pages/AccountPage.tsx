@@ -1,7 +1,6 @@
 import {FormEvent, useEffect, useState} from 'react';
 import {
   AlertTriangle,
-  Award,
   Check,
   CheckCircle2,
   Coins,
@@ -24,7 +23,12 @@ import {
 } from 'lucide-react';
 import {AccountAvatar} from '../components/AccountAvatar';
 import {DiscordIcon, MicrosoftIcon} from '../components/Icons';
-import {MapleAccountIcon, MaplePlusBadge, MaplePlusGoldTag} from '../components/MaplePlusBadge';
+import {
+  EquippedBadgeEmblem,
+  MapleAccountIcon,
+  MaplePlusBadge,
+  MaplePlusGoldTag,
+} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {AuthResult, mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {AccountSubPage, normalizeSafeReturnTo} from '../lib/router';
@@ -1306,7 +1310,10 @@ export function AccountPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <MapleAccountIcon
                   isMaplePlus={Boolean(account.maplePlus || account.maplePlusActive)}
+                  primaryRoleId={account.primaryRole?.id}
                   iconColorHex={account.mapleIcon?.colorHex}
+                  iconAssetPath={account.mapleIcon?.iconAssetPath}
+                  source={account.mapleIcon?.source}
                   roleTitle={account.primaryRole?.name}
                   sizeClassName="h-6 w-6"
                 />
@@ -1316,6 +1323,13 @@ export function AccountPage() {
                     : account.handle}
                 </h1>
                 {(account.maplePlus || account.maplePlusActive) && <MaplePlusGoldTag />}
+                {account.equippedBadge && (
+                  <EquippedBadgeEmblem
+                    badge={account.equippedBadge}
+                    sizeClassName="h-5 w-5"
+                    showNamePill
+                  />
+                )}
                 {account.primaryRole && (
                   <span
                     className="rounded-md border px-2 py-0.5 text-[10px] font-bold"
@@ -1539,16 +1553,52 @@ export function AccountPage() {
                   </dl>
                 </div>
 
-                {/* Cosmetic Profile Badges (Single Equipped Rule) */}
+                {/* Official Maple Icon (Mandatory, Unequippable) */}
+                <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-900/10 bg-slate-50 dark:border-white/12 dark:bg-[#141416]">
+                        <MapleAccountIcon
+                          isMaplePlus={Boolean(account.maplePlus || account.maplePlusActive)}
+                          primaryRoleId={account.primaryRole?.id}
+                          iconColorHex={account.mapleIcon?.colorHex}
+                          iconAssetPath={account.mapleIcon?.iconAssetPath}
+                          source={account.mapleIcon?.source}
+                          roleTitle={account.primaryRole?.name}
+                          sizeClassName="h-7 w-7"
+                        />
+                      </div>
+                      <div>
+                        <h2 className="font-display text-base font-bold text-slate-950 dark:text-white">
+                          Official Maple Icon
+                        </h2>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
+                          Always shown before your username across the Website, Launcher, and Mod.
+                          Controlled automatically by your Primary Role
+                          {(account.maplePlus || account.maplePlusActive) &&
+                          (!account.primaryRole || account.primaryRole.id === 'player')
+                            ? ' (using +Maple Gold).'
+                            : ' (cannot be unequipped).'}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1 font-mono text-[11px] font-bold text-slate-700 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]">
+                      {account.primaryRole?.name ?? 'Regular User'} ·{' '}
+                      {account.mapleIcon?.colorName ?? 'Silver'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Optional Player Badges (Partner / Event Only, Displayed After Username) */}
                 <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="flex items-center gap-2 font-display text-base font-bold text-slate-950 dark:text-white">
-                        <Award className="h-4 w-4 text-[#E25303]" aria-hidden="true" />
-                        <span>Profile Badges</span>
+                      <h2 className="font-display text-base font-bold text-slate-950 dark:text-white">
+                        Player Badges
                       </h2>
                       <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
-                        Equip one badge at a time to display across the Maple Website, Launcher, and Mod.
+                        Optional Partner Server or Event emblems displayed after your username when
+                        equipped (at most one active badge at a time).
                       </p>
                     </div>
                     {account.equippedBadge && (
@@ -1576,8 +1626,8 @@ export function AccountPage() {
 
                   {!account.badges || account.badges.length === 0 ? (
                     <p className="mt-4 text-xs text-slate-500 dark:text-[#A5A09B]">
-                      No badges unlocked yet. Unlock badges through Partner Server campaigns, Store
-                      purchases, or Maple events.
+                      No player badges unlocked yet. Partner Server and Event badges you unlock
+                      will appear here for equipping after your username.
                     </p>
                   ) : (
                     <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -1593,21 +1643,18 @@ export function AccountPage() {
                             }`}
                           >
                             <div className="flex items-center gap-2.5">
-                              <span
-                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 dark:border-white/15"
-                                style={{
-                                  backgroundColor: `${badge.colorHex}20`,
-                                  color: badge.colorHex,
-                                }}
-                              >
-                                <Award className="h-4 w-4" />
-                              </span>
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white dark:border-white/15 dark:bg-[#19191D]">
+                                <EquippedBadgeEmblem
+                                  badge={badge}
+                                  sizeClassName="h-7 w-7"
+                                />
+                              </div>
                               <div>
                                 <p className="font-bold text-slate-950 dark:text-white">
                                   {badge.name}
                                 </p>
                                 <p className="font-mono text-[10px] uppercase text-slate-500 dark:text-[#A5A09B]">
-                                  {badge.category}
+                                  {badge.associatedPartnerName ?? badge.eventName ?? badge.category}
                                   {badge.expiresAtIso
                                     ? ` · Exp ${new Date(badge.expiresAtIso).toLocaleDateString()}`
                                     : ''}
@@ -1622,7 +1669,10 @@ export function AccountPage() {
                             ) : (
                               <button
                                 type="button"
-                                disabled={badgeBusyId !== null || !account.linkedMinecraft?.ownershipVerifiedViaMicrosoft}
+                                disabled={
+                                  badgeBusyId !== null ||
+                                  !account.linkedMinecraft?.ownershipVerifiedViaMicrosoft
+                                }
                                 onClick={() => {
                                   setBadgeBusyId(badge.id);
                                   void equipBadge(badge.id).then((res) => {

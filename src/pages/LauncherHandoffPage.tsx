@@ -16,7 +16,11 @@ import {useEffect, useMemo, useState} from 'react';
 import {AccountAvatar} from '../components/AccountAvatar';
 import {MapleLogo} from '../components/CirrusLogo';
 import {MicrosoftIcon} from '../components/Icons';
-import {MaplePlusBadge} from '../components/MaplePlusBadge';
+import {
+  EquippedBadgeEmblem,
+  MapleAccountIcon,
+  MaplePlusGoldTag,
+} from '../components/MaplePlusBadge';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 
 interface ParsedPkceRequest {
@@ -554,10 +558,25 @@ export function LauncherHandoffPage() {
                         <AccountAvatar account={account} sizeClassName="h-11 w-11" showOnlineDot />
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
+                            <MapleAccountIcon
+                              isMaplePlus={isMaplePlus}
+                              primaryRoleId={account.primaryRole?.id}
+                              iconColorHex={account.mapleIcon?.colorHex}
+                              iconAssetPath={account.mapleIcon?.iconAssetPath}
+                              source={account.mapleIcon?.source}
+                              roleTitle={account.primaryRole?.name}
+                              sizeClassName="h-4 w-4"
+                            />
                             <p className="truncate text-sm font-bold text-slate-950 dark:text-white">
                               @{account.handle}
                             </p>
-                            {isMaplePlus && <MaplePlusBadge sizeClassName="h-4 w-4" />}
+                            {isMaplePlus && <MaplePlusGoldTag />}
+                            {account.equippedBadge && (
+                              <EquippedBadgeEmblem
+                                badge={account.equippedBadge}
+                                sizeClassName="h-4 w-4"
+                              />
+                            )}
                           </div>
                           <p className="truncate text-xs text-slate-500 dark:text-[#A5A09B]">
                             {account.email ?? 'Microsoft-backed Maple Account'}
@@ -583,9 +602,27 @@ export function LauncherHandoffPage() {
                             className="h-8 w-8 rounded-md border border-slate-900/10 object-cover dark:border-white/15"
                           />
                           <div className="min-w-0">
-                            <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
-                              {account.linkedMinecraft.currentUsername}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <MapleAccountIcon
+                                isMaplePlus={isMaplePlus}
+                                primaryRoleId={account.primaryRole?.id}
+                                iconColorHex={account.mapleIcon?.colorHex}
+                                iconAssetPath={account.mapleIcon?.iconAssetPath}
+                                source={account.mapleIcon?.source}
+                                roleTitle={account.primaryRole?.name}
+                                sizeClassName="h-4 w-4"
+                              />
+                              <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                                {account.linkedMinecraft.currentUsername}
+                              </p>
+                              {isMaplePlus && <MaplePlusGoldTag />}
+                              {account.equippedBadge && (
+                                <EquippedBadgeEmblem
+                                  badge={account.equippedBadge}
+                                  sizeClassName="h-3.5 w-3.5"
+                                />
+                              )}
+                            </div>
                             <p className="truncate font-mono text-[10px] text-slate-500 dark:text-[#A5A09B]">
                               {account.linkedMinecraft.minecraftUuid}
                             </p>

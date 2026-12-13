@@ -114,6 +114,8 @@ export interface IdentityRoleDto {
   name: string;
   iconColorHex: string;
   iconColorName: string;
+  iconAssetPath?: string;
+  iconAssetUrl?: string;
   displayOrder: number;
   isStaffRole: boolean;
   staffPanelRole: MapleUserRole | null;
@@ -127,6 +129,8 @@ export interface PlayerSecondaryRoleDto {
   name: string;
   iconColorHex: string;
   iconColorName: string;
+  iconAssetPath?: string;
+  iconAssetUrl?: string;
   assignedByHandle: string | null;
   reason: string | null;
   assignedAtIso: string;
@@ -138,6 +142,8 @@ export interface MapleIconPresentationDto {
   unequippable: true;
   colorHex: string;
   colorName: string;
+  iconAssetPath?: string;
+  iconAssetUrl?: string;
   source: 'primary_role' | 'maple_plus' | 'default';
   roleId: string;
   roleName: string;
@@ -191,6 +197,8 @@ export type BadgeCategory =
   | 'creator'
   | 'community';
 
+export type MapleBadgeAssociationType = 'partner_server' | 'event';
+
 export interface PlayerBadgeDto {
   id: string;
   name: string;
@@ -200,6 +208,10 @@ export interface PlayerBadgeDto {
   iconKey: string;
   iconAssetUrl: string | null;
   previewImageUrl: string | null;
+  associationType?: MapleBadgeAssociationType;
+  eventName?: string | null;
+  associatedPartnerId?: string | null;
+  associatedPartnerName?: string | null;
   priority: number;
   source: string;
   equipped: boolean;
@@ -494,16 +506,24 @@ export interface StoreBadgeCatalogItem {
   iconKey: string;
   iconAssetUrl?: string | null;
   previewImageUrl?: string | null;
+  hasUploadedImage?: boolean;
+  imageMimeType?: string | null;
+  imageSha256?: string | null;
   description: string;
   acquisitionSource?: string;
   availabilityCondition?: string | null;
+  associationType?: MapleBadgeAssociationType;
   associatedPartnerId?: string | null;
+  associatedPartnerName?: string | null;
+  eventName?: string | null;
+  campaignDeadlineIso?: string | null;
   tebexPackageId: string | null;
   priceShards: number;
   priceUsdCents: number;
   isPurchasable: boolean;
   isPublic: boolean;
   isPublished?: boolean;
+  publishedAtIso?: string | null;
   isArchived?: boolean;
   archivedAtIso?: string | null;
   priority: number;
@@ -892,6 +912,9 @@ export interface StaffPlayerSummary {
   minecraftUsername: string | null;
   minecraftUuid: string | null;
   activeSessionsCount: number;
+  primaryRole?: IdentityRoleDto | null;
+  mapleIcon?: MapleIconPresentationDto | null;
+  equippedBadge?: PlayerBadgeDto | null;
 }
 
 export interface AdminAuditLogRecord {

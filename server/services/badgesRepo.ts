@@ -22,6 +22,15 @@ import {
   type MapleIconPresentationDto,
   type PlayerSecondaryRoleDto,
 } from './rolesRepo.ts';
+import {
+  BADGE_ALLOWED_CATEGORIES,
+  isLegacyForbiddenBadgeAssetUrl,
+  LEGACY_SYNTHETIC_ROLE_BADGE_IDS,
+  validateBadgeAssociationInput,
+  validateBadgeCampaignDeadline,
+  validateUploadedBadgeImageDataUri,
+  type MapleBadgeAssociationType,
+} from '../../shared/mapleIcons.ts';
 
 export type BadgeCategory =
   | 'staff'
@@ -34,17 +43,7 @@ export type BadgeCategory =
   | 'creator'
   | 'community';
 
-export const VALID_BADGE_CATEGORIES: readonly BadgeCategory[] = [
-  'partner',
-  'event',
-  'special',
-  'creator',
-  'community',
-  'purchasable',
-  'earned',
-  'subscription',
-  'staff',
-] as const;
+export const VALID_BADGE_CATEGORIES: readonly BadgeCategory[] = BADGE_ALLOWED_CATEGORIES;
 
 export interface BadgeCatalogDto {
   id: string;
@@ -55,16 +54,24 @@ export interface BadgeCatalogDto {
   iconKey: string;
   iconAssetUrl: string | null;
   previewImageUrl: string | null;
+  hasUploadedImage: boolean;
+  imageMimeType: string | null;
+  imageSha256: string | null;
   description: string;
   acquisitionSource: string;
   availabilityCondition: string | null;
+  associationType: MapleBadgeAssociationType;
   associatedPartnerId: string | null;
+  associatedPartnerName?: string | null;
+  eventName: string | null;
+  campaignDeadlineIso: string | null;
   tebexPackageId: string | null;
   priceShards: number;
   priceUsdCents: number;
   isPurchasable: boolean;
   isPublic: boolean;
   isPublished: boolean;
+  publishedAtIso: string | null;
   isArchived: boolean;
   archivedAtIso: string | null;
   priority: number;
@@ -80,6 +87,9 @@ export interface PlayerBadgeDto {
   iconKey: string;
   iconAssetUrl: string | null;
   previewImageUrl: string | null;
+  associationType?: MapleBadgeAssociationType;
+  eventName?: string | null;
+  associatedPartnerId?: string | null;
   priority: number;
   source: EntitlementSource;
   equipped: boolean;
@@ -140,16 +150,24 @@ interface RawBadgeCatalogRow extends Record<string, unknown> {
   icon_key: string;
   icon_asset_url?: string | null;
   preview_image_url?: string | null;
+  image_data_uri?: string | null;
+  image_mime_type?: string | null;
+  image_sha256?: string | null;
   description: string;
   acquisition_source?: string | null;
   availability_condition?: string | null;
+  association_type?: string | null;
   associated_partner_id?: string | null;
+  associated_partner_name?: string | null;
+  event_name?: string | null;
+  campaign_deadline_at?: string | null;
   tebex_package_id: string | null;
   price_shards: number;
   price_usd_cents: number;
   is_purchasable: number | boolean;
   is_public: number | boolean;
   is_published?: number | boolean;
+  published_at?: string | null;
   is_archived?: number | boolean;
   archived_at?: string | null;
   priority: number;
@@ -163,7 +181,7 @@ function toBool(v: unknown): boolean {
 function sanitizeAssetUrl(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
-  if (!trimmed) return null;
+  if (!trimmed || isLegacyForbiddenBadgeAssetUrl(trimmed)) return null;
   if (trimmed.startsWith('/')) {
     return trimmed.startsWith('//') ? null : trimmed.slice(0, 500);
   }
@@ -179,6 +197,20 @@ function sanitizeAssetUrl(raw: string | null | undefined): string | null {
 }
 
 function mapBadgeCatalogRow(row: RawBadgeCatalogRow): BadgeCatalogDto {
+  const hasUploadedImage = Boolean(row.image_data_uri && row.image_data_uri.trim().length > 0);
+  const sha = row.image_sha256 ?? null;
+  const servedImageUrl = hasUploadedImage
+    ? `/api/v1/badges/${encodeURIComponent(row.id)}/image${sha ? `?v=${sha.slice(0, 12)}` : ''}`
+    : null;
+  const safeExternalUrl = sanitizeAssetUrl(row.icon_asset_url);
+  const safePreviewUrl = sanitizeAssetUrl(row.preview_image_url);
+  const resolvedImageUrl = servedImageUrl ?? safeExternalUrl;
+  const assocType: MapleBadgeAssociationType =
+    row.association_type === 'partner_server' ||
+    (row.associated_partner_id && row.associated_partner_id.trim().length > 0)
+      ? 'partner_server'
+      : 'event';
+
   return {
     id: row.id,
     name: row.name,
@@ -186,18 +218,28 @@ function mapBadgeCatalogRow(row: RawBadgeCatalogRow): BadgeCatalogDto {
     colorHex: row.color_hex,
     colorToken: row.color_token,
     iconKey: row.icon_key,
-    iconAssetUrl: row.icon_asset_url ?? null,
-    previewImageUrl: row.preview_image_url ?? null,
+    iconAssetUrl: resolvedImageUrl,
+    previewImageUrl: servedImageUrl ?? safePreviewUrl ?? resolvedImageUrl,
+    hasUploadedImage,
+    imageMimeType: row.image_mime_type ?? null,
+    imageSha256: sha,
     description: row.description,
     acquisitionSource: row.acquisition_source || 'staff_grant',
     availabilityCondition: row.availability_condition ?? null,
+    associationType: assocType,
     associatedPartnerId: row.associated_partner_id ?? null,
+    ...(row.associated_partner_name !== undefined
+      ? {associatedPartnerName: row.associated_partner_name ?? null}
+      : {}),
+    eventName: row.event_name ?? null,
+    campaignDeadlineIso: row.campaign_deadline_at ?? null,
     tebexPackageId: row.tebex_package_id ?? null,
     priceShards: Number(row.price_shards ?? 0),
     priceUsdCents: Number(row.price_usd_cents ?? 0),
     isPurchasable: toBool(row.is_purchasable),
     isPublic: toBool(row.is_public),
-    isPublished: row.is_published === undefined ? true : toBool(row.is_published),
+    isPublished: row.is_published === undefined ? false : toBool(row.is_published),
+    publishedAtIso: row.published_at ?? null,
     isArchived: row.is_archived === undefined ? false : toBool(row.is_archived),
     archivedAtIso: row.archived_at ?? null,
     priority: Number(row.priority ?? 100),
@@ -207,15 +249,19 @@ function mapBadgeCatalogRow(row: RawBadgeCatalogRow): BadgeCatalogDto {
 
 export async function listBadgeCatalog(
   db: SqlExecutor,
-  options: {includeInactive?: boolean; includeArchived?: boolean} = {},
+  options: {includeInactive?: boolean; includeArchived?: boolean; includeUnpublished?: boolean} = {},
 ): Promise<BadgeCatalogDto[]> {
   const rows = await db.queryAll<RawBadgeCatalogRow>(
-    `SELECT * FROM maple_badge_catalog ORDER BY priority ASC, name ASC`,
+    `SELECT bc.*, ps.name AS associated_partner_name
+     FROM maple_badge_catalog bc
+     LEFT JOIN partner_servers ps ON ps.id = bc.associated_partner_id
+     ORDER BY bc.priority ASC, bc.name ASC`,
   );
   const mapped = rows.map(mapBadgeCatalogRow);
   return mapped.filter((b) => {
     if (!options.includeArchived && b.isArchived) return false;
     if (!options.includeInactive && !b.isActive) return false;
+    if (!options.includeUnpublished && !b.isPublished) return false;
     return true;
   });
 }
@@ -225,10 +271,55 @@ export async function getBadgeById(
   badgeId: string,
 ): Promise<BadgeCatalogDto | null> {
   const row = await db.queryOne<RawBadgeCatalogRow>(
-    `SELECT * FROM maple_badge_catalog WHERE id = $1`,
+    `SELECT bc.*, ps.name AS associated_partner_name
+     FROM maple_badge_catalog bc
+     LEFT JOIN partner_servers ps ON ps.id = bc.associated_partner_id
+     WHERE bc.id = $1`,
     [badgeId.trim()],
   );
   return row ? mapBadgeCatalogRow(row) : null;
+}
+
+export async function getBadgeImageAsset(
+  db: SqlExecutor,
+  badgeId: string,
+): Promise<{
+  badgeId: string;
+  isPublished: boolean;
+  isActive: boolean;
+  isArchived: boolean;
+  mimeType: string;
+  bytes: Buffer;
+  sha256: string;
+} | null> {
+  const row = await db.queryOne<{
+    id: string;
+    is_published: number | boolean;
+    is_active: number | boolean;
+    is_archived: number | boolean;
+    image_data_uri: string | null;
+    image_mime_type: string | null;
+    image_sha256: string | null;
+  }>(
+    `SELECT id, is_published, is_active, is_archived, image_data_uri, image_mime_type, image_sha256
+     FROM maple_badge_catalog WHERE id = $1`,
+    [badgeId.trim()],
+  );
+  if (!row || !row.image_data_uri) return null;
+  const validated = validateUploadedBadgeImageDataUri(row.image_data_uri);
+  if (!validated.ok) return null;
+  const b64 = validated.normalizedDataUri.split(',')[1] ?? '';
+  const bytes = Buffer.from(b64, 'base64');
+  const sha256 = row.image_sha256 || crypto.createHash('sha256').update(bytes).digest('hex');
+  return {
+    badgeId: row.id,
+    isPublished: toBool(row.is_published),
+    isActive: toBool(row.is_active),
+    isArchived: toBool(row.is_archived),
+    mimeType: row.image_mime_type || validated.mimeType,
+    bytes,
+    sha256,
+  };
 }
 
 export async function upsertBadgeCatalogItem(
@@ -240,12 +331,16 @@ export async function upsertBadgeCatalogItem(
     colorHex: string;
     colorToken: string;
     iconKey?: string;
+    imageDataUri?: string | null;
     iconAssetUrl?: string | null;
     previewImageUrl?: string | null;
     description?: string;
     acquisitionSource?: string;
     availabilityCondition?: string | null;
+    associationType?: MapleBadgeAssociationType;
     associatedPartnerId?: string | null;
+    eventName?: string | null;
+    campaignDeadlineIso?: string | null;
     tebexPackageId?: string | null;
     priceShards?: number;
     priceUsdCents?: number;
@@ -262,45 +357,164 @@ export async function upsertBadgeCatalogItem(
   if (id.length < 2 || name.length < 2) {
     return {ok: false, status: 400, error: 'Badge id and name must be at least 2 characters.'};
   }
-  if (!VALID_BADGE_CATEGORIES.includes(input.category)) {
+  if ((LEGACY_SYNTHETIC_ROLE_BADGE_IDS as readonly string[]).includes(id)) {
     return {
       ok: false,
       status: 400,
-      error: `Invalid badge category. Allowed: ${VALID_BADGE_CATEGORIES.join(', ')}`,
+      error: `Badge ID "${id}" is reserved for Official Maple Icons and cannot be created as a Player Badge.`,
     };
   }
+  if (!BADGE_ALLOWED_CATEGORIES.includes(input.category as (typeof BADGE_ALLOWED_CATEGORIES)[number])) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Invalid badge category. Staff roles and +Maple are Maple Icons, not Badges. Allowed categories: ${BADGE_ALLOWED_CATEGORIES.join(', ')}`,
+    };
+  }
+
+  const description = (input.description ?? '').trim().slice(0, 300);
+  if (description.length < 4) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Provide a clear badge description (at least 4 characters).',
+    };
+  }
+
+  const availabilityCondition = input.availabilityCondition?.trim().slice(0, 300) || '';
+  if (availabilityCondition.length < 4) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Step 5 requires earning requirements / unlock criteria (at least 4 characters).',
+    };
+  }
+
+  const assocCheck = validateBadgeAssociationInput({
+    associationType: input.associationType,
+    associatedPartnerId: input.associatedPartnerId,
+    eventName: input.eventName,
+  });
+  if (!assocCheck.ok) {
+    return {ok: false, status: 400, error: assocCheck.error};
+  }
+
+  if (assocCheck.associationType === 'partner_server' && assocCheck.associatedPartnerId) {
+    const partnerRow = await db.queryOne<{id: string; status: string}>(
+      `SELECT id, status FROM partner_servers WHERE id = $1 OR slug = $2 LIMIT 1`,
+      [assocCheck.associatedPartnerId, assocCheck.associatedPartnerId.toLowerCase()],
+    );
+    if (!partnerRow || partnerRow.status === 'archived') {
+      return {
+        ok: false,
+        status: 404,
+        error: 'Selected Partner Server was not found or is archived.',
+      };
+    }
+    assocCheck.associatedPartnerId = partnerRow.id;
+  }
+
+  const deadlineCheck = validateBadgeCampaignDeadline(input.campaignDeadlineIso);
+  if (!deadlineCheck.ok) {
+    return {ok: false, status: 400, error: deadlineCheck.error};
+  }
+
+  const existingRaw = await db.queryOne<RawBadgeCatalogRow>(
+    `SELECT * FROM maple_badge_catalog WHERE id = $1`,
+    [id],
+  );
+
+  let imageDataUri: string | null = existingRaw?.image_data_uri ?? null;
+  let imageMimeType: string | null = existingRaw?.image_mime_type ?? null;
+  let imageSha256: string | null = existingRaw?.image_sha256 ?? null;
+
+  if (input.imageDataUri && input.imageDataUri.trim().length > 0) {
+    const imgCheck = validateUploadedBadgeImageDataUri(input.imageDataUri);
+    if (!imgCheck.ok) {
+      return {ok: false, status: 400, error: imgCheck.error};
+    }
+    const rawB64 = imgCheck.normalizedDataUri.split(',')[1] ?? '';
+    const buf = Buffer.from(rawB64, 'base64');
+    imageDataUri = imgCheck.normalizedDataUri;
+    imageMimeType = imgCheck.mimeType;
+    imageSha256 = crypto.createHash('sha256').update(buf).digest('hex');
+  }
+
+  if (input.iconAssetUrl && input.iconAssetUrl.trim()) {
+    if (isLegacyForbiddenBadgeAssetUrl(input.iconAssetUrl)) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Official Maple Icon PNGs and SVGs cannot be used as custom Badge images.',
+      };
+    }
+    if (!sanitizeAssetUrl(input.iconAssetUrl)) {
+      return {ok: false, status: 400, error: 'Invalid iconAssetUrl.'};
+    }
+  }
+  if (input.previewImageUrl && input.previewImageUrl.trim()) {
+    if (isLegacyForbiddenBadgeAssetUrl(input.previewImageUrl)) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Official Maple Icon PNGs and SVGs cannot be used as custom Badge preview images.',
+      };
+    }
+    if (!sanitizeAssetUrl(input.previewImageUrl)) {
+      return {ok: false, status: 400, error: 'Invalid previewImageUrl.'};
+    }
+  }
+
+  const fallbackAssetUrl = sanitizeAssetUrl(input.iconAssetUrl) ?? sanitizeAssetUrl(existingRaw?.icon_asset_url);
+  if (!imageDataUri && !fallbackAssetUrl) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Step 2 requires uploading a custom badge image file (PNG, WEBP, JPEG, or GIF).',
+    };
+  }
+
   const colorHex = /^#[0-9a-fA-F]{6}$/.test(input.colorHex.trim())
     ? input.colorHex.trim().toUpperCase()
-    : '#22C55E';
-  const colorToken = input.colorToken.trim().toLowerCase().slice(0, 24) || 'green';
-
-  if (input.iconAssetUrl && input.iconAssetUrl.trim() && !sanitizeAssetUrl(input.iconAssetUrl)) {
-    return {ok: false, status: 400, error: 'Invalid iconAssetUrl.'};
-  }
-  if (
-    input.previewImageUrl &&
-    input.previewImageUrl.trim() &&
-    !sanitizeAssetUrl(input.previewImageUrl)
-  ) {
-    return {ok: false, status: 400, error: 'Invalid previewImageUrl.'};
-  }
+    : '#E25303';
+  const colorToken = input.colorToken.trim().toLowerCase().slice(0, 24) || 'orange';
 
   const nowIso = new Date().toISOString();
   const isArchived = Boolean(input.isArchived);
-  const isPublished = isArchived ? false : input.isPublished !== false;
+  const nextPublished = isArchived
+    ? false
+    : input.isPublished !== undefined
+      ? Boolean(input.isPublished)
+      : existingRaw
+        ? toBool(existingRaw.is_published)
+        : false;
   const isActive = isArchived ? false : input.isActive !== false;
+  const publishedAtIso = nextPublished
+    ? existingRaw?.published_at ?? nowIso
+    : existingRaw?.published_at ?? null;
+
+  const computedIconAssetUrl = imageDataUri
+    ? `/api/v1/badges/${encodeURIComponent(id)}/image?v=${(imageSha256 ?? '').slice(0, 12)}`
+    : fallbackAssetUrl;
+  const computedPreviewUrl = imageDataUri
+    ? computedIconAssetUrl
+    : sanitizeAssetUrl(input.previewImageUrl) ?? computedIconAssetUrl;
 
   await db.execute(
     `INSERT INTO maple_badge_catalog (
        id, name, category, color_hex, color_token, icon_key, icon_asset_url, preview_image_url,
-       description, acquisition_source, availability_condition, associated_partner_id,
+       image_data_uri, image_mime_type, image_sha256,
+       description, acquisition_source, availability_condition, association_type,
+       associated_partner_id, event_name, campaign_deadline_at,
        tebex_package_id, price_shards, price_usd_cents, is_purchasable,
-       is_public, is_published, is_archived, archived_at, priority, is_active, created_at, updated_at
+       is_public, is_published, published_at, is_archived, archived_at, priority, is_active, created_at, updated_at
      ) VALUES (
        $1, $2, $3, $4, $5, $6, $7, $8,
-       $9, $10, $11, $12,
-       $13, $14, $15, $16,
-       $17, $18, $19, $20, $21, $22, $23, $23
+       $9, $10, $11,
+       $12, $13, $14, $15,
+       $16, $17, $18,
+       $19, $20, $21, $22,
+       $23, $24, $25, $26, $27, $28, $29, $30, $30
      )
      ON CONFLICT (id) DO UPDATE SET
        name = EXCLUDED.name,
@@ -310,16 +524,23 @@ export async function upsertBadgeCatalogItem(
        icon_key = EXCLUDED.icon_key,
        icon_asset_url = EXCLUDED.icon_asset_url,
        preview_image_url = EXCLUDED.preview_image_url,
+       image_data_uri = EXCLUDED.image_data_uri,
+       image_mime_type = EXCLUDED.image_mime_type,
+       image_sha256 = EXCLUDED.image_sha256,
        description = EXCLUDED.description,
        acquisition_source = EXCLUDED.acquisition_source,
        availability_condition = EXCLUDED.availability_condition,
+       association_type = EXCLUDED.association_type,
        associated_partner_id = EXCLUDED.associated_partner_id,
+       event_name = EXCLUDED.event_name,
+       campaign_deadline_at = EXCLUDED.campaign_deadline_at,
        tebex_package_id = EXCLUDED.tebex_package_id,
        price_shards = EXCLUDED.price_shards,
        price_usd_cents = EXCLUDED.price_usd_cents,
        is_purchasable = EXCLUDED.is_purchasable,
        is_public = EXCLUDED.is_public,
        is_published = EXCLUDED.is_published,
+       published_at = EXCLUDED.published_at,
        is_archived = EXCLUDED.is_archived,
        archived_at = EXCLUDED.archived_at,
        priority = EXCLUDED.priority,
@@ -331,19 +552,28 @@ export async function upsertBadgeCatalogItem(
       input.category,
       colorHex,
       colorToken,
-      input.iconKey?.trim().slice(0, 40) || 'badge',
-      sanitizeAssetUrl(input.iconAssetUrl),
-      sanitizeAssetUrl(input.previewImageUrl),
-      (input.description ?? '').trim().slice(0, 300),
-      (input.acquisitionSource ?? 'staff_grant').trim().slice(0, 80) || 'staff_grant',
-      input.availabilityCondition?.trim().slice(0, 300) || null,
-      input.associatedPartnerId?.trim().slice(0, 80) || null,
+      input.iconKey?.trim().slice(0, 40) || 'custom_upload',
+      computedIconAssetUrl,
+      computedPreviewUrl,
+      imageDataUri,
+      imageMimeType,
+      imageSha256,
+      description,
+      (input.acquisitionSource ?? (assocCheck.associationType === 'partner_server' ? 'partner_plugin' : 'event_reward'))
+        .trim()
+        .slice(0, 80) || 'staff_grant',
+      availabilityCondition,
+      assocCheck.associationType,
+      assocCheck.associatedPartnerId,
+      assocCheck.eventName,
+      deadlineCheck.deadlineIso,
       input.tebexPackageId?.trim() || null,
       Math.max(0, Math.round(Number(input.priceShards ?? 0))),
       Math.max(0, Math.round(Number(input.priceUsdCents ?? 0))),
       input.isPurchasable ? 1 : 0,
       input.isPublic !== false ? 1 : 0,
-      isPublished ? 1 : 0,
+      nextPublished ? 1 : 0,
+      publishedAtIso,
       isArchived ? 1 : 0,
       isArchived ? nowIso : null,
       Math.max(1, Math.min(9999, Math.round(Number(input.priority ?? 100)))),
@@ -354,6 +584,54 @@ export async function upsertBadgeCatalogItem(
 
   const saved = await getBadgeById(db, id);
   return {ok: true, badge: saved!};
+}
+
+export async function setBadgePublishedState(
+  db: MapleDatabase,
+  badgeId: string,
+  publish: boolean,
+): Promise<{ok: true; badge: BadgeCatalogDto} | {ok: false; status: number; error: string}> {
+  const existing = await getBadgeById(db, badgeId);
+  if (!existing) {
+    return {ok: false, status: 404, error: 'Badge not found.'};
+  }
+  if (publish) {
+    if (existing.isArchived) {
+      return {ok: false, status: 400, error: 'Restore this archived badge before publishing it.'};
+    }
+    if (!existing.hasUploadedImage && !existing.iconAssetUrl) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Upload a custom badge image before publishing.',
+      };
+    }
+    if (!existing.availabilityCondition || existing.availabilityCondition.trim().length < 4) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Specify earning requirements before publishing.',
+      };
+    }
+    if (existing.associationType === 'partner_server' && !existing.associatedPartnerId) {
+      return {ok: false, status: 400, error: 'Select a Partner Server before publishing.'};
+    }
+    if (existing.associationType === 'event' && (!existing.eventName || existing.eventName.trim().length < 2)) {
+      return {ok: false, status: 400, error: 'Specify an Event Name before publishing.'};
+    }
+  }
+  const nowIso = new Date().toISOString();
+  await db.execute(
+    `UPDATE maple_badge_catalog
+     SET is_published = $1,
+         is_active = CASE WHEN $1 = 1 THEN 1 ELSE is_active END,
+         published_at = CASE WHEN $1 = 1 THEN COALESCE(published_at, $2) ELSE published_at END,
+         updated_at = $2
+     WHERE id = $3`,
+    [publish ? 1 : 0, nowIso, existing.id],
+  );
+  const updated = await getBadgeById(db, existing.id);
+  return {ok: true, badge: updated!};
 }
 
 export async function archiveBadgeCatalogItem(
@@ -396,6 +674,13 @@ export async function grantBadgeToPlayer(
   if (!badge || !badge.isActive || badge.isArchived) {
     return {ok: false, status: 404, error: 'Badge not found or inactive.'};
   }
+  if (!badge.isPublished) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Publish this badge before granting it to players.',
+    };
+  }
   const normUuid = normalizeMinecraftUuid(params.minecraftUuid);
   if (!/^[0-9a-f]{32}$/.test(normUuid)) {
     return {ok: false, status: 400, error: 'Invalid Minecraft UUID.'};
@@ -412,30 +697,9 @@ export async function grantBadgeToPlayer(
       metadata: {
         badgeName: badge.name,
         reason: params.reason ?? null,
-        partnerServerId: params.partnerServerId ?? null,
+        partnerServerId: params.partnerServerId ?? badge.associatedPartnerId ?? null,
       },
     });
-    if (badge.id === 'creator_partner') {
-      await grantEntitlement(tx, {
-        id: `ent_creator_${normUuid}`,
-        minecraftUuid: normUuid,
-        entitlementType: 'creator_perk',
-        itemKey: 'creator_partner',
-        source: params.source,
-        grantedByUserId: params.grantedByUserId,
-        expiresAtIso: params.expiresAtIso ?? null,
-      });
-    } else if (badge.id === 'server_partner') {
-      await grantEntitlement(tx, {
-        id: `ent_partner_${normUuid}`,
-        minecraftUuid: normUuid,
-        entitlementType: 'partner_perk',
-        itemKey: 'server_partner',
-        source: params.source,
-        grantedByUserId: params.grantedByUserId,
-        expiresAtIso: params.expiresAtIso ?? null,
-      });
-    }
   });
 
   return {ok: true, badge};
@@ -452,31 +716,13 @@ export async function revokeAdminBadgeFromPlayer(
 ): Promise<{revokedCount: number; preservedPaidCount: number}> {
   const normUuid = normalizeMinecraftUuid(params.minecraftUuid);
   return db.transaction(async (tx) => {
-    const res = await revokeAdminGrantsForMinecraftUuid(tx, {
+    return revokeAdminGrantsForMinecraftUuid(tx, {
       minecraftUuid: normUuid,
       entitlementType: 'badge',
       itemKey: params.badgeId.trim(),
       revokedByUserId: params.revokedByUserId,
       reason: params.reason,
     });
-    if (params.badgeId.trim() === 'creator_partner') {
-      await revokeAdminGrantsForMinecraftUuid(tx, {
-        minecraftUuid: normUuid,
-        entitlementType: 'creator_perk',
-        itemKey: 'creator_partner',
-        revokedByUserId: params.revokedByUserId,
-        reason: params.reason,
-      });
-    } else if (params.badgeId.trim() === 'server_partner') {
-      await revokeAdminGrantsForMinecraftUuid(tx, {
-        minecraftUuid: normUuid,
-        entitlementType: 'partner_perk',
-        itemKey: 'server_partner',
-        revokedByUserId: params.revokedByUserId,
-        reason: params.reason,
-      });
-    }
-    return res;
   });
 }
 
@@ -537,6 +783,9 @@ export async function resolveBadgesForMinecraftUuid(
         iconKey: cat.iconKey,
         iconAssetUrl: cat.iconAssetUrl,
         previewImageUrl: cat.previewImageUrl,
+        associationType: cat.associationType,
+        eventName: cat.eventName,
+        associatedPartnerId: cat.associatedPartnerId,
         priority: cat.priority,
         source: row.source,
         equipped: wantsEquipped,
@@ -580,7 +829,7 @@ export async function equipBadgeForMinecraftUuid(
   }
 
   const badge = await getBadgeById(db, badgeId);
-  if (!badge || !badge.isActive || badge.isArchived) {
+  if (!badge || !badge.isActive || badge.isArchived || !badge.isPublished) {
     return {ok: false, status: 404, code: 'BADGE_NOT_FOUND', error: 'Badge not found or inactive.'};
   }
 

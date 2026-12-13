@@ -386,12 +386,26 @@ export async function createPartnerServer(
 
   const partnerBadgeId = input.partnerBadgeId?.trim() || null;
   if (partnerBadgeId) {
-    const badgeExists = await db.queryOne<{id: string}>(
-      `SELECT id FROM maple_badge_catalog WHERE id = $1`,
+    const badgeExists = await db.queryOne<{
+      id: string;
+      is_active?: number | boolean;
+      is_archived?: number | boolean;
+      is_published?: number | boolean;
+    }>(
+      `SELECT id, is_active, is_archived, is_published FROM maple_badge_catalog WHERE id = $1`,
       [partnerBadgeId],
     );
-    if (!badgeExists) {
-      return {ok: false, status: 404, error: `Partner badge "${partnerBadgeId}" does not exist.`};
+    if (
+      !badgeExists ||
+      !toBool(badgeExists.is_active) ||
+      toBool(badgeExists.is_archived) ||
+      !toBool(badgeExists.is_published ?? true)
+    ) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Partner badge "${partnerBadgeId}" must exist, be published, and be active.`,
+      };
     }
   }
 
@@ -516,12 +530,26 @@ export async function updatePartnerServer(
       ? patch.partnerBadgeId?.trim() || null
       : existing.partnerBadgeId;
   if (partnerBadgeId) {
-    const badgeExists = await db.queryOne<{id: string}>(
-      `SELECT id FROM maple_badge_catalog WHERE id = $1`,
+    const badgeExists = await db.queryOne<{
+      id: string;
+      is_active?: number | boolean;
+      is_archived?: number | boolean;
+      is_published?: number | boolean;
+    }>(
+      `SELECT id, is_active, is_archived, is_published FROM maple_badge_catalog WHERE id = $1`,
       [partnerBadgeId],
     );
-    if (!badgeExists) {
-      return {ok: false, status: 404, error: `Partner badge "${partnerBadgeId}" does not exist.`};
+    if (
+      !badgeExists ||
+      !toBool(badgeExists.is_active) ||
+      toBool(badgeExists.is_archived) ||
+      !toBool(badgeExists.is_published ?? true)
+    ) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Partner badge "${partnerBadgeId}" must exist, be published, and be active.`,
+      };
     }
   }
 
@@ -1122,12 +1150,27 @@ export async function createPartnerCampaign(
     return {ok: false, status: 404, error: 'Partner server not found.'};
   }
   const badgeId = input.badgeId.trim();
-  const badgeRow = await db.queryOne<{id: string; name: string; is_archived?: number | boolean}>(
-    `SELECT id, name, is_archived FROM maple_badge_catalog WHERE id = $1 LIMIT 1`,
+  const badgeRow = await db.queryOne<{
+    id: string;
+    name: string;
+    is_active?: number | boolean;
+    is_archived?: number | boolean;
+    is_published?: number | boolean;
+  }>(
+    `SELECT id, name, is_active, is_archived, is_published FROM maple_badge_catalog WHERE id = $1 LIMIT 1`,
     [badgeId],
   );
-  if (!badgeRow || toBool(badgeRow.is_archived)) {
-    return {ok: false, status: 404, error: 'Active campaign badge was not found in badge catalog.'};
+  if (
+    !badgeRow ||
+    !toBool(badgeRow.is_active) ||
+    toBool(badgeRow.is_archived) ||
+    !toBool(badgeRow.is_published ?? true)
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Published, active campaign badge was not found in badge catalog.',
+    };
   }
 
   const name = input.name.trim().slice(0, 100);
@@ -1791,14 +1834,20 @@ export async function ingestPartnerPluginEvent(
       }
 
       if (eventType !== 'heartbeat' && server.partnerBadgeId) {
-        const badgeRow = await tx.queryOne<{id: string; is_active: number | boolean; is_archived?: number | boolean}>(
-          `SELECT id, is_active, is_archived FROM maple_badge_catalog WHERE id = $1`,
+        const badgeRow = await tx.queryOne<{
+          id: string;
+          is_active: number | boolean;
+          is_archived?: number | boolean;
+          is_published?: number | boolean;
+        }>(
+          `SELECT id, is_active, is_archived, is_published FROM maple_badge_catalog WHERE id = $1`,
           [server.partnerBadgeId],
         );
         const badgeAvailable =
           Boolean(badgeRow) &&
           toBool(badgeRow!.is_active) &&
-          !toBool(badgeRow!.is_archived);
+          !toBool(badgeRow!.is_archived) &&
+          toBool(badgeRow!.is_published ?? true);
 
         const isEligibleJoin =
           badgeAvailable &&
@@ -2048,14 +2097,20 @@ export async function ingestPartnerPluginEvent(
         if (playtimeQualified && visitsQualified) {
           eligibleUnlocked = true;
           if (!campaignBadgeGrantedAt) {
-            const campBadgeRow = await tx.queryOne<{id: string; is_active: number | boolean; is_archived?: number | boolean}>(
-              `SELECT id, is_active, is_archived FROM maple_badge_catalog WHERE id = $1 LIMIT 1`,
+            const campBadgeRow = await tx.queryOne<{
+              id: string;
+              is_active: number | boolean;
+              is_archived?: number | boolean;
+              is_published?: number | boolean;
+            }>(
+              `SELECT id, is_active, is_archived, is_published FROM maple_badge_catalog WHERE id = $1 LIMIT 1`,
               [campRow.badge_id],
             );
             const campBadgeAvailable =
               Boolean(campBadgeRow) &&
               toBool(campBadgeRow!.is_active) &&
-              !toBool(campBadgeRow!.is_archived);
+              !toBool(campBadgeRow!.is_archived) &&
+              toBool(campBadgeRow!.is_published ?? true);
             if (campBadgeAvailable) {
               const grantRes = await grantEntitlement(tx, {
                 minecraftUuid: normUuid,

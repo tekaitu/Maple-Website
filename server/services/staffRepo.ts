@@ -21,6 +21,14 @@ import {
 } from './entitlementsRepo.ts';
 import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
 import {generateNextTicketNumber} from './supportRepo.ts';
+import {
+  buildMapleIconPresentation,
+  resolveIdentityPresentationsBatch,
+  type IdentityRoleDto,
+  type MapleIconPresentationDto,
+} from './rolesRepo.ts';
+import {resolveBadgesForMinecraftUuid, type PlayerBadgeDto} from './badgesRepo.ts';
+import {OFFICIAL_MAPLE_ICON_ASSETS} from '../../shared/mapleIcons.ts';
 
 export type PaymentStatus = 'pending' | 'completed' | 'refunded' | 'disputed' | 'failed';
 export type SupportTicketStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
@@ -65,6 +73,9 @@ export interface StaffPlayerSummary {
   minecraftUsername: string | null;
   minecraftUuid: string | null;
   activeSessionsCount: number;
+  primaryRole?: IdentityRoleDto | null;
+  mapleIcon?: MapleIconPresentationDto | null;
+  equippedBadge?: PlayerBadgeDto | null;
 }
 
 export interface AdminAuditLogRecord {
@@ -444,6 +455,67 @@ function mapPlayerSummary(row: PlayerSummaryRow): StaffPlayerSummary {
   };
 }
 
+function fallbackMapleIconForPanelRole(
+  panelRole: MapleUserRole,
+  maplePlusActive: boolean,
+): MapleIconPresentationDto {
+  if (panelRole === 'admin') {
+    return {
+      permanent: true,
+      unequippable: true,
+      colorHex: '#EF4444',
+      colorName: 'Red',
+      iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.administration,
+      iconAssetUrl: OFFICIAL_MAPLE_ICON_ASSETS.administration,
+      source: 'primary_role',
+      roleId: 'admin',
+      roleName: 'Admin',
+    };
+  }
+  if (panelRole === 'moderator') {
+    return {
+      permanent: true,
+      unequippable: true,
+      colorHex: '#06B6D4',
+      colorName: 'Cyan',
+      iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.moderation,
+      iconAssetUrl: OFFICIAL_MAPLE_ICON_ASSETS.moderation,
+      source: 'primary_role',
+      roleId: 'moderation',
+      roleName: 'Moderation',
+    };
+  }
+  if (panelRole === 'staff') {
+    return {
+      permanent: true,
+      unequippable: true,
+      colorHex: '#22C55E',
+      colorName: 'Green',
+      iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.production,
+      iconAssetUrl: OFFICIAL_MAPLE_ICON_ASSETS.production,
+      source: 'primary_role',
+      roleId: 'production',
+      roleName: 'Production',
+    };
+  }
+  return buildMapleIconPresentation(
+    {
+      id: 'player',
+      slug: 'player',
+      name: 'Player',
+      iconColorHex: '#F4F4F5',
+      iconColorName: 'Silver',
+      iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.regular_user,
+      iconAssetUrl: OFFICIAL_MAPLE_ICON_ASSETS.regular_user,
+      displayOrder: 999,
+      isStaffRole: false,
+      staffPanelRole: null,
+      description: 'Player',
+    },
+    maplePlusActive,
+  );
+}
+
 export async function listPlayersForStaff(
   db: MapleDatabase,
   filters: {search?: string; role?: string; status?: string},
@@ -475,20 +547,53 @@ export async function listPlayersForStaff(
   const roleFilter = filters.role && filters.role !== 'all' ? filters.role : null;
   const statusFilter = filters.status && filters.status !== 'all' ? filters.status : null;
 
-  return rows
-    .filter((r) => {
-      if (roleFilter && normalizeRole(r.role) !== roleFilter) return false;
-      if (statusFilter && normalizeAccountStatus(r.account_status) !== statusFilter) return false;
-      if (!search) return true;
-      return (
-        r.handle.toLowerCase().includes(search) ||
-        (r.primary_email?.toLowerCase().includes(search) ?? false) ||
-        (r.minecraft_username?.toLowerCase().includes(search) ?? false) ||
-        (r.discord_username?.toLowerCase().includes(search) ?? false) ||
-        r.id.toLowerCase().includes(search)
-      );
-    })
-    .map(mapPlayerSummary);
+  const filtered = rows.filter((r) => {
+    if (roleFilter && normalizeRole(r.role) !== roleFilter) return false;
+    if (statusFilter && normalizeAccountStatus(r.account_status) !== statusFilter) return false;
+    if (!search) return true;
+    return (
+      r.handle.toLowerCase().includes(search) ||
+      (r.primary_email?.toLowerCase().includes(search) ?? false) ||
+      (r.minecraft_username?.toLowerCase().includes(search) ?? false) ||
+      (r.discord_username?.toLowerCase().includes(search) ?? false) ||
+      r.id.toLowerCase().includes(search)
+    );
+  });
+
+  const mcItems = filtered
+    .filter((r) => r.minecraft_uuid)
+    .map((r) => ({
+      minecraftUuid: r.minecraft_uuid!,
+      linkedAdminRole: normalizeRole(r.role),
+      maplePlusActive: isMaplePlusActive(r.maple_plus_expires_at, r.maple_plus),
+    }));
+
+  const presentations = await resolveIdentityPresentationsBatch(db, mcItems).catch(
+    () => new Map(),
+  );
+
+  const badgeByUuid = new Map<string, PlayerBadgeDto>();
+  await Promise.all(
+    mcItems.map(async (item) => {
+      const badges = await resolveBadgesForMinecraftUuid(db, item.minecraftUuid).catch(() => []);
+      const eq = badges.find((b) => b.equipped);
+      if (eq) {
+        badgeByUuid.set(normalizeMinecraftUuid(item.minecraftUuid), eq);
+      }
+    }),
+  );
+
+  return filtered.map((r) => {
+    const base = mapPlayerSummary(r);
+    const normUuid = r.minecraft_uuid ? normalizeMinecraftUuid(r.minecraft_uuid) : null;
+    const pres = normUuid ? presentations.get(normUuid) : undefined;
+    return {
+      ...base,
+      primaryRole: pres?.primaryRole ?? null,
+      mapleIcon: pres?.mapleIcon ?? fallbackMapleIconForPanelRole(base.role, base.maplePlusActive),
+      equippedBadge: normUuid ? badgeByUuid.get(normUuid) ?? null : null,
+    };
+  });
 }
 
 export async function getPlayerDetailForStaff(
@@ -554,8 +659,37 @@ export async function getPlayerDetailForStaff(
     [userId],
   );
 
+  const baseSummary = mapPlayerSummary(row);
+  let primaryRole: IdentityRoleDto | null = null;
+  let mapleIcon: MapleIconPresentationDto = fallbackMapleIconForPanelRole(
+    baseSummary.role,
+    baseSummary.maplePlusActive,
+  );
+  let equippedBadge: PlayerBadgeDto | null = null;
+  if (verifiedUuid) {
+    const [presMap, badges] = await Promise.all([
+      resolveIdentityPresentationsBatch(db, [
+        {
+          minecraftUuid: verifiedUuid,
+          linkedAdminRole: baseSummary.role,
+          maplePlusActive: baseSummary.maplePlusActive,
+        },
+      ]).catch(() => new Map()),
+      resolveBadgesForMinecraftUuid(db, verifiedUuid).catch(() => [] as PlayerBadgeDto[]),
+    ]);
+    const pres = presMap.get(verifiedUuid);
+    if (pres) {
+      primaryRole = pres.primaryRole;
+      mapleIcon = pres.mapleIcon;
+    }
+    equippedBadge = badges.find((b) => b.equipped) ?? null;
+  }
+
   return {
-    ...mapPlayerSummary(row),
+    ...baseSummary,
+    primaryRole,
+    mapleIcon,
+    equippedBadge,
     staffNote: row.staff_note,
     authProviders: authRows.map((a) => ({
       provider: a.provider,

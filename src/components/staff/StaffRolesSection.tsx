@@ -209,7 +209,14 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
               title={r.description}
               className="inline-flex items-center gap-2 rounded-lg border border-slate-900/10 bg-slate-50 px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-[#141416]"
             >
-              <MapleAccountIcon iconColorHex={r.iconColorHex} roleTitle={r.name} sizeClassName="h-4 w-4" />
+              <MapleAccountIcon
+                primaryRoleId={r.id}
+                iconAssetPath={r.iconAssetPath}
+                iconColorHex={r.iconColorHex}
+                source={r.id === 'player' ? 'default' : 'primary_role'}
+                roleTitle={r.name}
+                sizeClassName="h-4 w-4"
+              />
               <span className="font-semibold text-slate-900 dark:text-white">{r.name}</span>
               <span className="font-mono text-[10px] text-slate-500 dark:text-[#A5A09B]">
                 {r.iconColorName}
@@ -276,7 +283,11 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <MapleAccountIcon
+                          primaryRoleId={p.primaryRole.id}
+                          iconAssetPath={p.mapleIcon.iconAssetPath}
+                          source={p.mapleIcon.source}
                           iconColorHex={p.mapleIcon.colorHex}
+                          isMaplePlus={p.maplePlusActive}
                           roleTitle={p.primaryRole.name}
                           sizeClassName="h-4 w-4"
                         />
@@ -325,7 +336,11 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <MapleAccountIcon
+                      primaryRoleId={selectedPlayer.primaryRole.id}
+                      iconAssetPath={selectedPlayer.mapleIcon.iconAssetPath}
+                      source={selectedPlayer.mapleIcon.source}
                       iconColorHex={selectedPlayer.mapleIcon.colorHex}
+                      isMaplePlus={selectedPlayer.maplePlusActive}
                       roleTitle={selectedPlayer.primaryRole.name}
                       sizeClassName="h-6 w-6"
                     />
@@ -406,9 +421,12 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
                         <div>
                           <div className="flex items-center gap-2">
                             <MapleAccountIcon
+                              primaryRoleId={sr.roleId}
+                              iconAssetPath={sr.iconAssetPath}
+                              source="primary_role"
                               iconColorHex={sr.iconColorHex}
                               roleTitle={sr.name}
-                              sizeClassName="h-3.5 w-3.5"
+                              sizeClassName="h-4 w-4"
                             />
                             <span className="font-bold text-slate-950 dark:text-white">
                               {sr.name}

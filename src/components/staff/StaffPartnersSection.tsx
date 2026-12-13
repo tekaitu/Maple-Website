@@ -3,7 +3,6 @@ import {
   Activity,
   Archive,
   ArchiveRestore,
-  Award,
   Check,
   Clock,
   Copy,
@@ -19,6 +18,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import {EquippedBadgeEmblem} from '../MaplePlusBadge';
 import {mapleApiRequest} from '../../context/PlatformContext';
 import type {
   MapleUserRole,
@@ -95,6 +95,9 @@ export function StaffPartnersSection({actorRole, onFeedback}: StaffPartnersSecti
 
   const canEdit = actorRole === 'admin' || actorRole === 'staff';
   const isAdmin = actorRole === 'admin';
+  const publishableBadges = badges.filter(
+    (b) => b.isActive && b.isPublished !== false && !b.isArchived,
+  );
 
   const loadServers = useCallback(async () => {
     setLoading(true);
@@ -112,8 +115,11 @@ export function StaffPartnersSection({actorRole, onFeedback}: StaffPartnersSecti
       }
       if (bdgRes.ok && Array.isArray(bdgRes.data.badges)) {
         setBadges(bdgRes.data.badges);
-        if (!campBadgeId && bdgRes.data.badges.length > 0) {
-          setCampBadgeId(bdgRes.data.badges[0].id);
+        const publishedOnly = bdgRes.data.badges.filter(
+          (b) => b.isActive && b.isPublished !== false && !b.isArchived,
+        );
+        if (!campBadgeId && publishedOnly.length > 0) {
+          setCampBadgeId(publishedOnly[0].id);
         }
       }
     } finally {
@@ -570,13 +576,18 @@ export function StaffPartnersSection({actorRole, onFeedback}: StaffPartnersSecti
                 onChange={(e) => setSrvBadgeId(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
               >
-                <option value="">None (Use Campaigns)</option>
-                {badges.map((b) => (
+                <option value="">None (Use Campaigns or No Standing Badge)</option>
+                {publishableBadges.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name} ({b.category})
                   </option>
                 ))}
               </select>
+              {publishableBadges.length === 0 && (
+                <p className="mt-1 text-[10px] text-slate-500 dark:text-[#A5A09B]">
+                  No published badges yet. Create and publish a badge in Staff → Badges first.
+                </p>
+              )}
             </div>
 
             <div>
@@ -950,7 +961,7 @@ export function StaffPartnersSection({actorRole, onFeedback}: StaffPartnersSecti
                         </div>
                         <div>
                           <label className="block text-[10px] font-bold uppercase text-slate-500 dark:text-[#A5A09B]">
-                            Reward Badge
+                            Reward Badge (Published Only)
                           </label>
                           <select
                             required
@@ -958,11 +969,15 @@ export function StaffPartnersSection({actorRole, onFeedback}: StaffPartnersSecti
                             onChange={(e) => setCampBadgeId(e.target.value)}
                             className="mt-1 w-full rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-950 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
                           >
-                            {badges.map((b) => (
-                              <option key={b.id} value={b.id}>
-                                {b.name} ({b.category})
-                              </option>
-                            ))}
+                            {publishableBadges.length === 0 ? (
+                              <option value="">No published badges available</option>
+                            ) : (
+                              publishableBadges.map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  {b.name} ({b.category})
+                                </option>
+                              ))
+                            )}
                           </select>
                         </div>
                         <div>
@@ -1066,7 +1081,10 @@ export function StaffPartnersSection({actorRole, onFeedback}: StaffPartnersSecti
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div>
                               <div className="flex flex-wrap items-center gap-2">
-                                <Award className="h-3.5 w-3.5 text-[#E25303]" />
+                                <EquippedBadgeEmblem
+                                  badge={badges.find((b) => b.id === c.badgeId) ?? null}
+                                  sizeClassName="h-4 w-4"
+                                />
                                 <span className="font-bold text-slate-950 dark:text-white">
                                   {c.name}
                                 </span>

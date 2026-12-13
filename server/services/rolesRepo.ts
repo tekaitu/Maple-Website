@@ -2,6 +2,11 @@ import crypto from 'node:crypto';
 import type {MapleDatabase, SqlExecutor} from '../db/client.ts';
 import type {MapleUserRole} from './accountRepo.ts';
 import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
+import {
+  getOfficialMapleIconPathForRole,
+  OFFICIAL_MAPLE_ICON_ASSETS,
+  resolveOfficialMapleIcon,
+} from '../../shared/mapleIcons.ts';
 
 export type CanonicalRoleId =
   | 'owner'
@@ -13,6 +18,7 @@ export type CanonicalRoleId =
   | 'production'
   | 'creator'
   | 'partner'
+  | 'booster'
   | 'player';
 
 export interface IdentityRoleDto {
@@ -21,6 +27,8 @@ export interface IdentityRoleDto {
   name: string;
   iconColorHex: string;
   iconColorName: string;
+  iconAssetPath: string;
+  iconAssetUrl: string;
   displayOrder: number;
   isStaffRole: boolean;
   staffPanelRole: MapleUserRole | null;
@@ -34,6 +42,7 @@ export interface PlayerSecondaryRoleDto {
   name: string;
   iconColorHex: string;
   iconColorName: string;
+  iconAssetPath: string;
   assignedByHandle: string | null;
   reason: string | null;
   assignedAtIso: string;
@@ -45,6 +54,8 @@ export interface MapleIconPresentationDto {
   unequippable: true;
   colorHex: string;
   colorName: string;
+  iconAssetPath: string;
+  iconAssetUrl: string;
   source: 'primary_role' | 'maple_plus' | 'default';
   roleId: string;
   roleName: string;
@@ -107,6 +118,7 @@ interface RawIdentityRoleRow extends Record<string, unknown> {
   name: string;
   icon_color_hex: string;
   icon_color_name: string;
+  icon_asset_path?: string | null;
   display_order: number;
   is_staff_role: number | boolean;
   staff_panel_role: MapleUserRole | null;
@@ -123,6 +135,7 @@ const ROLE_PRIVILEGE_RANK: Record<string, number> = {
   moderation: 40,
   creator: 20,
   partner: 20,
+  booster: 15,
   player: 10,
 };
 
@@ -132,6 +145,8 @@ const FALLBACK_PLAYER_ROLE: IdentityRoleDto = {
   name: 'Player',
   iconColorHex: '#F4F4F5',
   iconColorName: 'Silver',
+  iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.regular_user,
+  iconAssetUrl: OFFICIAL_MAPLE_ICON_ASSETS.regular_user,
   displayOrder: 999,
   isStaffRole: false,
   staffPanelRole: null,
@@ -143,12 +158,15 @@ function toBool(v: unknown): boolean {
 }
 
 function mapRoleRow(row: RawIdentityRoleRow): IdentityRoleDto {
+  const iconAssetPath = row.icon_asset_path || getOfficialMapleIconPathForRole(row.id);
   return {
     id: row.id,
     slug: row.slug,
     name: row.name,
     iconColorHex: row.icon_color_hex,
     iconColorName: row.icon_color_name,
+    iconAssetPath,
+    iconAssetUrl: iconAssetPath,
     displayOrder: Number(row.display_order ?? 100),
     isStaffRole: toBool(row.is_staff_role),
     staffPanelRole: row.staff_panel_role ?? null,
@@ -180,8 +198,7 @@ function getActorMaxRank(
 
 export async function listIdentityRolesCatalog(db: SqlExecutor): Promise<IdentityRoleDto[]> {
   const rows = await db.queryAll<RawIdentityRoleRow>(
-    `SELECT id, slug, name, icon_color_hex, icon_color_name, display_order,
-            is_staff_role, staff_panel_role, description
+    `SELECT *
      FROM maple_identity_roles
      WHERE is_active = 1
      ORDER BY display_order ASC, name ASC`,
@@ -193,12 +210,20 @@ export function buildMapleIconPresentation(
   primaryRole: IdentityRoleDto,
   maplePlusActive: boolean,
 ): MapleIconPresentationDto {
+  const resolved = resolveOfficialMapleIcon({
+    primaryRoleId: primaryRole.id,
+    colorHex: primaryRole.iconColorHex,
+    isMaplePlus: maplePlusActive,
+    iconAssetPath: primaryRole.iconAssetPath,
+  });
   if (primaryRole.id !== 'player') {
     return {
       permanent: true,
       unequippable: true,
       colorHex: primaryRole.iconColorHex,
       colorName: primaryRole.iconColorName,
+      iconAssetPath: resolved.assetPath,
+      iconAssetUrl: resolved.assetPath,
       source: 'primary_role',
       roleId: primaryRole.id,
       roleName: primaryRole.name,
@@ -210,6 +235,8 @@ export function buildMapleIconPresentation(
       unequippable: true,
       colorHex: '#EAB308',
       colorName: 'Gold',
+      iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.maple_plus,
+      iconAssetUrl: OFFICIAL_MAPLE_ICON_ASSETS.maple_plus,
       source: 'maple_plus',
       roleId: 'player',
       roleName: 'Player',
@@ -220,6 +247,8 @@ export function buildMapleIconPresentation(
     unequippable: true,
     colorHex: primaryRole.iconColorHex,
     colorName: primaryRole.iconColorName,
+    iconAssetPath: resolved.assetPath,
+    iconAssetUrl: resolved.assetPath,
     source: 'default',
     roleId: primaryRole.id,
     roleName: primaryRole.name,
@@ -326,6 +355,7 @@ export async function resolvePlayerIdentityPresentation(
       name: roleDef.name,
       iconColorHex: roleDef.iconColorHex,
       iconColorName: roleDef.iconColorName,
+      iconAssetPath: roleDef.iconAssetPath,
       assignedByHandle: row.assigned_by_handle ?? null,
       reason: row.reason ?? null,
       assignedAtIso: row.assigned_at,
@@ -433,6 +463,7 @@ export async function resolveIdentityPresentationsBatch(
         name: roleDef.name,
         iconColorHex: roleDef.iconColorHex,
         iconColorName: roleDef.iconColorName,
+        iconAssetPath: roleDef.iconAssetPath,
         assignedByHandle: s.assigned_by_handle ?? null,
         reason: s.reason ?? null,
         assignedAtIso: s.assigned_at,

@@ -978,12 +978,8 @@ export async function getPlayerEntitlementSummary(
       benefits: aggregate.maplePlusActive ? [...MAPLE_PLUS_BENEFITS] : [],
     },
     betaAccess: aggregate.betaAccess,
-    creatorPartner:
-      activeGrants.some((g) => g.entitlementType === 'creator_perk') ||
-      ownedBadgeIds.includes('creator_partner'),
-    serverPartner:
-      activeGrants.some((g) => g.entitlementType === 'partner_perk') ||
-      ownedBadgeIds.includes('server_partner'),
+    creatorPartner: activeGrants.some((g) => g.entitlementType === 'creator_perk'),
+    serverPartner: activeGrants.some((g) => g.entitlementType === 'partner_perk'),
     ownedCosmeticIds: Array.from(new Set(ownedCosmeticRows.map((c) => c.cosmetic_id))),
     ownedBadgeIds,
     entitlements: mappedGrants,

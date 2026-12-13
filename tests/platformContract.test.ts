@@ -268,7 +268,7 @@ test('Maple Website Platform Integration Blockers: 500 Fixes, PKCE Handoff, Laun
         purchasableBadges: unknown[];
       };
       assert.equal(badgeJson.authenticated, false);
-      assert.ok(badgeJson.catalog.length >= 8);
+      assert.equal(badgeJson.catalog.length, 0);
       assert.ok(Array.isArray(badgeJson.purchasableBadges));
 
       // Protected client endpoints must emit structured ErrorEnvelope 401 (never 500) when unauthenticated
@@ -437,11 +437,16 @@ test('Maple Website Platform Integration Blockers: 500 Fixes, PKCE Handoff, Laun
           colorHex: '#F59E0B',
           colorToken: 'amber',
           iconKey: 'sparkles',
+          imageDataUri: encodePixelArtPngDataUri(8, 8, () => [245, 158, 11, 255]),
           description: 'Purchasable supporter badge.',
+          associationType: 'event',
+          eventName: 'Gold Launch',
+          availabilityCondition: 'Unlockable in the Maple Store.',
           priceShards: 250,
           priceUsdCents: 299,
           isPurchasable: true,
           isPublic: true,
+          isPublished: true,
           isActive: true,
         }),
       });
