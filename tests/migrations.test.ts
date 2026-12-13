@@ -1518,4 +1518,117 @@ test('Maple Database Migration Safety Suite', async (t) => {
       'Idempotent 0021 re-run must skip already-integer columns',
     );
   });
+
+  await t.test('K. Missing maple_badge_catalog in Postgres is repaired before 0023/0024 foreign keys or post-0025 queries run', async () => {
+    const runPgFkScenario = async (initiallyApplied: string[]) => {
+      const appliedVersions = new Set<string>(initiallyApplied);
+      const existingTables = new Set<string>([
+        'maple_users',
+        'payment_records',
+        'linked_minecraft_identities',
+        'minecraft_entitlements',
+        'minecraft_maple_plus_subscriptions',
+        'minecraft_owned_cosmetics',
+        'launcher_sessions',
+        'schema_migrations',
+      ]);
+      const tableColumns = new Map<string, string[]>();
+
+      const assertFkTargetExists = (targetTable: string) => {
+        if (!existingTables.has(targetTable)) {
+          throw Object.assign(new Error(`relation "${targetTable}" does not exist`), {
+            code: '42P01',
+            severity: 'ERROR',
+          });
+        }
+      };
+
+      const simQuery = async <T extends Record<string, unknown>>(
+        sql: string,
+        params?: SqlParam[],
+      ): Promise<{rows: T[]; rowCount: number}> => {
+        if (sql.includes('pg_advisory_lock')) {
+          return {rows: [{pg_advisory_lock: ''}] as unknown as T[], rowCount: 1};
+        }
+        if (sql.includes('pg_advisory_unlock')) {
+          return {rows: [{pg_advisory_unlock: true}] as unknown as T[], rowCount: 1};
+        }
+        if (sql.includes('SELECT version FROM schema_migrations')) {
+          return {
+            rows: Array.from(appliedVersions).sort().map((v) => ({version: v})) as unknown as T[],
+            rowCount: appliedVersions.size,
+          };
+        }
+        if (sql.includes('INSERT INTO schema_migrations')) {
+          appliedVersions.add(String(params?.[0] ?? ''));
+          return {rows: [], rowCount: 1};
+        }
+        if (sql.includes('information_schema.tables')) {
+          const tbl = String(params?.[0] ?? '');
+          return existingTables.has(tbl)
+            ? {rows: [{ok: 1}] as unknown as T[], rowCount: 1}
+            : {rows: [], rowCount: 0};
+        }
+        if (sql.includes('information_schema.columns')) {
+          const tbl = String(params?.[0] ?? '');
+          const cols = tableColumns.get(tbl) ?? [];
+          return {
+            rows: cols.map((column_name) => ({column_name, data_type: 'text'})) as unknown as T[],
+            rowCount: cols.length,
+          };
+        }
+        if (sql.includes('pg_constraint')) {
+          return {rows: [], rowCount: 0};
+        }
+        const createMatch = sql.match(/CREATE TABLE IF NOT EXISTS\s+(\w+)/i);
+        if (createMatch) {
+          const tbl = createMatch[1];
+          for (const refMatch of sql.matchAll(/REFERENCES\s+(\w+)\s*\(/gi)) {
+            assertFkTargetExists(refMatch[1]);
+          }
+          existingTables.add(tbl);
+          if (!tableColumns.has(tbl)) {
+            tableColumns.set(tbl, ['id']);
+          }
+          return {rows: [], rowCount: 0};
+        }
+        const alterMatch = sql.match(/ALTER TABLE\s+(\w+)/i);
+        if (alterMatch) {
+          assertFkTargetExists(alterMatch[1]);
+          return {rows: [], rowCount: 0};
+        }
+        return {rows: [], rowCount: 0};
+      };
+
+      const simPool: PgPoolLike = {
+        async connect(): Promise<PgPoolClientLike> {
+          return {query: simQuery, release() {}};
+        },
+        query: simQuery,
+        async end() {},
+      };
+      const pgDb = createPostgresDatabaseFromPool(simPool);
+      const applied = await runMigrations(pgDb);
+      return {applied, existingTables};
+    };
+
+    // Case 1: 0001..0022 stamped in schema_migrations while maple_badge_catalog is missing
+    const pre0023Versions = MIGRATION_REGISTRY.filter((m) => m.version <= '0022').map((m) => m.version);
+    const res1 = await runPgFkScenario(pre0023Versions);
+    assert.ok(res1.existingTables.has('maple_badge_catalog'));
+    assert.ok(res1.existingTables.has('partner_servers'));
+    assert.ok(res1.existingTables.has('partner_badge_campaigns'));
+    assert.deepEqual(res1.applied, [
+      '0023_ecosystem_roles_badges_cosmetics_partners',
+      '0024_partner_badge_campaigns',
+      '0025_separate_maple_icons_and_empty_badges',
+    ]);
+
+    // Case 2: All 0001..0025 stamped while maple_badge_catalog is missing
+    const allVersions = MIGRATION_REGISTRY.map((m) => m.version);
+    const res2 = await runPgFkScenario(allVersions);
+    assert.ok(res2.existingTables.has('maple_badge_catalog'));
+    assert.ok(res2.existingTables.has('partner_servers'));
+    assert.ok(res2.existingTables.has('partner_badge_campaigns'));
+  });
 });

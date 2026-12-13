@@ -41,6 +41,54 @@ export interface CreateMapleApiOptions {
   minecraftFetch?: typeof fetch;
 }
 
+const LOCAL_DEV_PG_FALLBACK_CODES = new Set([
+  '28P01',
+  '28000',
+  '3D000',
+  '08000',
+  '08001',
+  '08004',
+  '08006',
+  '57P03',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EPIPE',
+]);
+
+function isPostgresUnavailableStartupError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const errObj = err as {
+    code?: unknown;
+    message?: unknown;
+    cause?: unknown;
+    errors?: unknown;
+  };
+  const code = typeof errObj.code === 'string' ? errObj.code.toUpperCase() : '';
+  if (code && LOCAL_DEV_PG_FALLBACK_CODES.has(code)) {
+    return true;
+  }
+  const msg = typeof errObj.message === 'string' ? errObj.message : '';
+  if (
+    /password authentication failed|connection terminated|timeout expired|connect ECONNREFUSED|getaddrinfo/i.test(
+      msg,
+    )
+  ) {
+    return true;
+  }
+  if (Array.isArray(errObj.errors) && errObj.errors.some((nested) => isPostgresUnavailableStartupError(nested))) {
+    return true;
+  }
+  if (errObj.cause && errObj.cause !== err) {
+    return isPostgresUnavailableStartupError(errObj.cause);
+  }
+  return false;
+}
+
 export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Promise<{
   app: Express;
   config: ServerConfig;
@@ -48,10 +96,43 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
 }> {
   const config = options.config ?? loadServerConfig();
 
-  const db = options.db ?? createDatabase(config);
-  const applied = await runStartupMigrationsAndSeed(db, (lockedDb) =>
-    ensureSupportSeeded(lockedDb),
-  );
+  let db = options.db ?? createDatabase(config);
+  let applied: string[];
+  try {
+    applied = await runStartupMigrationsAndSeed(db, (lockedDb) =>
+      ensureSupportSeeded(lockedDb),
+    );
+  } catch (err) {
+    const canFallbackToLocalSqlite =
+      !options.db &&
+      !config.isProduction &&
+      !config.databaseRequired &&
+      !config.isVercel &&
+      Boolean(config.databaseUrl) &&
+      Boolean(config.sqlitePath) &&
+      db.dialect === 'postgres' &&
+      isPostgresUnavailableStartupError(err);
+
+    if (!canFallbackToLocalSqlite) {
+      if (!options.db) {
+        await db.close().catch(() => {});
+      }
+      throw err;
+    }
+
+    const reason =
+      err && typeof err === 'object' && typeof (err as {code?: unknown}).code === 'string'
+        ? (err as {code: string}).code
+        : 'connection unavailable';
+    console.warn(
+      `[Maple DB] PostgreSQL unavailable in local development (${reason}); falling back to local SQLite (${config.sqlitePath}).`,
+    );
+    await db.close().catch(() => {});
+    db = createDatabase({...config, databaseUrl: null});
+    applied = await runStartupMigrationsAndSeed(db, (lockedDb) =>
+      ensureSupportSeeded(lockedDb),
+    );
+  }
   if (applied.length > 0) {
     console.info(`[Maple DB] Applied migrations: ${applied.join(', ')}`);
   }

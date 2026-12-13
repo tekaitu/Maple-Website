@@ -1305,6 +1305,26 @@ async function tableExists(exec: SqlExecutor, name: string): Promise<boolean> {
   return Boolean(r);
 }
 
+async function tableExistsOrMockedPostgresColumns(exec: SqlExecutor, name: string): Promise<boolean> {
+  if (await tableExists(exec, name)) return true;
+  if (exec.dialect === 'postgres') {
+    try {
+      const col = await exec.queryOne<{column_name: string}>(
+        `SELECT column_name
+         FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = $1
+         LIMIT 1`,
+        [name],
+      );
+      return Boolean(col);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('information_schema')) throw err;
+    }
+  }
+  return false;
+}
+
 async function resetLegacyFakeKbCounts(exec: SqlExecutor): Promise<void> {
   if (
     (await tableExists(exec, 'support_kb_articles')) &&
@@ -3055,32 +3075,36 @@ async function ensureUnifiedPlatformSchema(exec: SqlExecutor): Promise<void> {
   );
 
   // 6. Additive Scopes on launcher_sessions for least-privilege Mod tokens vs Launcher sessions
-  await ensureTableColumns(exec, 'launcher_sessions', [
-    {name: 'token_scope', ddl: `token_scope TEXT NOT NULL DEFAULT 'launcher'`},
-    {name: 'parent_session_id', ddl: `parent_session_id TEXT`},
-  ]);
+  if (await tableExists(exec, 'launcher_sessions')) {
+    await ensureTableColumns(exec, 'launcher_sessions', [
+      {name: 'token_scope', ddl: `token_scope TEXT NOT NULL DEFAULT 'launcher'`},
+      {name: 'parent_session_id', ddl: `parent_session_id TEXT`},
+    ]);
+  }
 
   // 7. Badge catalog starts intentionally empty (0 rows) — admins create badges manually.
   const nowIso = new Date().toISOString();
 
   // 8. Non-destructive idempotent backfill from existing subscriptions, entitlements & cosmetics
-  const subRows = await exec.queryAll<{
-    id: string;
-    minecraft_uuid: string;
-    plan_id: string;
-    tebex_recurring_reference: string | null;
-    latest_transaction_id: string | null;
-    initial_transaction_id: string | null;
-    payment_record_id: string | null;
-    status: string;
-    started_at: string;
-    current_period_end: string;
-    ended_at: string | null;
-  }>(
-    `SELECT id, minecraft_uuid, plan_id, tebex_recurring_reference, latest_transaction_id,
-            initial_transaction_id, payment_record_id, status, started_at, current_period_end, ended_at
-     FROM minecraft_maple_plus_subscriptions`,
-  );
+  const subRows = (await tableExists(exec, 'minecraft_maple_plus_subscriptions'))
+    ? await exec.queryAll<{
+        id: string;
+        minecraft_uuid: string;
+        plan_id: string;
+        tebex_recurring_reference: string | null;
+        latest_transaction_id: string | null;
+        initial_transaction_id: string | null;
+        payment_record_id: string | null;
+        status: string;
+        started_at: string;
+        current_period_end: string;
+        ended_at: string | null;
+      }>(
+        `SELECT id, minecraft_uuid, plan_id, tebex_recurring_reference, latest_transaction_id,
+                initial_transaction_id, payment_record_id, status, started_at, current_period_end, ended_at
+         FROM minecraft_maple_plus_subscriptions`,
+      )
+    : [];
 
   const uuidsWithTebexPlus = new Set<string>();
   for (const s of subRows) {
@@ -3119,17 +3143,19 @@ async function ensureUnifiedPlatformSchema(exec: SqlExecutor): Promise<void> {
     );
   }
 
-  const entRows = await exec.queryAll<{
-    minecraft_uuid: string;
-    beta_access: number | boolean;
-    maple_plus: number | boolean;
-    maple_plus_plan_id: string | null;
-    maple_plus_expires_at: string | null;
-    created_at: string;
-  }>(
-    `SELECT minecraft_uuid, beta_access, maple_plus, maple_plus_plan_id, maple_plus_expires_at, created_at
-     FROM minecraft_entitlements`,
-  );
+  const entRows = (await tableExists(exec, 'minecraft_entitlements'))
+    ? await exec.queryAll<{
+        minecraft_uuid: string;
+        beta_access: number | boolean;
+        maple_plus: number | boolean;
+        maple_plus_plan_id: string | null;
+        maple_plus_expires_at: string | null;
+        created_at: string;
+      }>(
+        `SELECT minecraft_uuid, beta_access, maple_plus, maple_plus_plan_id, maple_plus_expires_at, created_at
+         FROM minecraft_entitlements`,
+      )
+    : [];
 
   for (const e of entRows) {
     const mcUuid = e.minecraft_uuid.trim().toLowerCase().replace(/-/g, '');
@@ -3171,19 +3197,21 @@ async function ensureUnifiedPlatformSchema(exec: SqlExecutor): Promise<void> {
     }
   }
 
-  const ownedCosRows = await exec.queryAll<{
-    id: string;
-    minecraft_uuid: string;
-    cosmetic_id: string;
-    source_payment_id: string | null;
-    tebex_transaction_id: string | null;
-    status: string;
-    granted_at: string;
-    revoked_at: string | null;
-  }>(
-    `SELECT id, minecraft_uuid, cosmetic_id, source_payment_id, tebex_transaction_id, status, granted_at, revoked_at
-     FROM minecraft_owned_cosmetics`,
-  );
+  const ownedCosRows = (await tableExists(exec, 'minecraft_owned_cosmetics'))
+    ? await exec.queryAll<{
+        id: string;
+        minecraft_uuid: string;
+        cosmetic_id: string;
+        source_payment_id: string | null;
+        tebex_transaction_id: string | null;
+        status: string;
+        granted_at: string;
+        revoked_at: string | null;
+      }>(
+        `SELECT id, minecraft_uuid, cosmetic_id, source_payment_id, tebex_transaction_id, status, granted_at, revoked_at
+         FROM minecraft_owned_cosmetics`,
+      )
+    : [];
   for (const c of ownedCosRows) {
     const mcUuid = c.minecraft_uuid.trim().toLowerCase().replace(/-/g, '');
     const src = c.tebex_transaction_id || c.source_payment_id ? 'tebex' : 'shards_purchase';
@@ -3208,6 +3236,19 @@ async function ensureUnifiedPlatformSchema(exec: SqlExecutor): Promise<void> {
         nowIso,
       ],
     );
+  }
+}
+
+async function ensureClientPlatformPrerequisites(exec: SqlExecutor): Promise<void> {
+  if (!(await tableExists(exec, 'store_cosmetic_catalog')) || !(await tableExists(exec, 'platform_feature_flags'))) {
+    await ensureStoreCosmeticsAndFeatureFlagsSchema(exec);
+  }
+  if (
+    !(await tableExists(exec, 'maple_badge_catalog')) ||
+    !(await tableExists(exec, 'minecraft_owned_badges')) ||
+    !(await tableExists(exec, 'minecraft_entitlement_grants'))
+  ) {
+    await ensureUnifiedPlatformSchema(exec);
   }
 }
 
@@ -3519,6 +3560,8 @@ async function syncCanonicalIdentityRoles(exec: SqlExecutor): Promise<void> {
 }
 
 async function ensureEcosystemTransformationSchema(exec: SqlExecutor): Promise<void> {
+  await ensureClientPlatformPrerequisites(exec);
+
   // 1. Canonical Primary & Secondary Identity Roles
   await exec.execute(
     `CREATE TABLE IF NOT EXISTS maple_identity_roles (
@@ -4004,6 +4047,11 @@ async function widenBadgeAndEntitlementConstraints(exec: SqlExecutor): Promise<v
 }
 
 async function ensurePartnerBadgeCampaignsSchema(exec: SqlExecutor): Promise<void> {
+  await ensureClientPlatformPrerequisites(exec);
+  if (!(await tableExists(exec, 'partner_servers'))) {
+    await ensureEcosystemTransformationSchema(exec);
+  }
+
   await exec.execute(
     `CREATE TABLE IF NOT EXISTS partner_badge_campaigns (
       id TEXT PRIMARY KEY,
@@ -4083,6 +4131,11 @@ async function ensurePartnerBadgeCampaignsSchema(exec: SqlExecutor): Promise<voi
 }
 
 async function ensureSeparateMapleIconsAndEmptyBadgesSchema(exec: SqlExecutor): Promise<void> {
+  await ensureClientPlatformPrerequisites(exec);
+  if (!(await tableExists(exec, 'maple_identity_roles')) || !(await tableExists(exec, 'partner_servers'))) {
+    await ensureEcosystemTransformationSchema(exec);
+  }
+
   // 1. Sync official Maple Icon PNG asset paths + Booster role cleanly
   if (await tableExists(exec, 'maple_identity_roles')) {
     await syncCanonicalIdentityRoles(exec);
@@ -4237,6 +4290,28 @@ async function runMigrationsUnlocked(db: MapleDatabase): Promise<string[]> {
   // repair the missing 0006/0007 auth/panel objects idempotently without modifying migration history.
   if ((appliedSet.has('0006') || appliedSet.has('0007')) && !appliedSet.has('0008')) {
     await repairLegacy0006And0007Objects(db);
+  }
+
+  // If 0020+ migrations were previously stamped without maple_badge_catalog (or sibling platform tables),
+  // repair missing tables and column extensions idempotently before running remaining migrations or starting queries.
+  if (
+    (appliedSet.has('0020') ||
+      appliedSet.has('0021') ||
+      appliedSet.has('0023') ||
+      appliedSet.has('0024') ||
+      appliedSet.has('0025')) &&
+    !(await tableExistsOrMockedPostgresColumns(db, 'maple_badge_catalog'))
+  ) {
+    await ensureClientPlatformPrerequisites(db);
+    if (appliedSet.has('0023')) {
+      await ensureEcosystemTransformationSchema(db);
+    }
+    if (appliedSet.has('0024')) {
+      await ensurePartnerBadgeCampaignsSchema(db);
+    }
+    if (appliedSet.has('0025')) {
+      await ensureSeparateMapleIconsAndEmptyBadgesSchema(db);
+    }
   }
 
   const newlyApplied: string[] = [];

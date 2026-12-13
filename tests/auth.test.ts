@@ -3879,7 +3879,45 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       process.env = prevEnv;
     }
   });
+
+  await t.test('34. Local dev falls back to SQLite when PostgreSQL is unavailable while production fails loudly', async () => {
+    const unreachablePgUrl = 'postgresql://maple:wrongpass@127.0.0.1:1/maple';
+
+    const localApp = await createMapleApp({
+      skipFrontend: true,
+      config: buildTestConfig({
+        nodeEnv: 'development',
+        isProduction: false,
+        isVercel: false,
+        databaseRequired: false,
+        databaseUrl: unreachablePgUrl,
+        databaseSsl: false,
+        sqlitePath: ':memory:',
+      }),
+    });
+    try {
+      assert.equal(localApp.db.dialect, 'sqlite');
+    } finally {
+      await localApp.db.close();
+    }
+
+    await assert.rejects(() =>
+      createMapleApp({
+        skipFrontend: true,
+        config: buildTestConfig({
+          nodeEnv: 'production',
+          isProduction: true,
+          isVercel: false,
+          databaseRequired: false,
+          databaseUrl: unreachablePgUrl,
+          databaseSsl: false,
+          sqlitePath: ':memory:',
+        }),
+      }),
+    );
+  });
 });
+
 
 
 
