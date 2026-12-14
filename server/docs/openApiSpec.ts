@@ -643,6 +643,34 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             snapshot: {$ref: '#/components/schemas/LauncherSnapshot'},
           },
         },
+        UninstallFeedbackSubmission: {
+          type: 'object',
+          properties: {
+            reasons: {
+              type: 'array',
+              items: {
+                type: 'string',
+                enum: [
+                  'performance_issues',
+                  'bugs_or_crashes',
+                  'installation_or_update_problems',
+                  'ui_design_problems',
+                  'missing_features',
+                  'social_features_not_working',
+                  'compatibility_problems',
+                  'found_another_client',
+                  'other',
+                ],
+              },
+            },
+            details: {type: ['string', 'null'], maxLength: 1500},
+            skipped: {type: 'boolean', default: false},
+            clientVersion: {type: ['string', 'null'], maxLength: 40},
+            launcherVersion: {type: ['string', 'null'], maxLength: 40},
+            osPlatform: {type: ['string', 'null'], maxLength: 32},
+            source: {type: 'string', enum: ['uninstaller', 'launcher', 'web'], default: 'web'},
+          },
+        },
       },
     },
     paths: {
@@ -2312,6 +2340,47 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             '401': errorResponse('Authentication required'),
             '403': errorResponse('Staff authorization required'),
             '404': errorResponse('Report not found'),
+          },
+        },
+      },
+      '/api/v1/feedback/uninstall/reasons': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'List canonical multi-select uninstall feedback reason codes and display labels',
+          responses: {'200': {description: 'Canonical uninstall feedback reasons'}},
+        },
+      },
+      '/api/v1/feedback/uninstall': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Submit anonymous uninstall feedback or skip event (no auth, no PII, rate limited)',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {$ref: '#/components/schemas/UninstallFeedbackSubmission'},
+              },
+            },
+          },
+          responses: {
+            '201': {description: 'Feedback or skip event recorded'},
+            '400': errorResponse('Validation failed'),
+            '429': errorResponse('Rate limit exceeded'),
+          },
+        },
+      },
+      '/api/v1/staff/feedback/uninstall': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Inspect aggregated anonymous uninstall feedback trends and recent entries (Staff only)',
+          security: [{CookieAuth: []}],
+          parameters: [
+            {name: 'limit', in: 'query', required: false, schema: {type: 'integer', minimum: 1, maximum: 200}},
+          ],
+          responses: {
+            '200': {description: 'Aggregated uninstall feedback counts and recent PII-free entries'},
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Staff authorization required'),
           },
         },
       },

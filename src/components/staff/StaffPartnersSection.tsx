@@ -1254,7 +1254,7 @@ export function StaffPartnersSection({actorRole, onFeedback}: StaffPartnersSecti
           role="dialog"
           aria-modal="true"
           aria-label="Partner Plugin Secret Created"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
         >
           <div className="w-full max-w-lg rounded-2xl border border-[#E25303]/40 bg-white p-6 shadow-2xl dark:border-white/20 dark:bg-[#19191D]">
             <div className="flex items-start justify-between gap-3">

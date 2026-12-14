@@ -24,6 +24,7 @@ import {
 } from 'react';
 import {ExternalLinkType, siteConfig} from '../config/site';
 import {usePlatform} from '../context/PlatformContext';
+import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
 import {PageRoute} from '../lib/router';
 import {AccountAvatar} from './AccountAvatar';
 import {ActionLink} from './ActionLink';
@@ -121,13 +122,37 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
       }
     };
 
+    announceOverlayOpen('navbar-announcement');
+    const unsubOverlay = subscribeOverlayClose('navbar-announcement', () => {
+      setAnnouncementOpen(false);
+    });
+
     window.addEventListener('keydown', handleKeyDown);
     document.addEventListener('mousedown', handlePointerDown);
     return () => {
+      unsubOverlay();
       window.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('mousedown', handlePointerDown);
     };
   }, [announcementOpen]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    announceOverlayOpen('navbar-mobile');
+    const unsubOverlay = subscribeOverlayClose('navbar-mobile', () => {
+      setMobileOpen(false);
+    });
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      unsubOverlay();
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mobileOpen]);
 
   const handleAnchorClick = (
     event: ReactMouseEvent<HTMLAnchorElement>,
@@ -152,14 +177,17 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
   const toggleAnnouncement = () => {
     setAnnouncementOpen((prev) => {
       const next = !prev;
-      if (next) setHasReadAnnouncement(true);
+      if (next) {
+        setMobileOpen(false);
+        setHasReadAnnouncement(true);
+      }
       return next;
     });
   };
 
   return (
     <header
-      className={`fixed z-50 transition-all duration-200 ${
+      className={`fixed z-40 transition-all duration-200 ${
         isScrolled
           ? 'top-3 left-1/2 w-fit max-w-[calc(100vw-1.25rem)] -translate-x-1/2 rounded-full border border-white/65 bg-white/55 shadow-[0_12px_36px_rgba(15,23,42,0.14),inset_0_1px_0_rgba(255,255,255,0.85)] ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 dark:border-white/[0.16] dark:bg-[#141416]/80 dark:ring-white/[0.06] dark:shadow-[0_16px_44px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.16)]'
           : 'top-0 right-0 left-0 border-b border-[#E25303]/12 bg-[#FFF3EC]/85 backdrop-blur-md dark:border-white/[0.1] dark:bg-[#0D0D0F]/90'
@@ -482,7 +510,6 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   iconColorHex={account?.mapleIcon?.colorHex}
                   iconAssetPath={account?.mapleIcon?.iconAssetPath}
                   source={account?.mapleIcon?.source}
-                  roleTitle={account?.primaryRole?.name}
                   sizeClassName="h-4 w-4"
                 />
                 <span className="max-w-[96px] truncate whitespace-nowrap">
@@ -506,7 +533,6 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   iconColorHex={account.mapleIcon?.colorHex}
                   iconAssetPath={account.mapleIcon?.iconAssetPath}
                   source={account.mapleIcon?.source}
-                  roleTitle={account.primaryRole?.name}
                   sizeClassName="h-4 w-4"
                 />
                 <span className="max-w-[96px] truncate whitespace-nowrap">
@@ -619,7 +645,6 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                   iconColorHex={account.mapleIcon?.colorHex}
                   iconAssetPath={account.mapleIcon?.iconAssetPath}
                   source={account.mapleIcon?.source}
-                  roleTitle={account.primaryRole?.name}
                   sizeClassName="h-4 w-4"
                 />
                 <span className="max-w-[72px] truncate whitespace-nowrap">
@@ -653,7 +678,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
           <div
             role="dialog"
             aria-label="Announcements"
-            className={`absolute top-[calc(100%+0.625rem)] z-50 rounded-2xl border p-4 text-slate-900 backdrop-blur-2xl backdrop-saturate-150 dark:text-white ${
+            className={`absolute top-[calc(100%+0.625rem)] z-[55] rounded-2xl border p-4 text-slate-900 backdrop-blur-2xl backdrop-saturate-150 dark:text-white ${
               isScrolled
                 ? 'left-1/2 w-[min(24rem,calc(100vw-1.5rem))] -translate-x-1/2 border-white/60 bg-white/82 shadow-[0_22px_56px_rgba(15,23,42,0.2)] sm:left-auto sm:right-0 sm:w-[400px] sm:translate-x-0 dark:border-white/16 dark:bg-[#19191D]/95 dark:shadow-[0_24px_60px_rgba(0,0,0,0.72)]'
                 : 'right-4 left-4 border-red-500/25 bg-white/97 shadow-[0_22px_56px_rgba(15,23,42,0.18)] sm:left-auto sm:w-[420px] dark:border-red-400/25 dark:bg-[#19191D]/98 dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)]'
@@ -768,7 +793,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
       {/* Mobile & Tablet Navigation Drawer */}
       {mobileOpen && (
         <div
-          className={`max-h-[calc(100dvh-5rem)] overflow-y-auto px-4 py-4 lg:hidden ${
+          className={`relative z-[55] max-h-[calc(100dvh-5rem)] overflow-y-auto px-4 py-4 lg:hidden ${
             isScrolled
               ? 'mt-2 rounded-2xl border border-white/60 bg-white/90 shadow-2xl backdrop-blur-2xl backdrop-saturate-150 dark:border-white/16 dark:bg-[#19191D]/95'
               : 'border-t border-[#E25303]/12 bg-[#FFF3EC] dark:border-white/[0.08] dark:bg-[#0D0D0F]'
@@ -879,7 +904,6 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
                     iconColorHex={account.mapleIcon?.colorHex}
                     iconAssetPath={account.mapleIcon?.iconAssetPath}
                     source={account.mapleIcon?.source}
-                    roleTitle={account.primaryRole?.name}
                     sizeClassName="h-5 w-5"
                   />
                 </>

@@ -998,6 +998,27 @@ MIGRATION_REGISTRY.push(
       await ensureFriendsPresenceChatSchema(tx);
     },
   },
+  {
+    version: '0027',
+    name: 'uninstall_feedback',
+    transactional: true,
+    statements: () => [
+      `CREATE TABLE IF NOT EXISTS client_uninstall_feedback (
+        id TEXT PRIMARY KEY,
+        reasons_json TEXT NOT NULL,
+        primary_reason TEXT NOT NULL,
+        details TEXT,
+        skipped INTEGER NOT NULL DEFAULT 0,
+        client_version TEXT,
+        launcher_version TEXT,
+        os_platform TEXT,
+        source TEXT NOT NULL DEFAULT 'web',
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_uninstall_feedback_created
+       ON client_uninstall_feedback(created_at DESC)`,
+    ],
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [

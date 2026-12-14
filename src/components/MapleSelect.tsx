@@ -3,9 +3,11 @@ import {
   KeyboardEvent as ReactKeyboardEvent,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
+import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
 
 export interface MapleSelectOption<T extends string = string> {
   value: T;
@@ -41,17 +43,32 @@ export function MapleSelect<T extends string = string>({
   'aria-labelledby': ariaLabelledBy,
 }: MapleSelectProps<T>) {
   const [open, setOpen] = useState(false);
+  const [openUpward, setOpenUpward] = useState(false);
   const [activeIndex, setActiveIndex] = useState<number>(-1);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const generatedId = useId();
+  const overlaySourceId = `select-${generatedId}`;
   const listboxId = `${id ?? generatedId}-listbox`;
 
   const selectedOption = options.find((opt) => opt.value === value);
 
+  useLayoutEffect(() => {
+    if (!open || !containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    setOpenUpward(spaceBelow < 230 && spaceAbove > spaceBelow);
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
+
+    announceOverlayOpen(overlaySourceId);
+    const unsubOverlay = subscribeOverlayClose(overlaySourceId, () => {
+      setOpen(false);
+    });
 
     const currentIdx = options.findIndex((opt) => opt.value === value && !opt.disabled);
     setActiveIndex(currentIdx >= 0 ? currentIdx : options.findIndex((opt) => !opt.disabled));
@@ -72,10 +89,11 @@ export function MapleSelect<T extends string = string>({
     document.addEventListener('mousedown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
+      unsubOverlay();
       document.removeEventListener('mousedown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open, options, value]);
+  }, [open, options, value, overlaySourceId]);
 
   useEffect(() => {
     if (!open || activeIndex < 0 || !listRef.current) return;
@@ -182,7 +200,9 @@ export function MapleSelect<T extends string = string>({
           id={listboxId}
           ref={listRef}
           role="listbox"
-          className="maple-scrollbar absolute right-0 left-0 z-[80] mt-1.5 max-h-60 min-w-[11rem] overflow-y-auto rounded-xl border border-[#EAD4C6] bg-[#FFFDFB]/98 p-1 shadow-[0_18px_40px_rgba(42,14,1,0.16)] backdrop-blur-xl dark:border-[#4A1C08] dark:bg-[#1D0A02]/98 dark:shadow-[0_20px_48px_rgba(0,0,0,0.65)]"
+          className={`maple-scrollbar absolute right-0 left-0 z-[95] max-h-60 min-w-[11rem] overflow-y-auto rounded-xl border border-[#EAD4C6] bg-[#FFFDFB]/98 p-1 shadow-[0_18px_40px_rgba(42,14,1,0.16)] backdrop-blur-xl dark:border-[#4A1C08] dark:bg-[#1D0A02]/98 dark:shadow-[0_20px_48px_rgba(0,0,0,0.65)] ${
+            openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+          }`}
         >
           {options.map((option, index) => {
             const isSelected = option.value === value;

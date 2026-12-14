@@ -24,6 +24,7 @@ import {
   useState,
 } from 'react';
 import {usePlatform} from '../context/PlatformContext';
+import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
 import {MapleShardIcon} from './MapleShardIcon';
 
 interface MapleContextMenuProps {
@@ -138,6 +139,8 @@ export function MapleContextMenu({isDark, onToggleTheme}: MapleContextMenuProps)
     if (!menu) return;
 
     const close = () => setMenu(null);
+    announceOverlayOpen('context-menu');
+    const unsubOverlay = subscribeOverlayClose('context-menu', close);
 
     const handlePointerDown = (event: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
@@ -159,6 +162,7 @@ export function MapleContextMenu({isDark, onToggleTheme}: MapleContextMenuProps)
     window.addEventListener('scroll', close, {passive: true});
 
     return () => {
+      unsubOverlay();
       document.removeEventListener('mousedown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('resize', close);
@@ -341,7 +345,7 @@ export function MapleContextMenu({isDark, onToggleTheme}: MapleContextMenuProps)
               void item.onSelect();
             }
           }}
-          className="fixed z-[95] w-60 overflow-hidden rounded-2xl border border-[#EAD4C6] bg-[#FFF9F5]/95 p-1.5 text-slate-900 shadow-[0_22px_54px_rgba(42,14,1,0.22)] backdrop-blur-2xl dark:border-[#4A1C08] dark:bg-[#1B0902]/95 dark:text-white dark:shadow-[0_24px_60px_rgba(0,0,0,0.75)]"
+          className="fixed z-[110] w-60 overflow-hidden rounded-2xl border border-[#EAD4C6] bg-[#FFF9F5]/95 p-1.5 text-slate-900 shadow-[0_22px_54px_rgba(42,14,1,0.22)] backdrop-blur-2xl dark:border-[#4A1C08] dark:bg-[#1B0902]/95 dark:text-white dark:shadow-[0_24px_60px_rgba(0,0,0,0.75)]"
         >
           <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-bold tracking-tight text-[#8C5A3E] dark:text-[#D9B8A6]">
             <span>Maple Client</span>
@@ -396,7 +400,7 @@ export function MapleContextMenu({isDark, onToggleTheme}: MapleContextMenuProps)
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 left-1/2 z-[96] inline-flex -translate-x-1/2 items-center gap-2 rounded-xl border border-[#EAD4C6] bg-[#FFF8F4]/95 px-3.5 py-2 text-xs font-semibold text-slate-900 shadow-lg backdrop-blur-xl dark:border-[#4A1C08] dark:bg-[#240C03]/95 dark:text-white"
+          className="fixed bottom-5 left-1/2 z-[120] inline-flex -translate-x-1/2 items-center gap-2 rounded-xl border border-[#EAD4C6] bg-[#FFF8F4]/95 px-3.5 py-2 text-xs font-semibold text-slate-900 shadow-lg backdrop-blur-xl dark:border-[#4A1C08] dark:bg-[#240C03]/95 dark:text-white"
         >
           <Check className="h-3.5 w-3.5 text-[#E25303] dark:text-amber-300" aria-hidden="true" />
           <span>{toast}</span>

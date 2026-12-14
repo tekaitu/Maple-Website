@@ -20,6 +20,7 @@ import {LauncherHandoffPage} from './pages/LauncherHandoffPage';
 import {StaffPage} from './pages/StaffPage';
 import {StorePage} from './pages/StorePage';
 import {SupportPage} from './pages/SupportPage';
+import {UninstallFeedbackPage} from './pages/UninstallFeedbackPage';
 
 const THEME_STORAGE_KEY = 'maple_theme_v1';
 
@@ -116,6 +117,7 @@ function PlatformShell() {
           {route.page === 'launcher_handoff' && <LauncherHandoffPage />}
           {route.page === 'support' && <SupportPage />}
           {route.page === 'staff' && <StaffPage />}
+          {route.page === 'uninstall_feedback' && <UninstallFeedbackPage />}
         </main>
 
         <Footer onExternalAction={setActiveModalLink} />

@@ -46,7 +46,7 @@ test('Static index.html and server link preview injection expose the Discord/soc
   assert.ok(indexHtml.includes('<meta property="og:image:width" content="1254" />'));
   assert.ok(indexHtml.includes('<meta property="og:image:height" content="1254" />'));
 
-  for (const routePath of ['/', '/store', '/support', '/support/requests/new', '/account', '/staff']) {
+  for (const routePath of ['/', '/store', '/support', '/support/requests/new', '/account', '/staff', '/feedback/uninstall']) {
     const preview = resolveLinkPreviewForPath(routePath);
     assert.equal(preview.imagePath, EXPECTED_IMAGE_PATH);
     assert.equal(preview.imageWidth, 1254);

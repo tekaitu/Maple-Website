@@ -2,6 +2,7 @@ import {Check, Sparkles, X} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {MAPLE_PLUS_PERKS, MAPLE_PLUS_PLANS, formatUsdPrice} from '../data/platformCatalog';
 import {usePlatform} from '../context/PlatformContext';
+import {announceOverlayOpen} from '../lib/overlayCoordination';
 import type {MaplePlusPlanId} from '../types/platform';
 import {MaplePlusBadge} from './MaplePlusBadge';
 
@@ -21,6 +22,7 @@ export function MaplePlusModal() {
 
   useEffect(() => {
     if (!maplePlusModalOpen) return;
+    announceOverlayOpen('modal');
     setFeedback(null);
     if (account?.maplePlusPlanId) {
       setSelectedPlanId(account.maplePlusPlanId);
@@ -96,7 +98,7 @@ export function MaplePlusModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111114]/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-[#111114]/70 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="maple-plus-modal-title"
@@ -184,14 +186,14 @@ export function MaplePlusModal() {
                         )}
                       </span>
 
-                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <div className="flex flex-wrap items-center justify-end gap-2">
                         {plan.popular && (
-                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-extrabold tracking-wider text-amber-700 uppercase dark:bg-amber-500/25 dark:text-amber-300">
+                          <span className="text-[10px] font-extrabold tracking-wider text-amber-700 uppercase dark:text-amber-300">
                             POPULAR
                           </span>
                         )}
                         {plan.discountBadge && (
-                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-amber-700 dark:bg-amber-500/25 dark:text-amber-300">
+                          <span className="text-[11px] font-bold tabular-nums text-amber-700 dark:text-amber-300">
                             {plan.discountBadge}
                           </span>
                         )}

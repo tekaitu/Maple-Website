@@ -2216,6 +2216,7 @@ export function StaffPage() {
                                   source={pl.mapleIcon?.source}
                                   iconColorHex={pl.mapleIcon?.colorHex}
                                   roleTitle={pl.primaryRole?.name}
+                                  showRoleLabel
                                   sizeClassName="h-4 w-4"
                                 />
                                 <span>{pl.minecraftUsername ?? pl.handle}</span>
@@ -2270,6 +2271,7 @@ export function StaffPage() {
                                 source={selectedPlayer.mapleIcon?.source}
                                 iconColorHex={selectedPlayer.mapleIcon?.colorHex}
                                 roleTitle={selectedPlayer.primaryRole?.name}
+                                showRoleLabel
                                 sizeClassName="h-5 w-5"
                               />
                               <span>
@@ -3639,7 +3641,7 @@ export function StaffPage() {
 
       {clearModalOpen && selectedPlayer && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
           role="presentation"
           onClick={(e) => {
             if (e.target === e.currentTarget && !busy) {
@@ -3751,7 +3753,7 @@ export function StaffPage() {
       )}
       {deleteModalOpen && selectedPlayer && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
           role="presentation"
           onClick={(e) => {
             if (e.target === e.currentTarget && !busy) {
@@ -3871,7 +3873,7 @@ export function StaffPage() {
 
       {newPunishModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/65 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-slate-950/65 p-4 backdrop-blur-xs"
           role="presentation"
           onClick={(e) => {
             if (e.target === e.currentTarget && !busy) {
@@ -4522,7 +4524,7 @@ export function StaffPage() {
       {/* Admin Punishment Reasons & Escalation Ladder Modal */}
       {reasonManagerOpen && account?.role === 'admin' && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/65 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-slate-950/65 p-4 backdrop-blur-xs"
           role="presentation"
           onClick={(e) => {
             if (e.target === e.currentTarget && !busy) {

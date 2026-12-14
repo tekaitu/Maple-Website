@@ -1,6 +1,7 @@
 import {useEffect} from 'react';
 import {X, ExternalLink, Terminal} from 'lucide-react';
 import {ExternalLinkType, siteConfig} from '../config/site';
+import {announceOverlayOpen} from '../lib/overlayCoordination';
 
 interface ActionNoticeModalProps {
   activeLinkType: ExternalLinkType | null;
@@ -67,6 +68,7 @@ const MODAL_CONTENT: Record<
 export function ActionNoticeModal({activeLinkType, onClose}: ActionNoticeModalProps) {
   useEffect(() => {
     if (!activeLinkType) return;
+    announceOverlayOpen('modal');
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
@@ -80,7 +82,7 @@ export function ActionNoticeModal({activeLinkType, onClose}: ActionNoticeModalPr
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="action-notice-title"

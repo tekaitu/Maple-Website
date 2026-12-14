@@ -113,9 +113,18 @@ See **[`docs/FRIENDS_CHAT_API_CONTRACT.md`](FRIENDS_CHAT_API_CONTRACT.md)** for 
 
 ## 4. Official Maple Icons, `+Maple`, and Player Badges (Strictly Separated)
 
-- **Official Maple Icon (`mapleIcon` — Mandatory, Unequippable, Pre-Username):** Every verified IGN is preceded by its official supplied PNG Maple Icon based on **Primary Role** (`#EF4444` Red Owner/Manager/Admin, `#3B82F6` Blue Development, `#EAB308` Yellow Head, `#06B6D4` Cyan Moderation, `#22C55E` Green Production, `#A855F7` Purple Creator, `#D946EF` Magenta Partner, `#EC4899` Pink Booster, `#EAB308` Gold `+Maple` only when Primary Role is `player`, `#F4F4F5` Silver Regular User). Secondary roles never override the Maple Icon.
+- **Official Maple Icon (`mapleIcon` — Mandatory, Unequippable, Pre-Username):** Every verified IGN is preceded by its official supplied PNG Maple Icon based strictly on **Primary Role** (`#EF4444` Red Owner/Manager/Admin, `#3B82F6` Blue Development, `#EAB308` Yellow Head, `#06B6D4` Cyan Moderation, `#22C55E` Green Production, `#A855F7` Purple Creator, `#D946EF` Magenta Partner, `#EC4899` Pink Booster, `#EAB308` Gold `+Maple` only when Primary Role is `player`, `#F4F4F5` Silver Regular User). Secondary roles never override the Maple Icon color or asset.
+- **Player-Facing UI Rule:** Player-facing interfaces represent role identity solely through the pre-username Maple Icon color and never expose internal administrative role labels (`Admin`, `Manager`, `Owner`, `Player`, etc.) outside authorized staff/support-admin workspaces.
+- **Minecraft UUID Primary Identity Scope:** Launcher tokens (`mpl_la_*`), Fabric Mod tokens (`mpl_md_*`), and Microsoft-linked Web sessions authenticate game-related endpoints (Cosmetics, Badges, Entitlements, Friends/Presence/DMs, Player Profiles) directly via the verified `minecraftUuid` without requiring a completed Maple Account (`handle`/email/password). Full Maple Account registration is only enforced on Support ticket/customer portal workflows.
 - **Maple+ (`+Maple` Gold Indicator):** Purely cosmetic supporter tier shown optionally after the username; never grants administrative or moderation privileges.
 - **Player Badges (Optional, Equippable, Post-Username):** Initial badge catalog starts **empty (`0` rows)** until staff manually creates and publishes custom-uploaded Partner Server or Event badges across 7 allowed categories (`partner`, `event`, `special`, `creator`, `community`, `purchasable`, `earned`). Staff/role/subscription badges are prohibited. Players may keep at most **one** equipped badge (`equippedBadge`) at a time across Website, Launcher, and Mod (`[Maple Icon] Username [Optional +Maple] [Optional Equipped Badge]`).
 
+---
 
+## 5. Uninstall Feedback Webpage & Anonymous API
+
+- **Webpage Route:** `GET /feedback/uninstall` (`noindex, nofollow`, supports optional non-PII query context: `?version=...`, `?clientVersion=...`, `?launcherVersion=...`, `?os=...`, `?source=uninstaller`).
+- **`GET /api/v1/feedback/uninstall/reasons`** — Public canonical list of multi-select uninstall reasons (`performance_issues`, `bugs_or_crashes`, `installation_or_update_problems`, `ui_design_problems`, `missing_features`, `social_features_not_working`, `compatibility_problems`, `found_another_client`, `other`).
+- **`POST /api/v1/feedback/uninstall`** — Public, anonymous, rate-limited (`10` req / `15m`) submission endpoint accepting `{ reasons: string[], details?: string, skipped?: boolean, clientVersion?: string, launcherVersion?: string, osPlatform?: string, source?: 'uninstaller' | 'launcher' | 'web' }`. Stores zero PII and supports explicit `{ skipped: true }` telemetry.
+- **`GET /api/v1/staff/feedback/uninstall`** — Staff-only (`maple_session` + staff role) aggregated analytics and recent PII-free entries (`401`/`403` for non-staff).
 

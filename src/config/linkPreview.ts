@@ -9,7 +9,8 @@ export type LinkPreviewRouteKey =
   | 'support_admin'
   | 'account'
   | 'staff'
-  | 'launcher_handoff';
+  | 'launcher_handoff'
+  | 'uninstall_feedback';
 
 export interface LinkPreviewRouteTemplate {
   title: string;
@@ -179,6 +180,18 @@ export const LINK_PREVIEW_TEMPLATE = {
       imageType: EMBED_IMAGE_TYPE,
       robots: 'noindex, nofollow',
     },
+    uninstall_feedback: {
+      title: 'Feedback — Maple Client',
+      description:
+        'Share optional anonymous feedback to help us improve Maple Client performance, stability, and features.',
+      canonicalPath: '/feedback/uninstall',
+      imagePath: EMBED_IMAGE_PATH,
+      imageAlt: EMBED_IMAGE_ALT,
+      imageWidth: EMBED_IMAGE_WIDTH,
+      imageHeight: EMBED_IMAGE_HEIGHT,
+      imageType: EMBED_IMAGE_TYPE,
+      robots: 'noindex, nofollow',
+    },
   },
 };
 
@@ -228,6 +241,10 @@ export function resolveLinkPreviewForPath(pathname: string): LinkPreviewRouteTem
 
   if (root === 'staff' || root === 'admin') {
     return {routeKey: 'staff', ...LINK_PREVIEW_TEMPLATE.routes.staff};
+  }
+
+  if (root === 'feedback' && segments[1]?.toLowerCase() === 'uninstall') {
+    return {routeKey: 'uninstall_feedback', ...LINK_PREVIEW_TEMPLATE.routes.uninstall_feedback};
   }
 
   return {routeKey: 'home', ...LINK_PREVIEW_TEMPLATE.routes.home};

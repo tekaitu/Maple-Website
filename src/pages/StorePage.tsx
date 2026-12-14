@@ -633,7 +633,6 @@ export function StorePage({onExternalAction}: StorePageProps) {
                       iconColorHex={account.mapleIcon?.colorHex}
                       iconAssetPath={account.mapleIcon?.iconAssetPath}
                       source={account.mapleIcon?.source}
-                      roleTitle={account.primaryRole?.name}
                       sizeClassName="h-4 w-4"
                     />
                     <span>

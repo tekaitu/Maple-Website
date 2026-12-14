@@ -31,6 +31,7 @@ import {
 } from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {AuthResult, mapleApiRequest, usePlatform} from '../context/PlatformContext';
+import {announceOverlayOpen} from '../lib/overlayCoordination';
 import {AccountSubPage, normalizeSafeReturnTo} from '../lib/router';
 import {
   DiscordBotLinkSessionInfo,
@@ -199,6 +200,18 @@ export function AccountPage() {
   const [partnerOverview, setPartnerOverview] = useState<PartnerOverviewResponse | null>(null);
 
   const [accountPunishments, setAccountPunishments] = useState<PunishmentRecordDto[]>([]);
+
+  useEffect(() => {
+    if (!deleteModalOpen) return;
+    announceOverlayOpen('modal');
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !deleteBusy) {
+        setDeleteModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deleteModalOpen, deleteBusy]);
 
   useEffect(() => {
     if (!account) {
@@ -1314,7 +1327,6 @@ export function AccountPage() {
                   iconColorHex={account.mapleIcon?.colorHex}
                   iconAssetPath={account.mapleIcon?.iconAssetPath}
                   source={account.mapleIcon?.source}
-                  roleTitle={account.primaryRole?.name}
                   sizeClassName="h-6 w-6"
                 />
                 <h1 className="font-display text-xl font-extrabold text-slate-950 dark:text-white">
@@ -1327,31 +1339,8 @@ export function AccountPage() {
                   <EquippedBadgeEmblem
                     badge={account.equippedBadge}
                     sizeClassName="h-5 w-5"
-                    showNamePill
                   />
                 )}
-                {account.primaryRole && (
-                  <span
-                    className="rounded-md border px-2 py-0.5 text-[10px] font-bold"
-                    style={{
-                      borderColor: `${account.primaryRole.iconColorHex}55`,
-                      color:
-                        account.primaryRole.iconColorHex === '#F4F4F5'
-                          ? undefined
-                          : account.primaryRole.iconColorHex,
-                    }}
-                  >
-                    {account.primaryRole.name}
-                  </span>
-                )}
-                {(account.secondaryRoles ?? []).map((sr) => (
-                  <span
-                    key={sr.id}
-                    className="rounded-md border border-slate-900/12 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:border-white/12 dark:bg-[#202024] dark:text-[#D2CCC6]"
-                  >
-                    {sr.name}
-                  </span>
-                ))}
                 {account.linkedMinecraft && (
                   <span className="font-mono text-xs font-medium text-slate-500 dark:text-[#A5A09B]">
                     {account.handle}
@@ -1545,9 +1534,9 @@ export function AccountPage() {
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-slate-500 dark:text-[#A5A09B]">Role &amp; Access</dt>
+                      <dt className="text-slate-500 dark:text-[#A5A09B]">Beta Access</dt>
                       <dd className="mt-1 font-mono uppercase text-slate-950 dark:text-white">
-                        {account.primaryRole?.name ?? account.role} {account.betaAccess ? '· BETA' : ''}
+                        {account.betaAccess ? 'Beta Enabled' : 'Standard Access'}
                       </dd>
                     </div>
                   </dl>
@@ -1564,7 +1553,6 @@ export function AccountPage() {
                           iconColorHex={account.mapleIcon?.colorHex}
                           iconAssetPath={account.mapleIcon?.iconAssetPath}
                           source={account.mapleIcon?.source}
-                          roleTitle={account.primaryRole?.name}
                           sizeClassName="h-7 w-7"
                         />
                       </div>
@@ -1573,18 +1561,16 @@ export function AccountPage() {
                           Official Maple Icon
                         </h2>
                         <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
-                          Always shown before your username across the Website, Launcher, and Mod.
-                          Controlled automatically by your Primary Role
+                          Always shown before your username across the Website, Launcher, and Mod
                           {(account.maplePlus || account.maplePlusActive) &&
                           (!account.primaryRole || account.primaryRole.id === 'player')
-                            ? ' (using +Maple Gold).'
+                            ? ' (+Maple Gold active).'
                             : ' (cannot be unequipped).'}
                         </p>
                       </div>
                     </div>
-                    <span className="rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1 font-mono text-[11px] font-bold text-slate-700 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]">
-                      {account.primaryRole?.name ?? 'Regular User'} ·{' '}
-                      {account.mapleIcon?.colorName ?? 'Silver'}
+                    <span className="font-mono text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                      {account.mapleIcon?.colorName ?? 'Silver'} Maple Icon
                     </span>
                   </div>
                 </div>
@@ -2685,7 +2671,7 @@ export function AccountPage() {
 
       {deleteModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
           role="presentation"
           onClick={(e) => {
             if (e.target === e.currentTarget && !deleteBusy) {

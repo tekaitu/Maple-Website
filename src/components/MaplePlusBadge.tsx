@@ -40,6 +40,8 @@ interface MapleAccountIconProps {
   iconAssetPath?: string | null;
   source?: 'primary_role' | 'maple_plus' | 'default' | null;
   roleTitle?: string | null;
+  /** Internal role labels must only be exposed inside authorized staff interfaces. */
+  showRoleLabel?: boolean;
   className?: string;
   sizeClassName?: string;
   /** Kept only for backward prop compatibility; official PNG assets are never CSS-inverted. */
@@ -57,6 +59,7 @@ export function MapleAccountIcon({
   iconAssetPath,
   source,
   roleTitle,
+  showRoleLabel = false,
   className = '',
   sizeClassName = 'h-5 w-5',
 }: MapleAccountIconProps) {
@@ -71,7 +74,11 @@ export function MapleAccountIcon({
   const displayLabel = roleTitle
     ? `${roleTitle}${resolved.source === 'maple_plus' ? ' (+Maple)' : ''}`
     : resolved.label;
-  const title = `${displayLabel} Maple Icon (${resolved.colorName})`;
+  const title = showRoleLabel
+    ? `${displayLabel} Maple Icon (${resolved.colorName})`
+    : resolved.source === 'maple_plus'
+      ? '+Maple Icon (Gold)'
+      : `Maple Icon (${resolved.colorName})`;
 
   return (
     <span
@@ -193,6 +200,7 @@ export function PlayerIdentityLockup({
   iconAssetPath,
   iconSource,
   roleTitle,
+  showRoleLabel = false,
   isMaplePlus = false,
   showMaplePlusTag = false,
   equippedBadge,
@@ -208,6 +216,7 @@ export function PlayerIdentityLockup({
   iconAssetPath?: string | null;
   iconSource?: 'primary_role' | 'maple_plus' | 'default' | null;
   roleTitle?: string | null;
+  showRoleLabel?: boolean;
   isMaplePlus?: boolean;
   showMaplePlusTag?: boolean;
   equippedBadge?: EquippedBadgeVisual | null;
@@ -226,6 +235,7 @@ export function PlayerIdentityLockup({
         iconAssetPath={iconAssetPath}
         source={iconSource}
         roleTitle={roleTitle}
+        showRoleLabel={showRoleLabel}
         sizeClassName={iconSizeClassName}
       />
       <span className={`truncate ${usernameClassName}`}>{username}</span>

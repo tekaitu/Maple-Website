@@ -1,12 +1,14 @@
 import {useEffect} from 'react';
 import {AlertCircle, Lock, Server, X} from 'lucide-react';
 import {usePlatform} from '../context/PlatformContext';
+import {announceOverlayOpen} from '../lib/overlayCoordination';
 
 export function BackendActionModal() {
   const {backendNotice, closeBackendNotice} = usePlatform();
 
   useEffect(() => {
     if (!backendNotice) return;
+    announceOverlayOpen('modal');
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') closeBackendNotice();
     };
@@ -18,7 +20,7 @@ export function BackendActionModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="backend-action-title"

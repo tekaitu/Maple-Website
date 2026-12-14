@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {usePlatform} from '../context/PlatformContext';
+import {announceOverlayOpen} from '../lib/overlayCoordination';
 import {
   calculateDiscountedUsd,
   formatUsdPrice,
@@ -59,6 +60,7 @@ export function ShardsModal() {
 
   useEffect(() => {
     if (!shardsModalOpen) return;
+    announceOverlayOpen('modal');
     setBusyBundleId(null);
     setCheckoutError(null);
     setCheckoutSuccess(null);
@@ -106,7 +108,7 @@ export function ShardsModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111114]/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-[#111114]/70 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="shards-modal-title"

@@ -281,10 +281,10 @@ export function LauncherHandoffPage() {
     <section className="py-12 sm:py-16">
       <div className="mx-auto max-w-xl px-4 sm:px-6 lg:px-8">
         <div className="text-center">
-          <div className="mx-auto mb-3 inline-flex items-center gap-2 rounded-full border border-[#E25303]/20 bg-[#FFF3EC] px-3 py-1 text-xs font-bold tracking-wider text-[#E25303] uppercase dark:border-[#F09A5A]/25 dark:bg-[#202024] dark:text-[#F09A5A]">
+          <p className="mx-auto mb-2 inline-flex items-center gap-2 text-xs font-bold tracking-[0.14em] text-[#E25303] uppercase dark:text-[#F09A5A]">
             <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Launcher Authorization</span>
-          </div>
+          </p>
           <h1 className="font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl dark:text-white">
             Connect Maple Launcher
           </h1>
@@ -385,7 +385,7 @@ export function LauncherHandoffPage() {
                     </p>
                   </div>
                 </div>
-                <span className="shrink-0 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold tracking-wide text-emerald-700 uppercase dark:text-emerald-300">
+                <span className="shrink-0 font-mono text-[10px] font-bold tracking-wide text-emerald-700 uppercase dark:text-emerald-300">
                   PKCE S256
                 </span>
               </div>
@@ -564,7 +564,6 @@ export function LauncherHandoffPage() {
                               iconColorHex={account.mapleIcon?.colorHex}
                               iconAssetPath={account.mapleIcon?.iconAssetPath}
                               source={account.mapleIcon?.source}
-                              roleTitle={account.primaryRole?.name}
                               sizeClassName="h-4 w-4"
                             />
                             <p className="truncate text-sm font-bold text-slate-950 dark:text-white">
@@ -609,7 +608,6 @@ export function LauncherHandoffPage() {
                                 iconColorHex={account.mapleIcon?.colorHex}
                                 iconAssetPath={account.mapleIcon?.iconAssetPath}
                                 source={account.mapleIcon?.source}
-                                roleTitle={account.primaryRole?.name}
                                 sizeClassName="h-4 w-4"
                               />
                               <p className="truncate text-xs font-bold text-slate-900 dark:text-white">

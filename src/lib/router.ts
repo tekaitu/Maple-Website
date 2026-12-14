@@ -1,4 +1,11 @@
-export type PageRoute = 'home' | 'store' | 'account' | 'support' | 'staff' | 'launcher_handoff';
+export type PageRoute =
+  | 'home'
+  | 'store'
+  | 'account'
+  | 'support'
+  | 'staff'
+  | 'launcher_handoff'
+  | 'uninstall_feedback';
 
 export type AccountSubPage = 'overview' | 'wallet' | 'minecraft' | 'discord' | 'security';
 
@@ -126,6 +133,10 @@ export function parseLocation(
     return {page: 'account', accountTab, supportView: 'home', hash};
   }
 
+  if (root === 'feedback' && segments[1]?.toLowerCase() === 'uninstall') {
+    return {page: 'uninstall_feedback', accountTab: 'overview', supportView: 'home', hash};
+  }
+
   return {page: 'home', accountTab: 'overview', supportView: 'home', hash};
 }
 
@@ -142,5 +153,6 @@ export function buildPath(
     return cleaned ? `/support/${cleaned}` : '/support';
   }
   if (page === 'staff') return '/staff';
+  if (page === 'uninstall_feedback') return '/feedback/uninstall';
   return accountTab === 'overview' ? '/account' : `/account/${accountTab}`;
 }

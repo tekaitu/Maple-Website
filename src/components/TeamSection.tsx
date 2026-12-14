@@ -1,5 +1,7 @@
 import {useEffect, useState} from 'react';
+import type {OfficialMapleRoleIconKey} from '../../shared/mapleIcons';
 import {fetchMinecraftSkin} from '../lib/minecraftSkin';
+import {MapleAccountIcon} from './MaplePlusBadge';
 import {Reveal} from './Reveal';
 
 interface TeamMember {
@@ -7,7 +9,7 @@ interface TeamMember {
   name: string;
   ign: string;
   uuid: string;
-  role: string;
+  primaryRoleId: OfficialMapleRoleIconKey;
 }
 
 const TEAM_MEMBERS: TeamMember[] = [
@@ -16,35 +18,28 @@ const TEAM_MEMBERS: TeamMember[] = [
     name: 'tekaitu',
     ign: 'BigRatMonstar',
     uuid: 'daa36763e5cf4da4aab1802a17f7e5f5',
-    role: 'Owner',
+    primaryRoleId: 'owner',
   },
   {
     id: 'iaboud',
     name: 'iAboud',
     ign: 'iAboud',
     uuid: 'cb880c34d9854a81afd0455a165eb680',
-    role: 'Owner',
+    primaryRoleId: 'owner',
   },
   {
     id: '0lawi',
     name: '0Lawi',
     ign: '0Lawi',
     uuid: 'cad8a39ca8c44dd393097fb7b3ef3971',
-    role: 'Manager',
+    primaryRoleId: 'manager',
   },
   {
     id: 'itzdreamy',
     name: 'ItzDreamy',
     ign: 'ItzDreamy',
     uuid: 'e749ade2af174eb9b7ae7150493d7599',
-    role: 'Manager',
-  },
-  {
-    id: '__4p',
-    name: '__4p',
-    ign: '__4p',
-    uuid: 'f39deeabefad40b5a89b283bbaacef71',
-    role: 'Admin',
+    primaryRoleId: 'manager',
   },
 ];
 
@@ -139,18 +134,19 @@ export function TeamSection() {
         </Reveal>
 
         <Reveal delay={0.06}>
-          <div className="mt-10 grid grid-cols-1 gap-x-8 gap-y-7 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
+          <div className="mt-10 grid grid-cols-1 gap-x-8 gap-y-7 sm:grid-cols-2 lg:grid-cols-4">
             {TEAM_MEMBERS.map((member) => (
               <div key={member.id} className="flex items-center gap-4">
                 <MinecraftFaceAvatar member={member} />
 
                 <div className="min-w-0">
-                  <h3 className="truncate font-display text-base font-bold text-slate-950 dark:text-white">
-                    {member.name}
+                  <h3 className="flex items-center gap-2 truncate font-display text-base font-bold text-slate-950 dark:text-white">
+                    <MapleAccountIcon
+                      primaryRoleId={member.primaryRoleId}
+                      sizeClassName="h-5 w-5"
+                    />
+                    <span className="truncate">{member.name}</span>
                   </h3>
-                  <p className="mt-0.5 font-mono text-[11px] font-semibold tracking-[0.16em] text-[#E25303] uppercase dark:text-[#F09A5A]">
-                    {member.role}
-                  </p>
                 </div>
               </div>
             ))}

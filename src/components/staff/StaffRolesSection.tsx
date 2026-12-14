@@ -289,6 +289,7 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
                           iconColorHex={p.mapleIcon.colorHex}
                           isMaplePlus={p.maplePlusActive}
                           roleTitle={p.primaryRole.name}
+                          showRoleLabel
                           sizeClassName="h-4 w-4"
                         />
                         <span className="truncate font-bold text-slate-950 dark:text-white">
@@ -342,6 +343,7 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
                       iconColorHex={selectedPlayer.mapleIcon.colorHex}
                       isMaplePlus={selectedPlayer.maplePlusActive}
                       roleTitle={selectedPlayer.primaryRole.name}
+                      showRoleLabel
                       sizeClassName="h-6 w-6"
                     />
                     <h3 className="font-display text-lg font-extrabold text-slate-950 dark:text-white">

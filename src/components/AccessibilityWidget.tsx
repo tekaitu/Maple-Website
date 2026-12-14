@@ -1,6 +1,7 @@
 import {Minus, Plus, RotateCcw, X} from 'lucide-react';
 import {useEffect, useId, useRef, useState} from 'react';
 import {useAccessibility} from '../context/AccessibilityContext';
+import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
 
 export function AccessibilityPersonIcon({className = 'h-3.5 w-3.5'}: {className?: string}) {
   return (
@@ -47,6 +48,11 @@ export function AccessibilityWidget() {
 
   useEffect(() => {
     if (!isPanelOpen || !canUseAccessibility) return;
+
+    announceOverlayOpen('accessibility');
+    const unsubOverlay = subscribeOverlayClose('accessibility', () => {
+      closePanel(false);
+    });
 
     const focusTimer = window.requestAnimationFrame(() => {
       closeButtonRef.current?.focus();
@@ -96,6 +102,7 @@ export function AccessibilityWidget() {
     window.addEventListener('mousedown', handlePointerDown);
 
     return () => {
+      unsubOverlay();
       window.cancelAnimationFrame(focusTimer);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('mousedown', handlePointerDown);

@@ -350,16 +350,19 @@ To restore full Website <-> Launcher <-> Fabric Mod compatibility **without brea
 
 ## 7. Backend Implementation Status (`Maple-Website`)
 
-All Website/Backend items from **P0.1**, **P0.2**, **P0.3 (catalog)**, **P0.4 (CORS/HTTPS URLs)**, **P1.1 (authenticated cosmetics `ETag` + `previewUrl`/`owned`/`equipped`)**, **P2.2 (`1.21.11` version list)**, and the **Friends, Presence & 1-to-1 Private DMs** backend have been implemented in `Maple-Website` with additive migration `0026_friends_presence_chat`:
+All Website/Backend items from **P0.1**, **P0.2**, **P0.3 (catalog)**, **P0.4 (CORS/HTTPS URLs)**, **P1.1 (authenticated cosmetics `ETag` + `previewUrl`/`owned`/`equipped`)**, **P2.2 (`1.21.11` version list)**, **Friends, Presence & 1-to-1 Private DMs** (`0026_friends_presence_chat`), and **Unified Role Presentation & Anonymous Uninstall Feedback** (`0027_uninstall_feedback`) have been implemented in `Maple-Website`:
 
 - **Implemented on Website:**
   - `rank` and `role = primaryRole.id` (plus separate `adminPanelRole`), `maplePlusActive`, `equippedBadgeId`, `previewUrl`, `iconUrl`, and `partnerId` aliases across `/api/v1/launcher/me`, `/api/v1/client/identity`, `/api/v1/client/player`, `/api/v1/client/mod/bootstrap`, and `/api/v1/client/mod/players/lookup` (`+Maple` never overrides `primaryRole`).
+  - Game/player APIs (`/client/identity`, `/client/player`, cosmetics, badges, entitlements, `/client/social/*`) authenticate verified `minecraftUuid` sessions/tokens without requiring a completed Maple Account (`handle`/email/password); completed Maple Account registration remains scoped strictly to Support ticket flows.
+  - Player-facing Website UI hides internal administrative role labels (`Admin`, `Manager`, `Owner`, `Player`, etc.) and represents Primary Role purely through the pre-username Maple Icon color (`MapleAccountIcon`), with optional equipped badges shown strictly post-username.
   - `GET /api/v1/client/badges/equipped` and `PATCH /api/v1/client/badges/equipped` (`{ badgeId: string | null }`).
   - `GET /api/v1/client/servers/partners` (optional auth, `ETag`, client-aligned `address`/`featured`/`discordUrl`/`tags`/`iconUrl`/`partnerTag`/`rewardBadgeId` aliases).
   - `GET /api/v1/client/mod/bootstrap` `ETag`/`304` caching + flattened boolean `features` map + top-level `approvedCdnHosts`.
   - Authenticated `ETag`/`304` + `previewUrl`/`owned`/`equipped` flags on `GET /api/v1/client/cosmetics`, plus `cosmetics`/`snapshot`/`account` on `/refresh` & `/equipped`.
   - Narrow read-only CORS (`Access-Control-Allow-Origin: *`, `GET, HEAD, OPTIONS`) strictly on published cosmetic model/texture/preview and badge image routes.
   - Full `/api/v1/client/social/*` & `/api/v1/staff/social/reports*` APIs (`docs/FRIENDS_CHAT_API_CONTRACT.md`).
+  - Dedicated `/feedback/uninstall` webpage + anonymous `GET /api/v1/feedback/uninstall/reasons`, `POST /api/v1/feedback/uninstall`, and staff-only `GET /api/v1/staff/feedback/uninstall` analytics endpoints (`client_uninstall_feedback` table, zero PII).
 - **Deferred by Scope:**
   - Partner Server Plugin & `POST /api/v1/client/partners/participation` (deferred to final Partner Plugin phase).
   - Client-side Rust/TS/Java wiring inside `tekaitu/Maple-Client`.

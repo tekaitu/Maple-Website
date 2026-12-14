@@ -3563,7 +3563,7 @@ export function SupportAdminPanel({
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-resource-dialog-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
         >
           <div className="w-full max-w-md space-y-4 rounded-xl border border-slate-900/15 bg-white p-5 shadow-xl dark:border-[#302A27] dark:bg-[#19191D]">
             <div className="flex items-start justify-between gap-3">
