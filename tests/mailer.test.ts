@@ -6,8 +6,11 @@ import {
   buildSupportReplyGrayBoxHtml,
   buildSupportTicketEmailPayloads,
   buildVerificationEmailPayload,
+  deliverEmail,
   renderOfficialMapleEmail,
+  resetDevSmtpAuthBackoffForTests,
 } from '../server/services/mailer.ts';
+import type {ServerConfig} from '../server/config/env.ts';
 
 test('Support emails include Maple leaf logo, reply-above line, compact buttonless reply with gray box, and agent footer inside box', () => {
   const {inbox, confirmation} = buildSupportTicketEmailPayloads({
@@ -127,3 +130,95 @@ test('Verification and password reset emails preserve CTA buttons, fallback link
   assert.ok(reset.html.includes('Reset Account Password'));
   assert.ok(reset.html.includes('Button not working? Copy and paste this link:'));
 });
+
+test('deliverEmail falls back to dev preview with backoff on 535 auth error in development but throws in production', async () => {
+  resetDevSmtpAuthBackoffForTests();
+
+  const makeConfig = (isProduction: boolean): ServerConfig =>
+    ({
+      isProduction,
+      nodeEnv: isProduction ? 'production' : 'development',
+      appUrl: 'https://mapleclient.net',
+      email: {
+        from: 'Maple <support@mapleclient.net>',
+        supportInbox: 'support@mapleclient.net',
+        smtpHost: 'mail.privateemail.com',
+        smtpPort: 465,
+        smtpSecure: true,
+        smtpUser: 'support@mapleclient.net',
+        smtpPass: 'wrong-pass',
+        configured: true,
+        provider: 'smtp',
+        allowDevPreview: !isProduction,
+      },
+    }) as unknown as ServerConfig;
+
+  let attempts = 0;
+  const fakeCreateTransport = (() => ({
+    sendMail: async () => {
+      attempts += 1;
+      const err = new Error('Invalid login: 535 5.7.8 Error: authentication failed: password_mismatch') as Error & {
+        code?: string;
+        responseCode?: number;
+      };
+      err.code = 'EAUTH';
+      err.responseCode = 535;
+      throw err;
+    },
+  })) as unknown as Parameters<typeof deliverEmail>[2]['createTransport'];
+
+  const devConfig = makeConfig(false);
+  const firstDev = await deliverEmail(
+    devConfig,
+    {
+      to: 'player@example.com',
+      subject: 'Reminder #2',
+      html: '<p>Test</p>',
+      text: 'Test',
+      previewUrl: 'https://mapleclient.net/support/requests/1',
+    },
+    {createTransport: fakeCreateTransport},
+  );
+  assert.equal(firstDev.sent, false);
+  assert.equal(firstDev.provider, 'unconfigured');
+  assert.equal(firstDev.devPreviewUrl, 'https://mapleclient.net/support/requests/1');
+  assert.equal(attempts, 1);
+
+  // Subsequent dev attempt during backoff skips live SMTP auth completely
+  const secondDev = await deliverEmail(
+    devConfig,
+    {
+      to: 'player@example.com',
+      subject: 'Reminder #2 retry',
+      html: '<p>Test</p>',
+      text: 'Test',
+      previewUrl: 'https://mapleclient.net/support/requests/1',
+    },
+    {createTransport: fakeCreateTransport},
+  );
+  assert.equal(secondDev.sent, false);
+  assert.equal(secondDev.provider, 'unconfigured');
+  assert.equal(attempts, 1);
+
+  // Production must still fail loudly on invalid SMTP auth
+  const prodConfig = makeConfig(true);
+  await assert.rejects(
+    () =>
+      deliverEmail(
+        prodConfig,
+        {
+          to: 'player@example.com',
+          subject: 'Prod Alert',
+          html: '<p>Prod</p>',
+          text: 'Prod',
+          previewUrl: 'https://mapleclient.net/support/requests/1',
+        },
+        {createTransport: fakeCreateTransport},
+      ),
+    /535 5\.7\.8/,
+  );
+  assert.equal(attempts, 2);
+
+  resetDevSmtpAuthBackoffForTests();
+});
+

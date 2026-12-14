@@ -942,8 +942,7 @@ export async function processScheduledSupportWorkflows(
           JSON.stringify({
             ...baseLogPayload,
             event: 'support_cron_dev_notice',
-            errorsCount: errors.length,
-            firstError: errors[0]?.message,
+            deferredRetries: errors.length,
           }),
         );
       } else {

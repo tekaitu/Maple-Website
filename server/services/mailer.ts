@@ -127,6 +127,20 @@ function resolveLogoAssetPath(): string | null {
   }
 }
 
+let smtpDevAuthBackoffUntilMs = 0;
+
+function isSmtpAuthFailure(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const record = err as {code?: unknown; responseCode?: unknown; message?: unknown; response?: unknown};
+  if (record.code === 'EAUTH' || record.responseCode === 535) return true;
+  const combined = `${String(record.message ?? '')} ${String(record.response ?? '')}`;
+  return /535\b|authentication failed|password_mismatch|invalid login/i.test(combined);
+}
+
+export function resetDevSmtpAuthBackoffForTests(): void {
+  smtpDevAuthBackoffUntilMs = 0;
+}
+
 export async function deliverEmail(
   config: ServerConfig,
   params: {
@@ -138,9 +152,23 @@ export async function deliverEmail(
     replyTo?: string;
     inlineAttachments?: EmailInlineAttachment[];
   },
+  deps?: {
+    createTransport?: typeof nodemailer.createTransport;
+  },
 ): Promise<EmailSendResult> {
+  const canFallbackToDevPreview =
+    config.email.allowDevPreview && !config.isProduction && config.nodeEnv !== 'test';
+
   // Deliver exclusively via configured SMTP server (Private Email, Gmail SMTP, or custom SMTP).
   if (config.email.smtpHost) {
+    if (canFallbackToDevPreview && Date.now() < smtpDevAuthBackoffUntilMs) {
+      return {
+        sent: false,
+        provider: 'unconfigured',
+        devPreviewUrl: params.previewUrl,
+      };
+    }
+
     const requiresSmtpAuth =
       config.email.smtpHost === 'mail.privateemail.com' ||
       config.email.smtpHost === 'smtp.gmail.com' ||
@@ -156,7 +184,8 @@ export async function deliverEmail(
       };
     }
 
-    const transporter = nodemailer.createTransport({
+    const createTransportFn = deps?.createTransport ?? nodemailer.createTransport;
+    const transporter = createTransportFn({
       host: config.email.smtpHost,
       port: config.email.smtpPort,
       secure: config.email.smtpSecure,
@@ -214,16 +243,31 @@ export async function deliverEmail(
       }
     }
 
-    await transporter.sendMail({
-      from: config.email.from,
-      to: params.to,
-      replyTo: params.replyTo,
-      subject: params.subject,
-      text: params.text,
-      html: htmlToSend,
-      attachments: attachments.length > 0 ? attachments : undefined,
-    });
-    return {sent: true, provider: 'smtp'};
+    try {
+      await transporter.sendMail({
+        from: config.email.from,
+        to: params.to,
+        replyTo: params.replyTo,
+        subject: params.subject,
+        text: params.text,
+        html: htmlToSend,
+        attachments: attachments.length > 0 ? attachments : undefined,
+      });
+      return {sent: true, provider: 'smtp'};
+    } catch (err) {
+      if (canFallbackToDevPreview && isSmtpAuthFailure(err)) {
+        smtpDevAuthBackoffUntilMs = Date.now() + 30 * 60 * 1000;
+        console.info(
+          `[Maple Mailer][Dev Preview Fallback] Skipping live SMTP delivery in development for "${params.subject}" (Action URL: ${params.previewUrl}).`,
+        );
+        return {
+          sent: false,
+          provider: 'unconfigured',
+          devPreviewUrl: params.previewUrl,
+        };
+      }
+      throw err;
+    }
   }
 
   if (config.email.allowDevPreview) {
