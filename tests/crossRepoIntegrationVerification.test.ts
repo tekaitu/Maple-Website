@@ -541,10 +541,18 @@ test('Maple Ecosystem Cross-Repo Integration & Security Verification Suite', asy
     // Link verified Minecraft UUID C to this web user directly via verified identity row
     await db.execute(
       `INSERT INTO linked_minecraft_identities (
-         id, user_id, minecraft_uuid, current_username, ownership_verified, verified_at, updated_at
-       ) VALUES ($1, $2, $3, $4, 1, $5, $5)
+         id, user_id, microsoft_subject, minecraft_uuid, current_username, skin_url, ownership_verified, verified_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $7)
        ON CONFLICT (minecraft_uuid) DO UPDATE SET user_id = EXCLUDED.user_id, ownership_verified = 1`,
-      ['lmi_pkce_c', pkceUserId, uuidC, 'MapleGamma', new Date().toISOString()],
+      [
+        'lmi_pkce_c',
+        pkceUserId,
+        'ms_sub_pkce_c',
+        uuidC,
+        'MapleGamma',
+        `https://textures.minecraft.net/texture/${uuidC}`,
+        new Date().toISOString(),
+      ],
     );
 
     const pkceAuthRes = await apiFetch(baseUrl, pkceUserJar, '/api/v1/client/auth/pkce/authorize', {
@@ -558,15 +566,54 @@ test('Maple Ecosystem Cross-Repo Integration & Security Verification Suite', asy
     assert.equal(pkceAuthRes.status, 201);
     const pkceCode = String(pkceAuthRes.json.code);
 
+    const shortVerifierRes = await bearerFetch(baseUrl, null, '/api/v1/client/auth/pkce/exchange', {
+      method: 'POST',
+      body: JSON.stringify({
+        code: pkceCode,
+        codeVerifier: 'too_short',
+        redirectUri: 'http://127.0.0.1:41234/callback',
+      }),
+    });
+    assert.equal(shortVerifierRes.status, 400);
+
     const badVerifierRes = await bearerFetch(baseUrl, null, '/api/v1/client/auth/pkce/exchange', {
       method: 'POST',
       body: JSON.stringify({
         code: pkceCode,
-        codeVerifier: 'wrong_verifier_0123456789',
+        codeVerifier: 'wrong_verifier_0123456789abcdefghijklmnopqrstuvwxyz',
         redirectUri: 'http://127.0.0.1:41234/callback',
       }),
     });
     assert.equal(badVerifierRes.status, 401);
+
+    // Expired PKCE code is rejected (401 PKCE_CODE_EXPIRED)
+    const pkceAuthExpiredRes = await apiFetch(baseUrl, pkceUserJar, '/api/v1/client/auth/pkce/authorize', {
+      method: 'POST',
+      body: JSON.stringify({
+        codeChallenge: pkceChallenge,
+        codeChallengeMethod: 'S256',
+        redirectUri: 'http://127.0.0.1:41234/callback',
+      }),
+    });
+    assert.equal(pkceAuthExpiredRes.status, 201);
+    const expiredPkceHash = crypto
+      .createHash('sha256')
+      .update(String(pkceAuthExpiredRes.json.code), 'utf8')
+      .digest('hex');
+    await db.execute(
+      `UPDATE client_pkce_codes SET expires_at = '2020-01-01T00:00:00.000Z' WHERE code_hash = $1`,
+      [expiredPkceHash],
+    );
+    const expiredPkceEx = await bearerFetch(baseUrl, null, '/api/v1/client/auth/pkce/exchange', {
+      method: 'POST',
+      body: JSON.stringify({
+        code: pkceAuthExpiredRes.json.code,
+        codeVerifier: pkceVerifier,
+        redirectUri: 'http://127.0.0.1:41234/callback',
+      }),
+    });
+    assert.equal(expiredPkceEx.status, 401);
+    assert.equal(expiredPkceEx.json.code, 'PKCE_CODE_EXPIRED');
 
     // Re-issue PKCE code after failed exchange (single-use or rejected)
     const pkceAuthRes2 = await apiFetch(baseUrl, pkceUserJar, '/api/v1/client/auth/pkce/authorize', {
@@ -588,6 +635,56 @@ test('Maple Ecosystem Cross-Repo Integration & Security Verification Suite', asy
     });
     assert.equal(pkceEx.status, 200);
     assert.equal((pkceEx.json.snapshot as Record<string, unknown>).minecraftUuid, uuidC);
+
+    // Explicit token expiration & single-session revocation checks (mpl_la_*, mpl_md_*, mpl_lr_*)
+    const tempEx = await bearerFetch(baseUrl, null, '/api/v1/client/auth/exchange', {
+      method: 'POST',
+      body: JSON.stringify({minecraftAccessToken: 'mc-token-gamma', deviceLabel: 'Expiry Check'}),
+    });
+    assert.equal(tempEx.status, 200);
+    const tempLa = String(tempEx.json.accessToken);
+    const tempLr = String(tempEx.json.refreshToken);
+    const tempModRes = await bearerFetch(baseUrl, tempLa, '/api/v1/client/auth/mod-token', {
+      method: 'POST',
+      body: JSON.stringify({deviceLabel: 'Expiry Mod'}),
+    });
+    assert.equal(tempModRes.status, 200);
+    const tempMd = String(tempModRes.json.accessToken);
+
+    await db.execute(
+      `UPDATE launcher_sessions SET access_expires_at = '2020-01-01T00:00:00.000Z' WHERE access_token_hash = $1 OR access_token_hash = $2`,
+      [
+        crypto.createHash('sha256').update(tempLa, 'utf8').digest('hex'),
+        crypto.createHash('sha256').update(tempMd, 'utf8').digest('hex'),
+      ],
+    );
+    assert.equal((await bearerFetch(baseUrl, tempLa, '/api/v1/client/identity')).status, 401);
+    assert.equal((await bearerFetch(baseUrl, tempLa, '/api/v1/launcher/me')).status, 401);
+    assert.equal((await bearerFetch(baseUrl, tempMd, '/api/v1/client/mod/bootstrap')).status, 401);
+
+    await db.execute(
+      `UPDATE launcher_sessions SET refresh_expires_at = '2020-01-01T00:00:00.000Z' WHERE refresh_token_hash = $1`,
+      [crypto.createHash('sha256').update(tempLr, 'utf8').digest('hex')],
+    );
+    const expiredRefreshRes = await bearerFetch(baseUrl, null, '/api/v1/client/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({refreshToken: tempLr}),
+    });
+    assert.equal(expiredRefreshRes.status, 401);
+
+    // Revoking an active token via /api/v1/client/auth/revoke immediately invalidates it
+    const tempEx2 = await bearerFetch(baseUrl, null, '/api/v1/client/auth/exchange', {
+      method: 'POST',
+      body: JSON.stringify({minecraftAccessToken: 'mc-token-gamma', deviceLabel: 'Revoke Check'}),
+    });
+    assert.equal(tempEx2.status, 200);
+    const revToken = String(tempEx2.json.accessToken);
+    const revRes = await bearerFetch(baseUrl, revToken, '/api/v1/client/auth/revoke', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    assert.equal(revRes.status, 200);
+    assert.equal((await bearerFetch(baseUrl, revToken, '/api/v1/client/identity')).status, 401);
   });
 
   await t.test('2. Entitlements, Roles, Maple Icons, Badges & 3D Cosmetics Wire Contract', async () => {
@@ -797,14 +894,14 @@ test('Maple Ecosystem Cross-Repo Integration & Security Verification Suite', asy
       body: JSON.stringify({targetUuid: uuidB}),
     });
     assert.equal(req1.status, 201);
-    assert.equal(req1.json.autoAccepted, false);
+    assert.equal(req1.json.action, 'request_sent');
 
     const req2 = await bearerFetch(baseUrl, tokenB, '/api/v1/client/social/friends/requests', {
       method: 'POST',
       body: JSON.stringify({targetUuid: uuidA}),
     });
     assert.equal(req2.status, 200);
-    assert.equal(req2.json.autoAccepted, true);
+    assert.equal(req2.json.action, 'accepted_mutual');
 
     // Presence heartbeat + privacy filtering
     const hbB = await bearerFetch(baseUrl, modTokenB, '/api/v1/client/social/presence/heartbeat', {
@@ -894,9 +991,9 @@ test('Maple Ecosystem Cross-Repo Integration & Security Verification Suite', asy
     const reportRes = await bearerFetch(baseUrl, modTokenB, '/api/v1/client/social/reports', {
       method: 'POST',
       body: JSON.stringify({
-        targetUuid: uuidC,
+        reportedUuid: uuidC,
         category: 'spam',
-        details: 'Verification report submission check',
+        reason: 'Verification report submission check',
       }),
     });
     assert.equal(reportRes.status, 201);
@@ -951,17 +1048,25 @@ test('Maple Ecosystem Cross-Repo Integration & Security Verification Suite', asy
     const nowIso = new Date().toISOString();
     await db.execute(
       `INSERT INTO maple_users (
-         id, handle, email, email_verified, password_hash, role, account_status,
+         id, handle, handle_lower, primary_email, primary_email_lower, email_verified, role, account_status,
          maple_account_completed, maple_account_completed_at, created_at, updated_at
-       ) VALUES ($1, $2, NULL, 0, NULL, 'user', 'active', 0, NULL, $3, $3)`,
-      [incompleteUserId, 'IncompleteMC', nowIso],
+       ) VALUES ($1, $2, $3, NULL, NULL, 0, 'user', 'active', 0, NULL, $4, $4)`,
+      [incompleteUserId, 'IncompleteMC', 'incompletemc', nowIso],
     );
     const incompleteUuid = 'dddddddd222243338444555555555554';
     await db.execute(
       `INSERT INTO linked_minecraft_identities (
-         id, user_id, minecraft_uuid, current_username, ownership_verified, verified_at, created_at, updated_at
-       ) VALUES ($1, $2, $3, $4, 1, $5, $5, $5)`,
-      [`lmi_${crypto.randomUUID().slice(0, 8)}`, incompleteUserId, incompleteUuid, 'IncompleteMC', nowIso],
+         id, user_id, microsoft_subject, minecraft_uuid, current_username, skin_url, ownership_verified, verified_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $7)`,
+      [
+        `lmi_${crypto.randomUUID().slice(0, 8)}`,
+        incompleteUserId,
+        'ms_sub_incomplete_mc',
+        incompleteUuid,
+        'IncompleteMC',
+        `https://textures.minecraft.net/texture/${incompleteUuid}`,
+        nowIso,
+      ],
     );
     const incompleteSession = await createSession(db, incompleteUserId, {
       userAgent: 'VerifySuite',
@@ -1022,8 +1127,16 @@ test('Maple Ecosystem Cross-Repo Integration & Security Verification Suite', asy
     }
 
     // Launcher and Mod tokens must never access Staff endpoints
-    const staffWithLauncher = await bearerFetch(baseUrl, tokenA, '/api/v1/staff/badges/catalog');
-    assert.equal(staffWithLauncher.status, 401);
+    const staffBadgesWithLauncher = await bearerFetch(baseUrl, tokenA, '/api/v1/staff/badges');
+    assert.equal(staffBadgesWithLauncher.status, 401);
+    const staffFeedbackWithMod = await bearerFetch(baseUrl, modTokenA, '/api/v1/staff/feedback/uninstall');
+    assert.equal(staffFeedbackWithMod.status, 401);
+    const staffPostWithLauncher = await bearerFetch(baseUrl, tokenA, '/api/v1/staff/badges/catalog', {
+      method: 'POST',
+      headers: {'X-Requested-With': 'maple-web'},
+      body: JSON.stringify({id: 'bad_attempt'}),
+    });
+    assert.equal(staffPostWithLauncher.status, 401);
 
     // IMPORTANT CONTRACT FINDING: Social routes currently accept BOTH `mpl_la_*` and `mpl_md_*`
     // because the Fabric Mod social overlay (`bridge.rs`) relies on `mpl_md_*` to perform social actions.
@@ -1033,6 +1146,64 @@ test('Maple Ecosystem Cross-Repo Integration & Security Verification Suite', asy
     });
     assert.equal(modSocialWrite.status, 200);
     assert.equal((modSocialWrite.json.settings as Record<string, unknown>).presencePolicy, 'friends');
+
+    // 4a-extra: Query/body UUID spoofing across player, entitlements, transactions, settings, and cross-player equips
+    const spoofPlayer = await bearerFetch(baseUrl, tokenA, `/api/v1/client/player?minecraftUuid=${uuidB}&uuid=${uuidB}`);
+    assert.equal(spoofPlayer.status, 200);
+    assert.equal(spoofPlayer.json.minecraftUuid, uuidA);
+
+    const spoofEntitlements = await bearerFetch(baseUrl, tokenA, `/api/v1/client/entitlements?minecraftUuid=${uuidB}`);
+    assert.equal(spoofEntitlements.status, 200);
+    assert.equal(spoofEntitlements.json.minecraftUuid, uuidA);
+
+    const spoofSettings = await bearerFetch(baseUrl, tokenA, '/api/v1/launcher/settings', {
+      method: 'PUT',
+      body: JSON.stringify({
+        minecraftUuid: uuidB,
+        reduceMotion: true,
+        performancePackChoice: 'competitive',
+      }),
+    });
+    assert.equal(spoofSettings.status, 200);
+    const settingsB = await bearerFetch(baseUrl, tokenB, '/api/v1/launcher/settings');
+    assert.equal((settingsB.json.settings as Record<string, unknown>).reduceMotion, null);
+
+    // Player B cannot equip Player A's cloak or badge
+    const stealCosmetic = await bearerFetch(baseUrl, tokenB, '/api/v1/client/cosmetics/equipped', {
+      method: 'PUT',
+      body: JSON.stringify({cosmeticIds: [cloakId]}),
+    });
+    assert.equal(stealCosmetic.status, 403);
+    assert.equal(stealCosmetic.json.code, 'COSMETIC_NOT_OWNED');
+
+    const stealBadge = await bearerFetch(baseUrl, tokenB, '/api/v1/client/badges/equipped', {
+      method: 'PATCH',
+      body: JSON.stringify({badgeId: 'winter_summit_2026'}),
+    });
+    assert.equal(stealBadge.status, 403);
+
+    // Completed Maple Account CAN create a Support Ticket (contrast with incomplete 403 MAPLE_ACCOUNT_INCOMPLETE above)
+    const completedUserJar = new CookieJar();
+    const compReg = await apiFetch(baseUrl, completedUserJar, '/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        handle: 'CompletedTicketUser',
+        email: 'completed-support@mapleclient.net',
+        password: 'CompletedPassword!123',
+      }),
+    });
+    assert.equal(compReg.status, 201);
+    const compTicketRes = await apiFetch(baseUrl, completedUserJar, '/api/v1/support/requests', {
+      method: 'POST',
+      body: JSON.stringify({
+        senderName: 'CompletedTicketUser',
+        senderEmail: 'completed-support@mapleclient.net',
+        category: 'store-support',
+        subject: 'Completed account ticket works',
+        description: 'Verifying completed Maple Account passes ticket creation gate.',
+      }),
+    });
+    assert.equal(compTicketRes.status, 201, `Expected 201 for completed support request, got ${compTicketRes.status}: ${compTicketRes.text}`);
 
     // Note: keep refreshA untouched from earlier assertion if needed; silence unused check
     assert.ok(refreshA.startsWith('mpl_lr_'));
@@ -1095,17 +1266,76 @@ test('Maple Ecosystem Cross-Repo Integration & Security Verification Suite', asy
     assert.equal(skipJson.skipped, true);
     assert.deepEqual(skipJson.reasons, []);
 
+    // Client uninstaller compatibility: single `reason` alias + launcher/os metadata succeeds cleanly
+    const singleReasonRes = await fetch(`${baseUrl}/api/v1/feedback/uninstall`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        reason: 'compatibility_problems',
+        clientVersion: '1.21.11',
+        launcherVersion: '2.4.0',
+        osPlatform: 'linux',
+        source: 'uninstaller',
+      }),
+    });
+    assert.equal(singleReasonRes.status, 201);
+    const singleJson = (await singleReasonRes.json()) as {
+      ok: boolean;
+      reasons: string[];
+      primaryReason: string;
+    };
+    assert.equal(singleJson.ok, true);
+    assert.deepEqual(singleJson.reasons, ['compatibility_problems']);
+    assert.equal(singleJson.primaryReason, 'compatibility_problems');
+
+    // Non-blocking / optional uninstall feedback guarantees:
+    // 1. Failing feedback submission leaves launcher/client auth and gameplay APIs completely unaffected
+    // 2. Frontend UninstallFeedbackPage explicitly fails open on 500/429/network errors so exit is never blocked
+    const pageSrc = fs.readFileSync(path.join(process.cwd(), 'src/pages/UninstallFeedbackPage.tsx'), 'utf8');
+    assert.ok(pageSrc.includes("setCompletionState('submitted')"));
+    assert.ok(pageSrc.includes("setCompletionState('skipped')"));
+    assert.ok(pageSrc.includes('Fail open if offline'));
+    const tokenStillWorksAfterFeedbackErr = await bearerFetch(baseUrl, tokenA, '/api/v1/client/identity');
+    assert.equal(tokenStillWorksAfterFeedbackErr.status, 200);
+
     // Verify router maps /feedback/uninstall <-> uninstall_feedback cleanly
     assert.equal(parseLocation('/feedback/uninstall', '').page, 'uninstall_feedback');
     assert.equal(buildPath('uninstall_feedback'), '/feedback/uninstall');
   });
 
-  await t.test('6. OpenAPI Spec Parity vs Live Express Routes', async () => {
+  await t.test('6. OpenAPI Spec Parity & Live Auth Boundary Across Client/Launcher Routes', async () => {
     const liveSpec = getOpenApiSpec('https://mapleclient.net');
     const diskSpec = JSON.parse(
       fs.readFileSync(path.join(process.cwd(), 'docs/openapi.json'), 'utf8'),
     ) as unknown;
     assert.deepEqual(liveSpec, diskSpec);
+
+    const httpOpenApi = await bearerFetch(baseUrl, null, '/api/v1/openapi.json');
+    assert.equal(httpOpenApi.status, 200);
+    assert.ok(httpOpenApi.json.paths);
+    const httpClientOpenApi = await bearerFetch(baseUrl, null, '/api/v1/client/openapi.json');
+    assert.equal(httpClientOpenApi.status, 200);
+    assert.ok(httpClientOpenApi.json.paths);
+
+    // Unauthenticated requests to protected launcher/client/social endpoints return structured 401 (never 500)
+    const protectedEndpoints: Array<[string, string]> = [
+      ['GET', '/api/v1/client/identity'],
+      ['GET', '/api/v1/client/player'],
+      ['GET', '/api/v1/client/entitlements'],
+      ['GET', '/api/v1/client/maple-plus'],
+      ['GET', '/api/v1/client/badges/equipped'],
+      ['GET', '/api/v1/client/mod/bootstrap'],
+      ['GET', '/api/v1/client/social/friends'],
+      ['GET', '/api/v1/launcher/me'],
+      ['GET', '/api/v1/launcher/settings'],
+      ['GET', '/api/v1/launcher/transactions'],
+      ['GET', '/api/v1/launcher/punishments'],
+    ];
+    for (const [method, endpoint] of protectedEndpoints) {
+      const res = await bearerFetch(baseUrl, null, endpoint, {method});
+      assert.equal(res.status, 401, `Expected 401 for unauthed ${method} ${endpoint}, got ${res.status}`);
+      assert.equal(res.json.code, 'UNAUTHORIZED');
+    }
 
     const routes: string[] = [];
     const stack = ((app as unknown as {router?: {stack?: unknown[]}; _router?: {stack?: unknown[]}}).router ||
