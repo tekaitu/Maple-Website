@@ -483,6 +483,20 @@ export interface StoreCosmeticItem {
   modelSha256?: string;
   textureUrl?: string | null;
   textureSha256?: string | null;
+  previewUrl?: string | null;
+  thumbnailUrl?: string | null;
+  thumbnailSha256?: string | null;
+  isAnimated?: boolean;
+  animationSpriteUrl?: string | null;
+  animationSpriteSha256?: string | null;
+  animationMetadata?: {
+    frameWidth: number;
+    frameHeight: number;
+    frameCount: number;
+    frameTimeMs: number;
+    loop?: boolean;
+  } | null;
+  storageBackend?: 'database' | 'hybrid' | 'r2';
 }
 
 export interface StoreCosmeticBundleItem {

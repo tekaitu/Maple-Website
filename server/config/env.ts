@@ -71,6 +71,16 @@ export interface ServerConfig {
   support?: {
     cronSecret: string | null;
   };
+  r2?: {
+    accountId: string | null;
+    accessKeyId: string | null;
+    secretAccessKey: string | null;
+    bucketName: string | null;
+    publicBaseUrl: string | null;
+    endpoint: string | null;
+    configured: boolean;
+    publicDeliveryConfigured: boolean;
+  };
 }
 
 let devEphemeralSecret: string | null = null;
@@ -430,6 +440,58 @@ export function loadServerConfig(): ServerConfig {
     if (cleanHost) approvedHostSet.add(cleanHost);
   }
 
+  const isPlaceholderR2Value = (val: string | null): boolean => {
+    if (!val) return true;
+    const lower = val.toLowerCase();
+    return (
+      lower === 'changeme' ||
+      lower.includes('placeholder') ||
+      lower.includes('your_') ||
+      lower.includes('your-') ||
+      lower.includes('example')
+    );
+  };
+
+  const rawR2AccountId = cleanEnv(process.env.R2_ACCOUNT_ID);
+  const rawR2AccessKeyId = cleanEnv(process.env.R2_ACCESS_KEY_ID);
+  const rawR2SecretAccessKey = cleanEnv(process.env.R2_SECRET_ACCESS_KEY);
+  const rawR2BucketName = cleanEnv(process.env.R2_BUCKET_NAME);
+  const rawR2PublicBaseUrl = cleanEnv(process.env.R2_PUBLIC_BASE_URL);
+
+  const r2AccountId =
+    rawR2AccountId && !isPlaceholderR2Value(rawR2AccountId) && /^[a-zA-Z0-9_-]{8,64}$/.test(rawR2AccountId)
+      ? rawR2AccountId
+      : null;
+  const r2AccessKeyId =
+    rawR2AccessKeyId && !isPlaceholderR2Value(rawR2AccessKeyId) ? rawR2AccessKeyId : null;
+  const r2SecretAccessKey =
+    rawR2SecretAccessKey && !isPlaceholderR2Value(rawR2SecretAccessKey) ? rawR2SecretAccessKey : null;
+  const r2BucketName =
+    rawR2BucketName && !isPlaceholderR2Value(rawR2BucketName) && /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(rawR2BucketName)
+      ? rawR2BucketName
+      : null;
+
+  let r2PublicBaseUrl: string | null = null;
+  if (rawR2PublicBaseUrl && !isPlaceholderR2Value(rawR2PublicBaseUrl)) {
+    try {
+      const parsedR2Public = new URL(rawR2PublicBaseUrl);
+      if (parsedR2Public.protocol === 'https:' || (!isProduction && parsedR2Public.protocol === 'http:')) {
+        r2PublicBaseUrl = rawR2PublicBaseUrl.replace(/\/+$/, '');
+        if (parsedR2Public.hostname) {
+          approvedHostSet.add(parsedR2Public.hostname.toLowerCase());
+        }
+      } else {
+        console.warn('[Maple R2] Ignoring R2_PUBLIC_BASE_URL because HTTPS is required in production.');
+      }
+    } catch {
+      console.warn('[Maple R2] Ignoring malformed R2_PUBLIC_BASE_URL.');
+    }
+  }
+
+  const r2Endpoint = r2AccountId ? `https://${r2AccountId}.r2.cloudflarestorage.com` : null;
+  const r2Configured = Boolean(r2AccountId && r2AccessKeyId && r2SecretAccessKey && r2BucketName && r2Endpoint);
+  const r2PublicDeliveryConfigured = Boolean(r2Configured && r2PublicBaseUrl);
+
   return {
     port,
     nodeEnv,
@@ -499,6 +561,16 @@ export function loadServerConfig(): ServerConfig {
     },
     support: {
       cronSecret: cleanEnv(process.env.SUPPORT_CRON_SECRET) ?? cleanEnv(process.env.CRON_SECRET),
+    },
+    r2: {
+      accountId: r2AccountId,
+      accessKeyId: r2AccessKeyId,
+      secretAccessKey: r2SecretAccessKey,
+      bucketName: r2BucketName,
+      publicBaseUrl: r2PublicBaseUrl,
+      endpoint: r2Endpoint,
+      configured: r2Configured,
+      publicDeliveryConfigured: r2PublicDeliveryConfigured,
     },
   };
 }

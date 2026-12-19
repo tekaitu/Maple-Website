@@ -1019,6 +1019,14 @@ MIGRATION_REGISTRY.push(
        ON client_uninstall_feedback(created_at DESC)`,
     ],
   },
+  {
+    version: '0028',
+    name: 'r2_cosmetic_asset_metadata',
+    transactional: false,
+    run: async (tx) => {
+      await ensureR2CosmeticAssetMetadataSchema(tx);
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -4469,6 +4477,42 @@ async function repairLegacy0006And0007Objects(exec: SqlExecutor): Promise<void> 
       granted_by_handle TEXT,
       created_at TEXT NOT NULL
     )`,
+  );
+}
+
+async function ensureR2CosmeticAssetMetadataSchema(exec: SqlExecutor): Promise<void> {
+  if (!(await tableExists(exec, 'store_cosmetic_catalog'))) {
+    await ensureStoreCosmeticsAndFeatureFlagsSchema(exec);
+  }
+  await ensureTableColumns(exec, 'store_cosmetic_catalog', [
+    {name: 'storage_backend', ddl: `storage_backend TEXT NOT NULL DEFAULT 'database'`},
+    {name: 'model_storage_key', ddl: `model_storage_key TEXT`},
+    {name: 'model_url', ddl: `model_url TEXT`},
+    {name: 'model_sha256', ddl: `model_sha256 TEXT`},
+    {name: 'model_byte_length', ddl: `model_byte_length INTEGER`},
+    {name: 'asset_version', ddl: `asset_version TEXT`},
+    {name: 'primary_texture_storage_key', ddl: `primary_texture_storage_key TEXT`},
+    {name: 'primary_texture_url', ddl: `primary_texture_url TEXT`},
+    {name: 'primary_texture_sha256', ddl: `primary_texture_sha256 TEXT`},
+    {name: 'primary_texture_content_type', ddl: `primary_texture_content_type TEXT`},
+    {name: 'primary_texture_byte_length', ddl: `primary_texture_byte_length INTEGER`},
+    {name: 'textures_manifest_json', ddl: `textures_manifest_json TEXT`},
+    {name: 'preview_storage_key', ddl: `preview_storage_key TEXT`},
+    {name: 'preview_url', ddl: `preview_url TEXT`},
+    {name: 'preview_sha256', ddl: `preview_sha256 TEXT`},
+    {name: 'thumbnail_storage_key', ddl: `thumbnail_storage_key TEXT`},
+    {name: 'thumbnail_url', ddl: `thumbnail_url TEXT`},
+    {name: 'thumbnail_sha256', ddl: `thumbnail_sha256 TEXT`},
+    {name: 'is_animated', ddl: `is_animated INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
+    {name: 'animation_sprite_storage_key', ddl: `animation_sprite_storage_key TEXT`},
+    {name: 'animation_sprite_url', ddl: `animation_sprite_url TEXT`},
+    {name: 'animation_sprite_sha256', ddl: `animation_sprite_sha256 TEXT`},
+    {name: 'animation_metadata_json', ddl: `animation_metadata_json TEXT`},
+    {name: 'r2_synced_at', ddl: `r2_synced_at TEXT`},
+  ]);
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_store_cosmetic_catalog_storage
+     ON store_cosmetic_catalog(storage_backend, is_published, is_archived)`,
   );
 }
 

@@ -462,24 +462,51 @@ async function activateOwnedCosmeticRow(
     nowIso: string;
   },
 ): Promise<void> {
-  const catalogRow = await exec
-    .queryOne<{
+  let catalogRow: {
+    id: string;
+    slug: string;
+    name: string;
+    category: string;
+    primary_texture_url?: string | null;
+    bbmodel_json: string | null;
+  } | null = null;
+  try {
+    catalogRow = await exec.queryOne<{
       id: string;
       slug: string;
       name: string;
       category: string;
+      primary_texture_url: string | null;
       bbmodel_json: string | null;
     }>(
-      `SELECT id, slug, name, category, bbmodel_json FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
+      `SELECT id, slug, name, category, primary_texture_url,
+              CASE WHEN primary_texture_url IS NOT NULL THEN NULL ELSE bbmodel_json END AS bbmodel_json
+       FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
       [params.cosmeticKey],
-    )
-    .catch(() => null);
+    );
+  } catch {
+    catalogRow = await exec
+      .queryOne<{
+        id: string;
+        slug: string;
+        name: string;
+        category: string;
+        bbmodel_json: string | null;
+      }>(
+        `SELECT id, slug, name, category, bbmodel_json FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
+        [params.cosmeticKey],
+      )
+      .catch(() => null);
+  }
 
   const resolvedId = catalogRow?.id ?? params.cosmeticKey;
   const resolvedName = catalogRow?.name ?? params.cosmeticKey;
   const resolvedKind = catalogRow?.category ?? 'cosmetic';
-  let resolvedTextureUrl: string | null = null;
-  if (catalogRow?.bbmodel_json) {
+  let resolvedTextureUrl: string | null =
+    catalogRow?.primary_texture_url && /^https?:\/\//i.test(catalogRow.primary_texture_url)
+      ? catalogRow.primary_texture_url
+      : null;
+  if (!resolvedTextureUrl && catalogRow?.bbmodel_json) {
     try {
       const parsed = parseAndValidateBbmodel(catalogRow.bbmodel_json);
       if (parsed.ok) {

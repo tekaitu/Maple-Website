@@ -178,6 +178,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
     loading: boolean;
     error: string | null;
   } | null>(null);
+  const [activeAnimatedPreviewId, setActiveAnimatedPreviewId] = useState<string | null>(null);
   const discountState = getActiveShardsDiscount();
 
   const loadStoreData = useCallback(async () => {
@@ -185,7 +186,7 @@ export function StorePage({onExternalAction}: StorePageProps) {
       fetch('/api/v1/store/catalog', {credentials: 'include'})
         .then((res) => (res.ok ? (res.json() as Promise<StoreCatalogResponse>) : null))
         .catch(() => null),
-      fetch('/api/v1/store/cosmetics', {credentials: 'include'})
+      fetch('/api/v1/store/cosmetics?summary=true', {credentials: 'include'})
         .then((res) =>
           res.ok
             ? (res.json() as Promise<{
@@ -758,20 +759,53 @@ export function StorePage({onExternalAction}: StorePageProps) {
                 >
                   <div>
                     <div className="flex items-center justify-between gap-3">
-                      {(item.previewImageUrl ?? item.textureUrl) ? (
-                        <img
-                          src={item.previewImageUrl ?? item.textureUrl ?? ''}
-                          alt={item.name}
-                          className="h-11 w-11 rounded-xl border border-slate-900/10 bg-slate-100 object-contain p-1 dark:border-white/15 dark:bg-[#141416]"
-                        />
-                      ) : (
-                        <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#E25303]/20 bg-[#FFF3EC] text-[#E25303] dark:border-white/12 dark:bg-[#202024] dark:text-[#F09A5A]">
-                          <Sparkles className="h-5 w-5" aria-hidden="true" />
-                        </div>
-                      )}
-                      <span className="rounded-md border border-slate-900/10 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600 dark:border-white/12 dark:bg-[#141416] dark:text-[#D2CCC6]">
-                        .{item.modelFormat ?? 'bbmodel'}
-                      </span>
+                      {(() => {
+                        const isShowingAnimated =
+                          Boolean(item.isAnimated && item.animationSpriteUrl) &&
+                          activeAnimatedPreviewId === item.id;
+                        const imageSrc = isShowingAnimated
+                          ? item.animationSpriteUrl ?? ''
+                          : item.thumbnailUrl ?? item.previewImageUrl ?? item.textureUrl ?? '';
+                        if (imageSrc) {
+                          return (
+                            <img
+                              src={imageSrc}
+                              alt={item.name}
+                              loading="lazy"
+                              decoding="async"
+                              className="h-11 w-11 rounded-xl border border-slate-900/10 bg-slate-100 object-contain p-1 dark:border-white/15 dark:bg-[#141416]"
+                            />
+                          );
+                        }
+                        return (
+                          <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#E25303]/20 bg-[#FFF3EC] text-[#E25303] dark:border-white/12 dark:bg-[#202024] dark:text-[#F09A5A]">
+                            <Sparkles className="h-5 w-5" aria-hidden="true" />
+                          </div>
+                        );
+                      })()}
+                      <div className="flex items-center gap-1.5">
+                        {item.isAnimated && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveAnimatedPreviewId((prev) =>
+                                prev === item.id ? null : item.id,
+                              )
+                            }
+                            className="rounded-md border border-[#E25303]/25 bg-[#FFF3EC] px-2 py-0.5 text-[10px] font-semibold text-[#E25303] transition-colors hover:bg-[#FFE6D8] dark:border-[#F09A5A]/30 dark:bg-[#202024] dark:text-[#F09A5A]"
+                            title={
+                              activeAnimatedPreviewId === item.id
+                                ? 'Switch back to static thumbnail'
+                                : 'Load animated sprite preview'
+                            }
+                          >
+                            {activeAnimatedPreviewId === item.id ? 'Static' : 'Animated'}
+                          </button>
+                        )}
+                        <span className="rounded-md border border-slate-900/10 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600 dark:border-white/12 dark:bg-[#141416] dark:text-[#D2CCC6]">
+                          .{item.modelFormat ?? 'bbmodel'}
+                        </span>
+                      </div>
                     </div>
 
                     <p className="mt-4 text-xs font-medium text-[#E25303] dark:text-[#F09A5A]">

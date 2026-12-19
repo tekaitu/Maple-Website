@@ -7,7 +7,9 @@ import {
   archiveStoreCosmetic,
   createStoreCosmetic,
   deleteStoreCosmetic,
+  getStoreCosmeticStorageStats,
   listStoreCosmetics,
+  listStoreCosmeticSummaries,
   purchaseCosmeticBundleWithShards,
   purchaseStoreCosmeticWithShards,
   updateStoreCosmetic,
@@ -16,6 +18,8 @@ import {
 } from '../services/cosmeticsRepo.ts';
 import {listCosmeticBundles} from '../services/entitlementsRepo.ts';
 import {resolveAssetBaseUrl} from '../services/cosmeticAssets.ts';
+import {getSharedR2Client, type R2StorageClient} from '../services/r2Storage.ts';
+import type {CosmeticAnimationMetadataDto} from '../../shared/bbmodel.ts';
 import {
   bulkUpdateFeatureFlags,
   COSMETICS_SHOWCASE_FLAG_KEY,
@@ -33,15 +37,41 @@ function paramStr(value: string | string[] | undefined): string {
   return value ?? '';
 }
 
+function parseAnimationMetaInput(raw: unknown): CosmeticAnimationMetadataDto | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const frameWidth = Number(obj.frameWidth);
+  const frameHeight = Number(obj.frameHeight);
+  const frameCount = Number(obj.frameCount);
+  const frameTimeMs = Number(obj.frameTimeMs ?? 100);
+  if (!Number.isFinite(frameWidth) || !Number.isFinite(frameHeight) || !Number.isFinite(frameCount)) {
+    return undefined;
+  }
+  if (frameWidth <= 0 || frameHeight <= 0 || frameCount < 2) {
+    return undefined;
+  }
+  return {
+    frameWidth: Math.round(frameWidth),
+    frameHeight: Math.round(frameHeight),
+    frameCount: Math.round(frameCount),
+    frameTimeMs: Number.isFinite(frameTimeMs) && frameTimeMs >= 16 ? Math.round(frameTimeMs) : 100,
+    loop: obj.loop !== false,
+  };
+}
+
 export function registerCosmeticsRoutes(
   app: Express,
   deps: {
     config: ServerConfig;
     db: MapleDatabase;
     csrfMiddleware: (req: Request, res: Response, next: NextFunction) => void;
+    r2Client?: R2StorageClient;
   },
 ): void {
   const {config, db, csrfMiddleware} = deps;
+  const r2Client = deps.r2Client ?? getSharedR2Client(config);
 
   async function requireSession(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
     const rawToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
@@ -84,19 +114,24 @@ export function registerCosmeticsRoutes(
   });
 
   // Public storefront cosmetics endpoint (part of Store, controlled by Store · Cosmetics flag)
-  app.get('/api/v1/store/cosmetics', async (_req: Request, res: Response) => {
+  app.get('/api/v1/store/cosmetics', async (req: Request, res: Response) => {
     try {
       const cosmeticsEnabled = await isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY);
       if (!cosmeticsEnabled) {
+        res.setHeader('Cache-Control', 'public, max-age=30');
         res.json({cosmetics: [], bundles: [], enabled: false, betaEnabled: false});
         return;
       }
       const assetBaseUrl = resolveAssetBaseUrl(config);
+      const summaryOnly = req.query.summary === 'true' || req.query.summary === '1' || req.query.light === 'true';
       const [cosmetics, bundles] = await Promise.all([
-        listStoreCosmetics(db, {includeUnpublished: false, assetBaseUrl}),
+        summaryOnly
+          ? listStoreCosmeticSummaries(db, {assetBaseUrl})
+          : listStoreCosmetics(db, {includeUnpublished: false, assetBaseUrl}),
         listCosmeticBundles(db, {includeInactive: false}),
       ]);
-      res.json({cosmetics, bundles, enabled: true, betaEnabled: true});
+      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      res.json({cosmetics, bundles, enabled: true, betaEnabled: true, summary: summaryOnly});
     } catch (error) {
       console.error('Public store cosmetics error:', error);
       res.status(500).json({error: 'Unable to load cosmetics catalog.'});
@@ -339,6 +374,34 @@ export function registerCosmeticsRoutes(
     },
   );
 
+  // Staff Panel R2 storage status (non-secret booleans + counts)
+  app.get(
+    '/api/v1/staff/cosmetics/storage-status',
+    requireSession,
+    requireStaff,
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        const stats = await getStoreCosmeticStorageStats(db);
+        res.json({
+          r2Configured: Boolean(config.r2?.configured),
+          r2PublicDeliveryConfigured: Boolean(config.r2?.publicDeliveryConfigured),
+          publicBaseHost: (() => {
+            if (!config.r2?.publicBaseUrl) return null;
+            try {
+              return new URL(config.r2.publicBaseUrl).hostname;
+            } catch {
+              return null;
+            }
+          })(),
+          counts: stats,
+        });
+      } catch (error) {
+        console.error('Staff cosmetic storage status error:', error);
+        res.status(500).json({error: 'Unable to load storage status.'});
+      }
+    },
+  );
+
   app.post(
     '/api/v1/staff/cosmetics',
     csrfMiddleware,
@@ -366,19 +429,28 @@ export function registerCosmeticsRoutes(
               typeof body.previewImageData === 'string' || body.previewImageData === null
                 ? body.previewImageData
                 : undefined,
+            thumbnailImageData:
+              typeof body.thumbnailImageData === 'string' || body.thumbnailImageData === null
+                ? body.thumbnailImageData
+                : undefined,
+            animationMetadata: parseAnimationMetaInput(body.animationMetadata),
             compatibility:
               typeof body.compatibility === 'string' ? body.compatibility : '1.8.9 – 1.21.4+',
             tebexPackageId: typeof body.tebexPackageId === 'string' ? body.tebexPackageId : null,
             isPublished: body.isPublished !== false,
             sortOrder: body.sortOrder !== undefined ? Number(body.sortOrder) : 50,
             assetBaseUrl: resolveAssetBaseUrl(config),
+            r2Client,
           },
         );
         if (!result.ok) {
           res.status(result.status).json({error: result.error});
           return;
         }
-        res.status(201).json({cosmetic: result.cosmetic});
+        res.status(201).json({
+          cosmetic: result.cosmetic,
+          ...(result.assetWarnings ? {assetWarnings: result.assetWarnings} : {}),
+        });
       } catch (error) {
         console.error('Staff create cosmetic error:', error);
         res.status(500).json({error: 'Unable to upload cosmetic model.'});
@@ -423,6 +495,15 @@ export function registerCosmeticsRoutes(
                     typeof body.previewImageData === 'string' ? body.previewImageData : null,
                 }
               : {}),
+            ...(body.thumbnailImageData !== undefined
+              ? {
+                  thumbnailImageData:
+                    typeof body.thumbnailImageData === 'string' ? body.thumbnailImageData : null,
+                }
+              : {}),
+            ...(body.animationMetadata !== undefined
+              ? {animationMetadata: parseAnimationMetaInput(body.animationMetadata)}
+              : {}),
             ...(typeof body.compatibility === 'string'
               ? {compatibility: body.compatibility}
               : {}),
@@ -436,13 +517,17 @@ export function registerCosmeticsRoutes(
             ...(typeof body.isArchived === 'boolean' ? {isArchived: body.isArchived} : {}),
             ...(body.sortOrder !== undefined ? {sortOrder: Number(body.sortOrder)} : {}),
             assetBaseUrl: resolveAssetBaseUrl(config),
+            r2Client,
           },
         );
         if (!result.ok) {
           res.status(result.status).json({error: result.error});
           return;
         }
-        res.json({cosmetic: result.cosmetic});
+        res.json({
+          cosmetic: result.cosmetic,
+          ...(result.assetWarnings ? {assetWarnings: result.assetWarnings} : {}),
+        });
       } catch (error) {
         console.error('Staff update cosmetic error:', error);
         res.status(500).json({error: 'Unable to update store cosmetic.'});
@@ -464,12 +549,16 @@ export function registerCosmeticsRoutes(
           paramStr(req.params.id),
           archive,
           resolveAssetBaseUrl(config),
+          r2Client,
         );
         if (!result.ok) {
           res.status(result.status).json({error: result.error});
           return;
         }
-        res.json({cosmetic: result.cosmetic});
+        res.json({
+          cosmetic: result.cosmetic,
+          ...(result.assetWarnings ? {assetWarnings: result.assetWarnings} : {}),
+        });
       } catch (error) {
         console.error('Staff archive cosmetic error:', error);
         res.status(500).json({error: 'Unable to update cosmetic archive status.'});
@@ -488,6 +577,7 @@ export function registerCosmeticsRoutes(
           textureIndex?: unknown;
           name?: unknown;
           dataUri?: unknown;
+          animationMetadata?: unknown;
         };
         const result = await updateStoreCosmeticTexture(
           db,
@@ -498,14 +588,19 @@ export function registerCosmeticsRoutes(
               typeof body.textureIndex === 'number' ? body.textureIndex : undefined,
             name: typeof body.name === 'string' ? body.name : undefined,
             dataUri: typeof body.dataUri === 'string' ? body.dataUri : '',
+            animationMetadata: parseAnimationMetaInput(body.animationMetadata),
             assetBaseUrl: resolveAssetBaseUrl(config),
+            r2Client,
           },
         );
         if (!result.ok) {
           res.status(result.status).json({error: result.error});
           return;
         }
-        res.json({cosmetic: result.cosmetic});
+        res.json({
+          cosmetic: result.cosmetic,
+          ...(result.assetWarnings ? {assetWarnings: result.assetWarnings} : {}),
+        });
       } catch (error) {
         console.error('Staff update cosmetic texture error:', error);
         res.status(500).json({error: 'Unable to update cosmetic texture.'});
@@ -520,24 +615,65 @@ export function registerCosmeticsRoutes(
     requireStaff,
     async (req: AuthedRequest, res: Response) => {
       try {
-        const body = (req.body ?? {}) as {dataUri?: unknown};
+        const body = (req.body ?? {}) as {dataUri?: unknown; thumbnailDataUri?: unknown};
         const result = await updateStoreCosmeticPreviewImage(
           db,
           {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
           paramStr(req.params.id),
           {
             dataUri: typeof body.dataUri === 'string' ? body.dataUri : null,
+            thumbnailDataUri:
+              typeof body.thumbnailDataUri === 'string' || body.thumbnailDataUri === null
+                ? body.thumbnailDataUri
+                : undefined,
             assetBaseUrl: resolveAssetBaseUrl(config),
+            r2Client,
           },
         );
         if (!result.ok) {
           res.status(result.status).json({error: result.error});
           return;
         }
-        res.json({cosmetic: result.cosmetic});
+        res.json({
+          cosmetic: result.cosmetic,
+          ...(result.assetWarnings ? {assetWarnings: result.assetWarnings} : {}),
+        });
       } catch (error) {
         console.error('Staff update cosmetic preview error:', error);
         res.status(500).json({error: 'Unable to update cosmetic preview image.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/cosmetics/:id/thumbnail',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {dataUri?: unknown};
+        const result = await updateStoreCosmetic(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          paramStr(req.params.id),
+          {
+            thumbnailImageData: typeof body.dataUri === 'string' ? body.dataUri : null,
+            assetBaseUrl: resolveAssetBaseUrl(config),
+            r2Client,
+          },
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({
+          cosmetic: result.cosmetic,
+          ...(result.assetWarnings ? {assetWarnings: result.assetWarnings} : {}),
+        });
+      } catch (error) {
+        console.error('Staff update cosmetic thumbnail error:', error);
+        res.status(500).json({error: 'Unable to update cosmetic thumbnail.'});
       }
     },
   );
@@ -553,6 +689,7 @@ export function registerCosmeticsRoutes(
           db,
           {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
           paramStr(req.params.id),
+          r2Client,
         );
         if (!result.ok) {
           res.status(result.status).json({error: result.error});

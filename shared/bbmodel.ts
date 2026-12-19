@@ -113,6 +113,16 @@ export interface BbmodelSummary {
 export const SUPPORTED_COSMETIC_MODEL_FORMATS = ['bbmodel'] as const;
 export type SupportedCosmeticModelFormat = (typeof SUPPORTED_COSMETIC_MODEL_FORMATS)[number];
 
+export type CosmeticStorageBackend = 'database' | 'r2' | 'hybrid';
+
+export interface CosmeticAnimationMetadataDto {
+  frameWidth: number;
+  frameHeight: number;
+  frameCount: number;
+  frameTimeMs: number;
+  loop?: boolean;
+}
+
 export interface CosmeticTextureAssetDto {
   index: number;
   id: string;
@@ -121,6 +131,8 @@ export interface CosmeticTextureAssetDto {
   byteLength: number;
   sha256: string;
   url: string;
+  storageKey?: string | null;
+  animated?: boolean;
   width: number | null;
   height: number | null;
 }
@@ -157,6 +169,15 @@ export interface StoreCosmeticDto {
   archivedAtIso?: string | null;
   previewImageUrl?: string | null;
   previewUrl?: string | null;
+  thumbnailUrl?: string | null;
+  thumbnailSha256?: string | null;
+  isAnimated?: boolean;
+  animationSpriteUrl?: string | null;
+  animationSpriteSha256?: string | null;
+  animationMetadata?: CosmeticAnimationMetadataDto | null;
+  storageBackend?: CosmeticStorageBackend;
+  modelStorageKey?: string | null;
+  r2SyncedAtIso?: string | null;
   sortOrder: number;
   modelFormat?: SupportedCosmeticModelFormat;
   assetVersion?: string;

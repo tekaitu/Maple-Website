@@ -11,6 +11,7 @@
     "test": "tsx --test tests/*.test.ts",
     "db:audit": "tsx scripts/audit-and-backup-migration.ts --backup",
     "db:reconcile": "tsx scripts/audit-and-backup-migration.ts --reconcile --backfill",
+    "r2:migrate": "tsx scripts/migrate-cosmetics-to-r2.ts",
     "discord:register": "tsx scripts/register-discord-commands.ts",
     "preview": "vite preview --port=3000 --host=0.0.0.0"
   },

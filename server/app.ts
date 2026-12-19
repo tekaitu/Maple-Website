@@ -27,6 +27,7 @@ import {registerTebexRoutes} from './routes/tebexRoutes.ts';
 import type {TebexRawBodyRequest} from './routes/tebexRoutes.ts';
 import type {SupportMailerDispatchHooks} from './services/supportRepo.ts';
 import {ensureSupportSeeded} from './services/supportSeed.ts';
+import {createR2StorageClient, getSharedR2Client, type R2StorageClient} from './services/r2Storage.ts';
 import {createCsrfMiddleware} from './utils/cookies.ts';
 
 const DISCORD_VERIFICATION_CONTENT = 'dh=9dc6d0cd77a0ba36c47fbdc48430e43b1f023e72';
@@ -41,6 +42,8 @@ export interface CreateMapleApiOptions {
   discordFetch?: typeof fetch;
   tebexFetch?: typeof fetch;
   minecraftFetch?: typeof fetch;
+  r2Fetch?: typeof fetch;
+  r2Client?: R2StorageClient;
 }
 
 const LOCAL_DEV_PG_FALLBACK_CODES = new Set([
@@ -165,7 +168,7 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     if (req.path === '/api/v1/client/punishments') return true;
     if (/^\/api\/v1\/staff\/punishments\/[^/]+\/evidences$/.test(req.path)) return true;
     if (req.path === '/api/v1/staff/cosmetics') return true;
-    if (/^\/api\/v1\/staff\/cosmetics\/[^/]+(\/(archive|texture|preview))?$/.test(req.path)) return true;
+    if (/^\/api\/v1\/staff\/cosmetics\/[^/]+(\/(archive|texture|preview|thumbnail))?$/.test(req.path)) return true;
     if (req.path === '/api/v1/staff/badges/catalog') return true;
     return false;
   };
@@ -198,8 +201,16 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
       emailDeliveryConfigured: config.email.configured,
       tebexCheckoutConfigured: config.tebex.configured,
       tebexWebhookConfigured: config.tebex.webhookConfigured,
+      r2StorageConfigured: Boolean(config.r2?.configured),
+      r2PublicDeliveryConfigured: Boolean(config.r2?.publicDeliveryConfigured),
     });
   });
+
+  const r2Client =
+    options.r2Client ??
+    (options.r2Fetch
+      ? createR2StorageClient(config.r2, {fetchImpl: options.r2Fetch})
+      : getSharedR2Client(config));
 
   const csrfMiddleware = createCsrfMiddleware(config);
   registerAuthAndAccountRoutes(app, {
@@ -251,12 +262,14 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     config,
     db,
     csrfMiddleware,
+    r2Client,
   });
   registerClientPlatformRoutes(app, {
     config,
     db,
     csrfMiddleware,
     minecraftFetch: options.minecraftFetch,
+    r2Client,
   });
   registerRolesRoutes(app, {
     config,

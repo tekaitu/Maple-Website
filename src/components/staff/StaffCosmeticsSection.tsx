@@ -68,6 +68,11 @@ export function StaffCosmeticsSection({
   const [sortOrderInput, setSortOrderInput] = useState('50');
   const [isPublishedInput, setIsPublishedInput] = useState(true);
   const [previewDataInput, setPreviewDataInput] = useState<string | null>(null);
+  const [thumbnailDataInput, setThumbnailDataInput] = useState<string | null>(null);
+  const [animFrameWidthInput, setAnimFrameWidthInput] = useState('');
+  const [animFrameHeightInput, setAnimFrameHeightInput] = useState('');
+  const [animFrameCountInput, setAnimFrameCountInput] = useState('');
+  const [animFrameTimeMsInput, setAnimFrameTimeMsInput] = useState('100');
 
   const [bbmodelFilename, setBbmodelFilename] = useState('');
   const [parsedModel, setParsedModel] = useState<NormalizedBbmodel | null>(null);
@@ -122,6 +127,11 @@ export function StaffCosmeticsSection({
     setSortOrderInput('50');
     setIsPublishedInput(true);
     setPreviewDataInput(null);
+    setThumbnailDataInput(null);
+    setAnimFrameWidthInput('');
+    setAnimFrameHeightInput('');
+    setAnimFrameCountInput('');
+    setAnimFrameTimeMsInput('100');
     setBbmodelFilename('');
     setParsedModel(null);
     setModelSummary(null);
@@ -142,6 +152,19 @@ export function StaffCosmeticsSection({
     setSortOrderInput(String(cosmetic.sortOrder));
     setIsPublishedInput(cosmetic.isPublished);
     setPreviewDataInput(null);
+    setThumbnailDataInput(null);
+    setAnimFrameWidthInput(
+      cosmetic.animationMetadata ? String(cosmetic.animationMetadata.frameWidth) : '',
+    );
+    setAnimFrameHeightInput(
+      cosmetic.animationMetadata ? String(cosmetic.animationMetadata.frameHeight) : '',
+    );
+    setAnimFrameCountInput(
+      cosmetic.animationMetadata ? String(cosmetic.animationMetadata.frameCount) : '',
+    );
+    setAnimFrameTimeMsInput(
+      cosmetic.animationMetadata ? String(cosmetic.animationMetadata.frameTimeMs) : '100',
+    );
     setBbmodelFilename(cosmetic.bbmodelFilename);
     const recheck = parseAndValidateBbmodel(cosmetic.bbmodel);
     if (recheck.ok) {
@@ -224,27 +247,62 @@ export function StaffCosmeticsSection({
       if (previewDataInput) {
         payload.previewImageData = previewDataInput;
       }
+      if (thumbnailDataInput) {
+        payload.thumbnailImageData = thumbnailDataInput;
+      }
+      const fw = Number(animFrameWidthInput);
+      const fh = Number(animFrameHeightInput);
+      const fc = Number(animFrameCountInput);
+      const ft = Number(animFrameTimeMsInput);
+      if (
+        animFrameWidthInput.trim() &&
+        animFrameHeightInput.trim() &&
+        animFrameCountInput.trim() &&
+        Number.isFinite(fw) &&
+        Number.isFinite(fh) &&
+        Number.isFinite(fc) &&
+        fw > 0 &&
+        fh > 0 &&
+        fc >= 2
+      ) {
+        payload.animationMetadata = {
+          frameWidth: Math.round(fw),
+          frameHeight: Math.round(fh),
+          frameCount: Math.round(fc),
+          frameTimeMs: Number.isFinite(ft) && ft >= 16 ? Math.round(ft) : 100,
+          loop: true,
+        };
+      }
 
       const url = editingId
         ? `/api/v1/staff/cosmetics/${encodeURIComponent(editingId)}`
         : '/api/v1/staff/cosmetics';
       const method = editingId ? 'PATCH' : 'POST';
 
-      const res = await mapleApiRequest<{cosmetic?: StoreCosmeticDto}>(url, {
-        method,
-        body: JSON.stringify(payload),
-      });
+      const res = await mapleApiRequest<{cosmetic?: StoreCosmeticDto; assetWarnings?: string[]}>(
+        url,
+        {
+          method,
+          body: JSON.stringify(payload),
+        },
+      );
 
       if (!res.ok || !res.data.cosmetic) {
         onFeedback({ok: false, text: res.data.error ?? 'Could not save .bbmodel cosmetic.'});
         return;
       }
 
+      const warningNote =
+        res.data.assetWarnings && res.data.assetWarnings.length > 0
+          ? ` (Note: ${res.data.assetWarnings[0]})`
+          : '';
       onFeedback({
         ok: true,
-        text: editingId
-          ? `Updated ${res.data.cosmetic.name} in the Store.`
-          : `Uploaded & published ${res.data.cosmetic.name} (.bbmodel) to the Store.`,
+        text:
+          (editingId
+            ? `Updated ${res.data.cosmetic.name} in the Store.`
+            : `Uploaded & published ${res.data.cosmetic.name} (.bbmodel) to the Store.`) +
+          warningNote,
       });
       resetForm();
       setShowForm(false);
@@ -641,14 +699,31 @@ export function StaffCosmeticsSection({
 
               <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]">
                 <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{previewDataInput ? 'Preview Selected' : 'Store Thumbnail'}</span>
+                <span>{previewDataInput ? 'Preview Selected' : 'Preview Image'}</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      void readImageFileAsDataUri(file).then(setPreviewDataInput);
+                    }
+                    e.target.value = '';
+                  }}
+                  className="sr-only"
+                />
+              </label>
+
+              <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]">
+                <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{thumbnailDataInput ? 'Thumbnail Selected' : 'Store Thumbnail'}</span>
                 <input
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (file) {
-                      void readImageFileAsDataUri(file).then(setPreviewDataInput);
+                      void readImageFileAsDataUri(file).then(setThumbnailDataInput);
                     }
                     e.target.value = '';
                   }}
@@ -788,6 +863,61 @@ export function StaffCosmeticsSection({
               />
             </div>
 
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div>
+                <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
+                  Frame W (px)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={animFrameWidthInput}
+                  onChange={(e) => setAnimFrameWidthInput(e.target.value)}
+                  placeholder="64"
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
+                  Frame H (px)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={animFrameHeightInput}
+                  onChange={(e) => setAnimFrameHeightInput(e.target.value)}
+                  placeholder="32"
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
+                  Frames
+                </label>
+                <input
+                  type="number"
+                  min={2}
+                  value={animFrameCountInput}
+                  onChange={(e) => setAnimFrameCountInput(e.target.value)}
+                  placeholder="Optional"
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
+                  Frame ms
+                </label>
+                <input
+                  type="number"
+                  min={16}
+                  value={animFrameTimeMsInput}
+                  onChange={(e) => setAnimFrameTimeMsInput(e.target.value)}
+                  placeholder="100"
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                />
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
                 <input
@@ -859,6 +989,28 @@ export function StaffCosmeticsSection({
                       <span>Draft</span>
                     )}
                   </span>
+                  <div className="absolute top-2.5 left-2.5 flex items-center gap-1">
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase ${
+                        cos.storageBackend === 'r2'
+                          ? 'bg-sky-600 text-white'
+                          : cos.storageBackend === 'hybrid'
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-slate-900/75 text-white'
+                      }`}
+                    >
+                      {cos.storageBackend === 'r2'
+                        ? 'R2'
+                        : cos.storageBackend === 'hybrid'
+                          ? 'Hybrid'
+                          : 'DB'}
+                    </span>
+                    {cos.isAnimated && (
+                      <span className="rounded-md bg-[#E25303] px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
+                        Animated
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="p-4">

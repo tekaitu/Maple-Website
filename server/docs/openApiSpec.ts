@@ -1003,6 +1003,46 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           },
         },
       },
+      '/api/v1/client/cosmetics/{id}/thumbnail': {
+        get: {
+          tags: ['Client Cosmetics & Badges'],
+          summary: 'Download lightweight static cosmetic thumbnail image (R2-backed with DB fallback)',
+          security: [{BearerAuth: []}, {CookieAuth: []}, {}],
+          parameters: [
+            {name: 'id', in: 'path', required: true, schema: {type: 'string'}},
+            {name: 'v', in: 'query', required: false, schema: {type: 'string'}},
+            {name: 'redirect', in: 'query', required: false, schema: {type: 'string'}},
+          ],
+          responses: {
+            '200': {description: 'Binary image stream (PNG/WebP/JPEG)'},
+            '302': {description: 'Redirect to immutable R2 CDN asset URL when redirect=1'},
+            '304': {description: 'Not Modified'},
+            '401': errorResponse('Authentication required for unpublished cosmetic thumbnail'),
+            '403': errorResponse('Cosmetic ownership verification required'),
+            '404': errorResponse('Cosmetic thumbnail not found'),
+          },
+        },
+      },
+      '/api/v1/client/cosmetics/{id}/sprite': {
+        get: {
+          tags: ['Client Cosmetics & Badges'],
+          summary: 'Download animated cosmetic sprite sheet lazily on demand (R2-backed with DB fallback)',
+          security: [{BearerAuth: []}, {CookieAuth: []}, {}],
+          parameters: [
+            {name: 'id', in: 'path', required: true, schema: {type: 'string'}},
+            {name: 'v', in: 'query', required: false, schema: {type: 'string'}},
+            {name: 'redirect', in: 'query', required: false, schema: {type: 'string'}},
+          ],
+          responses: {
+            '200': {description: 'Binary sprite sheet image stream (PNG/GIF/WebP)'},
+            '302': {description: 'Redirect to immutable R2 CDN asset URL when redirect=1'},
+            '304': {description: 'Not Modified'},
+            '401': errorResponse('Authentication required for unpublished cosmetic sprite'),
+            '403': errorResponse('Cosmetic ownership verification required'),
+            '404': errorResponse('Cosmetic animation sprite not found'),
+          },
+        },
+      },
       '/api/v1/client/cosmetics/refresh': {
         post: {
           tags: ['Client Cosmetics & Badges'],
@@ -1952,6 +1992,14 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           responses: {'200': {description: 'Cosmetic texture updated'}},
         },
       },
+      '/api/v1/staff/cosmetics/storage-status': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Return non-secret Cloudflare R2 configuration status and cosmetic storage backend counts (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          responses: {'200': {description: 'R2 storage status and counts'}},
+        },
+      },
       '/api/v1/staff/cosmetics/{id}/preview': {
         post: {
           tags: ['Website & Store Authority'],
@@ -1959,6 +2007,15 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           security: [{CookieAuth: []}],
           parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
           responses: {'200': {description: 'Cosmetic preview image updated'}},
+        },
+      },
+      '/api/v1/staff/cosmetics/{id}/thumbnail': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Upload or clear a dedicated lightweight store card thumbnail for a cosmetic (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Cosmetic thumbnail updated'}},
         },
       },
       '/api/v1/staff/cosmetic-bundles': {
