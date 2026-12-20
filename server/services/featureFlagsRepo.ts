@@ -94,7 +94,26 @@ function mapFeatureFlagRow(row: FeatureFlagRow): PlatformFeatureFlagDto {
   };
 }
 
-export async function listFeatureFlags(db: MapleDatabase): Promise<PlatformFeatureFlagDto[]> {
+const FEATURE_FLAGS_CACHE_TTL_MS = 30_000;
+const featureFlagsCacheByDb = new WeakMap<
+  object,
+  {expiresAt: number; items: PlatformFeatureFlagDto[]}
+>();
+
+export function invalidateFeatureFlagsCache(db?: object): void {
+  if (db) featureFlagsCacheByDb.delete(db);
+}
+
+export async function listFeatureFlags(
+  db: MapleDatabase,
+  options: {bypassCache?: boolean} = {},
+): Promise<PlatformFeatureFlagDto[]> {
+  if (!options.bypassCache) {
+    const cached = featureFlagsCacheByDb.get(db);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.items;
+    }
+  }
   const rows = await db.queryAll<FeatureFlagRow>(
     `SELECT key, label, description, button_label, target_path, kind, sort_order,
             is_beta, is_enabled, is_system, updated_by_user_id, updated_by_handle,
@@ -102,7 +121,12 @@ export async function listFeatureFlags(db: MapleDatabase): Promise<PlatformFeatu
      FROM platform_feature_flags
      ORDER BY sort_order ASC, is_system DESC, created_at ASC`,
   );
-  return rows.map(mapFeatureFlagRow);
+  const items = rows.map(mapFeatureFlagRow);
+  featureFlagsCacheByDb.set(db, {
+    expiresAt: Date.now() + FEATURE_FLAGS_CACHE_TTL_MS,
+    items,
+  });
+  return items;
 }
 
 export async function getPublicFeatureState(db: MapleDatabase): Promise<{
@@ -127,11 +151,14 @@ export async function getPublicFeatureState(db: MapleDatabase): Promise<{
 export async function isFeatureEnabled(db: MapleDatabase, key: string): Promise<boolean> {
   const cleanKey = key.trim();
   if (!cleanKey) return false;
-  const row = await db.queryOne<{is_enabled: number | boolean}>(
-    `SELECT is_enabled FROM platform_feature_flags WHERE key = $1 LIMIT 1`,
-    [cleanKey],
-  );
-  return row ? toBool(row.is_enabled) : false;
+  const cached = featureFlagsCacheByDb.get(db);
+  if (cached && cached.expiresAt > Date.now()) {
+    const hit = cached.items.find((f) => f.key === cleanKey);
+    return hit ? hit.isEnabled : false;
+  }
+  const all = await listFeatureFlags(db);
+  const found = all.find((f) => f.key === cleanKey);
+  return found ? found.isEnabled : false;
 }
 
 export async function createFeatureFlag(
@@ -208,6 +235,7 @@ export async function createFeatureFlag(
     ],
   );
 
+  invalidateFeatureFlagsCache(db);
   const created = await db.queryOne<FeatureFlagRow>(
     `SELECT * FROM platform_feature_flags WHERE key = $1 LIMIT 1`,
     [derivedKey],
@@ -306,6 +334,7 @@ export async function updateFeatureFlag(
     ],
   );
 
+  invalidateFeatureFlagsCache(db);
   const updated = await db.queryOne<FeatureFlagRow>(
     `SELECT * FROM platform_feature_flags WHERE key = $1 LIMIT 1`,
     [cleanKey],
@@ -351,7 +380,8 @@ export async function bulkUpdateFeatureFlags(
     }
   });
 
-  const updated = await listFeatureFlags(db);
+  invalidateFeatureFlagsCache(db);
+  const updated = await listFeatureFlags(db, {bypassCache: true});
   return {ok: true, updated: updated.filter((f) => cleanKeys.includes(f.key))};
 }
 
@@ -372,5 +402,6 @@ export async function deleteFeatureFlag(
     return {ok: false, status: 403, error: 'System feature flags cannot be deleted.'};
   }
   await db.execute(`DELETE FROM platform_feature_flags WHERE key = $1`, [cleanKey]);
+  invalidateFeatureFlagsCache(db);
   return {ok: true};
 }

@@ -239,10 +239,31 @@ async function resolveDynamicProductAndPackage(
   return null;
 }
 
+const TEBEX_MAPPINGS_CACHE_TTL_MS = 30_000;
+const tebexMappingsCacheByDb = new WeakMap<
+  object,
+  Map<string, {expiresAt: number; mappings: Record<string, string>}>
+>();
+
+export function invalidateTebexPackageMappingsCache(db?: object): void {
+  if (db) tebexMappingsCacheByDb.delete(db);
+}
+
 export async function resolveEffectivePackageMappings(
   exec: SqlExecutor,
   config: ServerConfig,
 ): Promise<Record<string, string>> {
+  const sig = JSON.stringify(config.tebex.packageMappings ?? {});
+  let dbMap = tebexMappingsCacheByDb.get(exec);
+  if (!dbMap) {
+    dbMap = new Map();
+    tebexMappingsCacheByDb.set(exec, dbMap);
+  }
+  const cached = dbMap.get(sig);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.mappings;
+  }
+
   const merged: Record<string, string> = {};
   for (const [productId, pkgId] of Object.entries(config.tebex.packageMappings)) {
     if (!PREVIEW_ONLY_COSMETIC_IDS.has(productId) && isValidPackageId(pkgId)) {
@@ -306,6 +327,10 @@ export async function resolveEffectivePackageMappings(
     }
   }
 
+  dbMap.set(sig, {
+    expiresAt: Date.now() + TEBEX_MAPPINGS_CACHE_TTL_MS,
+    mappings: merged,
+  });
   return merged;
 }
 

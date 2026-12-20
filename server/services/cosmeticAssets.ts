@@ -156,10 +156,13 @@ const TEXTURE_DATA_URI_RE =
 // Lightweight short-TTL in-process cache for catalog asset metadata maps.
 // Eliminates repeated full-table BBModel reads/parses on /auth/me, launcher snapshots, and mod lookups.
 const ASSET_MAP_CACHE_TTL_MS = 30_000;
-const assetMapCache = new Map<string, {expiresAt: number; map: Map<string, CosmeticAssetMetadataDto>}>();
+const assetMapCacheByDb = new WeakMap<
+  object,
+  Map<string, {expiresAt: number; map: Map<string, CosmeticAssetMetadataDto>}>
+>();
 
-export function invalidateCosmeticAssetCache(): void {
-  assetMapCache.clear();
+export function invalidateCosmeticAssetCache(db?: object): void {
+  if (db) assetMapCacheByDb.delete(db);
 }
 
 export function hasValidImageMagicBytes(buffer: Buffer, contentType: string): boolean {
@@ -1199,7 +1202,12 @@ export async function resolveCatalogCosmeticAssetMap(
   assetBaseUrl = '',
 ): Promise<Map<string, CosmeticAssetMetadataDto>> {
   const cacheKey = assetBaseUrl.trim().replace(/\/+$/, '');
-  const cached = assetMapCache.get(cacheKey);
+  let dbAssetMap = assetMapCacheByDb.get(db);
+  if (!dbAssetMap) {
+    dbAssetMap = new Map();
+    assetMapCacheByDb.set(db, dbAssetMap);
+  }
+  const cached = dbAssetMap.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.map;
   }
@@ -1284,7 +1292,7 @@ export async function resolveCatalogCosmeticAssetMap(
     }
   }
 
-  assetMapCache.set(cacheKey, {
+  dbAssetMap.set(cacheKey, {
     expiresAt: Date.now() + ASSET_MAP_CACHE_TTL_MS,
     map: out,
   });

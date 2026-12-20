@@ -279,6 +279,16 @@ function mapBadgeCatalogRow(row: RawBadgeCatalogRow, assetBaseUrl = ''): BadgeCa
   };
 }
 
+const BADGE_CATALOG_CACHE_TTL_MS = 30_000;
+const badgeCatalogCacheByDb = new WeakMap<
+  object,
+  Map<string, {expiresAt: number; items: BadgeCatalogDto[]}>
+>();
+
+export function invalidateBadgeCatalogCache(db?: object): void {
+  if (db) badgeCatalogCacheByDb.delete(db);
+}
+
 export async function listBadgeCatalog(
   db: SqlExecutor,
   options: {
@@ -288,19 +298,41 @@ export async function listBadgeCatalog(
     assetBaseUrl?: string;
   } = {},
 ): Promise<BadgeCatalogDto[]> {
+  const isPublicCacheable =
+    !options.includeInactive && !options.includeArchived && !options.includeUnpublished;
+  const cacheKey = (options.assetBaseUrl ?? '').trim().replace(/\/+$/, '');
+  let dbMap: Map<string, {expiresAt: number; items: BadgeCatalogDto[]}> | undefined;
+  if (isPublicCacheable) {
+    dbMap = badgeCatalogCacheByDb.get(db);
+    if (!dbMap) {
+      dbMap = new Map();
+      badgeCatalogCacheByDb.set(db, dbMap);
+    }
+    const cached = dbMap.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.items;
+    }
+  }
   const rows = await db.queryAll<RawBadgeCatalogRow>(
     `SELECT bc.*, ps.name AS associated_partner_name
      FROM maple_badge_catalog bc
      LEFT JOIN partner_servers ps ON ps.id = bc.associated_partner_id
      ORDER BY bc.priority ASC, bc.name ASC`,
   );
-  const mapped = rows.map((row) => mapBadgeCatalogRow(row, options.assetBaseUrl ?? ''));
-  return mapped.filter((b) => {
+  const mapped = rows.map((row) => mapBadgeCatalogRow(row, cacheKey));
+  const filtered = mapped.filter((b) => {
     if (!options.includeArchived && b.isArchived) return false;
     if (!options.includeInactive && !b.isActive) return false;
     if (!options.includeUnpublished && !b.isPublished) return false;
     return true;
   });
+  if (isPublicCacheable && dbMap) {
+    dbMap.set(cacheKey, {
+      expiresAt: Date.now() + BADGE_CATALOG_CACHE_TTL_MS,
+      items: filtered,
+    });
+  }
+  return filtered;
 }
 
 export async function getBadgeById(
@@ -620,6 +652,7 @@ export async function upsertBadgeCatalogItem(
     ],
   );
 
+  invalidateBadgeCatalogCache(db);
   const saved = await getBadgeById(db, id);
   return {ok: true, badge: saved!};
 }
@@ -668,6 +701,7 @@ export async function setBadgePublishedState(
      WHERE id = $3`,
     [publish ? 1 : 0, nowIso, existing.id],
   );
+  invalidateBadgeCatalogCache(db);
   const updated = await getBadgeById(db, existing.id);
   return {ok: true, badge: updated!};
 }
@@ -692,6 +726,7 @@ export async function archiveBadgeCatalogItem(
      WHERE id = $4`,
     [archive ? 1 : 0, archive ? nowIso : null, nowIso, existing.id],
   );
+  invalidateBadgeCatalogCache(db);
   const updated = await getBadgeById(db, existing.id);
   return {ok: true, badge: updated!};
 }

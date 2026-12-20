@@ -53,23 +53,25 @@ async function fetchPngAsDataUrl(url: string, timeoutMs = 5000): Promise<string 
   }
 }
 
-export async function resolveMojangSkin(username: string): Promise<ResolvedMinecraftSkin> {
-  const cleanName = username.trim().replace(/[^a-zA-Z0-9_]/g, '');
-  if (!cleanName || cleanName.length > 16) {
-    throw new Error('Invalid Minecraft username');
-  }
+export function normalizeSkinUuid(raw: string): string | null {
+  const cleaned = raw.trim().toLowerCase().replace(/-/g, '');
+  if (!/^[0-9a-f]{32}$/.test(cleaned)) return null;
+  return cleaned;
+}
 
-  const profileRes = await fetch(
-    `https://api.mojang.com/users/profiles/minecraft/${encodeURIComponent(cleanName)}`,
-    {signal: AbortSignal.timeout(6000)},
-  );
-  if (!profileRes.ok) {
-    throw new Error(`Mojang profile lookup failed (${profileRes.status})`);
+export async function resolveMojangSkinByUuid(
+  uuid: string,
+  options: {includeCape?: boolean; fetchImpl?: typeof fetch} = {},
+): Promise<ResolvedMinecraftSkin> {
+  const cleanUuid = normalizeSkinUuid(uuid);
+  if (!cleanUuid) {
+    throw new Error('Invalid Minecraft UUID');
   }
+  const fetchFn = options.fetchImpl ?? fetch;
+  const includeCape = options.includeCape !== false;
 
-  const profile = (await profileRes.json()) as MojangProfileResponse;
-  const sessionRes = await fetch(
-    `https://sessionserver.mojang.com/session/minecraft/profile/${encodeURIComponent(profile.id)}`,
+  const sessionRes = await fetchFn(
+    `https://sessionserver.mojang.com/session/minecraft/profile/${encodeURIComponent(cleanUuid)}`,
     {signal: AbortSignal.timeout(6000)},
   );
   if (!sessionRes.ok) {
@@ -91,13 +93,17 @@ export async function resolveMojangSkin(username: string): Promise<ResolvedMinec
   }
 
   const httpsSkinUrl = rawSkinUrl.replace(/^http:\/\//i, 'https://');
-  const rawCapeUrl = decoded.textures?.CAPE?.url?.replace(/^http:\/\//i, 'https://') ?? null;
+  const rawCapeUrl = includeCape
+    ? (decoded.textures?.CAPE?.url?.replace(/^http:\/\//i, 'https://') ?? null)
+    : null;
 
   const [skinDataUrl, capeDataUrl] = await Promise.all([
     fetchPngAsDataUrl(httpsSkinUrl, 6000),
-    rawCapeUrl
-      ? fetchPngAsDataUrl(rawCapeUrl, 4500)
-      : fetchPngAsDataUrl(`http://s.optifine.net/capes/${encodeURIComponent(profile.name)}.png`, 2200),
+    includeCape
+      ? rawCapeUrl
+        ? fetchPngAsDataUrl(rawCapeUrl, 4500)
+        : fetchPngAsDataUrl(`http://s.optifine.net/capes/${encodeURIComponent(session.name)}.png`, 2200)
+      : Promise.resolve(null),
   ]);
 
   if (!skinDataUrl) {
@@ -107,8 +113,8 @@ export async function resolveMojangSkin(username: string): Promise<ResolvedMinec
   const variant = decoded.textures?.SKIN?.metadata?.model === 'slim' ? 'slim' : 'classic';
 
   return {
-    username: profile.name,
-    uuid: profile.id,
+    username: session.name,
+    uuid: session.id,
     variant,
     textureUrl: httpsSkinUrl,
     dataUrl: skinDataUrl,
@@ -116,20 +122,53 @@ export async function resolveMojangSkin(username: string): Promise<ResolvedMinec
   };
 }
 
+export async function resolveMojangSkin(
+  username: string,
+  options: {includeCape?: boolean; fetchImpl?: typeof fetch} = {},
+): Promise<ResolvedMinecraftSkin> {
+  const cleanName = username.trim().replace(/[^a-zA-Z0-9_]/g, '');
+  if (!cleanName || cleanName.length > 16) {
+    throw new Error('Invalid Minecraft username');
+  }
+  const fetchFn = options.fetchImpl ?? fetch;
+
+  const profileRes = await fetchFn(
+    `https://api.mojang.com/users/profiles/minecraft/${encodeURIComponent(cleanName)}`,
+    {signal: AbortSignal.timeout(6000)},
+  );
+  if (!profileRes.ok) {
+    throw new Error(`Mojang profile lookup failed (${profileRes.status})`);
+  }
+
+  const profile = (await profileRes.json()) as MojangProfileResponse;
+  return resolveMojangSkinByUuid(profile.id, options);
+}
+
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://localhost');
-  const username = url.searchParams.get('username') ?? 'ovily';
+  const rawUuid = url.searchParams.get('uuid')?.trim() ?? '';
+  const rawUsername = url.searchParams.get('username')?.trim() ?? '';
+  const includeCapeParam = url.searchParams.get('includeCape');
+  const includeCape = includeCapeParam !== '0' && includeCapeParam !== 'false';
 
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Access-Control-Allow-Origin', '*');
 
+  if (!rawUuid && !rawUsername) {
+    res.statusCode = 400;
+    res.end(JSON.stringify({error: 'Provide a valid uuid or username query parameter.'}));
+    return;
+  }
+
   try {
-    const result = await resolveMojangSkin(username);
-    res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=120');
+    const result = rawUuid
+      ? await resolveMojangSkinByUuid(rawUuid, {includeCape})
+      : await resolveMojangSkin(rawUsername, {includeCape});
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600, stale-while-revalidate=600');
     res.statusCode = 200;
     res.end(JSON.stringify(result));
   } catch (error) {
-    res.statusCode = 404;
+    res.statusCode = rawUuid && !normalizeSkinUuid(rawUuid) ? 400 : 404;
     res.end(
       JSON.stringify({
         error: error instanceof Error ? error.message : 'Unable to resolve skin',

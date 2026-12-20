@@ -203,6 +203,7 @@ interface SessionJoinRow extends Record<string, unknown> {
   user_id: string;
   expires_at: string;
   revoked_at: string | null;
+  last_seen_at?: string | null;
 }
 
 interface OAuthStateRow extends Record<string, unknown> {
@@ -402,102 +403,99 @@ export async function getAccountViewByUserId(
   userId: string,
   options: {assetBaseUrl?: string} = {},
 ): Promise<AccountView | null> {
-  const user = await exec.queryOne<UserRow>(
-    `SELECT id, handle, handle_lower, primary_email, primary_email_lower, email_verified,
-            maple_account_completed, maple_account_completed_at,
-            role, account_status, beta_access, maple_plus, maple_plus_plan_id, maple_plus_expires_at,
-            shards_balance, pending_shards_balance, created_at, updated_at
-     FROM maple_users
-     WHERE id = $1`,
-    [userId],
-  );
+  const [user, authIdentities, discordLink, minecraftLink, pendingClaimRows] = await Promise.all([
+    exec.queryOne<UserRow>(
+      `SELECT id, handle, handle_lower, primary_email, primary_email_lower, email_verified,
+              maple_account_completed, maple_account_completed_at,
+              role, account_status, beta_access, maple_plus, maple_plus_plan_id, maple_plus_expires_at,
+              shards_balance, pending_shards_balance, created_at, updated_at
+       FROM maple_users
+       WHERE id = $1`,
+      [userId],
+    ),
+    exec.queryAll<AuthIdentityRow>(
+      `SELECT id, user_id, provider, provider_subject, provider_label, verified, created_at
+       FROM auth_identities
+       WHERE user_id = $1
+       ORDER BY created_at ASC`,
+      [userId],
+    ),
+    exec.queryOne<DiscordLinkRow>(
+      `SELECT id, user_id, discord_user_id, username, global_name, avatar_url,
+              guild_member_verified, guilds_join_authorized, guild_join_status,
+              guild_join_error, guild_join_updated_at, linked_at
+       FROM linked_discord_identities
+       WHERE user_id = $1`,
+      [userId],
+    ),
+    exec.queryOne<MinecraftLinkRow>(
+      `SELECT id, user_id, microsoft_subject, minecraft_uuid, current_username, skin_url,
+              skin_variant, ownership_verified, verified_at
+       FROM linked_minecraft_identities
+       WHERE user_id = $1`,
+      [userId],
+    ),
+    exec
+      .queryAll<{
+        claim_type: string;
+        shards_amount: number;
+        pending_shards_amount: number;
+        maple_plus_expires_at: string | null;
+      }>(
+        `SELECT claim_type, shards_amount, pending_shards_amount, maple_plus_expires_at
+         FROM legacy_pending_entitlement_claims
+         WHERE source_user_id = $1 AND status = 'pending_claim'`,
+        [userId],
+      )
+      .catch(() => []),
+  ]);
   if (!user) return null;
-
-  const authIdentities = await exec.queryAll<AuthIdentityRow>(
-    `SELECT id, user_id, provider, provider_subject, provider_label, verified, created_at
-     FROM auth_identities
-     WHERE user_id = $1
-     ORDER BY created_at ASC`,
-    [userId],
-  );
-
-  const discordLink = await exec.queryOne<DiscordLinkRow>(
-    `SELECT id, user_id, discord_user_id, username, global_name, avatar_url,
-            guild_member_verified, guilds_join_authorized, guild_join_status,
-            guild_join_error, guild_join_updated_at, linked_at
-     FROM linked_discord_identities
-     WHERE user_id = $1`,
-    [userId],
-  );
-
-  const minecraftLink = await exec.queryOne<MinecraftLinkRow>(
-    `SELECT id, user_id, microsoft_subject, minecraft_uuid, current_username, skin_url,
-            skin_variant, ownership_verified, verified_at
-     FROM linked_minecraft_identities
-     WHERE user_id = $1`,
-    [userId],
-  );
 
   const verifiedMcUuid =
     minecraftLink && toBool(minecraftLink.ownership_verified)
       ? normalizeMinecraftUuid(minecraftLink.minecraft_uuid)
       : null;
 
-  const mcEnt = verifiedMcUuid
-    ? await exec
-        .queryOne<{
-          beta_access: number | boolean;
-          maple_plus: number | boolean;
-          maple_plus_plan_id: string | null;
-          maple_plus_expires_at: string | null;
-          shards_balance: number;
-          pending_shards_balance: number;
-        }>(
-          `SELECT beta_access, maple_plus, maple_plus_plan_id, maple_plus_expires_at,
-                  shards_balance, pending_shards_balance
-           FROM minecraft_entitlements
-           WHERE minecraft_uuid = $1`,
-          [verifiedMcUuid],
-        )
-        .catch(() => null)
-    : null;
-
-  const ownedCosmeticsRows = verifiedMcUuid
-    ? await exec
-        .queryAll<{
-          cosmetic_id: string;
-          cosmetic_name: string;
-          kind: string;
-          equipped: number | boolean;
-          texture_url: string | null;
-          granted_at: string;
-        }>(
-          `SELECT cosmetic_id, cosmetic_name, kind, equipped, texture_url, granted_at
-           FROM minecraft_owned_cosmetics
-           WHERE minecraft_uuid = $1 AND status = 'active'
-           ORDER BY granted_at DESC`,
-          [verifiedMcUuid],
-        )
-        .catch(() => [])
-    : [];
+  const [mcEnt, ownedCosmeticsRows] = verifiedMcUuid
+    ? await Promise.all([
+        exec
+          .queryOne<{
+            beta_access: number | boolean;
+            maple_plus: number | boolean;
+            maple_plus_plan_id: string | null;
+            maple_plus_expires_at: string | null;
+            shards_balance: number;
+            pending_shards_balance: number;
+          }>(
+            `SELECT beta_access, maple_plus, maple_plus_plan_id, maple_plus_expires_at,
+                    shards_balance, pending_shards_balance
+             FROM minecraft_entitlements
+             WHERE minecraft_uuid = $1`,
+            [verifiedMcUuid],
+          )
+          .catch(() => null),
+        exec
+          .queryAll<{
+            cosmetic_id: string;
+            cosmetic_name: string;
+            kind: string;
+            equipped: number | boolean;
+            texture_url: string | null;
+            granted_at: string;
+          }>(
+            `SELECT cosmetic_id, cosmetic_name, kind, equipped, texture_url, granted_at
+             FROM minecraft_owned_cosmetics
+             WHERE minecraft_uuid = $1 AND status = 'active'
+             ORDER BY granted_at DESC`,
+            [verifiedMcUuid],
+          )
+          .catch(() => []),
+      ])
+    : [null, []];
   const cosmeticAssetMap =
     ownedCosmeticsRows.length > 0
       ? await resolveCatalogCosmeticAssetMap(exec, options.assetBaseUrl ?? '')
       : new Map();
-
-  const pendingClaimRows = await exec
-    .queryAll<{
-      claim_type: string;
-      shards_amount: number;
-      pending_shards_amount: number;
-      maple_plus_expires_at: string | null;
-    }>(
-      `SELECT claim_type, shards_amount, pending_shards_amount, maple_plus_expires_at
-       FROM legacy_pending_entitlement_claims
-       WHERE source_user_id = $1 AND status = 'pending_claim'`,
-      [userId],
-    )
-    .catch(() => []);
 
   let pendingShardsSum = 0;
   let pendingPendingShardsSum = 0;
@@ -668,24 +666,30 @@ export async function resolveSession(
   if (!rawToken || rawToken.length < 20) return null;
   const tokenHash = sha256Hex(rawToken);
   const session = await db.queryOne<SessionJoinRow>(
-    `SELECT id AS session_id, user_id, expires_at, revoked_at
+    `SELECT id AS session_id, user_id, expires_at, revoked_at, last_seen_at
      FROM sessions
      WHERE token_hash = $1`,
     [tokenHash],
   );
   if (!session) return null;
   if (session.revoked_at) return null;
-  if (Date.parse(session.expires_at) <= Date.now()) {
+  const nowMs = Date.now();
+  if (Date.parse(session.expires_at) <= nowMs) {
     return null;
   }
 
   const account = await getAccountViewByUserId(db, session.user_id, options);
   if (!account || account.accountStatus !== 'active') return null;
 
-  await db.execute(`UPDATE sessions SET last_seen_at = $1 WHERE id = $2`, [
-    new Date().toISOString(),
-    session.session_id,
-  ]);
+  const lastSeenMs = session.last_seen_at ? Date.parse(session.last_seen_at) : 0;
+  if (!Number.isFinite(lastSeenMs) || nowMs - lastSeenMs > 5 * 60 * 1000) {
+    await db
+      .execute(`UPDATE sessions SET last_seen_at = $1 WHERE id = $2`, [
+        new Date(nowMs).toISOString(),
+        session.session_id,
+      ])
+      .catch(() => {});
+  }
 
   return {sessionId: session.session_id, userId: session.user_id, account};
 }

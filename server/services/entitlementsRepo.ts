@@ -1013,28 +1013,46 @@ export async function getPlayerEntitlementSummary(
   };
 }
 
+const COSMETIC_BUNDLES_CACHE_TTL_MS = 30_000;
+const cosmeticBundlesCacheByDb = new WeakMap<
+  object,
+  {expiresAt: number; items: CosmeticBundleDto[]}
+>();
+
+export function invalidateCosmeticBundlesCache(db?: object): void {
+  if (db) cosmeticBundlesCacheByDb.delete(db);
+}
+
 export async function listCosmeticBundles(
   db: MapleDatabase,
   options: {includeInactive?: boolean} = {},
 ): Promise<CosmeticBundleDto[]> {
-  const allBundles = await db.queryAll<{
-    id: string;
-    name: string;
-    description: string;
-    tebex_package_id: string | null;
-    price_shards: number;
-    price_usd_cents: number | null;
-    is_active: number | boolean;
-    created_at: string;
-    updated_at: string;
-  }>(`SELECT * FROM cosmetic_bundles ORDER BY created_at DESC`);
+  if (!options.includeInactive) {
+    const cached = cosmeticBundlesCacheByDb.get(db);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.items;
+    }
+  }
+  const [allBundles, items] = await Promise.all([
+    db.queryAll<{
+      id: string;
+      name: string;
+      description: string;
+      tebex_package_id: string | null;
+      price_shards: number;
+      price_usd_cents: number | null;
+      is_active: number | boolean;
+      created_at: string;
+      updated_at: string;
+    }>(`SELECT * FROM cosmetic_bundles ORDER BY created_at DESC`),
+    db.queryAll<{bundle_id: string; cosmetic_id: string}>(
+      `SELECT bundle_id, cosmetic_id FROM cosmetic_bundle_items`,
+    ),
+  ]);
   const bundles = options.includeInactive
     ? allBundles
     : allBundles.filter((b) => toBool(b.is_active));
 
-  const items = await db.queryAll<{bundle_id: string; cosmetic_id: string}>(
-    `SELECT bundle_id, cosmetic_id FROM cosmetic_bundle_items`,
-  );
   const itemMap = new Map<string, string[]>();
   for (const it of items) {
     const arr = itemMap.get(it.bundle_id) ?? [];
@@ -1042,7 +1060,7 @@ export async function listCosmeticBundles(
     itemMap.set(it.bundle_id, arr);
   }
 
-  return bundles.map((b) => ({
+  const mapped = bundles.map((b) => ({
     id: b.id,
     name: b.name,
     description: b.description,
@@ -1057,6 +1075,13 @@ export async function listCosmeticBundles(
     createdAtIso: b.created_at,
     updatedAtIso: b.updated_at,
   }));
+  if (!options.includeInactive) {
+    cosmeticBundlesCacheByDb.set(db, {
+      expiresAt: Date.now() + COSMETIC_BUNDLES_CACHE_TTL_MS,
+      items: mapped,
+    });
+  }
+  return mapped;
 }
 
 export async function getCosmeticBundleById(
@@ -1133,6 +1158,7 @@ export async function upsertCosmeticBundle(
     }
   });
 
+  invalidateCosmeticBundlesCache(db);
   const saved = await getCosmeticBundleById(db, id);
   return {ok: true, bundle: saved!};
 }

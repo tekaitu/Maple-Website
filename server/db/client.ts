@@ -273,11 +273,25 @@ export function createDatabase(config: ServerConfig): MapleDatabase {
   }
 
   if (config.databaseUrl) {
+    const isServerless = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+    const parsedMax = Number.parseInt(process.env.PG_POOL_MAX ?? '', 10);
+    const maxConnections =
+      Number.isFinite(parsedMax) && parsedMax >= 1
+        ? Math.min(20, parsedMax)
+        : isServerless
+          ? 5
+          : 10;
     const pool = new Pool({
       connectionString: config.databaseUrl,
       ssl: config.databaseSsl ? {rejectUnauthorized: false} : undefined,
-      max: 10,
-      connectionTimeoutMillis: 15000,
+      max: maxConnections,
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 10_000,
+      allowExitOnIdle: true,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 10_000,
+      statement_timeout: 15_000,
+      query_timeout: 15_000,
     });
     pool.on('error', (err) => {
       console.error('Unexpected PostgreSQL pool error:', err);

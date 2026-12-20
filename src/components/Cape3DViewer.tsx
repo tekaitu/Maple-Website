@@ -6,20 +6,29 @@ import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import type {CosmeticAnimationMetadataDto} from '../../shared/bbmodel';
 import {resolveCapeUvLayout} from '../../shared/cape';
 import {
+  createAlexFallbackSkinCanvas,
   createMinecraftCharacterRig,
-  createOvilyFallbackSkinCanvas,
   createPedestalStageGroup,
-  fetchMinecraftSkin,
+  createSteveFallbackSkinCanvas,
+  fetchMinecraftSkinByProfile,
   type MinecraftCharacterRig,
+  type SkinVariant,
 } from '../lib/minecraftSkin';
 import {CapePreview} from './CapePreview';
 
 export type CapeViewAngle = 'back' | 'three-quarter' | 'left' | 'right' | 'front';
+export type CapeSkinPreset = 'linked' | 'steve' | 'alex';
+
+export interface LinkedMinecraftPreviewProfile {
+  uuid: string;
+  username: string;
+}
 
 export interface Cape3DViewerProps {
   src: string;
   title: string;
   animationMetadata?: CosmeticAnimationMetadataDto | null;
+  linkedMinecraft?: LinkedMinecraftPreviewProfile | null;
   skinUsername?: string | null;
   initialAngle?: CapeViewAngle;
   autoPlay?: boolean;
@@ -62,6 +71,7 @@ export function Cape3DViewer({
   src,
   title,
   animationMetadata = null,
+  linkedMinecraft = null,
   skinUsername = null,
   initialAngle = 'back',
   autoPlay = true,
@@ -79,6 +89,14 @@ export function Cape3DViewer({
   const desiredCamPosRef = useRef<THREE.Vector3 | null>(null);
   const isSoftwareGlRef = useRef(false);
   const renderNowRef = useRef<() => void>(() => {});
+  const lastAppliedSkinRef = useRef<{
+    canvas: HTMLCanvasElement;
+    variant: SkinVariant;
+    source: 'mojang' | 'fallback';
+  } | null>(null);
+
+  const hasLinkedProfile = Boolean(linkedMinecraft?.uuid?.trim() || skinUsername?.trim());
+  const linkedKey = linkedMinecraft?.uuid?.trim() || skinUsername?.trim() || '';
 
   const [viewMode, setViewMode] = useState<'3d' | 'sheet'>('3d');
   const [activeAngle, setActiveAngle] = useState<CapeViewAngle>(initialAngle);
@@ -86,6 +104,26 @@ export function Cape3DViewer({
   const [textureStatus, setTextureStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [webglFailed, setWebglFailed] = useState(false);
   const [frameInfo, setFrameInfo] = useState<{index: number; count: number}>({index: 0, count: 1});
+  const [skinMode, setSkinMode] = useState<CapeSkinPreset>(() =>
+    hasLinkedProfile ? 'linked' : 'steve',
+  );
+  const [skinNote, setSkinNote] = useState<string | null>(null);
+  const userPickedSkinRef = useRef(false);
+
+  useEffect(() => {
+    if (!hasLinkedProfile && skinMode === 'linked') {
+      setSkinMode('steve');
+      setSkinNote(null);
+    } else if (hasLinkedProfile && !userPickedSkinRef.current && skinMode === 'steve') {
+      setSkinMode('linked');
+    }
+  }, [hasLinkedProfile, linkedKey, skinMode]);
+
+  const handleSelectSkinMode = useCallback((nextMode: CapeSkinPreset) => {
+    userPickedSkinRef.current = true;
+    setSkinNote(null);
+    setSkinMode(nextMode);
+  }, []);
 
   const playingRef = useRef(playing);
   playingRef.current = playing;
@@ -275,11 +313,18 @@ export function Cape3DViewer({
     sideRimLight.position.set(2.8, 1.65, -1.6);
     scene.add(sideRimLight);
 
+    const initialSkinPayload =
+      lastAppliedSkinRef.current ?? {
+        canvas:
+          skinMode === 'alex' ? createAlexFallbackSkinCanvas() : createSteveFallbackSkinCanvas(),
+        variant: skinMode === 'alex' ? ('slim' as const) : ('classic' as const),
+        source: 'fallback' as const,
+      };
     const rig = createMinecraftCharacterRig({
-      canvas: createOvilyFallbackSkinCanvas(),
+      canvas: initialSkinPayload.canvas,
       capeCanvas: null,
-      variant: 'slim',
-      source: 'fallback',
+      variant: initialSkinPayload.variant,
+      source: initialSkinPayload.source,
     });
     // Slight natural hang angle so the cape drapes smoothly off the shoulders
     rig.capePivot.rotation.x = 0.16;
@@ -452,30 +497,98 @@ export function Cape3DViewer({
     };
   }, [viewMode, webglFailed, initialAngle, drawCapeFrame]);
 
-  // 2. Optionally load the player's own Minecraft skin when signed in (never blocks cape preview)
+  // 2. Apply selected Minecraft skin (verified linked profile, Steve classic, or Alex slim)
   useEffect(() => {
-    const clean = skinUsername?.trim();
-    if (!clean) return;
+    const applyBodySkin = (payload: {
+      canvas: HTMLCanvasElement;
+      variant: SkinVariant;
+      source: 'mojang' | 'fallback';
+    }) => {
+      lastAppliedSkinRef.current = payload;
+      const rig = rigRef.current;
+      if (!rig) return;
+      rig.setSkin({
+        canvas: payload.canvas,
+        capeCanvas: null,
+        variant: payload.variant,
+        source: payload.source,
+      });
+      if (capeImageRef.current && animStateRef.current) {
+        drawCapeFrame(animStateRef.current.currentIdx);
+      } else {
+        renderNowRef.current();
+      }
+    };
+
+    if (skinMode === 'steve') {
+      setSkinNote(null);
+      applyBodySkin({
+        canvas: createSteveFallbackSkinCanvas(),
+        variant: 'classic',
+        source: 'fallback',
+      });
+      return;
+    }
+
+    if (skinMode === 'alex') {
+      setSkinNote(null);
+      applyBodySkin({
+        canvas: createAlexFallbackSkinCanvas(),
+        variant: 'slim',
+        source: 'fallback',
+      });
+      return;
+    }
+
+    const uuid = linkedMinecraft?.uuid?.trim() || null;
+    const username = linkedMinecraft?.username?.trim() || skinUsername?.trim() || null;
+    if (!uuid && !username) {
+      setSkinNote(null);
+      applyBodySkin({
+        canvas: createSteveFallbackSkinCanvas(),
+        variant: 'classic',
+        source: 'fallback',
+      });
+      return;
+    }
+
     const ac = new AbortController();
-    void fetchMinecraftSkin(clean, ac.signal)
+    void fetchMinecraftSkinByProfile({
+      uuid,
+      username,
+      includeCape: false,
+      signal: ac.signal,
+    })
       .then((skinData) => {
-        if (ac.signal.aborted || !rigRef.current) return;
-        // Preserve the previewed cape texture — only swap the player skin body!
-        rigRef.current.setSkin({
+        if (ac.signal.aborted) return;
+        if (skinData.source === 'fallback') {
+          setSkinNote('Could not load your skin; showing Steve.');
+          applyBodySkin({
+            canvas: createSteveFallbackSkinCanvas(),
+            variant: 'classic',
+            source: 'fallback',
+          });
+          return;
+        }
+        setSkinNote(null);
+        applyBodySkin({
           canvas: skinData.canvas,
-          capeCanvas: null,
           variant: skinData.variant,
           source: skinData.source,
         });
-        if (capeImageRef.current && animStateRef.current) {
-          drawCapeFrame(animStateRef.current.currentIdx);
-        }
       })
       .catch(() => {
-        // Keep crisp fallback skin on network error
+        if (ac.signal.aborted) return;
+        setSkinNote('Could not load your skin; showing Steve.');
+        applyBodySkin({
+          canvas: createSteveFallbackSkinCanvas(),
+          variant: 'classic',
+          source: 'fallback',
+        });
       });
+
     return () => ac.abort();
-  }, [skinUsername, drawCapeFrame]);
+  }, [skinMode, linkedMinecraft?.uuid, linkedMinecraft?.username, skinUsername, viewMode, drawCapeFrame]);
 
   // 3. Load and slice cape PNG / converted GIF sprite sheet texture
   useEffect(() => {
@@ -579,36 +692,83 @@ export function Cape3DViewer({
     <div
       className={`flex flex-col overflow-hidden rounded-xl border border-black/10 bg-[#141418] text-[#F5F3F1] dark:border-white/10 ${className}`}
     >
-      {/* Top quiet header strip for optional 3D / Texture Sheet toggle */}
-      {showFlatSheetToggle && (
-        <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-[#101014] px-3 py-2">
-          <span className="truncate text-[11px] font-medium text-[#A8A4A0]">{title}</span>
-          <div className="flex shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] p-0.5">
+      {/* Top quiet header strip for skin selector + optional 3D / Texture Sheet toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#101014] px-3 py-2">
+        <div className="flex min-w-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] p-0.5">
+          {hasLinkedProfile && (
             <button
               type="button"
-              onClick={() => setViewMode('3d')}
-              className={`whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                viewMode === '3d'
+              onClick={() => handleSelectSkinMode('linked')}
+              className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+                skinMode === 'linked'
                   ? 'bg-[#E25303] text-white'
                   : 'text-[#A8A4A0] hover:text-white'
               }`}
+              title={
+                linkedMinecraft?.username
+                  ? `Preview with ${linkedMinecraft.username}'s skin`
+                  : 'Preview with your linked Minecraft skin'
+              }
             >
-              3D Model
+              My Skin
             </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('sheet')}
-              className={`whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                viewMode === 'sheet'
-                  ? 'bg-[#E25303] text-white'
-                  : 'text-[#A8A4A0] hover:text-white'
-              }`}
-            >
-              Texture Sheet
-            </button>
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={() => handleSelectSkinMode('steve')}
+            className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+              skinMode === 'steve'
+                ? 'bg-[#E25303] text-white'
+                : 'text-[#A8A4A0] hover:text-white'
+            }`}
+          >
+            Steve
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSelectSkinMode('alex')}
+            className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+              skinMode === 'alex'
+                ? 'bg-[#E25303] text-white'
+                : 'text-[#A8A4A0] hover:text-white'
+            }`}
+          >
+            Alex
+          </button>
         </div>
-      )}
+
+        <div className="flex shrink-0 items-center gap-2">
+          {skinNote && (
+            <span className="hidden text-[10px] text-[#C5A48E] sm:inline">{skinNote}</span>
+          )}
+          {showFlatSheetToggle && (
+            <div className="flex shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode('3d')}
+                className={`whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  viewMode === '3d'
+                    ? 'bg-[#E25303] text-white'
+                    : 'text-[#A8A4A0] hover:text-white'
+                }`}
+              >
+                3D Model
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('sheet')}
+                className={`whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  viewMode === 'sheet'
+                    ? 'bg-[#E25303] text-white'
+                    : 'text-[#A8A4A0] hover:text-white'
+                }`}
+              >
+                Texture Sheet
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* Viewport */}
       {viewMode === 'sheet' || webglFailed ? (

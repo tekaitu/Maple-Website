@@ -2,6 +2,7 @@ import {ArrowRight, ShoppingBag, Sparkles} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {COSMETIC_CATEGORY_LABELS} from '../../shared/bbmodel';
 import {usePlatform} from '../context/PlatformContext';
+import {fetchPublicStoreCosmeticsSummary} from '../lib/publicStoreCatalog';
 import type {StoreCosmeticItem} from '../types/platform';
 import {Reveal} from './Reveal';
 
@@ -12,20 +13,11 @@ export function StorePreviewSection() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/v1/store/cosmetics?summary=true', {credentials: 'include'})
-      .then((res) =>
-        res.ok
-          ? (res.json() as Promise<{cosmetics?: StoreCosmeticItem[]; enabled?: boolean}>)
-          : null,
-      )
-      .then((data) => {
-        if (cancelled || !data) return;
-        setEnabled(data.enabled !== false);
-        setItems(Array.isArray(data.cosmetics) ? data.cosmetics.slice(0, 3) : []);
-      })
-      .catch(() => {
-        // Leave empty on network failure — never show fake items
-      });
+    void fetchPublicStoreCosmeticsSummary().then((data) => {
+      if (cancelled || !data) return;
+      setEnabled(data.enabled);
+      setItems(data.cosmetics.slice(0, 3));
+    });
     return () => {
       cancelled = true;
     };

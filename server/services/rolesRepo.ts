@@ -196,14 +196,33 @@ function getActorMaxRank(
   return ROLE_PRIVILEGE_RANK.player;
 }
 
+const IDENTITY_ROLES_CACHE_TTL_MS = 60_000;
+const identityRolesCacheByDb = new WeakMap<
+  object,
+  {expiresAt: number; items: IdentityRoleDto[]}
+>();
+
+export function invalidateIdentityRolesCache(db?: object): void {
+  if (db) identityRolesCacheByDb.delete(db);
+}
+
 export async function listIdentityRolesCatalog(db: SqlExecutor): Promise<IdentityRoleDto[]> {
+  const cached = identityRolesCacheByDb.get(db);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.items;
+  }
   const rows = await db.queryAll<RawIdentityRoleRow>(
     `SELECT *
      FROM maple_identity_roles
      WHERE is_active = 1
      ORDER BY display_order ASC, name ASC`,
   );
-  return rows.map(mapRoleRow);
+  const items = rows.map(mapRoleRow);
+  identityRolesCacheByDb.set(db, {
+    expiresAt: Date.now() + IDENTITY_ROLES_CACHE_TTL_MS,
+    items,
+  });
+  return items;
 }
 
 export function buildMapleIconPresentation(
@@ -299,7 +318,6 @@ export async function resolvePlayerIdentityPresentation(
   }
 
   const nowIso = new Date().toISOString();
-  await expireStaleSecondaryRolesForUuid(db, normUuid, nowIso).catch(() => null);
 
   const [rolesCatalog, primaryRow, secondaryRows] = await Promise.all([
     listIdentityRolesCatalog(db).catch(() => [FALLBACK_PLAYER_ROLE]),

@@ -18,6 +18,7 @@ import {EquippedBadgeEmblem} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {ExternalLinkType} from '../config/site';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
+import {fetchPublicStoreCosmeticsSummary} from '../lib/publicStoreCatalog';
 import type {
   StoreBadgeCatalogItem,
   StoreCatalogResponse,
@@ -100,16 +101,7 @@ export function StorePage(_props: StorePageProps) {
         fetch('/api/v1/store/catalog', {credentials: 'include'})
           .then((res) => (res.ok ? (res.json() as Promise<StoreCatalogResponse>) : null))
           .catch(() => null),
-        fetch('/api/v1/store/cosmetics?summary=true', {credentials: 'include'})
-          .then((res) =>
-            res.ok
-              ? (res.json() as Promise<{
-                  cosmetics?: StoreCosmeticItem[];
-                  enabled?: boolean;
-                }>)
-              : null,
-          )
-          .catch(() => null),
+        fetchPublicStoreCosmeticsSummary(),
       ]);
 
       if (catalogRes && typeof catalogRes.tebexCheckoutConfigured === 'boolean') {
@@ -125,8 +117,8 @@ export function StorePage(_props: StorePageProps) {
         });
       }
       if (cosmeticsRes) {
-        setCosmeticsEnabled(cosmeticsRes.enabled !== false);
-        setLiveCosmetics(Array.isArray(cosmeticsRes.cosmetics) ? cosmeticsRes.cosmetics : []);
+        setCosmeticsEnabled(cosmeticsRes.enabled);
+        setLiveCosmetics(cosmeticsRes.cosmetics);
       }
     } finally {
       setIsLoadingCatalog(false);
@@ -894,7 +886,14 @@ export function StorePage(_props: StorePageProps) {
                 src={getFullCapeAssetUrl(inspectedCape)}
                 title={inspectedCape.name}
                 animationMetadata={inspectedCape.animationMetadata ?? null}
-                skinUsername={account?.linkedMinecraft?.currentUsername ?? null}
+                linkedMinecraft={
+                  account?.linkedMinecraft?.ownershipVerifiedViaMicrosoft
+                    ? {
+                        uuid: account.linkedMinecraft.minecraftUuid,
+                        username: account.linkedMinecraft.currentUsername,
+                      }
+                    : null
+                }
                 initialAngle="back"
                 autoPlay={true}
                 showFlatSheetToggle={true}

@@ -34,6 +34,7 @@ import {
   type UploadedCosmeticR2Result,
 } from './cosmeticAssets.ts';
 import type {R2StorageClient} from './r2Storage.ts';
+import {invalidateTebexPackageMappingsCache} from './tebexService.ts';
 import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
 import type {CosmeticAnimationMetadataDto} from '../../shared/bbmodel.ts';
 import {
@@ -67,11 +68,42 @@ interface StoreCosmeticRow extends StoredAssetMetadataRow, Record<string, unknow
 }
 
 const PUBLIC_LIST_CACHE_TTL_MS = 30_000;
-const publicListCache = new Map<string, {expiresAt: number; items: StoreCosmeticDto[]}>();
+const publicListCacheByDb = new WeakMap<
+  object,
+  Map<string, {expiresAt: number; items: StoreCosmeticDto[]}>
+>();
+const publicSummaryCacheByDb = new WeakMap<
+  object,
+  Map<string, {expiresAt: number; items: StoreCosmeticSummaryItem[]}>
+>();
 
-export function invalidateStoreCosmeticCache(): void {
-  publicListCache.clear();
-  invalidateCosmeticAssetCache();
+function getDbListCache(db: object): Map<string, {expiresAt: number; items: StoreCosmeticDto[]}> {
+  let map = publicListCacheByDb.get(db);
+  if (!map) {
+    map = new Map();
+    publicListCacheByDb.set(db, map);
+  }
+  return map;
+}
+
+function getDbSummaryCache(
+  db: object,
+): Map<string, {expiresAt: number; items: StoreCosmeticSummaryItem[]}> {
+  let map = publicSummaryCacheByDb.get(db);
+  if (!map) {
+    map = new Map();
+    publicSummaryCacheByDb.set(db, map);
+  }
+  return map;
+}
+
+export function invalidateStoreCosmeticCache(db?: object): void {
+  if (db) {
+    publicListCacheByDb.delete(db);
+    publicSummaryCacheByDb.delete(db);
+  }
+  invalidateCosmeticAssetCache(db);
+  invalidateTebexPackageMappingsCache(db);
 }
 
 function toBool(v: unknown): boolean {
@@ -164,8 +196,9 @@ export async function listStoreCosmetics(
 ): Promise<StoreCosmeticDto[]> {
   const isPublicCacheable = !options.includeUnpublished && !options.includeArchived && !options.bypassCache;
   const cacheKey = (options.assetBaseUrl ?? '').trim().replace(/\/+$/, '');
+  const listCache = getDbListCache(db);
   if (isPublicCacheable) {
-    const cached = publicListCache.get(cacheKey);
+    const cached = listCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
       return cached.items;
     }
@@ -191,7 +224,7 @@ export async function listStoreCosmetics(
   }
 
   if (isPublicCacheable) {
-    publicListCache.set(cacheKey, {
+    listCache.set(cacheKey, {
       expiresAt: Date.now() + PUBLIC_LIST_CACHE_TTL_MS,
       items,
     });
@@ -208,6 +241,11 @@ export async function listStoreCosmeticSummaries(
   options: {assetBaseUrl?: string} = {},
 ): Promise<StoreCosmeticSummaryItem[]> {
   const cacheKey = (options.assetBaseUrl ?? '').trim().replace(/\/+$/, '');
+  const summaryCache = getDbSummaryCache(db);
+  const cachedSummary = summaryCache.get(cacheKey);
+  if (cachedSummary && cachedSummary.expiresAt > Date.now()) {
+    return cachedSummary.items;
+  }
   type LightSummaryRow = StoredAssetMetadataRow &
     Record<string, unknown> & {
       id: string;
@@ -313,6 +351,10 @@ export async function listStoreCosmeticSummaries(
     results.sort((a, b) => a.sortOrder - b.sortOrder || b.createdAtIso.localeCompare(a.createdAtIso));
   }
 
+  summaryCache.set(cacheKey, {
+    expiresAt: Date.now() + PUBLIC_LIST_CACHE_TTL_MS,
+    items: results,
+  });
   return results;
 }
 
@@ -835,7 +877,7 @@ export async function createStoreCosmetic(
     throw err;
   }
 
-  invalidateStoreCosmeticCache();
+  invalidateStoreCosmeticCache(db);
 
   const created = await getStoreCosmeticById(db, id, {
     includeUnpublished: true,
@@ -1157,7 +1199,7 @@ export async function updateStoreCosmetic(
     throw err;
   }
 
-  invalidateStoreCosmeticCache();
+  invalidateStoreCosmeticCache(db);
 
   const updated = await getStoreCosmeticById(db, existing.id, {
     includeUnpublished: true,
@@ -1332,7 +1374,7 @@ export async function deleteStoreCosmetic(
     );
   });
 
-  invalidateStoreCosmeticCache();
+  invalidateStoreCosmeticCache(db);
 
   // Best-effort cleanup of R2 objects after DB delete succeeds.
   if (r2Client?.configured && r2Pointers) {

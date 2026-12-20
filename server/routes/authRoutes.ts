@@ -139,10 +139,10 @@ export function registerAuthAndAccountRoutes(
         session?.account.linkedMinecraft?.ownershipVerifiedViaMicrosoft
           ? session.account.linkedMinecraft.minecraftUuid
           : null;
-      const payments = session
-        ? await listOwnPaymentRecords(db, session.userId, verifiedMcUuid)
-        : [];
-      const [tebexCapabilities, supportStaff, publicFeatureState] = await Promise.all([
+      const [payments, tebexCapabilities, supportStaff, publicFeatureState] = await Promise.all([
+        session
+          ? listOwnPaymentRecords(db, session.userId, verifiedMcUuid)
+          : Promise.resolve([]),
         getStoreCatalogCapabilities(db, config),
         resolveSupportStaffContext(db, session?.account),
         getPublicFeatureState(db),

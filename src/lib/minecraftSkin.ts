@@ -354,7 +354,7 @@ function createExtrudedOverlayMesh(
   return mesh;
 }
 
-export function createOvilyFallbackSkinCanvas(): HTMLCanvasElement {
+export function createSteveFallbackSkinCanvas(): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
   canvas.height = 64;
@@ -365,51 +365,132 @@ export function createOvilyFallbackSkinCanvas(): HTMLCanvasElement {
     ctx.fillRect(x, y, w, h);
   };
 
-  // Skin base (peach)
   fillRect(0, 0, 64, 64, 'rgba(0,0,0,0)');
-  // Head base (8,8,8,8 front + sides)
-  fillRect(0, 8, 32, 8, '#f4d3c2');
-  fillRect(8, 0, 16, 8, '#f4d3c2');
-  // Hair cap on base
-  fillRect(8, 0, 8, 8, '#73a3f7');
-  fillRect(0, 8, 8, 4, '#5a8be6');
-  fillRect(16, 8, 16, 5, '#5a8be6');
-  fillRect(8, 8, 8, 2, '#7db0ff');
-  // Face eyes & shading
-  fillRect(9, 12, 2, 2, '#1c1d24'); // eyepatch/eye left
-  fillRect(13, 12, 2, 2, '#22417a'); // eye right
-  fillRect(10, 14, 2, 1, '#d89a90');
 
-  // Hair outer layer (32,0)
-  fillRect(40, 0, 8, 8, '#85b8ff');
-  fillRect(32, 8, 8, 7, '#6498f2');
-  fillRect(48, 8, 16, 8, '#5587e0');
-  fillRect(40, 8, 8, 3, '#7db0ff');
-  fillRect(40, 11, 2, 3, '#6498f2');
-  fillRect(46, 11, 2, 3, '#6498f2');
+  // Head base (classic Steve palette)
+  fillRect(0, 8, 32, 8, '#b58463');
+  fillRect(8, 0, 16, 8, '#b58463');
+  // Hair cap
+  fillRect(8, 0, 8, 8, '#3f2918');
+  fillRect(0, 8, 8, 3, '#3b2515');
+  fillRect(16, 8, 16, 5, '#3b2515');
+  fillRect(24, 13, 8, 2, '#4a311e');
+  fillRect(8, 8, 8, 2, '#3f2918');
+  fillRect(8, 10, 1, 1, '#3f2918');
+  fillRect(15, 10, 1, 1, '#3f2918');
+  // Subtle facial features (eyes, nose, beard)
+  fillRect(9, 12, 1, 1, '#e8e8e8');
+  fillRect(10, 12, 1, 1, '#4f46a5');
+  fillRect(13, 12, 1, 1, '#4f46a5');
+  fillRect(14, 12, 1, 1, '#e8e8e8');
+  fillRect(11, 13, 2, 1, '#8c5e42');
+  fillRect(10, 14, 4, 1, '#5c3c28');
+  fillRect(10, 15, 4, 1, '#6f4830');
 
-  // Torso (dark vest + white shirt + blue tie)
-  fillRect(16, 20, 24, 12, '#171920');
-  fillRect(20, 16, 16, 4, '#171920');
-  fillRect(22, 20, 4, 10, '#f0f2f6');
-  fillRect(23, 20, 2, 9, '#3e84e6');
+  // Torso (cyan tee 16,20..40,32 + top/bottom 20,16..36,20)
+  fillRect(16, 20, 24, 12, '#00a8a8');
+  fillRect(20, 16, 8, 4, '#00b4b4');
+  fillRect(28, 16, 8, 4, '#2f326b');
+  fillRect(22, 20, 4, 1, '#b58463');
+  fillRect(23, 21, 2, 1, '#a07253');
+  // Slight shading on sides/back
+  fillRect(16, 20, 4, 12, '#009696');
+  fillRect(28, 20, 4, 12, '#009696');
+  fillRect(32, 20, 8, 12, '#009e9e');
+  fillRect(20, 31, 8, 1, '#008c8c');
 
-  // Legs (charcoal trousers & shoes)
-  fillRect(0, 20, 16, 12, '#161b22');
-  fillRect(4, 16, 8, 4, '#161b22');
-  fillRect(16, 52, 16, 12, '#161b22');
-  fillRect(20, 48, 8, 4, '#161b22');
+  // Arms (classic 4px width: right at 40,16, left at 32,48)
+  fillRect(40, 20, 16, 4, '#00a8a8');
+  fillRect(44, 16, 4, 4, '#00b4b4');
+  fillRect(40, 24, 16, 8, '#b58463');
+  fillRect(48, 16, 4, 4, '#9a6d50');
 
-  // Arms (slim white shirt sleeves + peach hands)
-  fillRect(40, 20, 14, 9, '#f2f4f8');
-  fillRect(44, 16, 6, 4, '#f2f4f8');
-  fillRect(40, 29, 14, 3, '#f4d3c2');
+  fillRect(32, 52, 16, 4, '#00a8a8');
+  fillRect(36, 48, 4, 4, '#00b4b4');
+  fillRect(32, 56, 16, 8, '#b58463');
+  fillRect(40, 48, 4, 4, '#9a6d50');
 
-  fillRect(32, 52, 14, 9, '#f2f4f8');
-  fillRect(36, 48, 6, 4, '#f2f4f8');
-  fillRect(32, 61, 14, 3, '#f4d3c2');
+  // Legs (indigo jeans + grey shoes: right at 0,16, left at 16,48)
+  fillRect(0, 20, 16, 10, '#3a3b82');
+  fillRect(4, 16, 8, 4, '#3a3b82');
+  fillRect(0, 20, 4, 10, '#31326e');
+  fillRect(0, 30, 16, 2, '#626266');
+
+  fillRect(16, 52, 16, 10, '#3a3b82');
+  fillRect(20, 48, 8, 4, '#3a3b82');
+  fillRect(24, 52, 4, 10, '#31326e');
+  fillRect(16, 62, 16, 2, '#626266');
 
   return canvas;
+}
+
+export function createAlexFallbackSkinCanvas(): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+
+  const fillRect = (x: number, y: number, w: number, h: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  };
+
+  fillRect(0, 0, 64, 64, 'rgba(0,0,0,0)');
+
+  // Head base (classic Alex palette)
+  fillRect(0, 8, 32, 8, '#f0cbb0');
+  fillRect(8, 0, 16, 8, '#f0cbb0');
+  // Ginger hair
+  fillRect(8, 0, 8, 8, '#d47c38');
+  fillRect(0, 8, 8, 5, '#c96f2c');
+  fillRect(16, 8, 16, 6, '#c96f2c');
+  fillRect(8, 8, 8, 2, '#dc8642');
+  fillRect(8, 10, 3, 1, '#d47c38');
+  fillRect(14, 10, 2, 1, '#d47c38');
+  // Ponytail detail on left shoulder/back hair layer (32,0)
+  fillRect(48, 10, 8, 6, '#c96f2c');
+  fillRect(40, 8, 8, 2, '#dc8642');
+  // Eyes & mouth
+  fillRect(9, 12, 1, 1, '#ededed');
+  fillRect(10, 12, 1, 1, '#3b7d3b');
+  fillRect(13, 12, 1, 1, '#3b7d3b');
+  fillRect(14, 12, 1, 1, '#ededed');
+  fillRect(11, 14, 2, 1, '#cf9478');
+
+  // Torso (olive green tunic + brown belt)
+  fillRect(16, 20, 24, 10, '#6a8e43');
+  fillRect(20, 16, 8, 4, '#769c4d');
+  fillRect(28, 16, 8, 4, '#5a3d29');
+  fillRect(22, 20, 4, 2, '#f0cbb0');
+  fillRect(23, 22, 2, 1, '#5a3d29');
+  fillRect(16, 30, 24, 2, '#6d4b31');
+  fillRect(23, 30, 2, 2, '#a38d6d');
+
+  // Arms (slim 3px width: right at 40,16, left at 32,48)
+  fillRect(40, 20, 14, 4, '#6a8e43');
+  fillRect(44, 16, 3, 4, '#769c4d');
+  fillRect(40, 24, 14, 8, '#f0cbb0');
+  fillRect(47, 16, 3, 4, '#d8b096');
+
+  fillRect(32, 52, 14, 4, '#6a8e43');
+  fillRect(36, 48, 3, 4, '#769c4d');
+  fillRect(32, 56, 14, 8, '#f0cbb0');
+  fillRect(39, 48, 3, 4, '#d8b096');
+
+  // Legs (brown trousers + grey boots)
+  fillRect(0, 20, 16, 9, '#5e4532');
+  fillRect(4, 16, 8, 4, '#5e4532');
+  fillRect(0, 29, 16, 3, '#6e6e72');
+
+  fillRect(16, 52, 16, 9, '#5e4532');
+  fillRect(20, 48, 8, 4, '#5e4532');
+  fillRect(16, 61, 16, 3, '#6e6e72');
+
+  return canvas;
+}
+
+export function createOvilyFallbackSkinCanvas(): HTMLCanvasElement {
+  return createSteveFallbackSkinCanvas();
 }
 
 function createBrushedSlateDeckTexture(maxAnisotropy: number): THREE.CanvasTexture {
@@ -1102,131 +1183,220 @@ function convertLegacy64x32To64x64(srcCanvas: HTMLCanvasElement): HTMLCanvasElem
   return out;
 }
 
+const SKIN_CACHE_TTL_MS = 10 * 60 * 1000;
+const skinTextureCache = new Map<string, {expiresAt: number; data: MinecraftSkinData}>();
+const skinInflightCache = new Map<string, Promise<MinecraftSkinData>>();
+
+export function clearMinecraftSkinCache(): void {
+  skinTextureCache.clear();
+  skinInflightCache.clear();
+}
+
+function normalizeLookupUuid(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().toLowerCase().replace(/-/g, '');
+  return /^[0-9a-f]{32}$/.test(cleaned) ? cleaned : null;
+}
+
+async function decodeDataUrlToSkinCanvas(
+  dataUrl: string,
+  signal?: AbortSignal,
+): Promise<HTMLCanvasElement | null> {
+  const rawImg = await new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image();
+    const onAbort = () => {
+      img.src = '';
+      resolve(null);
+    };
+    signal?.addEventListener('abort', onAbort, {once: true});
+    img.onload = () => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve(img);
+    };
+    img.onerror = () => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve(null);
+    };
+    img.crossOrigin = 'anonymous';
+    img.src = dataUrl;
+  });
+  if (!rawImg || signal?.aborted) return null;
+  const rawCanvas = document.createElement('canvas');
+  rawCanvas.width = rawImg.naturalWidth || 64;
+  rawCanvas.height = rawImg.naturalHeight || 64;
+  const ctx = rawCanvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.drawImage(rawImg, 0, 0);
+  if (rawCanvas.width !== 64 || (rawCanvas.height !== 64 && rawCanvas.height !== 32)) {
+    return null;
+  }
+  return rawCanvas.height === 32 ? convertLegacy64x32To64x64(rawCanvas) : rawCanvas;
+}
+
+export interface FetchMinecraftSkinProfileOptions {
+  uuid?: string | null;
+  username?: string | null;
+  includeCape?: boolean;
+  signal?: AbortSignal;
+}
+
+export async function fetchMinecraftSkinByProfile(
+  options: FetchMinecraftSkinProfileOptions,
+): Promise<MinecraftSkinData> {
+  const cleanUuid = normalizeLookupUuid(options.uuid);
+  const cleanName = options.username?.trim().replace(/[^a-zA-Z0-9_]/g, '').slice(0, 16) || '';
+  const includeCape = options.includeCape !== false;
+  const signal = options.signal;
+
+  if (!cleanUuid && !cleanName) {
+    return {
+      canvas: createSteveFallbackSkinCanvas(),
+      capeCanvas: null,
+      variant: 'classic',
+      source: 'fallback',
+    };
+  }
+
+  const cacheKey = `${cleanUuid ? `uuid:${cleanUuid}` : `user:${cleanName.toLowerCase()}`}:cape=${includeCape ? 1 : 0}`;
+  const cached = skinTextureCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  const existingInflight = skinInflightCache.get(cacheKey);
+  if (existingInflight) {
+    return existingInflight;
+  }
+
+  const loadPromise = (async (): Promise<MinecraftSkinData> => {
+    const query = cleanUuid
+      ? `uuid=${encodeURIComponent(cleanUuid)}&includeCape=${includeCape ? '1' : '0'}`
+      : `username=${encodeURIComponent(cleanName)}&includeCape=${includeCape ? '1' : '0'}`;
+
+    // 1. Primary server-side Mojang resolver (/api/minecraft-skin)
+    try {
+      const apiRes = await fetch(`/api/minecraft-skin?${query}`, {signal});
+      if (apiRes.ok) {
+        const data = (await apiRes.json()) as {
+          variant?: SkinVariant;
+          dataUrl?: string;
+          capeDataUrl?: string | null;
+        };
+        if (data.dataUrl) {
+          const skinCanvas = await decodeDataUrlToSkinCanvas(data.dataUrl, signal);
+          if (skinCanvas && !signal?.aborted) {
+            const capeCanvas =
+              includeCape && data.capeDataUrl
+                ? await loadImageToCanvas(data.capeDataUrl, 64, 32, signal)
+                : null;
+            const resolved: MinecraftSkinData = {
+              canvas: skinCanvas,
+              capeCanvas,
+              variant: data.variant === 'slim' ? 'slim' : 'classic',
+              source: 'mojang',
+            };
+            skinTextureCache.set(cacheKey, {
+              expiresAt: Date.now() + SKIN_CACHE_TTL_MS,
+              data: resolved,
+            });
+            return resolved;
+          }
+        }
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw err;
+      }
+    }
+
+    // 2. Fallback to Ashcon Mojang proxy (supports both UUID and username)
+    const ashconKey = encodeURIComponent(cleanUuid || cleanName);
+    try {
+      const res = await fetch(`https://api.ashcon.app/mojang/v2/user/${ashconKey}`, {signal});
+      if (res.ok) {
+        const data = (await res.json()) as {
+          textures?: {
+            slim?: boolean;
+            skin?: {data?: string; url?: string};
+            cape?: {data?: string; url?: string};
+          };
+        };
+
+        const variant: SkinVariant = data.textures?.slim ? 'slim' : 'classic';
+        const skinSrc = data.textures?.skin?.data
+          ? `data:image/png;base64,${data.textures.skin.data}`
+          : data.textures?.skin?.url;
+
+        if (skinSrc) {
+          const skinCanvas = await decodeDataUrlToSkinCanvas(skinSrc, signal);
+          if (skinCanvas && !signal?.aborted) {
+            let capeCanvas: HTMLCanvasElement | null = null;
+            if (includeCape) {
+              const capeSrc = data.textures?.cape?.data
+                ? `data:image/png;base64,${data.textures.cape.data}`
+                : data.textures?.cape?.url;
+              if (capeSrc) {
+                capeCanvas = await loadImageToCanvas(capeSrc, 64, 32, signal);
+              }
+            }
+            const resolved: MinecraftSkinData = {
+              canvas: skinCanvas,
+              capeCanvas,
+              variant,
+              source: 'mojang',
+            };
+            skinTextureCache.set(cacheKey, {
+              expiresAt: Date.now() + SKIN_CACHE_TTL_MS,
+              data: resolved,
+            });
+            return resolved;
+          }
+        }
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw err;
+      }
+    }
+
+    // 3. Fallback to Minotar skin endpoint
+    const minotarCanvas = await loadImageToCanvas(
+      `https://minotar.net/skin/${encodeURIComponent(cleanUuid || cleanName)}`,
+      64,
+      64,
+      signal,
+    );
+    if (minotarCanvas) {
+      const resolved: MinecraftSkinData = {
+        canvas: minotarCanvas,
+        capeCanvas: null,
+        variant: 'classic',
+        source: 'mojang',
+      };
+      skinTextureCache.set(cacheKey, {
+        expiresAt: Date.now() + SKIN_CACHE_TTL_MS,
+        data: resolved,
+      });
+      return resolved;
+    }
+
+    return {
+      canvas: createSteveFallbackSkinCanvas(),
+      capeCanvas: null,
+      variant: 'classic',
+      source: 'fallback',
+    };
+  })().finally(() => {
+    skinInflightCache.delete(cacheKey);
+  });
+
+  skinInflightCache.set(cacheKey, loadPromise);
+  return loadPromise;
+}
+
 export async function fetchMinecraftSkin(
   username: string,
   signal?: AbortSignal,
 ): Promise<MinecraftSkinData> {
-  const clean = encodeURIComponent(username.trim() || 'ovily');
-
-  // 1. Primary server-side Mojang + OptiFine cape resolver (/api/minecraft-skin)
-  try {
-    const apiRes = await fetch(`/api/minecraft-skin?username=${clean}`, {signal});
-    if (apiRes.ok) {
-      const data = (await apiRes.json()) as {
-        variant?: SkinVariant;
-        dataUrl?: string;
-        capeDataUrl?: string | null;
-      };
-      if (data.dataUrl) {
-        const rawImg = await new Promise<HTMLImageElement | null>((resolve) => {
-          const img = new Image();
-          img.onload = () => resolve(img);
-          img.onerror = () => resolve(null);
-          img.src = data.dataUrl!;
-        });
-
-        if (rawImg && !signal?.aborted) {
-          const rawCanvas = document.createElement('canvas');
-          rawCanvas.width = rawImg.naturalWidth || 64;
-          rawCanvas.height = rawImg.naturalHeight || 64;
-          rawCanvas.getContext('2d')!.drawImage(rawImg, 0, 0);
-
-          const skinCanvas =
-            rawCanvas.height === 32 ? convertLegacy64x32To64x64(rawCanvas) : rawCanvas;
-
-          const capeCanvas = data.capeDataUrl
-            ? await loadImageToCanvas(data.capeDataUrl, 64, 32, signal)
-            : null;
-
-          return {
-            canvas: skinCanvas,
-            capeCanvas,
-            variant: data.variant === 'slim' ? 'slim' : 'classic',
-            source: 'mojang',
-          };
-        }
-      }
-    }
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw err;
-    }
-  }
-
-  // 2. Fallback to Ashcon Mojang proxy
-  try {
-    const res = await fetch(`https://api.ashcon.app/mojang/v2/user/${clean}`, {signal});
-    if (res.ok) {
-      const data = (await res.json()) as {
-        textures?: {
-          slim?: boolean;
-          skin?: {data?: string; url?: string};
-          cape?: {data?: string; url?: string};
-        };
-      };
-
-      const variant: SkinVariant = data.textures?.slim ? 'slim' : 'classic';
-      const skinSrc = data.textures?.skin?.data
-        ? `data:image/png;base64,${data.textures.skin.data}`
-        : data.textures?.skin?.url;
-
-      if (skinSrc) {
-        const rawImg = await new Promise<HTMLImageElement | null>((resolve) => {
-          const img = new Image();
-          img.crossOrigin = 'anonymous';
-          img.onload = () => resolve(img);
-          img.onerror = () => resolve(null);
-          img.src = skinSrc;
-        });
-
-        if (rawImg && !signal?.aborted) {
-          const rawCanvas = document.createElement('canvas');
-          rawCanvas.width = rawImg.naturalWidth || 64;
-          rawCanvas.height = rawImg.naturalHeight || 64;
-          rawCanvas.getContext('2d')!.drawImage(rawImg, 0, 0);
-
-          const skinCanvas =
-            rawCanvas.height === 32 ? convertLegacy64x32To64x64(rawCanvas) : rawCanvas;
-
-          let capeCanvas: HTMLCanvasElement | null = null;
-          const capeSrc = data.textures?.cape?.data
-            ? `data:image/png;base64,${data.textures.cape.data}`
-            : data.textures?.cape?.url;
-
-          if (capeSrc) {
-            capeCanvas = await loadImageToCanvas(capeSrc, 64, 32, signal);
-          }
-
-          return {
-            canvas: skinCanvas,
-            capeCanvas,
-            variant,
-            source: 'mojang',
-          };
-        }
-      }
-    }
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw err;
-    }
-  }
-
-  // Fallback to Minotar skin endpoint
-  const minotarCanvas = await loadImageToCanvas(`https://minotar.net/skin/${clean}`, 64, 64, signal);
-  if (minotarCanvas) {
-    return {
-      canvas: minotarCanvas,
-      capeCanvas: null,
-      variant: 'classic',
-      source: 'mojang',
-    };
-  }
-
-  return {
-    canvas: createOvilyFallbackSkinCanvas(),
-    capeCanvas: null,
-    variant: 'slim',
-    source: 'fallback',
-  };
+  return fetchMinecraftSkinByProfile({username, includeCape: true, signal});
 }

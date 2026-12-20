@@ -60,7 +60,13 @@ export function StaffCosmeticsSection({
   onFeedback,
   onOpenFeaturesTab,
 }: StaffCosmeticsSectionProps) {
-  const {capabilities, refreshSession} = usePlatform();
+  const {account, capabilities, refreshSession} = usePlatform();
+  const verifiedLinkedMinecraft = account?.linkedMinecraft?.ownershipVerifiedViaMicrosoft
+    ? {
+        uuid: account.linkedMinecraft.minecraftUuid,
+        username: account.linkedMinecraft.currentUsername,
+      }
+    : null;
   const [cosmetics, setCosmetics] = useState<StoreCosmeticDto[]>([]);
   const [bundles, setBundles] = useState<StoreCosmeticBundleItem[]>([]);
   const [archiveFilter, setArchiveFilter] = useState<'all' | 'active' | 'archived'>('all');
@@ -936,6 +942,7 @@ export function StaffCosmeticsSection({
                     <Cape3DViewer
                       src={capeDataUri}
                       title={nameInput || capeFilename || 'Cape preview'}
+                      linkedMinecraft={verifiedLinkedMinecraft}
                       compact={true}
                       initialAngle="back"
                       autoPlay={true}
@@ -1802,6 +1809,7 @@ export function StaffCosmeticsSection({
                       ''
                 }
                 title={inspectedStaffCape.name}
+                linkedMinecraft={verifiedLinkedMinecraft}
                 animationMetadata={inspectedStaffCape.animationMetadata ?? null}
                 initialAngle="back"
                 autoPlay={true}
