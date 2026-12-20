@@ -27,6 +27,7 @@ import {
   TEXTURE_ALLOWED_MIME_TYPES,
   THUMBNAIL_ALLOWED_MIME_TYPES,
   uploadCosmeticAssetsToR2,
+  validateCapePngUploadDataUri,
   validateDecodedImageUpload,
   type ExistingR2AssetEntry,
   type StoredAssetMetadataRow,
@@ -35,6 +36,11 @@ import {
 import type {R2StorageClient} from './r2Storage.ts';
 import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
 import type {CosmeticAnimationMetadataDto} from '../../shared/bbmodel.ts';
+import {
+  buildCanonicalCapeBbmodel,
+  GIF_UNSUPPORTED_CAPE_REASON,
+  isGifDataUri,
+} from '../../shared/cape.ts';
 
 interface StoreCosmeticRow extends StoredAssetMetadataRow, Record<string, unknown> {
   id: string;
@@ -497,6 +503,7 @@ function collectExistingR2Assets(row: StoredAssetMetadataRow): {
 
 function validateEmbeddedModelTextures(
   model: NormalizedBbmodel,
+  category?: CosmeticCategory,
 ): {ok: true} | {ok: false; error: string} {
   const serializedBytes = Buffer.byteLength(JSON.stringify(model), 'utf8');
   if (serializedBytes > MAX_COSMETIC_MODEL_BYTES) {
@@ -509,10 +516,13 @@ function validateEmbeddedModelTextures(
     const src = model.textures[i]?.source;
     if (!src || typeof src !== 'string' || !src.trim()) continue;
     if (!src.trim().toLowerCase().startsWith('data:')) continue;
+    if (category === 'cloaks' && isGifDataUri(src)) {
+      return {ok: false, error: GIF_UNSUPPORTED_CAPE_REASON};
+    }
     const check = validateDecodedImageUpload(src, {
       allowedMimeTypes: TEXTURE_ALLOWED_MIME_TYPES,
       maxBytes: MAX_COSMETIC_TEXTURE_BYTES,
-      maxChars: 4_000_000,
+      maxChars: 4_500_000,
       label: `Texture #${i}`,
     });
     if (!check.ok) {
@@ -603,8 +613,11 @@ export async function createStoreCosmetic(
     description: string;
     priceShards: number;
     priceUsdCents: number | null;
-    bbmodel: unknown;
+    bbmodel?: unknown;
     bbmodelFilename?: string;
+    capeImageData?: string | null;
+    capeFilename?: string;
+    capeMode?: 'auto' | 'static' | 'animated';
     previewImageData?: string | null;
     thumbnailImageData?: string | null;
     animationMetadata?: CosmeticAnimationMetadataDto | null;
@@ -640,15 +653,53 @@ export async function createStoreCosmetic(
     priceUsdCents = Math.round(input.priceUsdCents);
   }
 
-  const parsedModel = parseAndValidateBbmodel(input.bbmodel);
+  const category: CosmeticCategory = normalizeCosmeticCategory(input.category);
+  let effectiveModelInput = input.bbmodel;
+  let effectiveAnimationMeta: CosmeticAnimationMetadataDto | null = input.animationMetadata ?? null;
+  let derivedBbmodelFilename: string | null = null;
+  const capeWarnings: string[] = [];
+
+  if (typeof input.capeImageData === 'string' && input.capeImageData.trim()) {
+    if (category !== 'cloaks') {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Direct PNG cape uploads are only allowed for the Cloaks / Capes category.',
+      };
+    }
+    const capeCheck = validateCapePngUploadDataUri(input.capeImageData, {
+      filename: input.capeFilename ?? null,
+      mode: input.capeMode ?? 'auto',
+      animationMetadata: input.animationMetadata ?? null,
+      label: 'Cape PNG',
+    });
+    if (!capeCheck.ok) {
+      return {ok: false, status: 400, error: capeCheck.error};
+    }
+    const safeTexName =
+      (input.capeFilename ?? '').trim().slice(0, 120) || `${slugifyCosmeticName(name)}.png`;
+    effectiveModelInput = buildCanonicalCapeBbmodel({
+      name,
+      pngDataUri: input.capeImageData.trim(),
+      frameWidth: capeCheck.cape.frameWidth,
+      frameHeight: capeCheck.cape.frameHeight,
+      animated: capeCheck.cape.isAnimated,
+      textureName: safeTexName,
+    });
+    effectiveAnimationMeta = capeCheck.cape.animationMetadata;
+    derivedBbmodelFilename = `${slugifyCosmeticName(name)}-cape.bbmodel`;
+    capeWarnings.push(...capeCheck.cape.warnings);
+  }
+
+  const parsedModel = parseAndValidateBbmodel(effectiveModelInput);
   if (!parsedModel.ok) {
     return {ok: false, status: 400, error: parsedModel.error};
   }
-  const textureCheck = validateEmbeddedModelTextures(parsedModel.model);
+  const textureCheck = validateEmbeddedModelTextures(parsedModel.model, category);
   if (!textureCheck.ok) {
     return {ok: false, status: 400, error: textureCheck.error};
   }
-  const warnings = inspectBbmodelCompatibilityWarnings(input.bbmodel, parsedModel.model);
+  const warnings = inspectBbmodelCompatibilityWarnings(effectiveModelInput, parsedModel.model);
 
   let cleanPreviewData: string | null = null;
   if (typeof input.previewImageData === 'string' && input.previewImageData.trim()) {
@@ -680,11 +731,12 @@ export async function createStoreCosmetic(
     cleanThumbnailData = trimmed;
   }
 
-  const category: CosmeticCategory = normalizeCosmeticCategory(input.category);
   const compatibility =
     (input.compatibility ?? '').trim().slice(0, 80) || '1.8.9 – 1.21.4+';
   const bbmodelFilename =
-    (input.bbmodelFilename ?? '').trim().slice(0, 120) || `${slugifyCosmeticName(name)}.bbmodel`;
+    derivedBbmodelFilename ||
+    (input.bbmodelFilename ?? '').trim().slice(0, 120) ||
+    `${slugifyCosmeticName(name)}.bbmodel`;
   const tebexPackageId =
     input.tebexPackageId && input.tebexPackageId.trim()
       ? input.tebexPackageId.trim().slice(0, 80)
@@ -715,9 +767,12 @@ export async function createStoreCosmetic(
     bbmodel: parsedModel.model,
     previewImageData: cleanPreviewData,
     thumbnailImageData: cleanThumbnailData,
-    animationMetadata: input.animationMetadata ?? null,
+    animationMetadata: effectiveAnimationMeta,
     assetBaseUrl: input.assetBaseUrl ?? '',
   });
+  if (capeWarnings.length > 0) {
+    uploadedAssets.warnings.push(...capeWarnings);
+  }
 
   try {
     await db.transaction(async (tx) => {
@@ -809,6 +864,9 @@ export async function updateStoreCosmetic(
     priceUsdCents?: number | null;
     bbmodel?: unknown;
     bbmodelFilename?: string;
+    capeImageData?: string | null;
+    capeFilename?: string;
+    capeMode?: 'auto' | 'static' | 'animated';
     previewImageData?: string | null;
     thumbnailImageData?: string | null;
     animationMetadata?: CosmeticAnimationMetadataDto | null;
@@ -870,14 +928,56 @@ export async function updateStoreCosmetic(
     }
   }
 
+  const resolvedCategoryForCheck: CosmeticCategory =
+    patch.category !== undefined ? normalizeCosmeticCategory(patch.category) : existing.category;
+
   let nextModel: NormalizedBbmodel = existing.bbmodel;
   let nextCubeCount = existing.cubeCount;
   let nextTextureCount = existing.textureCount;
   let nextWarnings = existing.compatibilityWarnings ?? [];
-  if (patch.bbmodel !== undefined) {
+  let effectivePatchAnimationMeta: CosmeticAnimationMetadataDto | null | undefined =
+    patch.animationMetadata;
+  let derivedPatchFilename: string | null = null;
+  let replacedCapeImage = false;
+
+  if (typeof patch.capeImageData === 'string' && patch.capeImageData.trim()) {
+    if (resolvedCategoryForCheck !== 'cloaks') {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Direct PNG cape uploads are only allowed for the Cloaks / Capes category.',
+      };
+    }
+    const capeCheck = validateCapePngUploadDataUri(patch.capeImageData, {
+      filename: patch.capeFilename ?? null,
+      mode: patch.capeMode ?? 'auto',
+      animationMetadata: patch.animationMetadata ?? null,
+      label: 'Cape PNG',
+    });
+    if (!capeCheck.ok) {
+      return {ok: false, status: 400, error: capeCheck.error};
+    }
+    const canonical = buildCanonicalCapeBbmodel({
+      name: nextName,
+      pngDataUri: patch.capeImageData.trim(),
+      frameWidth: capeCheck.cape.frameWidth,
+      frameHeight: capeCheck.cape.frameHeight,
+      animated: capeCheck.cape.isAnimated,
+      textureName: (patch.capeFilename ?? '').trim().slice(0, 120) || `${existing.slug}.png`,
+    });
+    const parsed = parseAndValidateBbmodel(canonical);
+    if (!parsed.ok) return {ok: false, status: 400, error: parsed.error};
+    nextModel = parsed.model;
+    nextCubeCount = parsed.summary.cubeCount;
+    nextTextureCount = parsed.summary.textureCount;
+    nextWarnings = inspectBbmodelCompatibilityWarnings(canonical, parsed.model);
+    effectivePatchAnimationMeta = capeCheck.cape.animationMetadata;
+    derivedPatchFilename = `${existing.slug}-cape.bbmodel`;
+    replacedCapeImage = true;
+  } else if (patch.bbmodel !== undefined) {
     const parsed = parseAndValidateBbmodel(patch.bbmodel);
     if (!parsed.ok) return {ok: false, status: 400, error: parsed.error};
-    const textureCheck = validateEmbeddedModelTextures(parsed.model);
+    const textureCheck = validateEmbeddedModelTextures(parsed.model, resolvedCategoryForCheck);
     if (!textureCheck.ok) return {ok: false, status: 400, error: textureCheck.error};
     nextModel = parsed.model;
     nextCubeCount = parsed.summary.cubeCount;
@@ -919,12 +1019,12 @@ export async function updateStoreCosmetic(
     cleanThumbnailData = trimmed;
   }
 
-  const nextCategory =
-    patch.category !== undefined ? normalizeCosmeticCategory(patch.category) : existing.category;
+  const nextCategory = resolvedCategoryForCheck;
   const nextFilename =
-    patch.bbmodelFilename !== undefined
+    derivedPatchFilename ||
+    (patch.bbmodelFilename !== undefined
       ? patch.bbmodelFilename.trim().slice(0, 120) || existing.bbmodelFilename
-      : existing.bbmodelFilename;
+      : existing.bbmodelFilename);
   const nextCompatibility =
     patch.compatibility !== undefined
       ? patch.compatibility.trim().slice(0, 80) || existing.compatibility
@@ -949,6 +1049,7 @@ export async function updateStoreCosmetic(
       : existing.sortOrder;
 
   const shouldRefreshAssets =
+    replacedCapeImage ||
     patch.bbmodel !== undefined ||
     patch.previewImageData !== undefined ||
     patch.thumbnailImageData !== undefined ||
@@ -960,6 +1061,11 @@ export async function updateStoreCosmetic(
 
   const existingR2 = collectExistingR2Assets(existingRow);
 
+  const resolvedPatchAnimMeta =
+    effectivePatchAnimationMeta !== undefined
+      ? effectivePatchAnimationMeta
+      : existing.animationMetadata ?? null;
+
   const uploadedAssets = shouldRefreshAssets
     ? await uploadCosmeticAssetsToR2(patch.r2Client, {
         cosmeticId: existing.id,
@@ -968,7 +1074,7 @@ export async function updateStoreCosmetic(
         bbmodel: nextModel,
         previewImageData: nextPreviewData,
         thumbnailImageData: cleanThumbnailData,
-        animationMetadata: patch.animationMetadata ?? existing.animationMetadata ?? null,
+        animationMetadata: resolvedPatchAnimMeta,
         assetBaseUrl: patch.assetBaseUrl ?? '',
         existingAssets: existingR2.assets,
       })
@@ -1094,6 +1200,7 @@ export async function updateStoreCosmeticTexture(
     textureIndex?: number;
     name?: string;
     dataUri: string;
+    capeMode?: 'auto' | 'static' | 'animated';
     animationMetadata?: CosmeticAnimationMetadataDto | null;
     assetBaseUrl?: string;
     r2Client?: R2StorageClient | null;
@@ -1107,14 +1214,29 @@ export async function updateStoreCosmeticTexture(
     return {ok: false, status: 404, error: 'Cosmetic not found.'};
   }
   const cleanUri = input.dataUri.trim();
-  const textureCheck = validateDecodedImageUpload(cleanUri, {
-    allowedMimeTypes: TEXTURE_ALLOWED_MIME_TYPES,
-    maxBytes: MAX_COSMETIC_TEXTURE_BYTES,
-    maxChars: 4_000_000,
-    label: 'Texture',
-  });
-  if (!textureCheck.ok) {
-    return {ok: false, status: 400, error: textureCheck.error};
+  let resolvedAnimMeta: CosmeticAnimationMetadataDto | null | undefined = input.animationMetadata;
+
+  if (existing.category === 'cloaks') {
+    const capeCheck = validateCapePngUploadDataUri(cleanUri, {
+      filename: input.name ?? null,
+      mode: input.capeMode ?? 'auto',
+      animationMetadata: input.animationMetadata ?? null,
+      label: 'Cape PNG',
+    });
+    if (!capeCheck.ok) {
+      return {ok: false, status: 400, error: capeCheck.error};
+    }
+    resolvedAnimMeta = capeCheck.cape.animationMetadata;
+  } else {
+    const textureCheck = validateDecodedImageUpload(cleanUri, {
+      allowedMimeTypes: TEXTURE_ALLOWED_MIME_TYPES,
+      maxBytes: MAX_COSMETIC_TEXTURE_BYTES,
+      maxChars: 4_500_000,
+      label: 'Texture',
+    });
+    if (!textureCheck.ok) {
+      return {ok: false, status: 400, error: textureCheck.error};
+    }
   }
 
   const nextModel: NormalizedBbmodel = {
@@ -1144,7 +1266,7 @@ export async function updateStoreCosmeticTexture(
 
   return updateStoreCosmetic(db, actor, existing.id, {
     bbmodel: nextModel,
-    animationMetadata: input.animationMetadata,
+    animationMetadata: resolvedAnimMeta,
     assetBaseUrl: input.assetBaseUrl,
     r2Client: input.r2Client,
   });

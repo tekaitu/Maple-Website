@@ -25,9 +25,23 @@ import {
   type NormalizedBbmodel,
   type StoreCosmeticDto,
 } from '../../../shared/bbmodel';
+import {
+  buildCanonicalCapeBbmodel,
+  CAPE_DEFAULT_FRAME_TIME_MS,
+  CAPE_MAX_FRAME_TIME_MS,
+  CAPE_MIN_FRAME_TIME_MS,
+  computeCapeFps,
+  validateCapePngBytes,
+  type ValidatedCapePngResult,
+} from '../../../shared/cape';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
 import type {MapleUserRole, StoreCosmeticBundleItem} from '../../types/platform';
 import {BbmodelViewer} from '../BbmodelViewer';
+import {
+  CapePreview,
+  renderCapeFrameZeroThumbnailDataUri,
+  type CapePreviewFace,
+} from '../CapePreview';
 import {MapleShardIcon} from '../MapleShardIcon';
 
 interface StaffCosmeticsSectionProps {
@@ -79,6 +93,19 @@ export function StaffCosmeticsSection({
   const [modelSummary, setModelSummary] = useState<BbmodelSummary | null>(null);
   const [modelError, setModelError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
+
+  // Direct Cape PNG / Animated Sprite Sheet Upload State
+  const [uploadMode, setUploadMode] = useState<'bbmodel' | 'cape_png'>('cape_png');
+  const [capeDataUri, setCapeDataUri] = useState<string | null>(null);
+  const [capeFilename, setCapeFilename] = useState('');
+  const [capeValidation, setCapeValidation] = useState<ValidatedCapePngResult | null>(null);
+  const [capePreviewFace, setCapePreviewFace] = useState<CapePreviewFace>('back');
+  const [capePreviewPlaying, setCapePreviewPlaying] = useState(true);
+  const [capePreviewFrame, setCapePreviewFrame] = useState<{idx: number; count: number}>({
+    idx: 0,
+    count: 1,
+  });
+  const [capeLoopInput, setCapeLoopInput] = useState(true);
 
   // Bundle form state
   const [showBundleForm, setShowBundleForm] = useState(false);
@@ -136,6 +163,14 @@ export function StaffCosmeticsSection({
     setParsedModel(null);
     setModelSummary(null);
     setModelError(null);
+    setUploadMode('cape_png');
+    setCapeDataUri(null);
+    setCapeFilename('');
+    setCapeValidation(null);
+    setCapePreviewFace('back');
+    setCapePreviewPlaying(true);
+    setCapePreviewFrame({idx: 0, count: 1});
+    setCapeLoopInput(true);
   };
 
   const startEdit = (cosmetic: StoreCosmeticDto) => {
@@ -165,7 +200,12 @@ export function StaffCosmeticsSection({
     setAnimFrameTimeMsInput(
       cosmetic.animationMetadata ? String(cosmetic.animationMetadata.frameTimeMs) : '100',
     );
+    setCapeLoopInput(cosmetic.animationMetadata ? cosmetic.animationMetadata.loop !== false : true);
     setBbmodelFilename(cosmetic.bbmodelFilename);
+    setCapeDataUri(null);
+    setCapeFilename('');
+    setCapeValidation(null);
+    setUploadMode('bbmodel');
     const recheck = parseAndValidateBbmodel(cosmetic.bbmodel);
     if (recheck.ok) {
       setParsedModel(recheck.model);
@@ -216,10 +256,99 @@ export function StaffCosmeticsSection({
       reader.readAsDataURL(file);
     });
 
+  const handleCapePngFile = async (file: File | undefined) => {
+    if (!file) return;
+    setModelError(null);
+    try {
+      const arrayBuf = await file.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuf);
+      const parsedFrameMs = Number(animFrameTimeMsInput);
+      const check = validateCapePngBytes({
+        bytes,
+        contentType: file.type || null,
+        filename: file.name,
+        mode: 'auto',
+        animationMetadata: {
+          frameTimeMs:
+            Number.isFinite(parsedFrameMs) &&
+            parsedFrameMs >= CAPE_MIN_FRAME_TIME_MS &&
+            parsedFrameMs <= CAPE_MAX_FRAME_TIME_MS
+              ? Math.round(parsedFrameMs)
+              : CAPE_DEFAULT_FRAME_TIME_MS,
+          loop: capeLoopInput,
+        },
+      });
+      if (!check.ok) {
+        setModelError(check.error);
+        setCapeDataUri(null);
+        setCapeValidation(null);
+        setCapeFilename('');
+        return;
+      }
+      const dataUri = await readImageFileAsDataUri(file);
+      setCapeDataUri(dataUri);
+      setCapeFilename(file.name);
+      setCapeValidation(check);
+      setCapePreviewFace('back');
+      setCapePreviewPlaying(true);
+      if (check.isAnimated && check.animationMetadata) {
+        setAnimFrameWidthInput(String(check.animationMetadata.frameWidth));
+        setAnimFrameHeightInput(String(check.animationMetadata.frameHeight));
+        setAnimFrameCountInput(String(check.animationMetadata.frameCount));
+        setAnimFrameTimeMsInput(String(check.animationMetadata.frameTimeMs));
+      } else {
+        setAnimFrameWidthInput('');
+        setAnimFrameHeightInput('');
+        setAnimFrameCountInput('');
+      }
+      const canonical = buildCanonicalCapeBbmodel({
+        name: nameInput.trim() || file.name.replace(/\.png$/i, ''),
+        pngDataUri: dataUri,
+        frameWidth: check.frameWidth,
+        frameHeight: check.frameHeight,
+        animated: check.isAnimated,
+        textureName: file.name,
+      });
+      setParsedModel(canonical);
+      setModelSummary({
+        cubeCount: 1,
+        textureCount: 1,
+        resolution: canonical.resolution,
+        dimensions: {width: 10, height: 16, depth: 1},
+      });
+      if (!nameInput.trim()) {
+        const cleanTitle = file.name
+          .replace(/\.png$/i, '')
+          .replace(/[-_]+/g, ' ')
+          .trim();
+        if (cleanTitle) setNameInput(cleanTitle);
+      }
+      // Auto-generate a crisp lightweight Frame-0 static thumbnail unless staff selected one manually.
+      if (!thumbnailDataInput) {
+        const autoThumb = await renderCapeFrameZeroThumbnailDataUri(
+          dataUri,
+          check.frameWidth,
+          check.frameHeight,
+          256,
+        );
+        if (autoThumb) {
+          setThumbnailDataInput(autoThumb);
+        }
+      }
+    } catch {
+      setModelError('Could not read the selected cape PNG file.');
+    }
+  };
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!parsedModel) {
-      setModelError('Upload a valid Blockbench .bbmodel file before saving.');
+    const isDirectCapeUpload = categoryInput === 'cloaks' && uploadMode === 'cape_png' && Boolean(capeDataUri);
+    if (!isDirectCapeUpload && !parsedModel) {
+      setModelError(
+        categoryInput === 'cloaks' && uploadMode === 'cape_png'
+          ? 'Upload a valid static PNG cape or animated vertical PNG sprite sheet before saving.'
+          : 'Upload a valid Blockbench .bbmodel file before saving.',
+      );
       return;
     }
     setBusy(true);
@@ -241,9 +370,15 @@ export function StaffCosmeticsSection({
         tebexPackageId: tebexIdInput.trim() || null,
         sortOrder: Math.max(0, Math.round(Number(sortOrderInput) || 50)),
         isPublished: isPublishedInput,
-        bbmodel: parsedModel,
-        bbmodelFilename: bbmodelFilename || 'cosmetic.bbmodel',
       };
+      if (isDirectCapeUpload && capeDataUri) {
+        payload.capeImageData = capeDataUri;
+        payload.capeFilename = capeFilename || 'cape.png';
+        payload.capeMode = capeValidation?.isAnimated ? 'animated' : 'static';
+      } else if (parsedModel) {
+        payload.bbmodel = parsedModel;
+        payload.bbmodelFilename = bbmodelFilename || 'cosmetic.bbmodel';
+      }
       if (previewDataInput) {
         payload.previewImageData = previewDataInput;
       }
@@ -269,8 +404,11 @@ export function StaffCosmeticsSection({
           frameWidth: Math.round(fw),
           frameHeight: Math.round(fh),
           frameCount: Math.round(fc),
-          frameTimeMs: Number.isFinite(ft) && ft >= 16 ? Math.round(ft) : 100,
-          loop: true,
+          frameTimeMs:
+            Number.isFinite(ft) && ft >= CAPE_MIN_FRAME_TIME_MS && ft <= CAPE_MAX_FRAME_TIME_MS
+              ? Math.round(ft)
+              : CAPE_DEFAULT_FRAME_TIME_MS,
+          loop: capeLoopInput,
         };
       }
 
@@ -368,19 +506,51 @@ export function StaffCosmeticsSection({
     setBusy(true);
     onFeedback(null);
     try {
+      let animationMetadata: StoreCosmeticDto['animationMetadata'] = undefined;
+      if (cosmetic.category === 'cloaks') {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const check = validateCapePngBytes({
+          bytes,
+          contentType: file.type || null,
+          filename: file.name,
+          mode: 'auto',
+          animationMetadata: cosmetic.animationMetadata ?? undefined,
+        });
+        if (!check.ok) {
+          onFeedback({ok: false, text: check.error});
+          return;
+        }
+        animationMetadata = check.animationMetadata;
+      }
       const dataUri = await readImageFileAsDataUri(file);
       const res = await mapleApiRequest<{cosmetic?: StoreCosmeticDto}>(
         `/api/v1/staff/cosmetics/${encodeURIComponent(cosmetic.id)}/texture`,
         {
           method: 'POST',
-          body: JSON.stringify({textureIndex: 0, name: file.name, dataUri}),
+          body: JSON.stringify({
+            textureIndex: 0,
+            name: file.name,
+            dataUri,
+            ...(cosmetic.category === 'cloaks'
+              ? {
+                  capeMode: animationMetadata ? 'animated' : 'static',
+                  animationMetadata,
+                }
+              : {}),
+          }),
         },
       );
       if (!res.ok) {
         onFeedback({ok: false, text: res.data.error ?? 'Could not update texture image.'});
         return;
       }
-      onFeedback({ok: true, text: `Updated texture for ${cosmetic.name}.`});
+      onFeedback({
+        ok: true,
+        text:
+          cosmetic.category === 'cloaks'
+            ? `Updated cape PNG for ${cosmetic.name}.`
+            : `Updated texture for ${cosmetic.name}.`,
+      });
       await loadCosmetics();
     } catch {
       onFeedback({ok: false, text: 'Could not read texture image file.'});
@@ -630,117 +800,292 @@ export function StaffCosmeticsSection({
           className="grid grid-cols-1 gap-5 rounded-xl border border-[#E25303]/30 bg-white p-5 lg:grid-cols-12 dark:border-white/15 dark:bg-[#19191D]"
         >
           <div className="space-y-3 lg:col-span-5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wide text-[#E25303] dark:text-[#F09A5A]">
-                Cosmetic Preview
+                {categoryInput === 'cloaks' && uploadMode === 'cape_png'
+                  ? 'Cape Preview'
+                  : 'Cosmetic Preview'}
               </span>
-              {bbmodelFilename && (
-                <span className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                  {bbmodelFilename}
-                </span>
-              )}
-            </div>
-
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragActive(true);
-              }}
-              onDragLeave={() => setDragActive(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setDragActive(false);
-                void handleBbmodelFile(e.dataTransfer?.files?.[0]);
-              }}
-              className={`overflow-hidden rounded-xl border transition-colors ${
-                dragActive
-                  ? 'border-[#E25303] bg-slate-200 dark:border-[#F09A5A] dark:bg-[#24242b]'
-                  : 'border-slate-900/10 bg-gradient-to-b from-slate-100 to-slate-200 dark:border-white/12 dark:from-[#1f1f24] dark:to-[#131317]'
-              }`}
-            >
-              {parsedModel ? (
-                <BbmodelViewer
-                  model={parsedModel}
-                  title={nameInput || bbmodelFilename || 'Preview'}
-                  interactive={true}
-                  autoRotate={false}
-                  showControlsHint={true}
-                  className="h-64 w-full"
-                />
-              ) : (
-                <div className="flex h-64 flex-col items-center justify-center p-4 text-center text-xs text-slate-500 dark:text-slate-400">
-                  <Box className="mb-2 h-8 w-8 opacity-60" aria-hidden="true" />
-                  <p className="font-semibold text-slate-800 dark:text-white">
-                    Select or drop a Blockbench .bbmodel file
-                  </p>
-                  <p className="mt-1 text-[11px]">
-                    Supports cubes, box UVs, meshes, outliner rotations, and embedded textures in
-                    real colors.
-                  </p>
+              {categoryInput === 'cloaks' && (
+                <div className="inline-flex rounded-lg border border-slate-900/12 bg-slate-100 p-0.5 text-[10px] font-bold dark:border-white/15 dark:bg-[#141416]">
+                  <button
+                    type="button"
+                    onClick={() => setUploadMode('cape_png')}
+                    className={`rounded-md px-2 py-0.5 transition-colors ${
+                      uploadMode === 'cape_png'
+                        ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
+                        : 'text-slate-600 dark:text-[#A5A09B]'
+                    }`}
+                  >
+                    Cape PNG / Sprite
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setUploadMode('bbmodel')}
+                    className={`rounded-md px-2 py-0.5 transition-colors ${
+                      uploadMode === 'bbmodel'
+                        ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
+                        : 'text-slate-600 dark:text-[#A5A09B]'
+                    }`}
+                  >
+                    .bbmodel
+                  </button>
                 </div>
               )}
             </div>
 
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#E25303]/45 bg-[#FFF7F2] px-3 py-2 text-xs font-bold text-[#E25303] transition-colors hover:bg-[#FFEFE5] dark:border-[#F09A5A]/45 dark:bg-[#141416] dark:text-[#F09A5A]">
-                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{parsedModel ? 'Replace .bbmodel' : 'Choose .bbmodel'}</span>
-                <input
-                  type="file"
-                  accept=".bbmodel,.json,application/json,text/plain"
-                  onChange={(e) => {
-                    void handleBbmodelFile(e.target.files?.[0]);
-                    e.target.value = '';
+            {categoryInput === 'cloaks' && uploadMode === 'cape_png' ? (
+              <>
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragActive(true);
                   }}
-                  className="sr-only"
-                />
-              </label>
-
-              <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]">
-                <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{previewDataInput ? 'Preview Selected' : 'Preview Image'}</span>
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) {
-                      void readImageFileAsDataUri(file).then(setPreviewDataInput);
-                    }
-                    e.target.value = '';
+                  onDragLeave={() => setDragActive(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragActive(false);
+                    void handleCapePngFile(e.dataTransfer?.files?.[0]);
                   }}
-                  className="sr-only"
-                />
-              </label>
+                  className={`overflow-hidden rounded-xl border transition-colors ${
+                    dragActive
+                      ? 'border-[#E25303] bg-slate-200 dark:border-[#F09A5A] dark:bg-[#24242b]'
+                      : 'border-slate-900/10 bg-[#1a1a1e] dark:border-white/12'
+                  }`}
+                >
+                  {capeDataUri && capeValidation ? (
+                    <div className="relative">
+                      <CapePreview
+                        src={capeDataUri}
+                        alt={nameInput || capeFilename || 'Cape preview'}
+                        face={capePreviewFace}
+                        playing={capePreviewPlaying}
+                        showTransparencyGrid={true}
+                        animationMetadata={
+                          capeValidation.isAnimated
+                            ? {
+                                frameWidth: Number(animFrameWidthInput) || capeValidation.frameWidth,
+                                frameHeight: Number(animFrameHeightInput) || capeValidation.frameHeight,
+                                frameCount: Number(animFrameCountInput) || capeValidation.frameCount,
+                                frameTimeMs:
+                                  Math.max(
+                                    CAPE_MIN_FRAME_TIME_MS,
+                                    Math.min(
+                                      CAPE_MAX_FRAME_TIME_MS,
+                                      Number(animFrameTimeMsInput) || CAPE_DEFAULT_FRAME_TIME_MS,
+                                    ),
+                                  ),
+                                loop: capeLoopInput,
+                              }
+                            : null
+                        }
+                        onFrameChange={(idx, count) => setCapePreviewFrame({idx, count})}
+                        className="h-64 w-full p-4"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#141416] px-3 py-1.5 text-[10px] text-[#D2CCC6]">
+                        <div className="inline-flex items-center gap-1">
+                          {(['back', 'front', 'sheet'] as CapePreviewFace[]).map((f) => (
+                            <button
+                              key={f}
+                              type="button"
+                              onClick={() => setCapePreviewFace(f)}
+                              className={`rounded px-1.5 py-0.5 font-semibold capitalize ${
+                                capePreviewFace === f
+                                  ? 'bg-[#E25303] text-white'
+                                  : 'text-[#A5A09B] hover:text-white'
+                              }`}
+                            >
+                              {f}
+                            </button>
+                          ))}
+                        </div>
+                        {capeValidation.isAnimated && (
+                          <div className="inline-flex items-center gap-2 font-mono">
+                            <span>
+                              {capePreviewFrame.idx + 1}/{capePreviewFrame.count}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setCapePreviewPlaying((p) => !p)}
+                              className="rounded border border-white/15 px-1.5 py-0.5 font-semibold text-white hover:bg-white/10"
+                            >
+                              {capePreviewPlaying ? 'Pause' : 'Play'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex h-64 flex-col items-center justify-center p-4 text-center text-xs text-slate-300">
+                      <Sparkles className="mb-2 h-8 w-8 text-[#F09A5A] opacity-80" aria-hidden="true" />
+                      <p className="font-semibold text-white">
+                        Drop a static PNG cape or animated vertical PNG sprite sheet
+                      </p>
+                      <p className="mt-1 max-w-[260px] text-[11px] text-[#A5A09B]">
+                        Static 2:1 PNG (64×32, 128×64, 256×128…) or stacked vertical frames (64×128, 64×256…). Max 3 MB. Full transparency preserved. GIF not supported.
+                      </p>
+                    </div>
+                  )}
+                </div>
 
-              <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]">
-                <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{thumbnailDataInput ? 'Thumbnail Selected' : 'Store Thumbnail'}</span>
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) {
-                      void readImageFileAsDataUri(file).then(setThumbnailDataInput);
-                    }
-                    e.target.value = '';
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#E25303]/45 bg-[#FFF7F2] px-3 py-2 text-xs font-bold text-[#E25303] transition-colors hover:bg-[#FFEFE5] dark:border-[#F09A5A]/45 dark:bg-[#141416] dark:text-[#F09A5A]">
+                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{capeDataUri ? 'Replace Cape PNG' : 'Choose Cape PNG'}</span>
+                    <input
+                      type="file"
+                      accept="image/png"
+                      onChange={(e) => {
+                        void handleCapePngFile(e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+
+                  <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]">
+                    <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{thumbnailDataInput ? 'Thumbnail Ready' : 'Custom Thumbnail'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          void readImageFileAsDataUri(file).then(setThumbnailDataInput);
+                        }
+                        e.target.value = '';
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+
+                {capeValidation && (
+                  <p className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
+                    Validated {capeValidation.isAnimated ? 'animated PNG sprite' : 'static PNG cape'}:{' '}
+                    {capeValidation.width}×{capeValidation.height}px
+                    {capeValidation.isAnimated
+                      ? ` · ${capeValidation.frameCount} frames (${capeValidation.frameWidth}×${capeValidation.frameHeight})`
+                      : ''}
+                    {capeValidation.hasAlpha ? ' · alpha preserved' : ' · opaque PNG'}
+                    {capeValidation.isAnimated
+                      ? ` · ${computeCapeFps(Number(animFrameTimeMsInput) || capeValidation.frameTimeMs)} FPS`
+                      : ''}
+                  </p>
+                )}
+                {capeValidation?.warnings.map((w) => (
+                  <p key={w} className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                    {w}
+                  </p>
+                ))}
+              </>
+            ) : (
+              <>
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragActive(true);
                   }}
-                  className="sr-only"
-                />
-              </label>
-            </div>
+                  onDragLeave={() => setDragActive(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragActive(false);
+                    void handleBbmodelFile(e.dataTransfer?.files?.[0]);
+                  }}
+                  className={`overflow-hidden rounded-xl border transition-colors ${
+                    dragActive
+                      ? 'border-[#E25303] bg-slate-200 dark:border-[#F09A5A] dark:bg-[#24242b]'
+                      : 'border-slate-900/10 bg-gradient-to-b from-slate-100 to-slate-200 dark:border-white/12 dark:from-[#1f1f24] dark:to-[#131317]'
+                  }`}
+                >
+                  {parsedModel ? (
+                    <BbmodelViewer
+                      model={parsedModel}
+                      title={nameInput || bbmodelFilename || 'Preview'}
+                      interactive={true}
+                      autoRotate={false}
+                      showControlsHint={true}
+                      className="h-64 w-full"
+                    />
+                  ) : (
+                    <div className="flex h-64 flex-col items-center justify-center p-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                      <Box className="mb-2 h-8 w-8 opacity-60" aria-hidden="true" />
+                      <p className="font-semibold text-slate-800 dark:text-white">
+                        Select or drop a Blockbench .bbmodel file
+                      </p>
+                      <p className="mt-1 text-[11px]">
+                        Supports cubes, box UVs, meshes, outliner rotations, and embedded textures in
+                        real colors.
+                      </p>
+                    </div>
+                  )}
+                </div>
 
-            {modelSummary && (
-              <p className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
-                Validated .bbmodel: {modelSummary.cubeCount}{' '}
-                {modelSummary.cubeCount === 1 ? 'element' : 'elements'} ·{' '}
-                {modelSummary.textureCount}{' '}
-                {modelSummary.textureCount === 1 ? 'texture' : 'textures'} · UV{' '}
-                {modelSummary.resolution.width}x{modelSummary.resolution.height}
-              </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#E25303]/45 bg-[#FFF7F2] px-3 py-2 text-xs font-bold text-[#E25303] transition-colors hover:bg-[#FFEFE5] dark:border-[#F09A5A]/45 dark:bg-[#141416] dark:text-[#F09A5A]">
+                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{parsedModel ? 'Replace .bbmodel' : 'Choose .bbmodel'}</span>
+                    <input
+                      type="file"
+                      accept=".bbmodel,.json,application/json,text/plain"
+                      onChange={(e) => {
+                        void handleBbmodelFile(e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+
+                  <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]">
+                    <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{previewDataInput ? 'Preview Selected' : 'Preview Image'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          void readImageFileAsDataUri(file).then(setPreviewDataInput);
+                        }
+                        e.target.value = '';
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+
+                  <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]">
+                    <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{thumbnailDataInput ? 'Thumbnail Selected' : 'Store Thumbnail'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          void readImageFileAsDataUri(file).then(setThumbnailDataInput);
+                        }
+                        e.target.value = '';
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+
+                {modelSummary && (
+                  <p className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
+                    Validated .bbmodel: {modelSummary.cubeCount}{' '}
+                    {modelSummary.cubeCount === 1 ? 'element' : 'elements'} ·{' '}
+                    {modelSummary.textureCount}{' '}
+                    {modelSummary.textureCount === 1 ? 'texture' : 'textures'} · UV{' '}
+                    {modelSummary.resolution.width}x{modelSummary.resolution.height}
+                  </p>
+                )}
+              </>
             )}
+
             {modelError && (
               <p className="text-xs font-semibold text-red-600 dark:text-red-300">{modelError}</p>
             )}
@@ -863,58 +1208,78 @@ export function StaffCosmeticsSection({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <div>
-                <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
-                  Frame W (px)
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  value={animFrameWidthInput}
-                  onChange={(e) => setAnimFrameWidthInput(e.target.value)}
-                  placeholder="64"
-                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                />
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
+                    Frame W (px)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={animFrameWidthInput}
+                    onChange={(e) => setAnimFrameWidthInput(e.target.value)}
+                    placeholder="64"
+                    className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
+                    Frame H (px)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={animFrameHeightInput}
+                    onChange={(e) => setAnimFrameHeightInput(e.target.value)}
+                    placeholder="32"
+                    className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
+                    Frames
+                  </label>
+                  <input
+                    type="number"
+                    min={2}
+                    max={128}
+                    value={animFrameCountInput}
+                    onChange={(e) => setAnimFrameCountInput(e.target.value)}
+                    placeholder="Optional"
+                    className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
+                    Frame ms
+                  </label>
+                  <input
+                    type="number"
+                    min={CAPE_MIN_FRAME_TIME_MS}
+                    max={CAPE_MAX_FRAME_TIME_MS}
+                    value={animFrameTimeMsInput}
+                    onChange={(e) => setAnimFrameTimeMsInput(e.target.value)}
+                    placeholder="100"
+                    className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
-                  Frame H (px)
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={capeLoopInput}
+                    onChange={(e) => setCapeLoopInput(e.target.checked)}
+                  />
+                  <span>Loop animation</span>
                 </label>
-                <input
-                  type="number"
-                  min={1}
-                  value={animFrameHeightInput}
-                  onChange={(e) => setAnimFrameHeightInput(e.target.value)}
-                  placeholder="32"
-                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
-                  Frames
-                </label>
-                <input
-                  type="number"
-                  min={2}
-                  value={animFrameCountInput}
-                  onChange={(e) => setAnimFrameCountInput(e.target.value)}
-                  placeholder="Optional"
-                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
-                  Frame ms
-                </label>
-                <input
-                  type="number"
-                  min={16}
-                  value={animFrameTimeMsInput}
-                  onChange={(e) => setAnimFrameTimeMsInput(e.target.value)}
-                  placeholder="100"
-                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                />
+                {Number(animFrameTimeMsInput) >= CAPE_MIN_FRAME_TIME_MS &&
+                  Number(animFrameCountInput) >= 2 && (
+                    <span className="font-mono">
+                      ≈ {computeCapeFps(Number(animFrameTimeMsInput))} FPS
+                    </span>
+                  )}
               </div>
             </div>
 
@@ -930,14 +1295,16 @@ export function StaffCosmeticsSection({
 
               <button
                 type="submit"
-                disabled={busy || !parsedModel}
+                disabled={busy || (!parsedModel && !capeDataUri)}
                 className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-bold text-white hover:bg-[#C74602] disabled:opacity-50 dark:bg-white dark:text-black"
               >
                 {busy
                   ? 'Saving…'
                   : editingId
                     ? 'Save Cosmetic Changes'
-                    : 'Upload & Publish Cosmetic'}
+                    : categoryInput === 'cloaks' && uploadMode === 'cape_png'
+                      ? 'Upload & Publish Cape'
+                      : 'Upload & Publish Cosmetic'}
               </button>
             </div>
           </div>
@@ -962,13 +1329,32 @@ export function StaffCosmeticsSection({
             >
               <div>
                 <div className="relative border-b border-slate-900/10 bg-gradient-to-b from-slate-100 to-slate-200 dark:border-white/10 dark:from-[#1f1f24] dark:to-[#131317]">
-                  <BbmodelViewer
-                    model={cos.bbmodel}
-                    title={cos.name}
-                    interactive={true}
-                    autoRotate={false}
-                    className="h-44 w-full"
-                  />
+                  {cos.category === 'cloaks' &&
+                  (cos.animationSpriteUrl ||
+                    cos.bbmodel.textures?.[0]?.source ||
+                    cos.textureUrl) ? (
+                    <CapePreview
+                      src={
+                        cos.isAnimated && cos.animationSpriteUrl
+                          ? cos.animationSpriteUrl
+                          : cos.bbmodel.textures?.[0]?.source || cos.textureUrl || ''
+                      }
+                      alt={cos.name}
+                      animationMetadata={cos.animationMetadata ?? null}
+                      face="back"
+                      playing={Boolean(cos.isAnimated)}
+                      showTransparencyGrid={true}
+                      className="h-44 w-full p-3"
+                    />
+                  ) : (
+                    <BbmodelViewer
+                      model={cos.bbmodel}
+                      title={cos.name}
+                      interactive={true}
+                      autoRotate={false}
+                      className="h-44 w-full"
+                    />
+                  )}
                   <span
                     className={`absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
                       cos.isArchived
@@ -1113,10 +1499,14 @@ export function StaffCosmeticsSection({
 
                 <div className="flex flex-wrap gap-1.5 text-[10px]">
                   <label className="cursor-pointer rounded border border-slate-900/12 bg-slate-50 px-2 py-0.5 font-semibold text-slate-600 hover:text-slate-950 dark:border-white/12 dark:bg-[#141416] dark:text-[#A5A09B] dark:hover:text-white">
-                    Replace Texture
+                    {cos.category === 'cloaks' ? 'Replace Cape PNG' : 'Replace Texture'}
                     <input
                       type="file"
-                      accept="image/png,image/jpeg,image/webp"
+                      accept={
+                        cos.category === 'cloaks'
+                          ? 'image/png'
+                          : 'image/png,image/jpeg,image/webp'
+                      }
                       className="sr-only"
                       onChange={(e) => {
                         void handleReplaceTexture(cos, e.target.files?.[0]);

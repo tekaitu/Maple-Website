@@ -4,19 +4,25 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  Eye,
   Feather,
   HelpCircle,
   Loader2,
   Lock,
+  Pause,
+  Play,
   RefreshCw,
   Shield,
   ShoppingBag,
   Sparkles,
   Wallet,
+  X,
 } from 'lucide-react';
 import {ComponentType, useCallback, useEffect, useState} from 'react';
 import {COSMETIC_CATEGORY_LABELS, type CosmeticCategory} from '../../shared/bbmodel';
+import {computeCapeFps} from '../../shared/cape';
 import {ActionLink} from '../components/ActionLink';
+import {CapePreview, type CapePreviewFace} from '../components/CapePreview';
 import {DiscordIcon} from '../components/Icons';
 import {
   EquippedBadgeEmblem,
@@ -179,6 +185,11 @@ export function StorePage({onExternalAction}: StorePageProps) {
     error: string | null;
   } | null>(null);
   const [activeAnimatedPreviewId, setActiveAnimatedPreviewId] = useState<string | null>(null);
+  const [inspectedCape, setInspectedCape] = useState<StoreCosmeticItem | null>(null);
+  const [inspectFace, setInspectFace] = useState<CapePreviewFace>('back');
+  const [inspectPlaying, setInspectPlaying] = useState(true);
+  const [inspectGrid, setInspectGrid] = useState(true);
+  const [inspectFrame, setInspectFrame] = useState<{idx: number; count: number}>({idx: 0, count: 1});
   const discountState = getActiveShardsDiscount();
 
   const loadStoreData = useCallback(async () => {
@@ -758,14 +769,91 @@ export function StorePage({onExternalAction}: StorePageProps) {
                   className="flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/92 p-6 shadow-xs transition-colors hover:border-[#E25303]/40 dark:border-white/12 dark:bg-[#19191D]/90"
                 >
                   <div>
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-start justify-between gap-3">
                       {(() => {
+                        const isCape = item.category === 'cloaks';
                         const isShowingAnimated =
                           Boolean(item.isAnimated && item.animationSpriteUrl) &&
                           activeAnimatedPreviewId === item.id;
+                        const staticThumb =
+                          item.thumbnailUrl ?? item.previewImageUrl ?? item.textureUrl ?? '';
+
+                        if (isCape) {
+                          if (isShowingAnimated && item.animationSpriteUrl) {
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setInspectedCape(item);
+                                  setInspectFace('back');
+                                  setInspectPlaying(true);
+                                }}
+                                aria-label={`Inspect ${item.name}`}
+                                className="overflow-hidden rounded-xl border border-slate-900/10 bg-[#1a1a1e] transition-transform hover:scale-[1.03] dark:border-white/15"
+                              >
+                                <CapePreview
+                                  src={item.animationSpriteUrl}
+                                  alt={item.name}
+                                  animationMetadata={item.animationMetadata ?? null}
+                                  face="back"
+                                  playing={true}
+                                  showTransparencyGrid={true}
+                                  className="h-24 w-16 p-1.5"
+                                />
+                              </button>
+                            );
+                          }
+                          if (item.isAnimated && (item.thumbnailUrl || item.previewImageUrl)) {
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setInspectedCape(item);
+                                  setInspectFace('back');
+                                  setInspectPlaying(true);
+                                }}
+                                aria-label={`Inspect ${item.name}`}
+                                className="flex h-24 w-16 items-center justify-center overflow-hidden rounded-xl border border-slate-900/10 bg-[#1a1a1e] bg-[conic-gradient(#242429_90deg,transparent_90deg_180deg,#242429_180deg_270deg,transparent_270deg)] bg-[length:12px_12px] p-1.5 transition-transform hover:scale-[1.03] dark:border-white/15"
+                              >
+                                <img
+                                  src={item.thumbnailUrl ?? item.previewImageUrl ?? ''}
+                                  alt={item.name}
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="h-full w-full object-contain [image-rendering:pixelated]"
+                                />
+                              </button>
+                            );
+                          }
+                          if (staticThumb) {
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setInspectedCape(item);
+                                  setInspectFace('back');
+                                  setInspectPlaying(true);
+                                }}
+                                aria-label={`Inspect ${item.name}`}
+                                className="overflow-hidden rounded-xl border border-slate-900/10 bg-[#1a1a1e] transition-transform hover:scale-[1.03] dark:border-white/15"
+                              >
+                                <CapePreview
+                                  src={staticThumb}
+                                  alt={item.name}
+                                  animationMetadata={item.isAnimated ? item.animationMetadata ?? null : null}
+                                  face="back"
+                                  playing={false}
+                                  showTransparencyGrid={true}
+                                  className="h-24 w-16 p-1.5"
+                                />
+                              </button>
+                            );
+                          }
+                        }
+
                         const imageSrc = isShowingAnimated
                           ? item.animationSpriteUrl ?? ''
-                          : item.thumbnailUrl ?? item.previewImageUrl ?? item.textureUrl ?? '';
+                          : staticThumb;
                         if (imageSrc) {
                           return (
                             <img
@@ -783,7 +871,21 @@ export function StorePage({onExternalAction}: StorePageProps) {
                           </div>
                         );
                       })()}
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        {item.category === 'cloaks' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInspectedCape(item);
+                              setInspectFace('back');
+                              setInspectPlaying(true);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-900/12 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700 transition-colors hover:border-[#E25303]/40 hover:text-[#E25303] dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6] dark:hover:text-[#F09A5A]"
+                          >
+                            <Eye className="h-3 w-3" aria-hidden="true" />
+                            <span>Inspect</span>
+                          </button>
+                        )}
                         {item.isAnimated && (
                           <button
                             type="button"
@@ -803,7 +905,11 @@ export function StorePage({onExternalAction}: StorePageProps) {
                           </button>
                         )}
                         <span className="rounded-md border border-slate-900/10 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600 dark:border-white/12 dark:bg-[#141416] dark:text-[#D2CCC6]">
-                          .{item.modelFormat ?? 'bbmodel'}
+                          {item.category === 'cloaks'
+                            ? item.isAnimated
+                              ? 'PNG · Anim'
+                              : 'PNG'
+                            : `.${item.modelFormat ?? 'bbmodel'}`}
                         </span>
                       </div>
                     </div>
@@ -1258,6 +1364,117 @@ export function StorePage({onExternalAction}: StorePageProps) {
           </div>
         )}
       </div>
+
+      {inspectedCape && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Inspect ${inspectedCape.name}`}
+          onClick={() => setInspectedCape(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg overflow-hidden rounded-2xl border border-white/15 bg-[#19191D] text-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#F09A5A]">
+                  {COSMETIC_CATEGORY_LABELS[inspectedCape.category] ?? inspectedCape.category}
+                </p>
+                <h2 className="font-display text-base font-bold text-white">
+                  {inspectedCape.name}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectedCape(null)}
+                aria-label="Close cape preview"
+                className="rounded-lg border border-white/12 p-1.5 text-[#A5A09B] hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <CapePreview
+              src={
+                inspectedCape.isAnimated && inspectedCape.animationSpriteUrl
+                  ? inspectedCape.animationSpriteUrl
+                  : inspectedCape.textureUrl ??
+                    inspectedCape.previewImageUrl ??
+                    inspectedCape.thumbnailUrl ??
+                    ''
+              }
+              alt={inspectedCape.name}
+              animationMetadata={inspectedCape.animationMetadata ?? null}
+              face={inspectFace}
+              playing={Boolean(inspectedCape.isAnimated) && inspectPlaying}
+              showTransparencyGrid={inspectGrid}
+              onFrameChange={(idx, count) => setInspectFrame({idx, count})}
+              className="h-72 w-full p-6"
+            />
+
+            <div className="space-y-3 border-t border-white/10 bg-[#141416] px-5 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#19191D] p-0.5">
+                  {(['back', 'front', 'sheet'] as CapePreviewFace[]).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setInspectFace(f)}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize transition-colors ${
+                        inspectFace === f
+                          ? 'bg-[#E25303] text-white'
+                          : 'text-[#A5A09B] hover:text-white'
+                      }`}
+                    >
+                      {f === 'sheet' ? 'Texture Sheet' : f}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setInspectGrid((g) => !g)}
+                    className="rounded-lg border border-white/12 px-2.5 py-1 text-[11px] font-semibold text-[#D2CCC6] hover:bg-white/10"
+                  >
+                    {inspectGrid ? 'Hide Grid' : 'Show Grid'}
+                  </button>
+                  {inspectedCape.isAnimated && (
+                    <button
+                      type="button"
+                      onClick={() => setInspectPlaying((p) => !p)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#F09A5A]/35 bg-[#E25303]/15 px-2.5 py-1 text-[11px] font-semibold text-[#F09A5A] hover:bg-[#E25303]/25"
+                    >
+                      {inspectPlaying ? (
+                        <>
+                          <Pause className="h-3 w-3" />
+                          <span>Pause</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="h-3 w-3" />
+                          <span>Play</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#A5A09B]">
+                <span className="font-mono">
+                  {inspectedCape.isAnimated && inspectedCape.animationMetadata
+                    ? `${inspectedCape.animationMetadata.frameWidth}×${inspectedCape.animationMetadata.frameHeight} · Frame ${inspectFrame.idx + 1}/${inspectFrame.count} · ${computeCapeFps(inspectedCape.animationMetadata.frameTimeMs)} FPS`
+                    : 'Static PNG cape · Transparency preserved'}
+                </span>
+                <span>{inspectedCape.compatibility}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

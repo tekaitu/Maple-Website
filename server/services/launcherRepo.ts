@@ -61,11 +61,23 @@ export interface LauncherCosmeticItem {
   equipped: boolean;
   textureUrl: string | null;
   previewUrl?: string | null;
+  thumbnailUrl?: string | null;
   modelFormat?: 'bbmodel';
   assetVersion?: string;
   modelUrl?: string;
   modelSha256?: string;
   textureSha256?: string | null;
+  isAnimated?: boolean;
+  animationSpriteUrl?: string | null;
+  animationSpriteSha256?: string | null;
+  animationMetadata?: {
+    frameWidth: number;
+    frameHeight: number;
+    frameCount: number;
+    frameTimeMs: number;
+    loop?: boolean;
+  } | null;
+  storageBackend?: 'database' | 'hybrid' | 'r2';
   grantedAtIso: string;
 }
 
@@ -154,11 +166,23 @@ export interface ModVerifiedPlayerInfo {
     name: string;
     textureUrl: string | null;
     previewUrl?: string | null;
+    thumbnailUrl?: string | null;
     modelFormat?: 'bbmodel';
     assetVersion?: string;
     modelUrl?: string;
     modelSha256?: string;
     textureSha256?: string | null;
+    isAnimated?: boolean;
+    animationSpriteUrl?: string | null;
+    animationSpriteSha256?: string | null;
+    animationMetadata?: {
+      frameWidth: number;
+      frameHeight: number;
+      frameCount: number;
+      frameTimeMs: number;
+      loop?: boolean;
+    } | null;
+    storageBackend?: 'database' | 'hybrid' | 'r2';
   }[];
 }
 
@@ -448,11 +472,17 @@ export async function getLauncherSnapshot(
         ...(assetMeta
           ? {
               previewUrl: assetMeta.previewUrl,
+              thumbnailUrl: assetMeta.thumbnailUrl,
               modelFormat: assetMeta.modelFormat,
               assetVersion: assetMeta.assetVersion,
               modelUrl: assetMeta.modelUrl,
               modelSha256: assetMeta.modelSha256,
               textureSha256: assetMeta.textureSha256,
+              isAnimated: assetMeta.isAnimated,
+              animationSpriteUrl: assetMeta.animationSpriteUrl,
+              animationSpriteSha256: assetMeta.animationSpriteSha256,
+              animationMetadata: assetMeta.animationMetadata,
+              storageBackend: assetMeta.storageBackend,
             }
           : {}),
         grantedAtIso: c.granted_at,
@@ -1711,11 +1741,17 @@ export async function lookupVerifiedPlayersForMod(
       ...(assetMeta
         ? {
             previewUrl: assetMeta.previewUrl,
+            thumbnailUrl: assetMeta.thumbnailUrl,
             modelFormat: assetMeta.modelFormat,
             assetVersion: assetMeta.assetVersion,
             modelUrl: assetMeta.modelUrl,
             modelSha256: assetMeta.modelSha256,
             textureSha256: assetMeta.textureSha256,
+            isAnimated: assetMeta.isAnimated,
+            animationSpriteUrl: assetMeta.animationSpriteUrl,
+            animationSpriteSha256: assetMeta.animationSpriteSha256,
+            animationMetadata: assetMeta.animationMetadata,
+            storageBackend: assetMeta.storageBackend,
           }
         : {}),
     });

@@ -21,6 +21,12 @@ import {resolveAssetBaseUrl} from '../services/cosmeticAssets.ts';
 import {getSharedR2Client, type R2StorageClient} from '../services/r2Storage.ts';
 import type {CosmeticAnimationMetadataDto} from '../../shared/bbmodel.ts';
 import {
+  CAPE_MAX_DIMENSION_PX,
+  CAPE_MAX_FRAMES,
+  CAPE_MAX_FRAME_TIME_MS,
+  CAPE_MIN_FRAME_TIME_MS,
+} from '../../shared/cape.ts';
+import {
   bulkUpdateFeatureFlags,
   COSMETICS_SHOWCASE_FLAG_KEY,
   createFeatureFlag,
@@ -37,27 +43,65 @@ function paramStr(value: string | string[] | undefined): string {
   return value ?? '';
 }
 
-function parseAnimationMetaInput(raw: unknown): CosmeticAnimationMetadataDto | null | undefined {
-  if (raw === undefined) return undefined;
-  if (raw === null) return null;
-  if (typeof raw !== 'object') return undefined;
+function parseCapeMode(raw: unknown): 'auto' | 'static' | 'animated' | undefined {
+  if (raw === 'static' || raw === 'animated' || raw === 'auto') return raw;
+  return undefined;
+}
+
+function parseAnimationMetaInput(
+  raw: unknown,
+): {ok: true; value: CosmeticAnimationMetadataDto | null | undefined} | {ok: false; error: string} {
+  if (raw === undefined) return {ok: true, value: undefined};
+  if (raw === null) return {ok: true, value: null};
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return {ok: false, error: 'animationMetadata must be an object or null.'};
+  }
   const obj = raw as Record<string, unknown>;
+  const frameTimeMsRaw = obj.frameTimeMs ?? 100;
+  const frameTimeMs = Number(frameTimeMsRaw);
+  if (
+    !Number.isFinite(frameTimeMs) ||
+    frameTimeMs < CAPE_MIN_FRAME_TIME_MS ||
+    frameTimeMs > CAPE_MAX_FRAME_TIME_MS
+  ) {
+    return {
+      ok: false,
+      error: `animationMetadata.frameTimeMs must be between ${CAPE_MIN_FRAME_TIME_MS} and ${CAPE_MAX_FRAME_TIME_MS}.`,
+    };
+  }
   const frameWidth = Number(obj.frameWidth);
   const frameHeight = Number(obj.frameHeight);
   const frameCount = Number(obj.frameCount);
-  const frameTimeMs = Number(obj.frameTimeMs ?? 100);
   if (!Number.isFinite(frameWidth) || !Number.isFinite(frameHeight) || !Number.isFinite(frameCount)) {
-    return undefined;
+    return {
+      ok: false,
+      error: 'animationMetadata requires numeric frameWidth, frameHeight, and frameCount.',
+    };
   }
-  if (frameWidth <= 0 || frameHeight <= 0 || frameCount < 2) {
-    return undefined;
+  const fw = Math.round(frameWidth);
+  const fh = Math.round(frameHeight);
+  const fc = Math.round(frameCount);
+  if (fw <= 0 || fw > CAPE_MAX_DIMENSION_PX || fh <= 0 || fh > CAPE_MAX_DIMENSION_PX) {
+    return {
+      ok: false,
+      error: `animationMetadata frame dimensions must be between 1 and ${CAPE_MAX_DIMENSION_PX}px.`,
+    };
+  }
+  if (fc < 2 || fc > CAPE_MAX_FRAMES) {
+    return {
+      ok: false,
+      error: `animationMetadata.frameCount must be between 2 and ${CAPE_MAX_FRAMES}.`,
+    };
   }
   return {
-    frameWidth: Math.round(frameWidth),
-    frameHeight: Math.round(frameHeight),
-    frameCount: Math.round(frameCount),
-    frameTimeMs: Number.isFinite(frameTimeMs) && frameTimeMs >= 16 ? Math.round(frameTimeMs) : 100,
-    loop: obj.loop !== false,
+    ok: true,
+    value: {
+      frameWidth: fw,
+      frameHeight: fh,
+      frameCount: fc,
+      frameTimeMs: Math.round(frameTimeMs),
+      loop: obj.loop !== false,
+    },
   };
 }
 
@@ -410,6 +454,11 @@ export function registerCosmeticsRoutes(
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as Record<string, unknown>;
+        const parsedAnim = parseAnimationMetaInput(body.animationMetadata);
+        if (!parsedAnim.ok) {
+          res.status(400).json({error: parsedAnim.error});
+          return;
+        }
         const result = await createStoreCosmetic(
           db,
           {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
@@ -425,6 +474,13 @@ export function registerCosmeticsRoutes(
             bbmodel: body.bbmodel ?? body.bbmodelJson,
             bbmodelFilename:
               typeof body.bbmodelFilename === 'string' ? body.bbmodelFilename : 'model.bbmodel',
+            capeImageData:
+              typeof body.capeImageData === 'string' || body.capeImageData === null
+                ? body.capeImageData
+                : undefined,
+            capeFilename:
+              typeof body.capeFilename === 'string' ? body.capeFilename : undefined,
+            capeMode: parseCapeMode(body.capeMode),
             previewImageData:
               typeof body.previewImageData === 'string' || body.previewImageData === null
                 ? body.previewImageData
@@ -433,7 +489,7 @@ export function registerCosmeticsRoutes(
               typeof body.thumbnailImageData === 'string' || body.thumbnailImageData === null
                 ? body.thumbnailImageData
                 : undefined,
-            animationMetadata: parseAnimationMetaInput(body.animationMetadata),
+            animationMetadata: parsedAnim.value,
             compatibility:
               typeof body.compatibility === 'string' ? body.compatibility : '1.8.9 – 1.21.4+',
             tebexPackageId: typeof body.tebexPackageId === 'string' ? body.tebexPackageId : null,
@@ -466,6 +522,11 @@ export function registerCosmeticsRoutes(
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as Record<string, unknown>;
+        const parsedAnim = parseAnimationMetaInput(body.animationMetadata);
+        if (!parsedAnim.ok) {
+          res.status(400).json({error: parsedAnim.error});
+          return;
+        }
         const result = await updateStoreCosmetic(
           db,
           {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
@@ -489,6 +550,16 @@ export function registerCosmeticsRoutes(
             ...(typeof body.bbmodelFilename === 'string'
               ? {bbmodelFilename: body.bbmodelFilename}
               : {}),
+            ...(body.capeImageData !== undefined
+              ? {
+                  capeImageData:
+                    typeof body.capeImageData === 'string' ? body.capeImageData : null,
+                }
+              : {}),
+            ...(typeof body.capeFilename === 'string'
+              ? {capeFilename: body.capeFilename}
+              : {}),
+            ...(body.capeMode !== undefined ? {capeMode: parseCapeMode(body.capeMode)} : {}),
             ...(body.previewImageData !== undefined
               ? {
                   previewImageData:
@@ -502,7 +573,7 @@ export function registerCosmeticsRoutes(
                 }
               : {}),
             ...(body.animationMetadata !== undefined
-              ? {animationMetadata: parseAnimationMetaInput(body.animationMetadata)}
+              ? {animationMetadata: parsedAnim.value}
               : {}),
             ...(typeof body.compatibility === 'string'
               ? {compatibility: body.compatibility}
@@ -577,8 +648,14 @@ export function registerCosmeticsRoutes(
           textureIndex?: unknown;
           name?: unknown;
           dataUri?: unknown;
+          capeMode?: unknown;
           animationMetadata?: unknown;
         };
+        const parsedAnim = parseAnimationMetaInput(body.animationMetadata);
+        if (!parsedAnim.ok) {
+          res.status(400).json({error: parsedAnim.error});
+          return;
+        }
         const result = await updateStoreCosmeticTexture(
           db,
           {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
@@ -588,7 +665,8 @@ export function registerCosmeticsRoutes(
               typeof body.textureIndex === 'number' ? body.textureIndex : undefined,
             name: typeof body.name === 'string' ? body.name : undefined,
             dataUri: typeof body.dataUri === 'string' ? body.dataUri : '',
-            animationMetadata: parseAnimationMetaInput(body.animationMetadata),
+            capeMode: parseCapeMode(body.capeMode),
+            animationMetadata: parsedAnim.value,
             assetBaseUrl: resolveAssetBaseUrl(config),
             r2Client,
           },

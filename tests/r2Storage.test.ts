@@ -468,11 +468,19 @@ test('Animated cape sprite sheet detection works for vertical strips and explici
   const stripUri = makePngDataUriWithDimensions(64, 128);
   const decoded = decodeDataUriTexture(stripUri);
   assert.ok(decoded);
-  const detected = detectAnimatedTexture(decoded, 'cloaks', null);
-  assert.equal(detected.animated, true);
-  assert.equal(detected.metadata?.frameWidth, 64);
-  assert.equal(detected.metadata?.frameHeight, 64);
-  assert.equal(detected.metadata?.frameCount, 2);
+  // Minecraft capes use 2:1 frames (64x32), so 64x128 is 4 stacked cape frames.
+  const detectedCape = detectAnimatedTexture(decoded, 'cloaks', null);
+  assert.equal(detectedCape.animated, true);
+  assert.equal(detectedCape.metadata?.frameWidth, 64);
+  assert.equal(detectedCape.metadata?.frameHeight, 32);
+  assert.equal(detectedCape.metadata?.frameCount, 4);
+
+  // Non-cape vertical strips keep square-frame heuristic (64x128 = 2 frames of 64x64).
+  const detectedOther = detectAnimatedTexture(decoded, 'wings', null);
+  assert.equal(detectedOther.animated, true);
+  assert.equal(detectedOther.metadata?.frameWidth, 64);
+  assert.equal(detectedOther.metadata?.frameHeight, 64);
+  assert.equal(detectedOther.metadata?.frameCount, 2);
 
   const staticUri = makePngDataUriWithDimensions(64, 32);
   const staticDecoded = decodeDataUriTexture(staticUri);

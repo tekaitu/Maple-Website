@@ -19,6 +19,18 @@ import {
   R2_IMMUTABLE_CACHE_CONTROL,
   type R2StorageClient,
 } from './r2Storage.ts';
+import {
+  CAPE_MAX_FILE_BYTES,
+  CAPE_MAX_FRAMES,
+  CAPE_MAX_FRAME_TIME_MS,
+  CAPE_MIN_FRAME_TIME_MS,
+  detectCapeFrameLayout,
+  GIF_UNSUPPORTED_CAPE_REASON,
+  isGifBytes,
+  isGifDataUri,
+  validateCapePngBytes,
+  type ValidatedCapePngResult,
+} from '../../shared/cape.ts';
 
 export {SUPPORTED_COSMETIC_MODEL_FORMATS};
 
@@ -273,6 +285,52 @@ export function readImageDimensions(
   return null;
 }
 
+export function validateCapePngUploadDataUri(
+  source: string | null | undefined,
+  options?: {
+    filename?: string | null;
+    mode?: 'auto' | 'static' | 'animated';
+    animationMetadata?: Partial<CosmeticAnimationMetadataDto> | null;
+    label?: string;
+  },
+):
+  | {ok: true; decoded: DecodedTextureBinary; cape: ValidatedCapePngResult}
+  | {ok: false; error: string} {
+  const label = options?.label ?? 'Cape PNG';
+  if (!source || typeof source !== 'string' || !source.trim()) {
+    return {ok: false, error: `${label} must be a valid base64 PNG data URI.`};
+  }
+  const trimmed = source.trim();
+  if (isGifDataUri(trimmed)) {
+    return {ok: false, error: GIF_UNSUPPORTED_CAPE_REASON};
+  }
+  const baseCheck = validateDecodedImageUpload(trimmed, {
+    allowedMimeTypes: new Set(['image/png']),
+    maxBytes: CAPE_MAX_FILE_BYTES,
+    maxChars: 4_500_000,
+    label,
+  });
+  if (!baseCheck.ok) {
+    // Give a helpful explicit message if the caller sent a GIF under a wrong MIME label.
+    const raw = decodeDataUriTexture(trimmed);
+    if (raw && isGifBytes(raw.buffer)) {
+      return {ok: false, error: GIF_UNSUPPORTED_CAPE_REASON};
+    }
+    return baseCheck;
+  }
+  const capeCheck = validateCapePngBytes({
+    bytes: baseCheck.decoded.buffer,
+    contentType: baseCheck.decoded.contentType,
+    filename: options?.filename ?? null,
+    mode: options?.mode ?? 'auto',
+    animationMetadata: options?.animationMetadata ?? null,
+  });
+  if (!capeCheck.ok) {
+    return {ok: false, error: capeCheck.error};
+  }
+  return {ok: true, decoded: baseCheck.decoded, cape: capeCheck};
+}
+
 export function detectAnimatedTexture(
   decoded: DecodedTextureBinary,
   category?: string,
@@ -285,19 +343,46 @@ export function detectAnimatedTexture(
     Number.isFinite(explicitMetadata.frameCount) &&
     explicitMetadata.frameCount >= 2
   ) {
+    const safeFrameCount = Math.max(2, Math.min(CAPE_MAX_FRAMES, Math.round(explicitMetadata.frameCount)));
+    const safeFrameTimeMs = Math.max(
+      CAPE_MIN_FRAME_TIME_MS,
+      Math.min(CAPE_MAX_FRAME_TIME_MS, Math.round(explicitMetadata.frameTimeMs || 100)),
+    );
     return {
       animated: true,
       metadata: {
         frameWidth: Math.max(1, Math.round(explicitMetadata.frameWidth)),
         frameHeight: Math.max(1, Math.round(explicitMetadata.frameHeight)),
-        frameCount: Math.max(2, Math.round(explicitMetadata.frameCount)),
-        frameTimeMs: Math.max(16, Math.round(explicitMetadata.frameTimeMs || 100)),
+        frameCount: safeFrameCount,
+        frameTimeMs: safeFrameTimeMs,
         loop: explicitMetadata.loop !== false,
       },
     };
   }
 
   const dims = readImageDimensions(decoded.buffer, decoded.contentType);
+
+  // Capes strictly use PNG (static or vertical PNG sprite sheet).
+  if (category === 'cloaks') {
+    if (decoded.contentType === 'image/png' && dims) {
+      const detected = detectCapeFrameLayout(dims.width, dims.height);
+      if (detected?.isAnimated) {
+        return {
+          animated: true,
+          metadata: {
+            frameWidth: detected.frameWidth,
+            frameHeight: detected.frameHeight,
+            frameCount: detected.frameCount,
+            frameTimeMs: 100,
+            loop: true,
+          },
+        };
+      }
+    }
+    return {animated: false, metadata: null};
+  }
+
+  // Legacy non-cape GIF fallback (kept read-only for existing non-cape assets).
   if (decoded.contentType === 'image/gif') {
     return {
       animated: true,
@@ -311,39 +396,15 @@ export function detectAnimatedTexture(
     };
   }
 
-  // Standard Minecraft / Maple vertical animated cape sprite sheet heuristic:
-  // e.g., 64x32 frames stacked vertically (64x64, 64x128, 64x256...) or square-frame strips (height >= 2*width).
+  // Non-cape square-frame vertical sprite sheet heuristic (height >= 2*width).
   if (dims && dims.width > 0 && dims.height >= dims.width * 2 && dims.height % dims.width === 0) {
     const frameCount = Math.floor(dims.height / dims.width);
-    if (frameCount >= 2 && frameCount <= 256) {
+    if (frameCount >= 2 && frameCount <= CAPE_MAX_FRAMES) {
       return {
         animated: true,
         metadata: {
           frameWidth: dims.width,
           frameHeight: dims.width,
-          frameCount,
-          frameTimeMs: 100,
-          loop: true,
-        },
-      };
-    }
-  }
-  if (
-    category === 'cloaks' &&
-    dims &&
-    dims.width > 0 &&
-    dims.width % 2 === 0 &&
-    dims.height >= dims.width &&
-    dims.height % (dims.width / 2) === 0
-  ) {
-    const frameHeight = dims.width / 2;
-    const frameCount = Math.floor(dims.height / frameHeight);
-    if (frameCount >= 2 && frameCount <= 256) {
-      return {
-        animated: true,
-        metadata: {
-          frameWidth: dims.width,
-          frameHeight,
           frameCount,
           frameTimeMs: 100,
           loop: true,
