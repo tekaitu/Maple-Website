@@ -798,3 +798,355 @@ test('R2 read outage transparently falls back to Neon PostgreSQL', async () => {
     fs.rmSync(dir, {recursive: true, force: true});
   }
 });
+
+test('Failed metadata persistence cleans up newly uploaded R2 objects and preserves existing live objects', async () => {
+  const {dir, sqlitePath} = makeTempSqlitePath('orphan-cleanup');
+  const mockR2 = createMockR2Fetch();
+  const config = makeTestConfig(sqlitePath);
+  const {app, db} = await createMapleApiApp({config, r2Fetch: mockR2.fetchImpl});
+  const r2Client = createR2StorageClient(config.r2, {fetchImpl: mockR2.fetchImpl});
+  void app;
+
+  try {
+    const reg = await registerWithEmail(db, {
+      email: 'staff-cleanup@mapleclient.net',
+      handle: 'CleanupStaff',
+      password: 'StrongPassword123!',
+    });
+    assert.equal(reg.ok, true);
+    if (!reg.ok) return;
+    await db.execute(`UPDATE maple_users SET role = 'admin' WHERE id = $1`, [reg.account.id]);
+
+    // 1. Simulate a DB failure during createStoreCosmetic -> newly uploaded R2 objects MUST be deleted
+    const failingCreateDb = Object.create(db) as typeof db;
+    failingCreateDb.transaction = async () => {
+      throw new Error('Simulated DB write outage during create');
+    };
+    await assert.rejects(
+      () =>
+        createStoreCosmetic(
+          failingCreateDb,
+          {userId: reg.account.id, handle: 'CleanupStaff'},
+          {
+            name: 'Orphaned Create Cape',
+            category: 'cloaks',
+            description: 'Must clean up uploaded R2 objects if DB insert fails.',
+            priceShards: 400,
+            priceUsdCents: null,
+            bbmodel: makeBbmodel(TINY_PNG_URI, 'Orphaned Create Cape'),
+            previewImageData: TINY_PNG_URI,
+            thumbnailImageData: TINY_PNG_URI,
+            isPublished: true,
+            assetBaseUrl: 'https://mapleclient.net',
+            r2Client,
+          },
+        ),
+      /Simulated DB write outage during create/,
+    );
+    assert.ok(
+      mockR2.requests.some((r) => r.method === 'PUT'),
+      'Expected R2 PUT attempts before DB write failure',
+    );
+    assert.ok(
+      mockR2.requests.some((r) => r.method === 'DELETE'),
+      'Expected R2 DELETE cleanup after DB write failure',
+    );
+    assert.equal(mockR2.objects.size, 0, 'No orphaned R2 objects should remain after failed create');
+
+    // 2. Create a valid published cosmetic and verify persisted metadata + public URLs
+    const created = await createStoreCosmetic(
+      db,
+      {userId: reg.account.id, handle: 'CleanupStaff'},
+      {
+        name: 'Persisted Live Cape',
+        category: 'cloaks',
+        description: 'Live cosmetic whose R2 objects must stay untouched on failed updates.',
+        priceShards: 700,
+        priceUsdCents: 499,
+        bbmodel: makeBbmodel(TINY_PNG_URI, 'Persisted Live Cape'),
+        previewImageData: TINY_PNG_URI,
+        thumbnailImageData: TINY_PNG_URI,
+        isPublished: true,
+        assetBaseUrl: 'https://mapleclient.net',
+        r2Client,
+      },
+    );
+    assert.equal(created.ok, true);
+    if (!created.ok) return;
+    const liveRow = await db.queryOne<{
+      storage_backend: string;
+      model_storage_key: string;
+      model_url: string;
+      model_sha256: string;
+      model_byte_length: number;
+      asset_version: string;
+      primary_texture_storage_key: string;
+      primary_texture_url: string;
+      preview_storage_key: string;
+      preview_url: string;
+      thumbnail_storage_key: string;
+      thumbnail_url: string;
+      r2_synced_at: string;
+    }>(`SELECT * FROM store_cosmetic_catalog WHERE id = $1`, [created.cosmetic.id]);
+    assert.equal(liveRow?.storage_backend, 'r2');
+    assert.ok(liveRow?.model_storage_key.startsWith(`cosmetics/${created.cosmetic.id}/models/`));
+    assert.ok(liveRow?.model_url.startsWith('https://assets.mapleclient.net/cosmetics/'));
+    assert.match(liveRow?.model_sha256 ?? '', /^[0-9a-f]{64}$/);
+    assert.ok((liveRow?.model_byte_length ?? 0) > 0);
+    assert.equal(liveRow?.asset_version, liveRow?.model_sha256.slice(0, 12));
+    assert.ok(liveRow?.primary_texture_url.startsWith('https://assets.mapleclient.net/cosmetics/'));
+    assert.ok(liveRow?.preview_url.startsWith('https://assets.mapleclient.net/cosmetics/'));
+    assert.ok(liveRow?.thumbnail_url.startsWith('https://assets.mapleclient.net/cosmetics/'));
+    assert.ok(liveRow?.r2_synced_at);
+
+    const existingKeysSnapshot = new Set(mockR2.objects.keys());
+    const putsBeforeReuse = mockR2.requests.filter((r) => r.method === 'PUT').length;
+
+    // 3. Re-saving unchanged content reuses existing immutable R2 keys without overwriting
+    const unchanged = await updateStoreCosmetic(
+      db,
+      {userId: reg.account.id, handle: 'CleanupStaff'},
+      created.cosmetic.id,
+      {
+        bbmodel: makeBbmodel(TINY_PNG_URI, 'Persisted Live Cape'),
+        previewImageData: TINY_PNG_URI,
+        thumbnailImageData: TINY_PNG_URI,
+        assetBaseUrl: 'https://mapleclient.net',
+        r2Client,
+      },
+    );
+    assert.equal(unchanged.ok, true);
+    const putsAfterReuse = mockR2.requests.filter((r) => r.method === 'PUT').length;
+    assert.equal(putsAfterReuse, putsBeforeReuse, 'Unchanged immutable assets must not be overwritten in R2');
+
+    // 4. Simulate a DB failure during updateStoreCosmetic with NEW model ->
+    //    newly uploaded object MUST be deleted while ALL existing live objects stay intact
+    const failingUpdateDb = Object.create(db) as typeof db;
+    failingUpdateDb.transaction = async () => {
+      throw new Error('Simulated DB write outage during update');
+    };
+    const updatedModel = makeBbmodel(makePngDataUriWithDimensions(64, 32), 'Persisted Live Cape v2');
+    await assert.rejects(
+      () =>
+        updateStoreCosmetic(
+          failingUpdateDb,
+          {userId: reg.account.id, handle: 'CleanupStaff'},
+          created.cosmetic.id,
+          {
+            bbmodel: updatedModel,
+            assetBaseUrl: 'https://mapleclient.net',
+            r2Client,
+          },
+        ),
+      /Simulated DB write outage during update/,
+    );
+    assert.equal(mockR2.objects.size, existingKeysSnapshot.size);
+    for (const liveKey of existingKeysSnapshot) {
+      assert.ok(mockR2.objects.has(liveKey), `Existing live R2 key ${liveKey} must not be deleted on rollback`);
+    }
+
+    // 5. Reject spoofed magic bytes, disallowed MIME on thumbnail, and oversized payloads before any R2 write
+    const spoofedPng = `data:image/png;base64,${Buffer.from('NOT_A_REAL_PNG_FILE').toString('base64')}`;
+    const putsBeforeValidation = mockR2.requests.filter((r) => r.method === 'PUT').length;
+    const spoofedPreview = await createStoreCosmetic(
+      db,
+      {userId: reg.account.id, handle: 'CleanupStaff'},
+      {
+        name: 'Spoofed Preview Cape',
+        category: 'cloaks',
+        description: 'Must reject spoofed preview bytes before uploading to R2.',
+        priceShards: 100,
+        priceUsdCents: null,
+        bbmodel: makeBbmodel(TINY_PNG_URI, 'Spoofed Preview Cape'),
+        previewImageData: spoofedPng,
+        isPublished: true,
+        r2Client,
+      },
+    );
+    assert.equal(spoofedPreview.ok, false);
+    if (!spoofedPreview.ok) assert.equal(spoofedPreview.status, 400);
+
+    const bmpHeader = Buffer.from([0x42, 0x4d, 0x36, 0x00, 0x00, 0x00]);
+    const bmpUri = `data:image/bmp;base64,${bmpHeader.toString('base64')}`;
+    const disallowedThumb = await createStoreCosmetic(
+      db,
+      {userId: reg.account.id, handle: 'CleanupStaff'},
+      {
+        name: 'BMP Thumb Cape',
+        category: 'cloaks',
+        description: 'Must reject disallowed BMP MIME type for thumbnails.',
+        priceShards: 100,
+        priceUsdCents: null,
+        bbmodel: makeBbmodel(TINY_PNG_URI, 'BMP Thumb Cape'),
+        thumbnailImageData: bmpUri,
+        isPublished: true,
+        r2Client,
+      },
+    );
+    assert.equal(disallowedThumb.ok, false);
+    if (!disallowedThumb.ok) assert.equal(disallowedThumb.status, 400);
+
+    const oversizedPngBuf = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.alloc(1_100_000),
+    ]);
+    const oversizedThumb = await createStoreCosmetic(
+      db,
+      {userId: reg.account.id, handle: 'CleanupStaff'},
+      {
+        name: 'Huge Thumb Cape',
+        category: 'cloaks',
+        description: 'Must reject thumbnails exceeding 1 MB decoded binary limit.',
+        priceShards: 100,
+        priceUsdCents: null,
+        bbmodel: makeBbmodel(TINY_PNG_URI, 'Huge Thumb Cape'),
+        thumbnailImageData: `data:image/png;base64,${oversizedPngBuf.toString('base64')}`,
+        isPublished: true,
+        r2Client,
+      },
+    );
+    assert.equal(oversizedThumb.ok, false);
+    if (!oversizedThumb.ok) assert.equal(oversizedThumb.status, 400);
+
+    const putsAfterValidation = mockR2.requests.filter((r) => r.method === 'PUT').length;
+    assert.equal(putsAfterValidation, putsBeforeValidation, 'Rejected uploads must never call R2 PUT');
+  } finally {
+    await db.close();
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test('Upload routes enforce auth/staff permissions and existing Neon-backed assets keep working without migration', async () => {
+  const {dir, sqlitePath} = makeTempSqlitePath('auth-and-legacy');
+  const mockR2 = createMockR2Fetch();
+  const config = makeTestConfig(sqlitePath);
+  const {app, db} = await createMapleApiApp({config, r2Fetch: mockR2.fetchImpl});
+  const server = await startServer(app);
+
+  try {
+    // 1. Missing Origin/CSRF is blocked with 403 and performs zero R2 writes
+    const noOriginRes = await fetch(`${server.baseUrl}/api/v1/staff/cosmetics`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: 'NoOrigin Cape',
+        category: 'cloaks',
+        description: 'Should be rejected by CSRF.',
+        priceShards: 100,
+        bbmodel: makeBbmodel(TINY_PNG_URI, 'NoOrigin Cape'),
+        isPublished: true,
+      }),
+    });
+    assert.equal(noOriginRes.status, 403);
+    assert.equal(mockR2.objects.size, 0);
+
+    // 2. Unauthenticated upload request with valid CSRF header MUST return 401 and perform zero R2 writes
+    const unauthRes = await fetch(`${server.baseUrl}/api/v1/staff/cosmetics`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: server.baseUrl,
+        'X-Requested-With': 'maple-web',
+      },
+      body: JSON.stringify({
+        name: 'Unauth Cape',
+        category: 'cloaks',
+        description: 'Should be rejected.',
+        priceShards: 100,
+        bbmodel: makeBbmodel(TINY_PNG_URI, 'Unauth Cape'),
+        isPublished: true,
+      }),
+    });
+    assert.equal(unauthRes.status, 401);
+    assert.equal(mockR2.objects.size, 0);
+
+    // 3. Non-staff authenticated user MUST return 403 and perform zero R2 writes
+    const memberRes = await fetch(`${server.baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: server.baseUrl,
+        'X-Requested-With': 'maple-web',
+      },
+      body: JSON.stringify({
+        email: 'member-no-upload@mapleclient.net',
+        handle: 'RegularMember',
+        password: 'StrongPassword123!',
+      }),
+    });
+    assert.equal(memberRes.status, 201);
+    const cookieHeader = memberRes.headers.get('set-cookie')?.split(';')[0] ?? '';
+    assert.ok(cookieHeader.includes(SESSION_COOKIE_NAME));
+
+    const forbiddenRes = await fetch(`${server.baseUrl}/api/v1/staff/cosmetics`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: server.baseUrl,
+        'X-Requested-With': 'maple-web',
+        Cookie: cookieHeader,
+      },
+      body: JSON.stringify({
+        name: 'Forbidden Cape',
+        category: 'cloaks',
+        description: 'Member cannot upload.',
+        priceShards: 100,
+        bbmodel: makeBbmodel(TINY_PNG_URI, 'Forbidden Cape'),
+        isPublished: true,
+      }),
+    });
+    assert.equal(forbiddenRes.status, 403);
+    assert.equal(mockR2.objects.size, 0);
+
+    // 3. Legacy Neon-backed cosmetic inserted with NO R2 metadata continues serving cleanly
+    const legacyId = 'cos_legacy_neon_only_01';
+    const nowIso = new Date().toISOString();
+    await db.execute(
+      `INSERT INTO store_cosmetic_catalog (
+         id, slug, name, category, description, price_shards, price_usd_cents,
+         bbmodel_json, bbmodel_filename, cube_count, texture_count,
+         compatibility, is_published, is_archived, preview_image_data, sort_order,
+         created_at, updated_at, storage_backend
+       ) VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, $8, 1, 1, '1.8.9 – 1.21.4+', 1, 0, $9, 50, $10, $10, 'database')`,
+      [
+        legacyId,
+        'legacy-neon-cape',
+        'Legacy Neon Cape',
+        'cloaks',
+        'Existing Neon-only cosmetic without R2 migration.',
+        250,
+        JSON.stringify(makeBbmodel(TINY_PNG_URI, 'Legacy Neon Cape')),
+        'legacy-neon-cape.bbmodel',
+        TINY_PNG_URI,
+        nowIso,
+      ],
+    );
+
+    const legacyModel = await fetch(`${server.baseUrl}/api/v1/client/cosmetics/${legacyId}/model`);
+    assert.equal(legacyModel.status, 200);
+    assert.equal(legacyModel.headers.get('x-maple-storage-backend'), 'database');
+    const legacyTex = await fetch(`${server.baseUrl}/api/v1/client/cosmetics/${legacyId}/textures/0`);
+    assert.equal(legacyTex.status, 200);
+    assert.equal(legacyTex.headers.get('x-maple-storage-backend'), 'database');
+    const legacyPrev = await fetch(`${server.baseUrl}/api/v1/client/cosmetics/${legacyId}/preview`);
+    assert.equal(legacyPrev.status, 200);
+    assert.equal(legacyPrev.headers.get('x-maple-storage-backend'), 'database');
+
+    const summaryRes = await fetch(`${server.baseUrl}/api/v1/store/cosmetics?summary=true`);
+    assert.equal(summaryRes.status, 200);
+    const summaryData = (await summaryRes.json()) as {
+      cosmetics: Array<{id: string; storageBackend: string; modelUrl: string; previewUrl: string}>;
+    };
+    const foundLegacy = summaryData.cosmetics.find((c) => c.id === legacyId);
+    assert.ok(foundLegacy);
+    assert.equal(foundLegacy.storageBackend, 'database');
+    assert.ok(foundLegacy.modelUrl.includes(`/api/v1/client/cosmetics/${legacyId}/model?v=`));
+    assert.ok(foundLegacy.previewUrl.includes(`/api/v1/client/cosmetics/${legacyId}/preview?v=`));
+  } finally {
+    await server.close();
+    await db.close();
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});

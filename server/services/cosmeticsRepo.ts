@@ -17,9 +17,18 @@ import {getCosmeticBundleById, grantEntitlement} from './entitlementsRepo.ts';
 import {
   buildCosmeticAssetMetadata,
   buildCosmeticAssetMetadataFromStoredRow,
-  decodeDataUriTexture,
+  cleanupUploadedR2Keys,
   invalidateCosmeticAssetCache,
+  MAX_COSMETIC_MODEL_BYTES,
+  MAX_COSMETIC_PREVIEW_BYTES,
+  MAX_COSMETIC_TEXTURE_BYTES,
+  MAX_COSMETIC_THUMBNAIL_BYTES,
+  PREVIEW_ALLOWED_MIME_TYPES,
+  TEXTURE_ALLOWED_MIME_TYPES,
+  THUMBNAIL_ALLOWED_MIME_TYPES,
   uploadCosmeticAssetsToR2,
+  validateDecodedImageUpload,
+  type ExistingR2AssetEntry,
   type StoredAssetMetadataRow,
   type UploadedCosmeticR2Result,
 } from './cosmeticAssets.ts';
@@ -444,11 +453,80 @@ export async function getStoreCosmeticPreviewImage(
   return {cosmetic, dataUri: row.preview_image_data};
 }
 
+function isMissingR2ColumnError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err ?? '');
+  return /no such column/i.test(message);
+}
+
+function collectExistingR2Assets(row: StoredAssetMetadataRow): {
+  keys: Set<string>;
+  assets: Map<string, ExistingR2AssetEntry>;
+} {
+  const keys = new Set<string>();
+  const assets = new Map<string, ExistingR2AssetEntry>();
+  const register = (key: string | null | undefined, url: string | null | undefined, sha256?: string | null) => {
+    if (!key) return;
+    keys.add(key);
+    assets.set(key, {
+      url: url && /^https?:\/\//i.test(url) ? url : null,
+      sha256: sha256 ?? null,
+    });
+  };
+  register(row.model_storage_key, row.model_url, row.model_sha256);
+  register(row.preview_storage_key, row.preview_url, row.preview_sha256);
+  register(row.thumbnail_storage_key, row.thumbnail_url, row.thumbnail_sha256);
+  register(row.animation_sprite_storage_key, row.animation_sprite_url, row.animation_sprite_sha256);
+  if (row.textures_manifest_json) {
+    try {
+      const parsed = JSON.parse(row.textures_manifest_json) as Array<{
+        storageKey?: string | null;
+        url?: string | null;
+        sha256?: string | null;
+      }>;
+      if (Array.isArray(parsed)) {
+        for (const t of parsed) {
+          register(t?.storageKey, t?.url, t?.sha256);
+        }
+      }
+    } catch {
+      // ignore malformed manifest
+    }
+  }
+  return {keys, assets};
+}
+
+function validateEmbeddedModelTextures(
+  model: NormalizedBbmodel,
+): {ok: true} | {ok: false; error: string} {
+  const serializedBytes = Buffer.byteLength(JSON.stringify(model), 'utf8');
+  if (serializedBytes > MAX_COSMETIC_MODEL_BYTES) {
+    return {
+      ok: false,
+      error: `Cosmetic .bbmodel file exceeds the maximum size of ${Math.round(MAX_COSMETIC_MODEL_BYTES / (1024 * 1024))} MB.`,
+    };
+  }
+  for (let i = 0; i < model.textures.length; i += 1) {
+    const src = model.textures[i]?.source;
+    if (!src || typeof src !== 'string' || !src.trim()) continue;
+    if (!src.trim().toLowerCase().startsWith('data:')) continue;
+    const check = validateDecodedImageUpload(src, {
+      allowedMimeTypes: TEXTURE_ALLOWED_MIME_TYPES,
+      maxBytes: MAX_COSMETIC_TEXTURE_BYTES,
+      maxChars: 4_000_000,
+      label: `Texture #${i}`,
+    });
+    if (!check.ok) {
+      return {ok: false, error: check.error};
+    }
+  }
+  return {ok: true};
+}
+
 async function persistR2MetadataColumns(
   exec: Pick<MapleDatabase, 'execute'>,
   cosmeticId: string,
   meta: UploadedCosmeticR2Result,
-): Promise<void> {
+): Promise<{persisted: boolean}> {
   try {
     await exec.execute(
       `UPDATE store_cosmetic_catalog
@@ -505,9 +583,14 @@ async function persistR2MetadataColumns(
         cosmeticId,
       ],
     );
+    return {persisted: true};
   } catch (err) {
-    // Column might be absent on legacy fixture DBs that haven't run 0028 yet.
-    console.warn('[Maple Cosmetics] Could not persist R2 metadata columns:', err instanceof Error ? err.message : 'unknown');
+    // Only tolerate missing-column errors on legacy unmigrated SQLite fixtures when no R2 objects were uploaded.
+    if (isMissingR2ColumnError(err) && meta.uploadedKeys.length === 0) {
+      console.warn('[Maple Cosmetics] R2 metadata columns missing on legacy schema; saved without R2 metadata.');
+      return {persisted: false};
+    }
+    throw err;
   }
 }
 
@@ -561,13 +644,23 @@ export async function createStoreCosmetic(
   if (!parsedModel.ok) {
     return {ok: false, status: 400, error: parsedModel.error};
   }
+  const textureCheck = validateEmbeddedModelTextures(parsedModel.model);
+  if (!textureCheck.ok) {
+    return {ok: false, status: 400, error: textureCheck.error};
+  }
   const warnings = inspectBbmodelCompatibilityWarnings(input.bbmodel, parsedModel.model);
 
   let cleanPreviewData: string | null = null;
   if (typeof input.previewImageData === 'string' && input.previewImageData.trim()) {
     const trimmed = input.previewImageData.trim();
-    if (trimmed.length > 4_000_000 || !decodeDataUriTexture(trimmed)) {
-      return {ok: false, status: 400, error: 'Preview image must be a valid PNG/JPG/WEBP/GIF data URI under 4 MB.'};
+    const previewCheck = validateDecodedImageUpload(trimmed, {
+      allowedMimeTypes: PREVIEW_ALLOWED_MIME_TYPES,
+      maxBytes: MAX_COSMETIC_PREVIEW_BYTES,
+      maxChars: 4_000_000,
+      label: 'Preview image',
+    });
+    if (!previewCheck.ok) {
+      return {ok: false, status: 400, error: previewCheck.error};
     }
     cleanPreviewData = trimmed;
   }
@@ -575,8 +668,14 @@ export async function createStoreCosmetic(
   let cleanThumbnailData: string | null = null;
   if (typeof input.thumbnailImageData === 'string' && input.thumbnailImageData.trim()) {
     const trimmed = input.thumbnailImageData.trim();
-    if (trimmed.length > 1_500_000 || !decodeDataUriTexture(trimmed)) {
-      return {ok: false, status: 400, error: 'Thumbnail image must be a valid PNG/JPG/WEBP data URI under 1.5 MB.'};
+    const thumbCheck = validateDecodedImageUpload(trimmed, {
+      allowedMimeTypes: THUMBNAIL_ALLOWED_MIME_TYPES,
+      maxBytes: MAX_COSMETIC_THUMBNAIL_BYTES,
+      maxChars: 1_500_000,
+      label: 'Thumbnail image',
+    });
+    if (!thumbCheck.ok) {
+      return {ok: false, status: 400, error: thumbCheck.error};
     }
     cleanThumbnailData = trimmed;
   }
@@ -620,58 +719,66 @@ export async function createStoreCosmetic(
     assetBaseUrl: input.assetBaseUrl ?? '',
   });
 
-  await db.transaction(async (tx) => {
-    await tx.execute(
-      `INSERT INTO store_cosmetic_catalog (
-         id, slug, name, category, description, price_shards, price_usd_cents,
-         bbmodel_json, bbmodel_filename, cube_count, texture_count,
-         compatibility, compatibility_warnings_json, tebex_package_id,
-         is_published, is_archived, archived_at, preview_image_data, sort_order,
-         created_by_user_id, created_at, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 0, NULL, $16, $17, $18, $19, $19)`,
-      [
-        id,
-        slug,
-        name,
-        category,
-        description,
-        priceShards,
-        priceUsdCents,
-        JSON.stringify(parsedModel.model),
-        bbmodelFilename,
-        parsedModel.summary.cubeCount,
-        parsedModel.summary.textureCount,
-        compatibility,
-        JSON.stringify(warnings),
-        tebexPackageId,
-        isPublished ? 1 : 0,
-        cleanPreviewData,
-        sortOrder,
-        actor.userId,
-        nowIso,
-      ],
-    );
+  try {
+    await db.transaction(async (tx) => {
+      await tx.execute(
+        `INSERT INTO store_cosmetic_catalog (
+           id, slug, name, category, description, price_shards, price_usd_cents,
+           bbmodel_json, bbmodel_filename, cube_count, texture_count,
+           compatibility, compatibility_warnings_json, tebex_package_id,
+           is_published, is_archived, archived_at, preview_image_data, sort_order,
+           created_by_user_id, created_at, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 0, NULL, $16, $17, $18, $19, $19)`,
+        [
+          id,
+          slug,
+          name,
+          category,
+          description,
+          priceShards,
+          priceUsdCents,
+          JSON.stringify(parsedModel.model),
+          bbmodelFilename,
+          parsedModel.summary.cubeCount,
+          parsedModel.summary.textureCount,
+          compatibility,
+          JSON.stringify(warnings),
+          tebexPackageId,
+          isPublished ? 1 : 0,
+          cleanPreviewData,
+          sortOrder,
+          actor.userId,
+          nowIso,
+        ],
+      );
 
-    await persistR2MetadataColumns(tx, id, uploadedAssets);
+      await persistR2MetadataColumns(tx, id, uploadedAssets);
 
-    await tx.execute(
-      `INSERT INTO admin_audit_logs (
-         id, actor_user_id, actor_handle, target_user_id, target_handle,
-         action_type, previous_balance, amount_removed, new_balance, reason, created_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, 0, 0, $7, $8, $9)`,
-      [
-        `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
-        actor.userId,
-        actor.handle,
-        id,
-        name,
-        'create_cosmetic',
-        priceShards,
-        `Uploaded .bbmodel (${bbmodelFilename}, ${parsedModel.summary.cubeCount} cubes, storage=${uploadedAssets.storageBackend})`,
-        nowIso,
-      ],
-    );
-  });
+      await tx.execute(
+        `INSERT INTO admin_audit_logs (
+           id, actor_user_id, actor_handle, target_user_id, target_handle,
+           action_type, previous_balance, amount_removed, new_balance, reason, created_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, 0, 0, $7, $8, $9)`,
+        [
+          `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+          actor.userId,
+          actor.handle,
+          id,
+          name,
+          'create_cosmetic',
+          priceShards,
+          `Uploaded .bbmodel (${bbmodelFilename}, ${parsedModel.summary.cubeCount} cubes, storage=${uploadedAssets.storageBackend})`,
+          nowIso,
+        ],
+      );
+    });
+  } catch (err) {
+    // Prevent orphaned R2 objects when database metadata persistence fails.
+    if (uploadedAssets.uploadedKeys.length > 0) {
+      await cleanupUploadedR2Keys(input.r2Client, uploadedAssets.uploadedKeys);
+    }
+    throw err;
+  }
 
   invalidateStoreCosmeticCache();
 
@@ -770,6 +877,8 @@ export async function updateStoreCosmetic(
   if (patch.bbmodel !== undefined) {
     const parsed = parseAndValidateBbmodel(patch.bbmodel);
     if (!parsed.ok) return {ok: false, status: 400, error: parsed.error};
+    const textureCheck = validateEmbeddedModelTextures(parsed.model);
+    if (!textureCheck.ok) return {ok: false, status: 400, error: textureCheck.error};
     nextModel = parsed.model;
     nextCubeCount = parsed.summary.cubeCount;
     nextTextureCount = parsed.summary.textureCount;
@@ -782,8 +891,14 @@ export async function updateStoreCosmetic(
       nextPreviewData = null;
     } else {
       const trimmed = patch.previewImageData.trim();
-      if (trimmed.length > 4_000_000 || !decodeDataUriTexture(trimmed)) {
-        return {ok: false, status: 400, error: 'Preview image must be a valid PNG/JPG/WEBP/GIF data URI under 4 MB.'};
+      const previewCheck = validateDecodedImageUpload(trimmed, {
+        allowedMimeTypes: PREVIEW_ALLOWED_MIME_TYPES,
+        maxBytes: MAX_COSMETIC_PREVIEW_BYTES,
+        maxChars: 4_000_000,
+        label: 'Preview image',
+      });
+      if (!previewCheck.ok) {
+        return {ok: false, status: 400, error: previewCheck.error};
       }
       nextPreviewData = trimmed;
     }
@@ -792,8 +907,14 @@ export async function updateStoreCosmetic(
   let cleanThumbnailData: string | null = null;
   if (patch.thumbnailImageData !== undefined && patch.thumbnailImageData !== null && patch.thumbnailImageData !== '') {
     const trimmed = patch.thumbnailImageData.trim();
-    if (trimmed.length > 1_500_000 || !decodeDataUriTexture(trimmed)) {
-      return {ok: false, status: 400, error: 'Thumbnail image must be a valid PNG/JPG/WEBP data URI under 1.5 MB.'};
+    const thumbCheck = validateDecodedImageUpload(trimmed, {
+      allowedMimeTypes: THUMBNAIL_ALLOWED_MIME_TYPES,
+      maxBytes: MAX_COSMETIC_THUMBNAIL_BYTES,
+      maxChars: 1_500_000,
+      label: 'Thumbnail image',
+    });
+    if (!thumbCheck.ok) {
+      return {ok: false, status: 400, error: thumbCheck.error};
     }
     cleanThumbnailData = trimmed;
   }
@@ -837,6 +958,8 @@ export async function updateStoreCosmetic(
     !existingRow.model_sha256 ||
     (nextPublished && existingRow.storage_backend !== 'r2' && Boolean(patch.r2Client?.configured));
 
+  const existingR2 = collectExistingR2Assets(existingRow);
+
   const uploadedAssets = shouldRefreshAssets
     ? await uploadCosmeticAssetsToR2(patch.r2Client, {
         cosmeticId: existing.id,
@@ -847,77 +970,86 @@ export async function updateStoreCosmetic(
         thumbnailImageData: cleanThumbnailData,
         animationMetadata: patch.animationMetadata ?? existing.animationMetadata ?? null,
         assetBaseUrl: patch.assetBaseUrl ?? '',
+        existingAssets: existingR2.assets,
       })
     : null;
 
-  await db.transaction(async (tx) => {
-    await tx.execute(
-      `UPDATE store_cosmetic_catalog
-       SET name = $1,
-           category = $2,
-           description = $3,
-           price_shards = $4,
-           price_usd_cents = $5,
-           bbmodel_json = $6,
-           bbmodel_filename = $7,
-           cube_count = $8,
-           texture_count = $9,
-           compatibility = $10,
-           compatibility_warnings_json = $11,
-           tebex_package_id = $12,
-           is_published = $13,
-           is_archived = $14,
-           archived_at = $15,
-           preview_image_data = $16,
-           sort_order = $17,
-           updated_at = $18
-       WHERE id = $19`,
-      [
-        nextName,
-        nextCategory,
-        nextDescription,
-        nextPriceShards,
-        nextPriceUsdCents,
-        JSON.stringify(nextModel),
-        nextFilename,
-        nextCubeCount,
-        nextTextureCount,
-        nextCompatibility,
-        JSON.stringify(nextWarnings),
-        nextTebexId,
-        nextPublished ? 1 : 0,
-        nextArchived ? 1 : 0,
-        nextArchivedAt,
-        nextPreviewData,
-        nextSortOrder,
-        nowIso,
-        existing.id,
-      ],
-    );
+  try {
+    await db.transaction(async (tx) => {
+      await tx.execute(
+        `UPDATE store_cosmetic_catalog
+         SET name = $1,
+             category = $2,
+             description = $3,
+             price_shards = $4,
+             price_usd_cents = $5,
+             bbmodel_json = $6,
+             bbmodel_filename = $7,
+             cube_count = $8,
+             texture_count = $9,
+             compatibility = $10,
+             compatibility_warnings_json = $11,
+             tebex_package_id = $12,
+             is_published = $13,
+             is_archived = $14,
+             archived_at = $15,
+             preview_image_data = $16,
+             sort_order = $17,
+             updated_at = $18
+         WHERE id = $19`,
+        [
+          nextName,
+          nextCategory,
+          nextDescription,
+          nextPriceShards,
+          nextPriceUsdCents,
+          JSON.stringify(nextModel),
+          nextFilename,
+          nextCubeCount,
+          nextTextureCount,
+          nextCompatibility,
+          JSON.stringify(nextWarnings),
+          nextTebexId,
+          nextPublished ? 1 : 0,
+          nextArchived ? 1 : 0,
+          nextArchivedAt,
+          nextPreviewData,
+          nextSortOrder,
+          nowIso,
+          existing.id,
+        ],
+      );
 
-    if (uploadedAssets) {
-      await persistR2MetadataColumns(tx, existing.id, uploadedAssets);
+      if (uploadedAssets) {
+        await persistR2MetadataColumns(tx, existing.id, uploadedAssets);
+      }
+
+      await tx.execute(
+        `INSERT INTO admin_audit_logs (
+           id, actor_user_id, actor_handle, target_user_id, target_handle,
+           action_type, previous_balance, amount_removed, new_balance, reason, created_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10)`,
+        [
+          `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+          actor.userId,
+          actor.handle,
+          existing.id,
+          nextName,
+          'update_cosmetic',
+          existing.priceShards,
+          nextPriceShards,
+          `Updated cosmetic (published=${nextPublished ? 'true' : 'false'}, archived=${nextArchived ? 'true' : 'false'}${uploadedAssets ? `, storage=${uploadedAssets.storageBackend}` : ''})`,
+          nowIso,
+        ],
+      );
+    });
+  } catch (err) {
+    // Delete ONLY newly uploaded R2 objects; never remove pre-existing live objects.
+    if (uploadedAssets && uploadedAssets.uploadedKeys.length > 0) {
+      await cleanupUploadedR2Keys(patch.r2Client, uploadedAssets.uploadedKeys, existingR2.keys);
     }
-
-    await tx.execute(
-      `INSERT INTO admin_audit_logs (
-         id, actor_user_id, actor_handle, target_user_id, target_handle,
-         action_type, previous_balance, amount_removed, new_balance, reason, created_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10)`,
-      [
-        `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
-        actor.userId,
-        actor.handle,
-        existing.id,
-        nextName,
-        'update_cosmetic',
-        existing.priceShards,
-        nextPriceShards,
-        `Updated cosmetic (published=${nextPublished ? 'true' : 'false'}, archived=${nextArchived ? 'true' : 'false'}${uploadedAssets ? `, storage=${uploadedAssets.storageBackend}` : ''})`,
-        nowIso,
-      ],
-    );
-  });
+    throw err;
+  }
 
   invalidateStoreCosmeticCache();
 
@@ -975,13 +1107,14 @@ export async function updateStoreCosmeticTexture(
     return {ok: false, status: 404, error: 'Cosmetic not found.'};
   }
   const cleanUri = input.dataUri.trim();
-  const decoded = decodeDataUriTexture(cleanUri);
-  if (!decoded || cleanUri.length > 4_000_000) {
-    return {
-      ok: false,
-      status: 400,
-      error: 'Texture must be a valid base64 PNG/JPG/WEBP/GIF data URI under 4 MB.',
-    };
+  const textureCheck = validateDecodedImageUpload(cleanUri, {
+    allowedMimeTypes: TEXTURE_ALLOWED_MIME_TYPES,
+    maxBytes: MAX_COSMETIC_TEXTURE_BYTES,
+    maxChars: 4_000_000,
+    label: 'Texture',
+  });
+  if (!textureCheck.ok) {
+    return {ok: false, status: 400, error: textureCheck.error};
   }
 
   const nextModel: NormalizedBbmodel = {

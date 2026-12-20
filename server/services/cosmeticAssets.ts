@@ -103,9 +103,35 @@ export interface UploadedCosmeticR2Result {
   animationMetadataJson: string | null;
   r2SyncedAt: string | null;
   uploadedCount: number;
+  uploadedKeys: string[];
+  reusedKeys: string[];
   failedKeys: string[];
   warnings: string[];
 }
+
+export const MAX_COSMETIC_MODEL_BYTES = 8 * 1024 * 1024;
+export const MAX_COSMETIC_TEXTURE_BYTES = 3 * 1024 * 1024;
+export const MAX_COSMETIC_PREVIEW_BYTES = 3 * 1024 * 1024;
+export const MAX_COSMETIC_THUMBNAIL_BYTES = 1 * 1024 * 1024;
+
+export const TEXTURE_ALLOWED_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'image/bmp',
+]);
+export const PREVIEW_ALLOWED_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+]);
+export const THUMBNAIL_ALLOWED_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+]);
 
 const TEXTURE_DATA_URI_RE =
   /^data:(image\/(?:png|jpeg|jpg|webp|gif|bmp))(?:;[a-z0-9_.-]+=[^;,]+)*;base64,([A-Za-z0-9+/=\s]+)$/i;
@@ -117,6 +143,42 @@ const assetMapCache = new Map<string, {expiresAt: number; map: Map<string, Cosme
 
 export function invalidateCosmeticAssetCache(): void {
   assetMapCache.clear();
+}
+
+export function hasValidImageMagicBytes(buffer: Buffer, contentType: string): boolean {
+  const mime = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (mime === 'image/png') {
+    return (
+      buffer.length >= 8 &&
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47 &&
+      buffer[4] === 0x0d &&
+      buffer[5] === 0x0a &&
+      buffer[6] === 0x1a &&
+      buffer[7] === 0x0a
+    );
+  }
+  if (mime === 'image/jpeg' || mime === 'image/jpg') {
+    return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  }
+  if (mime === 'image/gif') {
+    if (buffer.length < 6) return false;
+    const header = buffer.subarray(0, 6).toString('ascii');
+    return header === 'GIF87a' || header === 'GIF89a';
+  }
+  if (mime === 'image/webp') {
+    return (
+      buffer.length >= 12 &&
+      buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+    );
+  }
+  if (mime === 'image/bmp') {
+    return buffer.length >= 2 && buffer[0] === 0x42 && buffer[1] === 0x4d;
+  }
+  return false;
 }
 
 export function decodeDataUriTexture(source: string | null | undefined): DecodedTextureBinary | null {
@@ -140,6 +202,48 @@ export function decodeDataUriTexture(source: string | null | undefined): Decoded
     byteLength: buffer.length,
     sha256,
   };
+}
+
+export function validateDecodedImageUpload(
+  source: string | null | undefined,
+  options: {
+    allowedMimeTypes: ReadonlySet<string>;
+    maxBytes: number;
+    maxChars?: number;
+    label: string;
+  },
+): {ok: true; decoded: DecodedTextureBinary} | {ok: false; error: string} {
+  if (!source || typeof source !== 'string' || !source.trim()) {
+    return {ok: false, error: `${options.label} must be a valid base64 image data URI.`};
+  }
+  const trimmed = source.trim();
+  if (options.maxChars && trimmed.length > options.maxChars) {
+    return {ok: false, error: `${options.label} exceeds the maximum allowed payload size.`};
+  }
+  const decoded = decodeDataUriTexture(trimmed);
+  if (!decoded) {
+    return {ok: false, error: `${options.label} must be a valid base64 image data URI.`};
+  }
+  if (!options.allowedMimeTypes.has(decoded.contentType)) {
+    return {
+      ok: false,
+      error: `${options.label} file type (${decoded.contentType}) is not allowed.`,
+    };
+  }
+  if (decoded.byteLength > options.maxBytes) {
+    const maxMb = Math.round((options.maxBytes / (1024 * 1024)) * 10) / 10;
+    return {
+      ok: false,
+      error: `${options.label} exceeds the maximum size of ${maxMb} MB.`,
+    };
+  }
+  if (!hasValidImageMagicBytes(decoded.buffer, decoded.contentType)) {
+    return {
+      ok: false,
+      error: `${options.label} content does not match its declared ${decoded.contentType} image format.`,
+    };
+  }
+  return {ok: true, decoded};
 }
 
 export function readImageDimensions(
@@ -541,6 +645,39 @@ export function buildCosmeticAssetMetadataFromStoredRow(
   };
 }
 
+export interface ExistingR2AssetEntry {
+  url: string | null;
+  sha256?: string | null;
+}
+
+export async function cleanupUploadedR2Keys(
+  r2: R2StorageClient | null | undefined,
+  uploadedKeys: readonly string[],
+  protectedExistingKeys?: ReadonlySet<string>,
+): Promise<{deletedKeys: string[]; failedDeleteKeys: string[]}> {
+  if (!r2?.configured || uploadedKeys.length === 0) {
+    return {deletedKeys: [], failedDeleteKeys: []};
+  }
+  const uniqueTargets = Array.from(
+    new Set(uploadedKeys.filter((k) => Boolean(k) && !protectedExistingKeys?.has(k))),
+  );
+  if (uniqueTargets.length === 0) {
+    return {deletedKeys: [], failedDeleteKeys: []};
+  }
+  const results = await Promise.allSettled(uniqueTargets.map((key) => r2.deleteObject(key)));
+  const deletedKeys: string[] = [];
+  const failedDeleteKeys: string[] = [];
+  for (let i = 0; i < uniqueTargets.length; i += 1) {
+    const outcome = results[i];
+    if (outcome.status === 'fulfilled' && outcome.value.ok) {
+      deletedKeys.push(uniqueTargets[i]);
+    } else {
+      failedDeleteKeys.push(uniqueTargets[i]);
+    }
+  }
+  return {deletedKeys, failedDeleteKeys};
+}
+
 export async function uploadCosmeticAssetsToR2(
   r2: R2StorageClient | null | undefined,
   params: {
@@ -552,6 +689,7 @@ export async function uploadCosmeticAssetsToR2(
     thumbnailImageData?: string | null;
     animationMetadata?: CosmeticAnimationMetadataDto | null;
     assetBaseUrl?: string;
+    existingAssets?: ReadonlyMap<string, ExistingR2AssetEntry>;
   },
 ): Promise<UploadedCosmeticR2Result> {
   const {json: modelJson, sha256: modelSha256, byteLength: modelByteLength, assetVersion} =
@@ -560,33 +698,46 @@ export async function uploadCosmeticAssetsToR2(
   const encodedId = encodeURIComponent(params.cosmeticId);
 
   const canUploadPublicR2 = Boolean(params.isPublished && r2?.configured);
+  const existingAssets = params.existingAssets;
+  const uploadedKeys: string[] = [];
+  const reusedKeys: string[] = [];
   const failedKeys: string[] = [];
   const warnings: string[] = [];
   let uploadedCount = 0;
+  let reusedCount = 0;
 
   // 1. Model file (.bbmodel JSON)
   let modelStorageKey: string | null = null;
   let modelUrl: string | null = null;
   if (canUploadPublicR2 && r2) {
     const key = buildCosmeticModelKey(params.cosmeticId, assetVersion);
-    const putModel = await r2.putObject({
-      key,
-      body: modelJson,
-      contentType: 'application/json; charset=utf-8',
-      cacheControl: R2_IMMUTABLE_CACHE_CONTROL,
-      sha256Hex: modelSha256,
-      metadata: {
-        'cosmetic-id': params.cosmeticId,
-        'asset-version': assetVersion,
-      },
-    });
-    if (putModel.ok) {
-      modelStorageKey = putModel.key;
-      modelUrl = putModel.url;
-      uploadedCount += 1;
+    const existing = existingAssets?.get(key);
+    if (existing && (!existing.sha256 || existing.sha256 === modelSha256)) {
+      modelStorageKey = key;
+      modelUrl = existing.url ?? r2.getPublicUrl(key);
+      reusedKeys.push(key);
+      reusedCount += 1;
     } else {
-      failedKeys.push(key);
-      warnings.push(putModel.error);
+      const putModel = await r2.putObject({
+        key,
+        body: modelJson,
+        contentType: 'application/json; charset=utf-8',
+        cacheControl: R2_IMMUTABLE_CACHE_CONTROL,
+        sha256Hex: modelSha256,
+        metadata: {
+          'cosmetic-id': params.cosmeticId,
+          'asset-version': assetVersion,
+        },
+      });
+      if (putModel.ok) {
+        modelStorageKey = putModel.key;
+        modelUrl = putModel.url;
+        uploadedKeys.push(putModel.key);
+        uploadedCount += 1;
+      } else {
+        failedKeys.push(key);
+        warnings.push(putModel.error);
+      }
     }
   }
 
@@ -630,30 +781,45 @@ export async function uploadCosmeticAssetsToR2(
         decoded.contentType,
         anim.animated,
       );
-      const putTex = await r2.putObject({
-        key,
-        body: decoded.buffer,
-        contentType: decoded.contentType,
-        cacheControl: R2_IMMUTABLE_CACHE_CONTROL,
-        sha256Hex: decoded.sha256,
-        metadata: {
-          'cosmetic-id': params.cosmeticId,
-          'texture-index': String(i),
-          animated: anim.animated ? 'true' : 'false',
-        },
-      });
-      if (putTex.ok) {
-        storageKey = putTex.key;
-        if (putTex.url) url = putTex.url;
+      const existing = existingAssets?.get(key);
+      if (existing && (!existing.sha256 || existing.sha256 === decoded.sha256)) {
+        storageKey = key;
+        const resolvedUrl = existing.url ?? r2.getPublicUrl(key);
+        if (resolvedUrl) url = resolvedUrl;
+        reusedKeys.push(key);
+        reusedCount += 1;
         textureUploadSucceeded += 1;
-        uploadedCount += 1;
         if (anim.animated && !animationSpriteStorageKey) {
-          animationSpriteStorageKey = putTex.key;
-          animationSpriteUrl = putTex.url;
+          animationSpriteStorageKey = key;
+          animationSpriteUrl = resolvedUrl;
         }
       } else {
-        failedKeys.push(key);
-        warnings.push(putTex.error);
+        const putTex = await r2.putObject({
+          key,
+          body: decoded.buffer,
+          contentType: decoded.contentType,
+          cacheControl: R2_IMMUTABLE_CACHE_CONTROL,
+          sha256Hex: decoded.sha256,
+          metadata: {
+            'cosmetic-id': params.cosmeticId,
+            'texture-index': String(i),
+            animated: anim.animated ? 'true' : 'false',
+          },
+        });
+        if (putTex.ok) {
+          storageKey = putTex.key;
+          if (putTex.url) url = putTex.url;
+          uploadedKeys.push(putTex.key);
+          textureUploadSucceeded += 1;
+          uploadedCount += 1;
+          if (anim.animated && !animationSpriteStorageKey) {
+            animationSpriteStorageKey = putTex.key;
+            animationSpriteUrl = putTex.url;
+          }
+        } else {
+          failedKeys.push(key);
+          warnings.push(putTex.error);
+        }
       }
     }
 
@@ -690,22 +856,31 @@ export async function uploadCosmeticAssetsToR2(
       const versionTag = decodedPreview.sha256.slice(0, 12);
       if (canUploadPublicR2 && r2) {
         const key = buildCosmeticPreviewKey(params.cosmeticId, versionTag, decodedPreview.contentType);
-        const putPrev = await r2.putObject({
-          key,
-          body: decodedPreview.buffer,
-          contentType: decodedPreview.contentType,
-          cacheControl: R2_IMMUTABLE_CACHE_CONTROL,
-          sha256Hex: decodedPreview.sha256,
-          metadata: {'cosmetic-id': params.cosmeticId, role: 'preview'},
-        });
-        if (putPrev.ok) {
-          previewStorageKey = putPrev.key;
-          previewUrl = putPrev.url;
-          uploadedCount += 1;
+        const existing = existingAssets?.get(key);
+        if (existing && (!existing.sha256 || existing.sha256 === decodedPreview.sha256)) {
+          previewStorageKey = key;
+          previewUrl = existing.url ?? r2.getPublicUrl(key);
+          reusedKeys.push(key);
+          reusedCount += 1;
         } else {
-          previewFailed = true;
-          failedKeys.push(key);
-          warnings.push(putPrev.error);
+          const putPrev = await r2.putObject({
+            key,
+            body: decodedPreview.buffer,
+            contentType: decodedPreview.contentType,
+            cacheControl: R2_IMMUTABLE_CACHE_CONTROL,
+            sha256Hex: decodedPreview.sha256,
+            metadata: {'cosmetic-id': params.cosmeticId, role: 'preview'},
+          });
+          if (putPrev.ok) {
+            previewStorageKey = putPrev.key;
+            previewUrl = putPrev.url;
+            uploadedKeys.push(putPrev.key);
+            uploadedCount += 1;
+          } else {
+            previewFailed = true;
+            failedKeys.push(key);
+            warnings.push(putPrev.error);
+          }
         }
       }
     }
@@ -722,21 +897,30 @@ export async function uploadCosmeticAssetsToR2(
       const versionTag = decodedThumb.sha256.slice(0, 12);
       if (canUploadPublicR2 && r2) {
         const key = buildCosmeticThumbnailKey(params.cosmeticId, versionTag, decodedThumb.contentType);
-        const putThumb = await r2.putObject({
-          key,
-          body: decodedThumb.buffer,
-          contentType: decodedThumb.contentType,
-          cacheControl: R2_IMMUTABLE_CACHE_CONTROL,
-          sha256Hex: decodedThumb.sha256,
-          metadata: {'cosmetic-id': params.cosmeticId, role: 'thumbnail'},
-        });
-        if (putThumb.ok) {
-          thumbnailStorageKey = putThumb.key;
-          thumbnailUrl = putThumb.url;
-          uploadedCount += 1;
+        const existing = existingAssets?.get(key);
+        if (existing && (!existing.sha256 || existing.sha256 === decodedThumb.sha256)) {
+          thumbnailStorageKey = key;
+          thumbnailUrl = existing.url ?? r2.getPublicUrl(key);
+          reusedKeys.push(key);
+          reusedCount += 1;
         } else {
-          failedKeys.push(key);
-          warnings.push(putThumb.error);
+          const putThumb = await r2.putObject({
+            key,
+            body: decodedThumb.buffer,
+            contentType: decodedThumb.contentType,
+            cacheControl: R2_IMMUTABLE_CACHE_CONTROL,
+            sha256Hex: decodedThumb.sha256,
+            metadata: {'cosmetic-id': params.cosmeticId, role: 'thumbnail'},
+          });
+          if (putThumb.ok) {
+            thumbnailStorageKey = putThumb.key;
+            thumbnailUrl = putThumb.url;
+            uploadedKeys.push(putThumb.key);
+            uploadedCount += 1;
+          } else {
+            failedKeys.push(key);
+            warnings.push(putThumb.error);
+          }
         }
       }
     }
@@ -746,6 +930,7 @@ export async function uploadCosmeticAssetsToR2(
     thumbnailSha256 = previewSha256;
   }
 
+  const totalR2SyncedCount = uploadedCount + reusedCount;
   const allSucceeded =
     canUploadPublicR2 &&
     Boolean(modelStorageKey) &&
@@ -754,7 +939,7 @@ export async function uploadCosmeticAssetsToR2(
     failedKeys.length === 0;
   const storageBackend: CosmeticStorageBackend = allSucceeded
     ? 'r2'
-    : uploadedCount > 0
+    : totalR2SyncedCount > 0
       ? 'hybrid'
       : 'database';
 
@@ -784,8 +969,10 @@ export async function uploadCosmeticAssetsToR2(
     animationSpriteUrl,
     animationSpriteSha256,
     animationMetadataJson: animationMetadata ? JSON.stringify(animationMetadata) : null,
-    r2SyncedAt: uploadedCount > 0 ? new Date().toISOString() : null,
+    r2SyncedAt: totalR2SyncedCount > 0 ? new Date().toISOString() : null,
     uploadedCount,
+    uploadedKeys,
+    reusedKeys,
     failedKeys,
     warnings,
   };
