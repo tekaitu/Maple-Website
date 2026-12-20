@@ -452,11 +452,43 @@ export function loadServerConfig(): ServerConfig {
     );
   };
 
-  const rawR2AccountId = cleanEnv(process.env.R2_ACCOUNT_ID);
-  const rawR2AccessKeyId = cleanEnv(process.env.R2_ACCESS_KEY_ID);
-  const rawR2SecretAccessKey = cleanEnv(process.env.R2_SECRET_ACCESS_KEY);
-  const rawR2BucketName = cleanEnv(process.env.R2_BUCKET_NAME);
-  const rawR2PublicBaseUrl = cleanEnv(process.env.R2_PUBLIC_BASE_URL);
+  type R2EnvPrefix = 'R2_PRODUCTION_' | 'R2_PREVIEW_' | 'R2_';
+  const readR2EnvGroup = (prefix: R2EnvPrefix) => ({
+    prefix,
+    accountId: cleanEnv(process.env[`${prefix}ACCOUNT_ID`]),
+    accessKeyId: cleanEnv(process.env[`${prefix}ACCESS_KEY_ID`]),
+    secretAccessKey: cleanEnv(process.env[`${prefix}SECRET_ACCESS_KEY`]),
+    bucketName: cleanEnv(process.env[`${prefix}BUCKET_NAME`]),
+    publicBaseUrl: cleanEnv(process.env[`${prefix}PUBLIC_BASE_URL`]),
+  });
+  const hasAnyR2Value = (group: ReturnType<typeof readR2EnvGroup>): boolean =>
+    Boolean(
+      group.accountId ||
+        group.accessKeyId ||
+        group.secretAccessKey ||
+        group.bucketName ||
+        group.publicBaseUrl,
+    );
+
+  // Select environment-specific R2 profile without cross-mixing credentials or URLs.
+  // Note: Vercel Preview sets NODE_ENV=production, so check VERCEL_ENV before NODE_ENV.
+  const preferredR2Prefix: R2EnvPrefix = isVercelPreview
+    ? 'R2_PREVIEW_'
+    : isVercelProduction || (!isVercel && isProduction)
+      ? 'R2_PRODUCTION_'
+      : 'R2_';
+  const preferredR2Group = readR2EnvGroup(preferredR2Prefix);
+  const selectedR2Group =
+    preferredR2Prefix !== 'R2_' && hasAnyR2Value(preferredR2Group)
+      ? preferredR2Group
+      : readR2EnvGroup('R2_');
+
+  const rawR2AccountId = selectedR2Group.accountId;
+  const rawR2AccessKeyId = selectedR2Group.accessKeyId;
+  const rawR2SecretAccessKey = selectedR2Group.secretAccessKey;
+  const rawR2BucketName = selectedR2Group.bucketName;
+  const rawR2PublicBaseUrl = selectedR2Group.publicBaseUrl;
+  const r2PublicBaseUrlEnvName = `${selectedR2Group.prefix}PUBLIC_BASE_URL`;
 
   const r2AccountId =
     rawR2AccountId && !isPlaceholderR2Value(rawR2AccountId) && /^[a-zA-Z0-9_-]{8,64}$/.test(rawR2AccountId)
@@ -481,10 +513,10 @@ export function loadServerConfig(): ServerConfig {
           approvedHostSet.add(parsedR2Public.hostname.toLowerCase());
         }
       } else {
-        console.warn('[Maple R2] Ignoring R2_PUBLIC_BASE_URL because HTTPS is required in production.');
+        console.warn(`[Maple R2] Ignoring ${r2PublicBaseUrlEnvName} because HTTPS is required in production.`);
       }
     } catch {
-      console.warn('[Maple R2] Ignoring malformed R2_PUBLIC_BASE_URL.');
+      console.warn(`[Maple R2] Ignoring malformed ${r2PublicBaseUrlEnvName}.`);
     }
   }
 

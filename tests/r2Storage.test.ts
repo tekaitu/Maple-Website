@@ -283,9 +283,21 @@ test('R2 key validation, SigV4 signing, and config validation', () => {
   const cfgValid = withEnv(
     {
       NODE_ENV: 'production',
+      VERCEL: undefined,
+      VERCEL_ENV: undefined,
       APP_URL: 'https://mapleclient.net',
       SESSION_SECRET: 'prod-session-secret-0123456789abcdef0123456789abcdef',
       DATABASE_URL: 'postgres://user:pass@localhost:5432/maple',
+      R2_PRODUCTION_ACCOUNT_ID: undefined,
+      R2_PRODUCTION_ACCESS_KEY_ID: undefined,
+      R2_PRODUCTION_SECRET_ACCESS_KEY: undefined,
+      R2_PRODUCTION_BUCKET_NAME: undefined,
+      R2_PRODUCTION_PUBLIC_BASE_URL: undefined,
+      R2_PREVIEW_ACCOUNT_ID: undefined,
+      R2_PREVIEW_ACCESS_KEY_ID: undefined,
+      R2_PREVIEW_SECRET_ACCESS_KEY: undefined,
+      R2_PREVIEW_BUCKET_NAME: undefined,
+      R2_PREVIEW_PUBLIC_BASE_URL: undefined,
       R2_ACCOUNT_ID: '0123456789abcdef0123456789abcdef',
       R2_ACCESS_KEY_ID: 'real_key_id',
       R2_SECRET_ACCESS_KEY: 'real_secret_key',
@@ -298,6 +310,158 @@ test('R2 key validation, SigV4 signing, and config validation', () => {
   assert.equal(cfgValid.r2?.publicBaseUrl, 'https://assets.mapleclient.net');
   const hosts = resolveApprovedAssetCdnHosts(cfgValid);
   assert.ok(hosts.includes('assets.mapleclient.net'));
+
+  // Vercel Production reads R2_PRODUCTION_* in preference to legacy R2_* and ignores R2_PREVIEW_*
+  const cfgVercelProdPrefixed = withEnv(
+    {
+      NODE_ENV: 'production',
+      VERCEL: '1',
+      VERCEL_ENV: 'production',
+      APP_URL: 'https://mapleclient.net',
+      SESSION_SECRET: 'prod-session-secret-0123456789abcdef0123456789abcdef',
+      DATABASE_URL: 'postgres://user:pass@localhost:5432/maple',
+      R2_PRODUCTION_ACCOUNT_ID: '11112222333344445555666677778888',
+      R2_PRODUCTION_ACCESS_KEY_ID: 'prod_key_id',
+      R2_PRODUCTION_SECRET_ACCESS_KEY: 'prod_secret_key',
+      R2_PRODUCTION_BUCKET_NAME: 'maple-assets-production',
+      R2_PRODUCTION_PUBLIC_BASE_URL: 'https://assets.mapleclient.net/',
+      R2_PREVIEW_BUCKET_NAME: 'maple-assets-preview',
+      R2_PREVIEW_PUBLIC_BASE_URL: 'https://assets-preview.mapleclient.net',
+      R2_BUCKET_NAME: 'maple-legacy',
+      R2_PUBLIC_BASE_URL: 'https://legacy.mapleclient.net',
+    },
+    () => loadServerConfig(),
+  );
+  assert.equal(cfgVercelProdPrefixed.r2?.configured, true);
+  assert.equal(cfgVercelProdPrefixed.r2?.publicDeliveryConfigured, true);
+  assert.equal(cfgVercelProdPrefixed.r2?.bucketName, 'maple-assets-production');
+  assert.equal(cfgVercelProdPrefixed.r2?.publicBaseUrl, 'https://assets.mapleclient.net');
+  assert.ok(resolveApprovedAssetCdnHosts(cfgVercelProdPrefixed).includes('assets.mapleclient.net'));
+
+  // Partial R2_PRODUCTION_* profile does NOT silently mix with legacy R2_* fields
+  const cfgProdPartial = withEnv(
+    {
+      NODE_ENV: 'production',
+      VERCEL: '1',
+      VERCEL_ENV: 'production',
+      APP_URL: 'https://mapleclient.net',
+      SESSION_SECRET: 'prod-session-secret-0123456789abcdef0123456789abcdef',
+      DATABASE_URL: 'postgres://user:pass@localhost:5432/maple',
+      R2_PRODUCTION_ACCOUNT_ID: '11112222333344445555666677778888',
+      R2_PRODUCTION_ACCESS_KEY_ID: 'prod_key_id',
+      R2_PRODUCTION_SECRET_ACCESS_KEY: 'prod_secret_key',
+      R2_PRODUCTION_BUCKET_NAME: 'maple-assets-production',
+      R2_PRODUCTION_PUBLIC_BASE_URL: undefined,
+      R2_PUBLIC_BASE_URL: 'https://legacy-should-not-mix.mapleclient.net',
+    },
+    () => loadServerConfig(),
+  );
+  assert.equal(cfgProdPartial.r2?.configured, true);
+  assert.equal(cfgProdPartial.r2?.publicBaseUrl, null);
+  assert.equal(cfgProdPartial.r2?.publicDeliveryConfigured, false);
+
+  // Vercel Preview (NODE_ENV=production, VERCEL_ENV=preview) reads R2_PREVIEW_* and never R2_PRODUCTION_*
+  const cfgVercelPreview = withEnv(
+    {
+      NODE_ENV: 'production',
+      VERCEL: '1',
+      VERCEL_ENV: 'preview',
+      APP_URL: 'https://preview.mapleclient.net',
+      SESSION_SECRET: 'prod-session-secret-0123456789abcdef0123456789abcdef',
+      DATABASE_URL: 'postgres://user:pass@localhost:5432/maple',
+      R2_PRODUCTION_ACCOUNT_ID: '11112222333344445555666677778888',
+      R2_PRODUCTION_ACCESS_KEY_ID: 'prod_key_id',
+      R2_PRODUCTION_SECRET_ACCESS_KEY: 'prod_secret_key',
+      R2_PRODUCTION_BUCKET_NAME: 'maple-assets-production',
+      R2_PRODUCTION_PUBLIC_BASE_URL: 'https://assets.mapleclient.net',
+      R2_PREVIEW_ACCOUNT_ID: 'aaaa2222bbbb4444cccc6666dddd8888',
+      R2_PREVIEW_ACCESS_KEY_ID: 'preview_key_id',
+      R2_PREVIEW_SECRET_ACCESS_KEY: 'preview_secret_key',
+      R2_PREVIEW_BUCKET_NAME: 'maple-assets-preview',
+      R2_PREVIEW_PUBLIC_BASE_URL: 'https://assets-preview.mapleclient.net/',
+    },
+    () => loadServerConfig(),
+  );
+  assert.equal(cfgVercelPreview.r2?.configured, true);
+  assert.equal(cfgVercelPreview.r2?.bucketName, 'maple-assets-preview');
+  assert.equal(cfgVercelPreview.r2?.publicBaseUrl, 'https://assets-preview.mapleclient.net');
+
+  // Vercel Preview without R2_PREVIEW_* ignores R2_PRODUCTION_* and does not fall through to production creds
+  const cfgVercelPreviewIsolated = withEnv(
+    {
+      NODE_ENV: 'production',
+      VERCEL: '1',
+      VERCEL_ENV: 'preview',
+      APP_URL: 'https://preview.mapleclient.net',
+      SESSION_SECRET: 'prod-session-secret-0123456789abcdef0123456789abcdef',
+      DATABASE_URL: 'postgres://user:pass@localhost:5432/maple',
+      R2_PRODUCTION_ACCOUNT_ID: '11112222333344445555666677778888',
+      R2_PRODUCTION_ACCESS_KEY_ID: 'prod_key_id',
+      R2_PRODUCTION_SECRET_ACCESS_KEY: 'prod_secret_key',
+      R2_PRODUCTION_BUCKET_NAME: 'maple-assets-production',
+      R2_PRODUCTION_PUBLIC_BASE_URL: 'https://assets.mapleclient.net',
+      R2_PREVIEW_ACCOUNT_ID: undefined,
+      R2_PREVIEW_ACCESS_KEY_ID: undefined,
+      R2_PREVIEW_SECRET_ACCESS_KEY: undefined,
+      R2_PREVIEW_BUCKET_NAME: undefined,
+      R2_PREVIEW_PUBLIC_BASE_URL: undefined,
+      R2_ACCOUNT_ID: undefined,
+      R2_ACCESS_KEY_ID: undefined,
+      R2_SECRET_ACCESS_KEY: undefined,
+      R2_BUCKET_NAME: undefined,
+      R2_PUBLIC_BASE_URL: undefined,
+    },
+    () => loadServerConfig(),
+  );
+  assert.equal(cfgVercelPreviewIsolated.r2?.configured, false);
+  assert.equal(cfgVercelPreviewIsolated.r2?.publicDeliveryConfigured, false);
+
+  // Vercel Preview falls back to legacy R2_* when R2_PREVIEW_* is unset
+  const cfgVercelPreviewLegacy = withEnv(
+    {
+      NODE_ENV: 'production',
+      VERCEL: '1',
+      VERCEL_ENV: 'preview',
+      APP_URL: 'https://preview.mapleclient.net',
+      SESSION_SECRET: 'prod-session-secret-0123456789abcdef0123456789abcdef',
+      DATABASE_URL: 'postgres://user:pass@localhost:5432/maple',
+      R2_PREVIEW_ACCOUNT_ID: undefined,
+      R2_PREVIEW_ACCESS_KEY_ID: undefined,
+      R2_PREVIEW_SECRET_ACCESS_KEY: undefined,
+      R2_PREVIEW_BUCKET_NAME: undefined,
+      R2_PREVIEW_PUBLIC_BASE_URL: undefined,
+      R2_ACCOUNT_ID: '99992222333344445555666677778888',
+      R2_ACCESS_KEY_ID: 'legacy_key_id',
+      R2_SECRET_ACCESS_KEY: 'legacy_secret_key',
+      R2_BUCKET_NAME: 'maple-legacy-preview',
+      R2_PUBLIC_BASE_URL: 'https://assets-legacy.mapleclient.net',
+    },
+    () => loadServerConfig(),
+  );
+  assert.equal(cfgVercelPreviewLegacy.r2?.configured, true);
+  assert.equal(cfgVercelPreviewLegacy.r2?.bucketName, 'maple-legacy-preview');
+  assert.equal(cfgVercelPreviewLegacy.r2?.publicBaseUrl, 'https://assets-legacy.mapleclient.net');
+
+  // Local development ignores R2_PRODUCTION_* and R2_PREVIEW_*
+  const cfgLocalDevIsolated = withEnv(
+    {
+      NODE_ENV: 'development',
+      VERCEL: undefined,
+      VERCEL_ENV: undefined,
+      R2_PRODUCTION_ACCOUNT_ID: '11112222333344445555666677778888',
+      R2_PRODUCTION_ACCESS_KEY_ID: 'prod_key_id',
+      R2_PRODUCTION_SECRET_ACCESS_KEY: 'prod_secret_key',
+      R2_PRODUCTION_BUCKET_NAME: 'maple-assets-production',
+      R2_PRODUCTION_PUBLIC_BASE_URL: 'https://assets.mapleclient.net',
+      R2_ACCOUNT_ID: undefined,
+      R2_ACCESS_KEY_ID: undefined,
+      R2_SECRET_ACCESS_KEY: undefined,
+      R2_BUCKET_NAME: undefined,
+      R2_PUBLIC_BASE_URL: undefined,
+    },
+    () => loadServerConfig(),
+  );
+  assert.equal(cfgLocalDevIsolated.r2?.configured, false);
 });
 
 test('Animated cape sprite sheet detection works for vertical strips and explicit metadata', () => {
