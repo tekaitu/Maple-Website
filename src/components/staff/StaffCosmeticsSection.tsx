@@ -31,9 +31,14 @@ import {
   CAPE_MAX_FRAME_TIME_MS,
   CAPE_MIN_FRAME_TIME_MS,
   computeCapeFps,
+  isGifBytes,
   validateCapePngBytes,
   type ValidatedCapePngResult,
 } from '../../../shared/cape';
+import {
+  convertGifToCapeSpriteSheet,
+  type ConvertedGifCapeResult,
+} from '../../../shared/gifCape';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
 import type {MapleUserRole, StoreCosmeticBundleItem} from '../../types/platform';
 import {BbmodelViewer} from '../BbmodelViewer';
@@ -106,6 +111,7 @@ export function StaffCosmeticsSection({
     count: 1,
   });
   const [capeLoopInput, setCapeLoopInput] = useState(true);
+  const [capeGifConversion, setCapeGifConversion] = useState<ConvertedGifCapeResult | null>(null);
 
   // Bundle form state
   const [showBundleForm, setShowBundleForm] = useState(false);
@@ -171,6 +177,7 @@ export function StaffCosmeticsSection({
     setCapePreviewPlaying(true);
     setCapePreviewFrame({idx: 0, count: 1});
     setCapeLoopInput(true);
+    setCapeGifConversion(null);
   };
 
   const startEdit = (cosmetic: StoreCosmeticDto) => {
@@ -259,55 +266,103 @@ export function StaffCosmeticsSection({
   const handleCapePngFile = async (file: File | undefined) => {
     if (!file) return;
     setModelError(null);
+    setCapeGifConversion(null);
     try {
       const arrayBuf = await file.arrayBuffer();
       const bytes = new Uint8Array(arrayBuf);
-      const parsedFrameMs = Number(animFrameTimeMsInput);
-      const check = validateCapePngBytes({
-        bytes,
-        contentType: file.type || null,
-        filename: file.name,
-        mode: 'auto',
-        animationMetadata: {
-          frameTimeMs:
-            Number.isFinite(parsedFrameMs) &&
-            parsedFrameMs >= CAPE_MIN_FRAME_TIME_MS &&
-            parsedFrameMs <= CAPE_MAX_FRAME_TIME_MS
-              ? Math.round(parsedFrameMs)
-              : CAPE_DEFAULT_FRAME_TIME_MS,
-          loop: capeLoopInput,
-        },
-      });
-      if (!check.ok) {
-        setModelError(check.error);
-        setCapeDataUri(null);
-        setCapeValidation(null);
-        setCapeFilename('');
-        return;
+      const isGifUpload =
+        file.type === 'image/gif' ||
+        file.name.toLowerCase().endsWith('.gif') ||
+        isGifBytes(bytes);
+
+      let resolvedDataUri: string;
+      let resolvedFilename = file.name;
+      let resolvedCheck: ValidatedCapePngResult;
+
+      if (isGifUpload) {
+        const converted = convertGifToCapeSpriteSheet(bytes, {
+          overrideLoop: capeLoopInput,
+        });
+        if (!converted.ok) {
+          setModelError(converted.error);
+          setCapeDataUri(null);
+          setCapeValidation(null);
+          setCapeFilename('');
+          return;
+        }
+        setCapeGifConversion(converted);
+        resolvedDataUri = converted.pngDataUri;
+        resolvedFilename = file.name.toLowerCase().endsWith('.gif')
+          ? file.name.replace(/\.gif$/i, '.png')
+          : `${file.name}.png`;
+        resolvedCheck = {
+          ok: true,
+          format: converted.isAnimated ? 'animated_png_vertical' : 'static_png',
+          isAnimated: converted.isAnimated,
+          width: converted.width,
+          height: converted.height,
+          frameWidth: converted.frameWidth,
+          frameHeight: converted.frameHeight,
+          frameCount: converted.frameCount,
+          frameTimeMs: converted.frameTimeMs,
+          fps: converted.fps,
+          loop: converted.loop,
+          hasAlpha: converted.hasAlpha,
+          byteLength: converted.outputPngBytes,
+          animationMetadata: converted.animationMetadata,
+          warnings: converted.warnings,
+        };
+      } else {
+        const parsedFrameMs = Number(animFrameTimeMsInput);
+        const check = validateCapePngBytes({
+          bytes,
+          contentType: file.type || null,
+          filename: file.name,
+          mode: 'auto',
+          animationMetadata: {
+            frameTimeMs:
+              Number.isFinite(parsedFrameMs) &&
+              parsedFrameMs >= CAPE_MIN_FRAME_TIME_MS &&
+              parsedFrameMs <= CAPE_MAX_FRAME_TIME_MS
+                ? Math.round(parsedFrameMs)
+                : CAPE_DEFAULT_FRAME_TIME_MS,
+            loop: capeLoopInput,
+          },
+        });
+        if (!check.ok) {
+          setModelError(check.error);
+          setCapeDataUri(null);
+          setCapeValidation(null);
+          setCapeFilename('');
+          return;
+        }
+        resolvedDataUri = await readImageFileAsDataUri(file);
+        resolvedCheck = check;
       }
-      const dataUri = await readImageFileAsDataUri(file);
-      setCapeDataUri(dataUri);
-      setCapeFilename(file.name);
-      setCapeValidation(check);
+
+      setCapeDataUri(resolvedDataUri);
+      setCapeFilename(resolvedFilename);
+      setCapeValidation(resolvedCheck);
       setCapePreviewFace('back');
       setCapePreviewPlaying(true);
-      if (check.isAnimated && check.animationMetadata) {
-        setAnimFrameWidthInput(String(check.animationMetadata.frameWidth));
-        setAnimFrameHeightInput(String(check.animationMetadata.frameHeight));
-        setAnimFrameCountInput(String(check.animationMetadata.frameCount));
-        setAnimFrameTimeMsInput(String(check.animationMetadata.frameTimeMs));
+      if (resolvedCheck.isAnimated && resolvedCheck.animationMetadata) {
+        setAnimFrameWidthInput(String(resolvedCheck.animationMetadata.frameWidth));
+        setAnimFrameHeightInput(String(resolvedCheck.animationMetadata.frameHeight));
+        setAnimFrameCountInput(String(resolvedCheck.animationMetadata.frameCount));
+        setAnimFrameTimeMsInput(String(resolvedCheck.animationMetadata.frameTimeMs));
+        setCapeLoopInput(resolvedCheck.animationMetadata.loop !== false);
       } else {
         setAnimFrameWidthInput('');
         setAnimFrameHeightInput('');
         setAnimFrameCountInput('');
       }
       const canonical = buildCanonicalCapeBbmodel({
-        name: nameInput.trim() || file.name.replace(/\.png$/i, ''),
-        pngDataUri: dataUri,
-        frameWidth: check.frameWidth,
-        frameHeight: check.frameHeight,
-        animated: check.isAnimated,
-        textureName: file.name,
+        name: nameInput.trim() || resolvedFilename.replace(/\.(png|gif)$/i, ''),
+        pngDataUri: resolvedDataUri,
+        frameWidth: resolvedCheck.frameWidth,
+        frameHeight: resolvedCheck.frameHeight,
+        animated: resolvedCheck.isAnimated,
+        textureName: resolvedFilename,
       });
       setParsedModel(canonical);
       setModelSummary({
@@ -318,7 +373,7 @@ export function StaffCosmeticsSection({
       });
       if (!nameInput.trim()) {
         const cleanTitle = file.name
-          .replace(/\.png$/i, '')
+          .replace(/\.(png|gif)$/i, '')
           .replace(/[-_]+/g, ' ')
           .trim();
         if (cleanTitle) setNameInput(cleanTitle);
@@ -326,9 +381,9 @@ export function StaffCosmeticsSection({
       // Auto-generate a crisp lightweight Frame-0 static thumbnail unless staff selected one manually.
       if (!thumbnailDataInput) {
         const autoThumb = await renderCapeFrameZeroThumbnailDataUri(
-          dataUri,
-          check.frameWidth,
-          check.frameHeight,
+          resolvedDataUri,
+          resolvedCheck.frameWidth,
+          resolvedCheck.frameHeight,
           256,
         );
         if (autoThumb) {
@@ -336,7 +391,7 @@ export function StaffCosmeticsSection({
         }
       }
     } catch {
-      setModelError('Could not read the selected cape PNG file.');
+      setModelError('Could not read or convert the selected cape file.');
     }
   };
 
@@ -400,14 +455,24 @@ export function StaffCosmeticsSection({
         fh > 0 &&
         fc >= 2
       ) {
+        const roundedCount = Math.round(fc);
+        const roundedFt =
+          Number.isFinite(ft) && ft >= CAPE_MIN_FRAME_TIME_MS && ft <= CAPE_MAX_FRAME_TIME_MS
+            ? Math.round(ft)
+            : CAPE_DEFAULT_FRAME_TIME_MS;
+        // Preserve per-frame GIF delays unless staff explicitly changed average frameTimeMs.
+        const preserveGifDelays =
+          capeGifConversion &&
+          capeGifConversion.frameCount === roundedCount &&
+          capeGifConversion.frameTimeMs === roundedFt
+            ? capeGifConversion.frameDelaysMs
+            : undefined;
         payload.animationMetadata = {
           frameWidth: Math.round(fw),
           frameHeight: Math.round(fh),
-          frameCount: Math.round(fc),
-          frameTimeMs:
-            Number.isFinite(ft) && ft >= CAPE_MIN_FRAME_TIME_MS && ft <= CAPE_MAX_FRAME_TIME_MS
-              ? Math.round(ft)
-              : CAPE_DEFAULT_FRAME_TIME_MS,
+          frameCount: roundedCount,
+          frameTimeMs: roundedFt,
+          ...(preserveGifDelays ? {frameDelaysMs: preserveGifDelays} : {}),
           loop: capeLoopInput,
         };
       }
@@ -506,30 +571,51 @@ export function StaffCosmeticsSection({
     setBusy(true);
     onFeedback(null);
     try {
+      let dataUri: string;
+      let uploadName = file.name;
       let animationMetadata: StoreCosmeticDto['animationMetadata'] = undefined;
+      let convertedFromGif = false;
       if (cosmetic.category === 'cloaks') {
         const bytes = new Uint8Array(await file.arrayBuffer());
-        const check = validateCapePngBytes({
-          bytes,
-          contentType: file.type || null,
-          filename: file.name,
-          mode: 'auto',
-          animationMetadata: cosmetic.animationMetadata ?? undefined,
-        });
-        if (!check.ok) {
-          onFeedback({ok: false, text: check.error});
-          return;
+        const isGifUpload =
+          file.type === 'image/gif' ||
+          file.name.toLowerCase().endsWith('.gif') ||
+          isGifBytes(bytes);
+        if (isGifUpload) {
+          const converted = convertGifToCapeSpriteSheet(bytes);
+          if (!converted.ok) {
+            onFeedback({ok: false, text: converted.error});
+            return;
+          }
+          dataUri = converted.pngDataUri;
+          uploadName = file.name.replace(/\.gif$/i, '.png');
+          animationMetadata = converted.animationMetadata;
+          convertedFromGif = true;
+        } else {
+          const check = validateCapePngBytes({
+            bytes,
+            contentType: file.type || null,
+            filename: file.name,
+            mode: 'auto',
+            animationMetadata: cosmetic.animationMetadata ?? undefined,
+          });
+          if (!check.ok) {
+            onFeedback({ok: false, text: check.error});
+            return;
+          }
+          dataUri = await readImageFileAsDataUri(file);
+          animationMetadata = check.animationMetadata;
         }
-        animationMetadata = check.animationMetadata;
+      } else {
+        dataUri = await readImageFileAsDataUri(file);
       }
-      const dataUri = await readImageFileAsDataUri(file);
       const res = await mapleApiRequest<{cosmetic?: StoreCosmeticDto}>(
         `/api/v1/staff/cosmetics/${encodeURIComponent(cosmetic.id)}/texture`,
         {
           method: 'POST',
           body: JSON.stringify({
             textureIndex: 0,
-            name: file.name,
+            name: uploadName,
             dataUri,
             ...(cosmetic.category === 'cloaks'
               ? {
@@ -548,7 +634,9 @@ export function StaffCosmeticsSection({
         ok: true,
         text:
           cosmetic.category === 'cloaks'
-            ? `Updated cape PNG for ${cosmetic.name}.`
+            ? convertedFromGif
+              ? `Converted GIF and updated PNG cape sprite for ${cosmetic.name}.`
+              : `Updated cape PNG for ${cosmetic.name}.`
             : `Updated texture for ${cosmetic.name}.`,
       });
       await loadCosmetics();
@@ -817,7 +905,7 @@ export function StaffCosmeticsSection({
                         : 'text-slate-600 dark:text-[#A5A09B]'
                     }`}
                   >
-                    Cape PNG / Sprite
+                    Cape PNG / GIF
                   </button>
                   <button
                     type="button"
@@ -876,6 +964,13 @@ export function StaffCosmeticsSection({
                                       Number(animFrameTimeMsInput) || CAPE_DEFAULT_FRAME_TIME_MS,
                                     ),
                                   ),
+                                ...(capeGifConversion &&
+                                capeGifConversion.frameCount ===
+                                  (Number(animFrameCountInput) || capeValidation.frameCount) &&
+                                capeGifConversion.frameTimeMs ===
+                                  (Number(animFrameTimeMsInput) || capeValidation.frameTimeMs)
+                                  ? {frameDelaysMs: capeGifConversion.frameDelaysMs}
+                                  : {}),
                                 loop: capeLoopInput,
                               }
                             : null
@@ -920,10 +1015,10 @@ export function StaffCosmeticsSection({
                     <div className="flex h-64 flex-col items-center justify-center p-4 text-center text-xs text-slate-300">
                       <Sparkles className="mb-2 h-8 w-8 text-[#F09A5A] opacity-80" aria-hidden="true" />
                       <p className="font-semibold text-white">
-                        Drop a static PNG cape or animated vertical PNG sprite sheet
+                        Drop a static PNG, vertical PNG sprite sheet, or animated GIF cape
                       </p>
-                      <p className="mt-1 max-w-[260px] text-[11px] text-[#A5A09B]">
-                        Static 2:1 PNG (64×32, 128×64, 256×128…) or stacked vertical frames (64×128, 64×256…). Max 3 MB. Full transparency preserved. GIF not supported.
+                      <p className="mt-1 max-w-[270px] text-[11px] text-[#A5A09B]">
+                        Static 2:1 PNG (64×32, 128×64…), stacked vertical PNG frames (64×128, 64×256…), or GIF auto-converted to lossless PNG sprite sheet with frame timing & transparency preserved. Max 3 MB.
                       </p>
                     </div>
                   )}
@@ -932,10 +1027,10 @@ export function StaffCosmeticsSection({
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#E25303]/45 bg-[#FFF7F2] px-3 py-2 text-xs font-bold text-[#E25303] transition-colors hover:bg-[#FFEFE5] dark:border-[#F09A5A]/45 dark:bg-[#141416] dark:text-[#F09A5A]">
                     <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{capeDataUri ? 'Replace Cape PNG' : 'Choose Cape PNG'}</span>
+                    <span>{capeDataUri ? 'Replace PNG / GIF' : 'Choose PNG / GIF'}</span>
                     <input
                       type="file"
-                      accept="image/png"
+                      accept="image/png,image/gif"
                       onChange={(e) => {
                         void handleCapePngFile(e.target.files?.[0]);
                         e.target.value = '';
@@ -964,7 +1059,8 @@ export function StaffCosmeticsSection({
 
                 {capeValidation && (
                   <p className="font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
-                    Validated {capeValidation.isAnimated ? 'animated PNG sprite' : 'static PNG cape'}:{' '}
+                    {capeGifConversion ? 'Converted GIF → ' : 'Validated '}
+                    {capeValidation.isAnimated ? 'animated PNG sprite' : 'static PNG cape'}:{' '}
                     {capeValidation.width}×{capeValidation.height}px
                     {capeValidation.isAnimated
                       ? ` · ${capeValidation.frameCount} frames (${capeValidation.frameWidth}×${capeValidation.frameHeight})`
@@ -972,6 +1068,9 @@ export function StaffCosmeticsSection({
                     {capeValidation.hasAlpha ? ' · alpha preserved' : ' · opaque PNG'}
                     {capeValidation.isAnimated
                       ? ` · ${computeCapeFps(Number(animFrameTimeMsInput) || capeValidation.frameTimeMs)} FPS`
+                      : ''}
+                    {capeGifConversion
+                      ? ` · ${Math.max(1, Math.round(capeGifConversion.outputPngBytes / 1024))} KB PNG (${Math.max(1, Math.round(capeGifConversion.decodedBytes / 1024))} KB decoded)`
                       : ''}
                   </p>
                 )}
@@ -1499,12 +1598,12 @@ export function StaffCosmeticsSection({
 
                 <div className="flex flex-wrap gap-1.5 text-[10px]">
                   <label className="cursor-pointer rounded border border-slate-900/12 bg-slate-50 px-2 py-0.5 font-semibold text-slate-600 hover:text-slate-950 dark:border-white/12 dark:bg-[#141416] dark:text-[#A5A09B] dark:hover:text-white">
-                    {cos.category === 'cloaks' ? 'Replace Cape PNG' : 'Replace Texture'}
+                    {cos.category === 'cloaks' ? 'Replace PNG / GIF' : 'Replace Texture'}
                     <input
                       type="file"
                       accept={
                         cos.category === 'cloaks'
-                          ? 'image/png'
+                          ? 'image/png,image/gif'
                           : 'image/png,image/jpeg,image/webp'
                       }
                       className="sr-only"

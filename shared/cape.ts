@@ -11,7 +11,7 @@ export const CAPE_MIN_FRAME_WIDTH_PX = 22;
 export const CAPE_MIN_FRAME_HEIGHT_PX = 17;
 
 export const GIF_UNSUPPORTED_CAPE_REASON =
-  'GIF cape uploads are not supported. Minecraft and the Maple Fabric mod require lossless PNG capes (static 2:1 PNG or animated vertical PNG sprite sheet) to preserve 8-bit alpha transparency and crisp frame timing.';
+  'Raw GIF textures cannot be embedded directly inside .bbmodel files. Use the Cape PNG / GIF uploader so the GIF is automatically converted into a lossless Minecraft-compatible vertical PNG sprite sheet.';
 
 export type CapeUploadFormat = 'static_png' | 'animated_png_vertical';
 

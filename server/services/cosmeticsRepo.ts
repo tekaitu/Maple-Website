@@ -24,10 +24,10 @@ import {
   MAX_COSMETIC_TEXTURE_BYTES,
   MAX_COSMETIC_THUMBNAIL_BYTES,
   PREVIEW_ALLOWED_MIME_TYPES,
+  prepareCapeUploadDataUri,
   TEXTURE_ALLOWED_MIME_TYPES,
   THUMBNAIL_ALLOWED_MIME_TYPES,
   uploadCosmeticAssetsToR2,
-  validateCapePngUploadDataUri,
   validateDecodedImageUpload,
   type ExistingR2AssetEntry,
   type StoredAssetMetadataRow,
@@ -667,20 +667,20 @@ export async function createStoreCosmetic(
         error: 'Direct PNG cape uploads are only allowed for the Cloaks / Capes category.',
       };
     }
-    const capeCheck = validateCapePngUploadDataUri(input.capeImageData, {
+    const capeCheck = prepareCapeUploadDataUri(input.capeImageData, {
       filename: input.capeFilename ?? null,
       mode: input.capeMode ?? 'auto',
       animationMetadata: input.animationMetadata ?? null,
-      label: 'Cape PNG',
+      label: 'Cape image',
     });
     if (!capeCheck.ok) {
       return {ok: false, status: 400, error: capeCheck.error};
     }
     const safeTexName =
-      (input.capeFilename ?? '').trim().slice(0, 120) || `${slugifyCosmeticName(name)}.png`;
+      capeCheck.textureFilename.trim().slice(0, 120) || `${slugifyCosmeticName(name)}.png`;
     effectiveModelInput = buildCanonicalCapeBbmodel({
       name,
-      pngDataUri: input.capeImageData.trim(),
+      pngDataUri: capeCheck.pngDataUri,
       frameWidth: capeCheck.cape.frameWidth,
       frameHeight: capeCheck.cape.frameHeight,
       animated: capeCheck.cape.isAnimated,
@@ -688,7 +688,7 @@ export async function createStoreCosmetic(
     });
     effectiveAnimationMeta = capeCheck.cape.animationMetadata;
     derivedBbmodelFilename = `${slugifyCosmeticName(name)}-cape.bbmodel`;
-    capeWarnings.push(...capeCheck.cape.warnings);
+    capeWarnings.push(...capeCheck.warnings);
   }
 
   const parsedModel = parseAndValidateBbmodel(effectiveModelInput);
@@ -948,22 +948,22 @@ export async function updateStoreCosmetic(
         error: 'Direct PNG cape uploads are only allowed for the Cloaks / Capes category.',
       };
     }
-    const capeCheck = validateCapePngUploadDataUri(patch.capeImageData, {
+    const capeCheck = prepareCapeUploadDataUri(patch.capeImageData, {
       filename: patch.capeFilename ?? null,
       mode: patch.capeMode ?? 'auto',
       animationMetadata: patch.animationMetadata ?? null,
-      label: 'Cape PNG',
+      label: 'Cape image',
     });
     if (!capeCheck.ok) {
       return {ok: false, status: 400, error: capeCheck.error};
     }
     const canonical = buildCanonicalCapeBbmodel({
       name: nextName,
-      pngDataUri: patch.capeImageData.trim(),
+      pngDataUri: capeCheck.pngDataUri,
       frameWidth: capeCheck.cape.frameWidth,
       frameHeight: capeCheck.cape.frameHeight,
       animated: capeCheck.cape.isAnimated,
-      textureName: (patch.capeFilename ?? '').trim().slice(0, 120) || `${existing.slug}.png`,
+      textureName: capeCheck.textureFilename.trim().slice(0, 120) || `${existing.slug}.png`,
     });
     const parsed = parseAndValidateBbmodel(canonical);
     if (!parsed.ok) return {ok: false, status: 400, error: parsed.error};
@@ -1214,18 +1214,22 @@ export async function updateStoreCosmeticTexture(
     return {ok: false, status: 404, error: 'Cosmetic not found.'};
   }
   const cleanUri = input.dataUri.trim();
+  let effectiveUri = cleanUri;
+  let effectiveName = input.name?.trim().slice(0, 120) || `texture_${typeof input.textureIndex === 'number' ? input.textureIndex : 0}.png`;
   let resolvedAnimMeta: CosmeticAnimationMetadataDto | null | undefined = input.animationMetadata;
 
   if (existing.category === 'cloaks') {
-    const capeCheck = validateCapePngUploadDataUri(cleanUri, {
+    const capeCheck = prepareCapeUploadDataUri(cleanUri, {
       filename: input.name ?? null,
       mode: input.capeMode ?? 'auto',
       animationMetadata: input.animationMetadata ?? null,
-      label: 'Cape PNG',
+      label: 'Cape image',
     });
     if (!capeCheck.ok) {
       return {ok: false, status: 400, error: capeCheck.error};
     }
+    effectiveUri = capeCheck.pngDataUri;
+    effectiveName = capeCheck.textureFilename.trim().slice(0, 120) || effectiveName;
     resolvedAnimMeta = capeCheck.cape.animationMetadata;
   } else {
     const textureCheck = validateDecodedImageUpload(cleanUri, {
@@ -1247,19 +1251,18 @@ export async function updateStoreCosmeticTexture(
     typeof input.textureIndex === 'number' && Number.isInteger(input.textureIndex) && input.textureIndex >= 0
       ? input.textureIndex
       : 0;
-  const texName = input.name?.trim().slice(0, 120) || `texture_${idx}.png`;
 
   if (idx < nextModel.textures.length) {
     nextModel.textures[idx] = {
       ...nextModel.textures[idx],
-      name: input.name?.trim() ? texName : nextModel.textures[idx].name || texName,
-      source: cleanUri.replace(/\s+/g, ''),
+      name: input.name?.trim() ? effectiveName : nextModel.textures[idx].name || effectiveName,
+      source: effectiveUri.replace(/\s+/g, ''),
     };
   } else {
     nextModel.textures.push({
       id: String(nextModel.textures.length),
-      name: texName,
-      source: cleanUri.replace(/\s+/g, ''),
+      name: effectiveName,
+      source: effectiveUri.replace(/\s+/g, ''),
       visible: true,
     });
   }

@@ -24,6 +24,7 @@ import {
   CAPE_MAX_FRAMES,
   CAPE_MAX_FRAME_TIME_MS,
   CAPE_MIN_FRAME_TIME_MS,
+  computeCapeFps,
   detectCapeFrameLayout,
   GIF_UNSUPPORTED_CAPE_REASON,
   isGifBytes,
@@ -31,6 +32,10 @@ import {
   validateCapePngBytes,
   type ValidatedCapePngResult,
 } from '../../shared/cape.ts';
+import {
+  convertGifToCapeSpriteSheet,
+  GIF_CAPE_MAX_INPUT_BYTES,
+} from '../../shared/gifCape.ts';
 
 export {SUPPORTED_COSMETIC_MODEL_FORMATS};
 
@@ -331,6 +336,140 @@ export function validateCapePngUploadDataUri(
   return {ok: true, decoded: baseCheck.decoded, cape: capeCheck};
 }
 
+export interface PreparedCapeUploadResult {
+  ok: true;
+  convertedFromGif: boolean;
+  pngDataUri: string;
+  textureFilename: string;
+  decoded: DecodedTextureBinary;
+  cape: ValidatedCapePngResult;
+  warnings: string[];
+}
+
+function sanitizeFrameDelaysMs(raw: unknown, expectedCount: number): number[] | undefined {
+  if (!Array.isArray(raw) || raw.length !== expectedCount) return undefined;
+  const cleaned: number[] = [];
+  for (const val of raw) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return undefined;
+    cleaned.push(Math.max(CAPE_MIN_FRAME_TIME_MS, Math.min(CAPE_MAX_FRAME_TIME_MS, Math.round(n))));
+  }
+  return cleaned;
+}
+
+/**
+ * Prepares a cape upload (static PNG, animated vertical PNG sprite sheet, OR animated/static GIF).
+ * GIF uploads are authoritatively decoded and converted into a lossless 8-bit RGBA vertical PNG
+ * sprite sheet; the original GIF binary is discarded to avoid duplicate storage.
+ */
+export function prepareCapeUploadDataUri(
+  source: string | null | undefined,
+  options?: {
+    filename?: string | null;
+    mode?: 'auto' | 'static' | 'animated';
+    animationMetadata?: Partial<CosmeticAnimationMetadataDto> | null;
+    label?: string;
+  },
+): PreparedCapeUploadResult | {ok: false; error: string} {
+  const label = options?.label ?? 'Cape file';
+  if (!source || typeof source !== 'string' || !source.trim()) {
+    return {ok: false, error: `${label} must be a valid base64 PNG or GIF data URI.`};
+  }
+  const trimmed = source.trim();
+  const decodedRaw = decodeDataUriTexture(trimmed);
+  const rawName = (options?.filename ?? '').trim();
+  const looksLikeGif =
+    isGifDataUri(trimmed) ||
+    rawName.toLowerCase().endsWith('.gif') ||
+    Boolean(decodedRaw && isGifBytes(decodedRaw.buffer));
+
+  if (looksLikeGif) {
+    const gifCheck = validateDecodedImageUpload(trimmed, {
+      allowedMimeTypes: new Set(['image/gif', 'image/png']),
+      maxBytes: GIF_CAPE_MAX_INPUT_BYTES,
+      maxChars: 4_500_000,
+      label: 'Cape GIF',
+    });
+    // Note: if MIME was spoofed as image/png but bytes are GIF, decode directly for conversion.
+    const gifBytes = gifCheck.ok ? gifCheck.decoded.buffer : decodedRaw?.buffer ?? null;
+    if (!gifBytes || !isGifBytes(gifBytes)) {
+      return {
+        ok: false,
+        error: gifCheck.ok
+          ? 'Invalid GIF file signature. Expected GIF87a or GIF89a.'
+          : gifCheck.error,
+      };
+    }
+    if (gifBytes.byteLength > GIF_CAPE_MAX_INPUT_BYTES) {
+      const maxMb = Math.round((GIF_CAPE_MAX_INPUT_BYTES / (1024 * 1024)) * 10) / 10;
+      return {ok: false, error: `GIF cape exceeds the maximum input file size of ${maxMb} MB.`};
+    }
+
+    const converted = convertGifToCapeSpriteSheet(gifBytes, {
+      overrideFrameTimeMs: options?.animationMetadata?.frameTimeMs ?? null,
+      overrideLoop: options?.animationMetadata?.loop,
+    });
+    if (!converted.ok) {
+      return {ok: false, error: converted.error};
+    }
+
+    const pngBuffer = Buffer.from(
+      converted.pngBytes.buffer,
+      converted.pngBytes.byteOffset,
+      converted.pngBytes.byteLength,
+    );
+    const pngSha256 = crypto.createHash('sha256').update(pngBuffer).digest('hex');
+    const convertedFilename = rawName
+      ? rawName.replace(/\.gif$/i, '.png').slice(0, 120)
+      : 'cape-converted.png';
+
+    return {
+      ok: true,
+      convertedFromGif: true,
+      pngDataUri: converted.pngDataUri,
+      textureFilename: convertedFilename.toLowerCase().endsWith('.png')
+        ? convertedFilename
+        : `${convertedFilename}.png`,
+      decoded: {
+        buffer: pngBuffer,
+        contentType: 'image/png',
+        byteLength: pngBuffer.byteLength,
+        sha256: pngSha256,
+      },
+      cape: {
+        ok: true,
+        format: converted.isAnimated ? 'animated_png_vertical' : 'static_png',
+        isAnimated: converted.isAnimated,
+        width: converted.width,
+        height: converted.height,
+        frameWidth: converted.frameWidth,
+        frameHeight: converted.frameHeight,
+        frameCount: converted.frameCount,
+        frameTimeMs: converted.frameTimeMs,
+        fps: computeCapeFps(converted.frameTimeMs),
+        loop: converted.loop,
+        hasAlpha: converted.hasAlpha,
+        byteLength: converted.outputPngBytes,
+        animationMetadata: converted.animationMetadata,
+        warnings: converted.warnings,
+      },
+      warnings: converted.warnings,
+    };
+  }
+
+  const pngRes = validateCapePngUploadDataUri(trimmed, options);
+  if (!pngRes.ok) return pngRes;
+  return {
+    ok: true,
+    convertedFromGif: false,
+    pngDataUri: trimmed,
+    textureFilename: rawName || 'cape.png',
+    decoded: pngRes.decoded,
+    cape: pngRes.cape,
+    warnings: pngRes.cape.warnings,
+  };
+}
+
 export function detectAnimatedTexture(
   decoded: DecodedTextureBinary,
   category?: string,
@@ -348,6 +487,7 @@ export function detectAnimatedTexture(
       CAPE_MIN_FRAME_TIME_MS,
       Math.min(CAPE_MAX_FRAME_TIME_MS, Math.round(explicitMetadata.frameTimeMs || 100)),
     );
+    const frameDelaysMs = sanitizeFrameDelaysMs(explicitMetadata.frameDelaysMs, safeFrameCount);
     return {
       animated: true,
       metadata: {
@@ -355,6 +495,7 @@ export function detectAnimatedTexture(
         frameHeight: Math.max(1, Math.round(explicitMetadata.frameHeight)),
         frameCount: safeFrameCount,
         frameTimeMs: safeFrameTimeMs,
+        ...(frameDelaysMs ? {frameDelaysMs} : {}),
         loop: explicitMetadata.loop !== false,
       },
     };
@@ -435,11 +576,14 @@ function parseAnimationMetadataJson(raw: string | null | undefined): CosmeticAni
       typeof parsed.frameCount === 'number' &&
       parsed.frameCount >= 2
     ) {
+      const safeCount = Math.round(parsed.frameCount);
+      const frameDelaysMs = sanitizeFrameDelaysMs(parsed.frameDelaysMs, safeCount);
       return {
         frameWidth: parsed.frameWidth,
         frameHeight: parsed.frameHeight,
-        frameCount: parsed.frameCount,
+        frameCount: safeCount,
         frameTimeMs: typeof parsed.frameTimeMs === 'number' && parsed.frameTimeMs > 0 ? parsed.frameTimeMs : 100,
+        ...(frameDelaysMs ? {frameDelaysMs} : {}),
         loop: parsed.loop !== false,
       };
     }

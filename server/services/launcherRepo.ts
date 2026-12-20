@@ -75,6 +75,7 @@ export interface LauncherCosmeticItem {
     frameHeight: number;
     frameCount: number;
     frameTimeMs: number;
+    frameDelaysMs?: number[];
     loop?: boolean;
   } | null;
   storageBackend?: 'database' | 'hybrid' | 'r2';
@@ -180,6 +181,7 @@ export interface ModVerifiedPlayerInfo {
       frameHeight: number;
       frameCount: number;
       frameTimeMs: number;
+      frameDelaysMs?: number[];
       loop?: boolean;
     } | null;
     storageBackend?: 'database' | 'hybrid' | 'r2';

@@ -120,6 +120,7 @@ export interface CosmeticAnimationMetadataDto {
   frameHeight: number;
   frameCount: number;
   frameTimeMs: number;
+  frameDelaysMs?: number[];
   loop?: boolean;
 }
 

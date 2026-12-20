@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {GifWriter} from 'omggif';
+import {decode as decodePng} from 'fast-png';
 import {
   buildCanonicalCapeBbmodel,
   CAPE_MAX_FILE_BYTES,
@@ -12,6 +14,11 @@ import {
   parsePngHeader,
   validateCapePngBytes,
 } from '../shared/cape.ts';
+import {
+  convertGifToCapeSpriteSheet,
+  GIF_CAPE_MAX_FRAMES,
+  GIF_CAPE_MAX_INPUT_BYTES,
+} from '../shared/gifCape.ts';
 import {parseAndValidateBbmodel} from '../shared/bbmodel.ts';
 import {createDatabase} from '../server/db/client.ts';
 import {runMigrations} from '../server/db/migrations.ts';
@@ -261,7 +268,224 @@ test('buildCanonicalCapeBbmodel produces valid .bbmodel preserving original PNG 
   assert.deepEqual(frontUv, {sx: 24, sy: 2, sw: 20, sh: 32});
 });
 
-test('End-to-end cape upload -> R2 -> DB -> Storefront summary -> Purchase -> Launcher & Mod APIs', async () => {
+function buildTestGifBuffer(
+  width: number,
+  height: number,
+  frames: Array<{
+    pixels: number[]; // palette indices length = width * height
+    delayCs?: number; // centiseconds (10ms units)
+    disposal?: number; // 0, 1, 2, 3
+    transparent?: number;
+  }>,
+  options: {
+    palette?: number[]; // 24-bit RGB ints, length power of 2
+    loop?: number; // 0 = infinite
+  } = {},
+): Buffer {
+  const palette = options.palette ?? [
+    0x000000, // 0: transparent
+    0xff0000, // 1: red
+    0x00ff00, // 2: green
+    0x0000ff, // 3: blue
+  ];
+  const estimatedSize = Math.max(4096, width * height * Math.max(1, frames.length) * 2);
+  const out = Buffer.alloc(estimatedSize);
+  const writer = new GifWriter(out, width, height, {
+    palette,
+    loop: options.loop ?? 0,
+  });
+  for (const frame of frames) {
+    writer.addFrame(0, 0, width, height, frame.pixels, {
+      delay: frame.delayCs ?? 10,
+      disposal: frame.disposal ?? 0,
+      transparent: frame.transparent,
+    });
+  }
+  return out.subarray(0, writer.end());
+}
+
+function getPixelRgba(
+  decoded: {width: number; data: Uint8Array | Uint16Array; channels: number},
+  x: number,
+  y: number,
+): [number, number, number, number] {
+  const idx = (y * decoded.width + x) * decoded.channels;
+  return [
+    decoded.data[idx] ?? 0,
+    decoded.data[idx + 1] ?? 0,
+    decoded.data[idx + 2] ?? 0,
+    decoded.channels >= 4 ? (decoded.data[idx + 3] ?? 255) : 255,
+  ];
+}
+
+test('convertGifToCapeSpriteSheet decodes animated transparent GIF with variable delays losslessly', () => {
+  const w = 64;
+  const h = 32;
+  const f0 = new Array(w * h).fill(0); // transparent
+  f0[1 * w + 1] = 1; // red pixel
+  const f1 = new Array(w * h).fill(0);
+  f1[1 * w + 1] = 2; // green pixel
+  const f2 = new Array(w * h).fill(0);
+  f2[1 * w + 1] = 3; // blue pixel
+
+  const gif = buildTestGifBuffer(w, h, [
+    {pixels: f0, delayCs: 10, disposal: 2, transparent: 0}, // 100ms
+    {pixels: f1, delayCs: 20, disposal: 2, transparent: 0}, // 200ms
+    {pixels: f2, delayCs: 8, disposal: 2, transparent: 0},  // 80ms
+  ]);
+
+  const res = convertGifToCapeSpriteSheet(gif);
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+
+  assert.equal(res.isAnimated, true);
+  assert.equal(res.frameWidth, 64);
+  assert.equal(res.frameHeight, 32);
+  assert.equal(res.width, 64);
+  assert.equal(res.height, 96);
+  assert.equal(res.frameCount, 3);
+  assert.equal(res.hasAlpha, true);
+  assert.equal(res.hasVariableTiming, true);
+  assert.deepEqual(res.frameDelaysMs, [100, 200, 80]);
+  assert.equal(res.frameTimeMs, 127); // Math.round((100+200+80)/3)
+  assert.equal(res.loop, true);
+  assert.deepEqual(res.animationMetadata, {
+    frameWidth: 64,
+    frameHeight: 32,
+    frameCount: 3,
+    frameTimeMs: 127,
+    frameDelaysMs: [100, 200, 80],
+    loop: true,
+  });
+
+  const decoded = decodePng(res.pngBytes);
+  assert.equal(decoded.width, 64);
+  assert.equal(decoded.height, 96);
+  assert.equal(decoded.channels, 4);
+  assert.deepEqual(getPixelRgba(decoded, 0, 0), [0, 0, 0, 0]);
+  assert.deepEqual(getPixelRgba(decoded, 1, 1), [255, 0, 0, 255]);
+  assert.deepEqual(getPixelRgba(decoded, 1, 33), [0, 255, 0, 255]);
+  assert.deepEqual(getPixelRgba(decoded, 1, 65), [0, 0, 255, 255]);
+});
+
+test('convertGifToCapeSpriteSheet handles disposal methods 1 (keep), 2 (clear), and 3 (restore previous)', () => {
+  const w = 64;
+  const h = 32;
+
+  // Frame 0: paint (2,2) red, disposal 1 (do not dispose)
+  const f0 = new Array(w * h).fill(0);
+  f0[2 * w + 2] = 1;
+
+  // Frame 1: paint (4,2) green (leaving (2,2) transparent), disposal 2 (clear to transparent)
+  const f1 = new Array(w * h).fill(0);
+  f1[2 * w + 4] = 2;
+
+  // Frame 2: paint (6,2) blue, disposal 3 (restore to previous -> transparent)
+  const f2 = new Array(w * h).fill(0);
+  f2[2 * w + 6] = 3;
+
+  // Frame 3: all transparent -> should see empty canvas because frame 2 restored previous cleared canvas
+  const f3 = new Array(w * h).fill(0);
+
+  const gif = buildTestGifBuffer(w, h, [
+    {pixels: f0, delayCs: 10, disposal: 1, transparent: 0},
+    {pixels: f1, delayCs: 10, disposal: 2, transparent: 0},
+    {pixels: f2, delayCs: 10, disposal: 3, transparent: 0},
+    {pixels: f3, delayCs: 10, disposal: 1, transparent: 0},
+  ]);
+
+  const res = convertGifToCapeSpriteSheet(gif);
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+
+  const decoded = decodePng(res.pngBytes);
+  // Frame 0: (2,2) is red
+  assert.deepEqual(getPixelRgba(decoded, 2, 2), [255, 0, 0, 255]);
+  // Frame 1 (y+32): disposal 1 kept (2,2) red AND drew (4,2) green
+  assert.deepEqual(getPixelRgba(decoded, 2, 32 + 2), [255, 0, 0, 255]);
+  assert.deepEqual(getPixelRgba(decoded, 4, 32 + 2), [0, 255, 0, 255]);
+  // Frame 2 (y+64): disposal 2 cleared frame 1's rect to transparent, leaving only (6,2) blue
+  assert.deepEqual(getPixelRgba(decoded, 2, 64 + 2), [0, 0, 0, 0]);
+  assert.deepEqual(getPixelRgba(decoded, 4, 64 + 2), [0, 0, 0, 0]);
+  assert.deepEqual(getPixelRgba(decoded, 6, 64 + 2), [0, 0, 255, 255]);
+  // Frame 3 (y+96): disposal 3 restored canvas before frame 2 -> (6,2) is transparent again
+  assert.deepEqual(getPixelRgba(decoded, 6, 96 + 2), [0, 0, 0, 0]);
+
+  // Also verify disposal 3 restoring a NON-empty previous canvas!
+  const base = new Array(w * h).fill(0);
+  base[5 * w + 5] = 1; // red base kept by disposal 1
+  const tempOverlay = new Array(w * h).fill(0);
+  tempOverlay[5 * w + 5] = 2; // green temporary override with disposal 3
+  const afterOverlay = new Array(w * h).fill(0); // transparent -> should reveal restored red base!
+
+  const restoreGif = buildTestGifBuffer(w, h, [
+    {pixels: base, delayCs: 10, disposal: 1, transparent: 0},
+    {pixels: tempOverlay, delayCs: 10, disposal: 3, transparent: 0},
+    {pixels: afterOverlay, delayCs: 10, disposal: 1, transparent: 0},
+  ]);
+  const restoreRes = convertGifToCapeSpriteSheet(restoreGif);
+  assert.equal(restoreRes.ok, true);
+  if (!restoreRes.ok) return;
+  const restored = decodePng(restoreRes.pngBytes);
+  assert.deepEqual(getPixelRgba(restored, 5, 5), [255, 0, 0, 255]); // frame 0: red
+  assert.deepEqual(getPixelRgba(restored, 5, 32 + 5), [0, 255, 0, 255]); // frame 1: green
+  assert.deepEqual(getPixelRgba(restored, 5, 64 + 5), [255, 0, 0, 255]); // frame 2: red restored!
+});
+
+test('convertGifToCapeSpriteSheet converts single-frame GIF to static PNG and enforces resource limits', () => {
+  // Single-frame static GIF
+  const staticPixels = new Array(64 * 32).fill(1);
+  const staticGif = buildTestGifBuffer(64, 32, [{pixels: staticPixels, delayCs: 10}]);
+  const staticRes = convertGifToCapeSpriteSheet(staticGif);
+  assert.equal(staticRes.ok, true);
+  if (staticRes.ok) {
+    assert.equal(staticRes.isAnimated, false);
+    assert.equal(staticRes.animationMetadata, null);
+    assert.equal(staticRes.width, 64);
+    assert.equal(staticRes.height, 32);
+    assert.equal(staticRes.hasAlpha, false);
+  }
+
+  // Wrong aspect ratio rejected
+  const badRatioGif = buildTestGifBuffer(64, 60, [{pixels: new Array(64 * 60).fill(1)}]);
+  assert.equal(convertGifToCapeSpriteSheet(badRatioGif).ok, false);
+
+  // Corrupt GIF header rejected
+  assert.equal(convertGifToCapeSpriteSheet(Buffer.from('GIF89aINVALID')).ok, false);
+
+  // Oversized input (> 3MB) rejected
+  const huge = Buffer.alloc(GIF_CAPE_MAX_INPUT_BYTES + 32);
+  huge.write('GIF89a', 0, 'ascii');
+  assert.equal(convertGifToCapeSpriteSheet(huge).ok, false);
+
+  // Too many frames (> 128) rejected
+  const tinyFrame = new Array(64 * 32).fill(0);
+  const tooManyFrames = buildTestGifBuffer(
+    64,
+    32,
+    Array.from({length: GIF_CAPE_MAX_FRAMES + 1}, () => ({pixels: tinyFrame, delayCs: 10})),
+  );
+  const manyRes = convertGifToCapeSpriteSheet(tooManyFrames);
+  assert.equal(manyRes.ok, false);
+
+  // Decoded RGBA memory limit (> 32 MB): 1024x512x4 = 2 MB/frame -> 17 frames = 34 MB > 32 MB!
+  // Craft a valid minimal multi-frame 1024x512 GIF header via GifWriter? Actually 1024x512x17 pixels is huge to allocate in JS,
+  // so use 512x512 (1 MB/frame) — still fast, OR test totalHeight guard (>8192px): 512x256 * 33 frames = 8448px (>8192px)
+  // Using sub-rect frames in omggif stays super fast and tiny in bytes while logical screen is 1024x512!
+  const out = Buffer.alloc(16 * 1024);
+  const writer = new GifWriter(out, 1024, 512, {palette: [0x000000, 0xff0000], loop: 0});
+  for (let i = 0; i < 17; i += 1) {
+    writer.addFrame(0, 0, 1, 1, [1], {delay: 10});
+  }
+  const overBudgetGif = out.subarray(0, writer.end());
+  const budgetRes = convertGifToCapeSpriteSheet(overBudgetGif);
+  assert.equal(budgetRes.ok, false);
+  if (!budgetRes.ok) {
+    assert.match(budgetRes.error, /32 MB|safety limit|exceeds/i);
+  }
+});
+
+test('End-to-end cape upload (PNG & automatic GIF conversion) -> R2 -> DB -> Storefront summary -> Purchase -> Launcher & Mod APIs', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'maple-cape-test-'));
   const dbPath = path.join(tmpDir, 'test.sqlite');
   const db = await createDatabase({
@@ -339,35 +563,138 @@ test('End-to-end cape upload -> R2 -> DB -> Storefront summary -> Purchase -> La
       loop: true,
     });
 
-    // 3. Invalid GIF cape upload blocked with ZERO additional R2 writes
+    // 3. Corrupt GIF upload rejected with ZERO additional R2 writes
     const putsBeforeInvalid = mockR2.getPutCount();
-    const gifBuf = Buffer.from('GIF89a\x40\x00\x20\x00\x00\x00\x00;', 'binary');
-    const gifUpload = await createStoreCosmetic(db, actor, {
+    const corruptGifBuf = Buffer.from('GIF89a\x40\x00\x20\x00\x00\x00\x00;', 'binary');
+    const corruptGifUpload = await createStoreCosmetic(db, actor, {
       name: 'Bad GIF Cape',
       category: 'cloaks',
       description: 'Should be rejected cleanly.',
       priceShards: 100,
       priceUsdCents: null,
-      capeImageData: toDataUri(gifBuf, 'image/gif'),
+      capeImageData: toDataUri(corruptGifBuf, 'image/gif'),
       capeFilename: 'bad.gif',
       isPublished: true,
       r2Client: mockR2.client,
     });
-    assert.equal(gifUpload.ok, false);
-    assert.equal(gifUpload.status, 400);
+    assert.equal(corruptGifUpload.ok, false);
+    assert.equal(corruptGifUpload.status, 400);
     assert.equal(mockR2.getPutCount(), putsBeforeInvalid);
 
-    // Replacing existing cape texture with GIF is also rejected
-    const gifReplace = await updateStoreCosmeticTexture(db, actor, animRes.cosmetic.id, {
-      dataUri: toDataUri(gifBuf, 'image/gif'),
-      name: 'bad.gif',
+    // 3b. Raw GIF embedded directly inside .bbmodel JSON is still rejected with ZERO R2 writes
+    const embeddedGifModel = buildCanonicalCapeBbmodel({
+      name: 'Embedded GIF Cape',
+      pngDataUri: toDataUri(corruptGifBuf, 'image/gif'),
+      frameWidth: 64,
+      frameHeight: 32,
+      textureName: 'bad.gif',
+    });
+    const embeddedGifRes = await createStoreCosmetic(db, actor, {
+      name: 'Embedded GIF Cape',
+      category: 'cloaks',
+      description: 'Should reject embedded raw GIF inside bbmodel.',
+      priceShards: 100,
+      priceUsdCents: null,
+      bbmodel: embeddedGifModel,
+      isPublished: true,
       r2Client: mockR2.client,
     });
-    assert.equal(gifReplace.ok, false);
-    assert.equal(gifReplace.status, 400);
+    assert.equal(embeddedGifRes.ok, false);
+    assert.equal(embeddedGifRes.status, 400);
     assert.equal(mockR2.getPutCount(), putsBeforeInvalid);
 
-    // 4. Storefront summary exposes animationMetadata & sprite URL without heavy bbmodel
+    // 4. Valid animated GIF uploaded directly -> auto-converted to PNG sprite sheet, NO .gif stored in R2!
+    const gifF0 = new Array(64 * 32).fill(0);
+    gifF0[0] = 1;
+    const gifF1 = new Array(64 * 32).fill(0);
+    gifF1[0] = 2;
+    const gifF2 = new Array(64 * 32).fill(0);
+    gifF2[0] = 3;
+    const validGifBuf = buildTestGifBuffer(64, 32, [
+      {pixels: gifF0, delayCs: 10, disposal: 2, transparent: 0}, // 100ms
+      {pixels: gifF1, delayCs: 20, disposal: 2, transparent: 0}, // 200ms
+      {pixels: gifF2, delayCs: 15, disposal: 2, transparent: 0}, // 150ms
+    ]);
+
+    const gifCreateRes = await createStoreCosmetic(db, actor, {
+      name: 'Prism GIF Cape',
+      category: 'cloaks',
+      description: 'Uploaded as animated GIF and auto-converted to PNG sprite sheet.',
+      priceShards: 400,
+      priceUsdCents: 699,
+      capeImageData: toDataUri(validGifBuf, 'image/gif'),
+      capeFilename: 'prism.gif',
+      isPublished: true,
+      assetBaseUrl: 'https://mapleclient.net',
+      r2Client: mockR2.client,
+    });
+    assert.equal(gifCreateRes.ok, true);
+    if (!gifCreateRes.ok) return;
+
+    assert.equal(gifCreateRes.cosmetic.isAnimated, true);
+    assert.equal(gifCreateRes.cosmetic.storageBackend, 'r2');
+    assert.ok(gifCreateRes.cosmetic.animationSpriteUrl?.includes('/sprites/'));
+    assert.ok(gifCreateRes.cosmetic.animationSpriteUrl?.endsWith('.png'));
+    assert.deepEqual(gifCreateRes.cosmetic.animationMetadata, {
+      frameWidth: 64,
+      frameHeight: 32,
+      frameCount: 3,
+      frameTimeMs: 150,
+      frameDelaysMs: [100, 200, 150],
+      loop: true,
+    });
+
+    // Confirm ZERO .gif objects exist in R2!
+    const r2Keys = Array.from(mockR2.objects.keys());
+    assert.equal(r2Keys.some((k) => k.toLowerCase().endsWith('.gif')), false);
+
+    // Confirm stored R2 sprite sheet is a genuine 64x96 PNG matching sha256!
+    const prismSpriteKey = r2Keys.find(
+      (k) => k.includes(gifCreateRes.cosmetic.id) && k.includes('/sprites/'),
+    );
+    assert.ok(prismSpriteKey);
+    const prismSpriteObj = mockR2.objects.get(prismSpriteKey)!;
+    assert.equal(prismSpriteObj.contentType, 'image/png');
+    const prismSpriteHeader = parsePngHeader(prismSpriteObj.body);
+    assert.ok(prismSpriteHeader);
+    assert.equal(prismSpriteHeader.width, 64);
+    assert.equal(prismSpriteHeader.height, 96);
+    assert.equal(prismSpriteHeader.hasAlpha, true);
+    assert.equal(
+      crypto.createHash('sha256').update(prismSpriteObj.body).digest('hex'),
+      gifCreateRes.cosmetic.animationSpriteSha256,
+    );
+
+    // Confirm stored .bbmodel texture is PNG (not GIF)
+    assert.ok(gifCreateRes.cosmetic.bbmodel?.textures[0]?.source.startsWith('data:image/png;base64,'));
+
+    // Replacing an existing cape texture with a GIF also converts cleanly to PNG
+    const replaceGifBuf = buildTestGifBuffer(64, 32, [
+      {pixels: gifF0, delayCs: 12, disposal: 2, transparent: 0}, // 120ms
+      {pixels: gifF2, delayCs: 24, disposal: 2, transparent: 0}, // 240ms
+    ]);
+    const gifReplace = await updateStoreCosmeticTexture(db, actor, gifCreateRes.cosmetic.id, {
+      dataUri: toDataUri(replaceGifBuf, 'image/gif'),
+      name: 'prism-v2.gif',
+      r2Client: mockR2.client,
+    });
+    assert.equal(gifReplace.ok, true);
+    if (!gifReplace.ok) return;
+    assert.equal(gifReplace.cosmetic.isAnimated, true);
+    assert.deepEqual(gifReplace.cosmetic.animationMetadata, {
+      frameWidth: 64,
+      frameHeight: 32,
+      frameCount: 2,
+      frameTimeMs: 180,
+      frameDelaysMs: [120, 240],
+      loop: true,
+    });
+    assert.equal(
+      Array.from(mockR2.objects.keys()).some((k) => k.toLowerCase().endsWith('.gif')),
+      false,
+    );
+
+    // 5. Storefront summary exposes animationMetadata & frameDelaysMs without heavy bbmodel
     const summaries = await listStoreCosmeticSummaries(db, {
       assetBaseUrl: 'https://mapleclient.net',
     });
@@ -384,14 +711,27 @@ test('End-to-end cape upload -> R2 -> DB -> Storefront summary -> Purchase -> La
       loop: true,
     });
 
-    // 5. Player purchases & unlocks animated cape -> verify Launcher & Mod APIs receive full animation metadata
+    const gifSummary = summaries.find((c) => c.id === gifCreateRes.cosmetic.id);
+    assert.ok(gifSummary);
+    assert.equal(gifSummary.isAnimated, true);
+    assert.ok(gifSummary.animationSpriteUrl?.endsWith('.png'));
+    assert.deepEqual(gifSummary.animationMetadata, {
+      frameWidth: 64,
+      frameHeight: 32,
+      frameCount: 2,
+      frameTimeMs: 180,
+      frameDelaysMs: [120, 240],
+      loop: true,
+    });
+
+    // 6. Player purchases & equips both PNG and converted-GIF animated capes -> Launcher & Mod APIs
     const uuid = '11111111222233334444555566667777';
     await ensureMinecraftEntitlementRow(db, {
       minecraftUuid: uuid,
       username: 'CapeTester',
     });
     await db.execute(
-      `UPDATE minecraft_entitlements SET shards_balance = 1000 WHERE minecraft_uuid = $1`,
+      `UPDATE minecraft_entitlements SET shards_balance = 2000 WHERE minecraft_uuid = $1`,
       [uuid],
     );
     const reg = await registerWithEmail(db, {
@@ -403,35 +743,45 @@ test('End-to-end cape upload -> R2 -> DB -> Storefront summary -> Purchase -> La
     if (!reg.ok) return;
 
     await db.execute(
-      `UPDATE maple_users SET shards_balance = 1000 WHERE id = $1`,
+      `UPDATE maple_users SET shards_balance = 2000 WHERE id = $1`,
       [reg.account.id],
     );
 
-    const purchase = await purchaseStoreCosmeticWithShards(
+    const playerAcct = {
+      ...reg.account,
+      shardsBalance: 2000,
+      linkedMinecraft: {
+        minecraftUuid: uuid,
+        currentUsername: 'CapeTester',
+        ownershipVerifiedViaMicrosoft: true,
+        skinPreviewUrl: null,
+        skinVariant: 'classic',
+      },
+    } as Parameters<typeof purchaseStoreCosmeticWithShards>[1];
+
+    const purchasePng = await purchaseStoreCosmeticWithShards(
       db,
-      {
-        ...reg.account,
-        shardsBalance: 1000,
-        linkedMinecraft: {
-          minecraftUuid: uuid,
-          currentUsername: 'CapeTester',
-          ownershipVerifiedViaMicrosoft: true,
-          skinPreviewUrl: null,
-          skinVariant: 'classic',
-        },
-      } as Parameters<typeof purchaseStoreCosmeticWithShards>[1],
+      playerAcct,
       animRes.cosmetic.id,
       'https://mapleclient.net',
     );
-    assert.equal(purchase.ok, true);
+    assert.equal(purchasePng.ok, true);
 
-    // Equip the animated cape
+    const purchaseGif = await purchaseStoreCosmeticWithShards(
+      db,
+      playerAcct,
+      gifCreateRes.cosmetic.id,
+      'https://mapleclient.net',
+    );
+    assert.equal(purchaseGif.ok, true);
+
+    // Equip both animated capes (DB test check to inspect both contracts simultaneously)
     await db.execute(
-      `UPDATE minecraft_owned_cosmetics SET equipped = 1 WHERE minecraft_uuid = $1 AND cosmetic_id = $2`,
-      [uuid, animRes.cosmetic.id],
+      `UPDATE minecraft_owned_cosmetics SET equipped = 1 WHERE minecraft_uuid = $1 AND cosmetic_id IN ($2, $3)`,
+      [uuid, animRes.cosmetic.id, gifCreateRes.cosmetic.id],
     );
 
-    // Launcher snapshot includes full animated cape metadata!
+    // Launcher snapshot includes full animated cape metadata (including frameDelaysMs for GIF-converted cape)!
     const snapshot = await getLauncherSnapshot(db, uuid, 'https://mapleclient.net', null, 'https://mapleclient.net');
     assert.ok(snapshot);
     const launcherCape = snapshot.cosmetics.find((c) => c.cosmeticId === animRes.cosmetic.id);
@@ -448,7 +798,20 @@ test('End-to-end cape upload -> R2 -> DB -> Storefront summary -> Purchase -> La
       loop: true,
     });
 
-    // Fabric mod batch lookup includes full animated cape metadata!
+    const launcherGifCape = snapshot.cosmetics.find((c) => c.cosmeticId === gifCreateRes.cosmetic.id);
+    assert.ok(launcherGifCape);
+    assert.equal(launcherGifCape.isAnimated, true);
+    assert.ok(launcherGifCape.animationSpriteUrl?.endsWith('.png'));
+    assert.deepEqual(launcherGifCape.animationMetadata, {
+      frameWidth: 64,
+      frameHeight: 32,
+      frameCount: 2,
+      frameTimeMs: 180,
+      frameDelaysMs: [120, 240],
+      loop: true,
+    });
+
+    // Fabric mod batch lookup includes full animated cape metadata (including frameDelaysMs)!
     const modBatch = await lookupVerifiedPlayersForMod(db, [uuid], 'https://mapleclient.net');
     const modPlayer = modBatch.players[uuid];
     assert.ok(modPlayer);
@@ -463,6 +826,19 @@ test('End-to-end cape upload -> R2 -> DB -> Storefront summary -> Purchase -> La
       frameHeight: 32,
       frameCount: 8,
       frameTimeMs: 80,
+      loop: true,
+    });
+
+    const modGifCape = modPlayer.equippedCosmetics.find((c) => c.id === gifCreateRes.cosmetic.id);
+    assert.ok(modGifCape);
+    assert.equal(modGifCape.isAnimated, true);
+    assert.ok(modGifCape.animationSpriteUrl?.endsWith('.png'));
+    assert.deepEqual(modGifCape.animationMetadata, {
+      frameWidth: 64,
+      frameHeight: 32,
+      frameCount: 2,
+      frameTimeMs: 180,
+      frameDelaysMs: [120, 240],
       loop: true,
     });
   } finally {

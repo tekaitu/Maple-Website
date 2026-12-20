@@ -126,24 +126,41 @@ export function CapePreview({
     let rafId = 0;
     let startTime = performance.now();
     let lastFrame = 0;
+    const delays =
+      isAnimated &&
+      animationMetadata?.frameDelaysMs &&
+      animationMetadata.frameDelaysMs.length === frameCount
+        ? animationMetadata.frameDelaysMs.map((d) => Math.max(16, d))
+        : null;
+    const totalCycleMs = delays ? delays.reduce((sum, d) => sum + d, 0) : frameCount * frameTimeMs;
+
+    const resolveFrameAt = (elapsedMs: number): {idx: number; ended: boolean} => {
+      if (!shouldLoop && elapsedMs >= totalCycleMs) {
+        return {idx: frameCount - 1, ended: true};
+      }
+      const pos = shouldLoop ? elapsedMs % totalCycleMs : elapsedMs;
+      if (!delays) {
+        return {idx: Math.min(frameCount - 1, Math.floor(pos / frameTimeMs)), ended: false};
+      }
+      let acc = 0;
+      for (let i = 0; i < delays.length; i += 1) {
+        acc += delays[i];
+        if (pos < acc) {
+          return {idx: i, ended: false};
+        }
+      }
+      return {idx: frameCount - 1, ended: false};
+    };
 
     const tick = (now: number) => {
       const elapsed = now - startTime;
-      const rawIdx = Math.floor(elapsed / frameTimeMs);
-      let nextIdx = rawIdx;
-      if (shouldLoop) {
-        nextIdx = rawIdx % frameCount;
-      } else if (rawIdx >= frameCount - 1) {
-        nextIdx = frameCount - 1;
-        drawFrame(nextIdx);
-        onFrameChange?.(nextIdx, frameCount);
-        return;
-      }
+      const {idx: nextIdx, ended} = resolveFrameAt(elapsed);
       if (nextIdx !== lastFrame) {
         lastFrame = nextIdx;
         drawFrame(nextIdx);
         onFrameChange?.(nextIdx, frameCount);
       }
+      if (ended) return;
       rafId = requestAnimationFrame(tick);
     };
 

@@ -494,6 +494,7 @@ export interface StoreCosmeticItem {
     frameHeight: number;
     frameCount: number;
     frameTimeMs: number;
+    frameDelaysMs?: number[];
     loop?: boolean;
   } | null;
   storageBackend?: 'database' | 'hybrid' | 'r2';

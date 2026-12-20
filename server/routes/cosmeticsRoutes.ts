@@ -93,6 +93,27 @@ function parseAnimationMetaInput(
       error: `animationMetadata.frameCount must be between 2 and ${CAPE_MAX_FRAMES}.`,
     };
   }
+  let frameDelaysMs: number[] | undefined;
+  if (obj.frameDelaysMs !== undefined) {
+    if (!Array.isArray(obj.frameDelaysMs) || obj.frameDelaysMs.length !== fc) {
+      return {
+        ok: false,
+        error: `animationMetadata.frameDelaysMs must be an array of ${fc} numbers matching frameCount.`,
+      };
+    }
+    const cleaned: number[] = [];
+    for (const rawDelay of obj.frameDelaysMs) {
+      const d = Number(rawDelay);
+      if (!Number.isFinite(d) || d < CAPE_MIN_FRAME_TIME_MS || d > CAPE_MAX_FRAME_TIME_MS) {
+        return {
+          ok: false,
+          error: `Each entry in animationMetadata.frameDelaysMs must be between ${CAPE_MIN_FRAME_TIME_MS} and ${CAPE_MAX_FRAME_TIME_MS}.`,
+        };
+      }
+      cleaned.push(Math.round(d));
+    }
+    frameDelaysMs = cleaned;
+  }
   return {
     ok: true,
     value: {
@@ -100,6 +121,7 @@ function parseAnimationMetaInput(
       frameHeight: fh,
       frameCount: fc,
       frameTimeMs: Math.round(frameTimeMs),
+      ...(frameDelaysMs ? {frameDelaysMs} : {}),
       loop: obj.loop !== false,
     },
   };
