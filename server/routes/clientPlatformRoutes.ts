@@ -16,6 +16,7 @@ import {
   decodeDataUriTexture,
   resolveApprovedAssetCdnHosts,
   resolveAssetBaseUrl,
+  resolveAssetCdnBaseUrl,
   serializeBbmodelAsset,
   SUPPORTED_COSMETIC_MODEL_FORMATS,
 } from '../services/cosmeticAssets.ts';
@@ -420,11 +421,12 @@ export function registerClientPlatformRoutes(
   );
 
   const assetBaseUrl = resolveAssetBaseUrl(config);
+  const assetCdnBaseUrl = resolveAssetCdnBaseUrl(config);
   const approvedCdnHosts = resolveApprovedAssetCdnHosts(config);
   const assetDeliveryDescriptor = {
     supportedModelFormats: [...SUPPORTED_COSMETIC_MODEL_FORMATS],
     approvedCdnHosts,
-    assetBaseUrl,
+    assetBaseUrl: assetCdnBaseUrl,
     r2StorageConfigured: Boolean(config.r2?.configured),
     r2PublicDeliveryConfigured: Boolean(config.r2?.publicDeliveryConfigured),
     modelEndpointTemplate: '/api/v1/client/cosmetics/{cosmeticId}/model',

@@ -612,15 +612,110 @@ function parseTexturesManifestJson(raw: string | null | undefined): CosmeticText
   return null;
 }
 
-export function resolveAssetBaseUrl(
-  configOrUrl?: Pick<ServerConfig, 'appUrl' | 'assetCdnUrl'> | string | null,
+const KNOWN_ASSET_CDN_ONLY_HOSTS = new Set<string>(['assets.mapleclient.net']);
+
+function normalizeOriginUrl(raw: string | null | undefined): string {
+  return (raw ?? '').trim().replace(/\/+$/, '');
+}
+
+function isCdnOnlyHostUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return KNOWN_ASSET_CDN_ONLY_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Checks whether a stored URL is a genuine external object URL (e.g. R2)
+ * and NOT a misrouted `/api/...` proxy path that accidentally inherited a CDN host.
+ */
+export function isValidExternalR2AssetUrl(
+  rawUrl: string | null | undefined,
+): rawUrl is string {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.pathname.startsWith('/api/')) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sanitizes a base URL used exclusively to construct `/api/v1/client/cosmetics/...`
+ * proxy paths. Refuses CDN-only hosts (such as `assets.mapleclient.net`) and falls
+ * back to relative same-origin paths (`''`) if no website origin is supplied.
+ */
+function resolveApiProxyBaseUrl(rawBase: string | null | undefined): string {
+  const clean = normalizeOriginUrl(rawBase);
+  if (!clean) return '';
+  if (isCdnOnlyHostUrl(clean)) return '';
+  return clean;
+}
+
+/**
+ * Returns the canonical website origin (`APP_URL`) used for API proxy paths.
+ * Never returns `MAPLE_ASSET_CDN_URL` so `/api/...` routes are never placed on R2.
+ */
+export function resolveApiAssetBaseUrl(
+  configOrUrl?: Pick<ServerConfig, 'appUrl' | 'assetCdnUrl' | 'r2'> | string | null,
 ): string {
   if (!configOrUrl) return '';
   if (typeof configOrUrl === 'string') {
-    return configOrUrl.trim().replace(/\/+$/, '');
+    return resolveApiProxyBaseUrl(configOrUrl);
   }
-  const candidate = configOrUrl.assetCdnUrl || configOrUrl.appUrl || '';
-  return candidate.trim().replace(/\/+$/, '');
+  const candidate = normalizeOriginUrl(configOrUrl.appUrl);
+  if (!candidate) return '';
+  const r2Host = (() => {
+    try {
+      return configOrUrl.r2?.publicBaseUrl ? new URL(configOrUrl.r2.publicBaseUrl).hostname.toLowerCase() : null;
+    } catch {
+      return null;
+    }
+  })();
+  try {
+    const appHost = new URL(candidate).hostname.toLowerCase();
+    if (KNOWN_ASSET_CDN_ONLY_HOSTS.has(appHost) || (r2Host && appHost === r2Host)) {
+      return '';
+    }
+  } catch {
+    return '';
+  }
+  return candidate;
+}
+
+/**
+ * Returns the public asset CDN base URL (`MAPLE_ASSET_CDN_URL` or R2 public URL),
+ * falling back to `APP_URL` when no CDN origin is configured.
+ * Use ONLY for actual public R2 object delivery / descriptors — never for `/api/...` routes.
+ */
+export function resolveAssetCdnBaseUrl(
+  configOrUrl?: Pick<ServerConfig, 'appUrl' | 'assetCdnUrl' | 'r2'> | string | null,
+): string {
+  if (!configOrUrl) return '';
+  if (typeof configOrUrl === 'string') {
+    return normalizeOriginUrl(configOrUrl);
+  }
+  return normalizeOriginUrl(
+    configOrUrl.assetCdnUrl || configOrUrl.r2?.publicBaseUrl || configOrUrl.appUrl || '',
+  );
+}
+
+/**
+ * Resolves the base URL for API proxy asset paths.
+ * Always uses the canonical website origin (`APP_URL`) — never `MAPLE_ASSET_CDN_URL`.
+ */
+export function resolveAssetBaseUrl(
+  configOrUrl?: Pick<ServerConfig, 'appUrl' | 'assetCdnUrl' | 'r2'> | string | null,
+): string {
+  return resolveApiAssetBaseUrl(configOrUrl);
 }
 
 export function resolveApprovedAssetCdnHosts(
@@ -671,7 +766,7 @@ export function buildCosmeticAssetMetadata(
   },
   assetBaseUrl = '',
 ): CosmeticAssetMetadataDto {
-  const base = assetBaseUrl.trim().replace(/\/+$/, '');
+  const base = resolveApiProxyBaseUrl(assetBaseUrl);
   const encodedId = encodeURIComponent(cosmetic.id);
   const stored = cosmetic.storedMeta ?? null;
   const isPublished = cosmetic.isPublished !== false;
@@ -679,10 +774,10 @@ export function buildCosmeticAssetMetadata(
   const {sha256: computedModelSha, assetVersion: computedVersion} = serializeBbmodelAsset(cosmetic.bbmodel);
   const modelSha256 = stored?.model_sha256 || computedModelSha;
   const assetVersion = stored?.asset_version || computedVersion;
-  const useExternalR2Urls = isPublished && Boolean(stored?.model_url && /^https?:\/\//i.test(stored.model_url));
+  const useExternalR2Urls = isPublished && isValidExternalR2AssetUrl(stored?.model_url);
 
   const modelUrl = useExternalR2Urls
-    ? stored!.model_url!
+    ? stored!.model_url!.trim()
     : `${base}/api/v1/client/cosmetics/${encodedId}/model?v=${assetVersion}`;
 
   const storedAnimMeta = parseAnimationMetadataJson(stored?.animation_metadata_json);
@@ -694,10 +789,9 @@ export function buildCosmeticAssetMetadata(
   if (storedTextures && storedTextures.length > 0) {
     textures = storedTextures.map((tex) => ({
       ...tex,
-      url:
-        tex.url && /^https?:\/\//i.test(tex.url)
-          ? tex.url
-          : `${base}/api/v1/client/cosmetics/${encodedId}/textures/${tex.index}?v=${tex.sha256.slice(0, 12)}`,
+      url: isValidExternalR2AssetUrl(tex.url)
+        ? tex.url.trim()
+        : `${base}/api/v1/client/cosmetics/${encodedId}/textures/${tex.index}?v=${tex.sha256.slice(0, 12)}`,
     }));
   } else {
     textures = [];
@@ -735,8 +829,8 @@ export function buildCosmeticAssetMetadata(
   }
 
   let previewImageUrl: string | null = null;
-  if (isPublished && stored?.preview_url && /^https?:\/\//i.test(stored.preview_url)) {
-    previewImageUrl = stored.preview_url;
+  if (isPublished && isValidExternalR2AssetUrl(stored?.preview_url)) {
+    previewImageUrl = stored!.preview_url!.trim();
   } else if (cosmetic.previewImageData) {
     const decodedPreview = decodeDataUriTexture(cosmetic.previewImageData);
     if (decodedPreview) {
@@ -746,15 +840,15 @@ export function buildCosmeticAssetMetadata(
 
   const thumbnailSha256 = stored?.thumbnail_sha256 || stored?.preview_sha256 || null;
   let thumbnailUrl: string | null = null;
-  if (isPublished && stored?.thumbnail_url && /^https?:\/\//i.test(stored.thumbnail_url)) {
-    thumbnailUrl = stored.thumbnail_url;
+  if (isPublished && isValidExternalR2AssetUrl(stored?.thumbnail_url)) {
+    thumbnailUrl = stored!.thumbnail_url!.trim();
   } else if (previewImageUrl) {
     thumbnailUrl = previewImageUrl;
   }
 
   const animationSpriteUrl =
-    isPublished && stored?.animation_sprite_url && /^https?:\/\//i.test(stored.animation_sprite_url)
-      ? stored.animation_sprite_url
+    isPublished && isValidExternalR2AssetUrl(stored?.animation_sprite_url)
+      ? stored!.animation_sprite_url!.trim()
       : detectedAnimated && textures[0]?.url
         ? `${base}/api/v1/client/cosmetics/${encodedId}/sprite?v=${(stored?.animation_sprite_sha256 || textures[0].sha256).slice(0, 12)}`
         : null;
@@ -786,47 +880,47 @@ export function buildCosmeticAssetMetadataFromStoredRow(
   assetBaseUrl = '',
 ): CosmeticAssetMetadataDto | null {
   if (!row.model_sha256 || !row.asset_version) return null;
-  const base = assetBaseUrl.trim().replace(/\/+$/, '');
+  const base = resolveApiProxyBaseUrl(assetBaseUrl);
   const encodedId = encodeURIComponent(row.id);
   const isPublished = toBool(row.is_published ?? true);
-  const useR2 = isPublished && Boolean(row.model_url && /^https?:\/\//i.test(row.model_url));
+  const useR2 = isPublished && isValidExternalR2AssetUrl(row.model_url);
   const modelUrl = useR2
-    ? row.model_url!
+    ? row.model_url!.trim()
     : `${base}/api/v1/client/cosmetics/${encodedId}/model?v=${row.asset_version}`;
 
   const parsedManifest = parseTexturesManifestJson(row.textures_manifest_json) ?? [];
   const textures = parsedManifest.map((tex) => ({
     ...tex,
     url:
-      isPublished && tex.url && /^https?:\/\//i.test(tex.url)
-        ? tex.url
+      isPublished && isValidExternalR2AssetUrl(tex.url)
+        ? tex.url.trim()
         : `${base}/api/v1/client/cosmetics/${encodedId}/textures/${tex.index}?v=${tex.sha256.slice(0, 12)}`,
   }));
 
   const primaryTextureUrl =
-    isPublished && row.primary_texture_url && /^https?:\/\//i.test(row.primary_texture_url)
-      ? row.primary_texture_url
+    isPublished && isValidExternalR2AssetUrl(row.primary_texture_url)
+      ? row.primary_texture_url!.trim()
       : textures[0]?.url ??
         (row.primary_texture_sha256
           ? `${base}/api/v1/client/cosmetics/${encodedId}/textures/0?v=${row.primary_texture_sha256.slice(0, 12)}`
           : null);
 
   const previewImageUrl =
-    isPublished && row.preview_url && /^https?:\/\//i.test(row.preview_url)
-      ? row.preview_url
+    isPublished && isValidExternalR2AssetUrl(row.preview_url)
+      ? row.preview_url!.trim()
       : row.preview_sha256
         ? `${base}/api/v1/client/cosmetics/${encodedId}/preview?v=${row.preview_sha256.slice(0, 12)}`
         : null;
 
   const thumbnailUrl =
-    isPublished && row.thumbnail_url && /^https?:\/\//i.test(row.thumbnail_url)
-      ? row.thumbnail_url
+    isPublished && isValidExternalR2AssetUrl(row.thumbnail_url)
+      ? row.thumbnail_url!.trim()
       : previewImageUrl;
 
   const isAnimated = toBool(row.is_animated);
   const animationSpriteUrl =
-    isPublished && row.animation_sprite_url && /^https?:\/\//i.test(row.animation_sprite_url)
-      ? row.animation_sprite_url
+    isPublished && isValidExternalR2AssetUrl(row.animation_sprite_url)
+      ? row.animation_sprite_url!.trim()
       : isAnimated && row.animation_sprite_sha256
         ? `${base}/api/v1/client/cosmetics/${encodedId}/sprite?v=${row.animation_sprite_sha256.slice(0, 12)}`
         : null;
@@ -902,7 +996,7 @@ export async function uploadCosmeticAssetsToR2(
 ): Promise<UploadedCosmeticR2Result> {
   const {json: modelJson, sha256: modelSha256, byteLength: modelByteLength, assetVersion} =
     serializeBbmodelAsset(params.bbmodel);
-  const base = (params.assetBaseUrl ?? '').trim().replace(/\/+$/, '');
+  const base = resolveApiProxyBaseUrl(params.assetBaseUrl);
   const encodedId = encodeURIComponent(params.cosmeticId);
 
   const canUploadPublicR2 = Boolean(params.isPublished && r2?.configured);
@@ -1161,7 +1255,7 @@ export async function uploadCosmeticAssetsToR2(
     modelByteLength,
     assetVersion,
     primaryTextureStorageKey: primary?.storageKey ?? null,
-    primaryTextureUrl: primary?.url && /^https?:\/\//i.test(primary.url) ? primary.url : null,
+    primaryTextureUrl: primary?.url && isValidExternalR2AssetUrl(primary.url) ? primary.url : null,
     primaryTextureSha256: primary?.sha256 ?? null,
     primaryTextureContentType: primary?.contentType ?? null,
     primaryTextureByteLength: primary?.byteLength ?? null,

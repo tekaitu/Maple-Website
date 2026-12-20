@@ -192,6 +192,119 @@ export function buildCapeCandidateUrls(urls: Array<string | null | undefined>): 
   return out;
 }
 
+const NON_TRANSIENT_HTTP_STATUSES = new Set([400, 401, 403, 404, 410]);
+const KNOWN_ASSET_CDN_HOSTS = new Set(['assets.mapleclient.net']);
+
+export interface CapePreviewSourceCandidateInput {
+  isPublished?: boolean;
+  isAnimated?: boolean;
+  animationSpriteUrl?: string | null;
+  textureUrl?: string | null;
+  thumbnailUrl?: string | null;
+  previewImageUrl?: string | null;
+  embeddedTextureSource?: string | null;
+}
+
+export interface ResolvedCapePreviewSources {
+  src: string;
+  fallbackSrcs: string[];
+}
+
+function isDataImageUri(url: string | null | undefined): boolean {
+  return typeof url === 'string' && /^data:image\//i.test(url.trim());
+}
+
+function isThumbnailOrPreviewAssetUrl(url: string): boolean {
+  if (isDataImageUri(url)) return false;
+  try {
+    const parsed = new URL(url, 'https://mapleclient.net');
+    const path = parsed.pathname.toLowerCase();
+    return (
+      /\/(?:thumbnail|preview)$/.test(path) ||
+      /\/(?:thumbnails|previews)\//.test(path)
+    );
+  } catch {
+    return /\/(?:thumbnail|preview)(?:$|[?#])/i.test(url);
+  }
+}
+
+function normalizeStaffCapeAssetUrl(
+  rawUrl: string | null | undefined,
+  options: {isPublished?: boolean; excludedUrls: Set<string>},
+): string | null {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (isDataImageUri(trimmed)) return trimmed;
+  if (options.excludedUrls.has(trimmed)) return null;
+  if (isThumbnailOrPreviewAssetUrl(trimmed)) return null;
+
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    const isApiPath = parsed.pathname.startsWith('/api/');
+    if (isApiPath && KNOWN_ASSET_CDN_HOSTS.has(host)) {
+      // Never send /api/... proxy requests to the R2 asset CDN host.
+      return null;
+    }
+    if (isApiPath && options.isPublished === false) {
+      // Use a same-origin relative path so the browser always sends the staff session cookie.
+      return `${parsed.pathname}${parsed.search}`;
+    }
+    return trimmed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves full-resolution cape preview candidate URLs for the Staff Panel.
+ * - Animated capes try `animationSpriteUrl` first, then fall back to the embedded
+ *   `bbmodel.textures[0].source` (and `textureUrl` if distinct).
+ * - Static capes use the embedded texture first, then `textureUrl`.
+ * - Never falls back to `thumbnailUrl` or `previewImageUrl`.
+ * - Rewrites unpublished API proxy paths to same-origin relative URLs so session auth works.
+ * - Drops misrouted `/api/...` URLs pointing at `assets.mapleclient.net`.
+ */
+export function resolveStaffCapePreviewSources(
+  input: CapePreviewSourceCandidateInput,
+): ResolvedCapePreviewSources {
+  const excludedUrls = new Set<string>();
+  for (const excluded of [input.thumbnailUrl, input.previewImageUrl]) {
+    if (typeof excluded === 'string' && excluded.trim()) {
+      excludedUrls.add(excluded.trim());
+    }
+  }
+
+  const embedded =
+    typeof input.embeddedTextureSource === 'string' && isDataImageUri(input.embeddedTextureSource)
+      ? input.embeddedTextureSource.trim()
+      : null;
+  const sprite = input.isAnimated
+    ? normalizeStaffCapeAssetUrl(input.animationSpriteUrl, {
+        isPublished: input.isPublished,
+        excludedUrls,
+      })
+    : null;
+  const texture = normalizeStaffCapeAssetUrl(input.textureUrl, {
+    isPublished: input.isPublished,
+    excludedUrls,
+  });
+
+  const candidates = input.isAnimated
+    ? buildCapeCandidateUrls([sprite, embedded, texture])
+    : buildCapeCandidateUrls([embedded, texture]);
+
+  return {
+    src: candidates[0] ?? '',
+    fallbackSrcs: candidates.slice(1),
+  };
+}
+
 function isDataUri(url: string): boolean {
   return /^data:/i.test(url);
 }
@@ -361,7 +474,13 @@ export async function loadCapeTextureImage(
           });
 
           if (!response.ok) {
-            throw new Error(`Cape asset returned HTTP ${response.status}`);
+            const httpErr = new Error(`Cape asset returned HTTP ${response.status}`) as Error & {
+              nonTransient?: boolean;
+            };
+            if (NON_TRANSIENT_HTTP_STATUSES.has(response.status)) {
+              httpErr.nonTransient = true;
+            }
+            throw httpErr;
           }
 
           const blob = await response.blob();
@@ -393,6 +512,9 @@ export async function loadCapeTextureImage(
             throw new DOMException('Aborted', 'AbortError');
           }
           lastError = err;
+          if ((err as {nonTransient?: boolean})?.nonTransient) {
+            break;
+          }
         } finally {
           globalThis.clearTimeout(timeoutId);
           options.signal?.removeEventListener('abort', onParentAbort);

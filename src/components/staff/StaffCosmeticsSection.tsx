@@ -43,6 +43,7 @@ import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
 import type {MapleUserRole, StoreCosmeticBundleItem} from '../../types/platform';
 import {BbmodelViewer} from '../BbmodelViewer';
 import {Cape3DViewer} from '../Cape3DViewer';
+import {resolveStaffCapePreviewSources} from '../../lib/capeLoader';
 import {
   CapePreview,
   renderCapeFrameZeroThumbnailDataUri,
@@ -1391,24 +1392,31 @@ export function StaffCosmeticsSection({
             >
               <div>
                 <div className="relative border-b border-slate-900/10 bg-gradient-to-b from-slate-100 to-slate-200 dark:border-white/10 dark:from-[#1f1f24] dark:to-[#131317]">
-                  {cos.category === 'cloaks' &&
-                  (cos.animationSpriteUrl ||
-                    cos.bbmodel.textures?.[0]?.source ||
-                    cos.textureUrl) ? (
-                    <div className="relative">
-                      <CapePreview
-                        src={
-                          cos.isAnimated && cos.animationSpriteUrl
-                            ? cos.animationSpriteUrl
-                            : cos.bbmodel.textures?.[0]?.source || cos.textureUrl || ''
-                        }
-                        alt={cos.name}
-                        animationMetadata={cos.animationMetadata ?? null}
-                        face="back"
-                        playing={Boolean(cos.isAnimated)}
-                        showTransparencyGrid={true}
-                        className="h-44 w-full p-3"
-                      />
+                  {(() => {
+                    const capeSources =
+                      cos.category === 'cloaks'
+                        ? resolveStaffCapePreviewSources({
+                            isPublished: cos.isPublished,
+                            isAnimated: cos.isAnimated,
+                            animationSpriteUrl: cos.animationSpriteUrl,
+                            textureUrl: cos.textureUrl,
+                            thumbnailUrl: cos.thumbnailUrl,
+                            previewImageUrl: cos.previewImageUrl ?? cos.previewUrl,
+                            embeddedTextureSource: cos.bbmodel.textures?.[0]?.source,
+                          })
+                        : null;
+                    return capeSources && capeSources.src ? (
+                      <div className="relative">
+                        <CapePreview
+                          src={capeSources.src}
+                          fallbackSrcs={capeSources.fallbackSrcs}
+                          alt={cos.name}
+                          animationMetadata={cos.animationMetadata ?? null}
+                          face="back"
+                          playing={Boolean(cos.isAnimated)}
+                          showTransparencyGrid={true}
+                          className="h-44 w-full p-3"
+                        />
                       <button
                         type="button"
                         onClick={() => setInspectedStaffCape(cos)}
@@ -1427,7 +1435,8 @@ export function StaffCosmeticsSection({
                       autoRotate={false}
                       className="h-44 w-full"
                     />
-                  )}
+                  );
+                  })()}
                   <span
                     className={`absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
                       cos.isArchived
@@ -1801,22 +1810,31 @@ export function StaffCosmeticsSection({
               </button>
             </div>
             <div className="overflow-y-auto p-4">
-              <Cape3DViewer
-                src={
-                  inspectedStaffCape.isAnimated && inspectedStaffCape.animationSpriteUrl
-                    ? inspectedStaffCape.animationSpriteUrl
-                    : inspectedStaffCape.bbmodel.textures?.[0]?.source ||
-                      inspectedStaffCape.textureUrl ||
-                      ''
-                }
-                title={inspectedStaffCape.name}
-                linkedMinecraft={verifiedLinkedMinecraft}
-                animationMetadata={inspectedStaffCape.animationMetadata ?? null}
-                initialAngle="back"
-                autoPlay={true}
-                showFlatSheetToggle={true}
-                showDiagnostics={true}
-              />
+              {(() => {
+                const inspectedSources = resolveStaffCapePreviewSources({
+                  isPublished: inspectedStaffCape.isPublished,
+                  isAnimated: inspectedStaffCape.isAnimated,
+                  animationSpriteUrl: inspectedStaffCape.animationSpriteUrl,
+                  textureUrl: inspectedStaffCape.textureUrl,
+                  thumbnailUrl: inspectedStaffCape.thumbnailUrl,
+                  previewImageUrl:
+                    inspectedStaffCape.previewImageUrl ?? inspectedStaffCape.previewUrl,
+                  embeddedTextureSource: inspectedStaffCape.bbmodel.textures?.[0]?.source,
+                });
+                return (
+                  <Cape3DViewer
+                    src={inspectedSources.src}
+                    fallbackSrcs={inspectedSources.fallbackSrcs}
+                    title={inspectedStaffCape.name}
+                    linkedMinecraft={verifiedLinkedMinecraft}
+                    animationMetadata={inspectedStaffCape.animationMetadata ?? null}
+                    initialAngle="back"
+                    autoPlay={true}
+                    showFlatSheetToggle={true}
+                    showDiagnostics={true}
+                  />
+                );
+              })()}
             </div>
           </div>
         </div>
