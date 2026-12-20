@@ -42,10 +42,10 @@ import {
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
 import type {MapleUserRole, StoreCosmeticBundleItem} from '../../types/platform';
 import {BbmodelViewer} from '../BbmodelViewer';
+import {Cape3DViewer} from '../Cape3DViewer';
 import {
   CapePreview,
   renderCapeFrameZeroThumbnailDataUri,
-  type CapePreviewFace,
 } from '../CapePreview';
 import {MapleShardIcon} from '../MapleShardIcon';
 
@@ -104,14 +104,9 @@ export function StaffCosmeticsSection({
   const [capeDataUri, setCapeDataUri] = useState<string | null>(null);
   const [capeFilename, setCapeFilename] = useState('');
   const [capeValidation, setCapeValidation] = useState<ValidatedCapePngResult | null>(null);
-  const [capePreviewFace, setCapePreviewFace] = useState<CapePreviewFace>('back');
-  const [capePreviewPlaying, setCapePreviewPlaying] = useState(true);
-  const [capePreviewFrame, setCapePreviewFrame] = useState<{idx: number; count: number}>({
-    idx: 0,
-    count: 1,
-  });
   const [capeLoopInput, setCapeLoopInput] = useState(true);
   const [capeGifConversion, setCapeGifConversion] = useState<ConvertedGifCapeResult | null>(null);
+  const [inspectedStaffCape, setInspectedStaffCape] = useState<StoreCosmeticDto | null>(null);
 
   // Bundle form state
   const [showBundleForm, setShowBundleForm] = useState(false);
@@ -173,9 +168,6 @@ export function StaffCosmeticsSection({
     setCapeDataUri(null);
     setCapeFilename('');
     setCapeValidation(null);
-    setCapePreviewFace('back');
-    setCapePreviewPlaying(true);
-    setCapePreviewFrame({idx: 0, count: 1});
     setCapeLoopInput(true);
     setCapeGifConversion(null);
   };
@@ -343,8 +335,6 @@ export function StaffCosmeticsSection({
       setCapeDataUri(resolvedDataUri);
       setCapeFilename(resolvedFilename);
       setCapeValidation(resolvedCheck);
-      setCapePreviewFace('back');
-      setCapePreviewPlaying(true);
       if (resolvedCheck.isAnimated && resolvedCheck.animationMetadata) {
         setAnimFrameWidthInput(String(resolvedCheck.animationMetadata.frameWidth));
         setAnimFrameHeightInput(String(resolvedCheck.animationMetadata.frameHeight));
@@ -943,74 +933,39 @@ export function StaffCosmeticsSection({
                   }`}
                 >
                   {capeDataUri && capeValidation ? (
-                    <div className="relative">
-                      <CapePreview
-                        src={capeDataUri}
-                        alt={nameInput || capeFilename || 'Cape preview'}
-                        face={capePreviewFace}
-                        playing={capePreviewPlaying}
-                        showTransparencyGrid={true}
-                        animationMetadata={
-                          capeValidation.isAnimated
-                            ? {
-                                frameWidth: Number(animFrameWidthInput) || capeValidation.frameWidth,
-                                frameHeight: Number(animFrameHeightInput) || capeValidation.frameHeight,
-                                frameCount: Number(animFrameCountInput) || capeValidation.frameCount,
-                                frameTimeMs:
-                                  Math.max(
-                                    CAPE_MIN_FRAME_TIME_MS,
-                                    Math.min(
-                                      CAPE_MAX_FRAME_TIME_MS,
-                                      Number(animFrameTimeMsInput) || CAPE_DEFAULT_FRAME_TIME_MS,
-                                    ),
-                                  ),
-                                ...(capeGifConversion &&
-                                capeGifConversion.frameCount ===
-                                  (Number(animFrameCountInput) || capeValidation.frameCount) &&
-                                capeGifConversion.frameTimeMs ===
-                                  (Number(animFrameTimeMsInput) || capeValidation.frameTimeMs)
-                                  ? {frameDelaysMs: capeGifConversion.frameDelaysMs}
-                                  : {}),
-                                loop: capeLoopInput,
-                              }
-                            : null
-                        }
-                        onFrameChange={(idx, count) => setCapePreviewFrame({idx, count})}
-                        className="h-64 w-full p-4"
-                      />
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#141416] px-3 py-1.5 text-[10px] text-[#D2CCC6]">
-                        <div className="inline-flex items-center gap-1">
-                          {(['back', 'front', 'sheet'] as CapePreviewFace[]).map((f) => (
-                            <button
-                              key={f}
-                              type="button"
-                              onClick={() => setCapePreviewFace(f)}
-                              className={`rounded px-1.5 py-0.5 font-semibold capitalize ${
-                                capePreviewFace === f
-                                  ? 'bg-[#E25303] text-white'
-                                  : 'text-[#A5A09B] hover:text-white'
-                              }`}
-                            >
-                              {f}
-                            </button>
-                          ))}
-                        </div>
-                        {capeValidation.isAnimated && (
-                          <div className="inline-flex items-center gap-2 font-mono">
-                            <span>
-                              {capePreviewFrame.idx + 1}/{capePreviewFrame.count}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setCapePreviewPlaying((p) => !p)}
-                              className="rounded border border-white/15 px-1.5 py-0.5 font-semibold text-white hover:bg-white/10"
-                            >
-                              {capePreviewPlaying ? 'Pause' : 'Play'}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                    <Cape3DViewer
+                      src={capeDataUri}
+                      title={nameInput || capeFilename || 'Cape preview'}
+                      compact={true}
+                      initialAngle="back"
+                      autoPlay={true}
+                      showFlatSheetToggle={true}
+                      className="rounded-none border-0"
+                      animationMetadata={
+                        capeValidation.isAnimated
+                          ? {
+                              frameWidth: Number(animFrameWidthInput) || capeValidation.frameWidth,
+                              frameHeight: Number(animFrameHeightInput) || capeValidation.frameHeight,
+                              frameCount: Number(animFrameCountInput) || capeValidation.frameCount,
+                              frameTimeMs: Math.max(
+                                CAPE_MIN_FRAME_TIME_MS,
+                                Math.min(
+                                  CAPE_MAX_FRAME_TIME_MS,
+                                  Number(animFrameTimeMsInput) || CAPE_DEFAULT_FRAME_TIME_MS,
+                                ),
+                              ),
+                              ...(capeGifConversion &&
+                              capeGifConversion.frameCount ===
+                                (Number(animFrameCountInput) || capeValidation.frameCount) &&
+                              capeGifConversion.frameTimeMs ===
+                                (Number(animFrameTimeMsInput) || capeValidation.frameTimeMs)
+                                ? {frameDelaysMs: capeGifConversion.frameDelaysMs}
+                                : {}),
+                              loop: capeLoopInput,
+                            }
+                          : null
+                      }
+                    />
                   ) : (
                     <div className="flex h-64 flex-col items-center justify-center p-4 text-center text-xs text-slate-300">
                       <Sparkles className="mb-2 h-8 w-8 text-[#F09A5A] opacity-80" aria-hidden="true" />
@@ -1432,19 +1387,30 @@ export function StaffCosmeticsSection({
                   (cos.animationSpriteUrl ||
                     cos.bbmodel.textures?.[0]?.source ||
                     cos.textureUrl) ? (
-                    <CapePreview
-                      src={
-                        cos.isAnimated && cos.animationSpriteUrl
-                          ? cos.animationSpriteUrl
-                          : cos.bbmodel.textures?.[0]?.source || cos.textureUrl || ''
-                      }
-                      alt={cos.name}
-                      animationMetadata={cos.animationMetadata ?? null}
-                      face="back"
-                      playing={Boolean(cos.isAnimated)}
-                      showTransparencyGrid={true}
-                      className="h-44 w-full p-3"
-                    />
+                    <div className="relative">
+                      <CapePreview
+                        src={
+                          cos.isAnimated && cos.animationSpriteUrl
+                            ? cos.animationSpriteUrl
+                            : cos.bbmodel.textures?.[0]?.source || cos.textureUrl || ''
+                        }
+                        alt={cos.name}
+                        animationMetadata={cos.animationMetadata ?? null}
+                        face="back"
+                        playing={Boolean(cos.isAnimated)}
+                        showTransparencyGrid={true}
+                        className="h-44 w-full p-3"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setInspectedStaffCape(cos)}
+                        className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-md border border-white/20 bg-[#101014]/90 px-2 py-1 text-[10px] font-semibold text-white transition-colors hover:border-[#E25303] hover:bg-[#E25303]"
+                        title={`Inspect ${cos.name} on 3D Minecraft character`}
+                      >
+                        <Box className="h-3 w-3" aria-hidden="true" />
+                        <span>Preview 3D</span>
+                      </button>
+                    </div>
                   ) : (
                     <BbmodelViewer
                       model={cos.bbmodel}
@@ -1793,6 +1759,58 @@ export function StaffCosmeticsSection({
           </div>
         )}
       </div>
+
+      {inspectedStaffCape && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`3D preview of ${inspectedStaffCape.name}`}
+          onClick={() => setInspectedStaffCape(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#16161B] text-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-3.5">
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-[#F09A5A]">
+                  {COSMETIC_CATEGORY_LABELS[inspectedStaffCape.category] ??
+                    inspectedStaffCape.category}
+                  {inspectedStaffCape.isAnimated ? ' · Animated' : ' · Static'}
+                </p>
+                <h3 className="truncate font-display text-base font-bold text-white">
+                  {inspectedStaffCape.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectedStaffCape(null)}
+                aria-label="Close 3D preview"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/12 text-[#A5A09B] transition-colors hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="overflow-y-auto p-4">
+              <Cape3DViewer
+                src={
+                  inspectedStaffCape.isAnimated && inspectedStaffCape.animationSpriteUrl
+                    ? inspectedStaffCape.animationSpriteUrl
+                    : inspectedStaffCape.bbmodel.textures?.[0]?.source ||
+                      inspectedStaffCape.textureUrl ||
+                      ''
+                }
+                title={inspectedStaffCape.name}
+                animationMetadata={inspectedStaffCape.animationMetadata ?? null}
+                initialAngle="back"
+                autoPlay={true}
+                showFlatSheetToggle={true}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

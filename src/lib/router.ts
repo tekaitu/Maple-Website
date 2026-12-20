@@ -1,6 +1,7 @@
 export type PageRoute =
   | 'home'
   | 'store'
+  | 'shards'
   | 'account'
   | 'support'
   | 'staff'
@@ -49,7 +50,7 @@ export function normalizeSafeReturnTo(rawReturnTo: string | null | undefined): s
   if (trimmed === '/support' || trimmed.startsWith('/support/')) {
     return trimmed;
   }
-  if (trimmed === '/store' || trimmed === 'maple-plus') {
+  if (trimmed === '/store' || trimmed === '/shards' || trimmed === 'maple-plus') {
     return trimmed;
   }
   if (
@@ -85,6 +86,10 @@ export function parseLocation(
 
   if (root === 'store' || root === 'shop') {
     return {page: 'store', accountTab: 'overview', supportView: 'home', hash};
+  }
+
+  if (root === 'shards' || root === 'canopy') {
+    return {page: 'shards', accountTab: 'overview', supportView: 'home', hash};
   }
 
   if (root === 'support') {
@@ -147,6 +152,7 @@ export function buildPath(
 ): string {
   if (page === 'home') return '/';
   if (page === 'store') return '/store';
+  if (page === 'shards') return '/shards';
   if (page === 'launcher_handoff') return '/auth/launcher-handoff';
   if (page === 'support') {
     const cleaned = supportSubPath.replace(/^\/+/, '');

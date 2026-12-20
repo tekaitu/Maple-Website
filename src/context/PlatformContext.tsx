@@ -10,7 +10,6 @@ import {
 import {
   AccountSubPage,
   buildPath,
-  isShardsLegacyPath,
   PageRoute,
   parseLocation,
   ParsedRoute,
@@ -224,7 +223,7 @@ function isAllowedOAuthOrigin(origin: string): boolean {
 
 export function PlatformProvider({children}: {children: ReactNode}) {
   const [route, setRoute] = useState<ParsedRoute>(() => parseLocation());
-  const [shardsModalOpen, setShardsModalOpen] = useState<boolean>(() => isShardsLegacyPath());
+  const [shardsModalOpen, setShardsModalOpen] = useState<boolean>(false);
   const [maplePlusModalOpen, setMaplePlusModalOpen] = useState<boolean>(false);
   const [account, setAccount] = useState<MapleAccount | null>(null);
   const [supportAccess, setSupportAccess] = useState<SupportAccessSummary>(DEFAULT_SUPPORT_ACCESS);
@@ -236,7 +235,6 @@ export function PlatformProvider({children}: {children: ReactNode}) {
   );
   const [backendNotice, setBackendNotice] = useState<BackendActionNotice | null>(null);
 
-  const openShardsModal = useCallback(() => setShardsModalOpen(true), []);
   const closeShardsModal = useCallback(() => setShardsModalOpen(false), []);
   const openMaplePlusModal = useCallback(() => setMaplePlusModalOpen(true), []);
   const closeMaplePlusModal = useCallback(() => setMaplePlusModalOpen(false), []);
@@ -275,9 +273,6 @@ export function PlatformProvider({children}: {children: ReactNode}) {
   useEffect(() => {
     const onPopState = () => {
       setRoute(parseLocation());
-      if (isShardsLegacyPath()) {
-        setShardsModalOpen(true);
-      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -319,6 +314,11 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     },
     [],
   );
+
+  const openShardsModal = useCallback(() => {
+    setShardsModalOpen(false);
+    navigate('shards');
+  }, [navigate]);
 
   const navigateSupport = useCallback((subPath = '', query = '', hash = '') => {
     const nextPath = buildPath('support', 'overview', subPath);

@@ -515,6 +515,30 @@ export function computeCapeUvRect(
   };
 }
 
+export interface CapeTextureUvLayout {
+  texW: number;
+  texH: number;
+}
+
+/**
+ * Resolves the normalized UV coordinate space dimensions for a Minecraft 10×16×1 cape mesh.
+ * - Standard 2:1 capes (64×32, 128×64, 256×128, 512×256) map to 64×32 so HD textures keep full resolution.
+ * - Minimal 22×17 textures map directly to 22×17 with no padding.
+ * - Square legacy sheets (64×64, 128×128, etc.) keep the cape UV inside the top-left 64×32 quadrant.
+ */
+export function resolveCapeUvLayout(
+  frameWidth: number,
+  frameHeight: number,
+): CapeTextureUvLayout {
+  if (frameWidth === 22 && frameHeight === 17) {
+    return {texW: 22, texH: 17};
+  }
+  if (frameWidth === frameHeight && frameWidth >= 32) {
+    return {texW: 64, texH: 64};
+  }
+  return {texW: 64, texH: 32};
+}
+
 export function buildCanonicalCapeBbmodel(params: {
   name: string;
   pngDataUri: string;

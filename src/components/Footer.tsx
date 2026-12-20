@@ -11,7 +11,7 @@ interface FooterProps {
 }
 
 export function Footer({onExternalAction}: FooterProps) {
-  const {account, navigate, openShardsModal} = usePlatform();
+  const {account, navigate} = usePlatform();
   const {canUseAccessibility, activeCount, isPanelOpen, togglePanel, triggerRef} =
     useAccessibility();
   const isStaff =
@@ -54,13 +54,16 @@ export function Footer({onExternalAction}: FooterProps) {
             >
               Download
             </a>
-            <button
-              type="button"
-              onClick={openShardsModal}
+            <a
+              href="/shards"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('shards');
+              }}
               className="transition-colors hover:text-[#E25303] dark:hover:text-[#F5F3F1]"
             >
-              Maple Leaf&apos;s
-            </button>
+              Shards
+            </a>
             <a
               href="/store"
               onClick={(e) => {

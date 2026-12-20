@@ -8,7 +8,6 @@ import {MapleContextMenu} from './components/MapleContextMenu';
 import {MaplePlusModal} from './components/MaplePlusModal';
 import {Navbar} from './components/Navbar';
 import {ScrollProgressBar} from './components/ScrollProgressBar';
-import {ShardsModal} from './components/ShardsModal';
 import {resolveLinkPreviewForPath} from './config/linkPreview';
 import {ExternalLinkType} from './config/site';
 import {AccessibilityProvider, useAccessibility} from './context/AccessibilityContext';
@@ -17,6 +16,7 @@ import {initSmoothWheelScrolling} from './lib/smoothScroll';
 import {AccountPage} from './pages/AccountPage';
 import {HomePage} from './pages/HomePage';
 import {LauncherHandoffPage} from './pages/LauncherHandoffPage';
+import {ShardsPage} from './pages/ShardsPage';
 import {StaffPage} from './pages/StaffPage';
 import {StorePage} from './pages/StorePage';
 import {SupportPage} from './pages/SupportPage';
@@ -113,6 +113,7 @@ function PlatformShell() {
         <main className="flex-1 pt-16">
           {route.page === 'home' && <HomePage onExternalAction={setActiveModalLink} />}
           {route.page === 'store' && <StorePage onExternalAction={setActiveModalLink} />}
+          {route.page === 'shards' && <ShardsPage />}
           {route.page === 'account' && <AccountPage />}
           {route.page === 'launcher_handoff' && <LauncherHandoffPage />}
           {route.page === 'support' && <SupportPage />}
@@ -121,7 +122,6 @@ function PlatformShell() {
         </main>
 
         <Footer onExternalAction={setActiveModalLink} />
-        <ShardsModal />
         <MaplePlusModal />
         <BackendActionModal />
         <ActionNoticeModal

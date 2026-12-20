@@ -1,6 +1,7 @@
 export type LinkPreviewRouteKey =
   | 'home'
   | 'store'
+  | 'shards'
   | 'support'
   | 'support_new'
   | 'support_tickets'
@@ -61,10 +62,22 @@ export const LINK_PREVIEW_TEMPLATE = {
       robots: 'index, follow',
     },
     store: {
-      title: "Maple Store — Cosmetics Preview & Maple Leaf's",
+      title: 'Maple Store — Cosmetics & Capes',
       description:
-        "Preview upcoming Maple Client cloaks, wings, and nametags, browse Maple Leaf's bundles, and explore Maple+ membership perks.",
+        'Browse published Maple Client cosmetics, animated capes, and bundles with interactive 3D previews.',
       canonicalPath: '/store',
+      imagePath: EMBED_IMAGE_PATH,
+      imageAlt: EMBED_IMAGE_ALT,
+      imageWidth: EMBED_IMAGE_WIDTH,
+      imageHeight: EMBED_IMAGE_HEIGHT,
+      imageType: EMBED_IMAGE_TYPE,
+      robots: 'index, follow',
+    },
+    shards: {
+      title: "Maple Leaf's — Virtual Currency Bundles",
+      description:
+        "Purchase Maple Leaf's virtual currency bundles for Maple Client cosmetics, delivered directly to your verified Minecraft UUID.",
+      canonicalPath: '/shards',
       imagePath: EMBED_IMAGE_PATH,
       imageAlt: EMBED_IMAGE_ALT,
       imageWidth: EMBED_IMAGE_WIDTH,
@@ -204,6 +217,10 @@ export function resolveLinkPreviewForPath(pathname: string): LinkPreviewRouteTem
 
   if (root === 'store' || root === 'shop') {
     return {routeKey: 'store', ...LINK_PREVIEW_TEMPLATE.routes.store};
+  }
+
+  if (root === 'shards' || root === 'canopy') {
+    return {routeKey: 'shards', ...LINK_PREVIEW_TEMPLATE.routes.shards};
   }
 
   if (root === 'support') {

@@ -292,6 +292,9 @@ export function AccountPage() {
     } else if (pendingReturnTo === '/store') {
       setPendingReturnTo(null);
       navigate('store');
+    } else if (pendingReturnTo === '/shards') {
+      setPendingReturnTo(null);
+      navigate('shards');
     } else if (pendingReturnTo.startsWith('/auth/launcher-handoff')) {
       if (
         route.accountTab === 'minecraft' &&

@@ -50,7 +50,7 @@ interface MenuItem {
 }
 
 export function MapleContextMenu({isDark, onToggleTheme}: MapleContextMenuProps) {
-  const {account, navigate, openShardsModal, openMaplePlusModal} = usePlatform();
+  const {account, navigate, openMaplePlusModal} = usePlatform();
   const [menu, setMenu] = useState<ContextState | null>(null);
   const [position, setPosition] = useState<{left: number; top: number}>({left: 0, top: 0});
   const [toast, setToast] = useState<string | null>(null);
@@ -249,10 +249,10 @@ export function MapleContextMenu({isDark, onToggleTheme}: MapleContextMenuProps)
       },
       {
         id: 'open-shards',
-        label: "Maple Leaf's",
+        label: "Shards (Maple Leaf's)",
         icon: ({className}) => <MapleShardIcon className={className} />,
         accent: true,
-        onSelect: () => openShardsModal(),
+        onSelect: () => navigate('shards'),
       },
       {
         id: 'open-maple-plus',

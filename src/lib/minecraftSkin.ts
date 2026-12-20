@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import {siteConfig} from '../config/site';
 
+import {resolveCapeUvLayout, type CapeTextureUvLayout} from '../../shared/cape';
+
 export type SkinVariant = 'classic' | 'slim';
+
+export type {CapeTextureUvLayout};
 
 export interface MinecraftSkinData {
   canvas: HTMLCanvasElement;
@@ -20,6 +24,7 @@ export interface MinecraftCharacterRig {
   leftLegPivot: THREE.Group;
   capePivot: THREE.Group;
   setSkin: (skin: MinecraftSkinData) => void;
+  setCapeTexture: (source: HTMLCanvasElement | null, layout?: CapeTextureUvLayout) => void;
   dispose: () => void;
 }
 
@@ -544,7 +549,128 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
   bodyPivot.add(headPivot, rightArmPivot, leftArmPivot, rightLegPivot, leftLegPivot, capePivot);
 
   let skinDisposables: Array<{dispose: () => void}> = [];
-  let capeDisposables: Array<{dispose: () => void}> = [];
+  let capeTex: THREE.CanvasTexture | null = null;
+  let capeMat: THREE.MeshStandardMaterial | null = null;
+  let capeGeo: THREE.BoxGeometry | null = null;
+  let capeMesh: THREE.Mesh | null = null;
+  let capeTexLayoutKey = '';
+  let capeTexCanvas: HTMLCanvasElement | null = null;
+
+  const disposeCape = () => {
+    if (capeMesh) {
+      capePivot.remove(capeMesh);
+      capeMesh = null;
+    }
+    if (capeGeo) {
+      capeGeo.dispose();
+      capeGeo = null;
+    }
+    if (capeMat) {
+      capeMat.dispose();
+      capeMat = null;
+    }
+    if (capeTex) {
+      capeTex.dispose();
+      capeTex = null;
+    }
+    capeTexCanvas = null;
+    capeTexLayoutKey = '';
+  };
+
+  const setCapeTexture = (source: HTMLCanvasElement | null, layout?: CapeTextureUvLayout) => {
+    const px = SKIN_PIXEL_SCALE;
+    capePivot.position.set(0, 23.8 * px, -2.55 * px);
+
+    if (!source || source.width <= 0 || source.height <= 0) {
+      disposeCape();
+      return;
+    }
+
+    const resolved = layout ?? resolveCapeUvLayout(source.width, source.height);
+    const nextLayoutKey = `${resolved.texW}x${resolved.texH}`;
+
+    // Allocate or resize reusable offscreen canvas texture only when dimensions change
+    if (
+      !capeTex ||
+      !capeTexCanvas ||
+      capeTexCanvas.width !== source.width ||
+      capeTexCanvas.height !== source.height
+    ) {
+      if (capeTex) capeTex.dispose();
+      capeTexCanvas = document.createElement('canvas');
+      capeTexCanvas.width = source.width;
+      capeTexCanvas.height = source.height;
+      capeTex = new THREE.CanvasTexture(capeTexCanvas);
+      capeTex.colorSpace = THREE.SRGBColorSpace;
+      capeTex.magFilter = THREE.NearestFilter;
+      capeTex.minFilter = THREE.NearestFilter;
+      capeTex.generateMipmaps = false;
+      if (capeMat) {
+        capeMat.map = capeTex;
+        capeMat.needsUpdate = true;
+      }
+    }
+
+    const cCtx = capeTexCanvas.getContext('2d');
+    if (cCtx) {
+      cCtx.imageSmoothingEnabled = false;
+      cCtx.clearRect(0, 0, capeTexCanvas.width, capeTexCanvas.height);
+      cCtx.drawImage(source, 0, 0, source.width, source.height);
+    }
+    capeTex.needsUpdate = true;
+
+    if (!capeMat) {
+      capeMat = new THREE.MeshStandardMaterial({
+        map: capeTex,
+        roughness: 0.92,
+        metalness: 0.02,
+        envMapIntensity: 0.14,
+        transparent: true,
+        alphaTest: 0.02,
+        side: THREE.FrontSide,
+      });
+    }
+
+    if (!capeGeo || capeTexLayoutKey !== nextLayoutKey) {
+      if (capeMesh) {
+        capePivot.remove(capeMesh);
+        capeMesh = null;
+      }
+      if (capeGeo) {
+        capeGeo.dispose();
+      }
+      capeGeo = new THREE.BoxGeometry(10 * px, 16 * px, 1 * px, 4, 10, 1);
+      // Slight gentle fabric billow along height (clamp normDown >= 0 to prevent Math.pow NaN)
+      const capePos = capeGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < capePos.count; i++) {
+        const py = capePos.getY(i);
+        const normDown = Math.max(0, (8 * px - py) / (16 * px));
+        const curveZ = -Math.pow(normDown, 1.35) * 1.15 * px;
+        capePos.setZ(i, capePos.getZ(i) + curveZ);
+      }
+      capeGeo.computeVertexNormals();
+      // Minecraft cape UV layout: outer visible design at (1,1,10,16) faces -Z (back)
+      setBoxUVs(
+        capeGeo,
+        {
+          right: {x: 0, y: 1, w: 1, h: 16},
+          back: {x: 1, y: 1, w: 10, h: 16},
+          left: {x: 11, y: 1, w: 1, h: 16},
+          front: {x: 12, y: 1, w: 10, h: 16},
+          top: {x: 1, y: 0, w: 10, h: 1},
+          bottom: {x: 11, y: 0, w: 10, h: 1},
+        },
+        resolved.texW,
+        resolved.texH,
+      );
+      capeTexLayoutKey = nextLayoutKey;
+      capeMesh = new THREE.Mesh(capeGeo, capeMat);
+      capeMesh.position.set(0, -8 * px, -0.5 * px);
+      capeMesh.castShadow = true;
+      capeMesh.receiveShadow = true;
+      capePivot.add(capeMesh);
+    }
+  };
 
   const clearGroup = (g: THREE.Group) => {
     while (g.children.length > 0) {
@@ -556,15 +682,11 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     for (const d of skinDisposables) d.dispose();
     skinDisposables = [];
 
-    for (const d of capeDisposables) d.dispose();
-    capeDisposables = [];
-
     clearGroup(headPivot);
     clearGroup(rightArmPivot);
     clearGroup(leftArmPivot);
     clearGroup(rightLegPivot);
     clearGroup(leftLegPivot);
-    clearGroup(capePivot);
 
     // Also remove any static torso meshes directly on bodyPivot (keep the 6 pivot groups)
     const keepSet = new Set<THREE.Object3D>([
@@ -779,55 +901,8 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     const soleClearance = hasSoleOverlay ? 0.34 * px + 0.006 : 0.006;
     root.position.y = PLINTH_TOP_Y + 0.001 + soleClearance;
 
-    // 7. Draped 64x32 Cape (cleared cleanly behind back jacket voxels)
-    capePivot.position.set(0, 23.8 * px, -2.55 * px);
-    if (skin.capeCanvas) {
-      const capeTex = new THREE.CanvasTexture(skin.capeCanvas);
-      capeTex.colorSpace = THREE.SRGBColorSpace;
-      capeTex.magFilter = THREE.NearestFilter;
-      capeTex.minFilter = THREE.NearestFilter;
-      capeTex.generateMipmaps = false;
-
-      const capeMat = new THREE.MeshStandardMaterial({
-        map: capeTex,
-        roughness: 0.92,
-        metalness: 0.02,
-        envMapIntensity: 0.14,
-        alphaTest: 0.1,
-      });
-
-      const capeGeo = new THREE.BoxGeometry(10 * px, 16 * px, 1 * px, 4, 10, 1);
-      // Slight gentle fabric billow along height (clamp normDown >= 0 to prevent Math.pow NaN)
-      const capePos = capeGeo.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < capePos.count; i++) {
-        const py = capePos.getY(i);
-        const normDown = Math.max(0, (8 * px - py) / (16 * px));
-        const curveZ = -Math.pow(normDown, 1.35) * 1.15 * px;
-        capePos.setZ(i, capePos.getZ(i) + curveZ);
-      }
-      capeGeo.computeVertexNormals();
-      // Standard 64x32 Minecraft cape UV layout: outer visible design at (1,1,10,16) faces -Z (back)
-      setBoxUVs(
-        capeGeo,
-        {
-          right: {x: 0, y: 1, w: 1, h: 16},
-          back: {x: 1, y: 1, w: 10, h: 16},
-          left: {x: 11, y: 1, w: 1, h: 16},
-          front: {x: 12, y: 1, w: 10, h: 16},
-          top: {x: 1, y: 0, w: 10, h: 1},
-          bottom: {x: 11, y: 0, w: 10, h: 1},
-        },
-        64,
-        32,
-      );
-
-      const capeMesh = new THREE.Mesh(capeGeo, capeMat);
-      capeMesh.position.set(0, -8 * px, -0.5 * px);
-      capeMesh.castShadow = true;
-      capeMesh.receiveShadow = true;
-      capePivot.add(capeMesh);
-      capeDisposables.push(capeTex, capeMat, capeGeo);
-    }
+    // 7. Draped Cape (reuses setCapeTexture so animated frames & HD layouts stay allocation-free)
+    setCapeTexture(skin.capeCanvas);
   };
 
   buildSkinGeometry(initialSkin);
@@ -842,9 +917,10 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     leftLegPivot,
     capePivot,
     setSkin: buildSkinGeometry,
+    setCapeTexture,
     dispose: () => {
       for (const d of skinDisposables) d.dispose();
-      for (const d of capeDisposables) d.dispose();
+      disposeCape();
     },
   };
 }
