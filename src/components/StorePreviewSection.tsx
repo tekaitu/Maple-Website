@@ -37,8 +37,7 @@ export function StorePreviewSection() {
                 Cosmetics built for Maple Client.
               </h2>
               <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-[#D2CCC6]">
-                Inspect capes in interactive 3D and equip unlocked cosmetics directly on your
-                verified Minecraft UUID.
+                Preview capes in interactive 3D and equip your favorites directly in-game.
               </p>
             </div>
 

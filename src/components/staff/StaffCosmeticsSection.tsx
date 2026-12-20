@@ -947,6 +947,7 @@ export function StaffCosmeticsSection({
                       initialAngle="back"
                       autoPlay={true}
                       showFlatSheetToggle={true}
+                      showDiagnostics={true}
                       className="rounded-none border-0"
                       animationMetadata={
                         capeValidation.isAnimated
@@ -1814,6 +1815,7 @@ export function StaffCosmeticsSection({
                 initialAngle="back"
                 autoPlay={true}
                 showFlatSheetToggle={true}
+                showDiagnostics={true}
               />
             </div>
           </div>

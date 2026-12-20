@@ -273,7 +273,8 @@ export async function resolveEffectivePackageMappings(
 
   const isTrue = (v: unknown) => v === true || v === 1 || v === '1';
 
-  const [dbRows, dynamicCosmetics, dynamicBundles, dynamicBadges] = await Promise.all([
+  // Split into two pairs to reduce concurrent connection pressure on the serverless pg pool.
+  const [dbRows, dynamicCosmetics] = await Promise.all([
     exec
       .queryAll<{product_id: string; tebex_package_id: string | null; active: number | boolean}>(
         `SELECT product_id, tebex_package_id, active FROM tebex_product_mappings`,
@@ -284,6 +285,8 @@ export async function resolveEffectivePackageMappings(
         `SELECT id, tebex_package_id, is_published FROM store_cosmetic_catalog WHERE tebex_package_id IS NOT NULL`,
       )
       .catch(() => []),
+  ]);
+  const [dynamicBundles, dynamicBadges] = await Promise.all([
     exec
       .queryAll<{id: string; tebex_package_id: string | null; is_active: number | boolean}>(
         `SELECT id, tebex_package_id, is_active FROM cosmetic_bundles WHERE tebex_package_id IS NOT NULL`,

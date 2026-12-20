@@ -2307,9 +2307,12 @@ export async function pollSocialEvents(
     ? Math.max(1, Math.min(100, Math.floor(parsedLimit)))
     : 60;
 
-  const [blocks, friendSet, dmRows, reqRows, friendshipRows] = await Promise.all([
+  // Split into two small stages so a single poll cannot occupy all 5 serverless pool slots at once.
+  const [blocks, friendSet] = await Promise.all([
     getBlockSetsForCaller(db, callerUuid),
     getFriendUuidSet(db, callerUuid),
+  ]);
+  const [dmRows, reqRows, friendshipRows] = await Promise.all([
     db.queryAll<{
       id: string;
       conversation_id: string;

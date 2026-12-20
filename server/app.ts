@@ -6,6 +6,7 @@ import {loadServerConfig} from './config/env.ts';
 import type {ServerConfig} from './config/env.ts';
 import {createDatabase} from './db/client.ts';
 import type {MapleDatabase} from './db/client.ts';
+import {withTimeout} from './db/dbDiagnostics.ts';
 import {runStartupMigrationsAndSeed} from './db/migrations.ts';
 import {registerAuthAndAccountRoutes} from './routes/authRoutes.ts';
 import type {MailerHooks} from './routes/authRoutes.ts';
@@ -26,7 +27,7 @@ import {registerSupportPlatformRoutes} from './routes/supportPlatformRoutes.ts';
 import {registerTebexRoutes} from './routes/tebexRoutes.ts';
 import type {TebexRawBodyRequest} from './routes/tebexRoutes.ts';
 import type {SupportMailerDispatchHooks} from './services/supportRepo.ts';
-import {ensureSupportSeeded} from './services/supportSeed.ts';
+import {ensureSupportSeeded, isSupportSeeded} from './services/supportSeed.ts';
 import {createR2StorageClient, getSharedR2Client, type R2StorageClient} from './services/r2Storage.ts';
 import {createCsrfMiddleware} from './utils/cookies.ts';
 
@@ -104,8 +105,10 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
   let db = options.db ?? createDatabase(config);
   let applied: string[];
   try {
-    applied = await runStartupMigrationsAndSeed(db, (lockedDb) =>
-      ensureSupportSeeded(lockedDb),
+    applied = await runStartupMigrationsAndSeed(
+      db,
+      (lockedDb) => ensureSupportSeeded(lockedDb),
+      {isReadyCheck: isSupportSeeded},
     );
   } catch (err) {
     const canFallbackToLocalSqlite =
@@ -120,7 +123,9 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
 
     if (!canFallbackToLocalSqlite) {
       if (!options.db) {
-        await db.close().catch(() => {});
+        await withTimeout(db.close(), 3_000, 'Database close timeout during startup failure').catch(
+          () => {},
+        );
       }
       throw err;
     }
@@ -132,10 +137,14 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     console.warn(
       `[Maple DB] PostgreSQL unavailable in local development (${reason}); falling back to local SQLite (${config.sqlitePath}).`,
     );
-    await db.close().catch(() => {});
+    await withTimeout(db.close(), 3_000, 'Database close timeout during SQLite fallback').catch(
+      () => {},
+    );
     db = createDatabase({...config, databaseUrl: null});
-    applied = await runStartupMigrationsAndSeed(db, (lockedDb) =>
-      ensureSupportSeeded(lockedDb),
+    applied = await runStartupMigrationsAndSeed(
+      db,
+      (lockedDb) => ensureSupportSeeded(lockedDb),
+      {isReadyCheck: isSupportSeeded},
     );
   }
   if (applied.length > 0) {

@@ -1,16 +1,26 @@
-import {useEffect, useRef, useState} from 'react';
-import {computeCapeUvRect} from '../../shared/cape.ts';
+import {Loader2, RefreshCw} from 'lucide-react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import type {CosmeticAnimationMetadataDto} from '../../shared/bbmodel.ts';
+import {computeCapeUvRect} from '../../shared/cape.ts';
+import {
+  buildCapeCandidateUrls,
+  buildStableAnimationKey,
+  computeCapeFrameAtTime,
+  loadCapeTextureImage,
+  resolveCapeFrameConfig,
+} from '../lib/capeLoader.ts';
 
 export type CapePreviewFace = 'back' | 'front' | 'sheet';
 
 interface CapePreviewProps {
   src: string;
+  fallbackSrcs?: Array<string | null | undefined>;
   alt: string;
   animationMetadata?: CosmeticAnimationMetadataDto | null;
   face?: CapePreviewFace;
   playing?: boolean;
   showTransparencyGrid?: boolean;
+  showDiagnostics?: boolean;
   className?: string;
   canvasClassName?: string;
   onFrameChange?: (frameIndex: number, frameCount: number) => void;
@@ -20,11 +30,13 @@ interface CapePreviewProps {
 
 export function CapePreview({
   src,
+  fallbackSrcs,
   alt,
   animationMetadata = null,
   face = 'back',
   playing = true,
   showTransparencyGrid = true,
+  showDiagnostics = true,
   className = '',
   canvasClassName = '',
   onFrameChange,
@@ -34,38 +46,70 @@ export function CapePreview({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [retryCount, setRetryCount] = useState(0);
 
-  const isAnimated = Boolean(
-    animationMetadata &&
-      animationMetadata.frameCount >= 2 &&
-      animationMetadata.frameWidth > 0 &&
-      animationMetadata.frameHeight > 0,
+  // Keep callbacks in refs so parent inline functions never trigger reloads or flicker.
+  const onFrameChangeRef = useRef(onFrameChange);
+  onFrameChangeRef.current = onFrameChange;
+  const onLoadInfoRef = useRef(onLoadInfo);
+  onLoadInfoRef.current = onLoadInfo;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+
+  const animMetaRef = useRef(animationMetadata);
+  animMetaRef.current = animationMetadata;
+  const animationKey = buildStableAnimationKey(animationMetadata);
+
+  const candidateUrlsKey = useMemo(
+    () => buildCapeCandidateUrls([src, ...(fallbackSrcs ?? [])]).join('\n'),
+    [src, fallbackSrcs],
   );
 
   useEffect(() => {
-    let cancelled = false;
+    const urls = candidateUrlsKey ? candidateUrlsKey.split('\n') : [];
+    const ac = new AbortController();
+    let disposeImage: (() => void) | null = null;
+
     setStatus('loading');
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.decoding = 'async';
-    img.onload = () => {
-      if (cancelled) return;
-      imgRef.current = img;
-      setStatus('ready');
-      onLoadInfo?.({naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight});
-    };
-    img.onerror = () => {
-      if (cancelled) return;
-      imgRef.current = null;
+    imgRef.current = null;
+
+    if (urls.length === 0) {
       setStatus('error');
-      onError?.();
-    };
-    img.src = src;
+      onErrorRef.current?.();
+      return () => ac.abort();
+    }
+
+    void loadCapeTextureImage(urls, {
+      signal: ac.signal,
+      retries: 2,
+      retryDelayMs: 300,
+    })
+      .then((result) => {
+        if (ac.signal.aborted) {
+          result.dispose();
+          return;
+        }
+        disposeImage = result.dispose;
+        imgRef.current = result.image;
+        setStatus('ready');
+        onLoadInfoRef.current?.({
+          naturalWidth: result.naturalWidth,
+          naturalHeight: result.naturalHeight,
+        });
+      })
+      .catch((err) => {
+        if (ac.signal.aborted || (err as Error)?.name === 'AbortError') return;
+        imgRef.current = null;
+        setStatus('error');
+        onErrorRef.current?.();
+      });
 
     return () => {
-      cancelled = true;
+      ac.abort();
+      imgRef.current = null;
+      disposeImage?.();
     };
-  }, [src, onError, onLoadInfo]);
+  }, [candidateUrlsKey, retryCount]);
 
   useEffect(() => {
     if (status !== 'ready') return;
@@ -79,18 +123,9 @@ export function CapePreview({
     const texH = img.naturalHeight;
     if (texW <= 0 || texH <= 0) return;
 
-    const frameW = isAnimated && animationMetadata ? Math.min(animationMetadata.frameWidth, texW) : texW;
-    const frameH =
-      isAnimated && animationMetadata ? Math.min(animationMetadata.frameHeight, texH) : texH;
-    const frameCount =
-      isAnimated && animationMetadata
-        ? Math.max(1, Math.min(animationMetadata.frameCount, Math.floor(texH / frameH) || 1))
-        : 1;
-    const frameTimeMs = Math.max(16, animationMetadata?.frameTimeMs ?? 100);
-    const shouldLoop = animationMetadata?.loop !== false;
+    const config = resolveCapeFrameConfig(texW, texH, animMetaRef.current);
+    const uv = computeCapeUvRect(config.frameWidth, config.frameHeight, face);
 
-    const uv = computeCapeUvRect(frameW, frameH, face);
-    // Crisp integer-friendly canvas resolution preserving exact aspect ratio.
     const targetLongSide = face === 'sheet' ? 320 : 256;
     const aspect = uv.sw > 0 && uv.sh > 0 ? uv.sw / uv.sh : 10 / 16;
     if (aspect >= 1) {
@@ -102,13 +137,13 @@ export function CapePreview({
     }
 
     const drawFrame = (frameIndex: number) => {
-      const clamped = Math.max(0, Math.min(frameCount - 1, frameIndex));
+      const clamped = Math.max(0, Math.min(config.frameCount - 1, frameIndex));
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(
         img,
         uv.sx,
-        clamped * frameH + uv.sy,
+        clamped * config.frameHeight + uv.sy,
         uv.sw,
         uv.sh,
         0,
@@ -119,55 +154,29 @@ export function CapePreview({
     };
 
     drawFrame(0);
-    onFrameChange?.(0, frameCount);
+    onFrameChangeRef.current?.(0, config.frameCount);
 
-    if (frameCount <= 1 || !playing) return;
+    if (config.frameCount <= 1 || !playing) return;
 
     let rafId = 0;
-    let startTime = performance.now();
+    const startTime = performance.now();
     let lastFrame = 0;
-    const delays =
-      isAnimated &&
-      animationMetadata?.frameDelaysMs &&
-      animationMetadata.frameDelaysMs.length === frameCount
-        ? animationMetadata.frameDelaysMs.map((d) => Math.max(16, d))
-        : null;
-    const totalCycleMs = delays ? delays.reduce((sum, d) => sum + d, 0) : frameCount * frameTimeMs;
-
-    const resolveFrameAt = (elapsedMs: number): {idx: number; ended: boolean} => {
-      if (!shouldLoop && elapsedMs >= totalCycleMs) {
-        return {idx: frameCount - 1, ended: true};
-      }
-      const pos = shouldLoop ? elapsedMs % totalCycleMs : elapsedMs;
-      if (!delays) {
-        return {idx: Math.min(frameCount - 1, Math.floor(pos / frameTimeMs)), ended: false};
-      }
-      let acc = 0;
-      for (let i = 0; i < delays.length; i += 1) {
-        acc += delays[i];
-        if (pos < acc) {
-          return {idx: i, ended: false};
-        }
-      }
-      return {idx: frameCount - 1, ended: false};
-    };
 
     const tick = (now: number) => {
       const elapsed = now - startTime;
-      const {idx: nextIdx, ended} = resolveFrameAt(elapsed);
+      const {idx: nextIdx, ended} = computeCapeFrameAtTime(config, elapsed);
       if (nextIdx !== lastFrame) {
         lastFrame = nextIdx;
         drawFrame(nextIdx);
-        onFrameChange?.(nextIdx, frameCount);
+        onFrameChangeRef.current?.(nextIdx, config.frameCount);
       }
       if (ended) return;
       rafId = requestAnimationFrame(tick);
     };
 
-    startTime = performance.now();
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [status, isAnimated, animationMetadata, face, playing, onFrameChange]);
+  }, [status, animationKey, face, playing]);
 
   return (
     <div
@@ -181,17 +190,32 @@ export function CapePreview({
     >
       <canvas
         ref={canvasRef}
-        className={`max-h-full max-w-full object-contain [image-rendering:pixelated] transition-opacity duration-150 ${
+        className={`max-h-full max-w-full object-contain [image-rendering:pixelated] transition-opacity duration-200 ${
           status === 'ready' ? 'opacity-100' : 'opacity-0'
         } ${canvasClassName}`}
       />
       {status === 'loading' && (
-        <span className="absolute text-[10px] font-medium text-[#8C8C94]">Loading cape…</span>
+        <div className="absolute flex flex-col items-center gap-1.5 text-[#A8A4A0]">
+          <Loader2 className="h-4 w-4 animate-spin text-[#E25303]" aria-hidden="true" />
+          <span className="text-[11px] font-medium">
+            {showDiagnostics ? 'Loading cape…' : 'Loading preview…'}
+          </span>
+        </div>
       )}
       {status === 'error' && (
-        <span className="absolute px-2 text-center text-[10px] text-[#E68A6E]">
-          Unable to load cape preview
-        </span>
+        <div className="absolute flex flex-col items-center gap-2 px-3 text-center">
+          <span className="text-[11px] font-medium text-[#F1A38A]">
+            {showDiagnostics ? 'Unable to load cape preview' : "We couldn't load this preview."}
+          </span>
+          <button
+            type="button"
+            onClick={() => setRetryCount((n) => n + 1)}
+            className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-white/20"
+          >
+            <RefreshCw className="h-3 w-3" aria-hidden="true" />
+            <span>Try Again</span>
+          </button>
+        </div>
       )}
     </div>
   );
@@ -199,7 +223,7 @@ export function CapePreview({
 
 /**
  * Generates a compact static PNG thumbnail of Frame 0's visible Minecraft cape back face
- * right in the browser so Storefront grids never have to download full multi-MB sprite sheets.
+ * right in the browser so Storefront grids never have to download full animated files.
  */
 export async function renderCapeFrameZeroThumbnailDataUri(
   pngDataUri: string,
@@ -209,7 +233,9 @@ export async function renderCapeFrameZeroThumbnailDataUri(
 ): Promise<string | null> {
   return new Promise((resolve) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (!/^data:/i.test(pngDataUri)) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => {
       try {
         const uv = computeCapeUvRect(frameWidth, frameHeight, 'back');

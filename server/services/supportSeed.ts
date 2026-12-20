@@ -1,11 +1,11 @@
-import type {MapleDatabase} from '../db/client.ts';
+import type {MapleDatabase, SqlExecutor} from '../db/client.ts';
 import {SEEDED_AGENT_PFP_ICONS} from '../db/migrations.ts';
 import {DEFAULT_SUPPORT_ROLES} from './supportRbac.ts';
 
 const SUPPORT_SEED_VERSION = '1';
 
-export async function ensureSupportSeeded(outerDb: MapleDatabase): Promise<void> {
-  const status = await outerDb.queryOne<{
+export async function isSupportSeeded(exec: SqlExecutor): Promise<boolean> {
+  const status = await exec.queryOne<{
     seed_version: string | null;
     roles_cnt: number | string;
     statuses_cnt: number | string;
@@ -22,14 +22,18 @@ export async function ensureSupportSeeded(outerDb: MapleDatabase): Promise<void>
        (SELECT COUNT(*) FROM support_ticket_seq WHERE seq_key = 'default') AS seq_cnt`,
   );
 
-  if (
+  return (
     status?.seed_version === JSON.stringify({version: 1}) &&
     Number(status.roles_cnt) > 0 &&
     Number(status.statuses_cnt) > 0 &&
     Number(status.priorities_cnt) > 0 &&
     Number(status.categories_cnt) > 0 &&
     Number(status.seq_cnt) > 0
-  ) {
+  );
+}
+
+export async function ensureSupportSeeded(outerDb: MapleDatabase): Promise<void> {
+  if (await isSupportSeeded(outerDb)) {
     return;
   }
 

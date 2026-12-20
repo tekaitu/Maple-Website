@@ -4608,10 +4608,56 @@ export async function runMigrations(db: MapleDatabase): Promise<string[]> {
   return runMigrationsUnlocked(db);
 }
 
+export interface RunStartupMigrationsOptions {
+  /**
+   * Optional read-only check verifying that startup seed data is already present.
+   * When provided and all migrations + repairs + seed check pass, startup skips
+   * acquiring the session-level advisory lock (safe for transaction-mode poolers).
+   */
+  isReadyCheck?: (db: MapleDatabase) => Promise<boolean>;
+}
+
+async function isDatabaseAlreadyMigratedAndSeeded(
+  db: MapleDatabase,
+  isReadyCheck: (db: MapleDatabase) => Promise<boolean>,
+): Promise<boolean> {
+  try {
+    const existingRows = await db.queryAll<{version: string}>(
+      `SELECT version FROM schema_migrations`,
+    );
+    const appliedSet = new Set(existingRows.map((row) => row.version));
+    for (const migration of MIGRATION_REGISTRY) {
+      if (!appliedSet.has(migration.version)) {
+        return false;
+      }
+    }
+    if ((appliedSet.has('0006') || appliedSet.has('0007')) && !appliedSet.has('0008')) {
+      return false;
+    }
+    if (
+      (appliedSet.has('0020') ||
+        appliedSet.has('0021') ||
+        appliedSet.has('0023') ||
+        appliedSet.has('0024') ||
+        appliedSet.has('0025')) &&
+      !(await tableExistsOrMockedPostgresColumns(db, 'maple_badge_catalog'))
+    ) {
+      return false;
+    }
+    return await isReadyCheck(db);
+  } catch {
+    return false;
+  }
+}
+
 export async function runStartupMigrationsAndSeed(
   db: MapleDatabase,
   seedFn: (lockedDb: MapleDatabase) => Promise<void>,
+  options?: RunStartupMigrationsOptions,
 ): Promise<string[]> {
+  if (options?.isReadyCheck && (await isDatabaseAlreadyMigratedAndSeeded(db, options.isReadyCheck))) {
+    return [];
+  }
   const runBoth = async (targetDb: MapleDatabase): Promise<string[]> => {
     const applied = await runMigrationsUnlocked(targetDb);
     await seedFn(targetDb);

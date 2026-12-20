@@ -3,6 +3,14 @@ import path from 'node:path';
 import type {DatabaseSync, SQLInputValue} from 'node:sqlite';
 import {Pool} from 'pg';
 import type {ServerConfig} from '../config/env.ts';
+import {
+  classifyPgError,
+  emitSafeDbDiagnostic,
+  extractSafeSqlLabel,
+  normalizePostgresSslConnection,
+  shouldEmitDbDiagnostic,
+  type SafePoolSnapshot,
+} from './dbDiagnostics.ts';
 
 export type SqlParam = string | number | boolean | null;
 
@@ -28,12 +36,63 @@ export interface PgPoolClientLike {
 }
 
 export interface PgPoolLike {
+  readonly totalCount?: number;
+  readonly idleCount?: number;
+  readonly waitingCount?: number;
   connect(): Promise<PgPoolClientLike>;
   query<T extends Record<string, unknown> = Record<string, unknown>>(
     sql: string,
     params?: SqlParam[],
   ): Promise<{rows: T[]; rowCount?: number | null}>;
   end(): Promise<void>;
+}
+
+function getPoolSnapshot(pool: PgPoolLike): SafePoolSnapshot | undefined {
+  if (
+    typeof pool.totalCount !== 'number' &&
+    typeof pool.idleCount !== 'number' &&
+    typeof pool.waitingCount !== 'number'
+  ) {
+    return undefined;
+  }
+  return {
+    total: pool.totalCount,
+    idle: pool.idleCount,
+    waiting: pool.waitingCount,
+  };
+}
+
+async function connectWithDiagnostics(
+  pool: PgPoolLike,
+  op: 'tx' | 'startup_lock',
+): Promise<{client: PgPoolClientLike; connectMs: number}> {
+  const startedAt = performance.now();
+  try {
+    const client = await pool.connect();
+    const connectMs = performance.now() - startedAt;
+    if (shouldEmitDbDiagnostic('db_connect', connectMs, false)) {
+      emitSafeDbDiagnostic('warn', {
+        event: 'db_connect',
+        op,
+        connectMs,
+        pool: getPoolSnapshot(pool),
+      });
+    }
+    return {client, connectMs};
+  } catch (err) {
+    const connectMs = performance.now() - startedAt;
+    const classified = classifyPgError(err);
+    emitSafeDbDiagnostic('error', {
+      event: 'db_connect',
+      op,
+      connectMs,
+      pgCode: classified.pgCode,
+      timeoutCategory: classified.timeoutCategory,
+      pool: getPoolSnapshot(pool),
+      message: classified.message,
+    });
+    throw err;
+  }
 }
 
 // Fixed 32-bit int pair ('Mapl', 'Migr') for PostgreSQL session-level advisory lock.
@@ -129,25 +188,61 @@ function createSqliteExecutor(getDb: () => Promise<DatabaseSync>): SqlExecutor {
 
 function createPostgresExecutor(
   clientOrPool: Pick<PgPoolLike, 'query'> | Pick<PgPoolClientLike, 'query'>,
+  poolForMetrics?: PgPoolLike,
 ): SqlExecutor {
+  const runQuery = async <T extends Record<string, unknown>>(
+    sql: string,
+    params: SqlParam[],
+  ): Promise<{rows: T[]; rowCount?: number | null}> => {
+    const startedAt = performance.now();
+    try {
+      const res = await clientOrPool.query<T>(sql, params);
+      const durationMs = performance.now() - startedAt;
+      if (shouldEmitDbDiagnostic('db_query', durationMs, false)) {
+        emitSafeDbDiagnostic('warn', {
+          event: 'db_query',
+          op: extractSafeSqlLabel(sql),
+          durationMs,
+          pool: poolForMetrics ? getPoolSnapshot(poolForMetrics) : undefined,
+        });
+      }
+      return res;
+    } catch (err) {
+      const durationMs = performance.now() - startedAt;
+      const classified = classifyPgError(err);
+      if (classified.timeoutCategory || classified.isBrokenConnection) {
+        emitSafeDbDiagnostic('error', {
+          event: 'db_query',
+          op: extractSafeSqlLabel(sql),
+          durationMs,
+          pgCode: classified.pgCode,
+          timeoutCategory: classified.timeoutCategory,
+          pool: poolForMetrics ? getPoolSnapshot(poolForMetrics) : undefined,
+          message: classified.message,
+        });
+      }
+      throw err;
+    }
+  };
+
   return {
     dialect: 'postgres',
     async queryAll<T extends Record<string, unknown>>(
       sql: string,
       params: SqlParam[] = [],
     ): Promise<T[]> {
-      const res = await clientOrPool.query<T>(sql, params);
+      const res = await runQuery<T>(sql, params);
       return res.rows;
     },
     async queryOne<T extends Record<string, unknown>>(
       sql: string,
       params: SqlParam[] = [],
     ): Promise<T | null> {
-      const res = await clientOrPool.query<T>(sql, params);
+      const res = await runQuery<T>(sql, params);
       return res.rows[0] ?? null;
     },
     async execute(sql: string, params: SqlParam[] = []): Promise<{rowCount: number}> {
-      const res = await clientOrPool.query(sql, params);
+      const res = await runQuery(sql, params);
       return {rowCount: res.rowCount ?? 0};
     },
   };
@@ -156,8 +251,9 @@ function createPostgresExecutor(
 function createPinnedPostgresDatabase(
   client: PgPoolClientLike,
   onBrokenClient: () => void,
+  poolForMetrics?: PgPoolLike,
 ): MapleDatabase {
-  const clientExec = createPostgresExecutor(client);
+  const clientExec = createPostgresExecutor(client, poolForMetrics);
   let txDepth = 0;
 
   const pinnedDb: MapleDatabase = {
@@ -172,10 +268,15 @@ function createPinnedPostgresDatabase(
         await client.query(isNested ? `RELEASE SAVEPOINT ${savepointName}` : 'COMMIT');
         return result;
       } catch (err) {
-        try {
-          await client.query(isNested ? `ROLLBACK TO SAVEPOINT ${savepointName}` : 'ROLLBACK');
-        } catch {
+        const classified = classifyPgError(err);
+        if (classified.isBrokenConnection || classified.timeoutCategory === 'query_timeout') {
           onBrokenClient();
+        } else {
+          try {
+            await client.query(isNested ? `ROLLBACK TO SAVEPOINT ${savepointName}` : 'ROLLBACK');
+          } catch {
+            onBrokenClient();
+          }
         }
         throw err;
       } finally {
@@ -195,23 +296,57 @@ function createPinnedPostgresDatabase(
 }
 
 export function createPostgresDatabaseFromPool(pool: PgPoolLike): MapleDatabase {
-  const rootExec = createPostgresExecutor(pool);
+  const rootExec = createPostgresExecutor(pool, pool);
   return {
     ...rootExec,
     async transaction<T>(fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
-      const client = await pool.connect();
+      const {client, connectMs} = await connectWithDiagnostics(pool, 'tx');
+      const txStartedAt = performance.now();
       let destroyClient = false;
       try {
         await client.query('BEGIN');
-        const txExec = createPostgresExecutor(client);
+        const txExec = createPostgresExecutor(client, pool);
         const result = await fn(txExec);
         await client.query('COMMIT');
+        const durationMs = performance.now() - txStartedAt;
+        if (shouldEmitDbDiagnostic('db_tx', durationMs, false)) {
+          emitSafeDbDiagnostic('warn', {
+            event: 'db_tx',
+            op: 'transaction',
+            connectMs,
+            durationMs,
+            pool: getPoolSnapshot(pool),
+          });
+        }
         return result;
       } catch (err) {
-        try {
-          await client.query('ROLLBACK');
-        } catch {
+        const durationMs = performance.now() - txStartedAt;
+        const classified = classifyPgError(err);
+        const skipRollback =
+          classified.isBrokenConnection || classified.timeoutCategory === 'query_timeout';
+        if (skipRollback) {
+          // Do not issue ROLLBACK on a timed-out or broken socket; it can stall for another
+          // query_timeout while holding a pool slot. Destroy the client instead.
           destroyClient = true;
+        } else {
+          try {
+            await client.query('ROLLBACK');
+          } catch {
+            destroyClient = true;
+          }
+        }
+        if (skipRollback || classified.timeoutCategory) {
+          emitSafeDbDiagnostic('error', {
+            event: 'db_tx',
+            op: 'transaction',
+            connectMs,
+            durationMs,
+            pgCode: classified.pgCode,
+            timeoutCategory: classified.timeoutCategory,
+            skippedRollback: skipRollback,
+            pool: getPoolSnapshot(pool),
+            message: classified.message,
+          });
         }
         throw err;
       } finally {
@@ -219,7 +354,10 @@ export function createPostgresDatabaseFromPool(pool: PgPoolLike): MapleDatabase 
       }
     },
     async withStartupLock<T>(fn: (lockedDb: MapleDatabase) => Promise<T>): Promise<T> {
-      const client = await pool.connect();
+      const {client, connectMs} = await connectWithDiagnostics(pool, 'startup_lock');
+      const lockWaitStartedAt = performance.now();
+      let lockWaitMs = 0;
+      let holdStartedAt = 0;
       let lockAcquired = false;
       let destroyClient = false;
       try {
@@ -227,30 +365,81 @@ export function createPostgresDatabaseFromPool(pool: PgPoolLike): MapleDatabase 
           MAPLE_MIGRATION_LOCK_KEY_1,
           MAPLE_MIGRATION_LOCK_KEY_2,
         ]);
+        lockWaitMs = performance.now() - lockWaitStartedAt;
+        holdStartedAt = performance.now();
         lockAcquired = true;
-        const pinnedDb = createPinnedPostgresDatabase(client, () => {
-          destroyClient = true;
-        });
+        const pinnedDb = createPinnedPostgresDatabase(
+          client,
+          () => {
+            destroyClient = true;
+          },
+          pool,
+        );
         return await fn(pinnedDb);
       } catch (err) {
         if (!lockAcquired) {
+          lockWaitMs = performance.now() - lockWaitStartedAt;
           destroyClient = true;
+        } else {
+          const classified = classifyPgError(err);
+          if (classified.isBrokenConnection || classified.timeoutCategory === 'query_timeout') {
+            destroyClient = true;
+          }
         }
+        const classified = classifyPgError(err);
+        emitSafeDbDiagnostic('error', {
+          event: 'db_lock',
+          op: lockAcquired ? 'startup_lock_body' : 'startup_lock_acquire',
+          connectMs,
+          lockWaitMs,
+          holdMs: lockAcquired ? performance.now() - holdStartedAt : 0,
+          pgCode: classified.pgCode,
+          timeoutCategory: classified.timeoutCategory,
+          pool: getPoolSnapshot(pool),
+          message: classified.message,
+        });
         throw err;
       } finally {
-        if (lockAcquired) {
+        const holdMs = lockAcquired ? performance.now() - holdStartedAt : 0;
+        if (lockAcquired && !destroyClient) {
           try {
-            await client.query('SELECT pg_advisory_unlock($1, $2)', [
-              MAPLE_MIGRATION_LOCK_KEY_1,
-              MAPLE_MIGRATION_LOCK_KEY_2,
-            ]);
+            const unlockRes = await client.query<{pg_advisory_unlock?: boolean}>(
+              'SELECT pg_advisory_unlock($1, $2)',
+              [MAPLE_MIGRATION_LOCK_KEY_1, MAPLE_MIGRATION_LOCK_KEY_2],
+            );
+            if (unlockRes?.rows?.[0]?.pg_advisory_unlock === false) {
+              destroyClient = true;
+              emitSafeDbDiagnostic('warn', {
+                event: 'db_unlock_warning',
+                op: 'PG_ADVISORY_UNLOCK',
+                reason: 'pg_advisory_unlock_returned_false',
+                pool: getPoolSnapshot(pool),
+                message:
+                  'Advisory unlock returned false; session-level lock may have crossed PgBouncer/transaction pooler backends.',
+              });
+            }
           } catch (unlockErr) {
             destroyClient = true;
-            console.error(
-              '[Maple DB] Failed to release PostgreSQL migration advisory lock:',
-              unlockErr instanceof Error ? unlockErr.message : 'Unknown unlock error',
-            );
+            const classified = classifyPgError(unlockErr);
+            emitSafeDbDiagnostic('error', {
+              event: 'db_unlock_warning',
+              op: 'PG_ADVISORY_UNLOCK',
+              pgCode: classified.pgCode,
+              timeoutCategory: classified.timeoutCategory,
+              pool: getPoolSnapshot(pool),
+              message: classified.message,
+            });
           }
+        }
+        if (shouldEmitDbDiagnostic('db_lock', lockWaitMs + holdMs, false)) {
+          emitSafeDbDiagnostic('warn', {
+            event: 'db_lock',
+            op: 'startup_lock',
+            connectMs,
+            lockWaitMs,
+            holdMs,
+            pool: getPoolSnapshot(pool),
+          });
         }
         try {
           client.release(destroyClient ? true : undefined);
@@ -281,20 +470,34 @@ export function createDatabase(config: ServerConfig): MapleDatabase {
         : isServerless
           ? 5
           : 10;
+    const sslConfig = normalizePostgresSslConnection(config.databaseUrl, config.databaseSsl);
     const pool = new Pool({
-      connectionString: config.databaseUrl,
-      ssl: config.databaseSsl ? {rejectUnauthorized: false} : undefined,
+      connectionString: sslConfig.connectionString,
+      ssl: sslConfig.ssl,
       max: maxConnections,
       idleTimeoutMillis: 10_000,
       connectionTimeoutMillis: 10_000,
+      maxLifetimeSeconds: isServerless ? 300 : 1_800,
       allowExitOnIdle: true,
       keepAlive: true,
       keepAliveInitialDelayMillis: 10_000,
       statement_timeout: 15_000,
       query_timeout: 15_000,
+      lock_timeout: 5_000,
     });
     pool.on('error', (err) => {
-      console.error('Unexpected PostgreSQL pool error:', err);
+      const classified = classifyPgError(err);
+      emitSafeDbDiagnostic('error', {
+        event: 'db_pool_error',
+        pgCode: classified.pgCode,
+        timeoutCategory: classified.timeoutCategory,
+        pool: {
+          total: pool.totalCount,
+          idle: pool.idleCount,
+          waiting: pool.waitingCount,
+        },
+        message: classified.message,
+      });
     });
     return createPostgresDatabaseFromPool(pool as unknown as PgPoolLike);
   }

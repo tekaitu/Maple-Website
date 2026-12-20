@@ -23,8 +23,9 @@ export interface MinecraftCharacterRig {
   rightLegPivot: THREE.Group;
   leftLegPivot: THREE.Group;
   capePivot: THREE.Group;
-  setSkin: (skin: MinecraftSkinData) => void;
+  setSkin: (skin: MinecraftSkinData, options?: {preserveCape?: boolean}) => void;
   setCapeTexture: (source: HTMLCanvasElement | null, layout?: CapeTextureUvLayout) => void;
+  refreshCapeTexture: () => void;
   dispose: () => void;
 }
 
@@ -575,14 +576,14 @@ export function createPedestalStageGroup(
   group.add(drumMesh);
   disposables.push(drumGeo, drumMat);
 
-  // Metallic grey top bezel edge
+  // Subtle warm-charcoal bezel edge
   const bevelGeo = new THREE.CylinderGeometry(0.662, 0.64, 0.024, 64);
   const bevelMat = new THREE.MeshStandardMaterial({
-    color: 0x7a8394,
-    roughness: 0.34,
-    metalness: 0.68,
+    color: 0x5c4c44,
+    roughness: 0.56,
+    metalness: 0.42,
     envMap: envTexture,
-    envMapIntensity: 0.72,
+    envMapIntensity: 0.28,
   });
   const bevelMesh = new THREE.Mesh(bevelGeo, bevelMat);
   bevelMesh.position.y = PLINTH_TOP_Y - 0.012;
@@ -590,14 +591,15 @@ export function createPedestalStageGroup(
   group.add(bevelMesh);
   disposables.push(bevelGeo, bevelMat);
 
-  // Smooth metallic grey display top surface at y = PLINTH_TOP_Y (0.22)
+  // Matte dark studio display top surface at y = PLINTH_TOP_Y (0.22)
   const deckGeo = new THREE.CircleGeometry(0.64, 64);
   const deckMat = new THREE.MeshStandardMaterial({
+    color: 0x454146,
     map: deckTex,
-    roughness: 0.46,
-    metalness: 0.28,
+    roughness: 0.78,
+    metalness: 0.12,
     envMap: envTexture,
-    envMapIntensity: 0.38,
+    envMapIntensity: 0.16,
   });
   const deckMesh = new THREE.Mesh(deckGeo, deckMat);
   deckMesh.rotation.x = -Math.PI / 2;
@@ -658,9 +660,18 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     capeTexLayoutKey = '';
   };
 
-  const setCapeTexture = (source: HTMLCanvasElement | null, layout?: CapeTextureUvLayout) => {
+  let hasBackJacketOverlay = false;
+
+  const updateCapePivotPosition = () => {
     const px = SKIN_PIXEL_SCALE;
-    capePivot.position.set(0, 23.8 * px, -2.55 * px);
+    // Seat the cape flush against the torso back (-2.0px) or just outside the
+    // extruded jacket back layer (-2.38px) so there is neither a floating gap nor clipping.
+    const zOffset = hasBackJacketOverlay ? -2.42 * px : -2.06 * px;
+    capePivot.position.set(0, 23.8 * px, zOffset);
+  };
+
+  const setCapeTexture = (source: HTMLCanvasElement | null, layout?: CapeTextureUvLayout) => {
+    updateCapePivotPosition();
 
     if (!source || source.width <= 0 || source.height <= 0) {
       disposeCape();
@@ -703,9 +714,9 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     if (!capeMat) {
       capeMat = new THREE.MeshStandardMaterial({
         map: capeTex,
-        roughness: 0.92,
+        roughness: 0.88,
         metalness: 0.02,
-        envMapIntensity: 0.14,
+        envMapIntensity: 0.16,
         transparent: true,
         alphaTest: 0.02,
         side: THREE.FrontSide,
@@ -720,6 +731,7 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
       if (capeGeo) {
         capeGeo.dispose();
       }
+      const px = SKIN_PIXEL_SCALE;
       capeGeo = new THREE.BoxGeometry(10 * px, 16 * px, 1 * px, 4, 10, 1);
       // Slight gentle fabric billow along height (clamp normDown >= 0 to prevent Math.pow NaN)
       const capePos = capeGeo.attributes.position as THREE.BufferAttribute;
@@ -746,7 +758,7 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
       );
       capeTexLayoutKey = nextLayoutKey;
       capeMesh = new THREE.Mesh(capeGeo, capeMat);
-      capeMesh.position.set(0, -8 * px, -0.5 * px);
+      capeMesh.position.set(0, -8 * SKIN_PIXEL_SCALE, -0.5 * SKIN_PIXEL_SCALE);
       capeMesh.castShadow = true;
       capeMesh.receiveShadow = true;
       capePivot.add(capeMesh);
@@ -759,7 +771,7 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     }
   };
 
-  const buildSkinGeometry = (skin: MinecraftSkinData) => {
+  const buildSkinGeometry = (skin: MinecraftSkinData, options?: {preserveCape?: boolean}) => {
     for (const d of skinDisposables) d.dispose();
     skinDisposables = [];
 
@@ -959,15 +971,16 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     lPantsMesh.position.y = -6 * px;
     leftLegPivot.add(lPantsMesh);
 
-    // Adjust root.position.y so feet (including extruded shoe overlay & idle tilt) rest flush on deckMesh (PLINTH_TOP_Y + 0.001)
+    // Adjust root.position.y so feet rest flush on plinth deckMesh & detect back jacket overlay
     let hasSoleOverlay = false;
+    hasBackJacketOverlay = false;
     const legCtx = skin.canvas.getContext('2d', {willReadFrequently: true});
     if (legCtx) {
-      const legImg = legCtx.getImageData(0, 0, 64, 64).data;
+      const skinImg = legCtx.getImageData(0, 0, 64, 64).data;
       const hasOpaqueRect = (rx: number, ry: number, rw: number, rh: number): boolean => {
         for (let py = ry; py < ry + rh; py++) {
           for (let pxIdx = rx; pxIdx < rx + rw; pxIdx++) {
-            if (legImg[(py * 64 + pxIdx) * 4 + 3] > 28) return true;
+            if (skinImg[(py * 64 + pxIdx) * 4 + 3] > 28) return true;
           }
         }
         return false;
@@ -978,12 +991,18 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
         hasOpaqueRect(8, 48, 4, 4) ||
         hasOpaqueRect(0, 47, 16, 1) ||
         hasOpaqueRect(0, 63, 16, 1);
+      // Check back face of torso jacket overlay (32, 36, 8, 12)
+      hasBackJacketOverlay = hasOpaqueRect(32, 36, 8, 12);
     }
     const soleClearance = hasSoleOverlay ? 0.34 * px + 0.006 : 0.006;
     root.position.y = PLINTH_TOP_Y + 0.001 + soleClearance;
 
-    // 7. Draped Cape (reuses setCapeTexture so animated frames & HD layouts stay allocation-free)
-    setCapeTexture(skin.capeCanvas);
+    // 7. Draped Cape — preserve attached cape when only changing skin unless explicitly replaced
+    if (options?.preserveCape) {
+      updateCapePivotPosition();
+    } else {
+      setCapeTexture(skin.capeCanvas);
+    }
   };
 
   buildSkinGeometry(initialSkin);
@@ -999,6 +1018,10 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     capePivot,
     setSkin: buildSkinGeometry,
     setCapeTexture,
+    refreshCapeTexture: () => {
+      if (capeTex) capeTex.needsUpdate = true;
+      if (capeMat) capeMat.needsUpdate = true;
+    },
     dispose: () => {
       for (const d of skinDisposables) d.dispose();
       disposeCape();
