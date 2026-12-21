@@ -13,8 +13,11 @@ import {
   getStoreCosmeticR2Pointers,
   getStoreCosmeticStorageStats,
   getStoreCosmeticSummaryByIdOrSlug,
+  giftStoreCosmeticWithShards,
+  listAccountCosmeticGifts,
   listStoreCosmetics,
   listStoreCosmeticSummaries,
+  lookupGiftRecipient,
   purchaseCosmeticBundleWithShards,
   purchaseStoreCosmeticWithShards,
   updateStoreCosmetic,
@@ -721,6 +724,103 @@ export function registerCosmeticsRoutes(
     },
   );
 
+  // Look up a verified Maple player to gift a cosmetic to (no PII/email/balance exposed)
+  app.get(
+    '/api/v1/store/gift/recipient',
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const query = typeof req.query.query === 'string' ? req.query.query : '';
+        const cosmeticId = typeof req.query.cosmeticId === 'string' ? req.query.cosmeticId : null;
+        const result = await lookupGiftRecipient(db, {
+          query,
+          senderUserId: req.mapleSession!.userId,
+          senderMinecraftUuid: req.mapleSession!.account.linkedMinecraft?.minecraftUuid ?? null,
+          cosmeticId,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({recipient: result.recipient});
+      } catch (error) {
+        console.error('Store gift recipient lookup error:', error);
+        res.status(500).json({error: 'Unable to look up recipient.'});
+      }
+    },
+  );
+
+  // Gift a store cosmetic to another verified Maple player using sender's Maple Leaf's balance
+  app.post(
+    '/api/v1/store/cosmetics/:id/gift',
+    csrfMiddleware,
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const cosmeticsEnabled = await isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY);
+        if (!cosmeticsEnabled) {
+          res.status(403).json({
+            error: 'Store Cosmetics are currently turned off by Maple administrators.',
+          });
+          return;
+        }
+        const body = (req.body ?? {}) as {
+          recipient?: unknown;
+          message?: unknown;
+          idempotencyKey?: unknown;
+        };
+        const recipientQuery = typeof body.recipient === 'string' ? body.recipient : '';
+        if (!recipientQuery.trim()) {
+          res.status(400).json({error: 'Recipient username, UUID, or handle is required.'});
+          return;
+        }
+        const result = await giftStoreCosmeticWithShards(db, req.mapleSession!.account, {
+          cosmeticIdOrSlug: paramStr(req.params.id),
+          recipientQuery,
+          message: typeof body.message === 'string' ? body.message : null,
+          idempotencyKey:
+            typeof body.idempotencyKey === 'string'
+              ? body.idempotencyKey
+              : (req.header('Idempotency-Key') ?? null),
+          assetBaseUrl: resolveAssetBaseUrl(config),
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error, code: result.code});
+          return;
+        }
+        res.status(result.duplicate ? 200 : 201).json({
+          ok: true,
+          duplicate: Boolean(result.duplicate),
+          gift: result.gift,
+          newBalance: result.newSenderBalance,
+          message: result.message,
+        });
+      } catch (error) {
+        console.error('Store cosmetic gift error:', error);
+        res.status(500).json({error: 'Unable to send cosmetic gift.'});
+      }
+    },
+  );
+
+  // List sent & received cosmetic gifts for the signed-in account
+  app.get(
+    '/api/v1/account/gifts',
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const gifts = await listAccountCosmeticGifts(
+          db,
+          req.mapleSession!.userId,
+          req.mapleSession!.account.linkedMinecraft?.minecraftUuid ?? null,
+        );
+        res.json({gifts});
+      } catch (error) {
+        console.error('Account gifts list error:', error);
+        res.status(500).json({error: 'Unable to load gift history.'});
+      }
+    },
+  );
+
   // Staff Panel website sections & features management
   app.get(
     '/api/v1/staff/features',
@@ -932,10 +1032,22 @@ export function registerCosmeticsRoutes(
             category: body.category,
             description: typeof body.description === 'string' ? body.description : '',
             priceShards: Number(body.priceShards ?? 0),
+            originalPriceShards:
+              body.originalPriceShards === null ||
+              body.originalPriceShards === undefined ||
+              body.originalPriceShards === ''
+                ? null
+                : Number(body.originalPriceShards),
             priceUsdCents:
               body.priceUsdCents === null || body.priceUsdCents === undefined || body.priceUsdCents === ''
                 ? null
                 : Number(body.priceUsdCents),
+            originalPriceUsdCents:
+              body.originalPriceUsdCents === null ||
+              body.originalPriceUsdCents === undefined ||
+              body.originalPriceUsdCents === ''
+                ? null
+                : Number(body.originalPriceUsdCents),
             bbmodel: body.bbmodel ?? body.bbmodelJson,
             bbmodelFilename:
               typeof body.bbmodelFilename === 'string' ? body.bbmodelFilename : 'model.bbmodel',
@@ -1001,12 +1113,28 @@ export function registerCosmeticsRoutes(
             ...(body.category !== undefined ? {category: body.category} : {}),
             ...(typeof body.description === 'string' ? {description: body.description} : {}),
             ...(body.priceShards !== undefined ? {priceShards: Number(body.priceShards)} : {}),
+            ...(body.originalPriceShards !== undefined
+              ? {
+                  originalPriceShards:
+                    body.originalPriceShards === null || body.originalPriceShards === ''
+                      ? null
+                      : Number(body.originalPriceShards),
+                }
+              : {}),
             ...(body.priceUsdCents !== undefined
               ? {
                   priceUsdCents:
                     body.priceUsdCents === null || body.priceUsdCents === ''
                       ? null
                       : Number(body.priceUsdCents),
+                }
+              : {}),
+            ...(body.originalPriceUsdCents !== undefined
+              ? {
+                  originalPriceUsdCents:
+                    body.originalPriceUsdCents === null || body.originalPriceUsdCents === ''
+                      ? null
+                      : Number(body.originalPriceUsdCents),
                 }
               : {}),
             ...(body.bbmodel !== undefined || body.bbmodelJson !== undefined

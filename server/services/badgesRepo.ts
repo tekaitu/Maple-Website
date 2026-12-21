@@ -1276,11 +1276,18 @@ export async function getPublicPlayerProfile(
         textureUrl: resolveOwnedCosmeticTextureUrl(c.texture_url, assetMeta),
         ...(assetMeta
           ? {
+              previewUrl: assetMeta.previewUrl,
+              thumbnailUrl: assetMeta.thumbnailUrl,
               modelFormat: assetMeta.modelFormat,
               assetVersion: assetMeta.assetVersion,
               modelUrl: assetMeta.modelUrl,
               modelSha256: assetMeta.modelSha256,
               textureSha256: assetMeta.textureSha256,
+              isAnimated: assetMeta.isAnimated,
+              animationSpriteUrl: assetMeta.animationSpriteUrl,
+              animationSpriteSha256: assetMeta.animationSpriteSha256,
+              animationMetadata: assetMeta.animationMetadata,
+              storageBackend: assetMeta.storageBackend,
             }
           : {}),
       };

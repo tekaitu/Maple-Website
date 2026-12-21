@@ -1555,6 +1555,68 @@ export function registerStaffAndSupportRoutes(
 
   // Unified Entitlements Admin Endpoints (isolates admin grants from paid Tebex entitlements)
   app.get(
+    '/api/v1/staff/entitlements/lookup',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const rawQuery = typeof req.query.query === 'string' ? req.query.query.trim() : '';
+        if (rawQuery.length < 2) {
+          res.status(400).json({error: 'Enter at least 2 characters to search a player.'});
+          return;
+        }
+        const compact = rawQuery.replace(/-/g, '').toLowerCase();
+        const isUuid = /^[0-9a-f]{32}$/.test(compact);
+        const lower = rawQuery.toLowerCase();
+
+        const row = await db.queryOne<{
+          minecraft_uuid: string;
+          current_username: string | null;
+          handle: string | null;
+        }>(
+          isUuid
+            ? `SELECT lmi.minecraft_uuid, lmi.current_username, u.handle
+               FROM linked_minecraft_identities lmi
+               JOIN maple_users u ON u.id = lmi.user_id
+               WHERE lmi.minecraft_uuid = $1 LIMIT 1`
+            : `SELECT lmi.minecraft_uuid, lmi.current_username, u.handle
+               FROM linked_minecraft_identities lmi
+               JOIN maple_users u ON u.id = lmi.user_id
+               WHERE LOWER(lmi.current_username) = $1 OR LOWER(u.handle) = $1 OR LOWER(u.primary_email) = $1
+               LIMIT 1`,
+          [isUuid ? compact : lower],
+        );
+
+        let mcUuid = row?.minecraft_uuid ?? '';
+        let username = row?.current_username ?? row?.handle ?? '';
+        if (!mcUuid) {
+          const ent = await db.queryOne<{minecraft_uuid: string; current_username: string | null}>(
+            isUuid
+              ? `SELECT minecraft_uuid, current_username FROM minecraft_entitlements WHERE minecraft_uuid = $1 LIMIT 1`
+              : `SELECT minecraft_uuid, current_username FROM minecraft_entitlements WHERE LOWER(current_username) = $1 LIMIT 1`,
+            [isUuid ? compact : lower],
+          );
+          if (!ent) {
+            res.status(404).json({error: 'Player not found.'});
+            return;
+          }
+          mcUuid = ent.minecraft_uuid;
+          username = ent.current_username ?? mcUuid.slice(0, 12);
+        }
+
+        const summary = await getPlayerEntitlementSummary(db, mcUuid);
+        res.json({
+          player: {minecraftUuid: mcUuid, username: username || mcUuid.slice(0, 12), handle: row?.handle ?? null},
+          summary,
+        });
+      } catch (error) {
+        console.error('Staff entitlement lookup error:', error);
+        res.status(500).json({error: 'Unable to look up player entitlements.'});
+      }
+    },
+  );
+
+  app.get(
     ['/api/v1/staff/entitlements/:uuid', '/api/v1/staff/entitlements/player/:uuid'],
     requireSession,
     requireStaff,
@@ -1597,15 +1659,19 @@ export function registerStaffAndSupportRoutes(
           'creator_perk',
           'partner_perk',
         ];
-        const mcUuid = typeof body.minecraftUuid === 'string' ? body.minecraftUuid : '';
+        const mcUuid = typeof body.minecraftUuid === 'string' ? body.minecraftUuid.trim() : '';
         const entType =
           typeof body.entitlementType === 'string' &&
           allowedTypes.includes(body.entitlementType as EntitlementType)
             ? (body.entitlementType as EntitlementType)
             : null;
-        const itemKey = typeof body.itemKey === 'string' ? body.itemKey.trim() : '';
+        const itemKeyRaw = typeof body.itemKey === 'string' ? body.itemKey.trim() : '';
+        const reasonText =
+          typeof body.reason === 'string' && body.reason.trim()
+            ? body.reason.trim().slice(0, 300)
+            : 'Free staff entitlement grant';
 
-        if (!mcUuid.trim() || !entType || !itemKey) {
+        if (!mcUuid || !entType || !itemKeyRaw) {
           res.status(400).json({
             error: 'minecraftUuid, valid entitlementType, and itemKey are required.',
             code: 'VALIDATION_ERROR',
@@ -1614,11 +1680,90 @@ export function registerStaffAndSupportRoutes(
           return;
         }
 
-        const grant = await db.transaction((tx) =>
-          grantEntitlement(tx, {
-            minecraftUuid: mcUuid,
+        const normMcUuid = mcUuid.replace(/-/g, '').toLowerCase();
+        if (!/^[0-9a-f]{32}$/.test(normMcUuid)) {
+          res.status(400).json({
+            error: 'Invalid canonical Minecraft UUID.',
+            code: 'INVALID_UUID',
+            status: 400,
+          });
+          return;
+        }
+
+        let resolvedItemKey = itemKeyRaw;
+        let resolvedItemLabel = itemKeyRaw;
+        if (entType === 'cosmetic') {
+          const cat = await db.queryOne<{id: string; name: string}>(
+            `SELECT id, name FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
+            [itemKeyRaw],
+          );
+          if (!cat) {
+            res.status(404).json({
+              error: `Cosmetic "${itemKeyRaw}" was not found in the catalog.`,
+              code: 'ITEM_NOT_FOUND',
+              status: 404,
+            });
+            return;
+          }
+          resolvedItemKey = cat.id;
+          resolvedItemLabel = cat.name;
+        } else if (entType === 'cosmetic_bundle') {
+          const bnd = await db.queryOne<{id: string; name: string}>(
+            `SELECT id, name FROM cosmetic_bundles WHERE id = $1 LIMIT 1`,
+            [itemKeyRaw],
+          );
+          if (!bnd) {
+            res.status(404).json({
+              error: `Cosmetic bundle "${itemKeyRaw}" was not found.`,
+              code: 'ITEM_NOT_FOUND',
+              status: 404,
+            });
+            return;
+          }
+          resolvedItemKey = bnd.id;
+          resolvedItemLabel = bnd.name;
+        } else if (entType === 'badge') {
+          const bdg = await db.queryOne<{id: string; name: string}>(
+            `SELECT id, name FROM maple_badge_catalog WHERE id = $1 LIMIT 1`,
+            [itemKeyRaw],
+          );
+          if (!bdg) {
+            res.status(404).json({
+              error: `Badge "${itemKeyRaw}" was not found.`,
+              code: 'ITEM_NOT_FOUND',
+              status: 404,
+            });
+            return;
+          }
+          resolvedItemKey = bdg.id;
+          resolvedItemLabel = bdg.name;
+        }
+
+        const nowIso = new Date().toISOString();
+        const grantResult = await db.transaction(async (tx) => {
+          const dup = await tx.queryOne<{id: string}>(
+            `SELECT id FROM minecraft_entitlement_grants
+             WHERE minecraft_uuid = $1
+               AND entitlement_type = $2
+               AND item_key = $3
+               AND source = 'admin_grant'
+               AND status = 'active'
+             LIMIT 1`,
+            [normMcUuid, entType, resolvedItemKey],
+          );
+          if (dup) {
+            return {
+              ok: false as const,
+              status: 409,
+              code: 'DUPLICATE_GRANT',
+              error: `An active free staff grant already exists for ${resolvedItemLabel} on this player.`,
+            };
+          }
+
+          const grant = await grantEntitlement(tx, {
+            minecraftUuid: normMcUuid,
             entitlementType: entType,
-            itemKey,
+            itemKey: resolvedItemKey,
             source: 'admin_grant',
             grantedByUserId: req.mapleSession!.userId,
             expiresAtIso:
@@ -1626,13 +1771,44 @@ export function registerStaffAndSupportRoutes(
                 ? body.expiresAtIso.trim()
                 : null,
             metadata: {
-              reason: typeof body.reason === 'string' ? body.reason.trim() : null,
+              reason: reasonText,
               grantedByHandle: req.mapleSession!.account.handle,
+              itemLabel: resolvedItemLabel,
             },
-          }),
-        );
-        const summary = await getPlayerEntitlementSummary(db, grant.minecraftUuid);
-        res.status(201).json({entitlement: grant, summary});
+            nowIso,
+          });
+
+          await tx.execute(
+            `INSERT INTO admin_audit_logs (
+               id, actor_user_id, actor_handle, target_user_id, target_handle,
+               action_type, previous_balance, amount_removed, new_balance, reason, created_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, 0, 0, 0, $7, $8)`,
+            [
+              `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+              req.mapleSession!.userId,
+              req.mapleSession!.account.handle,
+              normMcUuid,
+              resolvedItemLabel,
+              `grant_${entType}`,
+              `${reasonText} (grantId=${grant.id}, item=${resolvedItemKey})`,
+              nowIso,
+            ],
+          );
+
+          return {ok: true as const, grant};
+        });
+
+        if (!grantResult.ok) {
+          res.status(grantResult.status).json({
+            error: grantResult.error,
+            code: grantResult.code,
+            status: grantResult.status,
+          });
+          return;
+        }
+
+        const summary = await getPlayerEntitlementSummary(db, grantResult.grant.minecraftUuid);
+        res.status(201).json({entitlement: grantResult.grant, summary});
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unable to grant entitlement.';
         res.status(400).json({error: msg, code: 'GRANT_FAILED', status: 400});
@@ -1649,14 +1825,38 @@ export function registerStaffAndSupportRoutes(
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as {reason?: unknown};
-        const result = await db.transaction((tx) =>
-          revokeEntitlementById(tx, {
+        const reasonText =
+          typeof body.reason === 'string' && body.reason.trim()
+            ? body.reason.trim().slice(0, 300)
+            : 'Revoked by administrator';
+        const nowIso = new Date().toISOString();
+        const result = await db.transaction(async (tx) => {
+          const rev = await revokeEntitlementById(tx, {
             grantId: paramStr(req.params.grantId),
             revokedByUserId: req.mapleSession!.userId,
-            reason: typeof body.reason === 'string' ? body.reason : undefined,
+            reason: reasonText,
             allowPaidRevoke: false,
-          }),
-        );
+            nowIso,
+          });
+          if (!rev.ok) return rev;
+          await tx.execute(
+            `INSERT INTO admin_audit_logs (
+               id, actor_user_id, actor_handle, target_user_id, target_handle,
+               action_type, previous_balance, amount_removed, new_balance, reason, created_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, 0, 0, 0, $7, $8)`,
+            [
+              `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+              req.mapleSession!.userId,
+              req.mapleSession!.account.handle,
+              rev.entitlement.minecraftUuid,
+              rev.entitlement.itemKey,
+              `revoke_${rev.entitlement.entitlementType}`,
+              `${reasonText} (grantId=${rev.entitlement.id})`,
+              nowIso,
+            ],
+          );
+          return rev;
+        });
         if (!result.ok) {
           res.status(result.status).json({
             error: result.error,

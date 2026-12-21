@@ -1027,6 +1027,14 @@ MIGRATION_REGISTRY.push(
       await ensureR2CosmeticAssetMetadataSchema(tx);
     },
   },
+  {
+    version: '0029',
+    name: 'cosmetic_discounts_and_gifting',
+    transactional: false,
+    run: async (tx) => {
+      await ensureCosmeticDiscountsAndGiftingSchema(tx);
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -4513,6 +4521,50 @@ async function ensureR2CosmeticAssetMetadataSchema(exec: SqlExecutor): Promise<v
   await exec.execute(
     `CREATE INDEX IF NOT EXISTS idx_store_cosmetic_catalog_storage
      ON store_cosmetic_catalog(storage_backend, is_published, is_archived)`,
+  );
+}
+
+async function ensureCosmeticDiscountsAndGiftingSchema(exec: SqlExecutor): Promise<void> {
+  if (!(await tableExists(exec, 'store_cosmetic_catalog'))) {
+    await ensureStoreCosmeticsAndFeatureFlagsSchema(exec);
+  }
+  await ensureTableColumns(exec, 'store_cosmetic_catalog', [
+    {name: 'original_price_shards', ddl: `original_price_shards INTEGER`},
+    {name: 'original_price_usd_cents', ddl: `original_price_usd_cents INTEGER`},
+  ]);
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS cosmetic_gift_records (
+      id TEXT PRIMARY KEY,
+      idempotency_key TEXT,
+      sender_user_id TEXT NOT NULL,
+      sender_minecraft_uuid TEXT NOT NULL,
+      sender_username TEXT NOT NULL,
+      recipient_user_id TEXT,
+      recipient_minecraft_uuid TEXT NOT NULL,
+      recipient_username TEXT NOT NULL,
+      cosmetic_id TEXT NOT NULL,
+      cosmetic_name TEXT NOT NULL,
+      price_shards INTEGER NOT NULL,
+      message TEXT,
+      ledger_id TEXT,
+      entitlement_grant_id TEXT,
+      status TEXT NOT NULL DEFAULT 'delivered' CHECK (status IN ('delivered', 'failed', 'refunded')),
+      created_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_cosmetic_gifts_sender_idem
+     ON cosmetic_gift_records(sender_user_id, idempotency_key)
+     WHERE idempotency_key IS NOT NULL`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_cosmetic_gifts_sender
+     ON cosmetic_gift_records(sender_user_id, created_at DESC)`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_cosmetic_gifts_recipient_uuid
+     ON cosmetic_gift_records(recipient_minecraft_uuid, created_at DESC)`,
   );
 }
 

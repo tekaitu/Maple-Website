@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type {MapleDatabase} from '../db/client.ts';
 import {
+  computeCosmeticDiscountPercent,
   inspectBbmodelCompatibilityWarnings,
   normalizeCosmeticCategory,
   parseAndValidateBbmodel,
@@ -50,7 +51,9 @@ interface StoreCosmeticRow extends StoredAssetMetadataRow, Record<string, unknow
   category: string;
   description: string;
   price_shards: number;
+  original_price_shards?: number | null;
   price_usd_cents: number | null;
+  original_price_usd_cents?: number | null;
   bbmodel_json: string;
   bbmodel_filename: string;
   cube_count: number;
@@ -160,10 +163,33 @@ function mapCosmeticRow(row: StoreCosmeticRow, assetBaseUrl = ''): StoreCosmetic
       category: normalizeCosmeticCategory(row.category),
       description: row.description,
       priceShards: Math.max(0, Math.round(Number(row.price_shards ?? 0))),
+      originalPriceShards:
+        row.original_price_shards === null || row.original_price_shards === undefined
+          ? null
+          : Math.max(0, Math.round(Number(row.original_price_shards))),
       priceUsdCents:
         row.price_usd_cents === null || row.price_usd_cents === undefined
           ? null
           : Math.max(0, Math.round(Number(row.price_usd_cents))),
+      originalPriceUsdCents:
+        row.original_price_usd_cents === null || row.original_price_usd_cents === undefined
+          ? null
+          : Math.max(0, Math.round(Number(row.original_price_usd_cents))),
+      discountPercent: computeCosmeticDiscountPercent({
+        priceUsdCents:
+          row.price_usd_cents === null || row.price_usd_cents === undefined
+            ? null
+            : Math.max(0, Math.round(Number(row.price_usd_cents))),
+        originalPriceUsdCents:
+          row.original_price_usd_cents === null || row.original_price_usd_cents === undefined
+            ? null
+            : Math.max(0, Math.round(Number(row.original_price_usd_cents))),
+        priceShards: Math.max(0, Math.round(Number(row.price_shards ?? 0))),
+        originalPriceShards:
+          row.original_price_shards === null || row.original_price_shards === undefined
+            ? null
+            : Math.max(0, Math.round(Number(row.original_price_shards))),
+      }),
       bbmodel: parsed.model,
       bbmodelFilename: row.bbmodel_filename,
       cubeCount: Number(row.cube_count ?? parsed.summary.cubeCount),
@@ -254,7 +280,9 @@ export async function listStoreCosmeticSummaries(
       category: string;
       description: string;
       price_shards: number;
+      original_price_shards?: number | null;
       price_usd_cents: number | null;
+      original_price_usd_cents?: number | null;
       bbmodel_filename: string;
       cube_count: number;
       texture_count: number;
@@ -272,7 +300,8 @@ export async function listStoreCosmeticSummaries(
 
   try {
     lightRows = await db.queryAll<LightSummaryRow>(
-      `SELECT id, slug, name, category, description, price_shards, price_usd_cents,
+      `SELECT id, slug, name, category, description, price_shards, original_price_shards,
+              price_usd_cents, original_price_usd_cents,
               bbmodel_filename, cube_count, texture_count, compatibility,
               compatibility_warnings_json, tebex_package_id, is_published, is_archived,
               archived_at, sort_order, created_at, updated_at,
@@ -316,10 +345,33 @@ export async function listStoreCosmeticSummaries(
       category: normalizeCosmeticCategory(row.category),
       description: row.description,
       priceShards: Math.max(0, Math.round(Number(row.price_shards ?? 0))),
+      originalPriceShards:
+        row.original_price_shards === null || row.original_price_shards === undefined
+          ? null
+          : Math.max(0, Math.round(Number(row.original_price_shards))),
       priceUsdCents:
         row.price_usd_cents === null || row.price_usd_cents === undefined
           ? null
           : Math.max(0, Math.round(Number(row.price_usd_cents))),
+      originalPriceUsdCents:
+        row.original_price_usd_cents === null || row.original_price_usd_cents === undefined
+          ? null
+          : Math.max(0, Math.round(Number(row.original_price_usd_cents))),
+      discountPercent: computeCosmeticDiscountPercent({
+        priceUsdCents:
+          row.price_usd_cents === null || row.price_usd_cents === undefined
+            ? null
+            : Math.max(0, Math.round(Number(row.price_usd_cents))),
+        originalPriceUsdCents:
+          row.original_price_usd_cents === null || row.original_price_usd_cents === undefined
+            ? null
+            : Math.max(0, Math.round(Number(row.original_price_usd_cents))),
+        priceShards: Math.max(0, Math.round(Number(row.price_shards ?? 0))),
+        originalPriceShards:
+          row.original_price_shards === null || row.original_price_shards === undefined
+            ? null
+            : Math.max(0, Math.round(Number(row.original_price_shards))),
+      }),
       bbmodelFilename: row.bbmodel_filename,
       cubeCount: Number(row.cube_count ?? 0),
       textureCount: Number(row.texture_count ?? 0),
@@ -674,7 +726,9 @@ export async function createStoreCosmetic(
     category: unknown;
     description: string;
     priceShards: number;
+    originalPriceShards?: number | null;
     priceUsdCents: number | null;
+    originalPriceUsdCents?: number | null;
     bbmodel?: unknown;
     bbmodelFilename?: string;
     capeImageData?: string | null;
@@ -713,6 +767,28 @@ export async function createStoreCosmetic(
       return {ok: false, status: 400, error: 'Optional USD price in cents must be valid and non-negative.'};
     }
     priceUsdCents = Math.round(input.priceUsdCents);
+  }
+  let originalPriceShards: number | null = null;
+  if (input.originalPriceShards !== null && input.originalPriceShards !== undefined) {
+    if (
+      !Number.isFinite(input.originalPriceShards) ||
+      input.originalPriceShards < 0 ||
+      input.originalPriceShards > 10_000_000
+    ) {
+      return {ok: false, status: 400, error: "Original Maple Leaf's price must be non-negative."};
+    }
+    originalPriceShards = Math.round(input.originalPriceShards);
+  }
+  let originalPriceUsdCents: number | null = null;
+  if (input.originalPriceUsdCents !== null && input.originalPriceUsdCents !== undefined) {
+    if (
+      !Number.isFinite(input.originalPriceUsdCents) ||
+      input.originalPriceUsdCents < 0 ||
+      input.originalPriceUsdCents > 10_000_000
+    ) {
+      return {ok: false, status: 400, error: 'Original USD price in cents must be non-negative.'};
+    }
+    originalPriceUsdCents = Math.round(input.originalPriceUsdCents);
   }
 
   const category: CosmeticCategory = normalizeCosmeticCategory(input.category);
@@ -869,6 +945,15 @@ export async function createStoreCosmetic(
         ],
       );
 
+      if (originalPriceShards !== null || originalPriceUsdCents !== null) {
+        await tx.execute(
+          `UPDATE store_cosmetic_catalog
+           SET original_price_shards = $1, original_price_usd_cents = $2
+           WHERE id = $3`,
+          [originalPriceShards, originalPriceUsdCents, id],
+        );
+      }
+
       await persistR2MetadataColumns(tx, id, uploadedAssets);
 
       await tx.execute(
@@ -923,7 +1008,9 @@ export async function updateStoreCosmetic(
     category?: unknown;
     description?: string;
     priceShards?: number;
+    originalPriceShards?: number | null;
     priceUsdCents?: number | null;
+    originalPriceUsdCents?: number | null;
     bbmodel?: unknown;
     bbmodelFilename?: string;
     capeImageData?: string | null;
@@ -987,6 +1074,36 @@ export async function updateStoreCosmetic(
       return {ok: false, status: 400, error: 'Optional USD price must be non-negative.'};
     } else {
       nextPriceUsdCents = Math.round(patch.priceUsdCents);
+    }
+  }
+
+  let nextOriginalPriceShards: number | null = existing.originalPriceShards ?? null;
+  if (patch.originalPriceShards !== undefined) {
+    if (patch.originalPriceShards === null) {
+      nextOriginalPriceShards = null;
+    } else if (
+      !Number.isFinite(patch.originalPriceShards) ||
+      patch.originalPriceShards < 0 ||
+      patch.originalPriceShards > 10_000_000
+    ) {
+      return {ok: false, status: 400, error: "Original Maple Leaf's price must be non-negative."};
+    } else {
+      nextOriginalPriceShards = Math.round(patch.originalPriceShards);
+    }
+  }
+
+  let nextOriginalPriceUsdCents: number | null = existing.originalPriceUsdCents ?? null;
+  if (patch.originalPriceUsdCents !== undefined) {
+    if (patch.originalPriceUsdCents === null) {
+      nextOriginalPriceUsdCents = null;
+    } else if (
+      !Number.isFinite(patch.originalPriceUsdCents) ||
+      patch.originalPriceUsdCents < 0 ||
+      patch.originalPriceUsdCents > 10_000_000
+    ) {
+      return {ok: false, status: 400, error: 'Original USD price must be non-negative.'};
+    } else {
+      nextOriginalPriceUsdCents = Math.round(patch.originalPriceUsdCents);
     }
   }
 
@@ -1190,6 +1307,15 @@ export async function updateStoreCosmetic(
 
       if (uploadedAssets) {
         await persistR2MetadataColumns(tx, existing.id, uploadedAssets);
+      }
+
+      if (patch.originalPriceShards !== undefined || patch.originalPriceUsdCents !== undefined) {
+        await tx.execute(
+          `UPDATE store_cosmetic_catalog
+           SET original_price_shards = $1, original_price_usd_cents = $2
+           WHERE id = $3`,
+          [nextOriginalPriceShards, nextOriginalPriceUsdCents, existing.id],
+        );
       }
 
       await tx.execute(
@@ -1446,6 +1572,13 @@ export async function purchaseStoreCosmeticWithShards(
   if (!cosmetic) {
     return {ok: false, status: 404, error: 'Cosmetic not found or unavailable.'};
   }
+  if (!Number.isFinite(cosmetic.priceShards) || cosmetic.priceShards <= 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: "This cosmetic is not available for Maple Leaf's purchase.",
+    };
+  }
 
   const normalizedUuid = normalizeMinecraftUuid(account.linkedMinecraft.minecraftUuid);
   const lockClause = db.dialect === 'postgres' ? ' FOR UPDATE' : '';
@@ -1692,6 +1825,455 @@ export async function purchaseCosmeticBundleWithShards(
       cosmeticIds: bundle.cosmeticIds,
       newBalance,
       message: `${bundle.name} (${bundle.cosmeticIds.length} cosmetics) unlocked and synced!`,
+    };
+  });
+}
+
+export interface GiftRecipientLookupResult {
+  minecraftUuid: string;
+  username: string;
+  mapleHandle: string | null;
+  skinUrl: string;
+  alreadyOwnsCosmetic: boolean;
+  isSelf: boolean;
+}
+
+export interface CosmeticGiftRecordDto {
+  giftId: string;
+  direction: 'sent' | 'received';
+  cosmeticId: string;
+  cosmeticName: string;
+  priceShards: number;
+  counterpartyUsername: string;
+  counterpartyUuid: string;
+  message: string | null;
+  status: 'delivered' | 'failed' | 'refunded';
+  createdAtIso: string;
+}
+
+export async function lookupGiftRecipient(
+  db: MapleDatabase,
+  params: {
+    query: string;
+    senderUserId: string;
+    senderMinecraftUuid?: string | null;
+    cosmeticId?: string | null;
+  },
+): Promise<{ok: true; recipient: GiftRecipientLookupResult} | {ok: false; status: number; error: string}> {
+  const raw = params.query.trim();
+  if (raw.length < 2 || raw.length > 64) {
+    return {ok: false, status: 400, error: 'Enter a valid Minecraft username, UUID, or Maple handle.'};
+  }
+  const cleanLower = raw.toLowerCase();
+  const compactUuid = normalizeMinecraftUuid(raw);
+  const isUuid = /^[0-9a-f]{32}$/.test(compactUuid);
+
+  const row = await db.queryOne<{
+    minecraft_uuid: string;
+    current_username: string | null;
+    skin_url: string | null;
+    user_id: string | null;
+    handle: string | null;
+  }>(
+    isUuid
+      ? `SELECT lmi.minecraft_uuid, lmi.current_username, lmi.skin_url, u.id AS user_id, u.handle
+         FROM linked_minecraft_identities lmi
+         JOIN maple_users u ON u.id = lmi.user_id
+         WHERE lmi.minecraft_uuid = $1 AND lmi.ownership_verified = 1 AND u.account_status = 'active'
+         LIMIT 1`
+      : `SELECT lmi.minecraft_uuid, lmi.current_username, lmi.skin_url, u.id AS user_id, u.handle
+         FROM linked_minecraft_identities lmi
+         JOIN maple_users u ON u.id = lmi.user_id
+         WHERE (LOWER(lmi.current_username) = $1 OR LOWER(u.handle) = $1)
+           AND lmi.ownership_verified = 1
+           AND u.account_status = 'active'
+         LIMIT 1`,
+    [isUuid ? compactUuid : cleanLower],
+  );
+
+  // Also support verified players recorded in minecraft_entitlements (e.g., launcher-only users)
+  let targetUuid = row?.minecraft_uuid ? normalizeMinecraftUuid(row.minecraft_uuid) : '';
+  let targetUsername = row?.current_username || row?.handle || '';
+  let targetSkinUrl = row?.skin_url || null;
+  let targetUserId: string | null = row?.user_id ?? null;
+  let targetHandle: string | null = row?.handle ?? null;
+
+  if (!targetUuid) {
+    const entRow = await db.queryOne<{
+      minecraft_uuid: string;
+      current_username: string | null;
+      skin_url: string | null;
+    }>(
+      isUuid
+        ? `SELECT minecraft_uuid, current_username, skin_url FROM minecraft_entitlements WHERE minecraft_uuid = $1 LIMIT 1`
+        : `SELECT minecraft_uuid, current_username, skin_url FROM minecraft_entitlements WHERE LOWER(current_username) = $1 LIMIT 1`,
+      [isUuid ? compactUuid : cleanLower],
+    );
+    if (!entRow) {
+      return {
+        ok: false,
+        status: 404,
+        error: 'No verified Maple player found for that Minecraft username, UUID, or handle.',
+      };
+    }
+    targetUuid = normalizeMinecraftUuid(entRow.minecraft_uuid);
+    targetUsername = entRow.current_username || targetUuid.slice(0, 12);
+    targetSkinUrl = entRow.skin_url ?? null;
+  }
+
+  const senderUuidNorm = params.senderMinecraftUuid ? normalizeMinecraftUuid(params.senderMinecraftUuid) : '';
+  const isSelf =
+    (targetUserId !== null && targetUserId === params.senderUserId) ||
+    Boolean(senderUuidNorm && targetUuid === senderUuidNorm);
+
+  let alreadyOwnsCosmetic = false;
+  if (params.cosmeticId?.trim()) {
+    const key = params.cosmeticId.trim();
+    const cat = await db.queryOne<{id: string; slug: string}>(
+      `SELECT id, slug FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
+      [key],
+    );
+    const owned = await db.queryOne<{id: string}>(
+      `SELECT id FROM minecraft_owned_cosmetics
+       WHERE minecraft_uuid = $1
+         AND (cosmetic_id = $2 OR cosmetic_id = $3)
+         AND status = 'active'
+       LIMIT 1`,
+      [targetUuid, cat?.id ?? key, cat?.slug ?? key],
+    );
+    alreadyOwnsCosmetic = Boolean(owned);
+  }
+
+  return {
+    ok: true,
+    recipient: {
+      minecraftUuid: targetUuid,
+      username: targetUsername || targetUuid.slice(0, 12),
+      mapleHandle: targetHandle,
+      skinUrl: targetSkinUrl || `https://mc-heads.net/avatar/${encodeURIComponent(targetUuid)}/64`,
+      alreadyOwnsCosmetic,
+      isSelf,
+    },
+  };
+}
+
+export async function giftStoreCosmeticWithShards(
+  db: MapleDatabase,
+  sender: AccountView,
+  params: {
+    cosmeticIdOrSlug: string;
+    recipientQuery: string;
+    message?: string | null;
+    idempotencyKey?: string | null;
+    assetBaseUrl?: string;
+  },
+): Promise<
+  | {
+      ok: true;
+      gift: CosmeticGiftRecordDto;
+      duplicate?: boolean;
+      newSenderBalance: number;
+      message: string;
+    }
+  | {ok: false; status: number; code: string; error: string}
+> {
+  if (
+    !sender.linkedMinecraft?.minecraftUuid ||
+    !sender.linkedMinecraft.ownershipVerifiedViaMicrosoft
+  ) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'MINECRAFT_LINK_REQUIRED',
+      error: "Link and verify your Minecraft: Java Edition account via Microsoft before gifting cosmetics.",
+    };
+  }
+
+  const cosmetic = await getStoreCosmeticById(db, params.cosmeticIdOrSlug, {
+    includeUnpublished: false,
+    includeArchived: false,
+    assetBaseUrl: params.assetBaseUrl ?? '',
+  });
+  if (!cosmetic) {
+    return {ok: false, status: 404, code: 'COSMETIC_NOT_FOUND', error: 'Cosmetic not found or unavailable.'};
+  }
+  if (!Number.isFinite(cosmetic.priceShards) || cosmetic.priceShards <= 0) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'NOT_GIFTABLE_WITH_SHARDS',
+      error: "This cosmetic cannot be gifted with Maple Leaf's.",
+    };
+  }
+
+  const cleanIdemKey =
+    typeof params.idempotencyKey === 'string' && params.idempotencyKey.trim().length >= 8
+      ? params.idempotencyKey.trim().slice(0, 96)
+      : null;
+
+  const senderMcUuid = normalizeMinecraftUuid(sender.linkedMinecraft.minecraftUuid);
+  const senderUsername = sender.linkedMinecraft.currentUsername || sender.handle;
+  const cleanMessage = (params.message ?? '').trim().slice(0, 200) || null;
+  const lockClause = db.dialect === 'postgres' ? ' FOR UPDATE' : '';
+
+  const lookup = await lookupGiftRecipient(db, {
+    query: params.recipientQuery,
+    senderUserId: sender.id,
+    senderMinecraftUuid: senderMcUuid,
+    cosmeticId: cosmetic.id,
+  });
+  if (!lookup.ok) {
+    return {ok: false, status: lookup.status, code: 'RECIPIENT_NOT_FOUND', error: lookup.error};
+  }
+  if (lookup.recipient.isSelf) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'SELF_GIFT_NOT_ALLOWED',
+      error: 'You cannot gift a cosmetic to your own account. Use Unlock instead.',
+    };
+  }
+
+  const recipientUuid = lookup.recipient.minecraftUuid;
+  const recipientUsername = lookup.recipient.username;
+
+  // Lookup optional linked Maple user ID for recipient history display
+  const recipientLink = await db.queryOne<{user_id: string}>(
+    `SELECT user_id FROM linked_minecraft_identities WHERE minecraft_uuid = $1 AND ownership_verified = 1 LIMIT 1`,
+    [recipientUuid],
+  );
+  const recipientUserId = recipientLink?.user_id ?? null;
+
+  return db.transaction(async (tx) => {
+    if (cleanIdemKey) {
+      const existingGift = await tx.queryOne<{
+        id: string;
+        cosmetic_id: string;
+        cosmetic_name: string;
+        price_shards: number;
+        recipient_username: string;
+        recipient_minecraft_uuid: string;
+        message: string | null;
+        status: 'delivered' | 'failed' | 'refunded';
+        created_at: string;
+      }>(
+        `SELECT id, cosmetic_id, cosmetic_name, price_shards, recipient_username,
+                recipient_minecraft_uuid, message, status, created_at
+         FROM cosmetic_gift_records
+         WHERE sender_user_id = $1 AND idempotency_key = $2
+         LIMIT 1`,
+        [sender.id, cleanIdemKey],
+      );
+      if (existingGift) {
+        const balRow = await tx.queryOne<{shards_balance: number}>(
+          `SELECT shards_balance FROM minecraft_entitlements WHERE minecraft_uuid = $1`,
+          [senderMcUuid],
+        );
+        return {
+          ok: true as const,
+          duplicate: true,
+          newSenderBalance: Math.max(0, Number(balRow?.shards_balance ?? 0)),
+          gift: {
+            giftId: existingGift.id,
+            direction: 'sent',
+            cosmeticId: existingGift.cosmetic_id,
+            cosmeticName: existingGift.cosmetic_name,
+            priceShards: Number(existingGift.price_shards),
+            counterpartyUsername: existingGift.recipient_username,
+            counterpartyUuid: existingGift.recipient_minecraft_uuid,
+            message: existingGift.message,
+            status: existingGift.status,
+            createdAtIso: existingGift.created_at,
+          },
+          message: `Gift already delivered to ${existingGift.recipient_username}.`,
+        };
+      }
+    }
+
+    await ensureMinecraftEntitlementRow(tx, {
+      minecraftUuid: senderMcUuid,
+      username: senderUsername,
+      skinUrl: sender.linkedMinecraft?.skinPreviewUrl,
+      skinVariant: sender.linkedMinecraft?.skinVariant,
+    });
+    await ensureMinecraftEntitlementRow(tx, {
+      minecraftUuid: recipientUuid,
+      username: recipientUsername,
+    });
+
+    const recipientOwned = await tx.queryOne<{id: string}>(
+      `SELECT id FROM minecraft_owned_cosmetics
+       WHERE minecraft_uuid = $1
+         AND (cosmetic_id = $2 OR cosmetic_id = $3)
+         AND status = 'active'
+       LIMIT 1`,
+      [recipientUuid, cosmetic.id, cosmetic.slug],
+    );
+    if (recipientOwned) {
+      return {
+        ok: false as const,
+        status: 409,
+        code: 'RECIPIENT_ALREADY_OWNS',
+        error: `${recipientUsername} already owns ${cosmetic.name}.`,
+      };
+    }
+
+    const senderEnt = await tx.queryOne<{shards_balance: number}>(
+      `SELECT shards_balance FROM minecraft_entitlements WHERE minecraft_uuid = $1${lockClause}`,
+      [senderMcUuid],
+    );
+    const currentBalance = Math.max(0, Number(senderEnt?.shards_balance ?? 0));
+    if (currentBalance < cosmetic.priceShards) {
+      return {
+        ok: false as const,
+        status: 400,
+        code: 'INSUFFICIENT_BALANCE',
+        error: `You need ${cosmetic.priceShards.toLocaleString()} Maple Leaf's to gift ${cosmetic.name} (current balance: ${currentBalance.toLocaleString()}).`,
+      };
+    }
+
+    const newSenderBalance = currentBalance - cosmetic.priceShards;
+    const nowIso = new Date().toISOString();
+    const giftId = `gift_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`;
+    const ledgerId = `mcled_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`;
+    const grantId = `ent_gift_${giftId}`;
+
+    await tx.execute(
+      `UPDATE minecraft_entitlements SET shards_balance = $1, updated_at = $2 WHERE minecraft_uuid = $3`,
+      [newSenderBalance, nowIso, senderMcUuid],
+    );
+    await tx.execute(
+      `UPDATE maple_users SET shards_balance = $1, updated_at = $2 WHERE id = $3`,
+      [newSenderBalance, nowIso, sender.id],
+    );
+
+    await tx.execute(
+      `INSERT INTO minecraft_shards_ledger (
+         id, minecraft_uuid, initiated_by_user_id, payment_record_id, entry_type,
+         delta_shards, balance_after, reference_id, description, created_at
+       ) VALUES ($1, $2, $3, NULL, 'cosmetic_gift_sent', $4, $5, $6, $7, $8)`,
+      [
+        ledgerId,
+        senderMcUuid,
+        sender.id,
+        -cosmetic.priceShards,
+        newSenderBalance,
+        giftId,
+        `Gifted ${cosmetic.name} to ${recipientUsername}`,
+        nowIso,
+      ],
+    );
+
+    await grantEntitlement(tx, {
+      id: grantId,
+      minecraftUuid: recipientUuid,
+      entitlementType: 'cosmetic',
+      itemKey: cosmetic.id,
+      source: 'gift',
+      grantedByUserId: sender.id,
+      metadata: {
+        giftId,
+        senderUserId: sender.id,
+        senderMinecraftUuid: senderMcUuid,
+        senderUsername,
+        priceShards: cosmetic.priceShards,
+        message: cleanMessage,
+      },
+      nowIso,
+    });
+
+    await tx.execute(
+      `INSERT INTO cosmetic_gift_records (
+         id, idempotency_key, sender_user_id, sender_minecraft_uuid, sender_username,
+         recipient_user_id, recipient_minecraft_uuid, recipient_username,
+         cosmetic_id, cosmetic_name, price_shards, message, ledger_id, entitlement_grant_id,
+         status, created_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'delivered', $15)`,
+      [
+        giftId,
+        cleanIdemKey,
+        sender.id,
+        senderMcUuid,
+        senderUsername,
+        recipientUserId,
+        recipientUuid,
+        recipientUsername,
+        cosmetic.id,
+        cosmetic.name,
+        cosmetic.priceShards,
+        cleanMessage,
+        ledgerId,
+        grantId,
+        nowIso,
+      ],
+    );
+
+    return {
+      ok: true as const,
+      newSenderBalance,
+      gift: {
+        giftId,
+        direction: 'sent',
+        cosmeticId: cosmetic.id,
+        cosmeticName: cosmetic.name,
+        priceShards: cosmetic.priceShards,
+        counterpartyUsername: recipientUsername,
+        counterpartyUuid: recipientUuid,
+        message: cleanMessage,
+        status: 'delivered',
+        createdAtIso: nowIso,
+      },
+      message: `${cosmetic.name} gifted to ${recipientUsername}!`,
+    };
+  });
+}
+
+export async function listAccountCosmeticGifts(
+  db: MapleDatabase,
+  userId: string,
+  minecraftUuid?: string | null,
+): Promise<CosmeticGiftRecordDto[]> {
+  const normUuid = minecraftUuid ? normalizeMinecraftUuid(minecraftUuid) : null;
+  const rows = await db
+    .queryAll<{
+      id: string;
+      sender_user_id: string;
+      sender_minecraft_uuid: string;
+      sender_username: string;
+      recipient_user_id: string | null;
+      recipient_minecraft_uuid: string;
+      recipient_username: string;
+      cosmetic_id: string;
+      cosmetic_name: string;
+      price_shards: number;
+      message: string | null;
+      status: 'delivered' | 'failed' | 'refunded';
+      created_at: string;
+    }>(
+      normUuid
+        ? `SELECT * FROM cosmetic_gift_records
+           WHERE sender_user_id = $1 OR recipient_user_id = $1 OR recipient_minecraft_uuid = $2
+           ORDER BY created_at DESC LIMIT 50`
+        : `SELECT * FROM cosmetic_gift_records
+           WHERE sender_user_id = $1 OR recipient_user_id = $1
+           ORDER BY created_at DESC LIMIT 50`,
+      normUuid ? [userId, normUuid] : [userId],
+    )
+    .catch(() => []);
+
+  return rows.map((r) => {
+    const isSent = r.sender_user_id === userId;
+    return {
+      giftId: r.id,
+      direction: isSent ? 'sent' : 'received',
+      cosmeticId: r.cosmetic_id,
+      cosmeticName: r.cosmetic_name,
+      priceShards: Number(r.price_shards),
+      counterpartyUsername: isSent ? r.recipient_username : r.sender_username,
+      counterpartyUuid: isSent ? r.recipient_minecraft_uuid : r.sender_minecraft_uuid,
+      message: r.message,
+      status: r.status,
+      createdAtIso: r.created_at,
     };
   });
 }

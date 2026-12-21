@@ -157,7 +157,10 @@ export interface StoreCosmeticDto {
   category: CosmeticCategory;
   description: string;
   priceShards: number;
+  originalPriceShards?: number | null;
   priceUsdCents: number | null;
+  originalPriceUsdCents?: number | null;
+  discountPercent?: number | null;
   bbmodel: NormalizedBbmodel;
   bbmodelFilename: string;
   cubeCount: number;
@@ -189,6 +192,33 @@ export interface StoreCosmeticDto {
   textures?: CosmeticTextureAssetDto[];
   createdAtIso: string;
   updatedAtIso: string;
+}
+
+export function computeCosmeticDiscountPercent(params: {
+  priceUsdCents: number | null | undefined;
+  originalPriceUsdCents?: number | null;
+  priceShards: number;
+  originalPriceShards?: number | null;
+}): number | null {
+  const {priceUsdCents, originalPriceUsdCents, priceShards, originalPriceShards} = params;
+  if (
+    typeof priceUsdCents === 'number' &&
+    typeof originalPriceUsdCents === 'number' &&
+    priceUsdCents > 0 &&
+    originalPriceUsdCents > priceUsdCents
+  ) {
+    const pct = Math.round(((originalPriceUsdCents - priceUsdCents) / originalPriceUsdCents) * 100);
+    return pct >= 1 && pct <= 99 ? pct : null;
+  }
+  if (
+    typeof originalPriceShards === 'number' &&
+    priceShards > 0 &&
+    originalPriceShards > priceShards
+  ) {
+    const pct = Math.round(((originalPriceShards - priceShards) / originalPriceShards) * 100);
+    return pct >= 1 && pct <= 99 ? pct : null;
+  }
+  return null;
 }
 
 const MAX_BBMODEL_JSON_CHARS = 8_000_000;

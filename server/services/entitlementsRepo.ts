@@ -24,6 +24,7 @@ export type EntitlementSource =
   | 'tebex'
   | 'admin_grant'
   | 'shards_purchase'
+  | 'gift'
   | 'system_role'
   | 'migration'
   | 'partner_plugin';
@@ -702,14 +703,16 @@ export async function revokeEntitlementById(
 
   if (
     !params.allowPaidRevoke &&
-    (existing.source === 'tebex' || existing.source === 'shards_purchase')
+    (existing.source === 'tebex' ||
+      existing.source === 'shards_purchase' ||
+      existing.source === 'gift')
   ) {
     return {
       ok: false,
       status: 409,
       code: 'PAID_ENTITLEMENT_PROTECTED',
       error:
-        'Paid Tebex or Shards entitlements cannot be manually revoked via admin grant revocation; only Tebex refunds or chargebacks can reverse paid purchases.',
+        'Paid Tebex, Shards, or gift entitlements cannot be manually revoked via admin grant revocation; only Tebex refunds or chargebacks can reverse paid purchases.',
     };
   }
 
@@ -821,7 +824,11 @@ export async function revokeAdminGrantsForMinecraftUuid(
   let revokedCount = 0;
   let preservedPaidCount = 0;
   for (const row of activeRows) {
-    if (row.source === 'tebex' || row.source === 'shards_purchase') {
+    if (
+      row.source === 'tebex' ||
+      row.source === 'shards_purchase' ||
+      row.source === 'gift'
+    ) {
       preservedPaidCount += 1;
       continue;
     }

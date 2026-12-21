@@ -49,6 +49,7 @@ import {
   renderCapeFrameZeroThumbnailDataUri,
 } from '../CapePreview';
 import {MapleShardIcon} from '../MapleShardIcon';
+import {StaffCosmeticGrantsPanel} from './StaffCosmeticGrantsPanel';
 
 interface StaffCosmeticsSectionProps {
   actorRole: MapleUserRole;
@@ -87,7 +88,9 @@ export function StaffCosmeticsSection({
   const [nameInput, setNameInput] = useState('');
   const [categoryInput, setCategoryInput] = useState<CosmeticCategory>('cloaks');
   const [priceShardsInput, setPriceShardsInput] = useState('1000');
+  const [originalPriceShardsInput, setOriginalPriceShardsInput] = useState('');
   const [priceUsdInput, setPriceUsdInput] = useState('');
+  const [originalPriceUsdInput, setOriginalPriceUsdInput] = useState('');
   const [compatibilityInput, setCompatibilityInput] = useState('1.8.9 – 1.21.4+');
   const [descriptionInput, setDescriptionInput] = useState('');
   const [tebexIdInput, setTebexIdInput] = useState('');
@@ -155,7 +158,9 @@ export function StaffCosmeticsSection({
     setNameInput('');
     setCategoryInput('cloaks');
     setPriceShardsInput('1000');
+    setOriginalPriceShardsInput('');
     setPriceUsdInput('');
+    setOriginalPriceUsdInput('');
     setCompatibilityInput('1.8.9 – 1.21.4+');
     setDescriptionInput('');
     setTebexIdInput('');
@@ -184,8 +189,14 @@ export function StaffCosmeticsSection({
     setNameInput(cosmetic.name);
     setCategoryInput(cosmetic.category);
     setPriceShardsInput(String(cosmetic.priceShards));
+    setOriginalPriceShardsInput(
+      cosmetic.originalPriceShards ? String(cosmetic.originalPriceShards) : '',
+    );
     setPriceUsdInput(
       cosmetic.priceUsdCents !== null ? (cosmetic.priceUsdCents / 100).toFixed(2) : '',
+    );
+    setOriginalPriceUsdInput(
+      cosmetic.originalPriceUsdCents ? (cosmetic.originalPriceUsdCents / 100).toFixed(2) : '',
     );
     setCompatibilityInput(cosmetic.compatibility);
     setDescriptionInput(cosmetic.description);
@@ -411,13 +422,29 @@ export function StaffCosmeticsSection({
         priceUsdNum !== null && Number.isFinite(priceUsdNum) && priceUsdNum >= 0
           ? Math.round(priceUsdNum * 100)
           : null;
+      const origShardsNum = originalPriceShardsInput.trim()
+        ? Number(originalPriceShardsInput.trim())
+        : null;
+      const originalPriceShards =
+        origShardsNum !== null && Number.isFinite(origShardsNum) && origShardsNum > 0
+          ? Math.round(origShardsNum)
+          : null;
+      const origUsdNum = originalPriceUsdInput.trim()
+        ? Number(originalPriceUsdInput.trim())
+        : null;
+      const originalPriceUsdCents =
+        origUsdNum !== null && Number.isFinite(origUsdNum) && origUsdNum > 0
+          ? Math.round(origUsdNum * 100)
+          : null;
 
       const payload: Record<string, unknown> = {
         name: nameInput.trim(),
         category: categoryInput,
         description: descriptionInput.trim(),
         priceShards: Math.max(0, Math.round(Number(priceShardsInput) || 0)),
+        originalPriceShards,
         priceUsdCents,
+        originalPriceUsdCents,
         compatibility: compatibilityInput.trim() || '1.8.9 – 1.21.4+',
         tebexPackageId: tebexIdInput.trim() || null,
         sortOrder: Math.max(0, Math.round(Number(sortOrderInput) || 50)),
@@ -1219,7 +1246,21 @@ export function StaffCosmeticsSection({
 
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
-                  Optional Reference Price (USD $)
+                  Original Price (Maple Leaf&apos;s, Optional)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={originalPriceShardsInput}
+                  onChange={(e) => setOriginalPriceShardsInput(e.target.value)}
+                  placeholder="Optional strikethrough"
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
+                  Price (USD $)
                 </label>
                 <input
                   type="number"
@@ -1227,7 +1268,22 @@ export function StaffCosmeticsSection({
                   min={0}
                   value={priceUsdInput}
                   onChange={(e) => setPriceUsdInput(e.target.value)}
-                  placeholder="Optional (e.g. 9.99)"
+                  placeholder="Optional (e.g. 8.75)"
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
+                  Original Price (USD $, Optional)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  value={originalPriceUsdInput}
+                  onChange={(e) => setOriginalPriceUsdInput(e.target.value)}
+                  placeholder="Optional (e.g. 12.50)"
                   className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                 />
               </div>
@@ -1841,6 +1897,12 @@ export function StaffCosmeticsSection({
           </div>
         </div>
       )}
+
+      <StaffCosmeticGrantsPanel
+        cosmetics={cosmetics}
+        isAdmin={isAdmin}
+        onFeedback={onFeedback}
+      />
     </div>
   );
 }

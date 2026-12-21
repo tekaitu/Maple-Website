@@ -466,7 +466,10 @@ export interface StoreCosmeticItem {
   category: 'cloaks' | 'wings' | 'hats' | 'back_items' | 'nametags' | 'pets' | 'other';
   description: string;
   priceShards: number;
+  originalPriceShards?: number | null;
   priceUsdCents: number | null;
+  originalPriceUsdCents?: number | null;
+  discountPercent?: number | null;
   compatibility: string;
   compatibilityWarnings?: {
     code: string;

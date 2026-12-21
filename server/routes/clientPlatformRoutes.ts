@@ -1778,6 +1778,7 @@ export function registerClientPlatformRoutes(
               name: c.name,
               textureUrl: c.textureUrl,
               previewUrl: c.previewUrl ?? null,
+              thumbnailUrl: c.thumbnailUrl ?? c.previewUrl ?? null,
               ...(c.modelUrl
                 ? {
                     modelFormat: c.modelFormat,
@@ -1787,6 +1788,11 @@ export function registerClientPlatformRoutes(
                     textureSha256: c.textureSha256,
                   }
                 : {}),
+              ...(c.isAnimated !== undefined ? {isAnimated: c.isAnimated} : {}),
+              ...(c.animationSpriteUrl ? {animationSpriteUrl: c.animationSpriteUrl} : {}),
+              ...(c.animationSpriteSha256 ? {animationSpriteSha256: c.animationSpriteSha256} : {}),
+              ...(c.animationMetadata ? {animationMetadata: c.animationMetadata} : {}),
+              ...(c.storageBackend ? {storageBackend: c.storageBackend} : {}),
             })),
           features: flatFeatures,
           featureDetails: featureState,

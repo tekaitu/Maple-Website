@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
+  Gift,
   Loader2,
   RefreshCw,
   Share2,
@@ -19,6 +20,8 @@ import type {StoreCategorySlug} from '../../shared/storeSurface';
 import {Cape3DViewer} from '../components/Cape3DViewer';
 import {EquippedBadgeEmblem} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
+import {AnimatedCapeCardPreview} from '../components/store/AnimatedCapeCardPreview';
+import {GiftCosmeticModal} from '../components/store/GiftCosmeticModal';
 import type {StoreHeaderNavItem} from '../components/store/StoreHeader';
 import {StoreProductImage} from '../components/store/StoreProductImage';
 import {ExternalLinkType} from '../config/site';
@@ -189,6 +192,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
     error: string | null;
   } | null>(null);
   const [inspectedCape, setInspectedCape] = useState<StoreCosmeticItem | null>(null);
+  const [giftTarget, setGiftTarget] = useState<StoreCosmeticItem | null>(null);
 
   const toggleSavedItem = useCallback((id: string) => {
     setSavedIds((prev) => {
@@ -905,36 +909,61 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
 
                     {/* Price Block */}
                     <div className="mt-5 rounded-xl border border-slate-900/10 bg-[#FAF7F4] p-4 dark:border-white/10 dark:bg-[#111115]">
-                      <div className="flex items-baseline justify-between gap-3">
-                        <span className="text-xs font-medium text-slate-500 dark:text-[#9A948E]">
-                          {owned
-                            ? equipped
-                              ? 'Currently equipped'
-                              : 'In your locker'
-                            : priceLabel
-                              ? 'Price'
-                              : 'Availability'}
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 font-mono text-xl font-bold tabular-nums text-slate-950 dark:text-white">
-                          {detailItem.priceShards > 0 && !owned && (
-                            <MapleShardIcon className="h-5 w-5 shrink-0" />
-                          )}
-                          <span>
-                            {detailItem.priceShards > 0
-                              ? `${detailItem.priceShards.toLocaleString()} Leaf's`
-                              : detailItem.priceUsdCents && detailItem.priceUsdCents > 0
-                                ? `$${(detailItem.priceUsdCents / 100).toFixed(2)}`
-                                : owned
-                                  ? 'Owned'
-                                  : 'Unavailable'}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-medium text-slate-500 dark:text-[#9A948E]">
+                            {owned
+                              ? equipped
+                                ? 'Currently equipped'
+                                : 'In your locker'
+                              : priceLabel
+                                ? 'Price'
+                                : 'Availability'}
                           </span>
-                        </span>
+                          {detailItem.discountPercent ? (
+                            <span className="rounded bg-[#E25303] px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-white">
+                              -{detailItem.discountPercent}%
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="text-right">
+                          {detailItem.priceUsdCents && detailItem.priceUsdCents > 0 ? (
+                            <div className="flex items-baseline justify-end gap-2 font-mono tabular-nums">
+                              {detailItem.originalPriceUsdCents &&
+                              detailItem.originalPriceUsdCents > detailItem.priceUsdCents ? (
+                                <span className="text-sm text-slate-400 line-through dark:text-[#7D7771]">
+                                  ${(detailItem.originalPriceUsdCents / 100).toFixed(2)}
+                                </span>
+                              ) : null}
+                              <span className="text-xl font-bold text-slate-950 dark:text-white">
+                                ${(detailItem.priceUsdCents / 100).toFixed(2)}
+                              </span>
+                            </div>
+                          ) : null}
+                          {detailItem.priceShards > 0 ? (
+                            <div
+                              className={`flex items-center justify-end gap-1.5 font-mono tabular-nums ${
+                                detailItem.priceUsdCents && detailItem.priceUsdCents > 0
+                                  ? 'mt-1 text-sm font-semibold text-slate-700 dark:text-[#D9D3CD]'
+                                  : 'text-xl font-bold text-slate-950 dark:text-white'
+                              }`}
+                            >
+                              {detailItem.originalPriceShards &&
+                              detailItem.originalPriceShards > detailItem.priceShards ? (
+                                <span className="text-xs font-normal text-slate-400 line-through dark:text-[#7D7771]">
+                                  {detailItem.originalPriceShards.toLocaleString()}
+                                </span>
+                              ) : null}
+                              <MapleShardIcon className="h-4 w-4 shrink-0" />
+                              <span>{detailItem.priceShards.toLocaleString()} Leaf&apos;s</span>
+                            </div>
+                          ) : !detailItem.priceUsdCents ? (
+                            <span className="font-mono text-xl font-bold text-slate-950 dark:text-white">
+                              {owned ? 'Owned' : 'Unavailable'}
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
-                      {detailItem.priceShards > 0 && detailItem.priceUsdCents && tebexReady ? (
-                        <p className="mt-1 text-right text-xs tabular-nums text-slate-500 dark:text-[#9A948E]">
-                          or ${(detailItem.priceUsdCents / 100).toFixed(2)} USD
-                        </p>
-                      ) : null}
                     </div>
 
                     {/* Short Description with Expandable Toggle */}
@@ -1047,8 +1076,22 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                       )}
                     </div>
 
-                    {/* Secondary Real Actions: Save locally & Share */}
-                    <div className="mt-3 grid grid-cols-2 gap-2.5">
+                    {/* Secondary Real Actions: Gift, Save locally & Share */}
+                    <div
+                      className={`mt-3 grid gap-2.5 ${
+                        detailItem.priceShards > 0 ? 'grid-cols-3' : 'grid-cols-2'
+                      }`}
+                    >
+                      {detailItem.priceShards > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setGiftTarget(detailItem)}
+                          className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-[#E25303]/45 hover:bg-[#FFF6F0] hover:text-[#C74602] dark:border-white/12 dark:bg-[#1C1C22] dark:text-[#D2CCC6] dark:hover:border-[#F09A5A]/45 dark:hover:bg-[#241B16] dark:hover:text-[#F09A5A]"
+                        >
+                          <Gift className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Gift</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => toggleSavedItem(detailItem.id)}
@@ -1136,7 +1179,6 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                       {relatedItems.map((rel) => {
                         const relIsCape = rel.category === 'cloaks';
                         const relImg = getStaticCardImage(rel);
-                        const relPrice = formatPriceLabel(rel.priceShards, rel.priceUsdCents);
                         const relHref = buildStorePath(rel.category, rel.slug, onDedicatedDomain);
                         return (
                           <a
@@ -1148,30 +1190,66 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                             }}
                             className="group flex flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white transition-colors hover:border-[#E25303]/50 dark:border-white/10 dark:bg-[#16161A] dark:hover:border-[#E25303]/55"
                           >
-                            <div className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-b border-slate-900/10 bg-[#141418] p-5 dark:border-white/10">
-                              <StoreProductImage
-                                src={relImg}
-                                alt={rel.name}
-                                pixelated={relIsCape}
-                                fallbackIcon={relIsCape ? 'box' : 'sparkles'}
-                                fallbackLabel={rel.name}
-                                className="h-full max-h-40 w-auto object-contain transition-transform duration-200 group-hover:scale-105"
-                              />
+                            <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-b border-slate-900/10 bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] p-4 dark:border-white/10">
+                              {rel.discountPercent ? (
+                                <span className="absolute left-3 top-3 z-10 rounded bg-[#E25303] px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-white">
+                                  -{rel.discountPercent}%
+                                </span>
+                              ) : null}
+                              {relIsCape ? (
+                                <AnimatedCapeCardPreview
+                                  id={rel.id}
+                                  slug={rel.slug}
+                                  name={rel.name}
+                                  isAnimated={rel.isAnimated}
+                                  textureUrl={rel.textureUrl}
+                                  animationSpriteUrl={rel.animationSpriteUrl}
+                                  thumbnailUrl={rel.thumbnailUrl}
+                                  previewImageUrl={rel.previewImageUrl}
+                                  animationMetadata={rel.animationMetadata}
+                                />
+                              ) : (
+                                <StoreProductImage
+                                  src={relImg}
+                                  alt={rel.name}
+                                  pixelated={false}
+                                  fallbackIcon="sparkles"
+                                  fallbackLabel={rel.name}
+                                  className="h-full max-h-48 w-auto object-contain transition-transform duration-200 group-hover:scale-105"
+                                />
+                              )}
                             </div>
                             <div className="flex flex-1 items-center justify-between gap-3 p-4">
                               <div className="min-w-0">
                                 <p className="text-[11px] font-medium text-[#E25303] dark:text-[#F09A5A]">
                                   {COSMETIC_CATEGORY_LABELS[rel.category] ?? rel.category}
+                                  {relIsCape && rel.isAnimated ? ' · Animated' : ''}
                                 </p>
                                 <h3 className="mt-0.5 truncate font-display text-sm font-bold text-slate-950 dark:text-white">
                                   {rel.name}
                                 </h3>
                               </div>
-                              {relPrice && (
-                                <span className="shrink-0 whitespace-nowrap font-mono text-xs font-bold tabular-nums text-slate-900 dark:text-white">
-                                  {relPrice}
-                                </span>
-                              )}
+                              <div className="shrink-0 text-right font-mono tabular-nums">
+                                {rel.priceUsdCents && rel.priceUsdCents > 0 ? (
+                                  <div className="flex items-baseline justify-end gap-1.5 text-xs">
+                                    {rel.originalPriceUsdCents &&
+                                    rel.originalPriceUsdCents > rel.priceUsdCents ? (
+                                      <span className="text-[10px] text-slate-400 line-through dark:text-[#7D7771]">
+                                        ${(rel.originalPriceUsdCents / 100).toFixed(2)}
+                                      </span>
+                                    ) : null}
+                                    <span className="font-bold text-slate-900 dark:text-white">
+                                      ${(rel.priceUsdCents / 100).toFixed(2)}
+                                    </span>
+                                  </div>
+                                ) : null}
+                                {rel.priceShards > 0 ? (
+                                  <div className="mt-0.5 flex items-center justify-end gap-1 text-[11px] font-semibold text-slate-600 dark:text-[#C7C2BC]">
+                                    <MapleShardIcon className="h-3 w-3 shrink-0" />
+                                    <span>{rel.priceShards.toLocaleString()}</span>
+                                  </div>
+                                ) : null}
+                              </div>
                             </div>
                           </a>
                         );
@@ -1461,8 +1539,19 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
               const isBusyCheckout = busyCheckoutId === item.id;
               const isBusyEquip = busyEquipId === item.id;
               const staticImg = getStaticCardImage(item);
-              const cleanDescription = sanitizeCustomerCosmeticDescription(item.description);
               const priceLabel = formatPriceLabel(item.priceShards, item.priceUsdCents);
+              const hasUsd = Boolean(item.priceUsdCents && item.priceUsdCents > 0);
+              const hasUsdDiscount = Boolean(
+                hasUsd &&
+                  item.originalPriceUsdCents &&
+                  item.originalPriceUsdCents > (item.priceUsdCents ?? 0),
+              );
+              const hasShards = item.priceShards > 0;
+              const hasShardsDiscount = Boolean(
+                hasShards &&
+                  item.originalPriceShards &&
+                  item.originalPriceShards > item.priceShards,
+              );
               const metaParts = [
                 COSMETIC_CATEGORY_LABELS[item.category] ?? item.category,
                 isCape && item.isAnimated ? 'Animated' : null,
@@ -1472,9 +1561,9 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
               return (
                 <article
                   key={item.id}
-                  className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-900/10 bg-white transition-colors hover:border-[#E25303]/50 dark:border-white/10 dark:bg-[#16161A] dark:hover:border-[#E25303]/55"
+                  className="group flex flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white transition-colors hover:border-[#E25303]/55 dark:border-white/10 dark:bg-[#16161A] dark:hover:border-[#E25303]/60"
                 >
-                  {/* Uniform Opaque Visual Stage */}
+                  {/* Dominant Uniform Opaque Visual Stage (Animated CSS-3D cape preview directly on card) */}
                   <a
                     href={detailHref}
                     onClick={(e) => {
@@ -1482,25 +1571,42 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                       navigateStore(effectiveCategory, item.slug);
                     }}
                     aria-label={`View ${item.name}`}
-                    className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-b border-slate-900/10 bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] p-6 dark:border-white/10"
+                    className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-b border-slate-900/10 bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] p-4 dark:border-white/10"
                   >
-                    <StoreProductImage
-                      src={staticImg}
-                      alt={item.name}
-                      pixelated={isCape}
-                      fallbackIcon={isCape ? 'box' : 'sparkles'}
-                      fallbackLabel={item.name}
-                      className={`h-full max-h-44 w-auto object-contain transition-transform duration-200 group-hover:scale-105 ${
-                        isCape ? 'drop-shadow-[0_12px_24px_rgba(0,0,0,0.5)]' : ''
-                      }`}
-                    />
+                    {item.discountPercent ? (
+                      <span className="absolute left-3 top-3 z-10 rounded bg-[#E25303] px-2 py-0.5 font-mono text-[11px] font-bold leading-tight text-white shadow-sm">
+                        -{item.discountPercent}%
+                      </span>
+                    ) : null}
+                    {isCape ? (
+                      <AnimatedCapeCardPreview
+                        id={item.id}
+                        slug={item.slug}
+                        name={item.name}
+                        isAnimated={item.isAnimated}
+                        textureUrl={item.textureUrl}
+                        animationSpriteUrl={item.animationSpriteUrl}
+                        thumbnailUrl={item.thumbnailUrl}
+                        previewImageUrl={item.previewImageUrl}
+                        animationMetadata={item.animationMetadata}
+                      />
+                    ) : (
+                      <StoreProductImage
+                        src={staticImg}
+                        alt={item.name}
+                        pixelated={false}
+                        fallbackIcon="sparkles"
+                        fallbackLabel={item.name}
+                        className="h-[84%] max-h-52 w-auto object-contain drop-shadow-[0_14px_26px_rgba(0,0,0,0.45)] transition-transform duration-300 group-hover:scale-105"
+                      />
+                    )}
                   </a>
 
-                  {/* Details */}
-                  <div className="flex flex-1 flex-col justify-between p-5">
+                  {/* Compact, Scan-Friendly Product Info */}
+                  <div className="flex flex-1 flex-col justify-between p-4">
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-[11px] font-medium text-[#E25303] dark:text-[#F09A5A]">
+                        <p className="truncate text-[11px] font-medium text-[#E25303] dark:text-[#F09A5A]">
                           {metaParts.join(' · ')}
                         </p>
                         {isCape && (
@@ -1513,7 +1619,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                           </button>
                         )}
                       </div>
-                      <h2 className="mt-1 truncate font-display text-base font-bold text-slate-950 dark:text-white">
+                      <h2 className="mt-0.5 truncate font-display text-base font-bold leading-snug text-slate-950 dark:text-white">
                         <a
                           href={detailHref}
                           onClick={(e) => {
@@ -1525,16 +1631,20 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                           {item.name}
                         </a>
                       </h2>
-                      {cleanDescription && (
-                        <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
-                          {cleanDescription}
-                        </p>
-                      )}
-                    </div>
 
-                    <div className="mt-5 space-y-3 border-t border-slate-900/[0.08] pt-4 dark:border-white/[0.08]">
-                      <div className="flex items-baseline justify-between gap-2 text-xs">
-                        <span className="truncate text-[11px] font-medium text-slate-500 dark:text-[#9A948E]">
+                      {/* Dual Price + Ownership Status */}
+                      <div className="mt-2.5 flex items-end justify-between gap-3">
+                        <span
+                          className={`truncate text-[11px] font-semibold ${
+                            owned
+                              ? equipped
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-slate-700 dark:text-[#D9D3CD]'
+                              : priceLabel
+                                ? 'text-slate-500 dark:text-[#9A948E]'
+                                : 'text-slate-400 dark:text-[#7D7771]'
+                          }`}
+                        >
                           {owned
                             ? equipped
                               ? 'Equipped'
@@ -1543,19 +1653,49 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               ? 'Available'
                               : 'Unavailable'}
                         </span>
-                        {priceLabel && (
-                          <span className="shrink-0 whitespace-nowrap font-mono font-bold tabular-nums text-slate-950 dark:text-white">
-                            {priceLabel}
-                          </span>
-                        )}
-                      </div>
 
+                        <div className="shrink-0 text-right font-mono tabular-nums leading-tight">
+                          {hasUsd ? (
+                            <div className="flex items-baseline justify-end gap-1.5">
+                              {hasUsdDiscount ? (
+                                <span className="text-[11px] text-slate-400 line-through dark:text-[#7D7771]">
+                                  ${((item.originalPriceUsdCents ?? 0) / 100).toFixed(2)}
+                                </span>
+                              ) : null}
+                              <span className="text-sm font-bold text-slate-950 dark:text-white">
+                                ${((item.priceUsdCents ?? 0) / 100).toFixed(2)}
+                              </span>
+                            </div>
+                          ) : null}
+                          {hasShards ? (
+                            <div
+                              className={`flex items-center justify-end gap-1 ${
+                                hasUsd
+                                  ? 'mt-0.5 text-xs font-semibold text-slate-600 dark:text-[#C7C2BC]'
+                                  : 'text-sm font-bold text-slate-950 dark:text-white'
+                              }`}
+                            >
+                              {hasShardsDiscount ? (
+                                <span className="text-[10px] font-normal text-slate-400 line-through dark:text-[#7D7771]">
+                                  {(item.originalPriceShards ?? 0).toLocaleString()}
+                                </span>
+                              ) : null}
+                              <MapleShardIcon className="h-3.5 w-3.5 shrink-0" />
+                              <span>{item.priceShards.toLocaleString()}</span>
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Action Row */}
+                    <div className="mt-3.5 flex items-center gap-2 border-t border-slate-900/[0.08] pt-3 dark:border-white/[0.08]">
                       {owned ? (
                         <button
                           type="button"
                           disabled={isBusyEquip}
                           onClick={() => void handleToggleEquip(item, !equipped)}
-                          className={`inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors disabled:opacity-60 ${
+                          className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors disabled:opacity-60 ${
                             equipped
                               ? 'border-emerald-500/35 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-400/35 dark:bg-[#13221C] dark:text-emerald-300 dark:hover:bg-[#182B23]'
                               : 'border-[#E25303]/35 bg-[#E25303] text-white hover:bg-[#C74602]'
@@ -1570,9 +1710,9 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                             {isBusyEquip ? 'Updating…' : equipped ? 'Equipped' : 'Equip'}
                           </span>
                         </button>
-                      ) : item.priceShards > 0 || tebexReady ? (
-                        <div className="flex items-center gap-2">
-                          {item.priceShards > 0 && (
+                      ) : hasShards || tebexReady ? (
+                        <>
+                          {hasShards && (
                             <button
                               type="button"
                               disabled={busyUnlockId !== null || busyCheckoutId !== null}
@@ -1596,19 +1736,23 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               type="button"
                               disabled={busyUnlockId !== null || busyCheckoutId !== null}
                               onClick={() => void handleProductCheckout(item.id, item.name)}
-                              className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 transition-colors hover:bg-slate-100 disabled:opacity-60 dark:border-white/15 dark:bg-[#202026] dark:text-white dark:hover:bg-[#2A2A32]"
+                              className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition-colors disabled:opacity-60 ${
+                                hasShards
+                                  ? 'border border-slate-900/15 bg-slate-50 text-slate-900 hover:bg-slate-100 dark:border-white/15 dark:bg-[#202026] dark:text-white dark:hover:bg-[#2A2A32]'
+                                  : 'bg-[#E25303] text-white hover:bg-[#C74602]'
+                              }`}
                             >
                               <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>
                                 {isBusyCheckout
                                   ? 'Opening…'
-                                  : item.priceUsdCents
-                                    ? `Buy $${(item.priceUsdCents / 100).toFixed(2)}`
+                                  : hasUsd
+                                    ? `Buy $${((item.priceUsdCents ?? 0) / 100).toFixed(2)}`
                                     : 'Buy'}
                               </span>
                             </button>
                           )}
-                        </div>
+                        </>
                       ) : (
                         <a
                           href={detailHref}
@@ -1616,10 +1760,22 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                             e.preventDefault();
                             navigateStore(effectiveCategory, item.slug);
                           }}
-                          className="inline-flex min-h-[38px] w-full items-center justify-center rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-white/12 dark:bg-[#202026] dark:text-[#D2CCC6] dark:hover:bg-[#2A2A32]"
+                          className="inline-flex min-h-[38px] flex-1 items-center justify-center rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-white/12 dark:bg-[#202026] dark:text-[#D2CCC6] dark:hover:bg-[#2A2A32]"
                         >
                           View Details
                         </a>
+                      )}
+
+                      {hasShards && (
+                        <button
+                          type="button"
+                          onClick={() => setGiftTarget(item)}
+                          aria-label={`Gift ${item.name}`}
+                          title={`Gift ${item.name}`}
+                          className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl border border-slate-900/12 bg-white text-slate-600 transition-colors hover:border-[#E25303]/45 hover:bg-[#FFF6F0] hover:text-[#C74602] dark:border-white/12 dark:bg-[#202026] dark:text-[#C7C2BC] dark:hover:border-[#F09A5A]/45 dark:hover:bg-[#241B16] dark:hover:text-[#F09A5A]"
+                        >
+                          <Gift className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
                       )}
                     </div>
                   </div>
@@ -1996,6 +2152,24 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
           </div>
         );
       })()}
+
+      {giftTarget && (
+        <GiftCosmeticModal
+          cosmetic={giftTarget}
+          currentBalance={account?.shardsBalance ?? 0}
+          signedIn={Boolean(account)}
+          onClose={() => setGiftTarget(null)}
+          onSignIn={() => {
+            setGiftTarget(null);
+            redirectToSignIn();
+          }}
+          onGiftSuccess={(message) => {
+            setCheckoutError(null);
+            setUnlockNotice(message);
+            void Promise.all([refreshSession(), loadStoreData({forceRefresh: true})]);
+          }}
+        />
+      )}
     </section>
   );
 }
