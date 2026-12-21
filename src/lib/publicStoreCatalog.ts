@@ -89,26 +89,31 @@ export async function fetchPublicStoreCatalog(
 }
 
 /**
- * Fetches a single published cosmetic summary by id or slug, reusing cache entries
- * populated by the catalog list when available.
+ * Fetches a single published cosmetic by id or slug, reusing cache entries
+ * populated by the catalog list when `includeModel` is not requested.
  */
 export async function fetchPublicStoreCosmeticDetail(
   idOrSlug: string,
-  options: {forceRefresh?: boolean} = {},
+  options: {forceRefresh?: boolean; includeModel?: boolean} = {},
 ): Promise<{ok: true; cosmetic: StoreCosmeticItem} | {ok: false; status: number}> {
   const key = idOrSlug.trim();
   if (!key) return {ok: false, status: 400};
+  const includeModel = Boolean(options.includeModel);
+  const cacheKey = includeModel ? `${key}::model` : key;
 
   if (!options.forceRefresh) {
-    const cached = cachedDetailByKey.get(key);
+    const cached = cachedDetailByKey.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
-      return {ok: true, cosmetic: cached.data};
+      if (!includeModel || cached.data.bbmodel) {
+        return {ok: true, cosmetic: cached.data};
+      }
     }
-    const inflight = inflightDetailByKey.get(key);
+    const inflight = inflightDetailByKey.get(cacheKey);
     if (inflight) return inflight;
   }
 
-  const req = fetch(`/api/v1/store/cosmetics/${encodeURIComponent(key)}`, {
+  const query = includeModel ? '?includeModel=true' : '';
+  const req = fetch(`/api/v1/store/cosmetics/${encodeURIComponent(key)}${query}`, {
     credentials: 'include',
   })
     .then(async (res) => {
@@ -116,16 +121,17 @@ export async function fetchPublicStoreCosmeticDetail(
       const json = (await res.json()) as {cosmetic?: StoreCosmeticItem};
       if (!json.cosmetic) return {ok: false as const, status: 404};
       const exp = Date.now() + PUBLIC_CACHE_TTL_MS;
-      cachedDetailByKey.set(json.cosmetic.id, {expiresAt: exp, data: json.cosmetic});
-      cachedDetailByKey.set(json.cosmetic.slug, {expiresAt: exp, data: json.cosmetic});
+      const suffix = includeModel ? '::model' : '';
+      cachedDetailByKey.set(`${json.cosmetic.id}${suffix}`, {expiresAt: exp, data: json.cosmetic});
+      cachedDetailByKey.set(`${json.cosmetic.slug}${suffix}`, {expiresAt: exp, data: json.cosmetic});
       return {ok: true as const, cosmetic: json.cosmetic};
     })
     .catch(() => ({ok: false as const, status: 0}))
     .finally(() => {
-      inflightDetailByKey.delete(key);
+      inflightDetailByKey.delete(cacheKey);
     });
 
-  inflightDetailByKey.set(key, req);
+  inflightDetailByKey.set(cacheKey, req);
   return req;
 }
 

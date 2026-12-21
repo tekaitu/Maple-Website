@@ -60,14 +60,15 @@ export function StorePreviewSection() {
                 <Reveal key={item.id} delay={0.05 * (idx + 1)}>
                   <a
                     href={getStoreAbsoluteUrl(`/item/${encodeURIComponent(item.slug)}`)}
-                    className="group flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white/90 text-left transition-colors hover:border-[#E25303]/45 dark:border-white/10 dark:bg-[#19191D] dark:hover:border-[#E25303]/50"
+                    className="group flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white text-left transition-colors hover:border-[#E25303]/50 dark:border-white/10 dark:bg-[#16161A] dark:hover:border-[#E25303]/55"
                   >
-                    <div className="flex aspect-[4/3] w-full items-center justify-center border-b border-slate-900/10 bg-[#141418] p-6 dark:border-white/10">
+                    <div className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-b border-slate-900/10 bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] p-6 dark:border-white/10">
                       <StoreProductImage
                         src={thumb}
                         alt={item.name}
                         pixelated={isCape}
                         fallbackIcon={isCape ? 'box' : 'sparkles'}
+                        fallbackLabel={item.name}
                         className="h-full max-h-36 w-auto object-contain transition-transform duration-200 group-hover:scale-105"
                       />
                     </div>
@@ -75,7 +76,7 @@ export function StorePreviewSection() {
                       <p className="text-[11px] font-medium text-[#E25303] dark:text-[#F09A5A]">
                         {COSMETIC_CATEGORY_LABELS[item.category] ?? item.category}
                       </p>
-                      <h3 className="mt-1 font-display text-base font-bold text-slate-950 dark:text-white">
+                      <h3 className="mt-1 truncate font-display text-base font-bold text-slate-950 dark:text-white">
                         {item.name}
                       </h3>
                     </div>

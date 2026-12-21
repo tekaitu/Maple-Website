@@ -7,6 +7,7 @@ import {
   archiveStoreCosmetic,
   createStoreCosmetic,
   deleteStoreCosmetic,
+  getStoreCosmeticById,
   getStoreCosmeticStorageStats,
   getStoreCosmeticSummaryByIdOrSlug,
   listStoreCosmetics,
@@ -219,9 +220,17 @@ export function registerCosmeticsRoutes(
         res.status(400).json({error: 'Invalid cosmetic identifier.'});
         return;
       }
-      const item = await getStoreCosmeticSummaryByIdOrSlug(db, idOrSlug, {
-        assetBaseUrl: resolveAssetBaseUrl(config),
-      });
+      const includeModel = req.query.includeModel === 'true' || req.query.includeModel === '1';
+      const assetBaseUrl = resolveAssetBaseUrl(config);
+      const item = includeModel
+        ? await getStoreCosmeticById(db, idOrSlug, {
+            includeUnpublished: false,
+            includeArchived: false,
+            assetBaseUrl,
+          })
+        : await getStoreCosmeticSummaryByIdOrSlug(db, idOrSlug, {
+            assetBaseUrl,
+          });
       if (!item) {
         res.status(404).json({error: 'Cosmetic item not found.'});
         return;

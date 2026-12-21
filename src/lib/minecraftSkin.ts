@@ -494,6 +494,259 @@ export function createOvilyFallbackSkinCanvas(): HTMLCanvasElement {
   return createSteveFallbackSkinCanvas();
 }
 
+export type BuiltInSkinId = 'steve' | 'alex' | 'maple' | 'blaze' | 'frost' | 'moss';
+
+export interface BuiltInSkinDefinition {
+  id: BuiltInSkinId;
+  name: string;
+  variant: SkinVariant;
+  accentHex: string;
+  createCanvas: () => HTMLCanvasElement;
+}
+
+function createStyledPreviewSkinCanvas(palette: {
+  skin: string;
+  skinShade: string;
+  hair: string;
+  hairLight: string;
+  eye: string;
+  top: string;
+  topShade: string;
+  topTrim: string;
+  accent?: string;
+  pants: string;
+  pantsShade: string;
+  shoes: string;
+  slim: boolean;
+}): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  const fill = (x: number, y: number, w: number, h: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  };
+
+  fill(0, 0, 64, 64, 'rgba(0,0,0,0)');
+
+  // Head base + hair cap
+  fill(0, 8, 32, 8, palette.skin);
+  fill(8, 0, 16, 8, palette.skin);
+  fill(8, 0, 8, 8, palette.hair);
+  fill(0, 8, 8, 3, palette.hair);
+  fill(16, 8, 16, 6, palette.hair);
+  fill(8, 8, 8, 2, palette.hairLight);
+  fill(8, 10, 1, 1, palette.hair);
+  fill(15, 10, 1, 1, palette.hair);
+  // Hat layer subtle bangs
+  fill(40, 8, 8, 1, palette.hairLight);
+  fill(40, 9, 2, 1, palette.hair);
+  fill(46, 9, 2, 1, palette.hair);
+  // Eyes & soft mouth
+  fill(9, 12, 1, 1, '#f0f0f0');
+  fill(10, 12, 1, 1, palette.eye);
+  fill(13, 12, 1, 1, palette.eye);
+  fill(14, 12, 1, 1, '#f0f0f0');
+  fill(11, 14, 2, 1, palette.skinShade);
+
+  // Torso (hoodie / jacket)
+  fill(16, 20, 24, 12, palette.top);
+  fill(20, 16, 8, 4, palette.top);
+  fill(28, 16, 8, 4, palette.topShade);
+  fill(16, 20, 4, 12, palette.topShade);
+  fill(28, 20, 4, 12, palette.topShade);
+  fill(22, 20, 4, 1, palette.skin);
+  fill(20, 31, 8, 1, palette.topTrim);
+  fill(32, 31, 8, 1, palette.topTrim);
+  if (palette.accent) {
+    // Crisp small emblem on chest & hood strings
+    fill(23, 24, 2, 2, palette.accent);
+    fill(22, 22, 1, 2, palette.topTrim);
+    fill(25, 22, 1, 2, palette.topTrim);
+    // Subtle back collar stripe
+    fill(34, 20, 4, 1, palette.accent);
+  }
+  // Jacket overlay hood back edge
+  fill(32, 36, 8, 2, palette.topShade);
+
+  // Arms
+  const armW = palette.slim ? 3 : 4;
+  const armSpan = armW * 2 + 8;
+  // Right arm (40,16)
+  fill(40, 20, armSpan, 9, palette.top);
+  fill(40 + 4, 16, armW, 4, palette.top);
+  fill(40, 29, armSpan, 1, palette.topTrim);
+  fill(40, 30, armSpan, 2, palette.skin);
+  fill(40 + 4 + armW, 16, armW, 4, palette.skinShade);
+  // Left arm (32,48)
+  fill(32, 52, armSpan, 9, palette.top);
+  fill(32 + 4, 48, armW, 4, palette.top);
+  fill(32, 61, armSpan, 1, palette.topTrim);
+  fill(32, 62, armSpan, 2, palette.skin);
+  fill(32 + 4 + armW, 48, armW, 4, palette.skinShade);
+
+  // Legs
+  fill(0, 20, 16, 10, palette.pants);
+  fill(4, 16, 8, 4, palette.pants);
+  fill(0, 20, 4, 10, palette.pantsShade);
+  fill(0, 30, 16, 2, palette.shoes);
+
+  fill(16, 52, 16, 10, palette.pants);
+  fill(20, 48, 8, 4, palette.pants);
+  fill(24, 52, 4, 10, palette.pantsShade);
+  fill(16, 62, 16, 2, palette.shoes);
+
+  return canvas;
+}
+
+export function createMaplePreviewSkinCanvas(): HTMLCanvasElement {
+  return createStyledPreviewSkinCanvas({
+    skin: '#d9b193',
+    skinShade: '#b88c6f',
+    hair: '#3b2419',
+    hairLight: '#523426',
+    eye: '#e25303',
+    top: '#24242a',
+    topShade: '#18181d',
+    topTrim: '#403b38',
+    accent: '#e25303',
+    pants: '#1d1f29',
+    pantsShade: '#15171f',
+    shoes: '#e25303',
+    slim: false,
+  });
+}
+
+export function createBlazePreviewSkinCanvas(): HTMLCanvasElement {
+  return createStyledPreviewSkinCanvas({
+    skin: '#c48f6c',
+    skinShade: '#9e6c4c',
+    hair: '#1f1b1d',
+    hairLight: '#362d30',
+    eye: '#f09a5a',
+    top: '#322624',
+    topShade: '#211918',
+    topTrim: '#5c4138',
+    accent: '#f09a5a',
+    pants: '#18171b',
+    pantsShade: '#111014',
+    shoes: '#d4c9c0',
+    slim: true,
+  });
+}
+
+export function createFrostPreviewSkinCanvas(): HTMLCanvasElement {
+  return createStyledPreviewSkinCanvas({
+    skin: '#e8c9b5',
+    skinShade: '#c9a38c',
+    hair: '#4a5568',
+    hairLight: '#64748b',
+    eye: '#38bdf8',
+    top: '#dce4ed',
+    topShade: '#bac8d8',
+    topTrim: '#8fa3ba',
+    accent: '#3b82f6',
+    pants: '#2c3545',
+    pantsShade: '#202733',
+    shoes: '#cbd5e1',
+    slim: false,
+  });
+}
+
+export function createMossPreviewSkinCanvas(): HTMLCanvasElement {
+  return createStyledPreviewSkinCanvas({
+    skin: '#d6ac8b',
+    skinShade: '#b38564',
+    hair: '#4e3928',
+    hairLight: '#694e38',
+    eye: '#4d7c0f',
+    top: '#445940',
+    topShade: '#31422e',
+    topTrim: '#d8d0be',
+    accent: '#c7b38e',
+    pants: '#2c2925',
+    pantsShade: '#1f1d1a',
+    shoes: '#665b50',
+    slim: true,
+  });
+}
+
+export const BUILTIN_PREVIEW_SKINS: BuiltInSkinDefinition[] = [
+  {
+    id: 'steve',
+    name: 'Steve',
+    variant: 'classic',
+    accentHex: '#00a8a8',
+    createCanvas: createSteveFallbackSkinCanvas,
+  },
+  {
+    id: 'alex',
+    name: 'Alex',
+    variant: 'slim',
+    accentHex: '#6a8e43',
+    createCanvas: createAlexFallbackSkinCanvas,
+  },
+  {
+    id: 'maple',
+    name: 'Maple',
+    variant: 'classic',
+    accentHex: '#E25303',
+    createCanvas: createMaplePreviewSkinCanvas,
+  },
+  {
+    id: 'blaze',
+    name: 'Blaze',
+    variant: 'slim',
+    accentHex: '#F09A5A',
+    createCanvas: createBlazePreviewSkinCanvas,
+  },
+  {
+    id: 'frost',
+    name: 'Frost',
+    variant: 'classic',
+    accentHex: '#94A3B8',
+    createCanvas: createFrostPreviewSkinCanvas,
+  },
+  {
+    id: 'moss',
+    name: 'Moss',
+    variant: 'slim',
+    accentHex: '#6A8E43',
+    createCanvas: createMossPreviewSkinCanvas,
+  },
+];
+
+export function validateMinecraftUsername(raw: string): {ok: true; username: string} | {ok: false; error: string} {
+  const trimmed = raw.trim();
+  if (!trimmed) return {ok: false, error: 'Enter a Minecraft username.'};
+  if (trimmed.length < 2 || trimmed.length > 16 || !/^[a-zA-Z0-9_]+$/.test(trimmed)) {
+    return {ok: false, error: 'Use 2–16 letters, numbers, or underscores.'};
+  }
+  return {ok: true, username: trimmed};
+}
+
+export function renderSkinHeadThumbnailDataUrl(
+  skinCanvas: HTMLCanvasElement,
+  size = 48,
+): string {
+  try {
+    const out = document.createElement('canvas');
+    out.width = size;
+    out.height = size;
+    const ctx = out.getContext('2d');
+    if (!ctx) return '';
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, size, size);
+    // Base face (8,8,8,8) + hat overlay (40,8,8,8)
+    ctx.drawImage(skinCanvas, 8, 8, 8, 8, 0, 0, size, size);
+    ctx.drawImage(skinCanvas, 40, 8, 8, 8, 0, 0, size, size);
+    return out.toDataURL('image/png');
+  } catch {
+    return '';
+  }
+}
+
 function createBrushedSlateDeckTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const size = 512;
   const canvas = document.createElement('canvas');

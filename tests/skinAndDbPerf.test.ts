@@ -156,6 +156,67 @@ test('minecraft-skin handler rejects missing params instead of returning a rando
   assert.ok(body.includes('uuid or username'));
 });
 
+test('minecraft-skin handler rejects malformed usernames and UUIDs with 400 before Mojang lookup', async () => {
+  let fetchCalled = false;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    fetchCalled = true;
+    throw new Error('Mojang fetch should not be called for malformed input');
+  }) as typeof fetch;
+
+  try {
+    for (const bad of ['bad!name', 'has space', 'way_too_long_username_999']) {
+      let statusCode = 0;
+      let body = '';
+      const fakeReq = {url: `/api/minecraft-skin?username=${encodeURIComponent(bad)}`} as never;
+      const fakeRes = {
+        setHeader() {},
+        set statusCode(code: number) {
+          statusCode = code;
+        },
+        get statusCode() {
+          return statusCode;
+        },
+        end(chunk?: string) {
+          body = chunk ?? '';
+        },
+      } as never;
+      await skinHandler(fakeReq, fakeRes);
+      assert.equal(statusCode, 400, `Expected 400 for username "${bad}"`);
+      assert.ok(body.includes('Invalid Minecraft username'));
+    }
+
+    let uuidStatus = 0;
+    let uuidBody = '';
+    const badUuidReq = {url: '/api/minecraft-skin?uuid=not-a-valid-uuid'} as never;
+    const badUuidRes = {
+      setHeader() {},
+      set statusCode(code: number) {
+        uuidStatus = code;
+      },
+      get statusCode() {
+        return uuidStatus;
+      },
+      end(chunk?: string) {
+        uuidBody = chunk ?? '';
+      },
+    } as never;
+    await skinHandler(badUuidReq, badUuidRes);
+    assert.equal(uuidStatus, 400);
+    assert.ok(uuidBody.includes('Invalid Minecraft UUID'));
+
+    assert.equal(fetchCalled, false, 'Malformed inputs must be rejected before hitting Mojang');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  // Also ensure client-side validator enforces the strict 2–16 alphanumeric/underscore rule
+  const clientSrc = fs.readFileSync(path.resolve('src/lib/minecraftSkin.ts'), 'utf8');
+  assert.match(clientSrc, /export function validateMinecraftUsername\(/);
+  assert.match(clientSrc, /trimmed\.length < 2 \|\| trimmed\.length > 16/);
+  assert.match(clientSrc, /\/\^\[a-zA-Z0-9_\]\+\$\//);
+});
+
 test('WeakMap caches isolate databases, invalidate on writes, and skip redundant reads/writes', async () => {
   const dbA = makeTempDb('a');
   const dbB = makeTempDb('b');

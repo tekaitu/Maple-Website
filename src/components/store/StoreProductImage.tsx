@@ -7,6 +7,7 @@ interface StoreProductImageProps {
   pixelated?: boolean;
   className?: string;
   fallbackIcon?: 'box' | 'sparkles';
+  fallbackLabel?: string;
 }
 
 export function StoreProductImage({
@@ -15,6 +16,7 @@ export function StoreProductImage({
   pixelated = false,
   className = '',
   fallbackIcon = 'sparkles',
+  fallbackLabel,
 }: StoreProductImageProps) {
   const [failed, setFailed] = useState(false);
 
@@ -23,10 +25,23 @@ export function StoreProductImage({
   }, [src]);
 
   if (!src || failed) {
-    return fallbackIcon === 'box' ? (
-      <Box className="h-8 w-8 text-[#8C8C94]" aria-hidden="true" />
-    ) : (
-      <Sparkles className="h-8 w-8 text-[#E25303]/70" aria-hidden="true" />
+    return (
+      <div
+        role="img"
+        aria-label={alt}
+        className="flex h-full min-h-[120px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-white/[0.08] bg-[radial-gradient(ellipse_at_center,#28201D_0%,#16161B_72%)] px-4 text-center"
+      >
+        <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-[#1D1B20] text-[#E25303]">
+          {fallbackIcon === 'box' ? (
+            <Box className="h-5 w-5" aria-hidden="true" />
+          ) : (
+            <Sparkles className="h-5 w-5" aria-hidden="true" />
+          )}
+        </div>
+        <span className="max-w-[180px] truncate text-xs font-medium text-[#A5A09B]">
+          {fallbackLabel || 'Preview unavailable'}
+        </span>
+      </div>
     );
   }
 

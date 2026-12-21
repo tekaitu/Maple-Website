@@ -1,4 +1,13 @@
-import {Loader2, Pause, Play, RefreshCw, RotateCcw, ZoomIn, ZoomOut} from 'lucide-react';
+import {
+  Loader2,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Wind,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
@@ -14,15 +23,20 @@ import {
   type ResolvedCapeFrameConfig,
 } from '../lib/capeLoader';
 import {
-  createAlexFallbackSkinCanvas,
+  BUILTIN_PREVIEW_SKINS,
   createMinecraftCharacterRig,
   createPedestalStageGroup,
   createSteveFallbackSkinCanvas,
   fetchMinecraftSkinByProfile,
+  renderSkinHeadThumbnailDataUrl,
   type MinecraftCharacterRig,
   type SkinVariant,
 } from '../lib/minecraftSkin';
 import {CapePreview} from './CapePreview';
+import {
+  PreviewSkinSelector,
+  type PreviewSkinSelection,
+} from './store/PreviewSkinSelector';
 
 export type CapeViewAngle = 'back' | 'three-quarter' | 'left' | 'right' | 'front';
 export type CapeSkinPreset = 'linked' | 'steve' | 'alex';
@@ -35,6 +49,8 @@ export interface LinkedMinecraftPreviewProfile {
 export interface Cape3DViewerProps {
   src: string;
   fallbackSrcs?: Array<string | null | undefined>;
+  /** Optional static fallback thumbnail shown ONLY in the error state if all 3D cape textures fail. */
+  fallbackPreviewUrl?: string | null;
   title: string;
   animationMetadata?: CosmeticAnimationMetadataDto | null;
   linkedMinecraft?: LinkedMinecraftPreviewProfile | null;
@@ -42,11 +58,14 @@ export interface Cape3DViewerProps {
   initialAngle?: CapeViewAngle;
   autoPlay?: boolean;
   compact?: boolean;
+  variant?: 'default' | 'showcase';
   className?: string;
   /** Enables Staff-only texture sheet switcher (keep false in customer-facing Store). */
   showFlatSheetToggle?: boolean;
   /** Enables Staff-only technical diagnostics such as frame counters and error details. */
   showDiagnostics?: boolean;
+  /** Shows the full skin dropdown & lookup modal (enabled by default in Store). */
+  enableSkinSelector?: boolean;
   onFrameChange?: (frameIndex: number, frameCount: number) => void;
   onLoadInfo?: (info: {naturalWidth: number; naturalHeight: number}) => void;
   onError?: () => void;
@@ -65,6 +84,35 @@ const CAMERA_PRESETS: Record<CapeViewAngle, {pos: [number, number, number]; labe
 const ANGLE_ORDER: CapeViewAngle[] = ['back', 'three-quarter', 'left', 'right', 'front'];
 const MIN_ZOOM_DISTANCE = 2.05;
 const MAX_ZOOM_DISTANCE = 7.0;
+const RECENT_SKINS_STORAGE_KEY = 'maple.store.recentPreviewSkins';
+const MAX_RECENT_SKINS = 4;
+
+function loadRecentSkinUsernames(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(RECENT_SKINS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((v): v is string => typeof v === 'string' && /^[a-zA-Z0-9_]{2,16}$/.test(v))
+      .slice(0, MAX_RECENT_SKINS);
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentSkinUsernames(list: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      RECENT_SKINS_STORAGE_KEY,
+      JSON.stringify(list.slice(0, MAX_RECENT_SKINS)),
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 function detectSoftwareGl(): boolean {
   try {
@@ -84,6 +132,7 @@ function detectSoftwareGl(): boolean {
 export function Cape3DViewer({
   src,
   fallbackSrcs,
+  fallbackPreviewUrl = null,
   title,
   animationMetadata = null,
   linkedMinecraft = null,
@@ -91,9 +140,11 @@ export function Cape3DViewer({
   initialAngle = 'back',
   autoPlay = true,
   compact = false,
+  variant = 'default',
   className = '',
   showFlatSheetToggle = false,
   showDiagnostics = false,
+  enableSkinSelector = true,
   onFrameChange,
   onLoadInfo,
   onError,
@@ -103,6 +154,7 @@ export function Cape3DViewer({
   const controlsRef = useRef<OrbitControls | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const desiredCamPosRef = useRef<THREE.Vector3 | null>(null);
+  const desiredTargetRef = useRef<THREE.Vector3 | null>(null);
   const isSoftwareGlRef = useRef(false);
   const requestRenderRef = useRef<() => void>(() => {});
   const startLoopRef = useRef<() => void>(() => {});
@@ -118,32 +170,68 @@ export function Cape3DViewer({
   const [viewMode, setViewMode] = useState<'3d' | 'sheet'>('3d');
   const [activeAngle, setActiveAngle] = useState<CapeViewAngle>(initialAngle);
   const [playing, setPlaying] = useState<boolean>(autoPlay);
+  const [swayEnabled, setSwayEnabled] = useState<boolean>(true);
   const [textureStatus, setTextureStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [retryCount, setRetryCount] = useState(0);
   const [webglFailed, setWebglFailed] = useState(false);
+  const [fallbackImgFailed, setFallbackImgFailed] = useState(false);
   const [frameInfo, setFrameInfo] = useState<{index: number; count: number}>({index: 0, count: 1});
-  const [skinMode, setSkinMode] = useState<CapeSkinPreset>(() =>
-    hasLinkedProfile ? 'linked' : 'steve',
+
+  const [skinSelection, setSkinSelection] = useState<PreviewSkinSelection>(() =>
+    hasLinkedProfile ? {kind: 'linked'} : {kind: 'builtin', id: 'steve'},
   );
-  const [skinNote, setSkinNote] = useState<string | null>(null);
+  const [activeVariant, setActiveVariant] = useState<SkinVariant>('classic');
+  const [activeThumbUrl, setActiveThumbUrl] = useState<string | null>(null);
+  const [skinLoading, setSkinLoading] = useState(false);
+  const [skinError, setSkinError] = useState<string | null>(null);
+  const [recentUsernames, setRecentUsernames] = useState<string[]>(() =>
+    loadRecentSkinUsernames(),
+  );
+  const [thumbnailByUsername, setThumbnailByUsername] = useState<Record<string, string>>({});
   const userPickedSkinRef = useRef(false);
 
   // Never keep sheet view mounted if the flat toggle isn't enabled.
   const effectiveViewMode = showFlatSheetToggle ? viewMode : '3d';
 
-  useEffect(() => {
-    if (!hasLinkedProfile && skinMode === 'linked') {
-      setSkinMode('steve');
-      setSkinNote(null);
-    } else if (hasLinkedProfile && !userPickedSkinRef.current && skinMode === 'steve') {
-      setSkinMode('linked');
-    }
-  }, [hasLinkedProfile, linkedKey, skinMode]);
+  const swayEnabledRef = useRef(swayEnabled);
+  swayEnabledRef.current = swayEnabled;
 
-  const handleSelectSkinMode = useCallback((nextMode: CapeSkinPreset) => {
+  useEffect(() => {
+    setFallbackImgFailed(false);
+  }, [fallbackPreviewUrl]);
+
+  useEffect(() => {
+    if (!hasLinkedProfile && skinSelection.kind === 'linked') {
+      setSkinSelection({kind: 'builtin', id: 'steve'});
+      setSkinError(null);
+    } else if (
+      hasLinkedProfile &&
+      !userPickedSkinRef.current &&
+      skinSelection.kind === 'builtin' &&
+      skinSelection.id === 'steve'
+    ) {
+      setSkinSelection({kind: 'linked'});
+    }
+  }, [hasLinkedProfile, linkedKey, skinSelection]);
+
+  const handleSelectSkin = useCallback((next: PreviewSkinSelection) => {
     userPickedSkinRef.current = true;
-    setSkinNote(null);
-    setSkinMode(nextMode);
+    setSkinError(null);
+    setSkinSelection(next);
+  }, []);
+
+  const handleResetDefaultSkin = useCallback(() => {
+    userPickedSkinRef.current = false;
+    setSkinError(null);
+    setSkinSelection(
+      hasLinkedProfile ? {kind: 'linked'} : {kind: 'builtin', id: 'steve'},
+    );
+  }, [hasLinkedProfile]);
+
+  const handleLookupUsername = useCallback((username: string) => {
+    userPickedSkinRef.current = true;
+    setSkinError(null);
+    setSkinSelection({kind: 'username', username});
   }, []);
 
   const playingRef = useRef(playing);
@@ -209,6 +297,7 @@ export function Cape3DViewer({
     const target = CAMERA_PRESETS[angle].pos;
     if ((instant || isSoftwareGlRef.current) && cameraRef.current && controlsRef.current) {
       desiredCamPosRef.current = null;
+      desiredTargetRef.current = null;
       cameraRef.current.position.set(target[0], target[1], target[2]);
       controlsRef.current.target.copy(VIEW_TARGET);
       controlsRef.current.update();
@@ -216,17 +305,37 @@ export function Cape3DViewer({
       return;
     }
     desiredCamPosRef.current = new THREE.Vector3(target[0], target[1], target[2]);
+    desiredTargetRef.current = VIEW_TARGET.clone();
     startLoopRef.current();
   }, []);
+
+  // Reset camera & play state cleanly when switching between products
+  useEffect(() => {
+    setActiveAngle(initialAngle);
+    setPlaying(autoPlay);
+    setFrameInfo({index: 0, count: 1});
+    if (cameraRef.current && controlsRef.current) {
+      const target = CAMERA_PRESETS[initialAngle].pos;
+      desiredCamPosRef.current = null;
+      desiredTargetRef.current = null;
+      cameraRef.current.position.set(target[0], target[1], target[2]);
+      controlsRef.current.target.copy(VIEW_TARGET);
+      controlsRef.current.update();
+    }
+  }, [candidateUrlsKey, initialAngle, autoPlay]);
 
   const handleZoomStep = useCallback((direction: 'in' | 'out') => {
     const camera = cameraRef.current;
     const controls = controlsRef.current;
     if (!camera || !controls) return;
     desiredCamPosRef.current = null;
+    desiredTargetRef.current = null;
     const offset = camera.position.clone().sub(controls.target);
     const scale = direction === 'in' ? 0.8 : 1.24;
-    const nextLength = Math.max(MIN_ZOOM_DISTANCE, Math.min(MAX_ZOOM_DISTANCE, offset.length() * scale));
+    const nextLength = Math.max(
+      MIN_ZOOM_DISTANCE,
+      Math.min(MAX_ZOOM_DISTANCE, offset.length() * scale),
+    );
     offset.setLength(nextLength);
     camera.position.copy(controls.target).add(offset);
     controls.update();
@@ -249,6 +358,19 @@ export function Cape3DViewer({
       return next;
     });
   }, [drawCapeFrame]);
+
+  const handleToggleSway = useCallback(() => {
+    setSwayEnabled((prev) => {
+      const next = !prev;
+      swayEnabledRef.current = next;
+      if (next) startLoopRef.current();
+      else {
+        if (rigRef.current) rigRef.current.capePivot.rotation.x = 0.14;
+        requestRenderRef.current();
+      }
+      return next;
+    });
+  }, []);
 
   const handleRetry = useCallback(() => {
     setRetryCount((n) => n + 1);
@@ -344,7 +466,6 @@ export function Cape3DViewer({
       variant: initialSkinPayload.variant,
       source: initialSkinPayload.source,
     });
-    // Slight natural hang angle so the cape drapes smoothly off the shoulders
     rig.capePivot.rotation.x = 0.14;
 
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -353,7 +474,6 @@ export function Cape3DViewer({
     scene.add(rig.root);
     rigRef.current = rig;
 
-    // Immediately apply already-loaded cape texture if mounted after texture load
     if (capeImageRef.current && animStateRef.current) {
       drawCapeFrame(animStateRef.current.currentIdx);
     }
@@ -386,10 +506,15 @@ export function Cape3DViewer({
 
     const shouldKeepAnimating = () => {
       if (disposed || contextLost) return false;
-      if (desiredCamPosRef.current) return true;
+      if (desiredCamPosRef.current || desiredTargetRef.current) return true;
       const anim = animStateRef.current;
       if (anim && anim.config.frameCount >= 2 && playingRef.current && !anim.ended) return true;
-      if (!prefersReducedMotion && !isSoftwareGl && playingRef.current && capeImageRef.current) {
+      if (
+        !prefersReducedMotion &&
+        !isSoftwareGl &&
+        swayEnabledRef.current &&
+        capeImageRef.current
+      ) {
         return true;
       }
       return false;
@@ -440,19 +565,34 @@ export function Cape3DViewer({
 
       let dirty = false;
 
-      // Smoothly transition toward clicked angle preset (cancelled immediately on drag)
+      // Smoothly transition both camera position and target (cancelled immediately on drag)
       const desired = desiredCamPosRef.current;
+      const desiredTarget = desiredTargetRef.current;
+      const alpha = Math.min(1, dt * 0.012);
       if (desired) {
-        camera.position.lerp(desired, Math.min(1, dt * 0.012));
+        camera.position.lerp(desired, alpha);
         dirty = true;
         if (camera.position.distanceTo(desired) < 0.02) {
           camera.position.copy(desired);
           desiredCamPosRef.current = null;
         }
       }
+      if (desiredTarget) {
+        controls.target.lerp(desiredTarget, alpha);
+        dirty = true;
+        if (controls.target.distanceTo(desiredTarget) < 0.01) {
+          controls.target.copy(desiredTarget);
+          desiredTargetRef.current = null;
+        }
+      }
 
-      // Subtle living cape sway on hardware GPUs when playing
-      if (!prefersReducedMotion && !isSoftwareGl && playingRef.current && capeImageRef.current) {
+      // Subtle living cape sway on hardware GPUs when enabled
+      if (
+        !prefersReducedMotion &&
+        !isSoftwareGl &&
+        swayEnabledRef.current &&
+        capeImageRef.current
+      ) {
         swayPhase += dt * 0.0017;
         rig.capePivot.rotation.x = 0.14 + Math.sin(swayPhase) * 0.04;
         dirty = true;
@@ -516,6 +656,7 @@ export function Cape3DViewer({
 
     const handleControlStart = () => {
       desiredCamPosRef.current = null;
+      desiredTargetRef.current = null;
     };
     const handleControlChange = () => {
       if (!loopRunning) {
@@ -581,6 +722,7 @@ export function Cape3DViewer({
       controlsRef.current = null;
       cameraRef.current = null;
       desiredCamPosRef.current = null;
+      desiredTargetRef.current = null;
       requestRenderRef.current = () => {};
       startLoopRef.current = () => {};
     };
@@ -594,6 +736,9 @@ export function Cape3DViewer({
       source: 'mojang' | 'fallback';
     }) => {
       lastAppliedSkinRef.current = payload;
+      setActiveVariant(payload.variant);
+      const thumb = renderSkinHeadThumbnailDataUrl(payload.canvas, 48);
+      if (thumb) setActiveThumbUrl(thumb);
       const rig = rigRef.current;
       if (!rig) return;
       rig.setSkin(
@@ -610,32 +755,32 @@ export function Cape3DViewer({
       } else {
         requestRenderRef.current();
       }
+      return thumb;
     };
 
-    if (skinMode === 'steve') {
-      setSkinNote(null);
+    if (skinSelection.kind === 'builtin') {
+      setSkinLoading(false);
+      setSkinError(null);
+      const def =
+        BUILTIN_PREVIEW_SKINS.find((s) => s.id === skinSelection.id) ??
+        BUILTIN_PREVIEW_SKINS[0];
       applyBodySkin({
-        canvas: createSteveFallbackSkinCanvas(),
-        variant: 'classic',
+        canvas: def.createCanvas(),
+        variant: def.variant,
         source: 'fallback',
       });
       return;
     }
 
-    if (skinMode === 'alex') {
-      setSkinNote(null);
-      applyBodySkin({
-        canvas: createAlexFallbackSkinCanvas(),
-        variant: 'slim',
-        source: 'fallback',
-      });
-      return;
-    }
+    const isUsernameLookup = skinSelection.kind === 'username';
+    const uuid = isUsernameLookup ? null : linkedMinecraft?.uuid?.trim() || null;
+    const username = isUsernameLookup
+      ? skinSelection.username.trim()
+      : linkedMinecraft?.username?.trim() || skinUsername?.trim() || null;
 
-    const uuid = linkedMinecraft?.uuid?.trim() || null;
-    const username = linkedMinecraft?.username?.trim() || skinUsername?.trim() || null;
     if (!uuid && !username) {
-      setSkinNote(null);
+      setSkinLoading(false);
+      setSkinError(null);
       applyBodySkin({
         canvas: createSteveFallbackSkinCanvas(),
         variant: 'classic',
@@ -645,6 +790,9 @@ export function Cape3DViewer({
     }
 
     const ac = new AbortController();
+    setSkinLoading(true);
+    setSkinError(null);
+
     void fetchMinecraftSkinByProfile({
       uuid,
       username,
@@ -653,8 +801,14 @@ export function Cape3DViewer({
     })
       .then((skinData) => {
         if (ac.signal.aborted) return;
+        setSkinLoading(false);
         if (skinData.source === 'fallback') {
-          setSkinNote(showDiagnostics ? 'Skin unavailable; showing Steve.' : 'Using Steve skin.');
+          if (isUsernameLookup) {
+            // Keep the currently applied valid skin and report the error cleanly.
+            setSkinError(`Could not find a skin for "${username}".`);
+            return;
+          }
+          setSkinError(showDiagnostics ? 'Skin unavailable; showing Steve.' : 'Using Steve skin.');
           applyBodySkin({
             canvas: createSteveFallbackSkinCanvas(),
             variant: 'classic',
@@ -662,16 +816,37 @@ export function Cape3DViewer({
           });
           return;
         }
-        setSkinNote(null);
-        applyBodySkin({
+        setSkinError(null);
+        const thumb = applyBodySkin({
           canvas: skinData.canvas,
           variant: skinData.variant,
           source: skinData.source,
         });
+        if (username && thumb) {
+          setThumbnailByUsername((prev) => ({
+            ...prev,
+            [username.toLowerCase()]: thumb,
+          }));
+        }
+        if (isUsernameLookup && username) {
+          setRecentUsernames((prev) => {
+            const next = [
+              username,
+              ...prev.filter((u) => u.toLowerCase() !== username.toLowerCase()),
+            ].slice(0, MAX_RECENT_SKINS);
+            saveRecentSkinUsernames(next);
+            return next;
+          });
+        }
       })
       .catch(() => {
         if (ac.signal.aborted) return;
-        setSkinNote(showDiagnostics ? 'Skin unavailable; showing Steve.' : 'Using Steve skin.');
+        setSkinLoading(false);
+        if (isUsernameLookup) {
+          setSkinError(`Could not load skin for "${username}".`);
+          return;
+        }
+        setSkinError(showDiagnostics ? 'Skin unavailable; showing Steve.' : 'Using Steve skin.');
         applyBodySkin({
           canvas: createSteveFallbackSkinCanvas(),
           variant: 'classic',
@@ -681,7 +856,7 @@ export function Cape3DViewer({
 
     return () => ac.abort();
   }, [
-    skinMode,
+    skinSelection,
     linkedMinecraft?.uuid,
     linkedMinecraft?.username,
     skinUsername,
@@ -739,7 +914,6 @@ export function Cape3DViewer({
           ended: false,
         };
 
-        // Ensure cape texture is actually painted onto the rig before declaring ready.
         if (rigRef.current) {
           drawCapeFrame(0);
         }
@@ -778,75 +952,103 @@ export function Cape3DViewer({
     }
   }, [playing, textureStatus]);
 
-  const stageHeightClass = useMemo(
-    () => (compact ? 'h-[300px] sm:h-[340px]' : 'h-[360px] sm:h-[470px]'),
-    [compact],
-  );
+  const stageHeightClass = useMemo(() => {
+    if (variant === 'showcase') return 'h-[400px] sm:h-[500px] lg:h-[560px]';
+    if (compact) return 'h-[300px] sm:h-[340px]';
+    return 'h-[360px] sm:h-[470px]';
+  }, [compact, variant]);
 
   const showAnimControls = frameInfo.count >= 2 && textureStatus === 'ready';
+  const legacySkinMode =
+    skinSelection.kind === 'linked'
+      ? 'linked'
+      : skinSelection.kind === 'builtin'
+        ? skinSelection.id
+        : 'username';
 
   return (
     <div
       data-cape-status={textureStatus}
-      data-cape-frames={frameInfo.count}
-      data-skin-mode={skinMode}
-      className={`flex flex-col overflow-hidden rounded-xl border border-black/10 bg-[#131217] text-[#F5F3F1] dark:border-white/10 ${className}`}
+      data-cape-frames={textureStatus === 'ready' ? frameInfo.count : 1}
+      data-skin-mode={legacySkinMode}
+      className={`flex flex-col overflow-hidden rounded-xl border border-white/10 bg-[#131217] text-[#F5F3F1] ${className}`}
     >
-      {/* Quiet top bar: skin selector + Staff-only texture sheet switcher */}
+      {/* Top bar: skin selector dropdown + modal trigger + optional Staff texture sheet switcher */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#101014] px-3 py-2">
-        <div
-          role="group"
-          aria-label="Character model"
-          className="flex min-w-0 items-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.03] p-0.5"
-        >
-          {hasLinkedProfile && (
+        {enableSkinSelector ? (
+          <PreviewSkinSelector
+            selection={skinSelection}
+            onSelect={handleSelectSkin}
+            linkedProfile={
+              linkedMinecraft
+                ? {uuid: linkedMinecraft.uuid, username: linkedMinecraft.username}
+                : skinUsername
+                  ? {uuid: '', username: skinUsername}
+                  : null
+            }
+            activeVariant={activeVariant}
+            activeThumbUrl={activeThumbUrl}
+            loading={skinLoading}
+            error={skinError}
+            onClearError={() => setSkinError(null)}
+            onResetDefault={handleResetDefaultSkin}
+            recentUsernames={recentUsernames}
+            thumbnailByUsername={thumbnailByUsername}
+            onLookupUsername={handleLookupUsername}
+            compact={compact}
+          />
+        ) : (
+          <div
+            role="group"
+            aria-label="Character model"
+            className="flex min-w-0 items-center gap-0.5 rounded-lg border border-white/10 bg-[#18171D] p-0.5"
+          >
+            {hasLinkedProfile && (
+              <button
+                type="button"
+                onClick={() => handleSelectSkin({kind: 'linked'})}
+                className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  skinSelection.kind === 'linked'
+                    ? 'bg-[#E25303] text-white'
+                    : 'text-[#B5AFA9] hover:text-white'
+                }`}
+              >
+                My Skin
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => handleSelectSkinMode('linked')}
+              onClick={() => handleSelectSkin({kind: 'builtin', id: 'steve'})}
               className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                skinMode === 'linked'
+                skinSelection.kind === 'builtin' && skinSelection.id === 'steve'
                   ? 'bg-[#E25303] text-white'
                   : 'text-[#B5AFA9] hover:text-white'
               }`}
-              title={
-                linkedMinecraft?.username
-                  ? `Preview with ${linkedMinecraft.username}'s skin`
-                  : 'Preview with your Minecraft skin'
-              }
             >
-              My Skin
+              Steve
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => handleSelectSkinMode('steve')}
-            className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-              skinMode === 'steve'
-                ? 'bg-[#E25303] text-white'
-                : 'text-[#B5AFA9] hover:text-white'
-            }`}
-          >
-            Steve
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSelectSkinMode('alex')}
-            className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-              skinMode === 'alex'
-                ? 'bg-[#E25303] text-white'
-                : 'text-[#B5AFA9] hover:text-white'
-            }`}
-          >
-            Alex
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => handleSelectSkin({kind: 'builtin', id: 'alex'})}
+              className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                skinSelection.kind === 'builtin' && skinSelection.id === 'alex'
+                  ? 'bg-[#E25303] text-white'
+                  : 'text-[#B5AFA9] hover:text-white'
+              }`}
+            >
+              Alex
+            </button>
+          </div>
+        )}
 
         <div className="flex shrink-0 items-center gap-2">
-          {skinNote && (
-            <span className="hidden text-[11px] text-[#C9AE9A] sm:inline">{skinNote}</span>
+          {skinError && (
+            <span className="max-w-[200px] truncate text-[11px] text-amber-300" role="status">
+              {skinError}
+            </span>
           )}
           {showFlatSheetToggle && (
-            <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.03] p-0.5">
+            <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-white/10 bg-[#18171D] p-0.5">
               <button
                 type="button"
                 onClick={() => setViewMode('3d')}
@@ -900,7 +1102,7 @@ export function Cape3DViewer({
         </div>
       ) : (
         <div
-          className={`relative w-full select-none bg-[radial-gradient(ellipse_at_50%_42%,#34261f_0%,#1a171c_54%,#0e0e12_100%)] ${stageHeightClass}`}
+          className={`relative w-full select-none bg-[radial-gradient(ellipse_at_50%_40%,#34231C_0%,#18161B_52%,#0E0E12_100%)] ${stageHeightClass}`}
           aria-label={`Interactive 3D preview for ${title}`}
         >
           {/* Isolated WebGL mount div — hidden until the cape texture is genuinely attached */}
@@ -927,22 +1129,33 @@ export function Cape3DViewer({
           {textureStatus === 'error' && (
             <div
               role="alert"
-              className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[#121116]/95 px-6 text-center"
+              className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#121116] px-6 text-center"
             >
+              {fallbackPreviewUrl && !fallbackImgFailed ? (
+                <img
+                  src={fallbackPreviewUrl}
+                  alt={title}
+                  referrerPolicy="no-referrer"
+                  onError={() => setFallbackImgFailed(true)}
+                  className="max-h-48 w-auto rounded-lg border border-white/10 [image-rendering:pixelated]"
+                />
+              ) : null}
               <p className="text-sm font-semibold text-white">
                 {showDiagnostics
                   ? 'Could not load this cape texture.'
-                  : "We couldn't load this cape preview."}
+                  : fallbackPreviewUrl && !fallbackImgFailed
+                    ? 'Showing static preview.'
+                    : "We couldn't load this cape preview."}
               </p>
               <p className="max-w-xs text-xs text-[#A8A29C]">
                 {showDiagnostics
                   ? 'The file may be missing, blocked by CORS, or invalid.'
-                  : 'Please check your connection and try again.'}
+                  : '3D texture failed to load. You can retry below.'}
               </p>
               <button
                 type="button"
                 onClick={handleRetry}
-                className="mt-1 inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#E25303] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602]"
+                className="mt-0.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#E25303] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602]"
               >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Try Again</span>
@@ -990,7 +1203,7 @@ export function Cape3DViewer({
               <button
                 type="button"
                 onClick={handleTogglePlay}
-                className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-[#F5F3F1] transition-colors hover:bg-white/15"
+                className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-white/15 bg-[#19181E] px-2.5 py-1 text-[11px] font-medium text-[#F5F3F1] transition-colors hover:bg-[#23222A]"
                 title={playing ? 'Pause animation' : 'Play animation'}
               >
                 {playing ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
@@ -1008,8 +1221,22 @@ export function Cape3DViewer({
             <>
               <button
                 type="button"
+                onClick={handleToggleSway}
+                aria-pressed={swayEnabled}
+                title={swayEnabled ? 'Disable cape motion' : 'Enable cape motion'}
+                aria-label={swayEnabled ? 'Disable cape motion' : 'Enable cape motion'}
+                className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                  swayEnabled
+                    ? 'border-[#E25303]/50 bg-[#E25303]/18 text-[#F09A5A]'
+                    : 'border-white/10 bg-[#19181E] text-[#A5A09B] hover:bg-[#23222A] hover:text-white'
+                }`}
+              >
+                <Wind className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
                 onClick={() => handleZoomStep('in')}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-white/10 bg-white/5 text-[#C5C2BE] transition-colors hover:bg-white/15 hover:text-white"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-white/10 bg-[#19181E] text-[#C5C2BE] transition-colors hover:bg-[#23222A] hover:text-white"
                 aria-label="Zoom in"
                 title="Zoom in"
               >
@@ -1018,7 +1245,7 @@ export function Cape3DViewer({
               <button
                 type="button"
                 onClick={() => handleZoomStep('out')}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-white/10 bg-white/5 text-[#C5C2BE] transition-colors hover:bg-white/15 hover:text-white"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-white/10 bg-[#19181E] text-[#C5C2BE] transition-colors hover:bg-[#23222A] hover:text-white"
                 aria-label="Zoom out"
                 title="Zoom out"
               >
@@ -1027,7 +1254,7 @@ export function Cape3DViewer({
               <button
                 type="button"
                 onClick={() => syncAnglePreset(initialAngle)}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-white/10 bg-white/5 text-[#C5C2BE] transition-colors hover:bg-white/15 hover:text-white"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-white/10 bg-[#19181E] text-[#C5C2BE] transition-colors hover:bg-[#23222A] hover:text-white"
                 aria-label="Reset view"
                 title="Reset view"
               >

@@ -322,8 +322,11 @@ export function buildBbmodelThreeGroup(
   model: NormalizedBbmodel,
   maxAnisotropy: number,
   onTextureReady?: () => void,
+  onTextureError?: () => void,
 ): BuiltBbmodelScene {
+  let isDisposed = false;
   const textures: THREE.Texture[] = [];
+  const pendingImages: HTMLImageElement[] = [];
   const texturedMaterials: (THREE.MeshStandardMaterial | null)[] = model.textures.map((tex) => {
     if (!tex.source) return null;
     const texture = new THREE.Texture();
@@ -334,12 +337,22 @@ export function buildBbmodelThreeGroup(
     texture.anisotropy = Math.min(4, Math.max(1, maxAnisotropy));
 
     const img = new Image();
+    if (!/^data:/i.test(tex.source.trim())) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.decoding = 'async';
     img.onload = () => {
+      if (isDisposed) return;
       texture.image = img;
       texture.needsUpdate = true;
       onTextureReady?.();
     };
+    img.onerror = () => {
+      if (isDisposed) return;
+      onTextureError?.();
+    };
     img.src = tex.source;
+    pendingImages.push(img);
 
     textures.push(texture);
     return new THREE.MeshStandardMaterial({
@@ -459,6 +472,11 @@ export function buildBbmodelThreeGroup(
   }
 
   const dispose = () => {
+    isDisposed = true;
+    for (const img of pendingImages) {
+      img.onload = null;
+      img.onerror = null;
+    }
     root.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
         (child as THREE.Mesh).geometry.dispose();

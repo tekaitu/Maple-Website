@@ -24,7 +24,6 @@ import {
 } from '../server/utils/cookies.ts';
 import {injectLinkPreviewIntoHtml} from '../server/utils/linkPreview.ts';
 import {buildCanonicalCapeBbmodel} from '../shared/cape.ts';
-import {buildCanonicalCapeBbmodel} from '../shared/cape.ts';
 import {
   classifyStoreDomainPagePath,
   isAllowedMapleHostname,
@@ -233,7 +232,8 @@ test('Store domain API isolates Staff/Admin/Bot/Webhook routes, serves item deta
        tebex_package_id, is_published, is_archived, sort_order, storage_backend, is_animated, created_at, updated_at
      ) VALUES
        ('cos_pub_aurora', 'aurora-cape', 'Aurora Cape', 'cloaks', 'Shimmering cape', 350, 500, $2, 'aurora.bbmodel', 1, 1, '1.21.4+', '720001', 1, 0, 10, 'database', 0, $1, $1),
-       ('cos_hidden_draft', 'secret-draft', 'Secret Draft', 'hats', 'Hidden', 100, 200, $2, 'draft.bbmodel', 1, 1, '1.21.4+', NULL, 0, 0, 20, 'database', 0, $1, $1)`,
+       ('cos_hidden_draft', 'secret-draft', 'Secret Draft', 'hats', 'Hidden', 100, 200, $2, 'draft.bbmodel', 1, 1, '1.21.4+', NULL, 0, 0, 20, 'database', 0, $1, $1),
+       ('cos_archived_item', 'archived-wings', 'Archived Wings', 'wings', 'Archived', 200, 300, $2, 'archived.bbmodel', 1, 1, '1.21.4+', NULL, 1, 1, 30, 'database', 0, $1, $1)`,
     [nowIso, sampleBbmodel],
   );
 
@@ -293,15 +293,52 @@ test('Store domain API isolates Staff/Admin/Bot/Webhook routes, serves item deta
     assert.equal(bySlugRes.headers.get('access-control-allow-credentials'), 'true');
     assert.match(bySlugRes.headers.get('vary') ?? '', /origin/i);
     assert.match(bySlugRes.headers.get('cache-control') ?? '', /max-age=60/i);
-    const bySlugJson = (await bySlugRes.json()) as {cosmetic: {id: string; slug: string}};
+    const bySlugJson = (await bySlugRes.json()) as {
+      cosmetic: {id: string; slug: string; bbmodel?: unknown};
+    };
     assert.equal(bySlugJson.cosmetic.id, 'cos_pub_aurora');
     assert.equal(bySlugJson.cosmetic.slug, 'aurora-cape');
+    assert.equal(
+      bySlugJson.cosmetic.bbmodel,
+      undefined,
+      'default summary detail response should omit bbmodel',
+    );
+
+    const bySlugWithModelRes = await fetch(
+      `${baseUrl}/api/v1/store/cosmetics/aurora-cape?includeModel=true`,
+      {
+        headers: {
+          'x-forwarded-host': 'store.mapleclient.net',
+          'x-forwarded-proto': 'https',
+          origin: 'https://store.mapleclient.net',
+        },
+      },
+    );
+    assert.equal(bySlugWithModelRes.status, 200);
+    const bySlugWithModelJson = (await bySlugWithModelRes.json()) as {
+      cosmetic: {id: string; bbmodel?: {elements?: unknown[]}};
+    };
+    assert.equal(bySlugWithModelJson.cosmetic.id, 'cos_pub_aurora');
+    assert.ok(
+      Array.isArray(bySlugWithModelJson.cosmetic.bbmodel?.elements),
+      'includeModel=true should return bbmodel for published items',
+    );
 
     const byIdRes = await fetch(`${baseUrl}/api/v1/store/cosmetics/cos_pub_aurora`);
     assert.equal(byIdRes.status, 200);
 
     const draftRes = await fetch(`${baseUrl}/api/v1/store/cosmetics/secret-draft`);
     assert.equal(draftRes.status, 404);
+
+    const draftModelRes = await fetch(
+      `${baseUrl}/api/v1/store/cosmetics/secret-draft?includeModel=true`,
+    );
+    assert.equal(draftModelRes.status, 404);
+
+    const archivedModelRes = await fetch(
+      `${baseUrl}/api/v1/store/cosmetics/archived-wings?includeModel=true`,
+    );
+    assert.equal(archivedModelRes.status, 404);
 
     const missingRes = await fetch(`${baseUrl}/api/v1/store/cosmetics/does-not-exist`);
     assert.equal(missingRes.status, 404);

@@ -39,14 +39,18 @@ export interface ResolvedMinecraftSkin {
   capeDataUrl: string | null;
 }
 
+const MAX_SKIN_IMAGE_BYTES = 1024 * 1024;
+
 async function fetchPngAsDataUrl(url: string, timeoutMs = 5000): Promise<string | null> {
   try {
     const res = await fetch(url, {signal: AbortSignal.timeout(timeoutMs)});
     if (!res.ok) return null;
     const contentType = res.headers.get('content-type') ?? '';
     if (!contentType.includes('image/')) return null;
+    const declaredLength = Number(res.headers.get('content-length') ?? 0);
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_SKIN_IMAGE_BYTES) return null;
     const bytes = Buffer.from(await res.arrayBuffer());
-    if (bytes.length === 0) return null;
+    if (bytes.length === 0 || bytes.length > MAX_SKIN_IMAGE_BYTES) return null;
     return `data:image/png;base64,${bytes.toString('base64')}`;
   } catch {
     return null;
@@ -126,8 +130,8 @@ export async function resolveMojangSkin(
   username: string,
   options: {includeCape?: boolean; fetchImpl?: typeof fetch} = {},
 ): Promise<ResolvedMinecraftSkin> {
-  const cleanName = username.trim().replace(/[^a-zA-Z0-9_]/g, '');
-  if (!cleanName || cleanName.length > 16) {
+  const cleanName = username.trim();
+  if (!/^[a-zA-Z0-9_]{1,16}$/.test(cleanName)) {
     throw new Error('Invalid Minecraft username');
   }
   const fetchFn = options.fetchImpl ?? fetch;
@@ -161,6 +165,16 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   try {
+    if (rawUuid && !normalizeSkinUuid(rawUuid)) {
+      res.statusCode = 400;
+      res.end(JSON.stringify({error: 'Invalid Minecraft UUID.'}));
+      return;
+    }
+    if (!rawUuid && !/^[a-zA-Z0-9_]{1,16}$/.test(rawUsername)) {
+      res.statusCode = 400;
+      res.end(JSON.stringify({error: 'Invalid Minecraft username.'}));
+      return;
+    }
     const result = rawUuid
       ? await resolveMojangSkinByUuid(rawUuid, {includeCape})
       : await resolveMojangSkin(rawUsername, {includeCape});
@@ -168,7 +182,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     res.statusCode = 200;
     res.end(JSON.stringify(result));
   } catch (error) {
-    res.statusCode = rawUuid && !normalizeSkinUuid(rawUuid) ? 400 : 404;
+    res.statusCode = 404;
     res.end(
       JSON.stringify({
         error: error instanceof Error ? error.message : 'Unable to resolve skin',

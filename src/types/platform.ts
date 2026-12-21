@@ -1,3 +1,5 @@
+import type {NormalizedBbmodel} from '../../shared/bbmodel';
+
 export interface ShardsBundle {
   id: string;
   name: string;
@@ -498,6 +500,9 @@ export interface StoreCosmeticItem {
     loop?: boolean;
   } | null;
   storageBackend?: 'database' | 'hybrid' | 'r2';
+  bbmodel?: NormalizedBbmodel;
+  createdAtIso?: string;
+  updatedAtIso?: string;
 }
 
 export interface StoreCosmeticBundleItem {
