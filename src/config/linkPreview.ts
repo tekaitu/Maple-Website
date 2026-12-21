@@ -208,15 +208,66 @@ export const LINK_PREVIEW_TEMPLATE = {
   },
 };
 
-export function resolveLinkPreviewForPath(pathname: string): LinkPreviewRouteTemplate & {
+export function resolveLinkPreviewForPath(
+  pathname: string,
+  options: {isStoreSurface?: boolean} = {},
+): LinkPreviewRouteTemplate & {
   routeKey: LinkPreviewRouteKey;
 } {
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
   const segments = cleanPath.split('/').filter(Boolean);
   const root = segments[0]?.toLowerCase() ?? '';
 
+  if (options.isStoreSurface) {
+    if (root === 'staff' || root === 'admin' || (root === 'support' && (segments[1]?.toLowerCase() === 'agent' || segments[1]?.toLowerCase() === 'admin'))) {
+      return {
+        routeKey: 'store',
+        ...LINK_PREVIEW_TEMPLATE.routes.store,
+        title: 'Page Not Found — Maple Store',
+        canonicalPath: '/',
+        robots: 'noindex, nofollow',
+      };
+    }
+    if (root === 'category' && segments[1]) {
+      const label = segments[1].replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+      return {
+        routeKey: 'store',
+        ...LINK_PREVIEW_TEMPLATE.routes.store,
+        title: `${label} — Maple Store`,
+        canonicalPath: cleanPath,
+      };
+    }
+    if ((root === 'item' || root === 'items' || root === 'product' || root === 'capes') && segments[1]) {
+      const label = segments[1].replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+      return {
+        routeKey: 'store',
+        ...LINK_PREVIEW_TEMPLATE.routes.store,
+        title: `${label} — Maple Store`,
+        canonicalPath: cleanPath,
+      };
+    }
+    if (root === 'checkout') {
+      return {
+        routeKey: 'store',
+        ...LINK_PREVIEW_TEMPLATE.routes.store,
+        title: 'Checkout Status — Maple Store',
+        canonicalPath: '/',
+        robots: 'noindex, nofollow',
+      };
+    }
+    return {
+      routeKey: 'store',
+      ...LINK_PREVIEW_TEMPLATE.routes.store,
+      canonicalPath: '/',
+    };
+  }
+
   if (root === 'store' || root === 'shop') {
-    return {routeKey: 'store', ...LINK_PREVIEW_TEMPLATE.routes.store};
+    return {
+      routeKey: 'store',
+      ...LINK_PREVIEW_TEMPLATE.routes.store,
+      canonicalPath: cleanPath === '/shop' ? '/store' : cleanPath,
+    };
   }
 
   if (root === 'shards' || root === 'canopy') {

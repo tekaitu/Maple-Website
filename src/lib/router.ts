@@ -1,3 +1,12 @@
+import {
+  classifyStoreDomainPagePath,
+  isAllowedMapleHostname,
+  normalizeSafeSlug,
+  normalizeStoreCategorySlug,
+  storeCategoryToUrlSlug,
+  type StoreCategorySlug,
+} from '../../shared/storeSurface.ts';
+
 export type PageRoute =
   | 'home'
   | 'store'
@@ -25,6 +34,10 @@ export interface ParsedRoute {
   supportView: SupportSubView;
   supportTicketId?: string;
   supportArticleSlug?: string;
+  storeCategory?: StoreCategorySlug;
+  storeItemSlug?: string;
+  storeCheckoutState?: 'returned' | 'cancelled';
+  storeBlocked?: 'not_found' | 'redirect_main';
   hash: string;
 }
 
@@ -50,7 +63,22 @@ export function normalizeSafeReturnTo(rawReturnTo: string | null | undefined): s
   if (trimmed === '/support' || trimmed.startsWith('/support/')) {
     return trimmed;
   }
-  if (trimmed === '/store' || trimmed === '/shards' || trimmed === 'maple-plus') {
+  if (
+    trimmed === '/store' ||
+    trimmed.startsWith('/store/') ||
+    trimmed.startsWith('/store?') ||
+    trimmed === '/shards' ||
+    trimmed === 'maple-plus'
+  ) {
+    return trimmed;
+  }
+  if (
+    trimmed === '/category' ||
+    trimmed.startsWith('/category/') ||
+    trimmed.startsWith('/item/') ||
+    trimmed.startsWith('/items/') ||
+    trimmed.startsWith('/capes/')
+  ) {
     return trimmed;
   }
   if (
@@ -65,15 +93,160 @@ export function normalizeSafeReturnTo(rawReturnTo: string | null | undefined): s
     }
     return qIdx >= 0 ? `/auth/launcher-handoff${trimmed.slice(qIdx)}` : '/auth/launcher-handoff';
   }
+  // Allow explicit cross-subdomain return back to the official Maple Store origin only.
+  if (trimmed.startsWith('https://')) {
+    try {
+      const parsed = new URL(trimmed);
+      if (
+        parsed.protocol === 'https:' &&
+        !parsed.username &&
+        !parsed.password &&
+        isAllowedMapleHostname(parsed.hostname, {isProduction: true})
+      ) {
+        return parsed.toString();
+      }
+    } catch {
+      return null;
+    }
+  }
   return null;
+}
+
+function parseStoreSubSegments(
+  segments: string[],
+  hash: string,
+): ParsedRoute {
+  const seg0 = (segments[0] ?? '').toLowerCase();
+  const seg1 = segments[1] ?? '';
+
+  if (seg0 === 'category' && seg1) {
+    return {
+      page: 'store',
+      accountTab: 'overview',
+      supportView: 'home',
+      storeCategory: normalizeStoreCategorySlug(seg1),
+      hash,
+    };
+  }
+
+  if ((seg0 === 'item' || seg0 === 'items' || seg0 === 'product' || seg0 === 'capes') && seg1) {
+    const slug = normalizeSafeSlug(seg1);
+    if (slug) {
+      return {
+        page: 'store',
+        accountTab: 'overview',
+        supportView: 'home',
+        storeCategory: seg0 === 'capes' ? 'cloaks' : 'all',
+        storeItemSlug: slug,
+        hash,
+      };
+    }
+  }
+
+  if (seg0 === 'capes' && !seg1) {
+    return {
+      page: 'store',
+      accountTab: 'overview',
+      supportView: 'home',
+      storeCategory: 'cloaks',
+      hash,
+    };
+  }
+
+  if (seg0 === 'checkout') {
+    const sub = seg1.toLowerCase();
+    if (sub === 'return' || sub === 'returned' || sub === 'success') {
+      return {
+        page: 'store',
+        accountTab: 'overview',
+        supportView: 'home',
+        storeCategory: 'all',
+        storeCheckoutState: 'returned',
+        hash,
+      };
+    }
+    if (sub === 'cancel' || sub === 'cancelled' || sub === 'canceled') {
+      return {
+        page: 'store',
+        accountTab: 'overview',
+        supportView: 'home',
+        storeCategory: 'all',
+        storeCheckoutState: 'cancelled',
+        hash,
+      };
+    }
+  }
+
+  return {
+    page: 'store',
+    accountTab: 'overview',
+    supportView: 'home',
+    storeCategory: 'all',
+    hash,
+  };
 }
 
 export function parseLocation(
   pathname = window.location.pathname,
   hash = window.location.hash,
+  options: {isStoreSurface?: boolean} = {},
 ): ParsedRoute {
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
   const segments = cleanPath.split('/').filter(Boolean);
+  const isStoreSurface = Boolean(options.isStoreSurface);
+
+  if (isStoreSurface) {
+    if (segments.length === 0) {
+      return {page: 'store', accountTab: 'overview', supportView: 'home', storeCategory: 'all', hash};
+    }
+
+    const root = segments[0].toLowerCase();
+    if (root === 'account') {
+      const sub = segments[1]?.toLowerCase() as AccountSubPage | undefined;
+      const accountTab = sub && VALID_ACCOUNT_TABS.includes(sub) ? sub : 'overview';
+      return {page: 'account', accountTab, supportView: 'home', hash};
+    }
+
+    const classification = classifyStoreDomainPagePath(cleanPath);
+    if (classification === 'not_found') {
+      return {
+        page: 'store',
+        accountTab: 'overview',
+        supportView: 'home',
+        storeCategory: 'all',
+        storeBlocked: 'not_found',
+        hash,
+      };
+    }
+    if (classification === 'redirect_main') {
+      return {
+        page: 'store',
+        accountTab: 'overview',
+        supportView: 'home',
+        storeCategory: 'all',
+        storeBlocked: 'redirect_main',
+        hash,
+      };
+    }
+
+    if (root === 'store' || root === 'shop') {
+      return parseStoreSubSegments(segments.slice(1), hash);
+    }
+
+    const knownRoots = new Set(['category', 'item', 'items', 'product', 'capes', 'checkout']);
+    if (!knownRoots.has(root)) {
+      return {
+        page: 'store',
+        accountTab: 'overview',
+        supportView: 'home',
+        storeCategory: 'all',
+        storeBlocked: 'not_found',
+        hash,
+      };
+    }
+
+    return parseStoreSubSegments(segments, hash);
+  }
 
   if (segments.length === 0) {
     return {page: 'home', accountTab: 'overview', supportView: 'home', hash};
@@ -85,7 +258,7 @@ export function parseLocation(
   }
 
   if (root === 'store' || root === 'shop') {
-    return {page: 'store', accountTab: 'overview', supportView: 'home', hash};
+    return parseStoreSubSegments(segments.slice(1), hash);
   }
 
   if (root === 'shards' || root === 'canopy') {
@@ -145,13 +318,30 @@ export function parseLocation(
   return {page: 'home', accountTab: 'overview', supportView: 'home', hash};
 }
 
+export function buildStorePath(
+  category: StoreCategorySlug = 'all',
+  itemSlug?: string,
+  isStoreSurface = false,
+): string {
+  const prefix = isStoreSurface ? '' : '/store';
+  if (itemSlug) {
+    const safeSlug = encodeURIComponent(itemSlug.trim());
+    return `${prefix}/item/${safeSlug}`;
+  }
+  if (category && category !== 'all') {
+    return `${prefix}/category/${encodeURIComponent(storeCategoryToUrlSlug(category))}`;
+  }
+  return prefix || '/';
+}
+
 export function buildPath(
   page: PageRoute,
   accountTab: AccountSubPage = 'overview',
   supportSubPath = '',
+  options: {isStoreSurface?: boolean} = {},
 ): string {
-  if (page === 'home') return '/';
-  if (page === 'store') return '/store';
+  if (page === 'home') return options.isStoreSurface ? '/' : '/';
+  if (page === 'store') return buildStorePath('all', undefined, Boolean(options.isStoreSurface));
   if (page === 'shards') return '/shards';
   if (page === 'launcher_handoff') return '/auth/launcher-handoff';
   if (page === 'support') {

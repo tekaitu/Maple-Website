@@ -7,13 +7,16 @@ import {
   useMemo,
   useState,
 } from 'react';
+import type {StoreCategorySlug} from '../../shared/storeSurface';
 import {
   AccountSubPage,
   buildPath,
+  buildStorePath,
   PageRoute,
   parseLocation,
   ParsedRoute,
 } from '../lib/router';
+import {isAllowedCrossSubdomainOrigin, isCurrentSurfaceStore} from '../lib/surface';
 import {smoothScrollToHash, smoothScrollToY} from '../lib/smoothScroll';
 import {
   DiscordBotLinkSessionInfo,
@@ -58,7 +61,9 @@ export interface SupportSubmitResult {
 
 interface PlatformContextValue {
   route: ParsedRoute;
+  isStoreSurface: boolean;
   navigate: (page: PageRoute, accountTab?: AccountSubPage, hash?: string, query?: string) => void;
+  navigateStore: (category?: StoreCategorySlug, itemSlug?: string, query?: string) => void;
   navigateSupport: (subPath?: string, query?: string, hash?: string) => void;
   shardsModalOpen: boolean;
   openShardsModal: () => void;
@@ -205,24 +210,14 @@ export async function mapleApiRequest<T>(
 }
 
 function isAllowedOAuthOrigin(origin: string): boolean {
-  if (origin === window.location.origin) return true;
-  try {
-    const host = new URL(origin).hostname;
-    return (
-      host === 'mapleclient.net' ||
-      host.endsWith('.mapleclient.net') ||
-      host.endsWith('.vercel.app') ||
-      host.endsWith('.run.app') ||
-      host === 'localhost' ||
-      host === '127.0.0.1'
-    );
-  } catch {
-    return false;
-  }
+  return isAllowedCrossSubdomainOrigin(origin);
 }
 
 export function PlatformProvider({children}: {children: ReactNode}) {
-  const [route, setRoute] = useState<ParsedRoute>(() => parseLocation());
+  const isStoreSurface = useMemo(() => isCurrentSurfaceStore(), []);
+  const [route, setRoute] = useState<ParsedRoute>(() =>
+    parseLocation(window.location.pathname, window.location.hash, {isStoreSurface}),
+  );
   const [shardsModalOpen, setShardsModalOpen] = useState<boolean>(false);
   const [maplePlusModalOpen, setMaplePlusModalOpen] = useState<boolean>(false);
   const [account, setAccount] = useState<MapleAccount | null>(null);
@@ -272,11 +267,11 @@ export function PlatformProvider({children}: {children: ReactNode}) {
 
   useEffect(() => {
     const onPopState = () => {
-      setRoute(parseLocation());
+      setRoute(parseLocation(window.location.pathname, window.location.hash, {isStoreSurface}));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [isStoreSurface]);
 
   const dismissLegacyNotice = useCallback(() => {
     try {
@@ -290,7 +285,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
 
   const navigate = useCallback(
     (page: PageRoute, accountTab: AccountSubPage = 'overview', hash = '', query = '') => {
-      const nextPath = buildPath(page, accountTab);
+      const nextPath = buildPath(page, accountTab, '', {isStoreSurface});
       const normalizedQuery = query && !query.startsWith('?') ? `?${query}` : query;
       const fullUrl = `${nextPath}${normalizedQuery}${hash}`;
 
@@ -302,7 +297,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
         // Ignore history restrictions in sandboxed embeds
       }
 
-      setRoute(parseLocation(nextPath, hash));
+      setRoute(parseLocation(nextPath, hash, {isStoreSurface}));
 
       if (hash && page === 'home') {
         window.setTimeout(() => {
@@ -312,7 +307,27 @@ export function PlatformProvider({children}: {children: ReactNode}) {
         smoothScrollToY(0, 320);
       }
     },
-    [],
+    [isStoreSurface],
+  );
+
+  const navigateStore = useCallback(
+    (category: StoreCategorySlug = 'all', itemSlug?: string, query = '') => {
+      const nextPath = buildStorePath(category, itemSlug, isStoreSurface);
+      const normalizedQuery = query && !query.startsWith('?') ? `?${query}` : query;
+      const fullUrl = `${nextPath}${normalizedQuery}`;
+
+      try {
+        if (window.location.pathname + window.location.search !== fullUrl) {
+          window.history.pushState(null, '', fullUrl);
+        }
+      } catch {
+        // Ignore history restrictions in sandboxed embeds
+      }
+
+      setRoute(parseLocation(nextPath, '', {isStoreSurface}));
+      smoothScrollToY(0, 260);
+    },
+    [isStoreSurface],
   );
 
   const openShardsModal = useCallback(() => {
@@ -980,7 +995,9 @@ export function PlatformProvider({children}: {children: ReactNode}) {
   const value = useMemo<PlatformContextValue>(
     () => ({
       route,
+      isStoreSurface,
       navigate,
+      navigateStore,
       navigateSupport,
       shardsModalOpen,
       openShardsModal,
@@ -1030,7 +1047,9 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     }),
     [
       route,
+      isStoreSurface,
       navigate,
+      navigateStore,
       navigateSupport,
       shardsModalOpen,
       openShardsModal,

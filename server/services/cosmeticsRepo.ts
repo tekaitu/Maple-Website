@@ -379,6 +379,18 @@ export async function getStoreCosmeticById(
   return mapCosmeticRow(row, options.assetBaseUrl ?? '');
 }
 
+export async function getStoreCosmeticSummaryByIdOrSlug(
+  db: MapleDatabase,
+  idOrSlug: string,
+  options: {assetBaseUrl?: string} = {},
+): Promise<StoreCosmeticSummaryItem | null> {
+  const key = idOrSlug.trim();
+  if (!key) return null;
+  const summaries = await listStoreCosmeticSummaries(db, options);
+  const hit = summaries.find((item) => item.id === key || item.slug === key);
+  return hit ?? null;
+}
+
 export async function getStoreCosmeticR2Pointers(
   db: MapleDatabase,
   idOrSlug: string,

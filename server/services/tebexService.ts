@@ -456,6 +456,7 @@ export async function createTebexCheckoutSession(
     userId: string;
     productId: string;
     returnBaseUrl: string;
+    returnSurface?: 'main_site' | 'store_domain';
     fetchImpl?: typeof fetch;
   },
 ): Promise<
@@ -536,8 +537,20 @@ export async function createTebexCheckoutSession(
   });
 
   const cleanBaseUrl = params.returnBaseUrl.replace(/\/+$/, '');
-  const completeUrl = `${cleanBaseUrl}/store?checkout=returned&session=${encodeURIComponent(checkoutSessionId)}`;
-  const cancelUrl = `${cleanBaseUrl}/store?checkout=cancelled&session=${encodeURIComponent(checkoutSessionId)}`;
+  const encodedSession = encodeURIComponent(checkoutSessionId);
+  let completeUrl: string;
+  let cancelUrl: string;
+  if (product.productType === 'shards_bundle') {
+    const mainBase = config.appUrl.replace(/\/+$/, '');
+    completeUrl = `${mainBase}/shards?checkout=returned&session=${encodedSession}`;
+    cancelUrl = `${mainBase}/shards?checkout=cancelled&session=${encodedSession}`;
+  } else if (params.returnSurface === 'store_domain') {
+    completeUrl = `${cleanBaseUrl}/checkout/return?session=${encodedSession}`;
+    cancelUrl = `${cleanBaseUrl}/checkout/cancelled?session=${encodedSession}`;
+  } else {
+    completeUrl = `${cleanBaseUrl}/store?checkout=returned&session=${encodedSession}`;
+    cancelUrl = `${cleanBaseUrl}/store?checkout=cancelled&session=${encodedSession}`;
+  }
 
   const basicAuth = Buffer.from(
     `${config.tebex.publicToken}:${config.tebex.privateKey}`,

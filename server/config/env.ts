@@ -1,5 +1,12 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
+import {
+  buildAllowedOriginHostSet,
+  buildStoreHostSet,
+  DEFAULT_STORE_URL,
+  normalizeBaseUrl,
+  parseHostList,
+} from '../../shared/storeSurface.ts';
 
 export type VercelDeploymentEnv = 'production' | 'preview' | 'development';
 
@@ -11,6 +18,9 @@ export interface ServerConfig {
   vercelEnv?: VercelDeploymentEnv | null;
   databaseRequired?: boolean;
   appUrl: string;
+  storeUrl?: string;
+  storeHosts?: string[];
+  allowedOriginHosts?: string[];
   assetCdnUrl?: string | null;
   approvedAssetCdnHosts?: string[];
   sessionSecret: string;
@@ -234,6 +244,23 @@ export function loadServerConfig(): ServerConfig {
     cleanEnv(process.env.APP_URL) ??
     (vercelHost ? `https://${vercelHost}` : `http://localhost:${port}`);
   const appUrl = rawAppUrl.replace(/\/+$/, '');
+  const rawStoreUrl = cleanEnv(process.env.MAPLE_STORE_URL) ?? cleanEnv(process.env.STORE_URL);
+  const storeUrl = normalizeBaseUrl(rawStoreUrl, DEFAULT_STORE_URL);
+  const extraStoreHosts = parseHostList(cleanEnv(process.env.MAPLE_STORE_HOSTS));
+  const storeHosts = Array.from(
+    buildStoreHostSet({
+      storeUrl,
+      extraStoreHosts,
+      includeLocalDev: !isProduction,
+    }),
+  );
+  const allowedOriginHosts = Array.from(
+    buildAllowedOriginHostSet({
+      appUrl,
+      storeUrl,
+      extraStoreHosts,
+    }),
+  );
 
   const configuredSessionSecret = cleanEnv(process.env.SESSION_SECRET);
   if (isProduction) {
@@ -419,6 +446,7 @@ export function loadServerConfig(): ServerConfig {
   const approvedHostSet = new Set<string>([
     'mapleclient.net',
     'www.mapleclient.net',
+    'store.mapleclient.net',
     'cdn.mapleclient.net',
   ]);
   try {
@@ -532,6 +560,9 @@ export function loadServerConfig(): ServerConfig {
     vercelEnv,
     databaseRequired,
     appUrl,
+    storeUrl,
+    storeHosts,
+    allowedOriginHosts,
     assetCdnUrl,
     approvedAssetCdnHosts: Array.from(approvedHostSet),
     sessionSecret,

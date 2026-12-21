@@ -30,6 +30,7 @@ import type {
 } from '../services/minecraftOAuth.ts';
 import {
   clearAuthCookie,
+  isStoreRequest,
   OAUTH_BIND_COOKIE_NAME,
   resolveTrustedBaseUrl,
   SESSION_COOKIE_NAME,
@@ -113,7 +114,7 @@ function renderPopupResultHtml(payload: {
         var payload = ${safeJson};
         try {
           if (window.opener && !window.opener.closed) {
-            window.opener.postMessage(payload, '*');
+            window.opener.postMessage(payload, window.location.origin);
             window.close();
           }
         } catch (e) {}
@@ -129,6 +130,11 @@ function resolveCallbackUrl(req: Request, config: ServerConfig, configuredUri: s
       ? process.env.DISCORD_REDIRECT_URI?.trim()
       : process.env.MICROSOFT_REDIRECT_URI?.trim();
   if (envExplicit) return envExplicit;
+
+  // Always anchor OAuth callbacks to the main site APP_URL instead of the Store subdomain.
+  if (isStoreRequest(req, config)) {
+    return `${config.appUrl}${pathSuffix}`;
+  }
 
   const baseUrl = resolveTrustedBaseUrl(req, config);
   if (baseUrl) {

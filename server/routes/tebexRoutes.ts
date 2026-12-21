@@ -14,7 +14,7 @@ import {
   MAPLE_STORE_PRODUCTS,
   processTebexWebhook,
 } from '../services/tebexService.ts';
-import {resolveTrustedBaseUrl} from '../utils/cookies.ts';
+import {isStoreRequest, resolveTrustedBaseUrl} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
 import {createRequireSessionMiddleware, type AuthedRequest} from './authRoutes.ts';
 
@@ -62,6 +62,7 @@ export function registerTebexRoutes(
         listCosmeticBundles(db, {includeInactive: false}),
         listBadgeCatalog(db, {includeInactive: false}),
       ]);
+      res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
       res.json({
         ...capabilities,
         products: Object.values(MAPLE_STORE_PRODUCTS).map((p) => ({
@@ -131,6 +132,7 @@ export function registerTebexRoutes(
           userId: session.userId,
           productId,
           returnBaseUrl: resolveTrustedReturnBaseUrl(req, config),
+          returnSurface: isStoreRequest(req, config) ? 'store_domain' : 'main_site',
           fetchImpl: tebexFetch,
         });
 

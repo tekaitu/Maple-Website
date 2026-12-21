@@ -285,13 +285,27 @@ export function AccountPage() {
 
   useEffect(() => {
     if (isLoadingAuth || !account || !pendingReturnTo) return;
+    if (pendingReturnTo.startsWith('https://')) {
+      setPendingReturnTo(null);
+      window.location.assign(pendingReturnTo);
+      return;
+    }
     if (pendingReturnTo === '/support' || pendingReturnTo.startsWith('/support/')) {
       const subPath = pendingReturnTo.replace(/^\/support\/?/, '');
       setPendingReturnTo(null);
       navigateSupport(subPath);
-    } else if (pendingReturnTo === '/store') {
+    } else if (
+      pendingReturnTo === '/store' ||
+      pendingReturnTo.startsWith('/store/') ||
+      pendingReturnTo.startsWith('/category/') ||
+      pendingReturnTo.startsWith('/item/') ||
+      pendingReturnTo.startsWith('/items/') ||
+      pendingReturnTo.startsWith('/capes/')
+    ) {
+      const target = pendingReturnTo;
       setPendingReturnTo(null);
-      navigate('store');
+      window.history.pushState(null, '', target);
+      window.dispatchEvent(new PopStateEvent('popstate'));
     } else if (pendingReturnTo === '/shards') {
       setPendingReturnTo(null);
       navigate('shards');
@@ -739,14 +753,19 @@ export function AccountPage() {
             </div>
           )}
 
-          {pendingReturnTo === '/store' && (
+          {pendingReturnTo &&
+            (pendingReturnTo === '/store' ||
+              pendingReturnTo.startsWith('/store/') ||
+              pendingReturnTo.startsWith('/category/') ||
+              pendingReturnTo.startsWith('/item/') ||
+              pendingReturnTo.startsWith('https://store.')) && (
             <div className="mt-6 rounded-2xl border border-[#E25303]/25 bg-[#FFF3EC] p-4 text-xs text-slate-800 dark:border-[#F09A5A]/25 dark:bg-[#202024]/80 dark:text-[#D2CCC6]">
               <p className="font-bold text-[#E25303] dark:text-[#F09A5A]">
-                Sign in to buy Maple Leaf&apos;s
+                Sign in to continue to Maple Store
               </p>
               <p className="mt-1 leading-relaxed">
-                You must be signed in to your Maple Account before starting Tebex checkout. Sign in
-                or create an account below to return to the Store.
+                Sign in or create a Maple Account below to unlock, buy, or equip cosmetics in the
+                Store.
               </p>
             </div>
           )}

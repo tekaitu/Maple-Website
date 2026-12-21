@@ -8,6 +8,7 @@ import {
   createStoreCosmetic,
   deleteStoreCosmetic,
   getStoreCosmeticStorageStats,
+  getStoreCosmeticSummaryByIdOrSlug,
   listStoreCosmetics,
   listStoreCosmeticSummaries,
   purchaseCosmeticBundleWithShards,
@@ -201,6 +202,35 @@ export function registerCosmeticsRoutes(
     } catch (error) {
       console.error('Public store cosmetics error:', error);
       res.status(500).json({error: 'Unable to load cosmetics catalog.'});
+    }
+  });
+
+  // Public single-item cosmetic detail endpoint for direct product URLs
+  app.get('/api/v1/store/cosmetics/:idOrSlug', async (req: Request, res: Response) => {
+    try {
+      const cosmeticsEnabled = await isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY);
+      if (!cosmeticsEnabled) {
+        res.setHeader('Cache-Control', 'public, max-age=30');
+        res.status(404).json({error: 'Cosmetic item not available.', enabled: false});
+        return;
+      }
+      const idOrSlug = paramStr(req.params.idOrSlug).trim();
+      if (!idOrSlug || idOrSlug.length > 96) {
+        res.status(400).json({error: 'Invalid cosmetic identifier.'});
+        return;
+      }
+      const item = await getStoreCosmeticSummaryByIdOrSlug(db, idOrSlug, {
+        assetBaseUrl: resolveAssetBaseUrl(config),
+      });
+      if (!item) {
+        res.status(404).json({error: 'Cosmetic item not found.'});
+        return;
+      }
+      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      res.json({cosmetic: item, enabled: true});
+    } catch (error) {
+      console.error('Public store cosmetic detail error:', error);
+      res.status(500).json({error: 'Unable to load cosmetic details.'});
     }
   });
 

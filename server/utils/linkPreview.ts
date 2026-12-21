@@ -3,6 +3,11 @@ import {
   LINK_PREVIEW_TEMPLATE,
   resolveLinkPreviewForPath,
 } from '../../src/config/linkPreview.ts';
+import {
+  isAllowedMapleHostname,
+  isLocalDevHostname,
+  isStoreHostname,
+} from '../../shared/storeSurface.ts';
 
 function escapeHtmlAttr(value: string): string {
   return value
@@ -38,10 +43,9 @@ function resolveRequestOrigin(req: Request, fallbackOrigin: string): string {
     // ignore invalid fallbackOrigin
   }
 
-  const isLocalHost = hostname === 'localhost' || hostname === '127.0.0.1';
+  const isLocalHost = isLocalDevHostname(hostname);
   const isOfficialHost =
-    hostname === 'mapleclient.net' ||
-    hostname.endsWith('.mapleclient.net') ||
+    isAllowedMapleHostname(hostname, {isProduction: true}) ||
     (fallbackHost !== '' && hostLower === fallbackHost);
 
   if (!isOfficialHost && !isLocalHost) {
@@ -94,9 +98,11 @@ export function injectLinkPreviewIntoHtml(
   fallbackOrigin = LINK_PREVIEW_TEMPLATE.defaultOrigin,
 ): string {
   const origin = resolveRequestOrigin(req, fallbackOrigin);
-  const preview = resolveLinkPreviewForPath(req.path);
+  const isStoreSurface = isStoreHostname(origin);
+  const preview = resolveLinkPreviewForPath(req.path, {isStoreSurface});
   const canonicalUrl = `${origin}${preview.canonicalPath}`;
   const imageUrl = `${origin}${preview.imagePath}`;
+  const siteName = isStoreSurface ? 'Maple Store' : LINK_PREVIEW_TEMPLATE.siteName;
 
   let result = html.replace(
     /<title>[\s\S]*?<\/title>/i,
@@ -109,7 +115,7 @@ export function injectLinkPreviewIntoHtml(
   result = replaceCanonicalLink(result, canonicalUrl);
 
   result = replaceMetaByProperty(result, 'og:type', 'website');
-  result = replaceMetaByProperty(result, 'og:site_name', LINK_PREVIEW_TEMPLATE.siteName);
+  result = replaceMetaByProperty(result, 'og:site_name', siteName);
   result = replaceMetaByProperty(result, 'og:url', canonicalUrl);
   result = replaceMetaByProperty(result, 'og:title', preview.title);
   result = replaceMetaByProperty(result, 'og:description', preview.description);

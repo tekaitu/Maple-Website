@@ -1,13 +1,15 @@
-import {ArrowRight, ShoppingBag, Sparkles} from 'lucide-react';
+import {ArrowRight, ShoppingBag} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {COSMETIC_CATEGORY_LABELS} from '../../shared/bbmodel';
 import {usePlatform} from '../context/PlatformContext';
 import {fetchPublicStoreCosmeticsSummary} from '../lib/publicStoreCatalog';
+import {buildStorePath} from '../lib/router';
 import type {StoreCosmeticItem} from '../types/platform';
 import {Reveal} from './Reveal';
+import {StoreProductImage} from './store/StoreProductImage';
 
 export function StorePreviewSection() {
-  const {navigate} = usePlatform();
+  const {navigateStore} = usePlatform();
   const [items, setItems] = useState<StoreCosmeticItem[]>([]);
   const [enabled, setEnabled] = useState(true);
 
@@ -45,7 +47,7 @@ export function StorePreviewSection() {
               href="/store"
               onClick={(e) => {
                 e.preventDefault();
-                navigate('store');
+                navigateStore('all');
               }}
               className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-[#E25303] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_22px_rgba(226,83,3,0.28)] transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
             >
@@ -59,27 +61,25 @@ export function StorePreviewSection() {
           <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
             {items.map((item, idx) => {
               const thumb = item.thumbnailUrl ?? item.previewImageUrl ?? (!item.isAnimated ? item.textureUrl ?? '' : '');
+              const isCape = item.category === 'cloaks';
               return (
                 <Reveal key={item.id} delay={0.05 * (idx + 1)}>
-                  <button
-                    type="button"
-                    onClick={() => navigate('store')}
+                  <a
+                    href={buildStorePath('all', item.slug, false)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateStore('all', item.slug);
+                    }}
                     className="group flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white/90 text-left transition-colors hover:border-[#E25303]/45 dark:border-white/10 dark:bg-[#19191D] dark:hover:border-[#E25303]/50"
                   >
                     <div className="flex aspect-[4/3] w-full items-center justify-center border-b border-slate-900/10 bg-[#141418] p-6 dark:border-white/10">
-                      {thumb ? (
-                        <img
-                          src={thumb}
-                          alt={item.name}
-                          loading="lazy"
-                          decoding="async"
-                          className={`h-full max-h-36 w-auto object-contain transition-transform duration-200 group-hover:scale-105 ${
-                            item.category === 'cloaks' ? '[image-rendering:pixelated]' : ''
-                          }`}
-                        />
-                      ) : (
-                        <Sparkles className="h-7 w-7 text-[#E25303]/70" aria-hidden="true" />
-                      )}
+                      <StoreProductImage
+                        src={thumb}
+                        alt={item.name}
+                        pixelated={isCape}
+                        fallbackIcon={isCape ? 'box' : 'sparkles'}
+                        className="h-full max-h-36 w-auto object-contain transition-transform duration-200 group-hover:scale-105"
+                      />
                     </div>
                     <div className="p-5">
                       <p className="text-[11px] font-medium text-[#E25303] dark:text-[#F09A5A]">
@@ -89,7 +89,7 @@ export function StorePreviewSection() {
                         {item.name}
                       </h3>
                     </div>
-                  </button>
+                  </a>
                 </Reveal>
               );
             })}

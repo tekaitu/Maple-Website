@@ -1,5 +1,6 @@
 import {MotionConfig} from 'motion/react';
-import {useEffect, useState} from 'react';
+import {useCallback, useEffect, useState} from 'react';
+import type {StoreCategorySlug} from '../shared/storeSurface';
 import {AccessibilityWidget} from './components/AccessibilityWidget';
 import {ActionNoticeModal} from './components/ActionNoticeModal';
 import {BackendActionModal} from './components/BackendActionModal';
@@ -8,11 +9,14 @@ import {MapleContextMenu} from './components/MapleContextMenu';
 import {MaplePlusModal} from './components/MaplePlusModal';
 import {Navbar} from './components/Navbar';
 import {ScrollProgressBar} from './components/ScrollProgressBar';
+import type {StoreHeaderNavItem} from './components/store/StoreHeader';
+import {StoreShell} from './components/store/StoreShell';
 import {resolveLinkPreviewForPath} from './config/linkPreview';
 import {ExternalLinkType} from './config/site';
 import {AccessibilityProvider, useAccessibility} from './context/AccessibilityContext';
 import {PlatformProvider, usePlatform} from './context/PlatformContext';
 import {initSmoothWheelScrolling} from './lib/smoothScroll';
+import {getMainSiteAbsoluteUrl} from './lib/surface';
 import {AccountPage} from './pages/AccountPage';
 import {HomePage} from './pages/HomePage';
 import {LauncherHandoffPage} from './pages/LauncherHandoffPage';
@@ -23,6 +27,7 @@ import {SupportPage} from './pages/SupportPage';
 import {UninstallFeedbackPage} from './pages/UninstallFeedbackPage';
 
 const THEME_STORAGE_KEY = 'maple_theme_v1';
+const DEFAULT_STORE_NAV: StoreHeaderNavItem[] = [{id: 'all', label: 'Catalog'}];
 
 function loadInitialTheme(): boolean {
   if (typeof window === 'undefined') return false;
@@ -34,14 +39,18 @@ function loadInitialTheme(): boolean {
 }
 
 function PlatformShell() {
-  const {route, account} = usePlatform();
+  const {route, isStoreSurface, navigateStore, account} = usePlatform();
   const {settings} = useAccessibility();
   const [activeModalLink, setActiveModalLink] = useState<ExternalLinkType | null>(null);
   const [isDark, setIsDark] = useState<boolean>(loadInitialTheme);
+  const [storeNavItems, setStoreNavItems] = useState<StoreHeaderNavItem[]>(DEFAULT_STORE_NAV);
+  const [storeActiveCategory, setStoreActiveCategory] = useState<StoreCategorySlug>('all');
 
   const isStaff =
     account !== null &&
     (account.role === 'admin' || account.role === 'staff' || account.role === 'moderator');
+
+  const handleToggleTheme = useCallback(() => setIsDark((prev) => !prev), []);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
@@ -62,16 +71,29 @@ function PlatformShell() {
   }, []);
 
   useEffect(() => {
+    if (isStoreSurface) return;
     return initSmoothWheelScrolling();
-  }, []);
+  }, [isStoreSurface]);
+
+  // Redirect non-Store platform paths (e.g., /shards, /support, /auth) off the Store domain.
+  useEffect(() => {
+    if (!isStoreSurface || route.storeBlocked !== 'redirect_main') return;
+    const target = getMainSiteAbsoluteUrl(`${window.location.pathname}${window.location.search}`);
+    window.location.replace(target);
+  }, [isStoreSurface, route.storeBlocked]);
 
   useEffect(() => {
-    const preview = resolveLinkPreviewForPath(window.location.pathname);
-    const isDeniedStaffRoute = route.page === 'staff' && !isStaff;
-    const title = isDeniedStaffRoute ? 'Page Not Found — Maple Client' : preview.title;
-    const robots = isDeniedStaffRoute ? 'noindex, nofollow' : preview.robots;
+    const preview = resolveLinkPreviewForPath(window.location.pathname, {isStoreSurface});
+    const isDeniedStaffRoute = !isStoreSurface && route.page === 'staff' && !isStaff;
+    const isBlockedStoreRoute = isStoreSurface && route.storeBlocked === 'not_found';
+    const title = isDeniedStaffRoute
+      ? 'Page Not Found — Maple Client'
+      : isBlockedStoreRoute
+        ? 'Page Not Found — Maple Store'
+        : preview.title;
+    const robots = isDeniedStaffRoute || isBlockedStoreRoute ? 'noindex, nofollow' : preview.robots;
     const origin = window.location.origin;
-    const canonicalUrl = `${origin}${isDeniedStaffRoute ? '/' : preview.canonicalPath}`;
+    const canonicalUrl = `${origin}${isDeniedStaffRoute || isBlockedStoreRoute ? '/' : preview.canonicalPath}`;
     const imageUrl = `${origin}${preview.imagePath}`;
 
     document.title = title;
@@ -95,7 +117,35 @@ function PlatformShell() {
     setMetaContent('meta[name="twitter:description"]', preview.description);
     setMetaContent('meta[name="twitter:image"]', imageUrl);
     setMetaContent('meta[name="twitter:image:alt"]', preview.imageAlt);
-  }, [route.page, route.supportView, route.accountTab, isStaff]);
+  }, [
+    isStoreSurface,
+    route.page,
+    route.supportView,
+    route.accountTab,
+    route.storeCategory,
+    route.storeItemSlug,
+    route.storeBlocked,
+    isStaff,
+  ]);
+
+  if (isStoreSurface) {
+    return (
+      <MotionConfig reducedMotion={settings.reducedMotion ? 'always' : 'user'}>
+        <StoreShell
+          activeCategory={storeActiveCategory}
+          onSelectCategory={(cat) => navigateStore(cat)}
+          navItems={storeNavItems}
+          isDark={isDark}
+          onToggleTheme={handleToggleTheme}
+        >
+          <StorePage
+            onNavItemsChange={setStoreNavItems}
+            onActiveCategoryChange={setStoreActiveCategory}
+          />
+        </StoreShell>
+      </MotionConfig>
+    );
+  }
 
   return (
     <MotionConfig reducedMotion={settings.reducedMotion ? 'always' : 'user'}>
@@ -107,7 +157,7 @@ function PlatformShell() {
         <Navbar
           onExternalAction={setActiveModalLink}
           isDark={isDark}
-          onToggleTheme={() => setIsDark((prev) => !prev)}
+          onToggleTheme={handleToggleTheme}
         />
 
         <main className="flex-1 pt-16">
@@ -131,7 +181,7 @@ function PlatformShell() {
         <AccessibilityWidget />
         <MapleContextMenu
           isDark={isDark}
-          onToggleTheme={() => setIsDark((prev) => !prev)}
+          onToggleTheme={handleToggleTheme}
         />
       </div>
     </MotionConfig>

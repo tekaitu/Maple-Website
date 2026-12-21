@@ -1,21 +1,57 @@
 import type {NextFunction, Request, Response} from 'express';
 import type {ServerConfig} from '../config/env.ts';
+import {
+  DEFAULT_MAIN_SITE_HOSTS,
+  DEFAULT_STORE_HOSTS,
+  extractHostname,
+  isAllowedMapleHostname,
+  isStoreHostname,
+} from '../../shared/storeSurface.ts';
 
 export const SESSION_COOKIE_NAME = 'maple_session';
 export const OAUTH_BIND_COOKIE_NAME = 'maple_oauth_bind';
 
-function getRequestHostname(req: Request): string {
+const SHARED_SESSION_HOSTS = new Set<string>([
+  ...DEFAULT_MAIN_SITE_HOSTS,
+  ...DEFAULT_STORE_HOSTS,
+]);
+
+export function getRequestHostname(req: Request): string {
   const forwardedHost = req.headers['x-forwarded-host'];
   const rawHost =
     typeof forwardedHost === 'string' && forwardedHost.trim()
       ? forwardedHost.split(',')[0].trim()
       : req.headers.host ?? '';
-  return rawHost.split(':')[0].trim().toLowerCase();
+  return extractHostname(rawHost);
 }
 
-function getCookieDomain(req: Request): string | undefined {
+export function isStoreRequest(req: Request, config: ServerConfig): boolean {
   const hostname = getRequestHostname(req);
-  if (hostname === 'mapleclient.net' || hostname.endsWith('.mapleclient.net')) {
+  const surfaceHint =
+    !config.isProduction && typeof req.headers['x-maple-surface'] === 'string'
+      ? req.headers['x-maple-surface'].trim().toLowerCase()
+      : null;
+  return isStoreHostname(hostname, {
+    storeUrl: config.storeUrl,
+    extraStoreHosts: config.storeHosts,
+    includeLocalDev: !config.isProduction,
+    surfaceHint,
+  });
+}
+
+function getCookieDomain(req: Request, cookieName: string, config?: ServerConfig): string | undefined {
+  // Keep temporary OAuth binding cookie strictly host-only (never shared across subdomains).
+  if (cookieName === OAUTH_BIND_COOKIE_NAME) {
+    return undefined;
+  }
+  const hostname = getRequestHostname(req);
+  if (SHARED_SESSION_HOSTS.has(hostname)) {
+    return 'mapleclient.net';
+  }
+  if (
+    config?.storeHosts?.includes(hostname) &&
+    hostname.endsWith('.mapleclient.net')
+  ) {
     return 'mapleclient.net';
   }
   return undefined;
@@ -32,7 +68,8 @@ export function isHttpsContext(req: Request, config: ServerConfig): boolean {
     return true;
   }
   const hostname = getRequestHostname(req);
-  const isLocalPlainHost = hostname === 'localhost' || hostname === '127.0.0.1';
+  const isLocalPlainHost =
+    hostname === 'localhost' || hostname === '127.0.0.1' || hostname === 'store.localhost';
   if (isLocalPlainHost) return false;
   return config.appUrl.startsWith('https://');
 }
@@ -87,7 +124,7 @@ export function setAuthCookie(
   maxAgeSeconds: number,
 ): void {
   const https = isHttpsContext(req, config);
-  const domain = getCookieDomain(req);
+  const domain = getCookieDomain(req, name, config);
   const embedded = isEmbeddedRequest(req);
 
   if (domain) {
@@ -126,7 +163,7 @@ export function clearAuthCookie(
   name: string,
 ): void {
   const https = isHttpsContext(req, config);
-  const domain = getCookieDomain(req);
+  const domain = getCookieDomain(req, name, config);
   const embedded = isEmbeddedRequest(req);
 
   appendSetCookie(
@@ -176,30 +213,25 @@ export function clearAuthCookie(
 const SAFE_HOST_HEADER_RE = /^[a-z0-9.-]+(?::\d{1,5})?$/i;
 
 export function resolveTrustedBaseUrl(req: Request, config: ServerConfig): string {
-  const rawHost = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
+  const forwardedHost = req.headers['x-forwarded-host'];
+  const rawHost = (
+    typeof forwardedHost === 'string' && forwardedHost.trim()
+      ? forwardedHost.split(',')[0].trim()
+      : typeof req.headers.host === 'string'
+        ? req.headers.host.trim()
+        : ''
+  );
   if (!rawHost || !SAFE_HOST_HEADER_RE.test(rawHost)) {
     return config.appUrl;
   }
 
-  const hostLower = rawHost.toLowerCase();
-  const hostname = hostLower.split(':')[0];
-
-  let appHost = '';
-  try {
-    appHost = new URL(config.appUrl).host.toLowerCase();
-  } catch {
-    // ignore invalid appUrl
-  }
-
-  const isLocalHost = hostname === 'localhost' || hostname === '127.0.0.1';
-  const isOfficialDomain =
-    hostname === 'mapleclient.net' || hostname.endsWith('.mapleclient.net');
-  const matchesConfiguredAppHost = Boolean(appHost && hostLower === appHost);
-
   if (
-    matchesConfiguredAppHost ||
-    isOfficialDomain ||
-    (!config.isProduction && isLocalHost)
+    isAllowedMapleHostname(rawHost, {
+      appUrl: config.appUrl,
+      storeUrl: config.storeUrl,
+      extraStoreHosts: config.storeHosts,
+      isProduction: config.isProduction,
+    })
   ) {
     const proto = isHttpsContext(req, config) ? 'https' : 'http';
     return `${proto}://${rawHost}`;
@@ -208,9 +240,12 @@ export function resolveTrustedBaseUrl(req: Request, config: ServerConfig): strin
   return config.appUrl;
 }
 
-function isOriginAllowed(originOrReferer: string, req: Request, config: ServerConfig): boolean {
+export function isOriginAllowed(originOrReferer: string, req: Request, config: ServerConfig): boolean {
   try {
     const parsed = new URL(originOrReferer);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return false;
+    }
     const reqHost = (req.headers.host ?? '').toLowerCase();
     const candidateHost = parsed.host.toLowerCase();
     if (reqHost && candidateHost === reqHost) return true;
@@ -218,18 +253,57 @@ function isOriginAllowed(originOrReferer: string, req: Request, config: ServerCo
     const appOrigin = new URL(config.appUrl).origin;
     if (parsed.origin === appOrigin) return true;
 
-    if (
-      parsed.hostname === 'mapleclient.net' ||
-      parsed.hostname.endsWith('.mapleclient.net') ||
-      (!config.isProduction &&
-        (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))
-    ) {
-      return true;
+    if (config.storeUrl) {
+      try {
+        if (parsed.origin === new URL(config.storeUrl).origin) return true;
+      } catch {
+        // ignore invalid storeUrl
+      }
     }
-    return false;
+
+    // Only allow HTTPS in production for cross-origin Maple hosts.
+    if (config.isProduction && parsed.protocol !== 'https:') {
+      return false;
+    }
+
+    return isAllowedMapleHostname(parsed.hostname, {
+      appUrl: config.appUrl,
+      storeUrl: config.storeUrl,
+      extraStoreHosts: config.storeHosts,
+      isProduction: config.isProduction,
+    });
   } catch {
     return false;
   }
+}
+
+export function createCorsMiddleware(config: ServerConfig) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const origin = req.headers.origin;
+    if (typeof origin === 'string' && origin.trim()) {
+      if (isOriginAllowed(origin, req, config)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Vary', 'Origin');
+        res.setHeader(
+          'Access-Control-Allow-Methods',
+          'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+        );
+        res.setHeader(
+          'Access-Control-Allow-Headers',
+          'Content-Type, X-Requested-With, X-Maple-Embedded, X-Maple-Surface',
+        );
+        if (req.method.toUpperCase() === 'OPTIONS') {
+          res.status(204).end();
+          return;
+        }
+      } else if (req.method.toUpperCase() === 'OPTIONS') {
+        res.status(403).end();
+        return;
+      }
+    }
+    next();
+  };
 }
 
 export function createCsrfMiddleware(config: ServerConfig) {

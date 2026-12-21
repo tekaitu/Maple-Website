@@ -29,7 +29,8 @@ import type {TebexRawBodyRequest} from './routes/tebexRoutes.ts';
 import type {SupportMailerDispatchHooks} from './services/supportRepo.ts';
 import {ensureSupportSeeded, isSupportSeeded} from './services/supportSeed.ts';
 import {createR2StorageClient, getSharedR2Client, type R2StorageClient} from './services/r2Storage.ts';
-import {createCsrfMiddleware} from './utils/cookies.ts';
+import {createCorsMiddleware, createCsrfMiddleware, isStoreRequest} from './utils/cookies.ts';
+import {isBlockedStoreApiPath} from '../shared/storeSurface.ts';
 
 const DISCORD_VERIFICATION_CONTENT = 'dh=9dc6d0cd77a0ba36c47fbdc48430e43b1f023e72';
 
@@ -190,6 +191,18 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
   });
   app.use(cookieParser());
 
+  // Enforce strict origin-allowlisted CORS for cross-subdomain Maple requests (never '*' with credentials).
+  app.use('/api', createCorsMiddleware(config));
+
+  // Isolate the dedicated Store domain from Staff Panel, admin, bot, launcher, and webhook APIs.
+  app.use((req, res, next) => {
+    if (isStoreRequest(req, config) && isBlockedStoreApiPath(req.path)) {
+      res.status(404).json({error: 'Not found.', code: 'NOT_FOUND', status: 404});
+      return;
+    }
+    next();
+  });
+
   app.get('/.well-known/discord', (_req, res) => {
     res.status(200).type('text/plain; charset=utf-8').send(DISCORD_VERIFICATION_CONTENT);
   });
@@ -212,6 +225,7 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
       tebexWebhookConfigured: config.tebex.webhookConfigured,
       r2StorageConfigured: Boolean(config.r2?.configured),
       r2PublicDeliveryConfigured: Boolean(config.r2?.publicDeliveryConfigured),
+      storeSurfaceConfigured: true,
     });
   });
 

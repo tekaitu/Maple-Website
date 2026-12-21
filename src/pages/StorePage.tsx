@@ -1,27 +1,34 @@
 import {
   AlertTriangle,
   ArrowLeft,
-  Box,
   CheckCircle2,
   ExternalLink,
   Loader2,
   RefreshCw,
   ShoppingBag,
-  Sparkles,
   X,
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {COSMETIC_CATEGORY_LABELS, type CosmeticCategory} from '../../shared/bbmodel';
+import type {StoreCategorySlug} from '../../shared/storeSurface';
 import {Cape3DViewer} from '../components/Cape3DViewer';
 import {EquippedBadgeEmblem} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
+import type {StoreHeaderNavItem} from '../components/store/StoreHeader';
+import {StoreProductImage} from '../components/store/StoreProductImage';
 import {ExternalLinkType} from '../config/site';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {sanitizeCustomerCosmeticDescription} from '../lib/capeLoader';
-import {fetchPublicStoreCosmeticsSummary} from '../lib/publicStoreCatalog';
+import {
+  clearPublicStoreCosmeticsCache,
+  fetchPublicStoreCatalog,
+  fetchPublicStoreCosmeticDetail,
+  fetchPublicStoreCosmeticsSummary,
+} from '../lib/publicStoreCatalog';
+import {buildStorePath} from '../lib/router';
+import {getStoreAccountSignInUrl, isCurrentSurfaceStore} from '../lib/surface';
 import type {
   StoreBadgeCatalogItem,
-  StoreCatalogResponse,
   StoreCosmeticBundleItem,
   StoreCosmeticItem,
   TebexCheckoutSessionStatus,
@@ -29,9 +36,9 @@ import type {
 
 interface StorePageProps {
   onExternalAction?: (type: ExternalLinkType) => void;
+  onNavItemsChange?: (items: StoreHeaderNavItem[]) => void;
+  onActiveCategoryChange?: (category: StoreCategorySlug) => void;
 }
-
-type StoreFilterCategory = 'all' | CosmeticCategory | 'bundles' | 'badges';
 
 const CATEGORY_ORDER: CosmeticCategory[] = [
   'cloaks',
@@ -69,19 +76,36 @@ function getCapeAssetCandidates(item: StoreCosmeticItem): {
   };
 }
 
-export function StorePage(_props: StorePageProps) {
+function formatPriceLabel(priceShards: number, priceUsdCents: number | null): string | null {
+  if (priceShards > 0) return `${priceShards.toLocaleString()} Leaf's`;
+  if (priceUsdCents && priceUsdCents > 0) return `$${(priceUsdCents / 100).toFixed(2)}`;
+  return null;
+}
+
+export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageProps) {
   const {
+    route,
+    isStoreSurface,
     account,
     capabilities,
     navigate,
+    navigateStore,
     startStoreCheckout,
     getCheckoutSessionStatus,
     refreshSession,
     equipCosmetic,
   } = usePlatform();
 
-  const [activeCategory, setActiveCategory] = useState<StoreFilterCategory>('all');
+  const onDedicatedDomain = isStoreSurface || isCurrentSurfaceStore();
+  const activeCategory: StoreCategorySlug = route.storeCategory ?? 'all';
+  const activeItemSlug = route.storeItemSlug ?? null;
+
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
+  const [catalogLoadError, setCatalogLoadError] = useState<string | null>(null);
+  const [detailItem, setDetailItem] = useState<StoreCosmeticItem | null>(null);
+  const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+  const [detailError, setDetailError] = useState<'not_found' | 'network' | null>(null);
+
   const [busyCheckoutId, setBusyCheckoutId] = useState<string | null>(null);
   const [busyUnlockId, setBusyUnlockId] = useState<string | null>(null);
   const [busyEquipId, setBusyEquipId] = useState<string | null>(null);
@@ -109,16 +133,23 @@ export function StorePage(_props: StorePageProps) {
   } | null>(null);
   const [inspectedCape, setInspectedCape] = useState<StoreCosmeticItem | null>(null);
 
-  const loadStoreData = useCallback(async () => {
+  const loadStoreData = useCallback(async (options: {forceRefresh?: boolean} = {}) => {
+    setCatalogLoadError(null);
+    if (options.forceRefresh) {
+      clearPublicStoreCosmeticsCache();
+    }
     try {
       const [catalogRes, cosmeticsRes] = await Promise.all([
-        fetch('/api/v1/store/catalog', {credentials: 'include'})
-          .then((res) => (res.ok ? (res.json() as Promise<StoreCatalogResponse>) : null))
-          .catch(() => null),
-        fetchPublicStoreCosmeticsSummary(),
+        fetchPublicStoreCatalog({forceRefresh: options.forceRefresh}),
+        fetchPublicStoreCosmeticsSummary({forceRefresh: options.forceRefresh}),
       ]);
 
-      if (catalogRes && typeof catalogRes.tebexCheckoutConfigured === 'boolean') {
+      if (!catalogRes && !cosmeticsRes) {
+        setCatalogLoadError('Unable to load the store catalog right now. Please try again.');
+        return;
+      }
+
+      if (catalogRes) {
         setCatalogOverride({
           tebexCheckoutConfigured: catalogRes.tebexCheckoutConfigured,
           productAvailability: catalogRes.productAvailability ?? {},
@@ -134,6 +165,8 @@ export function StorePage(_props: StorePageProps) {
         setCosmeticsEnabled(cosmeticsRes.enabled);
         setLiveCosmetics(cosmeticsRes.cosmetics);
       }
+    } catch {
+      setCatalogLoadError('Unable to load the store catalog right now. Please try again.');
     } finally {
       setIsLoadingCatalog(false);
     }
@@ -142,6 +175,45 @@ export function StorePage(_props: StorePageProps) {
   useEffect(() => {
     void loadStoreData();
   }, [loadStoreData]);
+
+  // Load single product detail when viewing /item/:slug directly or on navigation.
+  useEffect(() => {
+    if (!activeItemSlug) {
+      setDetailItem(null);
+      setDetailError(null);
+      setIsLoadingDetail(false);
+      return;
+    }
+
+    const fromList = liveCosmetics.find(
+      (item) => item.slug === activeItemSlug || item.id === activeItemSlug,
+    );
+    if (fromList) {
+      setDetailItem(fromList);
+      setDetailError(null);
+      setIsLoadingDetail(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingDetail(true);
+    setDetailError(null);
+    void fetchPublicStoreCosmeticDetail(activeItemSlug).then((res) => {
+      if (cancelled) return;
+      if (res.ok) {
+        setDetailItem(res.cosmetic);
+        setDetailError(null);
+      } else {
+        setDetailItem(null);
+        setDetailError(res.status === 404 ? 'not_found' : 'network');
+      }
+      setIsLoadingDetail(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeItemSlug, liveCosmetics]);
 
   useEffect(() => {
     if (!inspectedCape) return;
@@ -173,20 +245,27 @@ export function StorePage(_props: StorePageProps) {
         error: null,
       });
       if (res.session.status === 'completed') {
-        await refreshSession();
+        await Promise.all([refreshSession(), loadStoreData({forceRefresh: true})]);
       }
       return res.session;
     },
-    [getCheckoutSessionStatus, refreshSession],
+    [getCheckoutSessionStatus, refreshSession, loadStoreData],
   );
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const checkoutParam = params.get('checkout');
     const sessionParam = params.get('session');
-    if (checkoutParam !== 'returned' && checkoutParam !== 'cancelled') return;
+    const pathMode = route.storeCheckoutState ?? null;
+    const mode: 'returned' | 'cancelled' | null =
+      pathMode ??
+      (checkoutParam === 'cancelled'
+        ? 'cancelled'
+        : checkoutParam === 'returned'
+          ? 'returned'
+          : null);
+    if (!mode) return;
 
-    const mode: 'returned' | 'cancelled' = checkoutParam === 'cancelled' ? 'cancelled' : 'returned';
     if (!sessionParam) {
       setReturnBanner({
         mode,
@@ -232,7 +311,18 @@ export function StorePage(_props: StorePageProps) {
       cancelled = true;
       if (timerId !== null) window.clearTimeout(timerId);
     };
-  }, [checkSessionStatus]);
+  }, [checkSessionStatus, route.storeCheckoutState]);
+
+  const redirectToSignIn = useCallback(() => {
+    const returnPath = activeItemSlug
+      ? buildStorePath('all', activeItemSlug, onDedicatedDomain)
+      : buildStorePath(activeCategory, undefined, onDedicatedDomain);
+    if (onDedicatedDomain) {
+      window.location.assign(getStoreAccountSignInUrl(returnPath));
+      return;
+    }
+    navigate('account', 'overview', '', `?returnTo=${encodeURIComponent(returnPath)}`);
+  }, [activeCategory, activeItemSlug, navigate, onDedicatedDomain]);
 
   const handleProductCheckout = async (productId: string, label: string) => {
     setCheckoutError(null);
@@ -240,7 +330,7 @@ export function StorePage(_props: StorePageProps) {
     setUnlockNotice(null);
 
     if (!account) {
-      navigate('account', 'overview', '', '?returnTo=/store');
+      redirectToSignIn();
       return;
     }
 
@@ -272,7 +362,7 @@ export function StorePage(_props: StorePageProps) {
     setUnlockNotice(null);
 
     if (!account) {
-      navigate('account', 'overview', '', '?returnTo=/store');
+      redirectToSignIn();
       return;
     }
     if (!account.linkedMinecraft?.ownershipVerifiedViaMicrosoft) {
@@ -296,7 +386,7 @@ export function StorePage(_props: StorePageProps) {
     }
 
     setUnlockNotice('Item unlocked and ready to equip.');
-    await Promise.all([refreshSession(), loadStoreData()]);
+    await Promise.all([refreshSession(), loadStoreData({forceRefresh: true})]);
   };
 
   const handleToggleEquip = async (item: StoreCosmeticItem, nextEquipped: boolean) => {
@@ -325,8 +415,8 @@ export function StorePage(_props: StorePageProps) {
     publishedCosmetics.length + cosmeticBundles.length + purchasableBadges.length;
 
   // Build dynamic category tabs strictly from real backend items — zero empty tabs
-  const categoryTabs = useMemo(() => {
-    const tabs: {id: StoreFilterCategory; label: string}[] = [{id: 'all', label: 'All'}];
+  const categoryTabs = useMemo<StoreHeaderNavItem[]>(() => {
+    const tabs: StoreHeaderNavItem[] = [{id: 'all', label: 'All'}];
     for (const cat of CATEGORY_ORDER) {
       if (publishedCosmetics.some((item) => item.category === cat)) {
         tabs.push({id: cat, label: COSMETIC_CATEGORY_LABELS[cat] ?? cat});
@@ -342,66 +432,394 @@ export function StorePage(_props: StorePageProps) {
   }, [publishedCosmetics, cosmeticBundles.length, purchasableBadges.length]);
 
   useEffect(() => {
-    if (!categoryTabs.some((t) => t.id === activeCategory)) {
-      setActiveCategory('all');
-    }
-  }, [categoryTabs, activeCategory]);
+    onNavItemsChange?.(categoryTabs);
+  }, [categoryTabs, onNavItemsChange]);
+
+  useEffect(() => {
+    onActiveCategoryChange?.(activeCategory);
+  }, [activeCategory, onActiveCategoryChange]);
+
+  const effectiveCategory: StoreCategorySlug =
+    categoryTabs.some((t) => t.id === activeCategory) || isLoadingCatalog
+      ? activeCategory
+      : 'all';
 
   const filteredCosmetics =
-    activeCategory === 'bundles' || activeCategory === 'badges'
+    effectiveCategory === 'bundles' || effectiveCategory === 'badges'
       ? []
-      : activeCategory === 'all'
+      : effectiveCategory === 'all'
         ? publishedCosmetics
-        : publishedCosmetics.filter((item) => item.category === activeCategory);
+        : publishedCosmetics.filter((item) => item.category === effectiveCategory);
 
   const visibleBundles =
-    activeCategory === 'all' || activeCategory === 'bundles' ? cosmeticBundles : [];
+    effectiveCategory === 'all' || effectiveCategory === 'bundles' ? cosmeticBundles : [];
   const visibleBadges =
-    activeCategory === 'all' || activeCategory === 'badges' ? purchasableBadges : [];
+    effectiveCategory === 'all' || effectiveCategory === 'badges' ? purchasableBadges : [];
 
+  // Key ownership strictly by canonical cosmetic ID (never display name, which can collide).
   const ownedCosmeticMap = useMemo(() => {
     const map = new Map<string, {equipped: boolean}>();
     for (const entry of account?.ownedCosmetics ?? []) {
-      const value = {equipped: Boolean(entry.equipped)};
-      map.set(entry.cosmeticId, value);
-      if (entry.cosmeticName) map.set(entry.cosmeticName, value);
+      map.set(entry.cosmeticId, {equipped: Boolean(entry.equipped)});
     }
     return map;
   }, [account?.ownedCosmetics]);
 
-  const openCape3D = (item: StoreCosmeticItem) => {
-    setInspectedCape(item);
-  };
+  const ownedBadgeIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const badge of account?.badges ?? []) {
+      set.add(badge.id);
+    }
+    return set;
+  }, [account?.badges]);
 
-  useEffect(() => {
-    if (!inspectedCape) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setInspectedCape(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inspectedCape]);
+  const getOwnedRecord = useCallback(
+    (item: StoreCosmeticItem): {equipped: boolean} | null =>
+      ownedCosmeticMap.get(item.id) ?? ownedCosmeticMap.get(item.slug) ?? null,
+    [ownedCosmeticMap],
+  );
+
+  // Clean 404 for blocked routes on store.mapleclient.net (e.g., /staff, /admin)
+  if (route.storeBlocked === 'not_found') {
+    return (
+      <section className="flex min-h-[65vh] flex-col items-center justify-center px-4 py-20 text-center">
+        <h1 className="font-display text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+          Page not found
+        </h1>
+        <p className="mt-2 max-w-sm text-sm text-slate-600 dark:text-[#A5A09B]">
+          This page does not exist on the Maple Store.
+        </p>
+        <button
+          type="button"
+          onClick={() => navigateStore('all')}
+          className="mt-6 inline-flex items-center gap-1.5 rounded-xl bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#C74602]"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <span>Back to Store</span>
+        </button>
+      </section>
+    );
+  }
+
+  const renderInlineFeedback = (compact = false) => (
+    <div className={compact ? 'space-y-2' : 'mt-6 space-y-3'}>
+      {checkoutSuccess && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900 dark:border-emerald-400/35 dark:bg-emerald-950/45 dark:text-emerald-200"
+        >
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" />
+            <span>
+              Checkout ready for <strong>{checkoutSuccess.itemName}</strong>. Redirecting…
+            </span>
+          </div>
+          <a
+            href={checkoutSuccess.checkoutUrl}
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-semibold underline"
+          >
+            <span>Continue</span>
+            <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+      )}
+
+      {unlockNotice && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900 dark:border-emerald-400/35 dark:bg-emerald-950/45 dark:text-emerald-200"
+        >
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" />
+            <span>{unlockNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setUnlockNotice(null)}
+            className="rounded-md border border-current/25 px-2.5 py-1 text-[11px] font-semibold opacity-80 hover:opacity-100"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {checkoutError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700 dark:border-rose-500/35 dark:bg-rose-950/45 dark:text-rose-300"
+        >
+          <span>{checkoutError}</span>
+          <button
+            type="button"
+            onClick={() => setCheckoutError(null)}
+            className="rounded-md border border-current/25 px-2.5 py-1 text-[11px] font-semibold opacity-80 hover:opacity-100"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  // Dedicated Product Detail View (/item/:slug or /store/item/:slug)
+  if (activeItemSlug) {
+    return (
+      <section className="min-h-[calc(100vh-8rem)] py-10 sm:py-14">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+          <button
+            type="button"
+            onClick={() => navigateStore(effectiveCategory)}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-600 transition-colors hover:text-[#E25303] dark:text-[#A5A09B] dark:hover:text-white"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Back to Catalog</span>
+          </button>
+
+          {isLoadingDetail && (
+            <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
+              <div className="aspect-[4/3] w-full rounded-2xl border border-slate-900/10 bg-slate-900/5 dark:border-white/10 dark:bg-white/5" />
+              <div className="h-72 rounded-2xl border border-slate-900/10 bg-slate-900/5 dark:border-white/10 dark:bg-white/5" />
+            </div>
+          )}
+
+          {!isLoadingDetail && !detailItem && (
+            <div className="flex flex-col items-center justify-center py-24 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-900/10 bg-white text-slate-400 dark:border-white/10 dark:bg-[#19191D] dark:text-[#8C8680]">
+                <ShoppingBag className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <h1 className="mt-4 font-display text-lg font-bold text-slate-900 dark:text-white">
+                {detailError === 'network'
+                  ? 'Unable to load this item right now.'
+                  : 'Item not found.'}
+              </h1>
+              <p className="mt-1.5 max-w-sm text-xs text-slate-500 dark:text-[#A5A09B]">
+                {detailError === 'network'
+                  ? 'Check your connection and try again.'
+                  : 'This cosmetic may have been removed or is not currently published.'}
+              </p>
+              <div className="mt-6 flex items-center gap-3">
+                {detailError === 'network' && (
+                  <button
+                    type="button"
+                    onClick={() => void loadStoreData({forceRefresh: true})}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-semibold text-slate-900 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Retry</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => navigateStore('all')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602]"
+                >
+                  <span>Browse Store</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!isLoadingDetail && detailItem && (() => {
+            const isCape = detailItem.category === 'cloaks';
+            const assets = isCape ? getCapeAssetCandidates(detailItem) : null;
+            const staticImg = getStaticCardImage(detailItem);
+            const cleanDesc = sanitizeCustomerCosmeticDescription(detailItem.description);
+            const ownedRecord = getOwnedRecord(detailItem);
+            const owned = ownedRecord !== null;
+            const equipped = Boolean(ownedRecord?.equipped);
+            const tebexReady = Boolean(tebexConfigured && effectiveAvailability?.[detailItem.id]);
+            const priceLabel = formatPriceLabel(detailItem.priceShards, detailItem.priceUsdCents);
+            const isBusyEquip = busyEquipId === detailItem.id;
+            const isBusyUnlock = busyUnlockId === detailItem.id;
+            const isBusyCheckout = busyCheckoutId === detailItem.id;
+            const categoryText =
+              COSMETIC_CATEGORY_LABELS[detailItem.category] ?? detailItem.category;
+
+            return (
+              <div className="mt-6 grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
+                {/* Left Visual / Interactive 3D Stage */}
+                <div className="overflow-hidden rounded-2xl border border-slate-900/10 bg-[#151419] dark:border-white/12">
+                  {isCape && assets ? (
+                    <div className="p-3 sm:p-5">
+                      <Cape3DViewer
+                        src={assets.primary}
+                        fallbackSrcs={assets.fallbacks}
+                        title={detailItem.name}
+                        animationMetadata={detailItem.animationMetadata ?? null}
+                        linkedMinecraft={
+                          account?.linkedMinecraft?.ownershipVerifiedViaMicrosoft
+                            ? {
+                                uuid: account.linkedMinecraft.minecraftUuid,
+                                username: account.linkedMinecraft.currentUsername,
+                              }
+                            : null
+                        }
+                        initialAngle="back"
+                        autoPlay={true}
+                        showFlatSheetToggle={false}
+                        showDiagnostics={false}
+                      />
+                      <p className="mt-2.5 text-center text-[11px] text-[#9A948E]">
+                        Drag to rotate · Scroll to zoom
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="flex aspect-[4/3] w-full items-center justify-center bg-[radial-gradient(ellipse_at_center,#2B2320_0%,#16161B_68%,#101014_100%)] p-10">
+                      <StoreProductImage
+                        src={staticImg}
+                        alt={detailItem.name}
+                        className="h-full max-h-72 w-auto object-contain"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Right Contiguous Purchase Module */}
+                <aside className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 lg:sticky lg:top-24 dark:border-white/10 dark:bg-[#19191D]">
+                  <p className="text-[11px] font-medium tracking-wide text-[#E25303] uppercase dark:text-[#F09A5A]">
+                    {categoryText}
+                    {isCape && detailItem.isAnimated ? ' · Animated' : ''}
+                  </p>
+                  <h1 className="mt-1.5 font-display text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+                    {detailItem.name}
+                  </h1>
+                  {cleanDesc && (
+                    <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-[#C7C2BC]">
+                      {cleanDesc}
+                    </p>
+                  )}
+
+                  <div className="mt-6 border-t border-slate-900/10 pt-5 dark:border-white/10">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-500 dark:text-[#9A948E]">
+                        {owned ? (equipped ? 'Equipped' : 'Owned') : priceLabel ? 'Price' : 'Status'}
+                      </span>
+                      <span className="font-mono text-lg font-bold tabular-nums text-slate-950 dark:text-white">
+                        {priceLabel ?? (owned ? 'Owned' : 'Unavailable')}
+                      </span>
+                    </div>
+                    {detailItem.priceShards > 0 && detailItem.priceUsdCents && tebexReady ? (
+                      <p className="mt-1 text-right text-xs tabular-nums text-slate-500 dark:text-[#9A948E]">
+                        or ${(detailItem.priceUsdCents / 100).toFixed(2)}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  {renderInlineFeedback(true)}
+
+                  <div className="mt-5 space-y-2.5">
+                    {owned ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isBusyEquip}
+                          onClick={() => void handleToggleEquip(detailItem, !equipped)}
+                          className={`inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition-colors disabled:opacity-60 ${
+                            equipped
+                              ? 'border border-emerald-500/35 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-400/35 dark:bg-emerald-950/45 dark:text-emerald-200 dark:hover:bg-emerald-950/65'
+                              : 'bg-[#E25303] text-white hover:bg-[#C74602]'
+                          }`}
+                        >
+                          {isBusyEquip ? (
+                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                          ) : equipped ? (
+                            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                          ) : null}
+                          <span>
+                            {isBusyEquip
+                              ? 'Updating…'
+                              : equipped
+                                ? 'Equipped — Click to Unequip'
+                                : isCape
+                                  ? 'Equip Cape'
+                                  : 'Equip Item'}
+                          </span>
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        {detailItem.priceShards > 0 && (
+                          <button
+                            type="button"
+                            disabled={busyUnlockId !== null || busyCheckoutId !== null}
+                            onClick={() => void handleBalanceUnlock('cosmetic', detailItem.id)}
+                            className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#E25303] px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60"
+                          >
+                            {isBusyUnlock ? (
+                              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <MapleShardIcon className="h-4 w-4" />
+                            )}
+                            <span>
+                              {isBusyUnlock
+                                ? 'Unlocking…'
+                                : `Unlock (${detailItem.priceShards.toLocaleString()})`}
+                            </span>
+                          </button>
+                        )}
+                        {tebexReady && (
+                          <button
+                            type="button"
+                            disabled={busyUnlockId !== null || busyCheckoutId !== null}
+                            onClick={() => void handleProductCheckout(detailItem.id, detailItem.name)}
+                            className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-slate-900/15 bg-slate-50 px-4 py-2.5 text-sm font-bold text-slate-900 transition-colors hover:bg-slate-100 disabled:opacity-60 dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/20"
+                          >
+                            <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+                            <span>
+                              {isBusyCheckout
+                                ? 'Opening…'
+                                : detailItem.priceUsdCents
+                                  ? `Buy $${(detailItem.priceUsdCents / 100).toFixed(2)}`
+                                  : 'Buy Now'}
+                            </span>
+                          </button>
+                        )}
+                        {detailItem.priceShards === 0 && !tebexReady && (
+                          <p className="rounded-xl border border-slate-900/10 bg-slate-50 px-3.5 py-2.5 text-center text-xs text-slate-600 dark:border-white/10 dark:bg-[#141418] dark:text-[#A5A09B]">
+                            This item is not available for purchase right now.
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  {detailItem.compatibility && (
+                    <p className="mt-5 border-t border-slate-900/10 pt-4 text-[11px] text-slate-500 dark:border-white/10 dark:text-[#8C8680]">
+                      Minecraft compatibility: {detailItem.compatibility}
+                    </p>
+                  )}
+                </aside>
+              </div>
+            );
+          })()}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="min-h-[calc(100vh-8rem)] py-10 sm:py-14">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         {/* Clean Minimal Header */}
         <div className="border-b border-slate-900/10 pb-7 dark:border-white/10">
-          <button
-            type="button"
-            onClick={() => navigate('home')}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-600 transition-colors hover:text-[#E25303] dark:text-[#A5A09B] dark:hover:text-white"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Back to Home</span>
-          </button>
+          {!onDedicatedDomain && (
+            <button
+              type="button"
+              onClick={() => navigate('home')}
+              className="mb-5 inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-600 transition-colors hover:text-[#E25303] dark:text-[#A5A09B] dark:hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Back to Home</span>
+            </button>
+          )}
 
-          <div className="mt-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div>
               <h1 className="font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl dark:text-white">
-                Store
+                {effectiveCategory === 'all'
+                  ? 'Store'
+                  : categoryTabs.find((t) => t.id === effectiveCategory)?.label ?? 'Store'}
               </h1>
               <p className="mt-1.5 max-w-xl text-sm text-slate-600 dark:text-[#A5A09B]">
                 Capes, cosmetics, and bundles for your Maple Client character.
@@ -415,14 +833,14 @@ export function StorePage(_props: StorePageProps) {
                 className="flex flex-wrap items-center gap-1 overflow-x-auto"
               >
                 {categoryTabs.map((tab) => {
-                  const active = activeCategory === tab.id;
+                  const active = effectiveCategory === tab.id;
                   return (
                     <button
                       key={tab.id}
                       role="tab"
                       type="button"
                       aria-selected={active}
-                      onClick={() => setActiveCategory(tab.id)}
+                      onClick={() => navigateStore(tab.id)}
                       className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                         active
                           ? 'bg-[#E25303] text-white'
@@ -486,7 +904,10 @@ export function StorePage(_props: StorePageProps) {
               )}
               <button
                 type="button"
-                onClick={() => setReturnBanner(null)}
+                onClick={() => {
+                  setReturnBanner(null);
+                  if (route.storeCheckoutState) navigateStore('all');
+                }}
                 className="rounded-lg border border-current/20 px-2.5 py-1.5 text-xs font-semibold opacity-80 hover:opacity-100"
               >
                 Dismiss
@@ -495,67 +916,11 @@ export function StorePage(_props: StorePageProps) {
           </div>
         )}
 
-        {checkoutSuccess && (
-          <div
-            role="status"
-            className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900 dark:border-emerald-400/35 dark:bg-emerald-950/45 dark:text-emerald-200"
-          >
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" />
-              <span>
-                Checkout ready for <strong>{checkoutSuccess.itemName}</strong>. Redirecting to
-                checkout…
-              </span>
-            </div>
-            <a
-              href={checkoutSuccess.checkoutUrl}
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-semibold underline"
-            >
-              <span>Continue to Checkout</span>
-              <ExternalLink className="h-3 w-3" />
-            </a>
-          </div>
-        )}
-
-        {unlockNotice && (
-          <div
-            role="status"
-            className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900 dark:border-emerald-400/35 dark:bg-emerald-950/45 dark:text-emerald-200"
-          >
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" />
-              <span>{unlockNotice}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setUnlockNotice(null)}
-              className="rounded-md border border-current/25 px-2.5 py-1 text-[11px] font-semibold opacity-80 hover:opacity-100"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {checkoutError && (
-          <div
-            role="alert"
-            className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700 dark:border-rose-500/35 dark:bg-rose-950/45 dark:text-rose-300"
-          >
-            <span>{checkoutError}</span>
-            <button
-              type="button"
-              onClick={() => setCheckoutError(null)}
-              className="rounded-md border border-current/25 px-2.5 py-1 text-[11px] font-semibold opacity-80 hover:opacity-100"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
+        {!inspectedCape && renderInlineFeedback(false)}
 
         {/* Loading State */}
         {isLoadingCatalog && (
-          <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {[0, 1, 2].map((idx) => (
               <div
                 key={idx}
@@ -570,8 +935,31 @@ export function StorePage(_props: StorePageProps) {
           </div>
         )}
 
+        {/* Error State with Retry */}
+        {!isLoadingCatalog && catalogLoadError && totalLiveCount === 0 && (
+          <div className="flex flex-col items-center justify-center py-24 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-rose-500/20 bg-rose-50 text-rose-600 dark:border-rose-500/30 dark:bg-rose-950/40 dark:text-rose-300">
+              <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <h2 className="mt-4 font-display text-lg font-bold text-slate-900 dark:text-white">
+              {catalogLoadError}
+            </h2>
+            <button
+              type="button"
+              onClick={() => {
+                setIsLoadingCatalog(true);
+                void loadStoreData({forceRefresh: true});
+              }}
+              className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Try again</span>
+            </button>
+          </div>
+        )}
+
         {/* Empty Catalog State */}
-        {!isLoadingCatalog && totalLiveCount === 0 && (
+        {!isLoadingCatalog && !catalogLoadError && totalLiveCount === 0 && (
           <div className="flex flex-col items-center justify-center py-24 text-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-900/10 bg-white text-slate-400 dark:border-white/10 dark:bg-[#19191D] dark:text-[#8C8680]">
               <ShoppingBag className="h-5 w-5" aria-hidden="true" />
@@ -587,11 +975,10 @@ export function StorePage(_props: StorePageProps) {
 
         {/* Published Cosmetics Grid */}
         {!isLoadingCatalog && filteredCosmetics.length > 0 && (
-          <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {filteredCosmetics.map((item) => {
               const isCape = item.category === 'cloaks';
-              const ownedRecord =
-                ownedCosmeticMap.get(item.id) ?? ownedCosmeticMap.get(item.slug) ?? null;
+              const ownedRecord = getOwnedRecord(item);
               const owned = ownedRecord !== null;
               const equipped = Boolean(ownedRecord?.equipped);
               const tebexReady = Boolean(tebexConfigured && effectiveAvailability?.[item.id]);
@@ -600,66 +987,71 @@ export function StorePage(_props: StorePageProps) {
               const isBusyEquip = busyEquipId === item.id;
               const staticImg = getStaticCardImage(item);
               const cleanDescription = sanitizeCustomerCosmeticDescription(item.description);
+              const priceLabel = formatPriceLabel(item.priceShards, item.priceUsdCents);
               const metaParts = [
                 COSMETIC_CATEGORY_LABELS[item.category] ?? item.category,
                 isCape && item.isAnimated ? 'Animated' : null,
               ].filter(Boolean);
+              const detailHref = buildStorePath(effectiveCategory, item.slug, onDedicatedDomain);
 
               return (
                 <article
                   key={item.id}
-                  className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-900/10 bg-white/95 transition-colors hover:border-[#E25303]/45 dark:border-white/10 dark:bg-[#19191D] dark:hover:border-[#E25303]/50"
+                  className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-900/10 bg-white/95 transition-all hover:-translate-y-0.5 hover:border-[#E25303]/45 hover:shadow-md dark:border-white/10 dark:bg-[#19191D] dark:hover:border-[#E25303]/50"
                 >
-                  {/* Visual Preview Stage (lightweight static preview — opens full 3D on click) */}
-                  {isCape ? (
-                    <button
-                      type="button"
-                      onClick={() => openCape3D(item)}
-                      aria-label={`Preview ${item.name} in 3D`}
-                      className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-b border-slate-900/10 bg-[radial-gradient(ellipse_at_center,#2B2320_0%,#16161B_68%,#101014_100%)] p-6 text-left transition-opacity dark:border-white/10"
-                    >
-                      {staticImg ? (
-                        <img
-                          src={staticImg}
-                          alt={item.name}
-                          loading="lazy"
-                          decoding="async"
-                          referrerPolicy="no-referrer"
-                          className="h-full max-h-40 w-auto object-contain [image-rendering:pixelated] drop-shadow-[0_12px_24px_rgba(0,0,0,0.5)] transition-transform duration-200 group-hover:scale-105"
-                        />
-                      ) : (
-                        <Box className="h-8 w-8 text-[#8C8C94]" aria-hidden="true" />
-                      )}
-                      <span className="absolute right-3 bottom-3 inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#101014]/90 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors group-hover:border-[#E25303]/60 group-hover:bg-[#E25303]">
-                        <Box className="h-3 w-3" aria-hidden="true" />
-                        <span>Preview 3D</span>
-                      </span>
-                    </button>
-                  ) : (
-                    <div className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-b border-slate-900/10 bg-slate-100/80 p-6 dark:border-white/10 dark:bg-[#141418]">
-                      {staticImg ? (
-                        <img
-                          src={staticImg}
-                          alt={item.name}
-                          loading="lazy"
-                          decoding="async"
-                          referrerPolicy="no-referrer"
-                          className="h-full max-h-40 w-auto object-contain transition-transform duration-200 group-hover:scale-105"
-                        />
-                      ) : (
-                        <Sparkles className="h-8 w-8 text-[#E25303]/70" aria-hidden="true" />
-                      )}
-                    </div>
-                  )}
+                  {/* Visual Preview Stage */}
+                  <a
+                    href={detailHref}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navigateStore(effectiveCategory, item.slug);
+                    }}
+                    aria-label={`View ${item.name}`}
+                    className={`relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-b border-slate-900/10 p-6 dark:border-white/10 ${
+                      isCape
+                        ? 'bg-[radial-gradient(ellipse_at_center,#2B2320_0%,#16161B_68%,#101014_100%)]'
+                        : 'bg-slate-100/80 dark:bg-[#141418]'
+                    }`}
+                  >
+                    <StoreProductImage
+                      src={staticImg}
+                      alt={item.name}
+                      pixelated={isCape}
+                      fallbackIcon={isCape ? 'box' : 'sparkles'}
+                      className={`h-full max-h-44 w-auto object-contain transition-transform duration-200 group-hover:scale-105 ${
+                        isCape ? 'drop-shadow-[0_12px_24px_rgba(0,0,0,0.5)]' : ''
+                      }`}
+                    />
+                  </a>
 
                   {/* Details */}
                   <div className="flex flex-1 flex-col justify-between p-5">
                     <div>
-                      <p className="text-[11px] font-medium text-[#E25303] dark:text-[#F09A5A]">
-                        {metaParts.join(' · ')}
-                      </p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[11px] font-medium text-[#E25303] dark:text-[#F09A5A]">
+                          {metaParts.join(' · ')}
+                        </p>
+                        {isCape && (
+                          <button
+                            type="button"
+                            onClick={() => setInspectedCape(item)}
+                            className="shrink-0 text-[11px] font-semibold text-slate-500 transition-colors hover:text-[#E25303] dark:text-[#9A948E] dark:hover:text-white"
+                          >
+                            Quick 3D
+                          </button>
+                        )}
+                      </div>
                       <h2 className="mt-1 font-display text-base font-bold text-slate-950 dark:text-white">
-                        {item.name}
+                        <a
+                          href={detailHref}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            navigateStore(effectiveCategory, item.slug);
+                          }}
+                          className="hover:text-[#E25303] dark:hover:text-[#F09A5A]"
+                        >
+                          {item.name}
+                        </a>
                       </h2>
                       {cleanDescription && (
                         <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
@@ -671,15 +1063,13 @@ export function StorePage(_props: StorePageProps) {
                     <div className="mt-5 space-y-3 border-t border-slate-900/[0.06] pt-4 dark:border-white/[0.08]">
                       <div className="flex items-baseline justify-between gap-2 text-xs">
                         <span className="truncate text-[11px] font-medium text-slate-500 dark:text-[#9A948E]">
-                          {owned ? (equipped ? 'Equipped' : 'Owned') : 'Available'}
+                          {owned ? (equipped ? 'Equipped' : 'Owned') : priceLabel ? 'Available' : 'Unavailable'}
                         </span>
-                        <span className="shrink-0 whitespace-nowrap font-mono font-bold tabular-nums text-slate-950 dark:text-white">
-                          {item.priceShards > 0
-                            ? `${item.priceShards.toLocaleString()} Leaf's`
-                            : item.priceUsdCents
-                              ? `$${(item.priceUsdCents / 100).toFixed(2)}`
-                              : 'Available'}
-                        </span>
+                        {priceLabel && (
+                          <span className="shrink-0 whitespace-nowrap font-mono font-bold tabular-nums text-slate-950 dark:text-white">
+                            {priceLabel}
+                          </span>
+                        )}
                       </div>
 
                       {owned ? (
@@ -702,7 +1092,7 @@ export function StorePage(_props: StorePageProps) {
                             {isBusyEquip ? 'Updating…' : equipped ? 'Equipped' : 'Equip'}
                           </span>
                         </button>
-                      ) : (
+                      ) : item.priceShards > 0 || tebexReady ? (
                         <div className="flex items-center gap-2">
                           {item.priceShards > 0 && (
                             <button
@@ -741,6 +1131,17 @@ export function StorePage(_props: StorePageProps) {
                             </button>
                           )}
                         </div>
+                      ) : (
+                        <a
+                          href={detailHref}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            navigateStore(effectiveCategory, item.slug);
+                          }}
+                          className="inline-flex w-full items-center justify-center rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-white/12 dark:bg-[#141418] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"
+                        >
+                          View Details
+                        </a>
                       )}
                     </div>
                   </div>
@@ -756,10 +1157,13 @@ export function StorePage(_props: StorePageProps) {
             <h2 className="border-b border-slate-900/10 pb-3 font-display text-lg font-bold text-slate-950 dark:border-white/10 dark:text-white">
               Bundles
             </h2>
-            <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {visibleBundles.map((bundle) => {
                 const isBusyCheckout = busyCheckoutId === bundle.id;
                 const isBusyUnlock = busyUnlockId === bundle.id;
+                const allOwned =
+                  bundle.cosmeticIds.length > 0 &&
+                  bundle.cosmeticIds.every((cid) => ownedCosmeticMap.has(cid));
                 const tebexReady = Boolean(
                   tebexConfigured && (bundle.checkoutEnabled || effectiveAvailability?.[bundle.id]),
                 );
@@ -783,41 +1187,50 @@ export function StorePage(_props: StorePageProps) {
                     </div>
 
                     <div className="mt-5 flex items-center gap-2 border-t border-slate-900/[0.06] pt-4 dark:border-white/[0.08]">
-                      {bundle.priceShards > 0 && (
-                        <button
-                          type="button"
-                          disabled={busyUnlockId !== null || busyCheckoutId !== null}
-                          onClick={() => void handleBalanceUnlock('bundle', bundle.id)}
-                          className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#E25303] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60"
-                        >
-                          {isBusyUnlock ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                          ) : (
-                            <MapleShardIcon className="h-3.5 w-3.5" />
+                      {allOwned ? (
+                        <span className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 dark:border-emerald-400/35 dark:bg-emerald-950/35 dark:text-emerald-300">
+                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Owned</span>
+                        </span>
+                      ) : (
+                        <>
+                          {bundle.priceShards > 0 && (
+                            <button
+                              type="button"
+                              disabled={busyUnlockId !== null || busyCheckoutId !== null}
+                              onClick={() => void handleBalanceUnlock('bundle', bundle.id)}
+                              className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#E25303] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60"
+                            >
+                              {isBusyUnlock ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <MapleShardIcon className="h-3.5 w-3.5" />
+                              )}
+                              <span>
+                                {isBusyUnlock
+                                  ? 'Unlocking…'
+                                  : `${bundle.priceShards.toLocaleString()} Leaf's`}
+                              </span>
+                            </button>
                           )}
-                          <span>
-                            {isBusyUnlock
-                              ? 'Unlocking…'
-                              : `${bundle.priceShards.toLocaleString()} Leaf's`}
-                          </span>
-                        </button>
-                      )}
-                      {tebexReady && (
-                        <button
-                          type="button"
-                          disabled={busyUnlockId !== null || busyCheckoutId !== null}
-                          onClick={() => void handleProductCheckout(bundle.id, bundle.name)}
-                          className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 transition-colors hover:bg-slate-100 disabled:opacity-60 dark:border-white/15 dark:bg-[#141418] dark:text-white"
-                        >
-                          <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>
-                            {isBusyCheckout
-                              ? 'Opening…'
-                              : bundle.priceUsdCents
-                                ? `Buy $${(bundle.priceUsdCents / 100).toFixed(2)}`
-                                : 'Buy'}
-                          </span>
-                        </button>
+                          {tebexReady && (
+                            <button
+                              type="button"
+                              disabled={busyUnlockId !== null || busyCheckoutId !== null}
+                              onClick={() => void handleProductCheckout(bundle.id, bundle.name)}
+                              className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 transition-colors hover:bg-slate-100 disabled:opacity-60 dark:border-white/15 dark:bg-[#141418] dark:text-white"
+                            >
+                              <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>
+                                {isBusyCheckout
+                                  ? 'Opening…'
+                                  : bundle.priceUsdCents
+                                    ? `Buy $${(bundle.priceUsdCents / 100).toFixed(2)}`
+                                    : 'Buy'}
+                              </span>
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   </article>
@@ -833,9 +1246,10 @@ export function StorePage(_props: StorePageProps) {
             <h2 className="border-b border-slate-900/10 pb-3 font-display text-lg font-bold text-slate-950 dark:border-white/10 dark:text-white">
               Badges
             </h2>
-            <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {visibleBadges.map((badge) => {
                 const isBusyCheckout = busyCheckoutId === badge.id;
+                const badgeOwned = ownedBadgeIds.has(badge.id);
                 const tebexReady = Boolean(
                   tebexConfigured && (badge.checkoutEnabled || effectiveAvailability?.[badge.id]),
                 );
@@ -883,17 +1297,24 @@ export function StorePage(_props: StorePageProps) {
                       )}
                     </div>
 
-                    {tebexReady && (
+                    {(badgeOwned || tebexReady) && (
                       <div className="mt-5 border-t border-slate-900/[0.06] pt-4 dark:border-white/[0.08]">
-                        <button
-                          type="button"
-                          disabled={busyCheckoutId !== null}
-                          onClick={() => void handleProductCheckout(badge.id, `${badge.name} Badge`)}
-                          className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#E25303] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60"
-                        >
-                          <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>{isBusyCheckout ? 'Opening…' : 'Buy Badge'}</span>
-                        </button>
+                        {badgeOwned ? (
+                          <span className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700 dark:border-emerald-400/35 dark:bg-emerald-950/35 dark:text-emerald-300">
+                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Owned</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyCheckoutId !== null}
+                            onClick={() => void handleProductCheckout(badge.id, `${badge.name} Badge`)}
+                            className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#E25303] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60"
+                          >
+                            <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{isBusyCheckout ? 'Opening…' : 'Buy Badge'}</span>
+                          </button>
+                        )}
                       </div>
                     )}
                   </article>
@@ -904,20 +1325,18 @@ export function StorePage(_props: StorePageProps) {
         )}
       </div>
 
-      {/* Interactive 3D Cape Showcase Modal */}
+      {/* Quick Interactive 3D Cape Modal */}
       {inspectedCape && (() => {
         const assets = getCapeAssetCandidates(inspectedCape);
         const cleanDesc = sanitizeCustomerCosmeticDescription(inspectedCape.description);
-        const ownedRecord =
-          ownedCosmeticMap.get(inspectedCape.id) ??
-          ownedCosmeticMap.get(inspectedCape.slug) ??
-          null;
+        const ownedRecord = getOwnedRecord(inspectedCape);
         const owned = ownedRecord !== null;
         const equipped = Boolean(ownedRecord?.equipped);
         const isBusyEquip = busyEquipId === inspectedCape.id;
         const isBusyUnlock = busyUnlockId === inspectedCape.id;
         const isBusyCheckout = busyCheckoutId === inspectedCape.id;
         const tebexReady = Boolean(tebexConfigured && effectiveAvailability?.[inspectedCape.id]);
+        const priceLabel = formatPriceLabel(inspectedCape.priceShards, inspectedCape.priceUsdCents);
         const categoryText =
           COSMETIC_CATEGORY_LABELS[inspectedCape.category] ?? inspectedCape.category;
 
@@ -954,7 +1373,6 @@ export function StorePage(_props: StorePageProps) {
               </div>
 
               <div className="grid flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_280px]">
-                {/* Generous 3D Preview Stage */}
                 <div className="p-3 sm:p-4">
                   <Cape3DViewer
                     src={assets.primary}
@@ -979,12 +1397,11 @@ export function StorePage(_props: StorePageProps) {
                   </p>
                 </div>
 
-                {/* Clean Customer Product Panel */}
                 <aside className="flex flex-col justify-between gap-5 border-t border-white/10 bg-[#111015] p-5 lg:border-t-0 lg:border-l">
                   <div className="space-y-4">
                     <div>
                       <p className="text-[11px] font-medium text-[#F09A5A]">
-                        {owned ? (equipped ? 'Equipped' : 'Owned') : 'Available'}
+                        {owned ? (equipped ? 'Equipped' : 'Owned') : priceLabel ? 'Available' : 'Unavailable'}
                       </p>
                       <h3 className="mt-1 font-display text-xl font-bold text-white">
                         {inspectedCape.name}
@@ -996,21 +1413,21 @@ export function StorePage(_props: StorePageProps) {
                       )}
                     </div>
 
-                    <div className="border-t border-white/10 pt-4">
-                      <p className="text-[11px] text-[#9A948E]">Price</p>
-                      <p className="mt-0.5 font-mono text-lg font-bold tabular-nums text-white">
-                        {inspectedCape.priceShards > 0
-                          ? `${inspectedCape.priceShards.toLocaleString()} Leaf's`
-                          : inspectedCape.priceUsdCents
-                            ? `$${(inspectedCape.priceUsdCents / 100).toFixed(2)}`
-                            : 'Available'}
-                      </p>
-                      {inspectedCape.priceShards > 0 && inspectedCape.priceUsdCents && tebexReady ? (
-                        <p className="mt-0.5 text-xs text-[#9A948E] tabular-nums">
-                          or ${(inspectedCape.priceUsdCents / 100).toFixed(2)}
+                    {priceLabel && (
+                      <div className="border-t border-white/10 pt-4">
+                        <p className="text-[11px] text-[#9A948E]">Price</p>
+                        <p className="mt-0.5 font-mono text-lg font-bold tabular-nums text-white">
+                          {priceLabel}
                         </p>
-                      ) : null}
-                    </div>
+                        {inspectedCape.priceShards > 0 && inspectedCape.priceUsdCents && tebexReady ? (
+                          <p className="mt-0.5 text-xs tabular-nums text-[#9A948E]">
+                            or ${(inspectedCape.priceUsdCents / 100).toFixed(2)}
+                          </p>
+                        ) : null}
+                      </div>
+                    )}
+
+                    {renderInlineFeedback(true)}
                   </div>
 
                   <div className="space-y-2.5">
@@ -1083,6 +1500,18 @@ export function StorePage(_props: StorePageProps) {
                         )}
                       </>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const slug = inspectedCape.slug;
+                        setInspectedCape(null);
+                        navigateStore(effectiveCategory, slug);
+                      }}
+                      className="inline-flex w-full items-center justify-center rounded-xl border border-white/12 px-4 py-2 text-xs font-semibold text-[#D2CCC6] transition-colors hover:bg-white/10 hover:text-white"
+                    >
+                      Open Product Page
+                    </button>
                   </div>
                 </aside>
               </div>
