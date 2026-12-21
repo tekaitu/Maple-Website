@@ -5,7 +5,9 @@ import {computeCapeUvRect} from '../../shared/cape.ts';
 import {
   buildCapeCandidateUrls,
   buildStableAnimationKey,
+  CapeLoadError,
   computeCapeFrameAtTime,
+  formatCapeLoadDiagnostic,
   loadCapeTextureImage,
   resolveCapeFrameConfig,
 } from '../lib/capeLoader.ts';
@@ -99,6 +101,23 @@ export function CapePreview({
       })
       .catch((err) => {
         if (ac.signal.aborted || (err as Error)?.name === 'AbortError') return;
+        if (err instanceof CapeLoadError) {
+          console.error('[Maple CapePreview]', {
+            alt,
+            stage: err.stage,
+            url: err.url,
+            httpStatus: err.httpStatus,
+            contentType: err.contentType,
+            message: err.message,
+            cause: err.causeMessage,
+          });
+        } else {
+          console.error('[Maple CapePreview]', {
+            alt,
+            stage: 'unknown',
+            error: formatCapeLoadDiagnostic(err),
+          });
+        }
         imgRef.current = null;
         setStatus('error');
         onErrorRef.current?.();

@@ -23,7 +23,9 @@ import {
 import {
   buildCapeCandidateUrls,
   buildStableAnimationKey,
+  CapeLoadError,
   computeCapeFrameAtTime,
+  formatCapeLoadDiagnostic,
   loadCapeTextureImage,
   resolveCapeFrameConfig,
   type ResolvedCapeFrameConfig,
@@ -241,6 +243,7 @@ export function Cape3DViewer({
   const [webglFailed, setWebglFailed] = useState(false);
   const [fallbackImgFailed, setFallbackImgFailed] = useState(false);
   const [frameInfo, setFrameInfo] = useState<{index: number; count: number}>({index: 0, count: 1});
+  const [capeErrorDiag, setCapeErrorDiag] = useState<string | null>(null);
 
   const [skinSelection, setSkinSelection] = useState<PreviewSkinSelection>(() =>
     hasLinkedProfile ? {kind: 'linked'} : {kind: 'builtin', id: 'steve'},
@@ -332,7 +335,7 @@ export function Cape3DViewer({
 
   const activeAttachmentRef = useRef<BuiltBbmodelAttachment | null>(null);
 
-  const drawCapeFrame = useCallback((frameIdx: number) => {
+  const drawCapeFrame = useCallback((frameIdx: number, throwOnError = false) => {
     const img = capeImageRef.current;
     const anim = animStateRef.current;
     const rig = rigRef.current;
@@ -340,22 +343,47 @@ export function Cape3DViewer({
 
     const clamped = Math.max(0, Math.min(anim.config.frameCount - 1, frameIdx));
     const ctx = anim.frameCanvas.getContext('2d');
-    if (!ctx) return false;
+    if (!ctx) {
+      const err = new CapeLoadError('texture_creation', 'Could not initialize 2D frame canvas context.');
+      if (throwOnError) throw err;
+      console.error('[Maple Cape3D]', {stage: err.stage, message: err.message});
+      return false;
+    }
 
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, anim.config.frameWidth, anim.config.frameHeight);
-    ctx.drawImage(
-      img,
-      0,
-      clamped * anim.config.frameHeight,
-      anim.config.frameWidth,
-      anim.config.frameHeight,
-      0,
-      0,
-      anim.config.frameWidth,
-      anim.config.frameHeight,
-    );
-    rig.setCapeTexture(anim.frameCanvas, anim.layout);
+    try {
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, anim.config.frameWidth, anim.config.frameHeight);
+      ctx.drawImage(
+        img,
+        0,
+        clamped * anim.config.frameHeight,
+        anim.config.frameWidth,
+        anim.config.frameHeight,
+        0,
+        0,
+        anim.config.frameWidth,
+        anim.config.frameHeight,
+      );
+    } catch (err) {
+      const wrapped = new CapeLoadError('texture_creation', 'Failed to draw cape texture frame.', {
+        causeMessage: err instanceof Error ? err.message : String(err),
+      });
+      if (throwOnError) throw wrapped;
+      console.error('[Maple Cape3D]', {stage: wrapped.stage, message: wrapped.message, cause: wrapped.causeMessage});
+      return false;
+    }
+
+    try {
+      rig.setCapeTexture(anim.frameCanvas, anim.layout);
+    } catch (err) {
+      const wrapped = new CapeLoadError('material_assignment', 'Failed to bind cape texture to 3D material.', {
+        causeMessage: err instanceof Error ? err.message : String(err),
+      });
+      if (throwOnError) throw wrapped;
+      console.error('[Maple Cape3D]', {stage: wrapped.stage, message: wrapped.message, cause: wrapped.causeMessage});
+      return false;
+    }
+
     requestRenderRef.current();
     return true;
   }, []);
@@ -980,12 +1008,16 @@ export function Cape3DViewer({
     let disposeImage: (() => void) | null = null;
 
     setTextureStatus('loading');
+    setCapeErrorDiag(null);
     capeImageRef.current = null;
     animStateRef.current = null;
     rigRef.current?.setCapeTexture(null);
     requestRenderRef.current();
 
     if (urls.length === 0) {
+      const err = new CapeLoadError('url_resolution', 'No full-resolution cape asset URL resolved.');
+      console.error('[Maple Cape3D]', {title, stage: err.stage, message: err.message});
+      setCapeErrorDiag(formatCapeLoadDiagnostic(err));
       setTextureStatus('error');
       onErrorRef.current?.();
       return () => ac.abort();
@@ -1023,11 +1055,12 @@ export function Cape3DViewer({
         };
 
         if (rigRef.current) {
-          drawCapeFrame(0);
+          drawCapeFrame(0, true);
         }
 
         setFrameInfo({index: 0, count: config.frameCount});
         setPlaying(autoPlay);
+        setCapeErrorDiag(null);
         setTextureStatus('ready');
         onLoadInfoRef.current?.({
           naturalWidth: result.naturalWidth,
@@ -1038,9 +1071,25 @@ export function Cape3DViewer({
       })
       .catch((err) => {
         if (ac.signal.aborted || (err as Error)?.name === 'AbortError') return;
+        const diag = formatCapeLoadDiagnostic(err);
+        if (err instanceof CapeLoadError) {
+          console.error('[Maple Cape3D]', {
+            title,
+            stage: err.stage,
+            url: err.url,
+            httpStatus: err.httpStatus,
+            contentType: err.contentType,
+            attempts: err.attempts,
+            message: err.message,
+            cause: err.causeMessage,
+          });
+        } else {
+          console.error('[Maple Cape3D]', {title, stage: 'unknown', error: diag});
+        }
         capeImageRef.current = null;
         animStateRef.current = null;
         rigRef.current?.setCapeTexture(null);
+        setCapeErrorDiag(diag);
         setTextureStatus('error');
         onErrorRef.current?.();
       });
@@ -1051,7 +1100,7 @@ export function Cape3DViewer({
       animStateRef.current = null;
       disposeImage?.();
     };
-  }, [effectiveMode, candidateUrlsKey, animationKey, autoPlay, retryCount, drawCapeFrame]);
+  }, [effectiveMode, candidateUrlsKey, animationKey, autoPlay, retryCount, drawCapeFrame, title]);
 
   // 4. Attach Blockbench .bbmodel cosmetics directly onto the 3D Minecraft character rig
   useEffect(() => {
@@ -1410,8 +1459,8 @@ export function Cape3DViewer({
                       : cosmeticLoadError || '3D model could not be loaded.'}
                   </p>
                   {showDiagnostics && (
-                    <p className="text-[11px] text-[#C7B4B6]">
-                      The asset may be missing, blocked by CORS, or invalid.
+                    <p className="break-all font-mono text-[10px] text-[#C7B4B6]">
+                      {capeErrorDiag ?? 'The asset may be missing, blocked by CORS, or invalid.'}
                     </p>
                   )}
                 </div>

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type {Express, NextFunction, Request, Response} from 'express';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
@@ -8,6 +9,8 @@ import {
   createStoreCosmetic,
   deleteStoreCosmetic,
   getStoreCosmeticById,
+  getStoreCosmeticPreviewImage,
+  getStoreCosmeticR2Pointers,
   getStoreCosmeticStorageStats,
   getStoreCosmeticSummaryByIdOrSlug,
   listStoreCosmetics,
@@ -19,7 +22,11 @@ import {
   updateStoreCosmeticTexture,
 } from '../services/cosmeticsRepo.ts';
 import {listCosmeticBundles} from '../services/entitlementsRepo.ts';
-import {resolveAssetBaseUrl} from '../services/cosmeticAssets.ts';
+import {
+  decodeDataUriTexture,
+  resolveAssetBaseUrl,
+  serializeBbmodelAsset,
+} from '../services/cosmeticAssets.ts';
 import {getSharedR2Client, type R2StorageClient} from '../services/r2Storage.ts';
 import type {CosmeticAnimationMetadataDto} from '../../shared/bbmodel.ts';
 import {
@@ -240,6 +247,403 @@ export function registerCosmeticsRoutes(
     } catch (error) {
       console.error('Public store cosmetic detail error:', error);
       res.status(500).json({error: 'Unable to load cosmetic details.'});
+    }
+  });
+
+  function applyPublicStoreAssetHeaders(
+    res: Response,
+    opts: {
+      sha256: string;
+      requestedVersion: string;
+      storageBackend: string;
+      modelFormat?: string;
+    },
+  ): {etag: string} {
+    const versionTag = opts.sha256.slice(0, 12);
+    const etag = `"${opts.sha256.slice(0, 24)}"`;
+    const cacheControl =
+      opts.requestedVersion &&
+      (opts.requestedVersion === versionTag || opts.requestedVersion === opts.sha256)
+        ? 'public, max-age=31536000, immutable'
+        : 'public, max-age=60, stale-while-revalidate=300';
+    res.setHeader('Cache-Control', cacheControl);
+    res.setHeader('ETag', etag);
+    res.setHeader('X-Maple-Asset-Sha256', opts.sha256);
+    res.setHeader('X-Maple-Asset-Version', versionTag);
+    res.setHeader('X-Maple-Storage-Backend', opts.storageBackend);
+    if (opts.modelFormat) {
+      res.setHeader('X-Maple-Model-Format', opts.modelFormat);
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'If-None-Match');
+    res.setHeader(
+      'Access-Control-Expose-Headers',
+      'ETag, X-Maple-Asset-Sha256, X-Maple-Asset-Version, X-Maple-Model-Format, X-Maple-Storage-Backend',
+    );
+    return {etag};
+  }
+
+  function isStoreAssetNotModified(req: Request, etag: string): boolean {
+    const ifNoneMatch = req.header('If-None-Match');
+    return Boolean(ifNoneMatch && ifNoneMatch.split(',').map((s) => s.trim()).includes(etag));
+  }
+
+  async function tryServePublicStoreAssetFromR2(
+    req: Request,
+    res: Response,
+    opts: {
+      storageKey: string | null | undefined;
+      sha256: string | null | undefined;
+      fallbackContentType: string;
+      modelFormat?: string;
+    },
+  ): Promise<boolean> {
+    if (!r2Client?.configured || !opts.storageKey) return false;
+    const requestedVersion = typeof req.query.v === 'string' ? req.query.v.trim() : '';
+
+    if (opts.sha256) {
+      const etag = `"${opts.sha256.slice(0, 24)}"`;
+      if (isStoreAssetNotModified(req, etag)) {
+        applyPublicStoreAssetHeaders(res, {
+          sha256: opts.sha256,
+          requestedVersion,
+          storageBackend: 'r2',
+          modelFormat: opts.modelFormat,
+        });
+        res.status(304).end();
+        return true;
+      }
+    }
+
+    const fetched = await r2Client.getObject(opts.storageKey);
+    if (!fetched.ok) return false;
+
+    const sha256 =
+      opts.sha256 || crypto.createHash('sha256').update(fetched.body).digest('hex');
+    const {etag} = applyPublicStoreAssetHeaders(res, {
+      sha256,
+      requestedVersion,
+      storageBackend: 'r2',
+      modelFormat: opts.modelFormat,
+    });
+    if (isStoreAssetNotModified(req, etag)) {
+      res.status(304).end();
+      return true;
+    }
+    res.status(200).type(fetched.contentType || opts.fallbackContentType).send(fetched.body);
+    return true;
+  }
+
+  async function ensurePublishedStoreAssetPointers(idOrSlug: string, res: Response) {
+    const cosmeticsEnabled = await isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY);
+    if (!cosmeticsEnabled) {
+      res.setHeader('Cache-Control', 'public, max-age=30');
+      res.status(404).json({error: 'Cosmetic item not available.', code: 'NOT_FOUND', status: 404});
+      return {ok: false as const};
+    }
+    if (!idOrSlug || idOrSlug.length > 96) {
+      res.status(400).json({error: 'Invalid cosmetic identifier.', code: 'VALIDATION_ERROR', status: 400});
+      return {ok: false as const};
+    }
+    const pointers = await getStoreCosmeticR2Pointers(db, idOrSlug);
+    if (pointers && (!pointers.isPublished || pointers.isArchived)) {
+      res.status(404).json({error: 'Cosmetic asset not found.', code: 'NOT_FOUND', status: 404});
+      return {ok: false as const};
+    }
+    return {ok: true as const, pointers};
+  }
+
+  // Public same-origin Store asset proxy routes (published, non-archived items only).
+  // Streams R2 objects server-side with database fallback so browsers work cleanly even when
+  // an external CDN custom domain lacks CORS headers or blocks preflight requests.
+  app.get('/api/v1/store/cosmetics/:idOrSlug/assets/sprite', async (req: Request, res: Response) => {
+    try {
+      const idOrSlug = paramStr(req.params.idOrSlug).trim();
+      const gate = await ensurePublishedStoreAssetPointers(idOrSlug, res);
+      if (!gate.ok) return;
+      if (gate.pointers?.animationSpriteStorageKey) {
+        const served = await tryServePublicStoreAssetFromR2(req, res, {
+          storageKey: gate.pointers.animationSpriteStorageKey,
+          sha256: gate.pointers.animationSpriteSha256,
+          fallbackContentType: 'image/png',
+        });
+        if (served) return;
+      }
+
+      const assetBaseUrl = resolveAssetBaseUrl(config);
+      const cosmetic = await getStoreCosmeticById(db, idOrSlug, {
+        includeUnpublished: false,
+        includeArchived: false,
+        assetBaseUrl,
+      });
+      if (!cosmetic) {
+        res.status(404).json({error: 'Cosmetic sprite not found.', code: 'NOT_FOUND', status: 404});
+        return;
+      }
+      const decoded = decodeDataUriTexture(cosmetic.bbmodel.textures[0]?.source);
+      if (!decoded) {
+        res.status(404).json({
+          error: 'Cosmetic animation sprite is not available.',
+          code: 'SPRITE_NOT_FOUND',
+          status: 404,
+        });
+        return;
+      }
+      const requestedVersion = typeof req.query.v === 'string' ? req.query.v.trim() : '';
+      const {etag} = applyPublicStoreAssetHeaders(res, {
+        sha256: decoded.sha256,
+        requestedVersion,
+        storageBackend: 'database',
+      });
+      if (isStoreAssetNotModified(req, etag)) {
+        res.status(304).end();
+        return;
+      }
+      res.status(200).type(decoded.contentType).send(decoded.buffer);
+    } catch (error) {
+      console.error('Public store cosmetic sprite asset error:', error);
+      res.status(500).json({error: 'Unable to load cosmetic sprite.'});
+    }
+  });
+
+  app.get(
+    '/api/v1/store/cosmetics/:idOrSlug/assets/textures/:textureIndex',
+    async (req: Request, res: Response) => {
+      try {
+        const rawIndex = paramStr(req.params.textureIndex);
+        if (!/^\d+$/.test(rawIndex)) {
+          res.status(400).json({
+            error: 'textureIndex must be a non-negative integer.',
+            code: 'VALIDATION_ERROR',
+            status: 400,
+          });
+          return;
+        }
+        const index = Number.parseInt(rawIndex, 10);
+        const idOrSlug = paramStr(req.params.idOrSlug).trim();
+        const gate = await ensurePublishedStoreAssetPointers(idOrSlug, res);
+        if (!gate.ok) return;
+
+        if (gate.pointers?.texturesManifestJson) {
+          try {
+            const manifest = JSON.parse(gate.pointers.texturesManifestJson) as Array<{
+              index?: number;
+              storageKey?: string | null;
+              sha256?: string | null;
+              contentType?: string | null;
+            }>;
+            const entry = manifest.find((t) => t.index === index);
+            if (entry?.storageKey) {
+              const served = await tryServePublicStoreAssetFromR2(req, res, {
+                storageKey: entry.storageKey,
+                sha256: entry.sha256,
+                fallbackContentType: entry.contentType || 'image/png',
+              });
+              if (served) return;
+            }
+          } catch {
+            // fall through to DB fallback
+          }
+        }
+
+        const assetBaseUrl = resolveAssetBaseUrl(config);
+        const cosmetic = await getStoreCosmeticById(db, idOrSlug, {
+          includeUnpublished: false,
+          includeArchived: false,
+          assetBaseUrl,
+        });
+        if (!cosmetic) {
+          res.status(404).json({error: 'Cosmetic texture not found.', code: 'NOT_FOUND', status: 404});
+          return;
+        }
+        const decoded = decodeDataUriTexture(cosmetic.bbmodel.textures[index]?.source);
+        if (!decoded) {
+          res.status(404).json({
+            error: 'Requested texture index does not contain an image payload.',
+            code: 'TEXTURE_NOT_FOUND',
+            status: 404,
+          });
+          return;
+        }
+        const requestedVersion = typeof req.query.v === 'string' ? req.query.v.trim() : '';
+        const {etag} = applyPublicStoreAssetHeaders(res, {
+          sha256: decoded.sha256,
+          requestedVersion,
+          storageBackend: 'database',
+        });
+        if (isStoreAssetNotModified(req, etag)) {
+          res.status(304).end();
+          return;
+        }
+        res.status(200).type(decoded.contentType).send(decoded.buffer);
+      } catch (error) {
+        console.error('Public store cosmetic texture asset error:', error);
+        res.status(500).json({error: 'Unable to load cosmetic texture.'});
+      }
+    },
+  );
+
+  app.get('/api/v1/store/cosmetics/:idOrSlug/assets/model', async (req: Request, res: Response) => {
+    try {
+      const idOrSlug = paramStr(req.params.idOrSlug).trim();
+      const gate = await ensurePublishedStoreAssetPointers(idOrSlug, res);
+      if (!gate.ok) return;
+      if (gate.pointers?.modelStorageKey) {
+        const served = await tryServePublicStoreAssetFromR2(req, res, {
+          storageKey: gate.pointers.modelStorageKey,
+          sha256: gate.pointers.modelSha256,
+          fallbackContentType: 'application/json; charset=utf-8',
+          modelFormat: 'bbmodel',
+        });
+        if (served) return;
+      }
+
+      const assetBaseUrl = resolveAssetBaseUrl(config);
+      const cosmetic = await getStoreCosmeticById(db, idOrSlug, {
+        includeUnpublished: false,
+        includeArchived: false,
+        assetBaseUrl,
+      });
+      if (!cosmetic) {
+        res.status(404).json({error: 'Cosmetic model not found.', code: 'NOT_FOUND', status: 404});
+        return;
+      }
+      const {json, sha256} = serializeBbmodelAsset(cosmetic.bbmodel);
+      const requestedVersion = typeof req.query.v === 'string' ? req.query.v.trim() : '';
+      const {etag} = applyPublicStoreAssetHeaders(res, {
+        sha256,
+        requestedVersion,
+        storageBackend: 'database',
+        modelFormat: 'bbmodel',
+      });
+      if (isStoreAssetNotModified(req, etag)) {
+        res.status(304).end();
+        return;
+      }
+      res.status(200).type('application/json; charset=utf-8').send(json);
+    } catch (error) {
+      console.error('Public store cosmetic model asset error:', error);
+      res.status(500).json({error: 'Unable to load cosmetic model.'});
+    }
+  });
+
+  app.get('/api/v1/store/cosmetics/:idOrSlug/assets/preview', async (req: Request, res: Response) => {
+    try {
+      const idOrSlug = paramStr(req.params.idOrSlug).trim();
+      const gate = await ensurePublishedStoreAssetPointers(idOrSlug, res);
+      if (!gate.ok) return;
+      if (gate.pointers?.previewStorageKey) {
+        const served = await tryServePublicStoreAssetFromR2(req, res, {
+          storageKey: gate.pointers.previewStorageKey,
+          sha256: gate.pointers.previewSha256,
+          fallbackContentType: 'image/png',
+        });
+        if (served) return;
+      }
+
+      const assetBaseUrl = resolveAssetBaseUrl(config);
+      const customPreview = await getStoreCosmeticPreviewImage(db, idOrSlug);
+      const cosmetic =
+        customPreview?.cosmetic &&
+        customPreview.cosmetic.isPublished &&
+        !customPreview.cosmetic.isArchived
+          ? customPreview.cosmetic
+          : await getStoreCosmeticById(db, idOrSlug, {
+              includeUnpublished: false,
+              includeArchived: false,
+              assetBaseUrl,
+            });
+      if (!cosmetic) {
+        res.status(404).json({error: 'Cosmetic preview not found.', code: 'NOT_FOUND', status: 404});
+        return;
+      }
+      const decoded = decodeDataUriTexture(
+        customPreview?.dataUri ?? cosmetic.bbmodel.textures[0]?.source ?? null,
+      );
+      if (!decoded) {
+        res.status(404).json({
+          error: 'Cosmetic preview image is not available.',
+          code: 'PREVIEW_NOT_FOUND',
+          status: 404,
+        });
+        return;
+      }
+      const requestedVersion = typeof req.query.v === 'string' ? req.query.v.trim() : '';
+      const {etag} = applyPublicStoreAssetHeaders(res, {
+        sha256: decoded.sha256,
+        requestedVersion,
+        storageBackend: 'database',
+      });
+      if (isStoreAssetNotModified(req, etag)) {
+        res.status(304).end();
+        return;
+      }
+      res.status(200).type(decoded.contentType).send(decoded.buffer);
+    } catch (error) {
+      console.error('Public store cosmetic preview asset error:', error);
+      res.status(500).json({error: 'Unable to load cosmetic preview.'});
+    }
+  });
+
+  app.get('/api/v1/store/cosmetics/:idOrSlug/assets/thumbnail', async (req: Request, res: Response) => {
+    try {
+      const idOrSlug = paramStr(req.params.idOrSlug).trim();
+      const gate = await ensurePublishedStoreAssetPointers(idOrSlug, res);
+      if (!gate.ok) return;
+      const thumbKey = gate.pointers?.thumbnailStorageKey ?? gate.pointers?.previewStorageKey;
+      const thumbSha = gate.pointers?.thumbnailSha256 ?? gate.pointers?.previewSha256;
+      if (thumbKey) {
+        const served = await tryServePublicStoreAssetFromR2(req, res, {
+          storageKey: thumbKey,
+          sha256: thumbSha,
+          fallbackContentType: 'image/png',
+        });
+        if (served) return;
+      }
+
+      const assetBaseUrl = resolveAssetBaseUrl(config);
+      const customPreview = await getStoreCosmeticPreviewImage(db, idOrSlug);
+      const cosmetic =
+        customPreview?.cosmetic &&
+        customPreview.cosmetic.isPublished &&
+        !customPreview.cosmetic.isArchived
+          ? customPreview.cosmetic
+          : await getStoreCosmeticById(db, idOrSlug, {
+              includeUnpublished: false,
+              includeArchived: false,
+              assetBaseUrl,
+            });
+      if (!cosmetic) {
+        res.status(404).json({error: 'Cosmetic thumbnail not found.', code: 'NOT_FOUND', status: 404});
+        return;
+      }
+      const decoded = decodeDataUriTexture(
+        customPreview?.dataUri ?? cosmetic.bbmodel.textures[0]?.source ?? null,
+      );
+      if (!decoded) {
+        res.status(404).json({
+          error: 'Cosmetic thumbnail is not available.',
+          code: 'THUMBNAIL_NOT_FOUND',
+          status: 404,
+        });
+        return;
+      }
+      const requestedVersion = typeof req.query.v === 'string' ? req.query.v.trim() : '';
+      const {etag} = applyPublicStoreAssetHeaders(res, {
+        sha256: decoded.sha256,
+        requestedVersion,
+        storageBackend: 'database',
+      });
+      if (isStoreAssetNotModified(req, etag)) {
+        res.status(304).end();
+        return;
+      }
+      res.status(200).type(decoded.contentType).send(decoded.buffer);
+    } catch (error) {
+      console.error('Public store cosmetic thumbnail asset error:', error);
+      res.status(500).json({error: 'Unable to load cosmetic thumbnail.'});
     }
   });
 

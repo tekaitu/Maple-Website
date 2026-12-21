@@ -398,6 +398,7 @@ export async function getStoreCosmeticR2Pointers(
   id: string;
   slug: string;
   isPublished: boolean;
+  isArchived: boolean;
   storageBackend: string;
   modelStorageKey: string | null;
   modelUrl: string | null;
@@ -419,9 +420,15 @@ export async function getStoreCosmeticR2Pointers(
   if (!key) return null;
   try {
     const row = await db.queryOne<
-      StoredAssetMetadataRow & Record<string, unknown> & {id: string; slug: string; is_published: number | boolean}
+      StoredAssetMetadataRow &
+        Record<string, unknown> & {
+          id: string;
+          slug: string;
+          is_published: number | boolean;
+          is_archived?: number | boolean;
+        }
     >(
-      `SELECT id, slug, is_published, storage_backend, model_storage_key, model_url, model_sha256,
+      `SELECT id, slug, is_published, is_archived, storage_backend, model_storage_key, model_url, model_sha256,
               asset_version, preview_storage_key, preview_url, preview_sha256,
               thumbnail_storage_key, thumbnail_url, thumbnail_sha256,
               is_animated, animation_sprite_storage_key, animation_sprite_url,
@@ -436,6 +443,7 @@ export async function getStoreCosmeticR2Pointers(
       id: row.id,
       slug: row.slug,
       isPublished: toBool(row.is_published),
+      isArchived: toBool(row.is_archived),
       storageBackend: row.storage_backend || 'database',
       modelStorageKey: row.model_storage_key ?? null,
       modelUrl: row.model_url ?? null,

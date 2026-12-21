@@ -23,7 +23,10 @@ import type {StoreHeaderNavItem} from '../components/store/StoreHeader';
 import {StoreProductImage} from '../components/store/StoreProductImage';
 import {ExternalLinkType} from '../config/site';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
-import {sanitizeCustomerCosmeticDescription} from '../lib/capeLoader';
+import {
+  resolveStoreCapePreviewSources,
+  sanitizeCustomerCosmeticDescription,
+} from '../lib/capeLoader';
 import {
   clearPublicStoreCosmeticsCache,
   fetchPublicStoreCatalog,
@@ -94,16 +97,21 @@ function getCapeAssetCandidates(item: StoreCosmeticItem): {
   fallbacks: string[];
 } {
   // Never fall back to cropped card thumbnails (10x16) for 3D UV cape rendering;
-  // only real full cape texture / animation URLs belong on the 3D character.
-  const ordered = [
-    item.isAnimated ? item.animationSpriteUrl : null,
-    item.textureUrl,
-    item.animationSpriteUrl,
-  ].filter((u): u is string => typeof u === 'string' && u.trim().length > 0);
-  const unique = Array.from(new Set(ordered));
+  // only real full cape texture / animation URLs (plus same-origin published proxy)
+  // belong on the 3D character.
+  const resolved = resolveStoreCapePreviewSources({
+    id: item.id,
+    slug: item.slug,
+    isPublished: true,
+    isAnimated: item.isAnimated,
+    animationSpriteUrl: item.animationSpriteUrl,
+    textureUrl: item.textureUrl,
+    thumbnailUrl: item.thumbnailUrl,
+    previewImageUrl: item.previewImageUrl,
+  });
   return {
-    primary: unique[0] ?? '',
-    fallbacks: unique.slice(1),
+    primary: resolved.src,
+    fallbacks: resolved.fallbackSrcs,
   };
 }
 

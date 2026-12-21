@@ -3,9 +3,13 @@ import test from 'node:test';
 import {
   buildCapeCandidateUrls,
   buildStableAnimationKey,
+  CapeLoadError,
   computeCapeFrameAtTime,
+  formatCapeLoadDiagnostic,
   loadCapeTextureImage,
   resolveCapeFrameConfig,
+  resolveStaffCapePreviewSources,
+  resolveStoreCapePreviewSources,
   sanitizeCustomerCosmeticDescription,
 } from '../src/lib/capeLoader.ts';
 
@@ -227,4 +231,178 @@ test('loadCapeTextureImage retries transient failures and falls back to secondar
   } finally {
     globalThis.Image = origImage;
   }
+});
+
+test('resolveStoreCapePreviewSources adds same-origin published proxy fallback and rewrites legacy client URLs without using thumbnails', () => {
+  const r2Animated = resolveStoreCapePreviewSources({
+    id: 'cos_19d5ebf7628e4471',
+    slug: 'lunar-car',
+    isPublished: true,
+    isAnimated: true,
+    animationSpriteUrl: 'https://assets.mapleclient.net/cosmetics/cos_19d5ebf7628e4471/sprites/0-3b2a4683775a.png',
+    textureUrl: 'https://assets.mapleclient.net/cosmetics/cos_19d5ebf7628e4471/sprites/0-3b2a4683775a.png',
+    thumbnailUrl: 'https://assets.mapleclient.net/cosmetics/cos_19d5ebf7628e4471/thumbnails/926bf138bf90.png',
+  });
+  assert.equal(
+    r2Animated.src,
+    'https://assets.mapleclient.net/cosmetics/cos_19d5ebf7628e4471/sprites/0-3b2a4683775a.png',
+  );
+  assert.deepEqual(r2Animated.fallbackSrcs, [
+    '/api/v1/store/cosmetics/cos_19d5ebf7628e4471/assets/sprite',
+    '/api/v1/store/cosmetics/cos_19d5ebf7628e4471/assets/textures/0',
+  ]);
+  assert.ok(
+    !r2Animated.fallbackSrcs.some((u) => u.includes('thumbnail')),
+    'must never fall back to thumbnail URL',
+  );
+
+  // Legacy Neon-backed cosmetic with /api/v1/client/... URLs gets rewritten to public Store proxy
+  const legacyDb = resolveStoreCapePreviewSources({
+    id: 'cos_legacy_1',
+    slug: 'legacy-cloak',
+    isPublished: true,
+    isAnimated: false,
+    textureUrl: 'https://mapleclient.net/api/v1/client/cosmetics/cos_legacy_1/textures/0?v=deadbeef',
+    thumbnailUrl: 'https://mapleclient.net/api/v1/client/cosmetics/cos_legacy_1/thumbnail?v=deadbeef',
+  });
+  assert.equal(
+    legacyDb.src,
+    '/api/v1/store/cosmetics/cos_legacy_1/assets/textures/0?v=deadbeef',
+  );
+  assert.deepEqual(legacyDb.fallbackSrcs, []);
+
+  // Staff published cape with id also includes same-origin Store asset proxy fallback
+  const staffPub = resolveStaffCapePreviewSources({
+    id: 'cos_19d5ebf7628e4471',
+    isPublished: true,
+    isAnimated: true,
+    animationSpriteUrl: 'https://assets.mapleclient.net/cosmetics/cos_19d5ebf7628e4471/sprites/0-abc.png',
+    textureUrl: 'https://assets.mapleclient.net/cosmetics/cos_19d5ebf7628e4471/sprites/0-abc.png',
+    thumbnailUrl: 'https://assets.mapleclient.net/cosmetics/cos_19d5ebf7628e4471/thumbnails/t.png',
+  });
+  assert.equal(
+    staffPub.src,
+    'https://assets.mapleclient.net/cosmetics/cos_19d5ebf7628e4471/sprites/0-abc.png',
+  );
+  assert.deepEqual(staffPub.fallbackSrcs, [
+    '/api/v1/store/cosmetics/cos_19d5ebf7628e4471/assets/sprite',
+  ]);
+});
+
+test('loadCapeTextureImage fails over immediately on cross-origin CORS TypeError without cache:reload preflights', async () => {
+  const origImage = globalThis.Image;
+  const calls: Array<{url: string; cache?: RequestCache; mode?: RequestMode}> = [];
+
+  class MockImage {
+    decoding = 'async';
+    crossOrigin = '';
+    naturalWidth = 256;
+    naturalHeight = 2048;
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    set src(value: string) {
+      if (value) queueMicrotask(() => this.onload?.());
+    }
+  }
+  globalThis.Image = MockImage as unknown as typeof Image;
+
+  try {
+    const res = await loadCapeTextureImage(
+      [
+        'https://assets.mapleclient.net/cosmetics/cos_1/sprites/0-abc.png',
+        '/api/v1/store/cosmetics/cos_1/assets/sprite',
+      ],
+      {
+        retries: 2,
+        retryDelayMs: 5,
+        fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
+          calls.push({url, cache: init?.cache, mode: init?.mode});
+          if (url.startsWith('https://assets.mapleclient.net/')) {
+            throw new TypeError('Failed to fetch');
+          }
+          return new Response(new Uint8Array([137, 80, 78, 71]), {
+            status: 200,
+            headers: {'content-type': 'image/png'},
+          });
+        }) as typeof fetch,
+        createObjectUrl: () => 'blob:mock-proxy',
+        revokeObjectUrl: () => {},
+      },
+    );
+
+    assert.equal(res.sourceUrl, '/api/v1/store/cosmetics/cos_1/assets/sprite');
+    assert.equal(calls.length, 2, 'must fall back immediately on cross-origin CORS TypeError');
+    assert.equal(calls[0].mode, 'cors');
+    assert.equal(calls[0].cache, 'default');
+    assert.equal(calls[1].mode, 'same-origin');
+    res.dispose();
+  } finally {
+    globalThis.Image = origImage;
+  }
+});
+
+test('loadCapeTextureImage classifies error stages accurately', async () => {
+  await assert.rejects(
+    () => loadCapeTextureImage([]),
+    (err: unknown) => {
+      assert.ok(err instanceof CapeLoadError);
+      assert.equal(err.stage, 'url_resolution');
+      assert.match(formatCapeLoadDiagnostic(err), /stage=url_resolution/);
+      return true;
+    },
+  );
+
+  await assert.rejects(
+    () =>
+      loadCapeTextureImage('https://assets.mapleclient.net/missing.png', {
+        retries: 0,
+        fetchImpl: (async () => new Response('nope', {status: 404})) as typeof fetch,
+        createObjectUrl: () => 'blob:unused',
+        revokeObjectUrl: () => {},
+      }),
+    (err: unknown) => {
+      assert.ok(err instanceof CapeLoadError);
+      assert.equal(err.stage, 'http');
+      assert.equal(err.httpStatus, 404);
+      return true;
+    },
+  );
+
+  await assert.rejects(
+    () =>
+      loadCapeTextureImage('https://assets.mapleclient.net/blocked.png', {
+        retries: 0,
+        fetchImpl: (async () => {
+          throw new TypeError('Failed to fetch');
+        }) as typeof fetch,
+        createObjectUrl: () => 'blob:unused',
+        revokeObjectUrl: () => {},
+      }),
+    (err: unknown) => {
+      assert.ok(err instanceof CapeLoadError);
+      assert.equal(err.stage, 'cors_or_auth');
+      return true;
+    },
+  );
+
+  await assert.rejects(
+    () =>
+      loadCapeTextureImage('/api/v1/store/cosmetics/c1/assets/sprite', {
+        retries: 0,
+        fetchImpl: (async () =>
+          new Response('<html>error</html>', {
+            status: 200,
+            headers: {'content-type': 'text/html'},
+          })) as typeof fetch,
+        createObjectUrl: () => 'blob:unused',
+        revokeObjectUrl: () => {},
+      }),
+    (err: unknown) => {
+      assert.ok(err instanceof CapeLoadError);
+      assert.equal(err.stage, 'content_type');
+      assert.equal(err.contentType, 'text/html');
+      return true;
+    },
+  );
 });

@@ -343,6 +343,54 @@ test('Store domain API isolates Staff/Admin/Bot/Webhook routes, serves item deta
     const missingRes = await fetch(`${baseUrl}/api/v1/store/cosmetics/does-not-exist`);
     assert.equal(missingRes.status, 404);
 
+    // 4b) Public Store asset proxy serves published DB/R2 cosmetics on store.mapleclient.net with CORS
+    // while strictly returning 404 for drafts, archived items, and leaving /api/v1/client/* blocked.
+    const storeSpriteRes = await fetch(`${baseUrl}/api/v1/store/cosmetics/aurora-cape/assets/sprite`, {
+      headers: {
+        'x-forwarded-host': 'store.mapleclient.net',
+        'x-forwarded-proto': 'https',
+        origin: 'https://store.mapleclient.net',
+      },
+    });
+    assert.equal(storeSpriteRes.status, 200);
+    assert.equal(storeSpriteRes.headers.get('access-control-allow-origin'), '*');
+    assert.equal(storeSpriteRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(storeSpriteRes.headers.get('content-type') ?? '', /^image\/png/i);
+    assert.equal(storeSpriteRes.headers.get('x-maple-storage-backend'), 'database');
+    const spriteBytes = Buffer.from(await storeSpriteRes.arrayBuffer());
+    assert.equal(
+      spriteBytes.subarray(0, 8).toString('hex'),
+      '89504e470d0a1a0a',
+      'Store sprite proxy must return valid PNG bytes',
+    );
+
+    const storeTexRes = await fetch(`${baseUrl}/api/v1/store/cosmetics/cos_pub_aurora/assets/textures/0`, {
+      headers: {'x-forwarded-host': 'store.mapleclient.net', 'x-forwarded-proto': 'https'},
+    });
+    assert.equal(storeTexRes.status, 200);
+    assert.equal(storeTexRes.headers.get('access-control-allow-origin'), '*');
+
+    const storeModelRes = await fetch(`${baseUrl}/api/v1/store/cosmetics/aurora-cape/assets/model`, {
+      headers: {'x-forwarded-host': 'store.mapleclient.net', 'x-forwarded-proto': 'https'},
+    });
+    assert.equal(storeModelRes.status, 200);
+    assert.match(storeModelRes.headers.get('content-type') ?? '', /^application\/json/i);
+
+    const draftSpriteRes = await fetch(`${baseUrl}/api/v1/store/cosmetics/secret-draft/assets/sprite`, {
+      headers: {'x-forwarded-host': 'store.mapleclient.net', 'x-forwarded-proto': 'https'},
+    });
+    assert.equal(draftSpriteRes.status, 404);
+
+    const archivedSpriteRes = await fetch(`${baseUrl}/api/v1/store/cosmetics/archived-wings/assets/sprite`, {
+      headers: {'x-forwarded-host': 'store.mapleclient.net', 'x-forwarded-proto': 'https'},
+    });
+    assert.equal(archivedSpriteRes.status, 404);
+
+    const blockedClientAssetRes = await fetch(`${baseUrl}/api/v1/client/cosmetics/cos_pub_aurora/sprite`, {
+      headers: {'x-forwarded-host': 'store.mapleclient.net', 'x-forwarded-proto': 'https'},
+    });
+    assert.equal(blockedClientAssetRes.status, 404);
+
     // 5) CORS rejects untrusted Origin on preflight and omits Allow-Origin on GET
     const evilPreflight = await fetch(`${baseUrl}/api/v1/store/cosmetics/aurora-cape`, {
       method: 'OPTIONS',

@@ -26,6 +26,59 @@ export interface CapeImageLoadResult {
   dispose: () => void;
 }
 
+export type CapeLoadStage =
+  | 'url_resolution'
+  | 'http'
+  | 'cors_or_auth'
+  | 'content_type'
+  | 'decode'
+  | 'texture_creation'
+  | 'material_assignment';
+
+export class CapeLoadError extends Error {
+  readonly stage: CapeLoadStage;
+  readonly url?: string;
+  readonly httpStatus?: number;
+  readonly contentType?: string;
+  readonly attempts?: number;
+  readonly causeMessage?: string;
+
+  constructor(
+    stage: CapeLoadStage,
+    message: string,
+    details: {
+      url?: string;
+      httpStatus?: number;
+      contentType?: string;
+      attempts?: number;
+      causeMessage?: string;
+    } = {},
+  ) {
+    super(message);
+    this.name = 'CapeLoadError';
+    this.stage = stage;
+    this.url = details.url;
+    this.httpStatus = details.httpStatus;
+    this.contentType = details.contentType;
+    this.attempts = details.attempts;
+    this.causeMessage = details.causeMessage;
+  }
+}
+
+export function formatCapeLoadDiagnostic(err: unknown): string {
+  if (err instanceof CapeLoadError) {
+    const parts: string[] = [`stage=${err.stage}`];
+    if (typeof err.httpStatus === 'number') parts.push(`status=${err.httpStatus}`);
+    if (err.contentType) parts.push(`type=${err.contentType}`);
+    if (err.url) {
+      parts.push(`url=${err.url.startsWith('data:') ? 'data:image/...' : err.url}`);
+    }
+    return `${err.message} (${parts.join(', ')})`;
+  }
+  if (err instanceof Error) return err.message;
+  return 'Unknown cape texture error.';
+}
+
 export interface LoadCapeImageOptions {
   signal?: AbortSignal;
   retries?: number;
@@ -196,6 +249,8 @@ const NON_TRANSIENT_HTTP_STATUSES = new Set([400, 401, 403, 404, 410]);
 const KNOWN_ASSET_CDN_HOSTS = new Set(['assets.mapleclient.net']);
 
 export interface CapePreviewSourceCandidateInput {
+  id?: string | null;
+  slug?: string | null;
   isPublished?: boolean;
   isAnimated?: boolean;
   animationSpriteUrl?: string | null;
@@ -208,6 +263,103 @@ export interface CapePreviewSourceCandidateInput {
 export interface ResolvedCapePreviewSources {
   src: string;
   fallbackSrcs: string[];
+}
+
+function buildPublicStoreAssetProxyUrl(
+  idOrSlug: string | null | undefined,
+  kind: 'sprite' | 'texture0',
+  versionSourceUrl?: string | null,
+): string | null {
+  if (typeof idOrSlug !== 'string') return null;
+  const cleanId = idOrSlug.trim();
+  if (!cleanId) return null;
+  let versionQuery = '';
+  if (typeof versionSourceUrl === 'string' && versionSourceUrl.trim()) {
+    try {
+      const parsed = new URL(versionSourceUrl.trim(), 'https://mapleclient.net');
+      const v = parsed.searchParams.get('v');
+      if (v && /^[a-zA-Z0-9._-]+$/.test(v)) {
+        versionQuery = `?v=${encodeURIComponent(v)}`;
+      }
+    } catch {
+      // ignore malformed version query
+    }
+  }
+  const suffix = kind === 'sprite' ? 'sprite' : 'textures/0';
+  return `/api/v1/store/cosmetics/${encodeURIComponent(cleanId)}/assets/${suffix}${versionQuery}`;
+}
+
+function rewriteLegacyClientAssetUrlToStoreProxy(
+  rawUrl: string | null | undefined,
+  excludedUrls: Set<string>,
+): string | null {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || excludedUrls.has(trimmed) || isThumbnailOrPreviewAssetUrl(trimmed)) return null;
+  if (isDataImageUri(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed, 'https://mapleclient.net');
+    const host = parsed.hostname.toLowerCase();
+    if (parsed.pathname.startsWith('/api/') && KNOWN_ASSET_CDN_HOSTS.has(host)) {
+      return null;
+    }
+    const match = parsed.pathname.match(
+      /^\/api\/v1\/client\/cosmetics\/([^/]+)\/(sprite|textures\/\d+)$/i,
+    );
+    if (match) {
+      return `/api/v1/store/cosmetics/${match[1]}/assets/${match[2]}${parsed.search}`;
+    }
+    return trimmed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves full-resolution cape preview candidate URLs for the public Storefront.
+ * - Prefers the direct CDN URL (when configured) and appends same-origin
+ *   `/api/v1/store/cosmetics/:id/assets/*` proxy URLs as automatic fallbacks so
+ *   full-resolution R2 and legacy Neon-backed textures always load cleanly even
+ *   if an external CDN domain lacks CORS headers or blocks `/api/v1/client/*`.
+ * - Rewrites legacy `/api/v1/client/cosmetics/...` URLs to the public Store asset
+ *   proxy so `store.mapleclient.net` never hits a 404.
+ * - Never falls back to `thumbnailUrl` or `previewImageUrl`.
+ */
+export function resolveStoreCapePreviewSources(
+  input: CapePreviewSourceCandidateInput,
+): ResolvedCapePreviewSources {
+  const excludedUrls = new Set<string>();
+  for (const excluded of [input.thumbnailUrl, input.previewImageUrl]) {
+    if (typeof excluded === 'string' && excluded.trim()) {
+      excludedUrls.add(excluded.trim());
+    }
+  }
+
+  const sprite = rewriteLegacyClientAssetUrlToStoreProxy(input.animationSpriteUrl, excludedUrls);
+  const texture = rewriteLegacyClientAssetUrlToStoreProxy(input.textureUrl, excludedUrls);
+  const assetId = input.id?.trim() || input.slug?.trim() || null;
+
+  const proxySprite = input.isAnimated
+    ? buildPublicStoreAssetProxyUrl(assetId, 'sprite', input.animationSpriteUrl ?? input.textureUrl)
+    : null;
+  const proxyTexture = buildPublicStoreAssetProxyUrl(
+    assetId,
+    'texture0',
+    input.textureUrl ?? input.animationSpriteUrl,
+  );
+
+  const candidates = buildCapeCandidateUrls([
+    input.isAnimated ? sprite : null,
+    texture,
+    sprite,
+    input.isAnimated ? proxySprite : null,
+    proxyTexture,
+  ]);
+
+  return {
+    src: candidates[0] ?? '',
+    fallbackSrcs: candidates.slice(1),
+  };
 }
 
 function isDataImageUri(url: string | null | undefined): boolean {
@@ -266,6 +418,8 @@ function normalizeStaffCapeAssetUrl(
  * - Animated capes try `animationSpriteUrl` first, then fall back to the embedded
  *   `bbmodel.textures[0].source` (and `textureUrl` if distinct).
  * - Static capes use the embedded texture first, then `textureUrl`.
+ * - For published capes with an `id`, also appends the same-origin Store asset
+ *   proxy as a final full-resolution fallback when an external CDN lacks CORS.
  * - Never falls back to `thumbnailUrl` or `previewImageUrl`.
  * - Rewrites unpublished API proxy paths to same-origin relative URLs so session auth works.
  * - Drops misrouted `/api/...` URLs pointing at `assets.mapleclient.net`.
@@ -295,9 +449,18 @@ export function resolveStaffCapePreviewSources(
     excludedUrls,
   });
 
+  const publishedProxyFallback =
+    input.isPublished !== false && input.id?.trim()
+      ? buildPublicStoreAssetProxyUrl(
+          input.id.trim(),
+          input.isAnimated ? 'sprite' : 'texture0',
+          input.isAnimated ? input.animationSpriteUrl : input.textureUrl,
+        )
+      : null;
+
   const candidates = input.isAnimated
-    ? buildCapeCandidateUrls([sprite, embedded, texture])
-    : buildCapeCandidateUrls([embedded, texture]);
+    ? buildCapeCandidateUrls([sprite, embedded, texture, publishedProxyFallback])
+    : buildCapeCandidateUrls([embedded, texture, publishedProxyFallback]);
 
   return {
     src: candidates[0] ?? '',
@@ -372,7 +535,7 @@ function decodeHtmlImage(
       const h = img.naturalHeight;
       cleanup();
       if (w <= 0 || h <= 0) {
-        reject(new Error('Decoded image has invalid dimensions.'));
+        reject(new CapeLoadError('decode', 'Decoded image has invalid dimensions.', {url: src}));
         return;
       }
       resolve(img);
@@ -380,7 +543,7 @@ function decodeHtmlImage(
 
     img.onerror = () => {
       cleanup();
-      reject(new Error('Failed to decode cape image.'));
+      reject(new CapeLoadError('decode', 'Failed to decode cape image.', {url: src}));
     };
 
     img.src = src;
@@ -394,6 +557,9 @@ function decodeHtmlImage(
  * Uses fetch()+Blob object URLs for HTTP(S) assets so that earlier <img> card
  * loads without `crossOrigin="anonymous"` cannot poison the browser CORS cache
  * when the 3D WebGL viewer uploads the texture to the GPU.
+ *
+ * Classifies failures into explicit `CapeLoadError` stages for developer
+ * console / Staff diagnostics without hiding errors or substituting thumbnails.
  */
 export async function loadCapeTextureImage(
   urls: string | Array<string | null | undefined>,
@@ -401,7 +567,7 @@ export async function loadCapeTextureImage(
 ): Promise<CapeImageLoadResult> {
   const candidates = buildCapeCandidateUrls(Array.isArray(urls) ? urls : [urls]);
   if (candidates.length === 0) {
-    throw new Error('No cape asset URL was provided.');
+    throw new CapeLoadError('url_resolution', 'No cape asset URL was provided.');
   }
 
   const maxRetries = Math.max(0, options.retries ?? 2);
@@ -419,7 +585,7 @@ export async function loadCapeTextureImage(
       ? URL.revokeObjectURL.bind(URL)
       : undefined);
 
-  let lastError: unknown = new Error('Unable to load cape preview.');
+  let lastError: CapeLoadError = new CapeLoadError('url_resolution', 'Unable to load cape preview.');
 
   for (const url of candidates) {
     if (options.signal?.aborted) {
@@ -439,12 +605,19 @@ export async function loadCapeTextureImage(
         };
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') throw err;
-        lastError = err;
+        lastError =
+          err instanceof CapeLoadError
+            ? err
+            : new CapeLoadError('decode', 'Failed to decode embedded cape image.', {
+                url,
+                causeMessage: err instanceof Error ? err.message : String(err),
+              });
         continue;
       }
     }
 
     const sameOrigin = isSameOriginUrl(url);
+    const hasMoreCandidates = candidates.indexOf(url) < candidates.length - 1;
 
     for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
       if (options.signal?.aborted) {
@@ -468,15 +641,25 @@ export async function loadCapeTextureImage(
             method: 'GET',
             mode: sameOrigin ? 'same-origin' : 'cors',
             credentials: sameOrigin ? 'same-origin' : 'omit',
-            // On retry, bypass potentially stale/corrupt cached responses without breaking normal cache hits.
-            cache: attempt > 0 ? 'reload' : 'default',
+            // Never pass cache:'reload' on cross-origin CORS requests: browsers add
+            // Cache-Control/Pragma request headers which force an OPTIONS preflight.
+            cache: sameOrigin && attempt > 0 ? 'reload' : 'default',
             signal: attemptController.signal,
           });
 
           if (!response.ok) {
-            const httpErr = new Error(`Cape asset returned HTTP ${response.status}`) as Error & {
-              nonTransient?: boolean;
-            };
+            const isAuthRejection = response.status === 401 || response.status === 403;
+            const stage: CapeLoadStage = isAuthRejection ? 'cors_or_auth' : 'http';
+            const httpErr = new CapeLoadError(
+              stage,
+              `Cape asset returned HTTP ${response.status}`,
+              {
+                url,
+                httpStatus: response.status,
+                contentType: response.headers?.get?.('content-type') || undefined,
+                attempts: attempt + 1,
+              },
+            ) as CapeLoadError & {nonTransient?: boolean};
             if (NON_TRANSIENT_HTTP_STATUSES.has(response.status)) {
               httpErr.nonTransient = true;
             }
@@ -484,11 +667,32 @@ export async function loadCapeTextureImage(
           }
 
           const blob = await response.blob();
+          const detectedType = blob?.type || response.headers?.get?.('content-type') || '';
           if (!blob || blob.size === 0) {
-            throw new Error('Cape asset response was empty.');
+            throw new CapeLoadError('content_type', 'Cape asset response was empty.', {
+              url,
+              httpStatus: response.status,
+              contentType: detectedType || undefined,
+              attempts: attempt + 1,
+            });
           }
-          if (blob.type && !blob.type.startsWith('image/') && blob.type !== 'application/octet-stream') {
-            throw new Error(`Unexpected cape asset content type: ${blob.type}`);
+          if (
+            blob.type &&
+            !blob.type.startsWith('image/') &&
+            blob.type !== 'application/octet-stream'
+          ) {
+            const typeErr = new CapeLoadError(
+              'content_type',
+              `Unexpected cape asset content type: ${blob.type}`,
+              {
+                url,
+                httpStatus: response.status,
+                contentType: blob.type,
+                attempts: attempt + 1,
+              },
+            ) as CapeLoadError & {nonTransient?: boolean};
+            typeErr.nonTransient = true;
+            throw typeErr;
           }
 
           objectUrl = createUrl(blob);
@@ -511,8 +715,42 @@ export async function loadCapeTextureImage(
           if (options.signal?.aborted) {
             throw new DOMException('Aborted', 'AbortError');
           }
-          lastError = err;
-          if ((err as {nonTransient?: boolean})?.nonTransient) {
+
+          let classified: CapeLoadError & {nonTransient?: boolean};
+          if (err instanceof CapeLoadError) {
+            classified = err as CapeLoadError & {nonTransient?: boolean};
+          } else if (err instanceof TypeError) {
+            // Browser fetch() throws TypeError on CORS rejection, DNS, or blocked cross-origin responses.
+            const isCrossOriginCorsLikely = !sameOrigin;
+            classified = new CapeLoadError(
+              isCrossOriginCorsLikely ? 'cors_or_auth' : 'http',
+              isCrossOriginCorsLikely
+                ? 'Cross-origin cape request was blocked (CORS or network error).'
+                : 'Network request for cape asset failed.',
+              {
+                url,
+                attempts: attempt + 1,
+                causeMessage: err.message,
+              },
+            ) as CapeLoadError & {nonTransient?: boolean};
+            // Immediately move to the next candidate (e.g. same-origin proxy) instead of stalling on a CORS rejection.
+            if (isCrossOriginCorsLikely && hasMoreCandidates) {
+              classified.nonTransient = true;
+            }
+          } else {
+            classified = new CapeLoadError(
+              'http',
+              err instanceof Error ? err.message : 'Unable to load cape preview.',
+              {
+                url,
+                attempts: attempt + 1,
+                causeMessage: err instanceof Error ? err.message : String(err),
+              },
+            ) as CapeLoadError & {nonTransient?: boolean};
+          }
+
+          lastError = classified;
+          if (classified.nonTransient) {
             break;
           }
         } finally {
@@ -537,13 +775,20 @@ export async function loadCapeTextureImage(
           };
         } catch (err) {
           if ((err as Error)?.name === 'AbortError') throw err;
-          lastError = err;
+          lastError =
+            err instanceof CapeLoadError
+              ? err
+              : new CapeLoadError('decode', 'Failed to decode cape image.', {
+                  url,
+                  attempts: attempt + 1,
+                  causeMessage: err instanceof Error ? err.message : String(err),
+                });
         }
       }
     }
   }
 
-  throw lastError instanceof Error ? lastError : new Error('Unable to load cape preview.');
+  throw lastError;
 }
 
 const TECHNICAL_LINE_PATTERNS: RegExp[] = [

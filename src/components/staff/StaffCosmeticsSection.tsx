@@ -1396,6 +1396,7 @@ export function StaffCosmeticsSection({
                     const capeSources =
                       cos.category === 'cloaks'
                         ? resolveStaffCapePreviewSources({
+                            id: cos.id,
                             isPublished: cos.isPublished,
                             isAnimated: cos.isAnimated,
                             animationSpriteUrl: cos.animationSpriteUrl,
@@ -1812,6 +1813,7 @@ export function StaffCosmeticsSection({
             <div className="overflow-y-auto p-4">
               {(() => {
                 const inspectedSources = resolveStaffCapePreviewSources({
+                  id: inspectedStaffCape.id,
                   isPublished: inspectedStaffCape.isPublished,
                   isAnimated: inspectedStaffCape.isAnimated,
                   animationSpriteUrl: inspectedStaffCape.animationSpriteUrl,
