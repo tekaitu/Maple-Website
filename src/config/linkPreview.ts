@@ -246,6 +246,14 @@ export function resolveLinkPreviewForPath(
         canonicalPath: cleanPath,
       };
     }
+    if (root === 'shards' || root === 'canopy') {
+      return {
+        routeKey: 'shards',
+        ...LINK_PREVIEW_TEMPLATE.routes.shards,
+        title: "Shards (Maple Leaf's) — Maple Store",
+        canonicalPath: '/shards',
+      };
+    }
     if (root === 'checkout') {
       return {
         routeKey: 'store',

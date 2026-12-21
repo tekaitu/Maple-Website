@@ -6,6 +6,7 @@ import {buildStorePath} from '../../lib/router';
 import {getMainSiteAbsoluteUrl, getStoreAccountSignInUrl} from '../../lib/surface';
 import {AccountAvatar} from '../AccountAvatar';
 import {MapleLogo} from '../CirrusLogo';
+import {MapleShardIcon} from '../MapleShardIcon';
 
 export interface StoreHeaderNavItem {
   id: StoreCategorySlug;
@@ -13,16 +14,20 @@ export interface StoreHeaderNavItem {
 }
 
 interface StoreHeaderProps {
+  activePage?: 'store' | 'shards';
   activeCategory: StoreCategorySlug;
   onSelectCategory: (category: StoreCategorySlug) => void;
+  onSelectShards?: () => void;
   navItems: StoreHeaderNavItem[];
   isDark: boolean;
   onToggleTheme: () => void;
 }
 
 export function StoreHeader({
+  activePage = 'store',
   activeCategory,
   onSelectCategory,
+  onSelectShards,
   navItems,
   isDark,
   onToggleTheme,
@@ -54,11 +59,19 @@ export function StoreHeader({
     onSelectCategory(category);
   };
 
+  const handleShardsClick = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    if (!onSelectShards) return;
+    event.preventDefault();
+    setMobileOpen(false);
+    onSelectShards();
+  };
+
   const signInHref = getStoreAccountSignInUrl(
     typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/',
   );
 
   const accountHref = getMainSiteAbsoluteUrl('/account');
+  const isShardsActive = activePage === 'shards';
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-900/10 bg-[#FFF8F4]/90 backdrop-blur-md dark:border-white/10 dark:bg-[#0D0D0F]/90">
@@ -75,13 +88,13 @@ export function StoreHeader({
           </span>
         </a>
 
-        {/* Zone 2: Concise Category Links */}
+        {/* Zone 2: Concise Category Links + Dedicated Shards Section */}
         <nav
-          aria-label="Store categories"
+          aria-label="Store navigation"
           className="hidden items-center gap-5 md:flex"
         >
           {navItems.slice(0, 5).map((item) => {
-            const active = activeCategory === item.id;
+            const active = activePage === 'store' && activeCategory === item.id;
             return (
               <a
                 key={item.id}
@@ -98,6 +111,22 @@ export function StoreHeader({
               </a>
             );
           })}
+
+          <span className="h-4 w-px bg-slate-900/12 dark:bg-white/15" aria-hidden="true" />
+
+          <a
+            href="/shards"
+            onClick={handleShardsClick}
+            aria-current={isShardsActive ? 'page' : undefined}
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm transition-colors ${
+              isShardsActive
+                ? 'font-semibold text-[#E25303] dark:text-[#F09A5A]'
+                : 'font-medium text-slate-600 hover:text-slate-950 dark:text-[#A5A09B] dark:hover:text-white'
+            }`}
+          >
+            <MapleShardIcon className="h-4 w-4 shrink-0" />
+            <span>Shards</span>
+          </a>
         </nav>
 
         {/* Zone 3: Theme + Single Account Action */}
@@ -161,12 +190,13 @@ export function StoreHeader({
         <div className="border-t border-slate-900/10 bg-[#FFF8F4] px-4 py-4 md:hidden dark:border-white/10 dark:bg-[#0D0D0F]">
           <nav aria-label="Mobile store navigation" className="flex flex-col gap-1">
             {navItems.map((item) => {
-              const active = activeCategory === item.id;
+              const active = activePage === 'store' && activeCategory === item.id;
               return (
                 <a
                   key={item.id}
                   href={buildStorePath(item.id, undefined, true)}
                   onClick={(e) => handleCategoryClick(e, item.id)}
+                  aria-current={active ? 'page' : undefined}
                   className={`rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
                     active
                       ? 'bg-[#E25303]/10 text-[#E25303] dark:bg-[#E25303]/20 dark:text-[#F09A5A]'
@@ -177,6 +207,20 @@ export function StoreHeader({
                 </a>
               );
             })}
+
+            <a
+              href="/shards"
+              onClick={handleShardsClick}
+              aria-current={isShardsActive ? 'page' : undefined}
+              className={`mt-1 flex items-center gap-2 rounded-lg border-t border-slate-900/10 px-3 py-2.5 pt-3 text-sm font-medium transition-colors dark:border-white/10 ${
+                isShardsActive
+                  ? 'bg-[#E25303]/10 text-[#E25303] dark:bg-[#E25303]/20 dark:text-[#F09A5A]'
+                  : 'text-slate-700 hover:bg-slate-900/5 dark:text-[#D2CCC6] dark:hover:bg-white/10'
+              }`}
+            >
+              <MapleShardIcon className="h-4 w-4 shrink-0" />
+              <span>Shards</span>
+            </a>
 
             <div className="mt-2 border-t border-slate-900/10 pt-3 dark:border-white/10">
               {account ? (

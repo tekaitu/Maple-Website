@@ -546,10 +546,21 @@ export interface StoreBadgeCatalogItem {
   checkoutEnabled?: boolean;
 }
 
+export interface StoreCatalogProductDto {
+  id: string;
+  name: string;
+  productType: 'shards_bundle' | 'maple_plus' | 'cosmetic' | 'cosmetic_bundle' | 'badge';
+  priceCents: number;
+  shardsAmount: number;
+  maplePlusPlanId: string | null;
+  checkoutEnabled: boolean;
+}
+
 export interface StoreCatalogResponse {
   tebexCheckoutConfigured: boolean;
   tebexWebhookConfigured: boolean;
   productAvailability: Record<string, boolean>;
+  products?: StoreCatalogProductDto[];
   cosmeticBundles?: StoreCosmeticBundleItem[];
   purchasableBadges?: StoreBadgeCatalogItem[];
 }

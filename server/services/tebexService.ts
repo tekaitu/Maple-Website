@@ -15,6 +15,7 @@ import {
   revokeTebexEntitlementsForTransaction,
 } from './entitlementsRepo.ts';
 import {sha256Hex} from '../utils/crypto.ts';
+import {DEFAULT_STORE_URL, isLocalDevHostname} from '../../shared/storeSurface.ts';
 
 export type MapleProductType =
   | 'shards_bundle'
@@ -541,9 +542,12 @@ export async function createTebexCheckoutSession(
   let completeUrl: string;
   let cancelUrl: string;
   if (product.productType === 'shards_bundle') {
-    const mainBase = config.appUrl.replace(/\/+$/, '');
-    completeUrl = `${mainBase}/shards?checkout=returned&session=${encodedSession}`;
-    cancelUrl = `${mainBase}/shards?checkout=cancelled&session=${encodedSession}`;
+    const shardsBase =
+      params.returnSurface === 'store_domain' || isLocalDevHostname(cleanBaseUrl)
+        ? cleanBaseUrl
+        : (config.storeUrl || DEFAULT_STORE_URL).replace(/\/+$/, '');
+    completeUrl = `${shardsBase}/shards?checkout=returned&session=${encodedSession}`;
+    cancelUrl = `${shardsBase}/shards?checkout=cancelled&session=${encodedSession}`;
   } else if (params.returnSurface === 'store_domain') {
     completeUrl = `${cleanBaseUrl}/checkout/return?session=${encodedSession}`;
     cancelUrl = `${cleanBaseUrl}/checkout/cancelled?session=${encodedSession}`;

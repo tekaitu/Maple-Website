@@ -24,6 +24,7 @@ import {
   useState,
 } from 'react';
 import {usePlatform} from '../context/PlatformContext';
+import {getStoreAbsoluteUrl} from '../lib/surface';
 import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
 import {MapleShardIcon} from './MapleShardIcon';
 
@@ -245,14 +246,18 @@ export function MapleContextMenu({isDark, onToggleTheme}: MapleContextMenuProps)
         id: 'nav-store',
         label: 'Store',
         icon: ShoppingBag,
-        onSelect: () => navigate('store'),
+        onSelect: () => {
+          window.location.assign(getStoreAbsoluteUrl('/'));
+        },
       },
       {
         id: 'open-shards',
         label: "Shards (Maple Leaf's)",
         icon: ({className}) => <MapleShardIcon className={className} />,
         accent: true,
-        onSelect: () => navigate('shards'),
+        onSelect: () => {
+          window.location.assign(getStoreAbsoluteUrl('/shards'));
+        },
       },
       {
         id: 'open-maple-plus',

@@ -224,7 +224,7 @@ export function classifyStoreDomainPagePath(
     if (sub === 'agent' || sub === 'admin') return 'not_found';
     return 'redirect_main';
   }
-  if (root === 'shards' || root === 'canopy' || root === 'feedback' || root === 'auth') {
+  if (root === 'canopy' || root === 'feedback' || root === 'auth') {
     return 'redirect_main';
   }
   return 'allow';
@@ -246,4 +246,79 @@ export function buildMainSitePageUrl(
   const cleanBase = normalizeBaseUrl(baseUrl, DEFAULT_MAIN_SITE_URL);
   const cleanPath = subPath.startsWith('/') ? subPath : `/${subPath}`;
   return `${cleanBase}${cleanPath}`;
+}
+
+/**
+ * Maps legacy main-site /store and /shop routes (plus query params) to their
+ * canonical URL on the dedicated Store domain. Returns null for non-Store paths.
+ */
+export function resolveOldStoreRedirectUrl(
+  pathname: string,
+  search = '',
+  storeBaseUrl = DEFAULT_STORE_URL,
+): string | null {
+  if (!pathname || /[\r\n\0\\]/.test(pathname)) return null;
+  const cleanPath = pathname.replace(/\/+$/, '') || '/';
+  const segments = cleanPath.split('/').filter(Boolean);
+  const root = (segments[0] ?? '').toLowerCase();
+  if (root !== 'store' && root !== 'shop') {
+    return null;
+  }
+
+  const base = normalizeBaseUrl(storeBaseUrl, DEFAULT_STORE_URL);
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const rest = segments.slice(1);
+  const seg0 = (rest[0] ?? '').toLowerCase();
+  const seg1 = rest[1] ?? '';
+
+  let targetPath = '/';
+  if (rest.length === 0) {
+    const checkoutState = params.get('checkout')?.toLowerCase();
+    if (checkoutState === 'returned' || checkoutState === 'return' || checkoutState === 'success') {
+      targetPath = '/checkout/return';
+      params.delete('checkout');
+    } else if (
+      checkoutState === 'cancelled' ||
+      checkoutState === 'cancel' ||
+      checkoutState === 'canceled'
+    ) {
+      targetPath = '/checkout/cancelled';
+      params.delete('checkout');
+    } else {
+      targetPath = '/';
+    }
+  } else if (seg0 === 'shards' || seg0 === 'canopy') {
+    targetPath = '/shards';
+  } else if (seg0 === 'category' && seg1) {
+    const slug = normalizeSafeSlug(seg1);
+    targetPath = slug ? `/category/${encodeURIComponent(slug)}` : '/';
+  } else if (
+    (seg0 === 'item' || seg0 === 'items' || seg0 === 'product') &&
+    seg1
+  ) {
+    const slug = normalizeSafeSlug(seg1);
+    targetPath = slug ? `/item/${encodeURIComponent(slug)}` : '/';
+  } else if (seg0 === 'capes') {
+    if (seg1) {
+      const slug = normalizeSafeSlug(seg1);
+      targetPath = slug ? `/item/${encodeURIComponent(slug)}` : '/category/capes';
+    } else {
+      targetPath = '/category/capes';
+    }
+  } else if (seg0 === 'checkout') {
+    const sub = seg1.toLowerCase();
+    if (sub === 'return' || sub === 'returned' || sub === 'success') {
+      targetPath = '/checkout/return';
+    } else if (sub === 'cancel' || sub === 'cancelled' || sub === 'canceled') {
+      targetPath = '/checkout/cancelled';
+    } else {
+      targetPath = '/';
+    }
+  } else {
+    const safeRest = rest.map((part) => normalizeSafeSlug(part)).filter((p): p is string => Boolean(p));
+    targetPath = safeRest.length > 0 ? `/${safeRest.map(encodeURIComponent).join('/')}` : '/';
+  }
+
+  const queryString = params.toString();
+  return `${base}${targetPath}${queryString ? `?${queryString}` : ''}`;
 }

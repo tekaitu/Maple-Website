@@ -756,6 +756,8 @@ export function AccountPage() {
           {pendingReturnTo &&
             (pendingReturnTo === '/store' ||
               pendingReturnTo.startsWith('/store/') ||
+              pendingReturnTo === '/shards' ||
+              pendingReturnTo.startsWith('/shards?') ||
               pendingReturnTo.startsWith('/category/') ||
               pendingReturnTo.startsWith('/item/') ||
               pendingReturnTo.startsWith('https://store.')) && (
@@ -764,8 +766,8 @@ export function AccountPage() {
                 Sign in to continue to Maple Store
               </p>
               <p className="mt-1 leading-relaxed">
-                Sign in or create a Maple Account below to unlock, buy, or equip cosmetics in the
-                Store.
+                Sign in or create a Maple Account below to buy Maple Shards or unlock, buy, and
+                equip cosmetics in the Store.
               </p>
             </div>
           )}

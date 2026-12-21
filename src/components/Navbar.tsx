@@ -24,6 +24,7 @@ import {
 } from 'react';
 import {ExternalLinkType, siteConfig} from '../config/site';
 import {usePlatform} from '../context/PlatformContext';
+import {getStoreAbsoluteUrl} from '../lib/surface';
 import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
 import {PageRoute} from '../lib/router';
 import {AccountAvatar} from './AccountAvatar';
@@ -267,23 +268,13 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
           })}
 
           <a
-            href="/store"
-            onClick={(event) => handleRouteClick(event, 'store')}
-            aria-current={route.page === 'store' ? 'page' : undefined}
+            href={getStoreAbsoluteUrl('/')}
             aria-label="Store"
             title="Store"
             className={`group relative shrink-0 transition-colors duration-150 ${
               isScrolled
-                ? `inline-flex h-8 w-8 items-center justify-center rounded-full ${
-                    route.page === 'store'
-                      ? 'bg-[#E25303]/16 text-[#E25303] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]'
-                      : 'text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.12] dark:hover:text-[#F09A5A]'
-                  }`
-                : `whitespace-nowrap text-sm ${
-                    route.page === 'store'
-                      ? 'font-semibold text-[#E25303] dark:text-[#F09A5A]'
-                      : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:text-white'
-                  }`
+                ? 'inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.12] dark:hover:text-[#F09A5A]'
+                : 'whitespace-nowrap text-sm font-medium text-slate-700 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:text-white'
             }`}
           >
             {isScrolled ? (
@@ -302,9 +293,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
           </a>
 
           <a
-            href="/shards"
-            onClick={(event) => handleRouteClick(event, 'shards')}
-            aria-current={route.page === 'shards' ? 'page' : undefined}
+            href={getStoreAbsoluteUrl('/shards')}
             aria-label="Shards"
             title="Shards"
             className={`group relative shrink-0 transition-colors duration-150 ${
@@ -454,9 +443,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
           </button>
 
           <a
-            href="/shards"
-            onClick={(event) => handleRouteClick(event, 'shards')}
-            aria-current={route.page === 'shards' ? 'page' : undefined}
+            href={getStoreAbsoluteUrl('/shards')}
             aria-label="Maple Leaf's"
             title="Maple Leaf's"
             className={`group relative inline-flex shrink-0 items-center justify-center border transition-colors ${
@@ -624,9 +611,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
           </button>
 
           <a
-            href="/shards"
-            onClick={(event) => handleRouteClick(event, 'shards')}
-            aria-current={route.page === 'shards' ? 'page' : undefined}
+            href={getStoreAbsoluteUrl('/shards')}
             aria-label="Maple Leaf's"
             title="Maple Leaf's"
             className={`hidden h-8 w-8 shrink-0 items-center justify-center border sm:inline-flex ${
@@ -853,28 +838,18 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             })}
 
             <a
-              href="/store"
-              onClick={(event) => handleRouteClick(event, 'store')}
-              aria-current={route.page === 'store' ? 'page' : undefined}
-              className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors hover:bg-white/80 hover:text-[#E25303] dark:hover:bg-[#202024] dark:hover:text-white ${
-                route.page === 'store'
-                  ? 'text-[#E25303] dark:text-[#F09A5A]'
-                  : 'text-slate-700 dark:text-[#D2CCC6]'
-              }`}
+              href={getStoreAbsoluteUrl('/')}
+              onClick={() => setMobileOpen(false)}
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white"
             >
               <ShoppingBag className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
               <span>Store</span>
             </a>
 
             <a
-              href="/shards"
-              onClick={(event) => handleRouteClick(event, 'shards')}
-              aria-current={route.page === 'shards' ? 'page' : undefined}
-              className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors hover:bg-white/80 hover:text-[#E25303] dark:hover:bg-[#202024] dark:hover:text-white ${
-                route.page === 'shards'
-                  ? 'text-[#E25303] dark:text-[#F09A5A]'
-                  : 'text-slate-700 dark:text-[#D2CCC6]'
-              }`}
+              href={getStoreAbsoluteUrl('/shards')}
+              onClick={() => setMobileOpen(false)}
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white"
             >
               <MapleShardIcon className="h-5 w-5 shrink-0" />
               <span>Shards</span>

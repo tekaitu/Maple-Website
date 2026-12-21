@@ -2,6 +2,7 @@ import {MouseEvent as ReactMouseEvent} from 'react';
 import {ExternalLinkType, siteConfig} from '../config/site';
 import {useAccessibility} from '../context/AccessibilityContext';
 import {usePlatform} from '../context/PlatformContext';
+import {getStoreAbsoluteUrl} from '../lib/surface';
 import {AccessibilityPersonIcon} from './AccessibilityWidget';
 import {ActionLink} from './ActionLink';
 import {MapleLogo} from './CirrusLogo';
@@ -55,21 +56,13 @@ export function Footer({onExternalAction}: FooterProps) {
               Download
             </a>
             <a
-              href="/shards"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate('shards');
-              }}
+              href={getStoreAbsoluteUrl('/shards')}
               className="transition-colors hover:text-[#E25303] dark:hover:text-[#F5F3F1]"
             >
               Shards
             </a>
             <a
-              href="/store"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate('store');
-              }}
+              href={getStoreAbsoluteUrl('/')}
               className="transition-colors hover:text-[#E25303] dark:hover:text-[#F5F3F1]"
             >
               Store

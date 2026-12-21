@@ -32,6 +32,7 @@ import {
   isStoreHostname,
   normalizeSafeSlug,
   normalizeStoreCategorySlug,
+  resolveOldStoreRedirectUrl,
   storeCategoryToUrlSlug,
 } from '../shared/storeSurface.ts';
 import {buildStorePath, normalizeSafeReturnTo, parseLocation} from '../src/lib/router.ts';
@@ -148,7 +149,7 @@ test('storeSurface helpers enforce strict Store host, origin allowlist, and bloc
   assert.equal(classifyStoreDomainPagePath('/admin/settings'), 'not_found');
   assert.equal(classifyStoreDomainPagePath('/support/agent'), 'not_found');
   assert.equal(classifyStoreDomainPagePath('/support/admin'), 'not_found');
-  assert.equal(classifyStoreDomainPagePath('/shards'), 'redirect_main');
+  assert.equal(classifyStoreDomainPagePath('/shards'), 'allow');
   assert.equal(classifyStoreDomainPagePath('/canopy'), 'redirect_main');
   assert.equal(classifyStoreDomainPagePath('/support'), 'redirect_main');
   assert.equal(classifyStoreDomainPagePath('/feedback'), 'redirect_main');
@@ -403,8 +404,8 @@ test('Tebex checkout returns Shards checkouts to /shards and cosmetics to origin
       fetchImpl: mockFetch,
     });
     assert.equal(shardsCheckout.ok, true);
-    assert.match(String(capturedPayloads[0].complete_url), /^https:\/\/mapleclient\.net\/shards\?checkout=returned&session=/);
-    assert.match(String(capturedPayloads[0].cancel_url), /^https:\/\/mapleclient\.net\/shards\?checkout=cancelled&session=/);
+    assert.match(String(capturedPayloads[0].complete_url), /^https:\/\/store\.mapleclient\.net\/shards\?checkout=returned&session=/);
+    assert.match(String(capturedPayloads[0].cancel_url), /^https:\/\/store\.mapleclient\.net\/shards\?checkout=cancelled&session=/);
 
     const storeCosmeticCheckout = await createTebexCheckoutSession(db, config, {
       userId,
@@ -463,8 +464,9 @@ test('router and link preview handle dedicated Store routes, safe returnTo, and 
   const staffBlocked = parseLocation('/staff', '', {isStoreSurface: true});
   assert.equal(staffBlocked.storeBlocked, 'not_found');
 
-  const shardsRedirect = parseLocation('/shards', '', {isStoreSurface: true});
-  assert.equal(shardsRedirect.storeBlocked, 'redirect_main');
+  const shardsStoreRoute = parseLocation('/shards', '', {isStoreSurface: true});
+  assert.equal(shardsStoreRoute.page, 'shards');
+  assert.equal(shardsStoreRoute.storeBlocked, undefined);
 
   assert.equal(buildStorePath('cloaks', null, true), '/category/capes');
   assert.equal(buildStorePath('all', 'aurora-cape', true), '/item/aurora-cape');
@@ -475,6 +477,10 @@ test('router and link preview handle dedicated Store routes, safe returnTo, and 
     normalizeSafeReturnTo('https://store.mapleclient.net/item/aurora-cape'),
     'https://store.mapleclient.net/item/aurora-cape',
   );
+  assert.equal(
+    normalizeSafeReturnTo('https://store.mapleclient.net/shards'),
+    'https://store.mapleclient.net/shards',
+  );
   assert.equal(normalizeSafeReturnTo('https://evil.mapleclient.net/item/aurora-cape'), null);
   assert.equal(normalizeSafeReturnTo('https://evil.example/store'), null);
   assert.equal(normalizeSafeReturnTo('/category/capes'), '/category/capes');
@@ -483,6 +489,11 @@ test('router and link preview handle dedicated Store routes, safe returnTo, and 
   const storePreview = resolveLinkPreviewForPath('/category/capes', {isStoreSurface: true});
   assert.match(storePreview.title, /Maple Store/i);
   assert.equal(storePreview.canonicalPath, '/category/capes');
+
+  const shardsStorePreview = resolveLinkPreviewForPath('/shards', {isStoreSurface: true});
+  assert.equal(shardsStorePreview.routeKey, 'shards');
+  assert.equal(shardsStorePreview.canonicalPath, '/shards');
+  assert.match(shardsStorePreview.title, /Maple Store/i);
 
   const blockedPreview = resolveLinkPreviewForPath('/staff', {isStoreSurface: true});
   assert.equal(blockedPreview.robots, 'noindex, nofollow');
@@ -501,4 +512,124 @@ test('router and link preview handle dedicated Store routes, safe returnTo, and 
   );
   assert.match(rendered, /property="og:site_name" content="Maple Store"/);
   assert.match(rendered, /rel="canonical" href="https:\/\/store\.mapleclient\.net\/item\/aurora-cape"/);
+});
+
+test('old main-site /store routes permanently redirect to store.mapleclient.net without loops', () => {
+  assert.equal(resolveOldStoreRedirectUrl('/store'), 'https://store.mapleclient.net/');
+  assert.equal(resolveOldStoreRedirectUrl('/store/'), 'https://store.mapleclient.net/');
+  assert.equal(resolveOldStoreRedirectUrl('/shop'), 'https://store.mapleclient.net/');
+  assert.equal(
+    resolveOldStoreRedirectUrl('/store', '?utm_source=discord'),
+    'https://store.mapleclient.net/?utm_source=discord',
+  );
+  assert.equal(
+    resolveOldStoreRedirectUrl('/store/category/capes', '?sort=price'),
+    'https://store.mapleclient.net/category/capes?sort=price',
+  );
+  assert.equal(
+    resolveOldStoreRedirectUrl('/store/item/aurora-cape', '?ref=home'),
+    'https://store.mapleclient.net/item/aurora-cape?ref=home',
+  );
+  assert.equal(
+    resolveOldStoreRedirectUrl('/store/items/aurora-cape'),
+    'https://store.mapleclient.net/item/aurora-cape',
+  );
+  assert.equal(
+    resolveOldStoreRedirectUrl('/store/product/aurora-cape'),
+    'https://store.mapleclient.net/item/aurora-cape',
+  );
+  assert.equal(
+    resolveOldStoreRedirectUrl('/store/capes'),
+    'https://store.mapleclient.net/category/capes',
+  );
+  assert.equal(
+    resolveOldStoreRedirectUrl('/store/capes/aurora-cape'),
+    'https://store.mapleclient.net/item/aurora-cape',
+  );
+  assert.equal(
+    resolveOldStoreRedirectUrl('/store/shards'),
+    'https://store.mapleclient.net/shards',
+  );
+  assert.equal(
+    resolveOldStoreRedirectUrl('/store', '?checkout=returned&session=chk_123'),
+    'https://store.mapleclient.net/checkout/return?session=chk_123',
+  );
+  assert.equal(
+    resolveOldStoreRedirectUrl('/store', '?checkout=cancelled&session=chk_456'),
+    'https://store.mapleclient.net/checkout/cancelled?session=chk_456',
+  );
+  assert.equal(resolveOldStoreRedirectUrl('/account'), null);
+  assert.equal(resolveOldStoreRedirectUrl('/shards'), null);
+  assert.equal(resolveOldStoreRedirectUrl('/support'), null);
+  assert.equal(resolveOldStoreRedirectUrl('/staff'), null);
+
+  const vercelRaw = fs.readFileSync(path.resolve('vercel.json'), 'utf8');
+  const vercelCfg = JSON.parse(vercelRaw) as {
+    redirects?: Array<{
+      source: string;
+      destination: string;
+      permanent?: boolean;
+      has?: Array<{type: string; value?: string}>;
+    }>;
+  };
+  assert.ok(Array.isArray(vercelCfg.redirects) && vercelCfg.redirects.length > 0);
+  for (const rule of vercelCfg.redirects) {
+    assert.equal(rule.permanent, true, `Redirect rule for ${rule.source} must be permanent`);
+    assert.ok(
+      rule.destination.startsWith('https://store.mapleclient.net/'),
+      `Redirect destination must target store.mapleclient.net: ${rule.destination}`,
+    );
+    const hostCond = rule.has?.find((h) => h.type === 'host');
+    assert.ok(hostCond && hostCond.value, `Redirect rule for ${rule.source} must be host-scoped`);
+    const re = new RegExp(`^${hostCond.value}$`);
+    assert.equal(re.test('mapleclient.net'), true);
+    assert.equal(re.test('www.mapleclient.net'), true);
+    assert.equal(
+      re.test('store.mapleclient.net'),
+      false,
+      `Redirect rule for ${rule.source} must never match store.mapleclient.net`,
+    );
+  }
+});
+
+test('GET /api/v1/store/catalog exposes real backend Shards packages and checkout availability', async () => {
+  const {dir, sqlitePath} = makeTempDbPath();
+  const config = makeStoreTestConfig(sqlitePath);
+  const {app, db} = await createMapleApiApp({config});
+  const server = app.listen(0);
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  const {port} = server.address() as AddressInfo;
+
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/v1/store/catalog`, {
+      headers: {
+        'x-forwarded-host': 'store.mapleclient.net',
+        'x-forwarded-proto': 'https',
+        origin: 'https://store.mapleclient.net',
+      },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('access-control-allow-origin'), 'https://store.mapleclient.net');
+    const body = (await res.json()) as {
+      tebexCheckoutConfigured: boolean;
+      products: Array<{
+        id: string;
+        productType: string;
+        priceCents: number;
+        shardsAmount: number;
+        checkoutEnabled: boolean;
+      }>;
+    };
+    assert.equal(body.tebexCheckoutConfigured, true);
+    const shards = body.products.filter((p) => p.productType === 'shards_bundle');
+    assert.equal(shards.length, 4);
+    const b1200 = shards.find((p) => p.id === 'bundle-1200');
+    const b3000 = shards.find((p) => p.id === 'bundle-3000');
+    assert.ok(b1200 && b1200.shardsAmount === 1200 && b1200.priceCents === 700 && b1200.checkoutEnabled === true);
+    assert.ok(b3000 && b3000.shardsAmount === 3000 && b3000.priceCents === 1750 && b3000.checkoutEnabled === false);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await db.close();
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
 });

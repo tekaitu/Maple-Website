@@ -1,7 +1,11 @@
 import {getMainSiteAbsoluteUrl} from '../../lib/surface';
 import {MapleLogo} from '../CirrusLogo';
 
-export function StoreFooter() {
+interface StoreFooterProps {
+  onSelectShards?: () => void;
+}
+
+export function StoreFooter({onSelectShards}: StoreFooterProps = {}) {
   return (
     <footer className="border-t border-slate-900/10 bg-white/75 py-10 dark:border-white/10 dark:bg-[#111114]/90">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
@@ -19,6 +23,17 @@ export function StoreFooter() {
           </div>
 
           <div className="flex flex-wrap items-center gap-5 text-xs font-semibold text-slate-600 dark:text-[#A5A09B]">
+            <a
+              href="/shards"
+              onClick={(e) => {
+                if (!onSelectShards) return;
+                e.preventDefault();
+                onSelectShards();
+              }}
+              className="transition-colors hover:text-[#E25303] dark:hover:text-white"
+            >
+              Shards
+            </a>
             <a
               href={getMainSiteAbsoluteUrl('/')}
               className="transition-colors hover:text-[#E25303] dark:hover:text-white"

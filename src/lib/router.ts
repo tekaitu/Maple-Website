@@ -207,6 +207,10 @@ export function parseLocation(
       return {page: 'account', accountTab, supportView: 'home', hash};
     }
 
+    if (root === 'shards' || root === 'canopy') {
+      return {page: 'shards', accountTab: 'overview', supportView: 'home', hash};
+    }
+
     const classification = classifyStoreDomainPagePath(cleanPath);
     if (classification === 'not_found') {
       return {
@@ -230,6 +234,10 @@ export function parseLocation(
     }
 
     if (root === 'store' || root === 'shop') {
+      const sub0 = (segments[1] ?? '').toLowerCase();
+      if (sub0 === 'shards' || sub0 === 'canopy') {
+        return {page: 'shards', accountTab: 'overview', supportView: 'home', hash};
+      }
       return parseStoreSubSegments(segments.slice(1), hash);
     }
 

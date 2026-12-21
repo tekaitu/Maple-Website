@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {usePlatform} from '../context/PlatformContext';
+import {getStoreAbsoluteUrl} from '../lib/surface';
 import {announceOverlayOpen} from '../lib/overlayCoordination';
 import {
   calculateDiscountedUsd,
@@ -415,7 +416,7 @@ export function ShardsModal() {
             type="button"
             onClick={() => {
               closeShardsModal();
-              navigate('store');
+              window.location.assign(getStoreAbsoluteUrl('/'));
             }}
             className="inline-flex items-center gap-1 font-bold whitespace-nowrap text-[#E25303] transition-colors hover:text-[#C74602] dark:text-amber-300 dark:hover:text-amber-200"
           >

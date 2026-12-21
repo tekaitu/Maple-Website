@@ -5,7 +5,9 @@ import 'dotenv/config';
 import express from 'express';
 import type {Express} from 'express';
 import {createMapleApiApp} from './server/app.ts';
+import {getRequestHostname, isStoreRequest} from './server/utils/cookies.ts';
 import {injectLinkPreviewIntoHtml} from './server/utils/linkPreview.ts';
+import {DEFAULT_MAIN_SITE_HOSTS, resolveOldStoreRedirectUrl} from './shared/storeSurface.ts';
 import type {ServerConfig} from './server/config/env.ts';
 import type {MapleDatabase} from './server/db/client.ts';
 import type {MailerHooks} from './server/routes/authRoutes.ts';
@@ -89,6 +91,17 @@ export async function createMapleApp(options: CreateMapleAppOptions = {}): Promi
       app.use(express.static(distDir, {index: false}));
       app.get(/^\/(?!api\/|\.well-known\/).*$/, async (req, res, next) => {
         try {
+          const hostname = getRequestHostname(req);
+          const isMainSiteHost = (DEFAULT_MAIN_SITE_HOSTS as readonly string[]).includes(hostname);
+          if (isMainSiteHost && !isStoreRequest(req, config)) {
+            const qIdx = req.originalUrl.indexOf('?');
+            const search = qIdx >= 0 ? req.originalUrl.slice(qIdx) : '';
+            const redirectTarget = resolveOldStoreRedirectUrl(req.path, search, config.storeUrl);
+            if (redirectTarget) {
+              res.redirect(308, redirectTarget);
+              return;
+            }
+          }
           if (!cachedDistHtml) {
             cachedDistHtml = await fs.readFile(path.join(distDir, 'index.html'), 'utf8');
           }

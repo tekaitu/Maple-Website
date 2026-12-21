@@ -1,6 +1,7 @@
 import {MotionConfig} from 'motion/react';
 import {useCallback, useEffect, useState} from 'react';
 import type {StoreCategorySlug} from '../shared/storeSurface';
+import {resolveOldStoreRedirectUrl} from '../shared/storeSurface';
 import {AccessibilityWidget} from './components/AccessibilityWidget';
 import {ActionNoticeModal} from './components/ActionNoticeModal';
 import {BackendActionModal} from './components/BackendActionModal';
@@ -16,7 +17,11 @@ import {ExternalLinkType} from './config/site';
 import {AccessibilityProvider, useAccessibility} from './context/AccessibilityContext';
 import {PlatformProvider, usePlatform} from './context/PlatformContext';
 import {initSmoothWheelScrolling} from './lib/smoothScroll';
-import {getMainSiteAbsoluteUrl} from './lib/surface';
+import {
+  getConfiguredStoreBaseUrl,
+  getMainSiteAbsoluteUrl,
+  getStoreAbsoluteUrl,
+} from './lib/surface';
 import {AccountPage} from './pages/AccountPage';
 import {HomePage} from './pages/HomePage';
 import {LauncherHandoffPage} from './pages/LauncherHandoffPage';
@@ -39,7 +44,7 @@ function loadInitialTheme(): boolean {
 }
 
 function PlatformShell() {
-  const {route, isStoreSurface, navigateStore, account} = usePlatform();
+  const {route, isStoreSurface, navigate, navigateStore, account} = usePlatform();
   const {settings} = useAccessibility();
   const [activeModalLink, setActiveModalLink] = useState<ExternalLinkType | null>(null);
   const [isDark, setIsDark] = useState<boolean>(loadInitialTheme);
@@ -75,12 +80,24 @@ function PlatformShell() {
     return initSmoothWheelScrolling();
   }, [isStoreSurface]);
 
-  // Redirect non-Store platform paths (e.g., /shards, /support, /auth) off the Store domain.
+  // Redirect non-Store platform paths (e.g., /support, /feedback, /auth) off the Store domain.
   useEffect(() => {
     if (!isStoreSurface || route.storeBlocked !== 'redirect_main') return;
     const target = getMainSiteAbsoluteUrl(`${window.location.pathname}${window.location.search}`);
     window.location.replace(target);
   }, [isStoreSurface, route.storeBlocked]);
+
+  // Redirect legacy main-site /store and /shop routes to the dedicated Store domain.
+  useEffect(() => {
+    if (isStoreSurface || route.page !== 'store') return;
+    const target =
+      resolveOldStoreRedirectUrl(
+        window.location.pathname,
+        window.location.search,
+        getConfiguredStoreBaseUrl(),
+      ) ?? getStoreAbsoluteUrl('/');
+    window.location.replace(target);
+  }, [isStoreSurface, route.page]);
 
   useEffect(() => {
     const preview = resolveLinkPreviewForPath(window.location.pathname, {isStoreSurface});
@@ -129,19 +146,26 @@ function PlatformShell() {
   ]);
 
   if (isStoreSurface) {
+    const activeStorePage = route.page === 'shards' ? 'shards' : 'store';
     return (
       <MotionConfig reducedMotion={settings.reducedMotion ? 'always' : 'user'}>
         <StoreShell
+          activePage={activeStorePage}
           activeCategory={storeActiveCategory}
           onSelectCategory={(cat) => navigateStore(cat)}
+          onSelectShards={() => navigate('shards')}
           navItems={storeNavItems}
           isDark={isDark}
           onToggleTheme={handleToggleTheme}
         >
-          <StorePage
-            onNavItemsChange={setStoreNavItems}
-            onActiveCategoryChange={setStoreActiveCategory}
-          />
+          {activeStorePage === 'shards' ? (
+            <ShardsPage />
+          ) : (
+            <StorePage
+              onNavItemsChange={setStoreNavItems}
+              onActiveCategoryChange={setStoreActiveCategory}
+            />
+          )}
         </StoreShell>
       </MotionConfig>
     );
@@ -162,7 +186,22 @@ function PlatformShell() {
 
         <main className="flex-1 pt-16">
           {route.page === 'home' && <HomePage onExternalAction={setActiveModalLink} />}
-          {route.page === 'store' && <StorePage onExternalAction={setActiveModalLink} />}
+          {route.page === 'store' && (
+            <section className="flex min-h-[60vh] flex-col items-center justify-center px-4 py-20 text-center">
+              <h1 className="font-display text-2xl font-bold text-slate-950 dark:text-white">
+                Redirecting to Maple Store…
+              </h1>
+              <p className="mt-2 max-w-md text-sm text-slate-600 dark:text-[#A5A09B]">
+                The Maple Store has moved to its dedicated domain.
+              </p>
+              <a
+                href={getStoreAbsoluteUrl('/')}
+                className="mt-5 inline-flex items-center rounded-xl bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#C74602]"
+              >
+                Open store.mapleclient.net
+              </a>
+            </section>
+          )}
           {route.page === 'shards' && <ShardsPage />}
           {route.page === 'account' && <AccountPage />}
           {route.page === 'launcher_handoff' && <LauncherHandoffPage />}

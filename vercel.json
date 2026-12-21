@@ -49,6 +49,80 @@
       ]
     }
   ],
+  "redirects": [
+    {
+      "source": "/store",
+      "has": [
+        { "type": "host", "value": "(www\\.)?mapleclient\\.net" },
+        { "type": "query", "key": "checkout", "value": "returned" }
+      ],
+      "destination": "https://store.mapleclient.net/checkout/return",
+      "permanent": true
+    },
+    {
+      "source": "/store",
+      "has": [
+        { "type": "host", "value": "(www\\.)?mapleclient\\.net" },
+        { "type": "query", "key": "checkout", "value": "cancelled" }
+      ],
+      "destination": "https://store.mapleclient.net/checkout/cancelled",
+      "permanent": true
+    },
+    {
+      "source": "/store/items/:slug",
+      "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
+      "destination": "https://store.mapleclient.net/item/:slug",
+      "permanent": true
+    },
+    {
+      "source": "/store/product/:slug",
+      "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
+      "destination": "https://store.mapleclient.net/item/:slug",
+      "permanent": true
+    },
+    {
+      "source": "/store/capes",
+      "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
+      "destination": "https://store.mapleclient.net/category/capes",
+      "permanent": true
+    },
+    {
+      "source": "/store/capes/:slug",
+      "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
+      "destination": "https://store.mapleclient.net/item/:slug",
+      "permanent": true
+    },
+    {
+      "source": "/store/canopy",
+      "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
+      "destination": "https://store.mapleclient.net/shards",
+      "permanent": true
+    },
+    {
+      "source": "/store",
+      "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
+      "destination": "https://store.mapleclient.net/",
+      "permanent": true
+    },
+    {
+      "source": "/store/:path*",
+      "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
+      "destination": "https://store.mapleclient.net/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/shop",
+      "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
+      "destination": "https://store.mapleclient.net/",
+      "permanent": true
+    },
+    {
+      "source": "/shop/:path*",
+      "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
+      "destination": "https://store.mapleclient.net/:path*",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/(.*)",

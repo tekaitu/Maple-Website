@@ -1,15 +1,13 @@
 import {ArrowRight, ShoppingBag} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {COSMETIC_CATEGORY_LABELS} from '../../shared/bbmodel';
-import {usePlatform} from '../context/PlatformContext';
 import {fetchPublicStoreCosmeticsSummary} from '../lib/publicStoreCatalog';
-import {buildStorePath} from '../lib/router';
+import {getStoreAbsoluteUrl} from '../lib/surface';
 import type {StoreCosmeticItem} from '../types/platform';
 import {Reveal} from './Reveal';
 import {StoreProductImage} from './store/StoreProductImage';
 
 export function StorePreviewSection() {
-  const {navigateStore} = usePlatform();
   const [items, setItems] = useState<StoreCosmeticItem[]>([]);
   const [enabled, setEnabled] = useState(true);
 
@@ -44,11 +42,7 @@ export function StorePreviewSection() {
             </div>
 
             <a
-              href="/store"
-              onClick={(e) => {
-                e.preventDefault();
-                navigateStore('all');
-              }}
+              href={getStoreAbsoluteUrl('/')}
               className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-[#E25303] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_22px_rgba(226,83,3,0.28)] transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
             >
               <span>Visit Store</span>
@@ -65,11 +59,7 @@ export function StorePreviewSection() {
               return (
                 <Reveal key={item.id} delay={0.05 * (idx + 1)}>
                   <a
-                    href={buildStorePath('all', item.slug, false)}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      navigateStore('all', item.slug);
-                    }}
+                    href={getStoreAbsoluteUrl(`/item/${encodeURIComponent(item.slug)}`)}
                     className="group flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white/90 text-left transition-colors hover:border-[#E25303]/45 dark:border-white/10 dark:bg-[#19191D] dark:hover:border-[#E25303]/50"
                   >
                     <div className="flex aspect-[4/3] w-full items-center justify-center border-b border-slate-900/10 bg-[#141418] p-6 dark:border-white/10">
