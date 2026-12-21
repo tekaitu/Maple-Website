@@ -40,10 +40,64 @@ export interface ResolvedMinecraftSkin {
 }
 
 const MAX_SKIN_IMAGE_BYTES = 1024 * 1024;
+const SKIN_MEMORY_CACHE_TTL_MS = 10 * 60 * 1000;
+const SKIN_MEMORY_CACHE_MAX = 200;
+const TRUSTED_MOJANG_TEXTURE_HOSTS = new Set(['textures.minecraft.net']);
 
-async function fetchPngAsDataUrl(url: string, timeoutMs = 5000): Promise<string | null> {
+const skinMemoryCache = new Map<string, {expiresAt: number; value: ResolvedMinecraftSkin}>();
+
+function getCachedSkin(key: string): ResolvedMinecraftSkin | null {
+  const hit = skinMemoryCache.get(key);
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    skinMemoryCache.delete(key);
+    return null;
+  }
+  return hit.value;
+}
+
+function setCachedSkin(key: string, value: ResolvedMinecraftSkin): void {
+  if (skinMemoryCache.size >= SKIN_MEMORY_CACHE_MAX) {
+    const oldestKey = skinMemoryCache.keys().next().value;
+    if (oldestKey) skinMemoryCache.delete(oldestKey);
+  }
+  skinMemoryCache.set(key, {
+    expiresAt: Date.now() + SKIN_MEMORY_CACHE_TTL_MS,
+    value,
+  });
+}
+
+export function clearMinecraftSkinServerCache(): void {
+  skinMemoryCache.clear();
+}
+
+export function sanitizeMojangTextureUrl(rawUrl: string | undefined | null): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
   try {
-    const res = await fetch(url, {signal: AbortSignal.timeout(timeoutMs)});
+    const parsed = new URL(rawUrl.trim().replace(/^http:\/\//i, 'https://'));
+    if (parsed.protocol !== 'https:') return null;
+    if (!TRUSTED_MOJANG_TEXTURE_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+class SkinLookupError extends Error {
+  status: number;
+  constructor(message: string, status = 404) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function fetchPngAsDataUrl(
+  url: string,
+  timeoutMs = 5000,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string | null> {
+  try {
+    const res = await fetchImpl(url, {signal: AbortSignal.timeout(timeoutMs)});
     if (!res.ok) return null;
     const contentType = res.headers.get('content-type') ?? '';
     if (!contentType.includes('image/')) return null;
@@ -51,6 +105,16 @@ async function fetchPngAsDataUrl(url: string, timeoutMs = 5000): Promise<string 
     if (Number.isFinite(declaredLength) && declaredLength > MAX_SKIN_IMAGE_BYTES) return null;
     const bytes = Buffer.from(await res.arrayBuffer());
     if (bytes.length === 0 || bytes.length > MAX_SKIN_IMAGE_BYTES) return null;
+    // Verify PNG signature bytes
+    if (
+      bytes.length < 8 ||
+      bytes[0] !== 0x89 ||
+      bytes[1] !== 0x50 ||
+      bytes[2] !== 0x4e ||
+      bytes[3] !== 0x47
+    ) {
+      return null;
+    }
     return `data:image/png;base64,${bytes.toString('base64')}`;
   } catch {
     return null;
@@ -65,58 +129,64 @@ export function normalizeSkinUuid(raw: string): string | null {
 
 export async function resolveMojangSkinByUuid(
   uuid: string,
-  options: {includeCape?: boolean; fetchImpl?: typeof fetch} = {},
+  options: {includeCape?: boolean; fetchImpl?: typeof fetch; bypassCache?: boolean} = {},
 ): Promise<ResolvedMinecraftSkin> {
   const cleanUuid = normalizeSkinUuid(uuid);
   if (!cleanUuid) {
-    throw new Error('Invalid Minecraft UUID');
+    throw new SkinLookupError('Invalid Minecraft UUID', 400);
   }
-  const fetchFn = options.fetchImpl ?? fetch;
   const includeCape = options.includeCape !== false;
+  const cacheKey = `uuid:${cleanUuid}:cape=${includeCape ? 1 : 0}`;
+  const useCache = !options.fetchImpl && !options.bypassCache;
+  if (useCache) {
+    const cached = getCachedSkin(cacheKey);
+    if (cached) return cached;
+  }
+
+  const fetchFn = options.fetchImpl ?? fetch;
 
   const sessionRes = await fetchFn(
     `https://sessionserver.mojang.com/session/minecraft/profile/${encodeURIComponent(cleanUuid)}`,
     {signal: AbortSignal.timeout(6000)},
   );
-  if (!sessionRes.ok) {
-    throw new Error(`Mojang session lookup failed (${sessionRes.status})`);
+  if (sessionRes.status === 429) {
+    throw new SkinLookupError('Mojang rate limit reached. Please wait a moment and try again.', 429);
+  }
+  if (!sessionRes.ok || sessionRes.status === 204) {
+    throw new SkinLookupError(`Mojang session lookup failed (${sessionRes.status})`, 404);
   }
 
   const session = (await sessionRes.json()) as MojangSessionResponse;
   const texturesProp = session.properties?.find((p) => p.name === 'textures');
   if (!texturesProp) {
-    throw new Error('No textures property on Mojang profile');
+    throw new SkinLookupError('No textures property on Mojang profile', 404);
   }
 
   const decoded = JSON.parse(
     Buffer.from(texturesProp.value, 'base64').toString('utf8'),
   ) as DecodedTexturePayload;
-  const rawSkinUrl = decoded.textures?.SKIN?.url;
-  if (!rawSkinUrl) {
-    throw new Error('No SKIN URL on Mojang profile');
+
+  const httpsSkinUrl = sanitizeMojangTextureUrl(decoded.textures?.SKIN?.url);
+  if (!httpsSkinUrl) {
+    throw new SkinLookupError('No verified Mojang SKIN URL on profile', 404);
   }
 
-  const httpsSkinUrl = rawSkinUrl.replace(/^http:\/\//i, 'https://');
-  const rawCapeUrl = includeCape
-    ? (decoded.textures?.CAPE?.url?.replace(/^http:\/\//i, 'https://') ?? null)
-    : null;
+  const rawCapeUrl = includeCape ? sanitizeMojangTextureUrl(decoded.textures?.CAPE?.url) : null;
 
   const [skinDataUrl, capeDataUrl] = await Promise.all([
-    fetchPngAsDataUrl(httpsSkinUrl, 6000),
-    includeCape
-      ? rawCapeUrl
-        ? fetchPngAsDataUrl(rawCapeUrl, 4500)
-        : fetchPngAsDataUrl(`http://s.optifine.net/capes/${encodeURIComponent(session.name)}.png`, 2200)
+    fetchPngAsDataUrl(httpsSkinUrl, 6000, fetchFn),
+    includeCape && rawCapeUrl
+      ? fetchPngAsDataUrl(rawCapeUrl, 4500, fetchFn)
       : Promise.resolve(null),
   ]);
 
   if (!skinDataUrl) {
-    throw new Error('Skin texture download failed');
+    throw new SkinLookupError('Skin texture download failed', 502);
   }
 
   const variant = decoded.textures?.SKIN?.metadata?.model === 'slim' ? 'slim' : 'classic';
 
-  return {
+  const result: ResolvedMinecraftSkin = {
     username: session.name,
     uuid: session.id,
     variant,
@@ -124,27 +194,47 @@ export async function resolveMojangSkinByUuid(
     dataUrl: skinDataUrl,
     capeDataUrl,
   };
+
+  if (useCache) {
+    setCachedSkin(cacheKey, result);
+    setCachedSkin(`user:${session.name.toLowerCase()}:cape=${includeCape ? 1 : 0}`, result);
+  }
+  return result;
 }
 
 export async function resolveMojangSkin(
   username: string,
-  options: {includeCape?: boolean; fetchImpl?: typeof fetch} = {},
+  options: {includeCape?: boolean; fetchImpl?: typeof fetch; bypassCache?: boolean} = {},
 ): Promise<ResolvedMinecraftSkin> {
   const cleanName = username.trim();
   if (!/^[a-zA-Z0-9_]{1,16}$/.test(cleanName)) {
-    throw new Error('Invalid Minecraft username');
+    throw new SkinLookupError('Invalid Minecraft username', 400);
   }
+  const includeCape = options.includeCape !== false;
+  const userCacheKey = `user:${cleanName.toLowerCase()}:cape=${includeCape ? 1 : 0}`;
+  const useCache = !options.fetchImpl && !options.bypassCache;
+  if (useCache) {
+    const cached = getCachedSkin(userCacheKey);
+    if (cached) return cached;
+  }
+
   const fetchFn = options.fetchImpl ?? fetch;
 
   const profileRes = await fetchFn(
     `https://api.mojang.com/users/profiles/minecraft/${encodeURIComponent(cleanName)}`,
     {signal: AbortSignal.timeout(6000)},
   );
-  if (!profileRes.ok) {
-    throw new Error(`Mojang profile lookup failed (${profileRes.status})`);
+  if (profileRes.status === 429) {
+    throw new SkinLookupError('Mojang rate limit reached. Please wait a moment and try again.', 429);
+  }
+  if (!profileRes.ok || profileRes.status === 204) {
+    throw new SkinLookupError(`Player "${cleanName}" was not found on Mojang.`, 404);
   }
 
   const profile = (await profileRes.json()) as MojangProfileResponse;
+  if (!profile?.id) {
+    throw new SkinLookupError(`Player "${cleanName}" was not found on Mojang.`, 404);
+  }
   return resolveMojangSkinByUuid(profile.id, options);
 }
 
@@ -182,7 +272,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     res.statusCode = 200;
     res.end(JSON.stringify(result));
   } catch (error) {
-    res.statusCode = 404;
+    const status = error instanceof SkinLookupError ? error.status : 404;
+    res.statusCode = status;
     res.end(
       JSON.stringify({
         error: error instanceof Error ? error.message : 'Unable to resolve skin',

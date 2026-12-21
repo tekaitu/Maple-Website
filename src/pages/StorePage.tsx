@@ -16,7 +16,6 @@ import {
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {COSMETIC_CATEGORY_LABELS, type CosmeticCategory} from '../../shared/bbmodel';
 import type {StoreCategorySlug} from '../../shared/storeSurface';
-import {BbmodelViewer} from '../components/BbmodelViewer';
 import {Cape3DViewer} from '../components/Cape3DViewer';
 import {EquippedBadgeEmblem} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
@@ -150,6 +149,8 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
   const [detailError, setDetailError] = useState<'not_found' | 'network' | null>(null);
   const [detailPreviewMode, setDetailPreviewMode] = useState<'3d' | 'image'>('3d');
   const [isLoadingModel, setIsLoadingModel] = useState(false);
+  const [modelLoadError, setModelLoadError] = useState<string | null>(null);
+  const [modelRetryCount, setModelRetryCount] = useState(0);
   const [descExpanded, setDescExpanded] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [savedIds, setSavedIds] = useState<string[]>(() => loadSavedCosmeticIds());
@@ -262,6 +263,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
       setDetailError(null);
       setIsLoadingDetail(false);
       setIsLoadingModel(false);
+      setModelLoadError(null);
       return;
     }
 
@@ -272,16 +274,22 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
       setDetailItem(fromList);
       setDetailError(null);
       setIsLoadingDetail(false);
-      // For non-cape cosmetics, hydrate the real .bbmodel on demand for interactive 3D preview
+      // For non-cape cosmetics, hydrate the real .bbmodel on demand for interactive 3D character preview
       if (fromList.category !== 'cloaks' && !fromList.bbmodel) {
         let cancelledModel = false;
         setIsLoadingModel(true);
+        setModelLoadError(null);
         void fetchPublicStoreCosmeticDetail(fromList.slug, {includeModel: true}).then((res) => {
           if (cancelledModel) return;
           setIsLoadingModel(false);
           if (res.ok && res.cosmetic.bbmodel) {
+            setModelLoadError(null);
             setDetailItem((prev) =>
               prev && prev.id === res.cosmetic.id ? res.cosmetic : prev,
+            );
+          } else {
+            setModelLoadError(
+              res.ok ? 'No 3D model file is available for this item.' : 'Could not load the 3D model.',
             );
           }
         });
@@ -290,6 +298,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
         };
       }
       setIsLoadingModel(false);
+      setModelLoadError(null);
       return;
     }
 
@@ -297,6 +306,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
     setIsLoadingDetail(true);
     setDetailError(null);
     setIsLoadingModel(false);
+    setModelLoadError(null);
     void fetchPublicStoreCosmeticDetail(activeItemSlug).then((res) => {
       if (cancelled) return;
       if (res.ok) {
@@ -310,8 +320,15 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
               if (cancelled) return;
               setIsLoadingModel(false);
               if (modelRes.ok && modelRes.cosmetic.bbmodel) {
+                setModelLoadError(null);
                 setDetailItem((prev) =>
                   prev && prev.id === modelRes.cosmetic.id ? modelRes.cosmetic : prev,
+                );
+              } else {
+                setModelLoadError(
+                  modelRes.ok
+                    ? 'No 3D model file is available for this item.'
+                    : 'Could not load the 3D model.',
                 );
               }
             },
@@ -327,7 +344,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
     return () => {
       cancelled = true;
     };
-  }, [activeItemSlug, liveCosmetics]);
+  }, [activeItemSlug, liveCosmetics, modelRetryCount]);
 
   useEffect(() => {
     if (!inspectedCape) return;
@@ -777,21 +794,76 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
             const isBusyCheckout = busyCheckoutId === detailItem.id;
             const categoryText =
               COSMETIC_CATEGORY_LABELS[detailItem.category] ?? detailItem.category;
-            const has3dModel = !isCape && Boolean(detailItem.bbmodel);
+
+            const preferredAngle =
+              isCape || detailItem.category === 'wings' || detailItem.category === 'back_items'
+                ? 'back'
+                : 'front';
+            const modeToggleSlot =
+              !isCape && staticImg ? (
+                <div
+                  role="group"
+                  aria-label="Preview mode"
+                  className="flex items-center gap-0.5 rounded-lg border border-white/12 bg-[#141418] p-0.5 shadow-[0_8px_24px_rgba(0,0,0,0.42)]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setDetailPreviewMode('3d')}
+                    className={`min-h-[30px] rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      detailPreviewMode === '3d'
+                        ? 'bg-[#E25303] text-white'
+                        : 'text-[#B5AFA9] hover:text-white'
+                    }`}
+                  >
+                    3D
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDetailPreviewMode('image')}
+                    className={`min-h-[30px] rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      detailPreviewMode === 'image'
+                        ? 'bg-[#E25303] text-white'
+                        : 'text-[#B5AFA9] hover:text-white'
+                    }`}
+                  >
+                    Image
+                  </button>
+                </div>
+              ) : undefined;
+            const showStaticImageView = !isCape && detailPreviewMode === 'image' && Boolean(staticImg);
 
             return (
               <>
                 <div className="mt-5 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_390px] lg:gap-8">
-                  {/* LEFT — Prominent Interactive 3D Preview Stage */}
+                  {/* LEFT — Prominent Interactive 3D Character Preview Stage */}
                   <div className="overflow-hidden rounded-2xl border border-slate-900/12 bg-[#131217] dark:border-white/12">
-                    {isCape && assets ? (
+                    {showStaticImageView ? (
+                      <div className="relative flex h-[420px] w-full items-center justify-center bg-[radial-gradient(ellipse_at_50%_42%,#2E2019_0%,#17161C_56%,#0E0E12_100%)] p-8 sm:h-[510px] lg:h-[580px]">
+                        {modeToggleSlot && (
+                          <div className="absolute right-3 top-3 z-20">{modeToggleSlot}</div>
+                        )}
+                        <StoreProductImage
+                          src={staticImg}
+                          alt={detailItem.name}
+                          fallbackIcon="box"
+                          fallbackLabel={detailItem.name}
+                          className="h-full max-h-80 w-auto object-contain"
+                        />
+                      </div>
+                    ) : (
                       <Cape3DViewer
-                        key={detailItem.id}
-                        src={assets.primary}
-                        fallbackSrcs={assets.fallbacks}
+                        mode={isCape ? 'cape' : 'bbmodel'}
+                        src={isCape && assets ? assets.primary : ''}
+                        fallbackSrcs={isCape && assets ? assets.fallbacks : undefined}
                         fallbackPreviewUrl={staticImg || null}
                         title={detailItem.name}
-                        animationMetadata={detailItem.animationMetadata ?? null}
+                        animationMetadata={isCape ? (detailItem.animationMetadata ?? null) : null}
+                        bbmodel={isCape ? null : (detailItem.bbmodel ?? null)}
+                        cosmeticCategory={detailItem.category}
+                        isLoadingCosmetic={!isCape && isLoadingModel}
+                        cosmeticLoadError={!isCape ? modelLoadError : null}
+                        onRetryCosmetic={() => setModelRetryCount((n) => n + 1)}
+                        topRightSlot={modeToggleSlot}
                         linkedMinecraft={
                           account?.linkedMinecraft?.ownershipVerifiedViaMicrosoft
                             ? {
@@ -800,80 +872,14 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               }
                             : null
                         }
-                        initialAngle="back"
+                        initialAngle={preferredAngle}
                         autoPlay={true}
                         variant="showcase"
                         enableSkinSelector={true}
                         showFlatSheetToggle={false}
                         showDiagnostics={false}
-                        className="border-0 rounded-none"
+                        className="rounded-none border-0"
                       />
-                    ) : (
-                      <div className="flex flex-col">
-                        {has3dModel && staticImg && (
-                          <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#101014] px-3 py-2">
-                            <span className="text-xs font-medium text-[#A5A09B]">
-                              Product Preview
-                            </span>
-                            <div
-                              role="group"
-                              aria-label="Preview mode"
-                              className="flex items-center gap-0.5 rounded-lg border border-white/10 bg-[#18171D] p-0.5"
-                            >
-                              <button
-                                type="button"
-                                onClick={() => setDetailPreviewMode('3d')}
-                                className={`min-h-[30px] rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                                  detailPreviewMode === '3d'
-                                    ? 'bg-[#E25303] text-white'
-                                    : 'text-[#B5AFA9] hover:text-white'
-                                }`}
-                              >
-                                3D Model
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDetailPreviewMode('image')}
-                                className={`min-h-[30px] rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                                  detailPreviewMode === 'image'
-                                    ? 'bg-[#E25303] text-white'
-                                    : 'text-[#B5AFA9] hover:text-white'
-                                }`}
-                              >
-                                Image
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
-                        {has3dModel && detailItem.bbmodel && detailPreviewMode === '3d' ? (
-                          <BbmodelViewer
-                            key={detailItem.id}
-                            model={detailItem.bbmodel}
-                            title={detailItem.name}
-                            interactive={true}
-                            autoRotate={false}
-                            showDockControls={true}
-                            className="h-[400px] w-full bg-[radial-gradient(ellipse_at_50%_40%,#34231C_0%,#18161B_52%,#0E0E12_100%)] sm:h-[500px] lg:h-[560px]"
-                          />
-                        ) : (
-                          <div className="relative flex h-[400px] w-full items-center justify-center bg-[radial-gradient(ellipse_at_50%_40%,#34231C_0%,#18161B_52%,#0E0E12_100%)] p-8 sm:h-[500px] lg:h-[560px]">
-                            <StoreProductImage
-                              src={staticImg}
-                              alt={detailItem.name}
-                              fallbackIcon="box"
-                              fallbackLabel={detailItem.name}
-                              className="h-full max-h-80 w-auto object-contain"
-                            />
-                            {isLoadingModel && (
-                              <div className="pointer-events-none absolute bottom-4 right-4 inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-[#16151B] px-3 py-1.5 text-[11px] font-medium text-[#D2CCC6]">
-                                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#E25303]" />
-                                <span>Loading 3D model…</span>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
                     )}
                   </div>
 
@@ -1840,7 +1846,6 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
               <div className="grid flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_310px]">
                 <div className="p-3 sm:p-4">
                   <Cape3DViewer
-                    key={inspectedCape.id}
                     src={assets.primary}
                     fallbackSrcs={assets.fallbacks}
                     fallbackPreviewUrl={staticImg || null}

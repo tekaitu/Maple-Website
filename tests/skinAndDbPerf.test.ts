@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  clearMinecraftSkinServerCache,
   normalizeSkinUuid,
   resolveMojangSkinByUuid,
+  sanitizeMojangTextureUrl,
 } from '../api/minecraft-skin.ts';
 import skinHandler from '../api/minecraft-skin.ts';
 import {createDatabase} from '../server/db/client.ts';
@@ -318,3 +321,132 @@ test('WeakMap caches isolate databases, invalidate on writes, and skip redundant
     await dbB.cleanup();
   }
 });
+
+test('official Mojang default skins manifest and all 18 PNGs match SHA-256 and 64x64 dimensions', () => {
+  const baseDir = path.resolve('public/assets/minecraft-skins');
+  const manifestPath = path.join(baseDir, 'manifest.json');
+  assert.ok(fs.existsSync(manifestPath), 'manifest.json must exist');
+
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+    version: string;
+    clientJarSha1: string;
+    skins: Array<{
+      variant: 'slim' | 'wide';
+      file: string;
+      w: number;
+      h: number;
+      bytes: number;
+      sha256: string;
+    }>;
+  };
+
+  assert.equal(manifest.version, '26.4.1');
+  assert.match(manifest.clientJarSha1, /^[0-9a-f]{40}$/);
+  assert.equal(manifest.skins.length, 18, 'Expected wide+slim PNGs for all 9 official skins');
+
+  const expectedCharacters = new Set([
+    'alex.png',
+    'ari.png',
+    'efe.png',
+    'kai.png',
+    'makena.png',
+    'noor.png',
+    'steve.png',
+    'sunny.png',
+    'zuri.png',
+  ]);
+
+  for (const entry of manifest.skins) {
+    assert.ok(expectedCharacters.has(entry.file), `Unexpected skin file ${entry.file}`);
+    const fullPath = path.join(baseDir, entry.variant, entry.file);
+    assert.ok(fs.existsSync(fullPath), `Missing skin PNG ${fullPath}`);
+    const buf = fs.readFileSync(fullPath);
+    assert.equal(buf.length, entry.bytes);
+    // Verify PNG magic signature
+    assert.deepEqual(Array.from(buf.subarray(0, 8)), [137, 80, 78, 71, 13, 10, 26, 10]);
+    // Verify IHDR width/height
+    const width = buf.readUInt32BE(16);
+    const height = buf.readUInt32BE(20);
+    assert.equal(width, 64, `${entry.variant}/${entry.file} must be 64px wide`);
+    assert.equal(height, 64, `${entry.variant}/${entry.file} must be 64px tall`);
+    // Verify SHA-256 matches manifest
+    const hash = crypto.createHash('sha256').update(buf).digest('hex');
+    assert.equal(hash, entry.sha256, `SHA-256 mismatch for ${entry.variant}/${entry.file}`);
+  }
+});
+
+test('sanitizeMojangTextureUrl allows only textures.minecraft.net and propagates 429 cleanly', async () => {
+  assert.equal(
+    sanitizeMojangTextureUrl('http://textures.minecraft.net/texture/abc123'),
+    'https://textures.minecraft.net/texture/abc123',
+  );
+  assert.equal(
+    sanitizeMojangTextureUrl('https://textures.minecraft.net/texture/def456'),
+    'https://textures.minecraft.net/texture/def456',
+  );
+  for (const bad of [
+    'https://evil.example/skin.png',
+    'https://minotar.net/skin/Notch',
+    'https://api.ashcon.app/mojang/v2/user/Notch',
+    'http://s.optifine.net/capes/Notch.png',
+    'ftp://textures.minecraft.net/texture/abc',
+    '',
+    null,
+  ]) {
+    assert.equal(sanitizeMojangTextureUrl(bad), null, `Expected reject for ${String(bad)}`);
+  }
+
+  clearMinecraftSkinServerCache();
+  await assert.rejects(
+    () =>
+      resolveMojangSkinByUuid('069a79f444e94726a5befca90e38aaf5', {
+        includeCape: false,
+        bypassCache: true,
+        fetchImpl: (async () => new Response('rate limited', {status: 429})) as typeof fetch,
+      }),
+    (err: unknown) =>
+      err instanceof Error &&
+      /rate limit/i.test(err.message) &&
+      (err as {status?: number}).status === 429,
+  );
+});
+
+test('client skin library removes third-party proxies and Store PDP preserves 3D character rig', () => {
+  const skinSrc = fs.readFileSync(path.resolve('src/lib/minecraftSkin.ts'), 'utf8');
+  for (const forbidden of ['ashcon.app', 'minotar.net', 'optifine.net']) {
+    assert.equal(
+      skinSrc.includes(forbidden),
+      false,
+      `src/lib/minecraftSkin.ts must not contain third-party proxy "${forbidden}"`,
+    );
+  }
+  for (const id of ['steve', 'alex', 'ari', 'efe', 'kai', 'makena', 'noor', 'sunny', 'zuri']) {
+    assert.match(skinSrc, new RegExp(`makeOfficialSkinDef\\('${id}'`));
+  }
+
+  const bbmodelThreeSrc = fs.readFileSync(path.resolve('src/lib/bbmodelThree.ts'), 'utf8');
+  assert.match(bbmodelThreeSrc, /export function buildBbmodelCharacterAttachment\(/);
+
+  const viewerSrc = fs.readFileSync(path.resolve('src/components/Cape3DViewer.tsx'), 'utf8');
+  assert.equal(
+    viewerSrc.includes("pointer-events-none opacity-0"),
+    false,
+    'Cape3DViewer must keep the 3D character visible while assets load or fail',
+  );
+  assert.match(viewerSrc, /buildBbmodelCharacterAttachment\(/);
+  assert.match(viewerSrc, /loadOfficialDefaultSkin\(/);
+  assert.match(viewerSrc, /preserveCosmetic:\s*true/);
+
+  const storePageSrc = fs.readFileSync(path.resolve('src/pages/StorePage.tsx'), 'utf8');
+  assert.equal(
+    storePageSrc.includes('key={detailItem.id}'),
+    false,
+    'StorePage must not key Cape3DViewer by product id so WebGL & selected skin persist',
+  );
+  assert.equal(
+    storePageSrc.includes('<BbmodelViewer'),
+    false,
+    'StorePage PDP must render non-cape cosmetics on the 3D Minecraft character',
+  );
+});
+

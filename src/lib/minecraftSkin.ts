@@ -7,11 +7,15 @@ export type SkinVariant = 'classic' | 'slim';
 
 export type {CapeTextureUvLayout};
 
+export type SkinDataSource = 'official' | 'mojang' | 'fallback';
+
+export type CosmeticAttachmentSlot = 'head' | 'back' | 'nametag' | 'pet' | 'none';
+
 export interface MinecraftSkinData {
   canvas: HTMLCanvasElement;
   capeCanvas: HTMLCanvasElement | null;
   variant: SkinVariant;
-  source: 'mojang' | 'fallback';
+  source: SkinDataSource;
 }
 
 export interface MinecraftCharacterRig {
@@ -23,8 +27,14 @@ export interface MinecraftCharacterRig {
   rightLegPivot: THREE.Group;
   leftLegPivot: THREE.Group;
   capePivot: THREE.Group;
-  setSkin: (skin: MinecraftSkinData, options?: {preserveCape?: boolean}) => void;
+  cosmeticPivot: THREE.Group;
+  setSkin: (
+    skin: MinecraftSkinData,
+    options?: {preserveCape?: boolean; preserveCosmetic?: boolean},
+  ) => void;
   setCapeTexture: (source: HTMLCanvasElement | null, layout?: CapeTextureUvLayout) => void;
+  setAttachedCosmetic: (object: THREE.Object3D | null, slot: CosmeticAttachmentSlot) => void;
+  hasBackJacket: () => boolean;
   refreshCapeTexture: () => void;
   dispose: () => void;
 }
@@ -494,228 +504,117 @@ export function createOvilyFallbackSkinCanvas(): HTMLCanvasElement {
   return createSteveFallbackSkinCanvas();
 }
 
-export type BuiltInSkinId = 'steve' | 'alex' | 'maple' | 'blaze' | 'frost' | 'moss';
+export type BuiltInSkinId =
+  | 'steve'
+  | 'alex'
+  | 'ari'
+  | 'efe'
+  | 'kai'
+  | 'makena'
+  | 'noor'
+  | 'sunny'
+  | 'zuri';
 
 export interface BuiltInSkinDefinition {
   id: BuiltInSkinId;
   name: string;
   variant: SkinVariant;
-  accentHex: string;
+  texturePath: string;
+  wideTexturePath: string;
+  slimTexturePath: string;
+  source: 'Mojang client.jar 26.4.1';
   createCanvas: () => HTMLCanvasElement;
 }
 
-function createStyledPreviewSkinCanvas(palette: {
-  skin: string;
-  skinShade: string;
-  hair: string;
-  hairLight: string;
-  eye: string;
-  top: string;
-  topShade: string;
-  topTrim: string;
-  accent?: string;
-  pants: string;
-  pantsShade: string;
-  shoes: string;
-  slim: boolean;
-}): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d')!;
-  const fill = (x: number, y: number, w: number, h: number, color: string) => {
-    ctx.fillStyle = color;
-    ctx.fillRect(x, y, w, h);
+function makeOfficialSkinDef(
+  id: BuiltInSkinId,
+  name: string,
+  variant: SkinVariant,
+  fallbackFactory: () => HTMLCanvasElement,
+): BuiltInSkinDefinition {
+  const folder = variant === 'slim' ? 'slim' : 'wide';
+  return {
+    id,
+    name,
+    variant,
+    texturePath: `/assets/minecraft-skins/${folder}/${id}.png`,
+    wideTexturePath: `/assets/minecraft-skins/wide/${id}.png`,
+    slimTexturePath: `/assets/minecraft-skins/slim/${id}.png`,
+    source: 'Mojang client.jar 26.4.1',
+    createCanvas: fallbackFactory,
   };
-
-  fill(0, 0, 64, 64, 'rgba(0,0,0,0)');
-
-  // Head base + hair cap
-  fill(0, 8, 32, 8, palette.skin);
-  fill(8, 0, 16, 8, palette.skin);
-  fill(8, 0, 8, 8, palette.hair);
-  fill(0, 8, 8, 3, palette.hair);
-  fill(16, 8, 16, 6, palette.hair);
-  fill(8, 8, 8, 2, palette.hairLight);
-  fill(8, 10, 1, 1, palette.hair);
-  fill(15, 10, 1, 1, palette.hair);
-  // Hat layer subtle bangs
-  fill(40, 8, 8, 1, palette.hairLight);
-  fill(40, 9, 2, 1, palette.hair);
-  fill(46, 9, 2, 1, palette.hair);
-  // Eyes & soft mouth
-  fill(9, 12, 1, 1, '#f0f0f0');
-  fill(10, 12, 1, 1, palette.eye);
-  fill(13, 12, 1, 1, palette.eye);
-  fill(14, 12, 1, 1, '#f0f0f0');
-  fill(11, 14, 2, 1, palette.skinShade);
-
-  // Torso (hoodie / jacket)
-  fill(16, 20, 24, 12, palette.top);
-  fill(20, 16, 8, 4, palette.top);
-  fill(28, 16, 8, 4, palette.topShade);
-  fill(16, 20, 4, 12, palette.topShade);
-  fill(28, 20, 4, 12, palette.topShade);
-  fill(22, 20, 4, 1, palette.skin);
-  fill(20, 31, 8, 1, palette.topTrim);
-  fill(32, 31, 8, 1, palette.topTrim);
-  if (palette.accent) {
-    // Crisp small emblem on chest & hood strings
-    fill(23, 24, 2, 2, palette.accent);
-    fill(22, 22, 1, 2, palette.topTrim);
-    fill(25, 22, 1, 2, palette.topTrim);
-    // Subtle back collar stripe
-    fill(34, 20, 4, 1, palette.accent);
-  }
-  // Jacket overlay hood back edge
-  fill(32, 36, 8, 2, palette.topShade);
-
-  // Arms
-  const armW = palette.slim ? 3 : 4;
-  const armSpan = armW * 2 + 8;
-  // Right arm (40,16)
-  fill(40, 20, armSpan, 9, palette.top);
-  fill(40 + 4, 16, armW, 4, palette.top);
-  fill(40, 29, armSpan, 1, palette.topTrim);
-  fill(40, 30, armSpan, 2, palette.skin);
-  fill(40 + 4 + armW, 16, armW, 4, palette.skinShade);
-  // Left arm (32,48)
-  fill(32, 52, armSpan, 9, palette.top);
-  fill(32 + 4, 48, armW, 4, palette.top);
-  fill(32, 61, armSpan, 1, palette.topTrim);
-  fill(32, 62, armSpan, 2, palette.skin);
-  fill(32 + 4 + armW, 48, armW, 4, palette.skinShade);
-
-  // Legs
-  fill(0, 20, 16, 10, palette.pants);
-  fill(4, 16, 8, 4, palette.pants);
-  fill(0, 20, 4, 10, palette.pantsShade);
-  fill(0, 30, 16, 2, palette.shoes);
-
-  fill(16, 52, 16, 10, palette.pants);
-  fill(20, 48, 8, 4, palette.pants);
-  fill(24, 52, 4, 10, palette.pantsShade);
-  fill(16, 62, 16, 2, palette.shoes);
-
-  return canvas;
 }
 
-export function createMaplePreviewSkinCanvas(): HTMLCanvasElement {
-  return createStyledPreviewSkinCanvas({
-    skin: '#d9b193',
-    skinShade: '#b88c6f',
-    hair: '#3b2419',
-    hairLight: '#523426',
-    eye: '#e25303',
-    top: '#24242a',
-    topShade: '#18181d',
-    topTrim: '#403b38',
-    accent: '#e25303',
-    pants: '#1d1f29',
-    pantsShade: '#15171f',
-    shoes: '#e25303',
-    slim: false,
-  });
-}
-
-export function createBlazePreviewSkinCanvas(): HTMLCanvasElement {
-  return createStyledPreviewSkinCanvas({
-    skin: '#c48f6c',
-    skinShade: '#9e6c4c',
-    hair: '#1f1b1d',
-    hairLight: '#362d30',
-    eye: '#f09a5a',
-    top: '#322624',
-    topShade: '#211918',
-    topTrim: '#5c4138',
-    accent: '#f09a5a',
-    pants: '#18171b',
-    pantsShade: '#111014',
-    shoes: '#d4c9c0',
-    slim: true,
-  });
-}
-
-export function createFrostPreviewSkinCanvas(): HTMLCanvasElement {
-  return createStyledPreviewSkinCanvas({
-    skin: '#e8c9b5',
-    skinShade: '#c9a38c',
-    hair: '#4a5568',
-    hairLight: '#64748b',
-    eye: '#38bdf8',
-    top: '#dce4ed',
-    topShade: '#bac8d8',
-    topTrim: '#8fa3ba',
-    accent: '#3b82f6',
-    pants: '#2c3545',
-    pantsShade: '#202733',
-    shoes: '#cbd5e1',
-    slim: false,
-  });
-}
-
-export function createMossPreviewSkinCanvas(): HTMLCanvasElement {
-  return createStyledPreviewSkinCanvas({
-    skin: '#d6ac8b',
-    skinShade: '#b38564',
-    hair: '#4e3928',
-    hairLight: '#694e38',
-    eye: '#4d7c0f',
-    top: '#445940',
-    topShade: '#31422e',
-    topTrim: '#d8d0be',
-    accent: '#c7b38e',
-    pants: '#2c2925',
-    pantsShade: '#1f1d1a',
-    shoes: '#665b50',
-    slim: true,
-  });
-}
-
+/**
+ * Official Minecraft Java Edition default player skins extracted directly from
+ * Mojang's SHA-1 verified 26.4.1 client.jar (piston-meta.mojang.com).
+ */
 export const BUILTIN_PREVIEW_SKINS: BuiltInSkinDefinition[] = [
-  {
-    id: 'steve',
-    name: 'Steve',
-    variant: 'classic',
-    accentHex: '#00a8a8',
-    createCanvas: createSteveFallbackSkinCanvas,
-  },
-  {
-    id: 'alex',
-    name: 'Alex',
-    variant: 'slim',
-    accentHex: '#6a8e43',
-    createCanvas: createAlexFallbackSkinCanvas,
-  },
-  {
-    id: 'maple',
-    name: 'Maple',
-    variant: 'classic',
-    accentHex: '#E25303',
-    createCanvas: createMaplePreviewSkinCanvas,
-  },
-  {
-    id: 'blaze',
-    name: 'Blaze',
-    variant: 'slim',
-    accentHex: '#F09A5A',
-    createCanvas: createBlazePreviewSkinCanvas,
-  },
-  {
-    id: 'frost',
-    name: 'Frost',
-    variant: 'classic',
-    accentHex: '#94A3B8',
-    createCanvas: createFrostPreviewSkinCanvas,
-  },
-  {
-    id: 'moss',
-    name: 'Moss',
-    variant: 'slim',
-    accentHex: '#6A8E43',
-    createCanvas: createMossPreviewSkinCanvas,
-  },
+  makeOfficialSkinDef('steve', 'Steve', 'classic', createSteveFallbackSkinCanvas),
+  makeOfficialSkinDef('alex', 'Alex', 'slim', createAlexFallbackSkinCanvas),
+  makeOfficialSkinDef('ari', 'Ari', 'classic', createSteveFallbackSkinCanvas),
+  makeOfficialSkinDef('efe', 'Efe', 'slim', createAlexFallbackSkinCanvas),
+  makeOfficialSkinDef('kai', 'Kai', 'classic', createSteveFallbackSkinCanvas),
+  makeOfficialSkinDef('makena', 'Makena', 'slim', createAlexFallbackSkinCanvas),
+  makeOfficialSkinDef('noor', 'Noor', 'slim', createAlexFallbackSkinCanvas),
+  makeOfficialSkinDef('sunny', 'Sunny', 'classic', createSteveFallbackSkinCanvas),
+  makeOfficialSkinDef('zuri', 'Zuri', 'classic', createSteveFallbackSkinCanvas),
 ];
+
+const officialSkinCache = new Map<string, MinecraftSkinData>();
+const officialSkinInflight = new Map<string, Promise<MinecraftSkinData>>();
+const officialThumbCache = new Map<string, string>();
+
+export function getOfficialSkinDefinition(id: BuiltInSkinId): BuiltInSkinDefinition {
+  return BUILTIN_PREVIEW_SKINS.find((s) => s.id === id) ?? BUILTIN_PREVIEW_SKINS[0];
+}
+
+export async function loadOfficialDefaultSkin(
+  id: BuiltInSkinId,
+  options: {variantOverride?: SkinVariant; signal?: AbortSignal} = {},
+): Promise<MinecraftSkinData> {
+  const def = getOfficialSkinDefinition(id);
+  const variant = options.variantOverride ?? def.variant;
+  const cacheKey = `${def.id}:${variant}`;
+
+  const cached = officialSkinCache.get(cacheKey);
+  if (cached) return cached;
+
+  const inflight = officialSkinInflight.get(cacheKey);
+  if (inflight) return inflight;
+
+  const url = variant === 'slim' ? def.slimTexturePath : def.wideTexturePath;
+  const promise = (async (): Promise<MinecraftSkinData> => {
+    const canvas = await loadImageToCanvas(url, 64, 64, options.signal);
+    if (canvas && !options.signal?.aborted) {
+      const data: MinecraftSkinData = {
+        canvas,
+        capeCanvas: null,
+        variant,
+        source: 'official',
+      };
+      officialSkinCache.set(cacheKey, data);
+      const thumb = renderSkinHeadThumbnailDataUrl(canvas, 48);
+      if (thumb) officialThumbCache.set(def.id, thumb);
+      return data;
+    }
+    return {
+      canvas: def.createCanvas(),
+      capeCanvas: null,
+      variant,
+      source: 'fallback',
+    };
+  })().finally(() => {
+    officialSkinInflight.delete(cacheKey);
+  });
+
+  officialSkinInflight.set(cacheKey, promise);
+  return promise;
+}
+
+export function getCachedOfficialSkinThumbnail(id: BuiltInSkinId): string {
+  return officialThumbCache.get(id) ?? '';
+}
 
 export function validateMinecraftUsername(raw: string): {ok: true; username: string} | {ok: false; error: string} {
   const trimmed = raw.trim();
@@ -881,6 +780,9 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
   const rightLegPivot = new THREE.Group();
   const leftLegPivot = new THREE.Group();
   const capePivot = new THREE.Group();
+  const cosmeticPivot = new THREE.Group();
+  let attachedCosmeticSlot: CosmeticAttachmentSlot = 'none';
+  let attachedCosmeticObject: THREE.Object3D | null = null;
 
   bodyPivot.add(headPivot, rightArmPivot, leftArmPivot, rightLegPivot, leftLegPivot, capePivot);
 
@@ -921,6 +823,49 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     // extruded jacket back layer (-2.38px) so there is neither a floating gap nor clipping.
     const zOffset = hasBackJacketOverlay ? -2.42 * px : -2.06 * px;
     capePivot.position.set(0, 23.8 * px, zOffset);
+  };
+
+  const reattachCosmeticPivot = () => {
+    const px = SKIN_PIXEL_SCALE;
+    if (cosmeticPivot.parent) {
+      cosmeticPivot.parent.remove(cosmeticPivot);
+    }
+    const zBack = hasBackJacketOverlay ? -2.46 * px : -2.1 * px;
+    switch (attachedCosmeticSlot) {
+      case 'head':
+        cosmeticPivot.position.set(0, 8.1 * px, 0);
+        headPivot.add(cosmeticPivot);
+        break;
+      case 'back':
+        cosmeticPivot.position.set(0, 18.5 * px, zBack);
+        bodyPivot.add(cosmeticPivot);
+        break;
+      case 'nametag':
+        cosmeticPivot.position.set(0, 10.6 * px, 0);
+        headPivot.add(cosmeticPivot);
+        break;
+      case 'pet':
+        cosmeticPivot.position.set(11.5 * px, 22 * px, 1 * px);
+        bodyPivot.add(cosmeticPivot);
+        break;
+      default:
+        cosmeticPivot.position.set(13 * px, 14 * px, 0);
+        bodyPivot.add(cosmeticPivot);
+        break;
+    }
+  };
+
+  const setAttachedCosmetic = (object: THREE.Object3D | null, slot: CosmeticAttachmentSlot) => {
+    if (attachedCosmeticObject) {
+      cosmeticPivot.remove(attachedCosmeticObject);
+      attachedCosmeticObject = null;
+    }
+    attachedCosmeticSlot = slot;
+    reattachCosmeticPivot();
+    if (object) {
+      attachedCosmeticObject = object;
+      cosmeticPivot.add(object);
+    }
   };
 
   const setCapeTexture = (source: HTMLCanvasElement | null, layout?: CapeTextureUvLayout) => {
@@ -1024,7 +969,10 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     }
   };
 
-  const buildSkinGeometry = (skin: MinecraftSkinData, options?: {preserveCape?: boolean}) => {
+  const buildSkinGeometry = (
+    skin: MinecraftSkinData,
+    options?: {preserveCape?: boolean; preserveCosmetic?: boolean},
+  ) => {
     for (const d of skinDisposables) d.dispose();
     skinDisposables = [];
 
@@ -1034,7 +982,7 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     clearGroup(rightLegPivot);
     clearGroup(leftLegPivot);
 
-    // Also remove any static torso meshes directly on bodyPivot (keep the 6 pivot groups)
+    // Also remove any static torso meshes directly on bodyPivot (keep the persistent pivot groups)
     const keepSet = new Set<THREE.Object3D>([
       headPivot,
       rightArmPivot,
@@ -1042,6 +990,7 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
       rightLegPivot,
       leftLegPivot,
       capePivot,
+      cosmeticPivot,
     ]);
     for (let i = bodyPivot.children.length - 1; i >= 0; i--) {
       if (!keepSet.has(bodyPivot.children[i])) {
@@ -1256,6 +1205,13 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     } else {
       setCapeTexture(skin.capeCanvas);
     }
+
+    // 8. Re-seat any attached cosmetic model cleanly on the updated head/back/body pivot
+    if (options?.preserveCosmetic !== false && attachedCosmeticObject) {
+      reattachCosmeticPivot();
+    } else if (options?.preserveCosmetic === false && attachedCosmeticObject) {
+      setAttachedCosmetic(null, 'none');
+    }
   };
 
   buildSkinGeometry(initialSkin);
@@ -1269,8 +1225,11 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     rightLegPivot,
     leftLegPivot,
     capePivot,
+    cosmeticPivot,
     setSkin: buildSkinGeometry,
     setCapeTexture,
+    setAttachedCosmetic,
+    hasBackJacket: () => hasBackJacketOverlay,
     refreshCapeTexture: () => {
       if (capeTex) capeTex.needsUpdate = true;
       if (capeMat) capeMat.needsUpdate = true;
@@ -1278,6 +1237,10 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     dispose: () => {
       for (const d of skinDisposables) d.dispose();
       disposeCape();
+      if (attachedCosmeticObject) {
+        cosmeticPivot.remove(attachedCosmeticObject);
+        attachedCosmeticObject = null;
+      }
     },
   };
 }
@@ -1549,7 +1512,8 @@ export async function fetchMinecraftSkinByProfile(
       ? `uuid=${encodeURIComponent(cleanUuid)}&includeCape=${includeCape ? '1' : '0'}`
       : `username=${encodeURIComponent(cleanName)}&includeCape=${includeCape ? '1' : '0'}`;
 
-    // 1. Primary server-side Mojang resolver (/api/minecraft-skin)
+    // Authoritative Mojang lookup via server-side /api/minecraft-skin resolver only.
+    // Never falls back to unverified third-party skin scraping websites.
     try {
       const apiRes = await fetch(`/api/minecraft-skin?${query}`, {signal});
       if (apiRes.ok) {
@@ -1578,86 +1542,22 @@ export async function fetchMinecraftSkinByProfile(
             return resolved;
           }
         }
+      } else if (apiRes.status === 429) {
+        throw new Error('Mojang rate limit reached. Please wait a moment and try again.');
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         throw err;
       }
-    }
-
-    // 2. Fallback to Ashcon Mojang proxy (supports both UUID and username)
-    const ashconKey = encodeURIComponent(cleanUuid || cleanName);
-    try {
-      const res = await fetch(`https://api.ashcon.app/mojang/v2/user/${ashconKey}`, {signal});
-      if (res.ok) {
-        const data = (await res.json()) as {
-          textures?: {
-            slim?: boolean;
-            skin?: {data?: string; url?: string};
-            cape?: {data?: string; url?: string};
-          };
-        };
-
-        const variant: SkinVariant = data.textures?.slim ? 'slim' : 'classic';
-        const skinSrc = data.textures?.skin?.data
-          ? `data:image/png;base64,${data.textures.skin.data}`
-          : data.textures?.skin?.url;
-
-        if (skinSrc) {
-          const skinCanvas = await decodeDataUrlToSkinCanvas(skinSrc, signal);
-          if (skinCanvas && !signal?.aborted) {
-            let capeCanvas: HTMLCanvasElement | null = null;
-            if (includeCape) {
-              const capeSrc = data.textures?.cape?.data
-                ? `data:image/png;base64,${data.textures.cape.data}`
-                : data.textures?.cape?.url;
-              if (capeSrc) {
-                capeCanvas = await loadImageToCanvas(capeSrc, 64, 32, signal);
-              }
-            }
-            const resolved: MinecraftSkinData = {
-              canvas: skinCanvas,
-              capeCanvas,
-              variant,
-              source: 'mojang',
-            };
-            skinTextureCache.set(cacheKey, {
-              expiresAt: Date.now() + SKIN_CACHE_TTL_MS,
-              data: resolved,
-            });
-            return resolved;
-          }
-        }
-      }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
+      if (err instanceof Error && /rate limit/i.test(err.message)) {
         throw err;
       }
     }
 
-    // 3. Fallback to Minotar skin endpoint
-    const minotarCanvas = await loadImageToCanvas(
-      `https://minotar.net/skin/${encodeURIComponent(cleanUuid || cleanName)}`,
-      64,
-      64,
-      signal,
-    );
-    if (minotarCanvas) {
-      const resolved: MinecraftSkinData = {
-        canvas: minotarCanvas,
-        capeCanvas: null,
-        variant: 'classic',
-        source: 'mojang',
-      };
-      skinTextureCache.set(cacheKey, {
-        expiresAt: Date.now() + SKIN_CACHE_TTL_MS,
-        data: resolved,
-      });
-      return resolved;
-    }
-
+    // Fallback cleanly to official Mojang default Steve PNG when Mojang lookup is unavailable
+    const fallbackSteve = await loadOfficialDefaultSkin('steve', {signal});
     return {
-      canvas: createSteveFallbackSkinCanvas(),
+      canvas: fallbackSteve.canvas,
       capeCanvas: null,
       variant: 'classic',
       source: 'fallback',

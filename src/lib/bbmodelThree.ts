@@ -494,3 +494,211 @@ export function buildBbmodelThreeGroup(
     dispose,
   };
 }
+
+const CHARACTER_PIXEL_SCALE = 0.0555;
+
+export type BbmodelAttachmentCategory =
+  | 'cloaks'
+  | 'wings'
+  | 'hats'
+  | 'back_items'
+  | 'nametags'
+  | 'pets'
+  | 'other';
+
+export interface BuiltBbmodelAttachment {
+  object: THREE.Group;
+  slot: 'head' | 'back' | 'nametag' | 'pet' | 'none';
+  dispose: () => void;
+}
+
+/**
+ * Builds a Blockbench .bbmodel cosmetic scaled and pivoted for direct attachment
+ * to a MinecraftCharacterRig (hats on head, wings/back_items on torso back,
+ * nametags above head, pets beside shoulder).
+ */
+export function buildBbmodelCharacterAttachment(
+  model: NormalizedBbmodel,
+  category: BbmodelAttachmentCategory,
+  maxAnisotropy: number,
+  onTextureReady?: () => void,
+  onTextureError?: () => void,
+): BuiltBbmodelAttachment {
+  let isDisposed = false;
+  const textures: THREE.Texture[] = [];
+  const pendingImages: HTMLImageElement[] = [];
+
+  const texturedMaterials: (THREE.MeshStandardMaterial | null)[] = model.textures.map((tex) => {
+    if (!tex.source) return null;
+    const texture = new THREE.Texture();
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.magFilter = THREE.NearestFilter;
+    texture.minFilter = THREE.NearestFilter;
+    texture.generateMipmaps = false;
+    texture.anisotropy = Math.min(4, Math.max(1, maxAnisotropy));
+
+    const img = new Image();
+    if (!/^data:/i.test(tex.source.trim())) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.decoding = 'async';
+    img.onload = () => {
+      if (isDisposed) return;
+      texture.image = img;
+      texture.needsUpdate = true;
+      onTextureReady?.();
+    };
+    img.onerror = () => {
+      if (isDisposed) return;
+      onTextureError?.();
+    };
+    img.src = tex.source;
+    pendingImages.push(img);
+
+    textures.push(texture);
+    return new THREE.MeshStandardMaterial({
+      map: texture,
+      color: 0xffffff,
+      roughness: 0.72,
+      metalness: 0.04,
+      transparent: true,
+      alphaTest: 0.08,
+      side: THREE.DoubleSide,
+    });
+  });
+
+  const fallbackMaterialCache = new Map<number, THREE.MeshStandardMaterial>();
+  const elementByUuid = new Map<string, BbmodelElement>();
+  for (const el of model.elements) {
+    if (el.uuid) elementByUuid.set(el.uuid, el);
+  }
+
+  const placedUuids = new Set<string>();
+  const content = new THREE.Group();
+
+  const addElement = (
+    el: BbmodelElement,
+    targetParent: THREE.Group,
+    parentOrigin: readonly [number, number, number],
+  ) => {
+    const obj =
+      el.type === 'mesh'
+        ? buildMeshObject(el, model, texturedMaterials, fallbackMaterialCache, parentOrigin)
+        : buildCubeObject(el, model, texturedMaterials, fallbackMaterialCache, parentOrigin);
+    if (obj) targetParent.add(obj);
+  };
+
+  const traverseOutliner = (
+    nodes: Array<string | BbmodelOutlinerNode>,
+    targetParent: THREE.Group,
+    parentOrigin: readonly [number, number, number],
+  ) => {
+    for (const node of nodes) {
+      if (typeof node === 'string') {
+        const el = elementByUuid.get(node);
+        if (el && !placedUuids.has(node)) {
+          placedUuids.add(node);
+          addElement(el, targetParent, parentOrigin);
+        }
+        continue;
+      }
+      if (node.visibility === false) continue;
+      const nodeOrigin = node.origin ?? [0, 0, 0];
+      const nodeRot = node.rotation ?? [0, 0, 0];
+      const group = new THREE.Group();
+      group.position.set(
+        nodeOrigin[0] - parentOrigin[0],
+        nodeOrigin[1] - parentOrigin[1],
+        nodeOrigin[2] - parentOrigin[2],
+      );
+      group.rotation.set(
+        THREE.MathUtils.degToRad(nodeRot[0]),
+        THREE.MathUtils.degToRad(nodeRot[1]),
+        THREE.MathUtils.degToRad(nodeRot[2]),
+        'ZYX',
+      );
+      if (Array.isArray(node.children)) {
+        traverseOutliner(node.children, group, nodeOrigin);
+      }
+      targetParent.add(group);
+    }
+  };
+
+  if (Array.isArray(model.outliner) && model.outliner.length > 0) {
+    traverseOutliner(model.outliner, content, [0, 0, 0]);
+  }
+  for (const el of model.elements) {
+    if (el.uuid && placedUuids.has(el.uuid)) continue;
+    addElement(el, content, [0, 0, 0]);
+  }
+
+  content.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(content);
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  if (!box.isEmpty()) {
+    box.getSize(size);
+    box.getCenter(center);
+  } else {
+    size.set(8, 8, 8);
+  }
+
+  let slot: BuiltBbmodelAttachment['slot'] = 'none';
+  let fitScale = 1;
+  const maxDim = Math.max(size.x, size.y, size.z, 1);
+
+  if (category === 'hats') {
+    slot = 'head';
+    const horiz = Math.max(size.x, size.z, 1);
+    fitScale = horiz < 7 || horiz > 14 ? 10.5 / horiz : 1;
+    content.position.set(-center.x * fitScale, -box.min.y * fitScale, -center.z * fitScale);
+  } else if (category === 'wings') {
+    slot = 'back';
+    const span = Math.max(size.x, size.y, 1);
+    fitScale = span < 14 || span > 38 ? 26 / span : 1;
+    // Align wings' front face (+Z) right against torso back (0), extending toward -Z
+    content.position.set(-center.x * fitScale, -center.y * fitScale, -box.max.z * fitScale);
+  } else if (category === 'back_items') {
+    slot = 'back';
+    fitScale = maxDim < 6 || maxDim > 18 ? 11.5 / maxDim : 1;
+    content.position.set(-center.x * fitScale, -center.y * fitScale, -box.max.z * fitScale);
+  } else if (category === 'nametags') {
+    slot = 'nametag';
+    const w = Math.max(size.x, 1);
+    fitScale = w < 8 || w > 24 ? 16 / w : 1;
+    content.position.set(-center.x * fitScale, -box.min.y * fitScale, -center.z * fitScale);
+  } else if (category === 'pets') {
+    slot = 'pet';
+    fitScale = maxDim < 5 || maxDim > 14 ? 9 / maxDim : 1;
+    content.position.set(-center.x * fitScale, -center.y * fitScale, -center.z * fitScale);
+  } else {
+    slot = 'none';
+    fitScale = maxDim < 6 || maxDim > 16 ? 11 / maxDim : 1;
+    content.position.set(-center.x * fitScale, -center.y * fitScale, -center.z * fitScale);
+  }
+
+  content.scale.setScalar(fitScale * CHARACTER_PIXEL_SCALE);
+  content.position.multiplyScalar(CHARACTER_PIXEL_SCALE);
+
+  const wrapper = new THREE.Group();
+  wrapper.add(content);
+
+  const dispose = () => {
+    isDisposed = true;
+    for (const img of pendingImages) {
+      img.onload = null;
+      img.onerror = null;
+    }
+    wrapper.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        (child as THREE.Mesh).geometry.dispose();
+      }
+    });
+    for (const mat of texturedMaterials) mat?.dispose();
+    for (const mat of fallbackMaterialCache.values()) mat.dispose();
+    for (const tex of textures) tex.dispose();
+  };
+
+  return {object: wrapper, slot, dispose};
+}
+

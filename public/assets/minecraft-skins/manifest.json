@@ -1,0 +1,173 @@
+{
+  "source": "Mojang official Minecraft Java Edition client.jar",
+  "version": "26.4.1",
+  "versionManifestUrl": "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
+  "versionMetaUrl": "https://piston-meta.mojang.com/v1/packages/2e78ccd27d8b41f8450ba452a9d47689ee544578/26.4.1.json",
+  "clientJarUrl": "https://piston-data.mojang.com/v1/objects/c51ee711a01fe08367403248f57ab6be85b372ac/client.jar",
+  "clientJarSha1": "c51ee711a01fe08367403248f57ab6be85b372ac",
+  "verifiedAt": "2026-12-21T15:46:41.457Z",
+  "skins": [
+    {
+      "variant": "slim",
+      "file": "alex.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 958,
+      "sha256": "99391ed9dff9581ec88daf23b9b028adc9ac91f52889edcff1c982d0923c0cff"
+    },
+    {
+      "variant": "slim",
+      "file": "ari.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 850,
+      "sha256": "448bda6817fa3894632cc11751f3f080dde917b2ad1679ed106f107984289560"
+    },
+    {
+      "variant": "slim",
+      "file": "efe.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 959,
+      "sha256": "fa3569f027caadcc17efbb1b46f8d0f2830c408cafc774e1f3bf573f4bb7c419"
+    },
+    {
+      "variant": "slim",
+      "file": "kai.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 1093,
+      "sha256": "00b90f287beba1068032ee973f8b890394a6999f9f1b6ce5db7e58ca47384760"
+    },
+    {
+      "variant": "slim",
+      "file": "makena.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 1072,
+      "sha256": "197307bf92fb9d3adb5808593c88e48ab152335cc4276db4127ccb82d010ca68"
+    },
+    {
+      "variant": "slim",
+      "file": "noor.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 823,
+      "sha256": "09f9306ed924b1adbb97837d4ca8d09d7057731a26cdecd2076bc8601f752589"
+    },
+    {
+      "variant": "slim",
+      "file": "steve.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 838,
+      "sha256": "1ff866cb8418b18d0052089cff27dfb90f8fc9727a8cea83e0e876819b58ce19"
+    },
+    {
+      "variant": "slim",
+      "file": "sunny.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 947,
+      "sha256": "32ff3be1394115bbbbcb3b6aea20f0cd496338d31a5341ef73cf1df6bc963dbe"
+    },
+    {
+      "variant": "slim",
+      "file": "zuri.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 878,
+      "sha256": "4f9333c958c31268fc813db3b424fb1354d81085ba0be6b112c809390847e350"
+    },
+    {
+      "variant": "wide",
+      "file": "alex.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 968,
+      "sha256": "c8d78144f653a903d5b4118b94bd808c5522edc300bca3b674a2ffbb3a388dfd"
+    },
+    {
+      "variant": "wide",
+      "file": "ari.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 859,
+      "sha256": "b77bfca4ff607c1d72ad26867549fb7f0a9317c0811424a189d72cd0d47ca32a"
+    },
+    {
+      "variant": "wide",
+      "file": "efe.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 969,
+      "sha256": "6e2e2d07136d057997b62ed5a256a577a7678d6f0ef05a7a402cb5096a11143d"
+    },
+    {
+      "variant": "wide",
+      "file": "kai.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 1101,
+      "sha256": "f5b3af3440257759f074ae07b630a65195d7222241dc7af1189b954cf7fc3f76"
+    },
+    {
+      "variant": "wide",
+      "file": "makena.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 1063,
+      "sha256": "e58a664738d0073c348265052ab60a0ebf15f271a1b6aaeec0e47c027bc7cd0e"
+    },
+    {
+      "variant": "wide",
+      "file": "noor.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 832,
+      "sha256": "66343b7a4d6a63af1abed71437728794a9c5d5fc666a10a3cce666e5759ac3ff"
+    },
+    {
+      "variant": "wide",
+      "file": "steve.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 848,
+      "sha256": "06628f9cef88520da742ab280a01677ce17c99717f964ed89ed791673121094c"
+    },
+    {
+      "variant": "wide",
+      "file": "sunny.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 951,
+      "sha256": "c1cf854c5c244a9f07e84b2faba067c20d3cb1156899ca43f85f0efc9a954270"
+    },
+    {
+      "variant": "wide",
+      "file": "zuri.png",
+      "isPng": true,
+      "w": 64,
+      "h": 64,
+      "bytes": 890,
+      "sha256": "adc7f1b62cdf791096493d14c3edc8b36fd940e4bf10093fc48f461b0f0a3dba"
+    }
+  ]
+}
