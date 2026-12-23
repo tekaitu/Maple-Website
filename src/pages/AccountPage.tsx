@@ -129,6 +129,7 @@ export function AccountPage() {
     createDiscordLinkCode,
     inspectDiscordBotLinkSession,
     completeDiscordBotLinkSession,
+    refreshSession,
     navigateSupport,
   } = usePlatform();
 
@@ -179,7 +180,12 @@ export function AccountPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
-  const [discordCode, setDiscordCode] = useState<{code: string; expiresAtIso: string} | null>(null);
+  const [discordCode, setDiscordCode] = useState<{
+    code: string;
+    expiresAtIso: string;
+    baselineDiscordUserId: string | null;
+    baselineUpdatedAtIso: string | null;
+  } | null>(null);
   const [discordCodeBusy, setDiscordCodeBusy] = useState(false);
   const [discordCodeCopied, setDiscordCodeCopied] = useState<'code' | 'command' | null>(null);
 
@@ -680,11 +686,88 @@ export function AccountPage() {
         setLinkFeedback({ok: false, text: res.error});
         return;
       }
-      setDiscordCode(res.result);
+      setDiscordCode({
+        ...res.result,
+        baselineDiscordUserId: account?.linkedDiscord?.discordUserId ?? null,
+        baselineUpdatedAtIso: account?.linkedDiscord?.guildJoinUpdatedAtIso ?? null,
+      });
     } finally {
       setDiscordCodeBusy(false);
     }
   };
+
+  const currentAccountId = account?.id ?? null;
+  const currentLinkedDiscordId = account?.linkedDiscord?.discordUserId ?? null;
+
+  useEffect(() => {
+    if (!currentAccountId) return;
+    const isCodeActive =
+      Boolean(discordCode) && Date.parse(discordCode!.expiresAtIso) > Date.now();
+    let cancelled = false;
+    let inFlight = false;
+
+    const checkLinkedState = async () => {
+      if (inFlight || cancelled) return;
+      inFlight = true;
+      try {
+        const refreshed = await refreshSession();
+        if (cancelled) return;
+        const linked = refreshed?.linkedDiscord;
+        if (!linked || !discordCode) return;
+
+        const isNewlyLinked = linked.discordUserId !== discordCode.baselineDiscordUserId;
+        const isReverified =
+          Boolean(linked.guildJoinUpdatedAtIso) &&
+          linked.guildJoinUpdatedAtIso !== discordCode.baselineUpdatedAtIso;
+
+        if (isNewlyLinked || isReverified) {
+          setDiscordCode(null);
+          setLinkFeedback({
+            ok: true,
+            text: isNewlyLinked
+              ? `Discord account @${linked.username} linked successfully!`
+              : `Discord account @${linked.username} re-verified and synced!`,
+          });
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void checkLinkedState();
+      }
+    };
+
+    if (isCodeActive) {
+      const interval = window.setInterval(() => {
+        if (Date.parse(discordCode!.expiresAtIso) <= Date.now()) {
+          window.clearInterval(interval);
+          return;
+        }
+        void checkLinkedState();
+      }, 3000);
+      window.addEventListener('focus', onFocusOrVisible);
+      document.addEventListener('visibilitychange', onFocusOrVisible);
+      return () => {
+        cancelled = true;
+        window.clearInterval(interval);
+        window.removeEventListener('focus', onFocusOrVisible);
+        document.removeEventListener('visibilitychange', onFocusOrVisible);
+      };
+    }
+
+    if (route.accountTab === 'discord' && !currentLinkedDiscordId) {
+      window.addEventListener('focus', onFocusOrVisible);
+      document.addEventListener('visibilitychange', onFocusOrVisible);
+      return () => {
+        cancelled = true;
+        window.removeEventListener('focus', onFocusOrVisible);
+        document.removeEventListener('visibilitychange', onFocusOrVisible);
+      };
+    }
+  }, [currentAccountId, currentLinkedDiscordId, route.accountTab, discordCode, refreshSession]);
 
   const handleMinecraftLookup = async (event: FormEvent) => {
     event.preventDefault();
@@ -2496,7 +2579,8 @@ export function AccountPage() {
                           {discordCode.code}
                         </p>
                         <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                          Expires at {new Date(discordCode.expiresAtIso).toLocaleTimeString()}
+                          Expires at {new Date(discordCode.expiresAtIso).toLocaleTimeString()} · Waiting for{' '}
+                          <code className="font-mono">/link code:{discordCode.code}</code> in Discord (this page updates automatically)
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">

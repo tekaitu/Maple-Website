@@ -173,6 +173,7 @@ export async function checkDiscordGuildMember(
   config: ServerConfig,
   discordUserId: string,
   fetchImpl: typeof fetch = fetch,
+  options: {timeoutMs?: number} = {},
 ): Promise<DiscordMembershipLookupResult> {
   if (!config.discord.botToken || !config.discord.guildId || !discordUserId) {
     return 'unknown';
@@ -188,7 +189,7 @@ export async function checkDiscordGuildMember(
       headers: {
         Authorization: `Bot ${config.discord.botToken}`,
       },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(options.timeoutMs ?? 5000),
     });
 
     if (res.status === 200) return 'member';
@@ -344,6 +345,7 @@ export async function joinMapleDiscordGuild(
 export async function resolveMapleDiscordRoleIds(
   config: ServerConfig,
   fetchImpl: typeof fetch = fetch,
+  options: {timeoutMs?: number} = {},
 ): Promise<{
   discordLinkedRoleId: string | null;
   minecraftLinkedRoleId: string | null;
@@ -381,10 +383,13 @@ export async function resolveMapleDiscordRoleIds(
       headers: {
         Authorization: `Bot ${config.discord.botToken}`,
       },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(options.timeoutMs ?? 5000),
     });
 
     if (!res.ok) {
+      console.warn(
+        `[Maple Discord] Failed to list guild roles for ${config.discord.guildId} (HTTP ${res.status}).`,
+      );
       return {discordLinkedRoleId, minecraftLinkedRoleId, maplePlusRoleId};
     }
 
@@ -424,7 +429,12 @@ export async function resolveMapleDiscordRoleIds(
       minecraftLinkedRoleId: minecraftLinkedRoleId ?? discoveredMinecraftRoleId,
       maplePlusRoleId: maplePlusRoleId ?? discoveredMaplePlusRoleId,
     };
-  } catch {
+  } catch (err) {
+    console.warn(
+      `[Maple Discord] Error listing guild roles for ${config.discord.guildId}: ${
+        err instanceof Error ? err.message : 'unknown error'
+      }`,
+    );
     return {discordLinkedRoleId, minecraftLinkedRoleId, maplePlusRoleId};
   }
 }
@@ -437,6 +447,7 @@ export async function setDiscordGuildMemberRole(
     action: 'add' | 'remove';
   },
   fetchImpl: typeof fetch = fetch,
+  options: {timeoutMs?: number} = {},
 ): Promise<{ok: true} | {ok: false; reason: string}> {
   if (!config.discord.botToken || !config.discord.guildId) {
     return {ok: false, reason: 'Discord bot token or guild ID is not configured.'};
@@ -457,7 +468,7 @@ export async function setDiscordGuildMemberRole(
       headers: {
         Authorization: `Bot ${config.discord.botToken}`,
       },
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(options.timeoutMs ?? 8000),
     });
 
     if (res.status === 200 || res.status === 204 || (params.action === 'remove' && res.status === 404)) {
@@ -473,10 +484,13 @@ export async function setDiscordGuildMemberRole(
       ok: false,
       reason: `Discord role ${params.action} failed (${message}).`,
     };
-  } catch {
+  } catch (err) {
+    const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
     return {
       ok: false,
-      reason: `Could not reach Discord API to ${params.action} role.`,
+      reason: isTimeout
+        ? `Discord API timed out while trying to ${params.action} role.`
+        : `Could not reach Discord API to ${params.action} role.`,
     };
   }
 }
@@ -545,9 +559,16 @@ export async function syncMapleDiscordRoles(
   db: MapleDatabase,
   config: ServerConfig,
   userId: string,
-  options: {fetchImpl?: typeof fetch} = {},
+  options: {fetchImpl?: typeof fetch; timeoutMs?: number} = {},
 ): Promise<DiscordRoleSyncOutcome> {
   const fetchImpl = options.fetchImpl ?? fetch;
+  const deadlineAt =
+    typeof options.timeoutMs === 'number' && options.timeoutMs > 0
+      ? Date.now() + options.timeoutMs
+      : null;
+  const getRemainingTimeoutMs = (): number | undefined =>
+    deadlineAt !== null ? Math.max(1, deadlineAt - Date.now()) : undefined;
+  const isBudgetExhausted = (): boolean => deadlineAt !== null && deadlineAt - Date.now() <= 50;
   const outcome: DiscordRoleSyncOutcome = {
     attempted: false,
     discordLinkedAssigned: false,
@@ -557,6 +578,9 @@ export async function syncMapleDiscordRoles(
   };
 
   if (!config.discord.botToken || !config.discord.guildId) {
+    console.warn(
+      '[Maple Discord] Skipping role sync: DISCORD_BOT_TOKEN or DISCORD_GUILD_ID is not configured.',
+    );
     return outcome;
   }
 
@@ -573,7 +597,13 @@ export async function syncMapleDiscordRoles(
 
   let isMember = toBoolFlag(discordLink.guild_member_verified);
   if (!isMember) {
-    const liveStatus = await checkDiscordGuildMember(config, discordLink.discord_user_id, fetchImpl);
+    if (isBudgetExhausted()) {
+      outcome.errors.push('Discord API timed out before checking server membership.');
+      return outcome;
+    }
+    const liveStatus = await checkDiscordGuildMember(config, discordLink.discord_user_id, fetchImpl, {
+      timeoutMs: getRemainingTimeoutMs(),
+    });
     if (liveStatus === 'member') {
       isMember = true;
       const nowIso = new Date().toISOString();
@@ -618,90 +648,114 @@ export async function syncMapleDiscordRoles(
     );
   }
 
-  const roleIds = await resolveMapleDiscordRoleIds(config, fetchImpl);
+  const needsRoleLookup = !(
+    config.discord.discordLinkedRoleId &&
+    config.discord.minecraftLinkedRoleId &&
+    config.discord.maplePlusRoleId
+  );
+  if (needsRoleLookup && isBudgetExhausted()) {
+    outcome.errors.push('Discord API timed out while fetching server roles.');
+    return outcome;
+  }
+
+  const roleIds = await resolveMapleDiscordRoleIds(config, fetchImpl, {
+    timeoutMs: getRemainingTimeoutMs(),
+  });
   outcome.attempted = Boolean(
     roleIds.discordLinkedRoleId || roleIds.minecraftLinkedRoleId || roleIds.maplePlusRoleId,
   );
+  if (!outcome.attempted) {
+    if (isBudgetExhausted()) {
+      outcome.errors.push('Discord API timed out while fetching server roles.');
+      return outcome;
+    }
+    console.warn(
+      `[Maple Discord] No matching roles found in guild ${config.discord.guildId}. Create roles named "Discord Linked", "Minecraft Linked", and "Maple+" or set DISCORD_LINKED_ROLE_ID / DISCORD_MINECRAFT_LINKED_ROLE_ID / DISCORD_MAPLE_PLUS_ROLE_ID.`,
+    );
+    return outcome;
+  }
+
+  if (isBudgetExhausted()) {
+    outcome.errors.push('Discord API timed out before assigning server roles.');
+    return outcome;
+  }
+
+  const roleAssignTimeoutMs = getRemainingTimeoutMs();
+  const tasks: Promise<void>[] = [];
 
   if (roleIds.discordLinkedRoleId) {
-    const res = await setDiscordGuildMemberRole(
-      config,
-      {
-        discordUserId: discordLink.discord_user_id,
-        roleId: roleIds.discordLinkedRoleId,
-        action: 'add',
-      },
-      fetchImpl,
+    tasks.push(
+      setDiscordGuildMemberRole(
+        config,
+        {
+          discordUserId: discordLink.discord_user_id,
+          roleId: roleIds.discordLinkedRoleId,
+          action: 'add',
+        },
+        fetchImpl,
+        {timeoutMs: roleAssignTimeoutMs},
+      ).then((res) => {
+        if (res.ok) {
+          outcome.discordLinkedAssigned = true;
+        } else {
+          outcome.errors.push(res.reason);
+        }
+      }),
     );
-    if (res.ok) {
-      outcome.discordLinkedAssigned = true;
-    } else {
-      outcome.errors.push(res.reason);
-    }
   }
 
   if (roleIds.minecraftLinkedRoleId) {
-    if (minecraftOwnershipVerified) {
-      const res = await setDiscordGuildMemberRole(
+    tasks.push(
+      setDiscordGuildMemberRole(
         config,
         {
           discordUserId: discordLink.discord_user_id,
           roleId: roleIds.minecraftLinkedRoleId,
-          action: 'add',
+          action: minecraftOwnershipVerified ? 'add' : 'remove',
         },
         fetchImpl,
-      );
-      if (res.ok) {
-        outcome.minecraftLinkedAssigned = true;
-      } else {
-        outcome.errors.push(res.reason);
-      }
-    } else {
-      const res = await setDiscordGuildMemberRole(
-        config,
-        {
-          discordUserId: discordLink.discord_user_id,
-          roleId: roleIds.minecraftLinkedRoleId,
-          action: 'remove',
-        },
-        fetchImpl,
-      );
-      if (!res.ok) {
-        outcome.errors.push(res.reason);
-      }
-    }
+        {timeoutMs: roleAssignTimeoutMs},
+      ).then((res) => {
+        if (res.ok) {
+          if (minecraftOwnershipVerified) {
+            outcome.minecraftLinkedAssigned = true;
+          }
+        } else {
+          outcome.errors.push(res.reason);
+        }
+      }),
+    );
   }
 
   if (roleIds.maplePlusRoleId) {
-    if (maplePlusActive) {
-      const res = await setDiscordGuildMemberRole(
+    tasks.push(
+      setDiscordGuildMemberRole(
         config,
         {
           discordUserId: discordLink.discord_user_id,
           roleId: roleIds.maplePlusRoleId,
-          action: 'add',
+          action: maplePlusActive ? 'add' : 'remove',
         },
         fetchImpl,
-      );
-      if (res.ok) {
-        outcome.maplePlusAssigned = true;
-      } else {
-        outcome.errors.push(res.reason);
-      }
-    } else {
-      const res = await setDiscordGuildMemberRole(
-        config,
-        {
-          discordUserId: discordLink.discord_user_id,
-          roleId: roleIds.maplePlusRoleId,
-          action: 'remove',
-        },
-        fetchImpl,
-      );
-      if (!res.ok) {
-        outcome.errors.push(res.reason);
-      }
-    }
+        {timeoutMs: roleAssignTimeoutMs},
+      ).then((res) => {
+        if (res.ok) {
+          if (maplePlusActive) {
+            outcome.maplePlusAssigned = true;
+          }
+        } else {
+          outcome.errors.push(res.reason);
+        }
+      }),
+    );
+  }
+
+  await Promise.all(tasks);
+
+  if (outcome.errors.length > 0) {
+    console.warn(
+      `[Maple Discord] Role sync errors for guild ${config.discord.guildId} user ${discordLink.discord_user_id}: ${outcome.errors.join(' | ')}`,
+    );
   }
 
   return outcome;

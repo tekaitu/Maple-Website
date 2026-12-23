@@ -2186,12 +2186,11 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       assert.equal(conflictLinkRes.status, 200);
       assert.match(conflictLinkRes.text, /different Discord account linked/i);
 
-      // Slow Discord role sync does not exceed Discord's 3-second interaction deadline
+      // Slow Discord role sync aborts cleanly via timeoutMs without exceeding Discord's 3s deadline
       const timeoutCodeRes = await apiFetch(u, secondJar, '/api/v1/discord/link-code', {method: 'POST'});
       assert.equal(timeoutCodeRes.status, 200);
       const timeoutCode = timeoutCodeRes.json.code as string;
       const slowStart = Date.now();
-      let resolveSlowFetch: (() => void) | undefined;
       const slowRes = await handleDiscordInteraction({
         config: {
           ...botCfg,
@@ -2210,17 +2209,89 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
             options: [{name: 'code', type: 3, value: timeoutCode}],
           },
         },
-        fetchImpl: (() =>
-          new Promise<Response>((resolve) => {
-            resolveSlowFetch = () => resolve(new Response(null, {status: 204}));
+        fetchImpl: ((_input: string | URL | Request, init?: RequestInit) =>
+          new Promise<Response>((resolve, reject) => {
+            const onAbort = () => {
+              const abortErr = new Error('The operation was aborted.');
+              abortErr.name = 'AbortError';
+              reject(abortErr);
+            };
+            if (init?.signal?.aborted) {
+              onAbort();
+              return;
+            }
+            init?.signal?.addEventListener('abort', onAbort, {once: true});
+            const tmr = setTimeout(() => resolve(new Response(null, {status: 204})), 5000);
+            init?.signal?.addEventListener('abort', () => clearTimeout(tmr), {once: true});
           })) as typeof fetch,
       });
       const slowElapsedMs = Date.now() - slowStart;
-      resolveSlowFetch?.();
       assert.equal(slowRes.status, 200);
       assert.ok(slowElapsedMs < 2500, `Expected interaction to respond within 2.5s, got ${slowElapsedMs}ms`);
       assert.match(JSON.stringify(slowRes.body), /Discord Account Linked/i);
-      assert.match(JSON.stringify(slowRes.body), /Roles are syncing now/i);
+      assert.match(JSON.stringify(slowRes.body), /Role Sync Warning/i);
+
+      // Awaited parallel role sync reports assigned role immediately on /link code
+      const roleSyncCodeRes = await apiFetch(u, secondJar, '/api/v1/discord/link-code', {method: 'POST'});
+      assert.equal(roleSyncCodeRes.status, 200);
+      const roleSyncCode = roleSyncCodeRes.json.code as string;
+      const roleCalls: string[] = [];
+      const roleSyncRes = await handleDiscordInteraction({
+        config: {
+          ...botCfg,
+          discord: {
+            ...botCfg.discord,
+            discordLinkedRoleId: 'role_dc_linked',
+            minecraftLinkedRoleId: 'role_mc_linked',
+          },
+        },
+        db: botDb,
+        payload: {
+          type: 2,
+          guild_id: botCfg.discord.guildId,
+          member: {user: otherDiscordUser},
+          data: {
+            name: 'link',
+            options: [{name: 'code', type: 3, value: roleSyncCode}],
+          },
+        },
+        fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
+          roleCalls.push(`${init?.method ?? 'GET'} ${String(input)}`);
+          return new Response(null, {status: 204});
+        }) as typeof fetch,
+      });
+      assert.equal(roleSyncRes.status, 200);
+      assert.match(JSON.stringify(roleSyncRes.body), /Roles Synced.*Discord Linked/i);
+      assert.ok(roleCalls.some((c) => c.startsWith('PUT ') && c.endsWith('/roles/role_dc_linked')));
+
+      // Missing matching roles surfaces clear guidance instead of silent no-op
+      const noRolesCodeRes = await apiFetch(u, secondJar, '/api/v1/discord/link-code', {method: 'POST'});
+      assert.equal(noRolesCodeRes.status, 200);
+      const noRolesCode = noRolesCodeRes.json.code as string;
+      const noRolesRes = await handleDiscordInteraction({
+        config: {
+          ...botCfg,
+          discord: {
+            ...botCfg.discord,
+            discordLinkedRoleId: null,
+            minecraftLinkedRoleId: null,
+            maplePlusRoleId: null,
+          },
+        },
+        db: botDb,
+        payload: {
+          type: 2,
+          guild_id: botCfg.discord.guildId,
+          member: {user: otherDiscordUser},
+          data: {
+            name: 'link',
+            options: [{name: 'code', type: 3, value: noRolesCode}],
+          },
+        },
+        fetchImpl: (async () => new Response(JSON.stringify([]), {status: 200})) as typeof fetch,
+      });
+      assert.equal(noRolesRes.status, 200);
+      assert.match(JSON.stringify(noRolesRes.body), /No matching Discord roles found/i);
 
       // Confirm DB reflects the linked Discord identity for OtherPlayer
       const linkedOther = await botDb.queryOne<{discord_user_id: string}>(

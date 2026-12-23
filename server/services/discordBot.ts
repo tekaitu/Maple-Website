@@ -462,23 +462,10 @@ export async function handleDiscordInteraction(deps: {
         });
       }
 
-      const ROLE_SYNC_TIMEOUT_MS = 1500;
-      const syncPromise = syncMapleDiscordRoles(db, config, result.userId, {
+      const roleOutcome = await syncMapleDiscordRoles(db, config, result.userId, {
         fetchImpl,
+        timeoutMs: 1500,
       }).catch(() => null);
-      let syncTimer: ReturnType<typeof setTimeout> | undefined;
-      let roleSyncTimedOut = false;
-      const roleOutcome = await Promise.race([
-        syncPromise,
-        new Promise<null>((resolve) => {
-          syncTimer = setTimeout(() => {
-            roleSyncTimedOut = true;
-            resolve(null);
-          }, ROLE_SYNC_TIMEOUT_MS);
-        }),
-      ]).finally(() => {
-        if (syncTimer) clearTimeout(syncTimer);
-      });
 
       const syncedRoles: string[] = [];
       if (roleOutcome?.discordLinkedAssigned) syncedRoles.push('Discord Linked');
@@ -487,12 +474,16 @@ export async function handleDiscordInteraction(deps: {
 
       const roleLine =
         syncedRoles.length > 0
-          ? `• **Roles Synced:** ${syncedRoles.join(', ')}`
-          : roleSyncTimedOut
-            ? '• **Server Status:** Linked! Roles are syncing now (run `/verify` if they do not appear shortly).'
-            : result.guildMemberVerified
-              ? '• **Server Status:** Verified Member'
-              : '• **Server Status:** Run `/verify` inside the official Maple server to sync roles';
+          ? roleOutcome?.errors.length
+            ? `• **Roles Synced:** ${syncedRoles.join(', ')}\n• **Role Sync Warning:** ${roleOutcome.errors[0]}`
+            : `• **Roles Synced:** ${syncedRoles.join(', ')}`
+          : roleOutcome?.errors.length
+            ? `• **Role Sync Warning:** ${roleOutcome.errors[0]} Make sure the bot has **Manage Roles** above the target roles.`
+            : result.guildMemberVerified && roleOutcome && !roleOutcome.attempted
+              ? '• **Role Sync:** Linked! No matching Discord roles found yet (create roles named **Discord Linked**, **Minecraft Linked**, **Maple+** or configure role IDs, then run `/verify`).'
+              : result.guildMemberVerified
+                ? '• **Server Status:** Verified Member'
+                : '• **Server Status:** Run `/verify` inside the official Maple server to sync roles';
 
       return ephemeralMessage({
         title: 'Discord Account Linked',
@@ -738,9 +729,14 @@ export async function handleDiscordInteraction(deps: {
       });
     }
 
-    if (liveGuildCheck === true && !snapshot.guildMemberVerified) {
-      await markDiscordGuildMemberVerified(db, invoker.discordUserId);
-      await syncMapleDiscordRoles(db, config, snapshot.userId, {fetchImpl}).catch(() => null);
+    if (liveGuildCheck === true) {
+      if (!snapshot.guildMemberVerified) {
+        await markDiscordGuildMemberVerified(db, invoker.discordUserId);
+      }
+      await syncMapleDiscordRoles(db, config, snapshot.userId, {
+        fetchImpl,
+        timeoutMs: 1500,
+      }).catch(() => null);
       snapshot = (await getDiscordLinkedAccountSnapshot(db, invoker.discordUserId)) ?? snapshot;
     }
 
