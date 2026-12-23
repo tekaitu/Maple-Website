@@ -66,6 +66,8 @@ function loadInitialCollapsed(): boolean {
 
 interface ScrollState {
   activeNavHash: string;
+  activeNavIndex: number;
+  sectionProgress: number;
   currentSectionLabel: string;
   scrollProgress: number;
   isPastHero: boolean;
@@ -74,6 +76,8 @@ interface ScrollState {
 function useHomepageScrollSpy(): ScrollState {
   const [state, setState] = useState<ScrollState>({
     activeNavHash: '',
+    activeNavIndex: -1,
+    sectionProgress: 0,
     currentSectionLabel: 'Home',
     scrollProgress: 0,
     isPastHero: false,
@@ -112,21 +116,42 @@ function useHomepageScrollSpy(): ScrollState {
         }
       }
 
-      // Determine active link among the 5 primary navigation items sorted by real DOM order.
-      const navElements = HOMEPAGE_SECTIONS.map((item) => {
+      // Compute exact section-synced progress (0 at row 01 center .. 1 at last row center).
+      const navElements = HOMEPAGE_SECTIONS.map((item, idx) => {
         const el = document.getElementById(item.hash.slice(1));
-        return el ? {hash: item.hash, top: el.getBoundingClientRect().top + scrollY} : null;
+        return el
+          ? {idx, hash: item.hash, top: el.getBoundingClientRect().top + scrollY}
+          : null;
       })
-        .filter((item): item is {hash: `#${string}`; top: number} => item !== null)
+        .filter((item): item is {idx: number; hash: `#${string}`; top: number} => item !== null)
         .sort((a, b) => a.top - b.top);
 
       let activeNavHash = '';
-      if (nearBottom && navElements.length > 0) {
-        activeNavHash = navElements[navElements.length - 1].hash;
-      } else {
-        for (const navEl of navElements) {
-          if (navEl.top <= focusLine) {
-            activeNavHash = navEl.hash;
+      let activeNavIndex = -1;
+      let sectionProgress = 0;
+
+      if (navElements.length > 0) {
+        const lastSlot = Math.max(1, navElements.length - 1);
+        if (nearBottom || focusLine >= navElements[navElements.length - 1].top) {
+          activeNavHash = navElements[navElements.length - 1].hash;
+          activeNavIndex = navElements[navElements.length - 1].idx;
+          sectionProgress = 1;
+        } else if (focusLine < navElements[0].top) {
+          activeNavHash = '';
+          activeNavIndex = -1;
+          sectionProgress = 0;
+        } else {
+          for (let i = 0; i < navElements.length - 1; i += 1) {
+            const cur = navElements[i];
+            const next = navElements[i + 1];
+            if (focusLine >= cur.top && focusLine < next.top) {
+              const span = Math.max(1, next.top - cur.top);
+              const t = Math.min(1, Math.max(0, (focusLine - cur.top) / span));
+              activeNavHash = cur.hash;
+              activeNavIndex = cur.idx;
+              sectionProgress = Math.min(1, Math.max(0, (i + t) / lastSlot));
+              break;
+            }
           }
         }
       }
@@ -138,13 +163,22 @@ function useHomepageScrollSpy(): ScrollState {
       setState((prev) => {
         if (
           prev.activeNavHash === activeNavHash &&
+          prev.activeNavIndex === activeNavIndex &&
+          Math.abs(prev.sectionProgress - sectionProgress) < 0.002 &&
           prev.currentSectionLabel === currentSectionLabel &&
           Math.abs(prev.scrollProgress - scrollProgress) < 0.002 &&
           prev.isPastHero === isPastHero
         ) {
           return prev;
         }
-        return {activeNavHash, currentSectionLabel, scrollProgress, isPastHero};
+        return {
+          activeNavHash,
+          activeNavIndex,
+          sectionProgress,
+          currentSectionLabel,
+          scrollProgress,
+          isPastHero,
+        };
       });
     };
 
@@ -175,7 +209,14 @@ interface HomepageSectionsNavProps {
 
 export function HomepageSectionsNav({variant = 'floating'}: HomepageSectionsNavProps) {
   const {navigate} = usePlatform();
-  const {activeNavHash, currentSectionLabel, scrollProgress, isPastHero} = useHomepageScrollSpy();
+  const {
+    activeNavHash,
+    activeNavIndex,
+    sectionProgress,
+    currentSectionLabel,
+    scrollProgress,
+    isPastHero,
+  } = useHomepageScrollSpy();
   const [isCollapsed, setIsCollapsed] = useState<boolean>(loadInitialCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -321,18 +362,7 @@ export function HomepageSectionsNav({variant = 'floating'}: HomepageSectionsNavP
       >
 
         {isCollapsed ? (
-          <div className="relative flex flex-col items-center gap-2 py-2">
-            {/* Subtle vertical spine + live scroll progress fill */}
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute top-11 bottom-3 left-1/2 w-px -translate-x-1/2 bg-gradient-to-b from-slate-900/12 via-slate-900/15 to-transparent dark:from-white/12 dark:via-white/14"
-            />
-            <span
-              aria-hidden="true"
-              style={{transform: `scaleY(${scrollProgress})`}}
-              className="pointer-events-none absolute top-11 bottom-3 left-1/2 w-[2px] origin-top -translate-x-1/2 rounded-full bg-[#E25303] dark:bg-[#F09A5A]"
-            />
-
+          <div className="relative flex flex-col items-center gap-3 py-2">
             <button
               type="button"
               onClick={toggleCollapsed}
@@ -350,12 +380,24 @@ export function HomepageSectionsNav({variant = 'floating'}: HomepageSectionsNavP
               </span>
             </button>
 
-            <ol className="relative flex flex-col items-center gap-1 pt-2">
+            <ol className="relative flex flex-col items-center gap-2">
+              {/* Vertical track synced strictly between center of row 01 and center of last row */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-4 bottom-4 left-1/2 w-px -translate-x-1/2 bg-slate-900/14 dark:bg-white/14"
+              />
+              <span
+                aria-hidden="true"
+                style={{transform: `scaleY(${sectionProgress})`}}
+                className="pointer-events-none absolute top-4 bottom-4 left-1/2 w-[2px] origin-top -translate-x-1/2 rounded-full bg-[#E25303] transition-transform duration-150 ease-out dark:bg-[#F09A5A]"
+              />
+
               {HOMEPAGE_SECTIONS.map((item, idx) => {
                 const indexLabel = String(idx + 1).padStart(2, '0');
                 const isActive = activeNavHash === item.hash;
+                const isReached = activeNavIndex >= idx;
                 return (
-                  <li key={item.hash}>
+                  <li key={item.hash} className="relative z-10">
                     <a
                       href={`/${item.hash}`}
                       onClick={(event) => handleSectionClick(event, item.hash)}
@@ -363,8 +405,10 @@ export function HomepageSectionsNav({variant = 'floating'}: HomepageSectionsNavP
                       aria-label={item.label}
                       className={`group relative flex h-8 w-8 items-center justify-center rounded-full font-mono text-[10px] font-bold tabular-nums transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303] ${
                         isActive
-                          ? 'bg-[#FFF3EC] text-[#E25303] ring-1 ring-[#E25303]/45 dark:bg-[#1F1713] dark:text-[#F09A5A] dark:ring-[#F09A5A]/45'
-                          : 'text-slate-600/75 hover:bg-white/75 hover:text-[#E25303] dark:text-[#9A948E] dark:hover:bg-white/10 dark:hover:text-[#F09A5A]'
+                          ? 'bg-[#FFF3EC] text-[#E25303] ring-1 ring-[#E25303]/55 dark:bg-[#1F1713] dark:text-[#F09A5A] dark:ring-[#F09A5A]/55'
+                          : isReached
+                            ? 'bg-[#FFF8F4] text-[#E25303]/85 ring-1 ring-[#E25303]/25 hover:ring-[#E25303]/55 dark:bg-[#121215] dark:text-[#F09A5A]/85 dark:ring-[#F09A5A]/25'
+                            : 'bg-[#FFF8F4]/90 text-slate-600/75 ring-1 ring-slate-900/10 hover:text-[#E25303] hover:ring-[#E25303]/40 dark:bg-[#121215]/90 dark:text-[#9A948E] dark:ring-white/10 dark:hover:text-[#F09A5A]'
                       }`}
                     >
                       {indexLabel}
@@ -381,20 +425,8 @@ export function HomepageSectionsNav({variant = 'floating'}: HomepageSectionsNavP
             </ol>
           </div>
         ) : (
-          <nav aria-label="Homepage sections" className="relative pl-5">
-            {/* Background spine line dissolving into canvas */}
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute top-0 bottom-0 left-0 w-px bg-gradient-to-b from-transparent via-slate-900/15 to-transparent dark:via-white/15"
-            />
-            {/* Live scroll progress line along the spine */}
-            <span
-              aria-hidden="true"
-              style={{transform: `scaleY(${scrollProgress})`}}
-              className="pointer-events-none absolute top-0 bottom-0 left-0 w-[2px] origin-top rounded-full bg-gradient-to-b from-[#E25303]/65 via-[#E25303] to-[#F09A5A] dark:from-[#E25303]/70 dark:to-[#F09A5A]"
-            />
-
-            <div className="mb-3 flex items-center justify-between gap-2 pr-1">
+          <nav aria-label="Homepage sections" className="relative pl-1">
+            <div className="mb-2.5 flex items-center justify-between gap-2 pl-4 pr-1">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span
@@ -405,7 +437,7 @@ export function HomepageSectionsNav({variant = 'floating'}: HomepageSectionsNavP
                     On this page
                   </span>
                 </div>
-                <p className="mt-1 truncate pl-5 text-[11px] font-medium text-slate-700/80 dark:text-[#BEB8B2]">
+                <p className="mt-0.5 truncate pl-5 text-[11px] font-medium text-slate-700/80 dark:text-[#BEB8B2]">
                   {currentSectionLabel}{' '}
                   <span className="font-mono text-[10px] tabular-nums text-[#E25303]/85 dark:text-[#F09A5A]/85">
                     · {progressPct}%
@@ -425,41 +457,58 @@ export function HomepageSectionsNav({variant = 'floating'}: HomepageSectionsNavP
               </button>
             </div>
 
-            <ol className="flex flex-col">
+            <ol className="relative flex flex-col">
+              {/* Background timeline track connecting exact center of row 01 to center of last row */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-[22px] bottom-[22px] left-[5px] w-px -translate-x-1/2 bg-slate-900/14 dark:bg-white/14"
+              />
+              {/* Synced progress fill moving seamlessly from row 01 dot to current scroll position */}
+              <span
+                aria-hidden="true"
+                style={{transform: `scaleY(${sectionProgress})`}}
+                className="pointer-events-none absolute top-[22px] bottom-[22px] left-[5px] w-[2px] origin-top -translate-x-1/2 rounded-full bg-gradient-to-b from-[#E25303]/80 via-[#E25303] to-[#F09A5A] transition-transform duration-150 ease-out"
+              />
+
               {HOMEPAGE_SECTIONS.map((item, idx) => {
                 const Icon = item.icon;
                 const indexLabel = String(idx + 1).padStart(2, '0');
                 const isActive = activeNavHash === item.hash;
+                const isReached = activeNavIndex >= idx;
                 const isLast = idx === HOMEPAGE_SECTIONS.length - 1;
 
                 return (
-                  <li key={item.hash} className="relative">
+                  <li key={item.hash} className="relative h-11">
                     <a
                       href={`/${item.hash}`}
                       onClick={(event) => handleSectionClick(event, item.hash)}
                       aria-current={isActive ? 'location' : undefined}
-                      className="group relative -ml-5 flex items-center justify-between gap-2.5 py-2.5 pl-5 pr-2 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303] focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
+                      className="group relative flex h-full items-center justify-between gap-2.5 pl-5 pr-2 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303] focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
                     >
+                      {/* Soft horizontal ambient tint on hover/active */}
                       <span
                         aria-hidden="true"
-                        className={`pointer-events-none absolute inset-y-0 right-0 left-0 bg-gradient-to-r from-[#E25303]/[0.1] via-[#E25303]/[0.03] to-transparent transition-opacity duration-200 dark:from-[#E25303]/[0.18] dark:via-[#E25303]/[0.05] ${
+                        className={`pointer-events-none absolute inset-y-0 right-0 left-[5px] bg-gradient-to-r from-[#E25303]/[0.09] via-[#E25303]/[0.03] to-transparent transition-opacity duration-200 dark:from-[#E25303]/[0.16] dark:via-[#E25303]/[0.05] ${
                           isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
                         }`}
                       />
 
+                      {/* Section node dot anchored directly on the timeline spine */}
                       <span
                         aria-hidden="true"
-                        className={`pointer-events-none absolute top-2 bottom-2 left-0 w-[2px] rounded-full bg-[#E25303] transition-all duration-200 dark:bg-[#F09A5A] ${
+                        className={`pointer-events-none absolute top-1/2 left-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full transition-all duration-200 ${
                           isActive
-                            ? 'scale-y-100 opacity-100'
-                            : 'scale-y-50 opacity-0 group-hover:scale-y-100 group-hover:opacity-100'
+                            ? 'h-2.5 w-2.5 bg-[#E25303] ring-4 ring-[#E25303]/20 dark:bg-[#F09A5A] dark:ring-[#F09A5A]/22'
+                            : isReached
+                              ? 'h-2 w-2 bg-[#E25303]/85 dark:bg-[#F09A5A]/85'
+                              : 'h-1.5 w-1.5 bg-slate-300 group-hover:h-2 group-hover:w-2 group-hover:bg-[#E25303] dark:bg-white/25 dark:group-hover:bg-[#F09A5A]'
                         }`}
                       />
 
                       <div className="relative flex min-w-0 items-center gap-2.5 transition-transform duration-200 group-hover:translate-x-1">
                         <span
                           className={`font-mono text-xs font-bold tabular-nums transition-colors duration-200 ${
-                            isActive
+                            isActive || isReached
                               ? 'text-[#E25303] dark:text-[#F09A5A]'
                               : 'text-slate-900/25 group-hover:text-[#E25303] dark:text-white/22 dark:group-hover:text-[#F09A5A]'
                           }`}
@@ -500,7 +549,7 @@ export function HomepageSectionsNav({variant = 'floating'}: HomepageSectionsNavP
                     {!isLast && (
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none block h-px w-full bg-gradient-to-r from-slate-900/10 via-slate-900/[0.04] to-transparent dark:from-white/10 dark:via-white/[0.04]"
+                        className="pointer-events-none absolute right-0 bottom-0 left-5 h-px bg-gradient-to-r from-slate-900/10 via-slate-900/[0.04] to-transparent dark:from-white/10 dark:via-white/[0.04]"
                       />
                     )}
                   </li>
