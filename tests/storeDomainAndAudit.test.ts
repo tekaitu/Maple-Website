@@ -660,20 +660,34 @@ test('old main-site /store routes permanently redirect to store.mapleclient.net 
   assert.ok(Array.isArray(vercelCfg.redirects) && vercelCfg.redirects.length > 0);
   for (const rule of vercelCfg.redirects) {
     assert.equal(rule.permanent, true, `Redirect rule for ${rule.source} must be permanent`);
+    const expectedOrigin =
+      rule.source.startsWith('/panel') ||
+      rule.source.startsWith('/staff') ||
+      rule.source.startsWith('/admin')
+        ? 'https://panel.mapleclient.net/'
+        : rule.source.startsWith('/support')
+          ? 'https://support.mapleclient.net/'
+          : 'https://store.mapleclient.net/';
     assert.ok(
-      rule.destination.startsWith('https://store.mapleclient.net/'),
-      `Redirect destination must target store.mapleclient.net: ${rule.destination}`,
+      rule.destination.startsWith(expectedOrigin),
+      `Redirect destination must target ${expectedOrigin}: ${rule.destination}`,
     );
     const hostCond = rule.has?.find((h) => h.type === 'host');
     assert.ok(hostCond && hostCond.value, `Redirect rule for ${rule.source} must be host-scoped`);
     const re = new RegExp(`^${hostCond.value}$`);
     assert.equal(re.test('mapleclient.net'), true);
     assert.equal(re.test('www.mapleclient.net'), true);
-    assert.equal(
-      re.test('store.mapleclient.net'),
-      false,
-      `Redirect rule for ${rule.source} must never match store.mapleclient.net`,
-    );
+    for (const subdomain of [
+      'store.mapleclient.net',
+      'panel.mapleclient.net',
+      'support.mapleclient.net',
+    ]) {
+      assert.equal(
+        re.test(subdomain),
+        false,
+        `Redirect rule for ${rule.source} must never match ${subdomain}`,
+      );
+    }
   }
 });
 

@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
+import {getSupportAccountSignInUrl} from '../../lib/surface';
 import type {
   PublicSupportConfig,
   SupportKbArticleSummaryDto,
@@ -21,7 +22,7 @@ interface HelpCenterHomeProps {
 }
 
 export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
-  const {account, navigate, navigateSupport} = usePlatform();
+  const {account, navigateSupport} = usePlatform();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedKbCategory, setSelectedKbCategory] = useState<string>('');
   const [kbCategories, setKbCategories] = useState<SupportKbCategoryDto[]>([]);
@@ -135,7 +136,7 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
               onClick={() =>
                 account
                   ? navigateSupport('requests')
-                  : navigate('account', 'overview', '', '?returnTo=/support/requests')
+                  : window.location.assign(getSupportAccountSignInUrl('/requests'))
               }
               className="inline-flex items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition-colors hover:border-[#E25303]/45 hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#202024] dark:text-[#F5F3F1] dark:hover:border-[#E47735]/50 dark:hover:text-[#F09A5A]"
             >

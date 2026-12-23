@@ -2,7 +2,11 @@ import {MouseEvent as ReactMouseEvent} from 'react';
 import {ExternalLinkType, siteConfig} from '../config/site';
 import {useAccessibility} from '../context/AccessibilityContext';
 import {usePlatform} from '../context/PlatformContext';
-import {getStoreAbsoluteUrl} from '../lib/surface';
+import {
+  getPanelAbsoluteUrl,
+  getStoreAbsoluteUrl,
+  getSupportAbsoluteUrl,
+} from '../lib/surface';
 import {AccessibilityPersonIcon} from './AccessibilityWidget';
 import {ActionLink} from './ActionLink';
 import {MapleLogo} from './CirrusLogo';
@@ -68,11 +72,7 @@ export function Footer({onExternalAction}: FooterProps) {
               Store
             </a>
             <a
-              href="/support"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate('support');
-              }}
+              href={getSupportAbsoluteUrl('/')}
               className="transition-colors hover:text-[#E25303] dark:hover:text-[#F5F3F1]"
             >
               Support
@@ -89,11 +89,7 @@ export function Footer({onExternalAction}: FooterProps) {
             </a>
             {isStaff && (
               <a
-                href="/staff"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigate('staff');
-                }}
+                href={getPanelAbsoluteUrl('/')}
                 className="transition-colors hover:text-[#E25303] dark:hover:text-[#F5F3F1]"
               >
                 Panel

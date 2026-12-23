@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import {FormEvent, useCallback, useEffect, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
+import {getSupportAccountSignInUrl} from '../../lib/surface';
 import type {
   SupportAgentIconDto,
   SupportAgentWithStatsDto,
@@ -233,7 +234,7 @@ export function SupportAdminPanel({
 }: {
   onConfigChanged?: () => void;
 } = {}) {
-  const {account, isLoadingAuth, supportAccess, navigate, navigateSupport} = usePlatform();
+  const {account, isLoadingAuth, supportAccess, navigateSupport} = usePlatform();
   const [tab, setTab] = useState<AdminTab>('overview');
   const [data, setData] = useState<AdminBootstrapPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -485,7 +486,7 @@ export function SupportAdminPanel({
         </h1>
         <button
           type="button"
-          onClick={() => navigate('account', 'overview', '', '?returnTo=/support/admin')}
+          onClick={() => window.location.assign(getSupportAccountSignInUrl('/admin'))}
           className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#C65A24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F3518]"
         >
           <span>Sign In</span>

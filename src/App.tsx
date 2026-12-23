@@ -1,7 +1,11 @@
 import {MotionConfig} from 'motion/react';
 import {useCallback, useEffect, useState} from 'react';
 import type {StoreCategorySlug} from '../shared/storeSurface';
-import {resolveOldStoreRedirectUrl} from '../shared/storeSurface';
+import {
+  resolveOldPanelRedirectUrl,
+  resolveOldStoreRedirectUrl,
+  resolveOldSupportRedirectUrl,
+} from '../shared/storeSurface';
 import {AccessibilityWidget} from './components/AccessibilityWidget';
 import {ActionNoticeModal} from './components/ActionNoticeModal';
 import {BackendActionModal} from './components/BackendActionModal';
@@ -9,18 +13,24 @@ import {Footer} from './components/Footer';
 import {MapleContextMenu} from './components/MapleContextMenu';
 import {MaplePlusModal} from './components/MaplePlusModal';
 import {Navbar} from './components/Navbar';
+import {PanelShell} from './components/panel/PanelShell';
 import {ScrollProgressBar} from './components/ScrollProgressBar';
 import type {StoreHeaderNavItem} from './components/store/StoreHeader';
 import {StoreShell} from './components/store/StoreShell';
+import {SupportShell} from './components/support/SupportShell';
 import {resolveLinkPreviewForPath} from './config/linkPreview';
 import {ExternalLinkType} from './config/site';
 import {AccessibilityProvider, useAccessibility} from './context/AccessibilityContext';
 import {PlatformProvider, usePlatform} from './context/PlatformContext';
 import {initSmoothWheelScrolling} from './lib/smoothScroll';
 import {
+  getConfiguredPanelBaseUrl,
   getConfiguredStoreBaseUrl,
+  getConfiguredSupportBaseUrl,
   getMainSiteAbsoluteUrl,
+  getPanelAbsoluteUrl,
   getStoreAbsoluteUrl,
+  getSupportAbsoluteUrl,
 } from './lib/surface';
 import {AccountPage} from './pages/AccountPage';
 import {HomePage} from './pages/HomePage';
@@ -44,7 +54,15 @@ function loadInitialTheme(): boolean {
 }
 
 function PlatformShell() {
-  const {route, isStoreSurface, navigate, navigateStore, account} = usePlatform();
+  const {
+    route,
+    isStoreSurface,
+    isPanelSurface,
+    isSupportSurface,
+    navigate,
+    navigateStore,
+    account,
+  } = usePlatform();
   const {settings} = useAccessibility();
   const [activeModalLink, setActiveModalLink] = useState<ExternalLinkType | null>(null);
   const [isDark, setIsDark] = useState<boolean>(loadInitialTheme);
@@ -76,9 +94,9 @@ function PlatformShell() {
   }, []);
 
   useEffect(() => {
-    if (isStoreSurface) return;
+    if (isStoreSurface || isPanelSurface || isSupportSurface) return;
     return initSmoothWheelScrolling();
-  }, [isStoreSurface]);
+  }, [isStoreSurface, isPanelSurface, isSupportSurface]);
 
   // Redirect non-Store platform paths (e.g., /support, /feedback, /auth) off the Store domain.
   useEffect(() => {
@@ -87,30 +105,95 @@ function PlatformShell() {
     window.location.replace(target);
   }, [isStoreSurface, route.storeBlocked]);
 
-  // Redirect legacy main-site /store and /shop routes to the dedicated Store domain.
+  // Redirect cross-domain paths off the dedicated Panel domain.
   useEffect(() => {
-    if (isStoreSurface || route.page !== 'store') return;
-    const target =
-      resolveOldStoreRedirectUrl(
-        window.location.pathname,
-        window.location.search,
-        getConfiguredStoreBaseUrl(),
-      ) ?? getStoreAbsoluteUrl('/');
-    window.location.replace(target);
-  }, [isStoreSurface, route.page]);
+    if (!isPanelSurface) return;
+    if (route.panelBlocked === 'redirect_main') {
+      window.location.replace(getMainSiteAbsoluteUrl(`${window.location.pathname}${window.location.search}`));
+    } else if (route.panelBlocked === 'redirect_store') {
+      const target =
+        resolveOldStoreRedirectUrl(window.location.pathname, window.location.search, getConfiguredStoreBaseUrl()) ??
+        getStoreAbsoluteUrl(window.location.pathname === '/shards' ? '/shards' : '/');
+      window.location.replace(target);
+    } else if (route.panelBlocked === 'redirect_support') {
+      const target =
+        resolveOldSupportRedirectUrl(window.location.pathname, window.location.search, getConfiguredSupportBaseUrl()) ??
+        getSupportAbsoluteUrl('/');
+      window.location.replace(target);
+    }
+  }, [isPanelSurface, route.panelBlocked]);
+
+  // Redirect cross-domain paths off the dedicated Support domain.
+  useEffect(() => {
+    if (!isSupportSurface) return;
+    if (route.supportBlocked === 'redirect_main') {
+      window.location.replace(getMainSiteAbsoluteUrl(`${window.location.pathname}${window.location.search}`));
+    } else if (route.supportBlocked === 'redirect_store') {
+      const target =
+        resolveOldStoreRedirectUrl(window.location.pathname, window.location.search, getConfiguredStoreBaseUrl()) ??
+        getStoreAbsoluteUrl(window.location.pathname === '/shards' ? '/shards' : '/');
+      window.location.replace(target);
+    } else if (route.supportBlocked === 'redirect_panel') {
+      window.location.replace(getPanelAbsoluteUrl('/'));
+    }
+  }, [isSupportSurface, route.supportBlocked]);
+
+  // Redirect legacy main-site /store, /shop, /panel, /staff, /admin, and /support routes to dedicated subdomains.
+  useEffect(() => {
+    if (isStoreSurface || isPanelSurface || isSupportSurface) return;
+    if (route.page === 'store') {
+      const target =
+        resolveOldStoreRedirectUrl(
+          window.location.pathname,
+          window.location.search,
+          getConfiguredStoreBaseUrl(),
+        ) ?? getStoreAbsoluteUrl('/');
+      window.location.replace(target);
+    } else if (route.page === 'staff') {
+      const target =
+        resolveOldPanelRedirectUrl(
+          window.location.pathname,
+          window.location.search,
+          getConfiguredPanelBaseUrl(),
+        ) ?? getPanelAbsoluteUrl('/');
+      window.location.replace(target);
+    } else if (route.page === 'support') {
+      const target =
+        resolveOldSupportRedirectUrl(
+          window.location.pathname,
+          window.location.search,
+          getConfiguredSupportBaseUrl(),
+        ) ?? getSupportAbsoluteUrl('/');
+      window.location.replace(target);
+    }
+  }, [isStoreSurface, isPanelSurface, isSupportSurface, route.page]);
 
   useEffect(() => {
-    const preview = resolveLinkPreviewForPath(window.location.pathname, {isStoreSurface});
-    const isDeniedStaffRoute = !isStoreSurface && route.page === 'staff' && !isStaff;
+    const preview = resolveLinkPreviewForPath(window.location.pathname, {
+      isStoreSurface,
+      isPanelSurface,
+      isSupportSurface,
+    });
+    const isDeniedStaffRoute =
+      (!isStoreSurface && !isSupportSurface && route.page === 'staff' && !isStaff) ||
+      (isPanelSurface && route.panelBlocked === 'not_found');
     const isBlockedStoreRoute = isStoreSurface && route.storeBlocked === 'not_found';
+    const isBlockedSupportRoute = isSupportSurface && route.supportBlocked === 'not_found';
     const title = isDeniedStaffRoute
-      ? 'Page Not Found — Maple Client'
+      ? `Page Not Found — ${isPanelSurface ? 'Maple Panel' : 'Maple Client'}`
       : isBlockedStoreRoute
         ? 'Page Not Found — Maple Store'
-        : preview.title;
-    const robots = isDeniedStaffRoute || isBlockedStoreRoute ? 'noindex, nofollow' : preview.robots;
+        : isBlockedSupportRoute
+          ? 'Page Not Found — Maple Support'
+          : preview.title;
+    const robots =
+      isDeniedStaffRoute || isBlockedStoreRoute || isBlockedSupportRoute
+        ? 'noindex, nofollow'
+        : preview.robots;
     const origin = window.location.origin;
-    const canonicalUrl = `${origin}${isDeniedStaffRoute || isBlockedStoreRoute ? '/' : preview.canonicalPath}`;
+    const canonicalUrl = `${origin}${
+      isDeniedStaffRoute || isBlockedStoreRoute || isBlockedSupportRoute ? '/' : preview.canonicalPath
+    }`;
     const imageUrl = `${origin}${preview.imagePath}`;
 
     document.title = title;
@@ -136,12 +219,16 @@ function PlatformShell() {
     setMetaContent('meta[name="twitter:image:alt"]', preview.imageAlt);
   }, [
     isStoreSurface,
+    isPanelSurface,
+    isSupportSurface,
     route.page,
     route.supportView,
     route.accountTab,
     route.storeCategory,
     route.storeItemSlug,
     route.storeBlocked,
+    route.panelBlocked,
+    route.supportBlocked,
     isStaff,
   ]);
 
@@ -167,6 +254,72 @@ function PlatformShell() {
             />
           )}
         </StoreShell>
+      </MotionConfig>
+    );
+  }
+
+  if (isPanelSurface) {
+    return (
+      <MotionConfig reducedMotion={settings.reducedMotion ? 'always' : 'user'}>
+        <PanelShell isDark={isDark} onToggleTheme={handleToggleTheme}>
+          {route.page === 'account' ? (
+            <AccountPage />
+          ) : route.panelBlocked === 'not_found' ? (
+            <section className="flex min-h-[60vh] flex-col items-center justify-center px-4 py-20 text-center">
+              <h1 className="font-display text-2xl font-bold text-slate-950 dark:text-white">
+                Page not found
+              </h1>
+              <p className="mt-2 max-w-md text-sm text-slate-600 dark:text-[#A5A09B]">
+                This route is not available on Maple Panel.
+              </p>
+              <a
+                href="/"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('staff');
+                }}
+                className="mt-5 inline-flex items-center rounded-xl bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#C74602]"
+              >
+                Back to Dashboard
+              </a>
+            </section>
+          ) : (
+            <StaffPage />
+          )}
+        </PanelShell>
+      </MotionConfig>
+    );
+  }
+
+  if (isSupportSurface) {
+    return (
+      <MotionConfig reducedMotion={settings.reducedMotion ? 'always' : 'user'}>
+        <SupportShell isDark={isDark} onToggleTheme={handleToggleTheme}>
+          {route.page === 'account' ? (
+            <AccountPage />
+          ) : route.supportBlocked === 'not_found' ? (
+            <section className="flex min-h-[60vh] flex-col items-center justify-center px-4 py-20 text-center">
+              <h1 className="font-display text-2xl font-bold text-slate-950 dark:text-white">
+                Page not found
+              </h1>
+              <p className="mt-2 max-w-md text-sm text-slate-600 dark:text-[#A5A09B]">
+                This route is not available on Maple Support.
+              </p>
+              <a
+                href="/"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('support');
+                }}
+                className="mt-5 inline-flex items-center rounded-xl bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#C74602]"
+              >
+                Back to Help Center
+              </a>
+            </section>
+          ) : (
+            <SupportPage />
+          )}
+        </SupportShell>
       </MotionConfig>
     );
   }
@@ -205,8 +358,38 @@ function PlatformShell() {
           {route.page === 'shards' && <ShardsPage />}
           {route.page === 'account' && <AccountPage />}
           {route.page === 'launcher_handoff' && <LauncherHandoffPage />}
-          {route.page === 'support' && <SupportPage />}
-          {route.page === 'staff' && <StaffPage />}
+          {route.page === 'support' && (
+            <section className="flex min-h-[60vh] flex-col items-center justify-center px-4 py-20 text-center">
+              <h1 className="font-display text-2xl font-bold text-slate-950 dark:text-white">
+                Redirecting to Maple Support…
+              </h1>
+              <p className="mt-2 max-w-md text-sm text-slate-600 dark:text-[#A5A09B]">
+                The Maple Support Center has moved to its dedicated domain.
+              </p>
+              <a
+                href={getSupportAbsoluteUrl('/')}
+                className="mt-5 inline-flex items-center rounded-xl bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#C74602]"
+              >
+                Open support.mapleclient.net
+              </a>
+            </section>
+          )}
+          {route.page === 'staff' && (
+            <section className="flex min-h-[60vh] flex-col items-center justify-center px-4 py-20 text-center">
+              <h1 className="font-display text-2xl font-bold text-slate-950 dark:text-white">
+                Redirecting to Maple Panel…
+              </h1>
+              <p className="mt-2 max-w-md text-sm text-slate-600 dark:text-[#A5A09B]">
+                The Maple Staff Panel has moved to its dedicated domain.
+              </p>
+              <a
+                href={getPanelAbsoluteUrl('/')}
+                className="mt-5 inline-flex items-center rounded-xl bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#C74602]"
+              >
+                Open panel.mapleclient.net
+              </a>
+            </section>
+          )}
           {route.page === 'uninstall_feedback' && <UninstallFeedbackPage />}
         </main>
 

@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {usePlatform} from '../context/PlatformContext';
-import {getStoreAbsoluteUrl} from '../lib/surface';
+import {getStoreAbsoluteUrl, getSupportAbsoluteUrl} from '../lib/surface';
 import {announceOverlayOpen} from '../lib/overlayCoordination';
 import {
   calculateDiscountedUsd,
@@ -400,11 +400,7 @@ export function ShardsModal() {
             type="button"
             onClick={() => {
               closeShardsModal();
-              if (!account) {
-                navigate('account', 'overview', '', '?returnTo=/support');
-              } else {
-                navigate('support');
-              }
+              window.location.assign(getSupportAbsoluteUrl('/'));
             }}
             className="inline-flex items-center gap-1.5 font-semibold text-[#6B3E26] transition-colors hover:text-[#E25303] dark:text-[#D9B8A6] dark:hover:text-white"
           >

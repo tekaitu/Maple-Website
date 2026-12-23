@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {FormEvent, useCallback, useEffect, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
+import {getSupportAccountSignInUrl} from '../../lib/surface';
 import type {SupportAttachmentDto, SupportTicketDetailDto} from '../../types/support';
 import {SafeArticleContent} from './SafeArticleContent';
 import {
@@ -26,7 +27,7 @@ import {
 } from './SupportBadges';
 
 export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
-  const {account, isLoadingAuth, navigate, navigateSupport} = usePlatform();
+  const {account, isLoadingAuth, navigateSupport} = usePlatform();
   const [ticket, setTicket] = useState<SupportTicketDetailDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -87,11 +88,8 @@ export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
         <button
           type="button"
           onClick={() =>
-            navigate(
-              'account',
-              'overview',
-              '',
-              `?returnTo=/support/requests/${encodeURIComponent(ticketId)}`,
+            window.location.assign(
+              getSupportAccountSignInUrl(`/requests/${encodeURIComponent(ticketId)}`),
             )
           }
           className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white dark:bg-[#C65A24]"

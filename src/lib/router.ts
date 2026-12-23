@@ -1,5 +1,7 @@
 import {
+  classifyPanelDomainPagePath,
   classifyStoreDomainPagePath,
+  classifySupportDomainPagePath,
   isAllowedMapleHostname,
   normalizeSafeSlug,
   normalizeStoreCategorySlug,
@@ -38,6 +40,8 @@ export interface ParsedRoute {
   storeItemSlug?: string;
   storeCheckoutState?: 'returned' | 'cancelled';
   storeBlocked?: 'not_found' | 'redirect_main';
+  panelBlocked?: 'not_found' | 'redirect_main' | 'redirect_store' | 'redirect_support';
+  supportBlocked?: 'not_found' | 'redirect_main' | 'redirect_store' | 'redirect_panel';
   hash: string;
 }
 
@@ -60,7 +64,22 @@ export function normalizeSafeReturnTo(rawReturnTo: string | null | undefined): s
   if (!trimmed || trimmed.startsWith('//') || /[\r\n\0\\]/.test(trimmed)) {
     return null;
   }
-  if (trimmed === '/support' || trimmed.startsWith('/support/')) {
+  if (
+    trimmed === '/support' ||
+    trimmed.startsWith('/support/') ||
+    trimmed === '/requests' ||
+    trimmed.startsWith('/requests/') ||
+    trimmed === '/articles' ||
+    trimmed.startsWith('/articles/') ||
+    trimmed === '/agent' ||
+    trimmed.startsWith('/agent/') ||
+    trimmed === '/admin' ||
+    trimmed.startsWith('/admin/') ||
+    trimmed === '/panel' ||
+    trimmed.startsWith('/panel/') ||
+    trimmed === '/staff' ||
+    trimmed.startsWith('/staff/')
+  ) {
     return trimmed;
   }
   if (
@@ -186,14 +205,102 @@ function parseStoreSubSegments(
   };
 }
 
+function parseSupportSubSegments(segments: string[], hash: string): ParsedRoute {
+  const seg0 = segments[0]?.toLowerCase() ?? '';
+  const seg1 = segments[1] ?? '';
+  if (seg0 === 'requests') {
+    if (seg1.toLowerCase() === 'new') {
+      return {page: 'support', accountTab: 'overview', supportView: 'new_request', hash};
+    }
+    if (seg1) {
+      return {
+        page: 'support',
+        accountTab: 'overview',
+        supportView: 'request_detail',
+        supportTicketId: decodeURIComponent(seg1),
+        hash,
+      };
+    }
+    return {page: 'support', accountTab: 'overview', supportView: 'my_requests', hash};
+  }
+  if (seg0 === 'articles' && seg1) {
+    return {
+      page: 'support',
+      accountTab: 'overview',
+      supportView: 'article',
+      supportArticleSlug: decodeURIComponent(seg1),
+      hash,
+    };
+  }
+  if (seg0 === 'agent') {
+    return {page: 'support', accountTab: 'overview', supportView: 'agent', hash};
+  }
+  if (seg0 === 'admin') {
+    return {page: 'support', accountTab: 'overview', supportView: 'admin', hash};
+  }
+  return {page: 'support', accountTab: 'overview', supportView: 'home', hash};
+}
+
 export function parseLocation(
   pathname = window.location.pathname,
   hash = window.location.hash,
-  options: {isStoreSurface?: boolean} = {},
+  options: {
+    isStoreSurface?: boolean;
+    isPanelSurface?: boolean;
+    isSupportSurface?: boolean;
+  } = {},
 ): ParsedRoute {
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
   const segments = cleanPath.split('/').filter(Boolean);
   const isStoreSurface = Boolean(options.isStoreSurface);
+  const isPanelSurface = Boolean(options.isPanelSurface);
+  const isSupportSurface = Boolean(options.isSupportSurface);
+
+  if (isPanelSurface) {
+    if (segments.length === 0) {
+      return {page: 'staff', accountTab: 'overview', supportView: 'home', hash};
+    }
+    const root = segments[0].toLowerCase();
+    if (root === 'account') {
+      const sub = segments[1]?.toLowerCase() as AccountSubPage | undefined;
+      const accountTab = sub && VALID_ACCOUNT_TABS.includes(sub) ? sub : 'overview';
+      return {page: 'account', accountTab, supportView: 'home', hash};
+    }
+    const classification = classifyPanelDomainPagePath(cleanPath);
+    if (classification !== 'allow') {
+      return {
+        page: 'staff',
+        accountTab: 'overview',
+        supportView: 'home',
+        panelBlocked: classification,
+        hash,
+      };
+    }
+    return {page: 'staff', accountTab: 'overview', supportView: 'home', hash};
+  }
+
+  if (isSupportSurface) {
+    if (segments.length === 0) {
+      return {page: 'support', accountTab: 'overview', supportView: 'home', hash};
+    }
+    const root = segments[0].toLowerCase();
+    if (root === 'account') {
+      const sub = segments[1]?.toLowerCase() as AccountSubPage | undefined;
+      const accountTab = sub && VALID_ACCOUNT_TABS.includes(sub) ? sub : 'overview';
+      return {page: 'account', accountTab, supportView: 'home', hash};
+    }
+    const classification = classifySupportDomainPagePath(cleanPath);
+    if (classification !== 'allow') {
+      return {
+        page: 'support',
+        accountTab: 'overview',
+        supportView: 'home',
+        supportBlocked: classification,
+        hash,
+      };
+    }
+    return parseSupportSubSegments(root === 'support' ? segments.slice(1) : segments, hash);
+  }
 
   if (isStoreSurface) {
     if (segments.length === 0) {
@@ -274,42 +381,10 @@ export function parseLocation(
   }
 
   if (root === 'support') {
-    const seg1 = segments[1]?.toLowerCase() ?? '';
-    const seg2 = segments[2] ?? '';
-    if (seg1 === 'requests') {
-      if (seg2.toLowerCase() === 'new') {
-        return {page: 'support', accountTab: 'overview', supportView: 'new_request', hash};
-      }
-      if (seg2) {
-        return {
-          page: 'support',
-          accountTab: 'overview',
-          supportView: 'request_detail',
-          supportTicketId: decodeURIComponent(seg2),
-          hash,
-        };
-      }
-      return {page: 'support', accountTab: 'overview', supportView: 'my_requests', hash};
-    }
-    if (seg1 === 'articles' && seg2) {
-      return {
-        page: 'support',
-        accountTab: 'overview',
-        supportView: 'article',
-        supportArticleSlug: decodeURIComponent(seg2),
-        hash,
-      };
-    }
-    if (seg1 === 'agent') {
-      return {page: 'support', accountTab: 'overview', supportView: 'agent', hash};
-    }
-    if (seg1 === 'admin') {
-      return {page: 'support', accountTab: 'overview', supportView: 'admin', hash};
-    }
-    return {page: 'support', accountTab: 'overview', supportView: 'home', hash};
+    return parseSupportSubSegments(segments.slice(1), hash);
   }
 
-  if (root === 'staff' || root === 'admin') {
+  if (root === 'staff' || root === 'admin' || root === 'panel') {
     return {page: 'staff', accountTab: 'overview', supportView: 'home', hash};
   }
 
@@ -342,21 +417,35 @@ export function buildStorePath(
   return prefix || '/';
 }
 
+export function buildSupportPath(
+  supportSubPath = '',
+  isSupportSurface = false,
+): string {
+  const cleaned = supportSubPath.replace(/^\/+/, '');
+  if (isSupportSurface) {
+    return cleaned ? `/${cleaned}` : '/';
+  }
+  return cleaned ? `/support/${cleaned}` : '/support';
+}
+
 export function buildPath(
   page: PageRoute,
   accountTab: AccountSubPage = 'overview',
   supportSubPath = '',
-  options: {isStoreSurface?: boolean} = {},
+  options: {
+    isStoreSurface?: boolean;
+    isPanelSurface?: boolean;
+    isSupportSurface?: boolean;
+  } = {},
 ): string {
-  if (page === 'home') return options.isStoreSurface ? '/' : '/';
+  if (page === 'home') return '/';
   if (page === 'store') return buildStorePath('all', undefined, Boolean(options.isStoreSurface));
   if (page === 'shards') return '/shards';
   if (page === 'launcher_handoff') return '/auth/launcher-handoff';
   if (page === 'support') {
-    const cleaned = supportSubPath.replace(/^\/+/, '');
-    return cleaned ? `/support/${cleaned}` : '/support';
+    return buildSupportPath(supportSubPath, Boolean(options.isSupportSurface));
   }
-  if (page === 'staff') return '/staff';
+  if (page === 'staff') return options.isPanelSurface ? '/' : '/panel';
   if (page === 'uninstall_feedback') return '/feedback/uninstall';
   return accountTab === 'overview' ? '/account' : `/account/${accountTab}`;
 }

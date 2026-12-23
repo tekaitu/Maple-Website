@@ -1,6 +1,7 @@
 import {BookOpen, FilePlus2, Inbox, LifeBuoy, Settings2, Shield, ShieldCheck} from 'lucide-react';
 import {useCallback, useEffect, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
+import {getPanelAbsoluteUrl} from '../lib/surface';
 import type {PublicSupportConfig} from '../types/support';
 import {AgentWorkspace} from '../components/support/AgentWorkspace';
 import {CustomerRequestsList} from '../components/support/CustomerRequestsList';
@@ -11,7 +12,7 @@ import {NewTicketWizard} from '../components/support/NewTicketWizard';
 import {SupportAdminPanel} from '../components/support/SupportAdminPanel';
 
 export function SupportPage() {
-  const {account, route, supportAccess, navigate, navigateSupport} = usePlatform();
+  const {account, route, supportAccess, navigateSupport} = usePlatform();
   const [config, setConfig] = useState<PublicSupportConfig | null>(null);
 
   const reloadConfig = useCallback(async () => {
@@ -87,7 +88,7 @@ export function SupportPage() {
                 {account && ['staff', 'admin', 'moderator'].includes(account.role) && (
                   <button
                     type="button"
-                    onClick={() => navigate('staff')}
+                    onClick={() => window.location.assign(getPanelAbsoluteUrl('/'))}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"
                   >
                     <Shield className="h-3.5 w-3.5" aria-hidden="true" />

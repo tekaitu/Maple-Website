@@ -210,13 +210,98 @@ export const LINK_PREVIEW_TEMPLATE = {
 
 export function resolveLinkPreviewForPath(
   pathname: string,
-  options: {isStoreSurface?: boolean} = {},
+  options: {
+    isStoreSurface?: boolean;
+    isPanelSurface?: boolean;
+    isSupportSurface?: boolean;
+  } = {},
 ): LinkPreviewRouteTemplate & {
   routeKey: LinkPreviewRouteKey;
 } {
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
   const segments = cleanPath.split('/').filter(Boolean);
   const root = segments[0]?.toLowerCase() ?? '';
+
+  if (options.isPanelSurface) {
+    if (
+      root === 'store' ||
+      root === 'shop' ||
+      root === 'shards' ||
+      root === 'canopy' ||
+      root === 'feedback'
+    ) {
+      return {
+        routeKey: 'staff',
+        ...LINK_PREVIEW_TEMPLATE.routes.staff,
+        title: 'Page Not Found — Maple Panel',
+        canonicalPath: '/',
+        robots: 'noindex, nofollow',
+      };
+    }
+    return {
+      routeKey: 'staff',
+      ...LINK_PREVIEW_TEMPLATE.routes.staff,
+      title: 'Maple Panel — Staff Console',
+      description: 'Internal staff administration and moderation workspace for Maple Client.',
+      canonicalPath: '/',
+      robots: 'noindex, nofollow',
+    };
+  }
+
+  if (options.isSupportSurface) {
+    if (root === 'staff' || root === 'panel') {
+      return {
+        routeKey: 'support',
+        ...LINK_PREVIEW_TEMPLATE.routes.support,
+        title: 'Page Not Found — Maple Support',
+        canonicalPath: '/',
+        robots: 'noindex, nofollow',
+      };
+    }
+    const normalizedSegments = root === 'support' ? segments.slice(1) : segments;
+    const seg0 = normalizedSegments[0]?.toLowerCase() ?? '';
+    const seg1 = normalizedSegments[1]?.toLowerCase() ?? '';
+    if (seg0 === 'requests') {
+      if (seg1 === 'new') {
+        return {
+          routeKey: 'support_new',
+          ...LINK_PREVIEW_TEMPLATE.routes.support_new,
+          canonicalPath: '/requests/new',
+        };
+      }
+      return {
+        routeKey: 'support_tickets',
+        ...LINK_PREVIEW_TEMPLATE.routes.support_tickets,
+        canonicalPath: '/requests',
+      };
+    }
+    if (seg0 === 'articles' && seg1) {
+      return {
+        routeKey: 'support_article',
+        ...LINK_PREVIEW_TEMPLATE.routes.support_article,
+        canonicalPath: `/articles/${normalizedSegments[1]}`,
+      };
+    }
+    if (seg0 === 'agent') {
+      return {
+        routeKey: 'support_agent',
+        ...LINK_PREVIEW_TEMPLATE.routes.support_agent,
+        canonicalPath: '/',
+      };
+    }
+    if (seg0 === 'admin') {
+      return {
+        routeKey: 'support_admin',
+        ...LINK_PREVIEW_TEMPLATE.routes.support_admin,
+        canonicalPath: '/',
+      };
+    }
+    return {
+      routeKey: 'support',
+      ...LINK_PREVIEW_TEMPLATE.routes.support,
+      canonicalPath: '/',
+    };
+  }
 
   if (options.isStoreSurface) {
     if (root === 'staff' || root === 'admin' || (root === 'support' && (segments[1]?.toLowerCase() === 'agent' || segments[1]?.toLowerCase() === 'admin'))) {

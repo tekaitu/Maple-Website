@@ -20,6 +20,7 @@ import {fetchPublicStoreCatalog} from '../lib/publicStoreCatalog';
 import {
   getMainSiteAbsoluteUrl,
   getStoreAccountSignInUrl,
+  getSupportAbsoluteUrl,
 } from '../lib/surface';
 import type {
   StoreCatalogProductDto,
@@ -225,15 +226,7 @@ export function ShardsPage() {
   };
 
   const goToSupport = () => {
-    if (isStoreSurface) {
-      window.location.assign(getMainSiteAbsoluteUrl('/support'));
-      return;
-    }
-    if (!account) {
-      navigate('account', 'overview', '', '?returnTo=/support');
-      return;
-    }
-    navigate('support');
+    window.location.assign(getSupportAbsoluteUrl('/'));
   };
 
   const handleBundleCheckout = async (bundle: StoreCatalogProductDto) => {

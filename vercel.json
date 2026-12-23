@@ -121,6 +121,54 @@
       "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
       "destination": "https://store.mapleclient.net/:path*",
       "permanent": true
+    },
+    {
+      "source": "/panel",
+      "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
+      "destination": "https://panel.mapleclient.net/",
+      "permanent": true
+    },
+    {
+      "source": "/panel/:path*",
+      "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
+      "destination": "https://panel.mapleclient.net/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/staff",
+      "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
+      "destination": "https://panel.mapleclient.net/",
+      "permanent": true
+    },
+    {
+      "source": "/staff/:path*",
+      "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
+      "destination": "https://panel.mapleclient.net/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/admin",
+      "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
+      "destination": "https://panel.mapleclient.net/",
+      "permanent": true
+    },
+    {
+      "source": "/admin/:path*",
+      "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
+      "destination": "https://panel.mapleclient.net/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/support",
+      "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
+      "destination": "https://support.mapleclient.net/",
+      "permanent": true
+    },
+    {
+      "source": "/support/:path*",
+      "has": [{ "type": "host", "value": "(www\\.)?mapleclient\\.net" }],
+      "destination": "https://support.mapleclient.net/:path*",
+      "permanent": true
     }
   ],
   "rewrites": [

@@ -6,7 +6,7 @@ import {
 import {
   isAllowedMapleHostname,
   isLocalDevHostname,
-  isStoreHostname,
+  resolveMapleSurface,
 } from '../../shared/storeSurface.ts';
 
 function escapeHtmlAttr(value: string): string {
@@ -98,11 +98,24 @@ export function injectLinkPreviewIntoHtml(
   fallbackOrigin = LINK_PREVIEW_TEMPLATE.defaultOrigin,
 ): string {
   const origin = resolveRequestOrigin(req, fallbackOrigin);
-  const isStoreSurface = isStoreHostname(origin);
-  const preview = resolveLinkPreviewForPath(req.path, {isStoreSurface});
+  const surface = resolveMapleSurface(origin);
+  const isStoreSurface = surface === 'store';
+  const isPanelSurface = surface === 'panel';
+  const isSupportSurface = surface === 'support';
+  const preview = resolveLinkPreviewForPath(req.path, {
+    isStoreSurface,
+    isPanelSurface,
+    isSupportSurface,
+  });
   const canonicalUrl = `${origin}${preview.canonicalPath}`;
   const imageUrl = `${origin}${preview.imagePath}`;
-  const siteName = isStoreSurface ? 'Maple Store' : LINK_PREVIEW_TEMPLATE.siteName;
+  const siteName = isStoreSurface
+    ? 'Maple Store'
+    : isPanelSurface
+      ? 'Maple Panel'
+      : isSupportSurface
+        ? 'Maple Support'
+        : LINK_PREVIEW_TEMPLATE.siteName;
 
   let result = html.replace(
     /<title>[\s\S]*?<\/title>/i,

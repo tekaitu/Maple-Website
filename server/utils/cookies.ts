@@ -2,10 +2,14 @@ import type {NextFunction, Request, Response} from 'express';
 import type {ServerConfig} from '../config/env.ts';
 import {
   DEFAULT_MAIN_SITE_HOSTS,
+  DEFAULT_PANEL_HOSTS,
   DEFAULT_STORE_HOSTS,
+  DEFAULT_SUPPORT_HOSTS,
   extractHostname,
   isAllowedMapleHostname,
+  isPanelHostname,
   isStoreHostname,
+  isSupportHostname,
 } from '../../shared/storeSurface.ts';
 
 export const SESSION_COOKIE_NAME = 'maple_session';
@@ -14,6 +18,8 @@ export const OAUTH_BIND_COOKIE_NAME = 'maple_oauth_bind';
 const SHARED_SESSION_HOSTS = new Set<string>([
   ...DEFAULT_MAIN_SITE_HOSTS,
   ...DEFAULT_STORE_HOSTS,
+  ...DEFAULT_PANEL_HOSTS,
+  ...DEFAULT_SUPPORT_HOSTS,
 ]);
 
 export function getRequestHostname(req: Request): string {
@@ -39,6 +45,34 @@ export function isStoreRequest(req: Request, config: ServerConfig): boolean {
   });
 }
 
+export function isPanelRequest(req: Request, config: ServerConfig): boolean {
+  const hostname = getRequestHostname(req);
+  const surfaceHint =
+    !config.isProduction && typeof req.headers['x-maple-surface'] === 'string'
+      ? req.headers['x-maple-surface'].trim().toLowerCase()
+      : null;
+  return isPanelHostname(hostname, {
+    panelUrl: config.panelUrl,
+    extraPanelHosts: config.panelHosts,
+    includeLocalDev: !config.isProduction,
+    surfaceHint,
+  });
+}
+
+export function isSupportRequest(req: Request, config: ServerConfig): boolean {
+  const hostname = getRequestHostname(req);
+  const surfaceHint =
+    !config.isProduction && typeof req.headers['x-maple-surface'] === 'string'
+      ? req.headers['x-maple-surface'].trim().toLowerCase()
+      : null;
+  return isSupportHostname(hostname, {
+    supportUrl: config.supportUrl,
+    extraSupportHosts: config.supportHosts,
+    includeLocalDev: !config.isProduction,
+    surfaceHint,
+  });
+}
+
 function getCookieDomain(req: Request, cookieName: string, config?: ServerConfig): string | undefined {
   // Keep temporary OAuth binding cookie strictly host-only (never shared across subdomains).
   if (cookieName === OAUTH_BIND_COOKIE_NAME) {
@@ -48,10 +82,11 @@ function getCookieDomain(req: Request, cookieName: string, config?: ServerConfig
   if (SHARED_SESSION_HOSTS.has(hostname)) {
     return 'mapleclient.net';
   }
-  if (
-    config?.storeHosts?.includes(hostname) &&
-    hostname.endsWith('.mapleclient.net')
-  ) {
+  const configuredSubdomainMatch =
+    config?.storeHosts?.includes(hostname) ||
+    config?.panelHosts?.includes(hostname) ||
+    config?.supportHosts?.includes(hostname);
+  if (configuredSubdomainMatch && hostname.endsWith('.mapleclient.net')) {
     return 'mapleclient.net';
   }
   return undefined;
@@ -69,7 +104,11 @@ export function isHttpsContext(req: Request, config: ServerConfig): boolean {
   }
   const hostname = getRequestHostname(req);
   const isLocalPlainHost =
-    hostname === 'localhost' || hostname === '127.0.0.1' || hostname === 'store.localhost';
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === 'store.localhost' ||
+    hostname === 'panel.localhost' ||
+    hostname === 'support.localhost';
   if (isLocalPlainHost) return false;
   return config.appUrl.startsWith('https://');
 }
@@ -230,6 +269,10 @@ export function resolveTrustedBaseUrl(req: Request, config: ServerConfig): strin
       appUrl: config.appUrl,
       storeUrl: config.storeUrl,
       extraStoreHosts: config.storeHosts,
+      panelUrl: config.panelUrl,
+      extraPanelHosts: config.panelHosts,
+      supportUrl: config.supportUrl,
+      extraSupportHosts: config.supportHosts,
       isProduction: config.isProduction,
     })
   ) {
@@ -253,11 +296,13 @@ export function isOriginAllowed(originOrReferer: string, req: Request, config: S
     const appOrigin = new URL(config.appUrl).origin;
     if (parsed.origin === appOrigin) return true;
 
-    if (config.storeUrl) {
-      try {
-        if (parsed.origin === new URL(config.storeUrl).origin) return true;
-      } catch {
-        // ignore invalid storeUrl
+    for (const configuredUrl of [config.storeUrl, config.panelUrl, config.supportUrl]) {
+      if (configuredUrl) {
+        try {
+          if (parsed.origin === new URL(configuredUrl).origin) return true;
+        } catch {
+          // ignore invalid configured URL
+        }
       }
     }
 
@@ -270,6 +315,10 @@ export function isOriginAllowed(originOrReferer: string, req: Request, config: S
       appUrl: config.appUrl,
       storeUrl: config.storeUrl,
       extraStoreHosts: config.storeHosts,
+      panelUrl: config.panelUrl,
+      extraPanelHosts: config.panelHosts,
+      supportUrl: config.supportUrl,
+      extraSupportHosts: config.supportHosts,
       isProduction: config.isProduction,
     });
   } catch {

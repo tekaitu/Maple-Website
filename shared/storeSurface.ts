@@ -3,7 +3,13 @@ import type {CosmeticCategory} from './bbmodel.ts';
 export const DEFAULT_MAIN_SITE_URL = 'https://mapleclient.net';
 export const DEFAULT_STORE_URL = 'https://store.mapleclient.net';
 export const DEFAULT_STORE_HOSTS = ['store.mapleclient.net'] as const;
+export const DEFAULT_PANEL_URL = 'https://panel.mapleclient.net';
+export const DEFAULT_PANEL_HOSTS = ['panel.mapleclient.net'] as const;
+export const DEFAULT_SUPPORT_URL = 'https://support.mapleclient.net';
+export const DEFAULT_SUPPORT_HOSTS = ['support.mapleclient.net'] as const;
 export const DEFAULT_MAIN_SITE_HOSTS = ['mapleclient.net', 'www.mapleclient.net'] as const;
+
+export type MapleSurface = 'main' | 'store' | 'panel' | 'support';
 
 export type StoreCategorySlug = 'all' | CosmeticCategory | 'bundles' | 'badges';
 
@@ -68,6 +74,8 @@ export function isLocalDevHostname(hostname: string): boolean {
     host === 'localhost' ||
     host === '127.0.0.1' ||
     host === 'store.localhost' ||
+    host === 'panel.localhost' ||
+    host === 'support.localhost' ||
     host === '::1' ||
     host === '[::1]'
   );
@@ -113,23 +121,155 @@ export function isStoreHostname(
   return storeHosts.has(hostname);
 }
 
+export function buildPanelHostSet(options: {
+  panelUrl?: string | null;
+  extraPanelHosts?: string[] | null;
+  includeLocalDev?: boolean;
+} = {}): Set<string> {
+  const hosts = new Set<string>(DEFAULT_PANEL_HOSTS);
+  if (options.panelUrl) {
+    const parsedHost = extractHostname(options.panelUrl);
+    if (parsedHost && !DEFAULT_MAIN_SITE_HOSTS.includes(parsedHost as 'mapleclient.net' | 'www.mapleclient.net')) {
+      hosts.add(parsedHost);
+    }
+  }
+  for (const extra of options.extraPanelHosts ?? []) {
+    const clean = extractHostname(extra);
+    if (clean) hosts.add(clean);
+  }
+  if (options.includeLocalDev) {
+    hosts.add('panel.localhost');
+  }
+  return hosts;
+}
+
+export function isPanelHostname(
+  rawHost: string | null | undefined,
+  options: {
+    panelUrl?: string | null;
+    extraPanelHosts?: string[] | null;
+    includeLocalDev?: boolean;
+    surfaceHint?: string | null;
+  } = {},
+): boolean {
+  const hostname = extractHostname(rawHost);
+  if (options.includeLocalDev && options.surfaceHint === 'panel') {
+    return true;
+  }
+  if (!hostname) return false;
+  const panelHosts = buildPanelHostSet(options);
+  return panelHosts.has(hostname);
+}
+
+export function buildSupportHostSet(options: {
+  supportUrl?: string | null;
+  extraSupportHosts?: string[] | null;
+  includeLocalDev?: boolean;
+} = {}): Set<string> {
+  const hosts = new Set<string>(DEFAULT_SUPPORT_HOSTS);
+  if (options.supportUrl) {
+    const parsedHost = extractHostname(options.supportUrl);
+    if (parsedHost && !DEFAULT_MAIN_SITE_HOSTS.includes(parsedHost as 'mapleclient.net' | 'www.mapleclient.net')) {
+      hosts.add(parsedHost);
+    }
+  }
+  for (const extra of options.extraSupportHosts ?? []) {
+    const clean = extractHostname(extra);
+    if (clean) hosts.add(clean);
+  }
+  if (options.includeLocalDev) {
+    hosts.add('support.localhost');
+  }
+  return hosts;
+}
+
+export function isSupportHostname(
+  rawHost: string | null | undefined,
+  options: {
+    supportUrl?: string | null;
+    extraSupportHosts?: string[] | null;
+    includeLocalDev?: boolean;
+    surfaceHint?: string | null;
+  } = {},
+): boolean {
+  const hostname = extractHostname(rawHost);
+  if (options.includeLocalDev && options.surfaceHint === 'support') {
+    return true;
+  }
+  if (!hostname) return false;
+  const supportHosts = buildSupportHostSet(options);
+  return supportHosts.has(hostname);
+}
+
+export function resolveMapleSurface(
+  rawHost: string | null | undefined,
+  options: {
+    storeUrl?: string | null;
+    extraStoreHosts?: string[] | null;
+    panelUrl?: string | null;
+    extraPanelHosts?: string[] | null;
+    supportUrl?: string | null;
+    extraSupportHosts?: string[] | null;
+    includeLocalDev?: boolean;
+    surfaceHint?: string | null;
+  } = {},
+): MapleSurface {
+  if (options.includeLocalDev && options.surfaceHint) {
+    const hint = options.surfaceHint.trim().toLowerCase();
+    if (hint === 'store' || hint === 'panel' || hint === 'support' || hint === 'main') {
+      return hint;
+    }
+  }
+  if (isPanelHostname(rawHost, {
+    panelUrl: options.panelUrl,
+    extraPanelHosts: options.extraPanelHosts,
+    includeLocalDev: options.includeLocalDev,
+  })) {
+    return 'panel';
+  }
+  if (isSupportHostname(rawHost, {
+    supportUrl: options.supportUrl,
+    extraSupportHosts: options.extraSupportHosts,
+    includeLocalDev: options.includeLocalDev,
+  })) {
+    return 'support';
+  }
+  if (isStoreHostname(rawHost, {
+    storeUrl: options.storeUrl,
+    extraStoreHosts: options.extraStoreHosts,
+    includeLocalDev: options.includeLocalDev,
+  })) {
+    return 'store';
+  }
+  return 'main';
+}
+
 export function buildAllowedOriginHostSet(options: {
   appUrl?: string | null;
   storeUrl?: string | null;
   extraStoreHosts?: string[] | null;
+  panelUrl?: string | null;
+  extraPanelHosts?: string[] | null;
+  supportUrl?: string | null;
+  extraSupportHosts?: string[] | null;
 } = {}): Set<string> {
-  const allowed = new Set<string>([...DEFAULT_MAIN_SITE_HOSTS, ...DEFAULT_STORE_HOSTS]);
-  if (options.appUrl) {
-    const appHost = extractHostname(options.appUrl);
-    if (appHost) allowed.add(appHost);
+  const allowed = new Set<string>([
+    ...DEFAULT_MAIN_SITE_HOSTS,
+    ...DEFAULT_STORE_HOSTS,
+    ...DEFAULT_PANEL_HOSTS,
+    ...DEFAULT_SUPPORT_HOSTS,
+  ]);
+  for (const candidateUrl of [options.appUrl, options.storeUrl, options.panelUrl, options.supportUrl]) {
+    if (candidateUrl) {
+      const host = extractHostname(candidateUrl);
+      if (host) allowed.add(host);
+    }
   }
-  if (options.storeUrl) {
-    const storeHost = extractHostname(options.storeUrl);
-    if (storeHost) allowed.add(storeHost);
-  }
-  for (const extra of options.extraStoreHosts ?? []) {
-    const clean = extractHostname(extra);
-    if (clean) allowed.add(clean);
+  for (const extraList of [options.extraStoreHosts, options.extraPanelHosts, options.extraSupportHosts]) {
+    for (const extra of extraList ?? []) {
+      const clean = extractHostname(extra);
+      if (clean) allowed.add(clean);
+    }
   }
   return allowed;
 }
@@ -140,6 +280,10 @@ export function isAllowedMapleHostname(
     appUrl?: string | null;
     storeUrl?: string | null;
     extraStoreHosts?: string[] | null;
+    panelUrl?: string | null;
+    extraPanelHosts?: string[] | null;
+    supportUrl?: string | null;
+    extraSupportHosts?: string[] | null;
     isProduction?: boolean;
   } = {},
 ): boolean {
@@ -207,6 +351,46 @@ export function isBlockedStoreApiPath(pathname: string): boolean {
 }
 
 /**
+ * Backend API namespaces that must NOT be exposed on the Staff Panel domain.
+ * Keeps /api/v1/staff/*, /api/v1/support/*, /api/v1/auth/*, /api/v1/store/*, /api/v1/feedback/* available.
+ */
+export function isBlockedPanelApiPath(pathname: string): boolean {
+  const p = pathname.toLowerCase();
+  return (
+    p === '/api/v1/discord/bot' ||
+    p.startsWith('/api/v1/discord/bot/') ||
+    p === '/api/v1/client' ||
+    p.startsWith('/api/v1/client/') ||
+    p === '/api/v1/launcher' ||
+    p.startsWith('/api/v1/launcher/') ||
+    p === '/api/webhooks/tebex' ||
+    p.startsWith('/api/webhooks/tebex/')
+  );
+}
+
+/**
+ * Backend API namespaces that must NEVER be exposed on the Support Center domain.
+ * Keeps /api/v1/support/*, /api/v1/auth/*, and /api/health available.
+ */
+export function isBlockedSupportApiPath(pathname: string): boolean {
+  const p = pathname.toLowerCase();
+  return (
+    p === '/api/v1/staff' ||
+    p.startsWith('/api/v1/staff/') ||
+    p === '/api/v1/discord/bot' ||
+    p.startsWith('/api/v1/discord/bot/') ||
+    p === '/api/v1/feedback' ||
+    p.startsWith('/api/v1/feedback/') ||
+    p === '/api/v1/client' ||
+    p.startsWith('/api/v1/client/') ||
+    p === '/api/v1/launcher' ||
+    p.startsWith('/api/v1/launcher/') ||
+    p === '/api/webhooks/tebex' ||
+    p.startsWith('/api/webhooks/tebex/')
+  );
+}
+
+/**
  * Frontend routes that do not belong on the dedicated Store domain.
  * Staff/Admin routes return 404 (never exposed); non-Store product pages redirect to main site.
  */
@@ -230,11 +414,79 @@ export function classifyStoreDomainPagePath(
   return 'allow';
 }
 
+export function classifyPanelDomainPagePath(
+  pathname: string,
+): 'allow' | 'not_found' | 'redirect_main' | 'redirect_store' | 'redirect_support' {
+  const clean = (pathname.replace(/\/+$/, '') || '/').toLowerCase();
+  const root = clean.split('/').filter(Boolean)[0] ?? '';
+
+  if (!root || root === 'staff' || root === 'panel' || root === 'admin' || root === 'account') {
+    return 'allow';
+  }
+  if (root === 'store' || root === 'shop' || root === 'shards' || root === 'canopy') {
+    return 'redirect_store';
+  }
+  if (root === 'support') {
+    return 'redirect_support';
+  }
+  if (root === 'feedback' || root === 'auth') {
+    return 'redirect_main';
+  }
+  return 'not_found';
+}
+
+export function classifySupportDomainPagePath(
+  pathname: string,
+): 'allow' | 'not_found' | 'redirect_main' | 'redirect_store' | 'redirect_panel' {
+  const clean = (pathname.replace(/\/+$/, '') || '/').toLowerCase();
+  const root = clean.split('/').filter(Boolean)[0] ?? '';
+
+  if (
+    !root ||
+    root === 'support' ||
+    root === 'requests' ||
+    root === 'articles' ||
+    root === 'agent' ||
+    root === 'admin' ||
+    root === 'account'
+  ) {
+    return 'allow';
+  }
+  if (root === 'staff' || root === 'panel') {
+    return 'not_found';
+  }
+  if (root === 'store' || root === 'shop' || root === 'shards' || root === 'canopy') {
+    return 'redirect_store';
+  }
+  if (root === 'feedback' || root === 'auth') {
+    return 'redirect_main';
+  }
+  return 'not_found';
+}
+
 export function buildStorePageUrl(
   baseUrl: string,
   subPath = '/',
 ): string {
   const cleanBase = normalizeBaseUrl(baseUrl, DEFAULT_STORE_URL);
+  const cleanPath = subPath.startsWith('/') ? subPath : `/${subPath}`;
+  return `${cleanBase}${cleanPath}`;
+}
+
+export function buildPanelPageUrl(
+  baseUrl: string,
+  subPath = '/',
+): string {
+  const cleanBase = normalizeBaseUrl(baseUrl, DEFAULT_PANEL_URL);
+  const cleanPath = subPath.startsWith('/') ? subPath : `/${subPath}`;
+  return `${cleanBase}${cleanPath}`;
+}
+
+export function buildSupportPageUrl(
+  baseUrl: string,
+  subPath = '/',
+): string {
+  const cleanBase = normalizeBaseUrl(baseUrl, DEFAULT_SUPPORT_URL);
   const cleanPath = subPath.startsWith('/') ? subPath : `/${subPath}`;
   return `${cleanBase}${cleanPath}`;
 }
@@ -319,6 +571,62 @@ export function resolveOldStoreRedirectUrl(
     targetPath = safeRest.length > 0 ? `/${safeRest.map(encodeURIComponent).join('/')}` : '/';
   }
 
+  const queryString = params.toString();
+  return `${base}${targetPath}${queryString ? `?${queryString}` : ''}`;
+}
+
+/**
+ * Maps legacy main-site /panel, /staff, and /admin routes (plus query params)
+ * to their canonical URL on the dedicated Staff Panel domain.
+ */
+export function resolveOldPanelRedirectUrl(
+  pathname: string,
+  search = '',
+  panelBaseUrl = DEFAULT_PANEL_URL,
+): string | null {
+  if (!pathname || /[\r\n\0\\]/.test(pathname)) return null;
+  const cleanPath = pathname.replace(/\/+$/, '') || '/';
+  const segments = cleanPath.split('/').filter(Boolean);
+  const root = (segments[0] ?? '').toLowerCase();
+  if (root !== 'panel' && root !== 'staff' && root !== 'admin') {
+    return null;
+  }
+
+  const base = normalizeBaseUrl(panelBaseUrl, DEFAULT_PANEL_URL);
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const safeRest = segments
+    .slice(1)
+    .map((part) => normalizeSafeSlug(part))
+    .filter((p): p is string => Boolean(p));
+  const targetPath = safeRest.length > 0 ? `/${safeRest.map(encodeURIComponent).join('/')}` : '/';
+  const queryString = params.toString();
+  return `${base}${targetPath}${queryString ? `?${queryString}` : ''}`;
+}
+
+/**
+ * Maps legacy main-site /support routes (plus deep links and query params)
+ * to their canonical URL on the dedicated Support Center domain.
+ */
+export function resolveOldSupportRedirectUrl(
+  pathname: string,
+  search = '',
+  supportBaseUrl = DEFAULT_SUPPORT_URL,
+): string | null {
+  if (!pathname || /[\r\n\0\\]/.test(pathname)) return null;
+  const cleanPath = pathname.replace(/\/+$/, '') || '/';
+  const segments = cleanPath.split('/').filter(Boolean);
+  const root = (segments[0] ?? '').toLowerCase();
+  if (root !== 'support') {
+    return null;
+  }
+
+  const base = normalizeBaseUrl(supportBaseUrl, DEFAULT_SUPPORT_URL);
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const safeRest = segments
+    .slice(1)
+    .map((part) => normalizeSafeSlug(part))
+    .filter((p): p is string => Boolean(p));
+  const targetPath = safeRest.length > 0 ? `/${safeRest.map(encodeURIComponent).join('/')}` : '/';
   const queryString = params.toString();
   return `${base}${targetPath}${queryString ? `?${queryString}` : ''}`;
 }

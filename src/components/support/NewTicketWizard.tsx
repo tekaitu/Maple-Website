@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {FormEvent, useEffect, useMemo, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
+import {getSupportAccountSignInUrl} from '../../lib/surface';
 import type {
   PublicSupportConfig,
   SupportAttachmentDto,
@@ -24,7 +25,7 @@ interface NewTicketWizardProps {
 }
 
 export function NewTicketWizard({config}: NewTicketWizardProps) {
-  const {account, isLoadingAuth, completeMapleAccount, navigate, navigateSupport} = usePlatform();
+  const {account, isLoadingAuth, completeMapleAccount, navigateSupport} = usePlatform();
 
   const initialCategoryFromQuery = useMemo(() => {
     try {
@@ -128,7 +129,7 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
         <div className="mt-5 flex flex-wrap justify-center gap-2.5">
           <button
             type="button"
-            onClick={() => navigate('account', 'overview', '', '?returnTo=/support/requests/new')}
+            onClick={() => window.location.assign(getSupportAccountSignInUrl('/requests/new'))}
             className="inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
           >
             <span>Sign In with Maple Account</span>

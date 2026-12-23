@@ -45,6 +45,7 @@ import {StaffFeaturesSection} from '../components/staff/StaffFeaturesSection';
 import {StaffPartnersSection} from '../components/staff/StaffPartnersSection';
 import {StaffRolesSection} from '../components/staff/StaffRolesSection';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
+import {getMainSiteAbsoluteUrl, getSupportAbsoluteUrl} from '../lib/surface';
 import {
   calculateDiscountedUsd,
   getActiveShardsDiscount,
@@ -164,8 +165,7 @@ function formatPaymentAmount(
 }
 
 export function StaffPage() {
-  const {account, supportAccess, isLoadingAuth, navigate, navigateSupport, refreshSession} =
-    usePlatform();
+  const {account, supportAccess, isLoadingAuth, refreshSession} = usePlatform();
 
   const [section, setSection] = useState<StaffSection>('payments');
   const [panelAccessEntries, setPanelAccessEntries] = useState<PanelAccessEmailRecord[]>([]);
@@ -1380,7 +1380,7 @@ export function StaffPage() {
           </p>
           <button
             type="button"
-            onClick={() => navigate('home')}
+            onClick={() => window.location.assign(getMainSiteAbsoluteUrl('/'))}
             className="mt-6 rounded-xl bg-[#E25303] px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
           >
             Back to Home
@@ -1409,7 +1409,7 @@ export function StaffPage() {
             {(supportAccess.isSupportStaff || isStaff) && (
               <button
                 type="button"
-                onClick={() => navigateSupport('agent')}
+                onClick={() => window.location.assign(getSupportAbsoluteUrl('/agent'))}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
               >
                 <FolderKanban className="h-3.5 w-3.5" />
@@ -1419,7 +1419,7 @@ export function StaffPage() {
             {(supportAccess.isAdminPanelEligible || account.role === 'admin') && (
               <button
                 type="button"
-                onClick={() => navigateSupport('admin')}
+                onClick={() => window.location.assign(getSupportAbsoluteUrl('/admin'))}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-[#D2CCC6]"
               >
                 <Settings2 className="h-3.5 w-3.5" />
@@ -3187,7 +3187,7 @@ export function StaffPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => navigateSupport('agent')}
+                      onClick={() => window.location.assign(getSupportAbsoluteUrl('/agent'))}
                       className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
                     >
                       <FolderKanban className="h-3.5 w-3.5" />
@@ -3196,7 +3196,7 @@ export function StaffPage() {
                     {(supportAccess.isAdminPanelEligible || account.role === 'admin') && (
                       <button
                         type="button"
-                        onClick={() => navigateSupport('admin')}
+                        onClick={() => window.location.assign(getSupportAbsoluteUrl('/admin'))}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
                       >
                         <Settings2 className="h-3.5 w-3.5" />

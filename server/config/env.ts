@@ -2,8 +2,12 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import {
   buildAllowedOriginHostSet,
+  buildPanelHostSet,
   buildStoreHostSet,
+  buildSupportHostSet,
+  DEFAULT_PANEL_URL,
   DEFAULT_STORE_URL,
+  DEFAULT_SUPPORT_URL,
   normalizeBaseUrl,
   parseHostList,
 } from '../../shared/storeSurface.ts';
@@ -20,6 +24,10 @@ export interface ServerConfig {
   appUrl: string;
   storeUrl?: string;
   storeHosts?: string[];
+  panelUrl?: string;
+  panelHosts?: string[];
+  supportUrl?: string;
+  supportHosts?: string[];
   allowedOriginHosts?: string[];
   assetCdnUrl?: string | null;
   approvedAssetCdnHosts?: string[];
@@ -254,11 +262,35 @@ export function loadServerConfig(): ServerConfig {
       includeLocalDev: !isProduction,
     }),
   );
+  const rawPanelUrl = cleanEnv(process.env.MAPLE_PANEL_URL) ?? cleanEnv(process.env.PANEL_URL);
+  const panelUrl = normalizeBaseUrl(rawPanelUrl, DEFAULT_PANEL_URL);
+  const extraPanelHosts = parseHostList(cleanEnv(process.env.MAPLE_PANEL_HOSTS));
+  const panelHosts = Array.from(
+    buildPanelHostSet({
+      panelUrl,
+      extraPanelHosts,
+      includeLocalDev: !isProduction,
+    }),
+  );
+  const rawSupportUrl = cleanEnv(process.env.MAPLE_SUPPORT_URL) ?? cleanEnv(process.env.SUPPORT_URL);
+  const supportUrl = normalizeBaseUrl(rawSupportUrl, DEFAULT_SUPPORT_URL);
+  const extraSupportHosts = parseHostList(cleanEnv(process.env.MAPLE_SUPPORT_HOSTS));
+  const supportHosts = Array.from(
+    buildSupportHostSet({
+      supportUrl,
+      extraSupportHosts,
+      includeLocalDev: !isProduction,
+    }),
+  );
   const allowedOriginHosts = Array.from(
     buildAllowedOriginHostSet({
       appUrl,
       storeUrl,
       extraStoreHosts,
+      panelUrl,
+      extraPanelHosts,
+      supportUrl,
+      extraSupportHosts,
     }),
   );
 
@@ -447,6 +479,8 @@ export function loadServerConfig(): ServerConfig {
     'mapleclient.net',
     'www.mapleclient.net',
     'store.mapleclient.net',
+    'panel.mapleclient.net',
+    'support.mapleclient.net',
     'cdn.mapleclient.net',
   ]);
   try {
@@ -562,6 +596,10 @@ export function loadServerConfig(): ServerConfig {
     appUrl,
     storeUrl,
     storeHosts,
+    panelUrl,
+    panelHosts,
+    supportUrl,
+    supportHosts,
     allowedOriginHosts,
     assetCdnUrl,
     approvedAssetCdnHosts: Array.from(approvedHostSet),

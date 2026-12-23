@@ -7,7 +7,7 @@ import {
   useMemo,
   useState,
 } from 'react';
-import type {StoreCategorySlug} from '../../shared/storeSurface';
+import type {MapleSurface, StoreCategorySlug} from '../../shared/storeSurface';
 import {
   AccountSubPage,
   buildPath,
@@ -16,7 +16,7 @@ import {
   parseLocation,
   ParsedRoute,
 } from '../lib/router';
-import {isAllowedCrossSubdomainOrigin, isCurrentSurfaceStore} from '../lib/surface';
+import {getCurrentMapleSurface, isAllowedCrossSubdomainOrigin} from '../lib/surface';
 import {smoothScrollToHash, smoothScrollToY} from '../lib/smoothScroll';
 import {
   DiscordBotLinkSessionInfo,
@@ -61,7 +61,10 @@ export interface SupportSubmitResult {
 
 interface PlatformContextValue {
   route: ParsedRoute;
+  surface: MapleSurface;
   isStoreSurface: boolean;
+  isPanelSurface: boolean;
+  isSupportSurface: boolean;
   navigate: (page: PageRoute, accountTab?: AccountSubPage, hash?: string, query?: string) => void;
   navigateStore: (category?: StoreCategorySlug, itemSlug?: string, query?: string) => void;
   navigateSupport: (subPath?: string, query?: string, hash?: string) => void;
@@ -214,9 +217,16 @@ function isAllowedOAuthOrigin(origin: string): boolean {
 }
 
 export function PlatformProvider({children}: {children: ReactNode}) {
-  const isStoreSurface = useMemo(() => isCurrentSurfaceStore(), []);
+  const surface = useMemo<MapleSurface>(() => getCurrentMapleSurface(), []);
+  const isStoreSurface = surface === 'store';
+  const isPanelSurface = surface === 'panel';
+  const isSupportSurface = surface === 'support';
+  const routeSurfaceOptions = useMemo(
+    () => ({isStoreSurface, isPanelSurface, isSupportSurface}),
+    [isStoreSurface, isPanelSurface, isSupportSurface],
+  );
   const [route, setRoute] = useState<ParsedRoute>(() =>
-    parseLocation(window.location.pathname, window.location.hash, {isStoreSurface}),
+    parseLocation(window.location.pathname, window.location.hash, routeSurfaceOptions),
   );
   const [shardsModalOpen, setShardsModalOpen] = useState<boolean>(false);
   const [maplePlusModalOpen, setMaplePlusModalOpen] = useState<boolean>(false);
@@ -267,11 +277,11 @@ export function PlatformProvider({children}: {children: ReactNode}) {
 
   useEffect(() => {
     const onPopState = () => {
-      setRoute(parseLocation(window.location.pathname, window.location.hash, {isStoreSurface}));
+      setRoute(parseLocation(window.location.pathname, window.location.hash, routeSurfaceOptions));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [isStoreSurface]);
+  }, [routeSurfaceOptions]);
 
   const dismissLegacyNotice = useCallback(() => {
     try {
@@ -285,7 +295,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
 
   const navigate = useCallback(
     (page: PageRoute, accountTab: AccountSubPage = 'overview', hash = '', query = '') => {
-      const nextPath = buildPath(page, accountTab, '', {isStoreSurface});
+      const nextPath = buildPath(page, accountTab, '', routeSurfaceOptions);
       const normalizedQuery = query && !query.startsWith('?') ? `?${query}` : query;
       const fullUrl = `${nextPath}${normalizedQuery}${hash}`;
 
@@ -297,7 +307,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
         // Ignore history restrictions in sandboxed embeds
       }
 
-      setRoute(parseLocation(nextPath, hash, {isStoreSurface}));
+      setRoute(parseLocation(nextPath, hash, routeSurfaceOptions));
 
       if (hash && page === 'home') {
         window.setTimeout(() => {
@@ -307,7 +317,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
         smoothScrollToY(0, 320);
       }
     },
-    [isStoreSurface],
+    [routeSurfaceOptions],
   );
 
   const navigateStore = useCallback(
@@ -335,28 +345,31 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     navigate('shards');
   }, [navigate]);
 
-  const navigateSupport = useCallback((subPath = '', query = '', hash = '') => {
-    const nextPath = buildPath('support', 'overview', subPath);
-    const normalizedQuery = query && !query.startsWith('?') ? `?${query}` : query;
-    const fullUrl = `${nextPath}${normalizedQuery}${hash}`;
+  const navigateSupport = useCallback(
+    (subPath = '', query = '', hash = '') => {
+      const nextPath = buildPath('support', 'overview', subPath, routeSurfaceOptions);
+      const normalizedQuery = query && !query.startsWith('?') ? `?${query}` : query;
+      const fullUrl = `${nextPath}${normalizedQuery}${hash}`;
 
-    try {
-      if (window.location.pathname + window.location.search + window.location.hash !== fullUrl) {
-        window.history.pushState(null, '', fullUrl);
+      try {
+        if (window.location.pathname + window.location.search + window.location.hash !== fullUrl) {
+          window.history.pushState(null, '', fullUrl);
+        }
+      } catch {
+        // Ignore history restrictions in sandboxed embeds
       }
-    } catch {
-      // Ignore history restrictions in sandboxed embeds
-    }
 
-    setRoute(parseLocation(nextPath, hash));
-    if (hash) {
-      window.setTimeout(() => {
-        smoothScrollToHash(hash, 72);
-      }, 60);
-    } else {
-      smoothScrollToY(0, 280);
-    }
-  }, []);
+      setRoute(parseLocation(nextPath, hash, routeSurfaceOptions));
+      if (hash) {
+        window.setTimeout(() => {
+          smoothScrollToHash(hash, 72);
+        }, 60);
+      } else {
+        smoothScrollToY(0, 280);
+      }
+    },
+    [routeSurfaceOptions],
+  );
 
   const loginWithEmail = useCallback(
     async (email: string, password: string): Promise<AuthResult> => {
@@ -995,7 +1008,10 @@ export function PlatformProvider({children}: {children: ReactNode}) {
   const value = useMemo<PlatformContextValue>(
     () => ({
       route,
+      surface,
       isStoreSurface,
+      isPanelSurface,
+      isSupportSurface,
       navigate,
       navigateStore,
       navigateSupport,
@@ -1047,7 +1063,10 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     }),
     [
       route,
+      surface,
       isStoreSurface,
+      isPanelSurface,
+      isSupportSurface,
       navigate,
       navigateStore,
       navigateSupport,

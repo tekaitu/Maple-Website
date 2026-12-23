@@ -24,7 +24,11 @@ import {
   useState,
 } from 'react';
 import {usePlatform} from '../context/PlatformContext';
-import {getStoreAbsoluteUrl} from '../lib/surface';
+import {
+  getPanelAbsoluteUrl,
+  getStoreAbsoluteUrl,
+  getSupportAbsoluteUrl,
+} from '../lib/surface';
 import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
 import {MapleShardIcon} from './MapleShardIcon';
 
@@ -271,11 +275,7 @@ export function MapleContextMenu({isDark, onToggleTheme}: MapleContextMenuProps)
         label: 'Support',
         icon: LifeBuoy,
         onSelect: () => {
-          if (!account) {
-            navigate('account', 'overview', '', '?returnTo=/support');
-          } else {
-            navigate('support');
-          }
+          window.location.assign(getSupportAbsoluteUrl('/'));
         },
       },
       {
@@ -291,7 +291,9 @@ export function MapleContextMenu({isDark, onToggleTheme}: MapleContextMenuProps)
         id: 'nav-panel',
         label: 'Staff Panel',
         icon: Shield,
-        onSelect: () => navigate('staff'),
+        onSelect: () => {
+          window.location.assign(getPanelAbsoluteUrl('/'));
+        },
       });
     }
     groups.push(navItems);

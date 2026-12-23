@@ -24,7 +24,11 @@ import {
 } from 'react';
 import {ExternalLinkType, siteConfig} from '../config/site';
 import {usePlatform} from '../context/PlatformContext';
-import {getStoreAbsoluteUrl} from '../lib/surface';
+import {
+  getPanelAbsoluteUrl,
+  getStoreAbsoluteUrl,
+  getSupportAbsoluteUrl,
+} from '../lib/surface';
 import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
 import {PageRoute} from '../lib/router';
 import {AccountAvatar} from './AccountAvatar';
@@ -326,8 +330,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
           </a>
 
           <a
-            href="/support"
-            onClick={(event) => handleRouteClick(event, 'support')}
+            href={getSupportAbsoluteUrl('/')}
             aria-current={route.page === 'support' ? 'page' : undefined}
             aria-label="Support"
             title="Support"
@@ -362,8 +365,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
 
           {isStaff && (
             <a
-              href="/staff"
-              onClick={(event) => handleRouteClick(event, 'staff')}
+              href={getPanelAbsoluteUrl('/')}
               aria-current={route.page === 'staff' ? 'page' : undefined}
               aria-label="Panel"
               title="Panel"
@@ -868,8 +870,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             </button>
 
             <a
-              href="/support"
-              onClick={(event) => handleRouteClick(event, 'support')}
+              href={getSupportAbsoluteUrl('/')}
               className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white"
             >
               <LifeBuoy className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
@@ -878,8 +879,7 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
 
             {isStaff && (
               <a
-                href="/staff"
-                onClick={(event) => handleRouteClick(event, 'staff')}
+                href={getPanelAbsoluteUrl('/')}
                 className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white"
               >
                 <Shield className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />

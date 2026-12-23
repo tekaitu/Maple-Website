@@ -5,9 +5,19 @@ import 'dotenv/config';
 import express from 'express';
 import type {Express} from 'express';
 import {createMapleApiApp} from './server/app.ts';
-import {getRequestHostname, isStoreRequest} from './server/utils/cookies.ts';
+import {
+  getRequestHostname,
+  isPanelRequest,
+  isStoreRequest,
+  isSupportRequest,
+} from './server/utils/cookies.ts';
 import {injectLinkPreviewIntoHtml} from './server/utils/linkPreview.ts';
-import {DEFAULT_MAIN_SITE_HOSTS, resolveOldStoreRedirectUrl} from './shared/storeSurface.ts';
+import {
+  DEFAULT_MAIN_SITE_HOSTS,
+  resolveOldPanelRedirectUrl,
+  resolveOldStoreRedirectUrl,
+  resolveOldSupportRedirectUrl,
+} from './shared/storeSurface.ts';
 import type {ServerConfig} from './server/config/env.ts';
 import type {MapleDatabase} from './server/db/client.ts';
 import type {MailerHooks} from './server/routes/authRoutes.ts';
@@ -93,10 +103,18 @@ export async function createMapleApp(options: CreateMapleAppOptions = {}): Promi
         try {
           const hostname = getRequestHostname(req);
           const isMainSiteHost = (DEFAULT_MAIN_SITE_HOSTS as readonly string[]).includes(hostname);
-          if (isMainSiteHost && !isStoreRequest(req, config)) {
+          if (
+            isMainSiteHost &&
+            !isStoreRequest(req, config) &&
+            !isPanelRequest(req, config) &&
+            !isSupportRequest(req, config)
+          ) {
             const qIdx = req.originalUrl.indexOf('?');
             const search = qIdx >= 0 ? req.originalUrl.slice(qIdx) : '';
-            const redirectTarget = resolveOldStoreRedirectUrl(req.path, search, config.storeUrl);
+            const redirectTarget =
+              resolveOldStoreRedirectUrl(req.path, search, config.storeUrl) ??
+              resolveOldPanelRedirectUrl(req.path, search, config.panelUrl) ??
+              resolveOldSupportRedirectUrl(req.path, search, config.supportUrl);
             if (redirectTarget) {
               res.redirect(308, redirectTarget);
               return;

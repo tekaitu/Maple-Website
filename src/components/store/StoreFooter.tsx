@@ -1,4 +1,4 @@
-import {getMainSiteAbsoluteUrl} from '../../lib/surface';
+import {getMainSiteAbsoluteUrl, getSupportAbsoluteUrl} from '../../lib/surface';
 import {MapleLogo} from '../CirrusLogo';
 
 interface StoreFooterProps {
@@ -47,7 +47,7 @@ export function StoreFooter({onSelectShards}: StoreFooterProps = {}) {
               Account
             </a>
             <a
-              href={getMainSiteAbsoluteUrl('/support')}
+              href={getSupportAbsoluteUrl('/')}
               className="transition-colors hover:text-[#E25303] dark:hover:text-white"
             >
               Support
