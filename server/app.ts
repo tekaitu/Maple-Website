@@ -29,6 +29,7 @@ import type {TebexRawBodyRequest} from './routes/tebexRoutes.ts';
 import type {SupportMailerDispatchHooks} from './services/supportRepo.ts';
 import {ensureSupportSeeded, isSupportSeeded} from './services/supportSeed.ts';
 import {createR2StorageClient, getSharedR2Client, type R2StorageClient} from './services/r2Storage.ts';
+import {findActiveIpBlock} from './services/punishmentsRepo.ts';
 import {
   createCorsMiddleware,
   createCsrfMiddleware,
@@ -221,6 +222,49 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     next();
   });
 
+  // Enforce active Website IP blocks on non-support routes while always allowing Support Center access.
+  app.use(async (req, res, next) => {
+    try {
+      const p = req.path || '';
+      const isExempt =
+        isSupportRequest(req, config) ||
+        p.startsWith('/api/v1/support') ||
+        p === '/api/health' ||
+        p.startsWith('/.well-known/') ||
+        p === '/api/v1/auth/logout' ||
+        p === '/api/v1/auth/me' ||
+        p === '/api/v1/account/punishments' ||
+        p.startsWith('/api/v1/punishments/evidences/') ||
+        p.startsWith('/api/v1/staff/') ||
+        p.startsWith('/api/v1/discord/bot/') ||
+        p.startsWith('/api/v1/client/');
+      if (isExempt || (!p.startsWith('/api/') && req.method === 'GET' && /\.[a-zA-Z0-9]+$/.test(p))) {
+        next();
+        return;
+      }
+      const blocked = await findActiveIpBlock(db, req.ip, 'website');
+      if (blocked) {
+        const supportUrl =
+          config.supportUrl && config.supportUrl.trim()
+            ? config.supportUrl.replace(/\/+$/, '')
+            : 'https://support.mapleclient.net';
+        res.status(403).json({
+          error:
+            'Your IP address is blocked from Maple Website. You can still access Maple Support for assistance or appeals.',
+          code: 'WEBSITE_IP_BLOCKED',
+          punishmentCode: blocked.punishmentCode,
+          expiresAtIso: blocked.expiresAtIso,
+          supportUrl,
+        });
+        return;
+      }
+      next();
+    } catch (err) {
+      console.error('Website IP block check error:', err);
+      next();
+    }
+  });
+
   app.get('/.well-known/discord', (_req, res) => {
     res.status(200).type('text/plain; charset=utf-8').send(DISCORD_VERIFICATION_CONTENT);
   });
@@ -281,6 +325,7 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     db,
     csrfMiddleware,
     supportMailerHooks: options.supportMailerHooks,
+    discordFetch: options.discordFetch,
   });
   registerSupportPlatformRoutes(app, {
     config,

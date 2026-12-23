@@ -9,6 +9,7 @@ import {
   markDiscordGuildMemberVerified,
 } from './discordBotRepo.ts';
 import {removeMapleDiscordRoles, syncMapleDiscordRoles} from './discordOAuth.ts';
+import {verifyDiscordBotLinkCode} from './staffRepo.ts';
 import {
   getActiveShardsDiscount,
   MAPLE_SHARDS_BUNDLES,
@@ -38,17 +39,37 @@ const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 const DISCORD_SNOWFLAKE_REGEX = /^\d{15,22}$/;
 const MAX_SIGNATURE_AGE_SECONDS = 300;
 
+export interface DiscordSlashCommandOptionDefinition {
+  name: string;
+  description: string;
+  type: number;
+  required?: boolean;
+  min_length?: number;
+  max_length?: number;
+}
+
 export interface DiscordSlashCommandDefinition {
   name: string;
   description: string;
   type: 1;
+  options?: DiscordSlashCommandOptionDefinition[];
 }
 
 export const DISCORD_SLASH_COMMANDS: DiscordSlashCommandDefinition[] = [
   {
     name: 'link',
     type: 1,
-    description: 'Link your Discord account to your Maple Client account with a private one-time link.',
+    description: 'Link your Discord account using a code from mapleclient.net or a private browser link.',
+    options: [
+      {
+        name: 'code',
+        description: 'Optional 10-minute code from mapleclient.net/account/discord (e.g. MPL-1A2B3C)',
+        type: 3,
+        required: false,
+        min_length: 9,
+        max_length: 20,
+      },
+    ],
   },
   {
     name: 'unlink',
@@ -92,6 +113,11 @@ export interface DiscordInteractionPayload {
     name?: string;
     custom_id?: string;
     component_type?: number;
+    options?: Array<{
+      name?: string;
+      type?: number;
+      value?: unknown;
+    }> | null;
   } | null;
 }
 
@@ -394,6 +420,58 @@ export async function handleDiscordInteraction(deps: {
       invoker.discordUserId,
       fetchImpl,
     );
+
+    const codeOption = Array.isArray(payload.data?.options)
+      ? payload.data!.options.find((opt) => (opt.name ?? '').toLowerCase() === 'code')
+      : undefined;
+    const rawCode = typeof codeOption?.value === 'string' ? codeOption.value.trim() : '';
+
+    if (rawCode) {
+      const result = await verifyDiscordBotLinkCode(db, {
+        code: rawCode,
+        discordUserId: invoker.discordUserId,
+        username: invoker.username,
+        globalName: invoker.globalName,
+        avatarUrl: invoker.avatarUrl,
+        guildMemberVerified: guildMemberCheck === true,
+      });
+
+      if (!result.ok) {
+        return ephemeralMessage({
+          title: 'Could Not Link Discord Account',
+          description: result.error,
+          color: result.status === 409 ? MAPLE_WARNING_COLOR : MAPLE_DANGER_COLOR,
+          footer: buildMapleFooter(),
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      const roleOutcome = await syncMapleDiscordRoles(db, config, result.userId, {
+        fetchImpl,
+      }).catch(() => null);
+
+      const syncedRoles: string[] = [];
+      if (roleOutcome?.discordLinkedAssigned) syncedRoles.push('Discord Linked');
+      if (roleOutcome?.minecraftLinkedAssigned) syncedRoles.push('Minecraft Linked');
+      if (roleOutcome?.maplePlusAssigned) syncedRoles.push('Maple+');
+
+      const roleLine =
+        syncedRoles.length > 0
+          ? `• **Roles Synced:** ${syncedRoles.join(', ')}`
+          : result.guildMemberVerified
+            ? '• **Server Status:** Verified Member'
+            : '• **Server Status:** Run `/verify` inside the official Maple server to sync roles';
+
+      return ephemeralMessage({
+        title: 'Discord Account Linked',
+        description: `Your Discord account (**@${invoker.username}**) is now linked to Maple Account **@${result.handle}**.\n\n${roleLine}`,
+        color: MAPLE_SUCCESS_COLOR,
+        thumbnail: {url: invoker.avatarUrl},
+        footer: buildMapleFooter(),
+        timestamp: new Date().toISOString(),
+      });
+    }
+
     const existing = await getDiscordLinkedAccountSnapshot(db, invoker.discordUserId);
     const session = await createDiscordBotLinkSession(db, {
       discordUserId: invoker.discordUserId,

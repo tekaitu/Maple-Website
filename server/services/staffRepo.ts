@@ -2251,6 +2251,13 @@ export async function createDiscordLinkCode(
   return {code, expiresAtIso};
 }
 
+function normalizeDiscordLinkCodeInput(raw: string): string | null {
+  const cleaned = raw.trim().replace(/^[`'"\s]+|[`'"\s]+$/g, '').toUpperCase();
+  const match = cleaned.match(/^MPL[- ]?([A-F0-9]{6})$/);
+  if (!match) return null;
+  return `MPL-${match[1]}`;
+}
+
 export async function verifyDiscordBotLinkCode(
   db: MapleDatabase,
   params: {
@@ -2262,8 +2269,8 @@ export async function verifyDiscordBotLinkCode(
     guildMemberVerified?: boolean;
   },
 ): Promise<{ok: true; userId: string; handle: string; guildMemberVerified: boolean} | {ok: false; status: number; error: string}> {
-  const cleanCode = params.code.trim().toUpperCase();
-  if (!/^MPL-[A-F0-9]{6}$/.test(cleanCode)) {
+  const cleanCode = normalizeDiscordLinkCodeInput(params.code);
+  if (!cleanCode) {
     return {ok: false, status: 400, error: 'Invalid link code format. Expected MPL-XXXXXX.'};
   }
 
@@ -2283,11 +2290,31 @@ export async function verifyDiscordBotLinkCode(
     return {ok: false, status: 410, error: 'Discord link code expired. Generate a new code on mapleclient.net.'};
   }
 
+  const targetUser = await db.queryOne<{id: string; handle: string; account_status: string}>(
+    `SELECT id, handle, account_status FROM maple_users WHERE id = $1`,
+    [row.user_id],
+  );
+  if (!targetUser) {
+    return {ok: false, status: 404, error: 'Maple Account not found.'};
+  }
+  if (targetUser.account_status !== 'active') {
+    return {
+      ok: false,
+      status: 403,
+      error: `Account linking is disabled because this Maple Account is ${targetUser.account_status}.`,
+    };
+  }
+
   const conflict = await db.queryOne<{user_id: string}>(
     `SELECT user_id FROM linked_discord_identities WHERE discord_user_id = $1`,
     [params.discordUserId],
   );
-  if (conflict && conflict.user_id !== row.user_id) {
+  const authConflict = await db.queryOne<{user_id: string}>(
+    `SELECT user_id FROM auth_identities WHERE provider = 'discord' AND provider_subject = $1`,
+    [params.discordUserId],
+  );
+  const existingDiscordOwnerId = conflict?.user_id ?? authConflict?.user_id ?? null;
+  if (existingDiscordOwnerId && existingDiscordOwnerId !== row.user_id) {
     return {
       ok: false,
       status: 409,
@@ -2295,69 +2322,102 @@ export async function verifyDiscordBotLinkCode(
     };
   }
 
+  const existingForUser = await db.queryOne<{
+    id: string;
+    discord_user_id: string;
+    guild_member_verified: number | boolean;
+    guild_join_status: string;
+  }>(
+    `SELECT id, discord_user_id, guild_member_verified, guild_join_status
+     FROM linked_discord_identities
+     WHERE user_id = $1`,
+    [row.user_id],
+  );
+  if (existingForUser && existingForUser.discord_user_id !== params.discordUserId) {
+    return {
+      ok: false,
+      status: 409,
+      error:
+        'This Maple Account already has a different Discord account linked. Unlink it first before linking another.',
+    };
+  }
+
   const nowIso = new Date().toISOString();
-  const guildVerified = params.guildMemberVerified !== false ? 1 : 0;
+  const alreadyGuildVerified =
+    existingForUser?.guild_member_verified === true || existingForUser?.guild_member_verified === 1;
+  const guildVerified = params.guildMemberVerified !== false || alreadyGuildVerified ? 1 : 0;
+  const botJoinStatus =
+    guildVerified === 1
+      ? existingForUser?.guild_join_status === 'joined'
+        ? 'joined'
+        : 'already_member'
+      : 'authorization_required';
 
-  await db.transaction(async (tx) => {
-    const updCode = await tx.execute(
-      `UPDATE discord_link_codes SET consumed_at = $1 WHERE code = $2 AND consumed_at IS NULL`,
-      [nowIso, cleanCode],
-    );
-    if (updCode.rowCount !== 1) {
-      throw new Error('CODE_ALREADY_CONSUMED');
-    }
-
-    const existingForUser = await tx.queryOne<{id: string}>(
-      `SELECT id FROM linked_discord_identities WHERE user_id = $1`,
-      [row.user_id],
-    );
-    const botJoinStatus = guildVerified === 1 ? 'already_member' : 'authorization_required';
-    if (existingForUser) {
-      await tx.execute(
-        `UPDATE linked_discord_identities
-         SET discord_user_id = $1, username = $2, global_name = $3, avatar_url = $4,
-             guild_member_verified = $5, guild_join_status = $6, guild_join_updated_at = $7, updated_at = $8
-         WHERE user_id = $9`,
-        [
-          params.discordUserId,
-          params.username,
-          params.globalName?.trim() || params.username,
-          params.avatarUrl ?? null,
-          guildVerified,
-          botJoinStatus,
-          nowIso,
-          nowIso,
-          row.user_id,
-        ],
+  try {
+    await db.transaction(async (tx) => {
+      const updCode = await tx.execute(
+        `UPDATE discord_link_codes
+         SET consumed_at = $1
+         WHERE code = $2 AND consumed_at IS NULL AND expires_at > $1`,
+        [nowIso, cleanCode],
       );
-    } else {
-      await tx.execute(
-        `INSERT INTO linked_discord_identities (id, user_id, discord_user_id, username, global_name, avatar_url, guild_member_verified, guild_join_status, guild_join_updated_at, linked_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-        [
-          `dsc_${crypto.randomUUID().replace(/-/g, '')}`,
-          row.user_id,
-          params.discordUserId,
-          params.username,
-          params.globalName?.trim() || params.username,
-          params.avatarUrl ?? null,
-          guildVerified,
-          botJoinStatus,
-          nowIso,
-          nowIso,
-          nowIso,
-        ],
-      );
-    }
-  });
+      if (updCode.rowCount !== 1) {
+        throw new Error('CODE_ALREADY_CONSUMED');
+      }
 
-  const user = await db.queryOne<{handle: string}>(`SELECT handle FROM maple_users WHERE id = $1`, [
-    row.user_id,
-  ]);
+      if (existingForUser) {
+        await tx.execute(
+          `UPDATE linked_discord_identities
+           SET discord_user_id = $1, username = $2, global_name = $3, avatar_url = $4,
+               guild_member_verified = $5, guild_join_status = $6, guild_join_updated_at = $7, updated_at = $8
+           WHERE user_id = $9`,
+          [
+            params.discordUserId,
+            params.username,
+            params.globalName?.trim() || params.username,
+            params.avatarUrl ?? null,
+            guildVerified,
+            botJoinStatus,
+            nowIso,
+            nowIso,
+            row.user_id,
+          ],
+        );
+      } else {
+        await tx.execute(
+          `INSERT INTO linked_discord_identities (id, user_id, discord_user_id, username, global_name, avatar_url, guild_member_verified, guild_join_status, guild_join_updated_at, linked_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          [
+            `dsc_${crypto.randomUUID().replace(/-/g, '')}`,
+            row.user_id,
+            params.discordUserId,
+            params.username,
+            params.globalName?.trim() || params.username,
+            params.avatarUrl ?? null,
+            guildVerified,
+            botJoinStatus,
+            nowIso,
+            nowIso,
+            nowIso,
+          ],
+        );
+      }
+    });
+  } catch (err) {
+    if (err instanceof Error && err.message === 'CODE_ALREADY_CONSUMED') {
+      return {
+        ok: false,
+        status: 410,
+        error: 'This Discord link code expired or was already used. Generate a new code on mapleclient.net.',
+      };
+    }
+    throw err;
+  }
+
   return {
     ok: true,
     userId: row.user_id,
-    handle: user?.handle ?? 'MaplePlayer',
+    handle: targetUser.handle ?? 'MaplePlayer',
     guildMemberVerified: guildVerified === 1,
   };
 }

@@ -1035,6 +1035,14 @@ MIGRATION_REGISTRY.push(
       await ensureCosmeticDiscountsAndGiftingSchema(tx);
     },
   },
+  {
+    version: '0030',
+    name: 'punishment_types_ip_and_notifications',
+    transactional: false,
+    run: async (tx) => {
+      await ensurePunishmentTypesIpAndNotificationsSchema(tx);
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -1654,11 +1662,34 @@ export const SEEDED_PUNISHMENT_REASONS: {
   sortOrder: number;
   escalationSteps: {
     offenseNumber: number;
-    punishmentType: 'warning' | 'mute' | 'kick' | 'temp_ban' | 'perm_ban';
+    punishmentType:
+      | 'warning'
+      | 'mute'
+      | 'kick'
+      | 'temp_ban'
+      | 'perm_ban'
+      | 'block'
+      | 'temp_block'
+      | 'chat_block'
+      | 'blacklist';
     durationMinutes: number | null;
     label: string;
   }[];
 }[] = [
+  {
+    id: 'pr_discord_swearing',
+    platform: 'discord',
+    label: 'Swearing / Profanity',
+    description: 'Inappropriate language or excessive swearing in Discord channels.',
+    sortOrder: 5,
+    escalationSteps: [
+      {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Official Warning'},
+      {offenseNumber: 2, punishmentType: 'mute', durationMinutes: 30, label: '30-Minute Discord Timeout'},
+      {offenseNumber: 3, punishmentType: 'mute', durationMinutes: 120, label: '2-Hour Discord Timeout'},
+      {offenseNumber: 4, punishmentType: 'mute', durationMinutes: 1440, label: '24-Hour Discord Timeout'},
+      {offenseNumber: 5, punishmentType: 'temp_ban', durationMinutes: 10080, label: '7-Day Discord Ban'},
+    ],
+  },
   {
     id: 'pr_discord_spam',
     platform: 'discord',
@@ -1704,11 +1735,10 @@ export const SEEDED_PUNISHMENT_REASONS: {
     description: 'Modified combat packets, unauthorized macros, or third-party injection tools.',
     sortOrder: 10,
     escalationSteps: [
-      {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Recorded Caution'},
-      {offenseNumber: 2, punishmentType: 'temp_ban', durationMinutes: 10080, label: '7-Day Client Suspension'},
-      {offenseNumber: 3, punishmentType: 'temp_ban', durationMinutes: 43200, label: '30-Day Client Suspension'},
-      {offenseNumber: 4, punishmentType: 'temp_ban', durationMinutes: 129600, label: '90-Day Client Suspension'},
-      {offenseNumber: 5, punishmentType: 'perm_ban', durationMinutes: null, label: 'Permanent Client Ban'},
+      {offenseNumber: 1, punishmentType: 'temp_block', durationMinutes: 10080, label: '7-Day Client Block'},
+      {offenseNumber: 2, punishmentType: 'temp_block', durationMinutes: 43200, label: '30-Day Client Block'},
+      {offenseNumber: 3, punishmentType: 'temp_block', durationMinutes: 129600, label: '90-Day Client Block'},
+      {offenseNumber: 4, punishmentType: 'block', durationMinutes: null, label: 'Permanent Client Block'},
     ],
   },
   {
@@ -1718,23 +1748,22 @@ export const SEEDED_PUNISHMENT_REASONS: {
     description: 'Abusing entitlement bugs, skin spoofing, or duplicating shard/cosmetic state.',
     sortOrder: 20,
     escalationSteps: [
-      {offenseNumber: 1, punishmentType: 'kick', durationMinutes: null, label: 'Session Kick & Reset'},
-      {offenseNumber: 2, punishmentType: 'temp_ban', durationMinutes: 10080, label: '7-Day Client Ban'},
-      {offenseNumber: 3, punishmentType: 'perm_ban', durationMinutes: null, label: 'Permanent Client Ban'},
+      {offenseNumber: 1, punishmentType: 'temp_block', durationMinutes: 10080, label: '7-Day Client Block'},
+      {offenseNumber: 2, punishmentType: 'temp_block', durationMinutes: 43200, label: '30-Day Client Block'},
+      {offenseNumber: 3, punishmentType: 'block', durationMinutes: null, label: 'Permanent Client Block'},
     ],
   },
   {
     id: 'pr_client_chat',
     platform: 'client',
     label: 'In-Client Toxicity',
-    description: 'Abusive language in shared Maple Client lobbies or social channels.',
+    description: 'Abusive language in shared Maple Client chat channels.',
     sortOrder: 30,
     escalationSteps: [
-      {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Warning'},
-      {offenseNumber: 2, punishmentType: 'mute', durationMinutes: 120, label: '2-Hour Mute'},
-      {offenseNumber: 3, punishmentType: 'mute', durationMinutes: 1440, label: '24-Hour Mute'},
-      {offenseNumber: 4, punishmentType: 'temp_ban', durationMinutes: 10080, label: '7-Day Suspension'},
-      {offenseNumber: 5, punishmentType: 'perm_ban', durationMinutes: null, label: 'Permanent Ban'},
+      {offenseNumber: 1, punishmentType: 'chat_block', durationMinutes: 60, label: '1-Hour Chat Block'},
+      {offenseNumber: 2, punishmentType: 'chat_block', durationMinutes: 1440, label: '24-Hour Chat Block'},
+      {offenseNumber: 3, punishmentType: 'chat_block', durationMinutes: 10080, label: '7-Day Chat Block'},
+      {offenseNumber: 4, punishmentType: 'chat_block', durationMinutes: null, label: 'Permanent Chat Block'},
     ],
   },
   {
@@ -1744,9 +1773,9 @@ export const SEEDED_PUNISHMENT_REASONS: {
     description: 'Impersonating Maple Staff, creators, or misleading Maple handles.',
     sortOrder: 10,
     escalationSteps: [
-      {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Handle Reset Warning'},
-      {offenseNumber: 2, punishmentType: 'temp_ban', durationMinutes: 10080, label: '7-Day Website Suspension'},
-      {offenseNumber: 3, punishmentType: 'perm_ban', durationMinutes: null, label: 'Permanent Website Ban'},
+      {offenseNumber: 1, punishmentType: 'temp_block', durationMinutes: 10080, label: '7-Day Website & IP Block'},
+      {offenseNumber: 2, punishmentType: 'temp_block', durationMinutes: 43200, label: '30-Day Website & IP Block'},
+      {offenseNumber: 3, punishmentType: 'block', durationMinutes: null, label: 'Permanent Website & IP Block'},
     ],
   },
   {
@@ -1756,8 +1785,8 @@ export const SEEDED_PUNISHMENT_REASONS: {
     description: 'Unauthorized payment reversals or fraudulent Tebex disputes.',
     sortOrder: 20,
     escalationSteps: [
-      {offenseNumber: 1, punishmentType: 'temp_ban', durationMinutes: 43200, label: '30-Day Account Hold'},
-      {offenseNumber: 2, punishmentType: 'perm_ban', durationMinutes: null, label: 'Permanent Account Ban'},
+      {offenseNumber: 1, punishmentType: 'temp_block', durationMinutes: 43200, label: '30-Day Website & IP Block'},
+      {offenseNumber: 2, punishmentType: 'block', durationMinutes: null, label: 'Permanent Website & IP Block'},
     ],
   },
   {
@@ -1767,25 +1796,23 @@ export const SEEDED_PUNISHMENT_REASONS: {
     description: 'Automated scraping, credential stuffing, or abusing website endpoints.',
     sortOrder: 30,
     escalationSteps: [
-      {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Security Warning'},
-      {offenseNumber: 2, punishmentType: 'temp_ban', durationMinutes: 1440, label: '24-Hour Suspension'},
-      {offenseNumber: 3, punishmentType: 'temp_ban', durationMinutes: 10080, label: '7-Day Suspension'},
-      {offenseNumber: 4, punishmentType: 'temp_ban', durationMinutes: 43200, label: '30-Day Suspension'},
-      {offenseNumber: 5, punishmentType: 'perm_ban', durationMinutes: null, label: 'Permanent Ban'},
+      {offenseNumber: 1, punishmentType: 'temp_block', durationMinutes: 1440, label: '24-Hour Website & IP Block'},
+      {offenseNumber: 2, punishmentType: 'temp_block', durationMinutes: 10080, label: '7-Day Website & IP Block'},
+      {offenseNumber: 3, punishmentType: 'temp_block', durationMinutes: 43200, label: '30-Day Website & IP Block'},
+      {offenseNumber: 4, punishmentType: 'block', durationMinutes: null, label: 'Permanent Website & IP Block'},
     ],
   },
   {
     id: 'pr_support_ticket_spam',
     platform: 'support',
     label: 'Ticket Spam / Flooding',
-    description: 'Submitting duplicate or junk support tickets repeatedly after staff notice.',
+    description: 'Submitting duplicate or junk support requests repeatedly after staff notice.',
     sortOrder: 10,
     escalationSteps: [
-      {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Support Queue Warning'},
-      {offenseNumber: 2, punishmentType: 'mute', durationMinutes: 1440, label: '24-Hour Ticket Cooldown'},
-      {offenseNumber: 3, punishmentType: 'mute', durationMinutes: 10080, label: '7-Day Ticket Restriction'},
-      {offenseNumber: 4, punishmentType: 'temp_ban', durationMinutes: 43200, label: '30-Day Support Suspension'},
-      {offenseNumber: 5, punishmentType: 'perm_ban', durationMinutes: null, label: 'Permanent Support Blacklist'},
+      {offenseNumber: 1, punishmentType: 'blacklist', durationMinutes: 1440, label: '24-Hour Support Blacklist'},
+      {offenseNumber: 2, punishmentType: 'blacklist', durationMinutes: 10080, label: '7-Day Support Blacklist'},
+      {offenseNumber: 3, punishmentType: 'blacklist', durationMinutes: 43200, label: '30-Day Support Blacklist'},
+      {offenseNumber: 4, punishmentType: 'blacklist', durationMinutes: 129600, label: '90-Day Support Blacklist'},
     ],
   },
   {
@@ -1795,10 +1822,9 @@ export const SEEDED_PUNISHMENT_REASONS: {
     description: 'Threats, slurs, or abusive behavior directed at Maple Support agents.',
     sortOrder: 20,
     escalationSteps: [
-      {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Conduct Warning'},
-      {offenseNumber: 2, punishmentType: 'mute', durationMinutes: 4320, label: '3-Day Support Mute'},
-      {offenseNumber: 3, punishmentType: 'temp_ban', durationMinutes: 10080, label: '7-Day Suspension'},
-      {offenseNumber: 4, punishmentType: 'perm_ban', durationMinutes: null, label: 'Permanent Ban'},
+      {offenseNumber: 1, punishmentType: 'blacklist', durationMinutes: 4320, label: '3-Day Support Blacklist'},
+      {offenseNumber: 2, punishmentType: 'blacklist', durationMinutes: 20160, label: '14-Day Support Blacklist'},
+      {offenseNumber: 3, punishmentType: 'blacklist', durationMinutes: 129600, label: '90-Day Support Blacklist'},
     ],
   },
   {
@@ -1808,10 +1834,9 @@ export const SEEDED_PUNISHMENT_REASONS: {
     description: 'Submitting doctored receipts, fake screenshots, or fabricated appeal claims.',
     sortOrder: 30,
     escalationSteps: [
-      {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'False Claim Warning'},
-      {offenseNumber: 2, punishmentType: 'temp_ban', durationMinutes: 10080, label: '7-Day Support Ban'},
-      {offenseNumber: 3, punishmentType: 'temp_ban', durationMinutes: 43200, label: '30-Day Ban'},
-      {offenseNumber: 4, punishmentType: 'perm_ban', durationMinutes: null, label: 'Permanent Ban'},
+      {offenseNumber: 1, punishmentType: 'blacklist', durationMinutes: 10080, label: '7-Day Support Blacklist'},
+      {offenseNumber: 2, punishmentType: 'blacklist', durationMinutes: 43200, label: '30-Day Support Blacklist'},
+      {offenseNumber: 3, punishmentType: 'blacklist', durationMinutes: 129600, label: '90-Day Support Blacklist'},
     ],
   },
 ];
@@ -1927,7 +1952,7 @@ async function ensureExtendedIconsAndPunishmentsSchema(exec: SqlExecutor): Promi
       target_discord_username TEXT,
       target_minecraft_uuid TEXT,
       target_minecraft_username TEXT,
-      punishment_type TEXT NOT NULL CHECK (punishment_type IN ('warning', 'mute', 'kick', 'temp_ban', 'perm_ban')),
+      punishment_type TEXT NOT NULL CHECK (punishment_type IN ('warning', 'mute', 'kick', 'temp_ban', 'perm_ban', 'block', 'temp_block', 'chat_block', 'blacklist')),
       platform TEXT NOT NULL CHECK (platform IN ('discord', 'client', 'website', 'support')),
       reason_id TEXT,
       offense_number INTEGER NOT NULL DEFAULT 1,
@@ -4566,6 +4591,190 @@ async function ensureCosmeticDiscountsAndGiftingSchema(exec: SqlExecutor): Promi
     `CREATE INDEX IF NOT EXISTS idx_cosmetic_gifts_recipient_uuid
      ON cosmetic_gift_records(recipient_minecraft_uuid, created_at DESC)`,
   );
+}
+
+async function ensurePunishmentTypesIpAndNotificationsSchema(exec: SqlExecutor): Promise<void> {
+  if (!(await tableExists(exec, 'maple_punishments'))) {
+    await ensureExtendedIconsAndPunishmentsSchema(exec);
+  }
+  await ensureTableColumns(exec, 'maple_punishments', [
+    {name: 'target_ip', ddl: `target_ip TEXT`},
+    {name: 'notify_discord_status', ddl: `notify_discord_status TEXT`},
+    {name: 'notify_email_status', ddl: `notify_email_status TEXT`},
+  ]);
+  await ensureTableColumns(exec, 'maple_users', [
+    {name: 'punishment_notify_preference', ddl: `punishment_notify_preference TEXT NOT NULL DEFAULT 'both'`},
+  ]);
+
+  if (exec.dialect === 'sqlite') {
+    const masterRow = await exec.queryOne<{sql: string}>(
+      `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'maple_punishments'`,
+    );
+    const punSql = masterRow?.sql ?? '';
+    if (punSql && !punSql.includes("'chat_block'")) {
+      await exec.execute(`PRAGMA foreign_keys = OFF`);
+      try {
+        await exec.execute(`DROP TABLE IF EXISTS maple_punishments_v0030`);
+        await exec.execute(
+          `CREATE TABLE maple_punishments_v0030 (
+            id TEXT PRIMARY KEY,
+            punishment_number INTEGER,
+            punishment_code TEXT UNIQUE,
+            link_group_id TEXT NOT NULL,
+            target_user_id TEXT REFERENCES maple_users(id) ON DELETE SET NULL,
+            target_handle TEXT,
+            target_email TEXT,
+            target_discord_id TEXT,
+            target_discord_username TEXT,
+            target_minecraft_uuid TEXT,
+            target_minecraft_username TEXT,
+            target_ip TEXT,
+            punishment_type TEXT NOT NULL CHECK (punishment_type IN ('warning', 'mute', 'kick', 'temp_ban', 'perm_ban', 'block', 'temp_block', 'chat_block', 'blacklist')),
+            platform TEXT NOT NULL CHECK (platform IN ('discord', 'client', 'website', 'support')),
+            reason_id TEXT,
+            offense_number INTEGER NOT NULL DEFAULT 1,
+            reasons_json TEXT NOT NULL DEFAULT '[]',
+            reason_text TEXT NOT NULL,
+            duration_minutes INTEGER,
+            expires_at TEXT,
+            status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired', 'revoked', 'appealed')),
+            notify_discord_status TEXT,
+            notify_email_status TEXT,
+            issued_by_user_id TEXT,
+            issued_by_handle TEXT NOT NULL,
+            revoked_by_user_id TEXT,
+            revoked_by_handle TEXT,
+            revoked_reason TEXT,
+            revoked_at TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          )`,
+        );
+        await exec.execute(
+          `INSERT INTO maple_punishments_v0030 (
+             id, punishment_number, punishment_code, link_group_id,
+             target_user_id, target_handle, target_email,
+             target_discord_id, target_discord_username,
+             target_minecraft_uuid, target_minecraft_username,
+             target_ip, punishment_type, platform, reason_id, offense_number,
+             reasons_json, reason_text, duration_minutes, expires_at, status,
+             notify_discord_status, notify_email_status,
+             issued_by_user_id, issued_by_handle,
+             revoked_by_user_id, revoked_by_handle, revoked_reason, revoked_at,
+             created_at, updated_at
+           )
+           SELECT
+             id, punishment_number, punishment_code, link_group_id,
+             target_user_id, target_handle, target_email,
+             target_discord_id, target_discord_username,
+             target_minecraft_uuid, target_minecraft_username,
+             target_ip, punishment_type, platform, reason_id, COALESCE(offense_number, 1),
+             reasons_json, reason_text, duration_minutes, expires_at, status,
+             notify_discord_status, notify_email_status,
+             issued_by_user_id, issued_by_handle,
+             revoked_by_user_id, revoked_by_handle, revoked_reason, revoked_at,
+             created_at, updated_at
+           FROM maple_punishments`,
+        );
+        await exec.execute(`DROP TABLE maple_punishments`);
+        await exec.execute(`ALTER TABLE maple_punishments_v0030 RENAME TO maple_punishments`);
+      } finally {
+        await exec.execute(`PRAGMA foreign_keys = ON`);
+      }
+      await exec.execute(`CREATE INDEX IF NOT EXISTS idx_maple_punishments_group ON maple_punishments(link_group_id)`);
+      await exec.execute(`CREATE INDEX IF NOT EXISTS idx_maple_punishments_user ON maple_punishments(target_user_id)`);
+      await exec.execute(`CREATE INDEX IF NOT EXISTS idx_maple_punishments_discord ON maple_punishments(target_discord_id)`);
+      await exec.execute(`CREATE INDEX IF NOT EXISTS idx_maple_punishments_mc ON maple_punishments(target_minecraft_uuid)`);
+      await exec.execute(`CREATE INDEX IF NOT EXISTS idx_maple_punishments_platform ON maple_punishments(platform, status)`);
+    }
+  } else {
+    // PostgreSQL CHECK constraint widening (idempotent; safely ignored on mocked SQLite harnesses)
+    try {
+      const punChecks = await exec.queryAll<{conname: string; def: string}>(
+        `SELECT c.conname, pg_get_constraintdef(c.oid) AS def
+         FROM pg_constraint c
+         JOIN pg_class rel ON rel.oid = c.conrelid
+         JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+         WHERE nsp.nspname = current_schema() AND rel.relname = 'maple_punishments' AND c.contype = 'c'`,
+      );
+      const typeChecks = punChecks.filter((c) => c.def.includes('punishment_type'));
+      if (typeChecks.length > 0 && !typeChecks.every((c) => c.def.includes("'chat_block'"))) {
+        for (const c of typeChecks) {
+          await exec.execute(
+            `ALTER TABLE maple_punishments DROP CONSTRAINT IF EXISTS "${c.conname.replace(/"/g, '')}"`,
+          );
+        }
+        await exec.execute(
+          `ALTER TABLE maple_punishments ADD CONSTRAINT maple_punishments_punishment_type_check
+           CHECK (punishment_type IN ('warning', 'mute', 'kick', 'temp_ban', 'perm_ban', 'block', 'temp_block', 'chat_block', 'blacklist'))`,
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('pg_constraint')) {
+        throw err;
+      }
+    }
+  }
+
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_maple_punishments_target_ip ON maple_punishments(target_ip)`,
+  );
+
+  // Upgrade seeded reasons for website, client, support to match the new platform-specific types
+  // and ensure the new Discord swearing reason exists.
+  const nowIso = new Date().toISOString();
+  const seededIdsToRefresh = new Set([
+    'pr_client_cheating',
+    'pr_client_exploit',
+    'pr_client_chat',
+    'pr_website_impersonation',
+    'pr_website_chargeback',
+    'pr_website_abuse',
+    'pr_support_ticket_spam',
+    'pr_support_staff_abuse',
+    'pr_support_fraud_evidence',
+  ]);
+  for (const r of SEEDED_PUNISHMENT_REASONS) {
+    if (seededIdsToRefresh.has(r.id)) {
+      await exec.execute(
+        `INSERT INTO maple_punishment_reasons (
+           id, platform, label, description, escalation_steps_json, sort_order, is_active, created_at, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8)
+         ON CONFLICT (id) DO UPDATE SET
+           platform = EXCLUDED.platform,
+           escalation_steps_json = EXCLUDED.escalation_steps_json,
+           updated_at = EXCLUDED.updated_at`,
+        [
+          r.id,
+          r.platform,
+          r.label,
+          r.description,
+          JSON.stringify(r.escalationSteps),
+          r.sortOrder,
+          nowIso,
+          nowIso,
+        ],
+      );
+    } else {
+      await exec.execute(
+        `INSERT INTO maple_punishment_reasons (
+           id, platform, label, description, escalation_steps_json, sort_order, is_active, created_at, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          r.id,
+          r.platform,
+          r.label,
+          r.description,
+          JSON.stringify(r.escalationSteps),
+          r.sortOrder,
+          nowIso,
+          nowIso,
+        ],
+      );
+    }
+  }
 }
 
 async function ensureMigrationsTable(db: SqlExecutor): Promise<void> {

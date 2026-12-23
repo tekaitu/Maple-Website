@@ -4,9 +4,38 @@ import {SEEDED_PUNISHMENT_REASONS} from '../db/migrations.ts';
 import type {AccountView} from './accountRepo.ts';
 import {stripLeadingAt} from './mailer.ts';
 
-export type PunishmentType = 'warning' | 'mute' | 'kick' | 'temp_ban' | 'perm_ban';
+export type PunishmentType =
+  | 'warning'
+  | 'mute'
+  | 'kick'
+  | 'temp_ban'
+  | 'perm_ban'
+  | 'block'
+  | 'temp_block'
+  | 'chat_block'
+  | 'blacklist';
 export type PunishmentPlatform = 'discord' | 'client' | 'website' | 'support';
 export type PunishmentStatus = 'active' | 'expired' | 'revoked' | 'appealed';
+export type PunishmentNotifyPreference = 'both' | 'discord' | 'email' | 'none';
+
+export const PLATFORM_ALLOWED_PUNISHMENT_TYPES: Record<PunishmentPlatform, PunishmentType[]> = {
+  discord: ['warning', 'mute', 'kick', 'temp_ban', 'perm_ban'],
+  website: ['temp_block', 'block'],
+  client: ['chat_block', 'temp_block', 'block'],
+  support: ['blacklist'],
+};
+
+export const PUNISHMENT_TYPE_LABELS: Record<PunishmentType, string> = {
+  warning: 'Warning',
+  mute: 'Mute / Timeout',
+  kick: 'Kick',
+  temp_ban: 'Temporary Ban',
+  perm_ban: 'Permanent Ban',
+  block: 'Permanent Block',
+  temp_block: 'Temporary Block',
+  chat_block: 'In-Client Chat Block',
+  blacklist: 'Temporary Blacklist',
+};
 export type PunishmentEvidenceType =
   | 'file'
   | 'image'
@@ -75,6 +104,7 @@ export interface PunishmentRecordDto {
   targetDiscordUsername: string | null;
   targetMinecraftUuid: string | null;
   targetMinecraftUsername: string | null;
+  targetIp: string | null;
   punishmentType: PunishmentType;
   platform: PunishmentPlatform;
   reasonId: string | null;
@@ -84,6 +114,8 @@ export interface PunishmentRecordDto {
   durationMinutes: number | null;
   expiresAtIso: string | null;
   status: PunishmentStatus;
+  notifyDiscordStatus: string | null;
+  notifyEmailStatus: string | null;
   issuedByUserId: string | null;
   issuedByHandle: string;
   revokedByHandle: string | null;
@@ -118,7 +150,17 @@ export interface EvidenceInput {
   contentBase64?: string;
 }
 
-const VALID_TYPES = new Set<PunishmentType>(['warning', 'mute', 'kick', 'temp_ban', 'perm_ban']);
+const VALID_TYPES = new Set<PunishmentType>([
+  'warning',
+  'mute',
+  'kick',
+  'temp_ban',
+  'perm_ban',
+  'block',
+  'temp_block',
+  'chat_block',
+  'blacklist',
+]);
 const VALID_PLATFORMS = new Set<PunishmentPlatform>(['discord', 'client', 'website', 'support']);
 const VALID_STATUSES = new Set<PunishmentStatus>(['active', 'expired', 'revoked', 'appealed']);
 const VALID_EVIDENCE_TYPES = new Set<PunishmentEvidenceType>([
@@ -149,7 +191,41 @@ export function generateRandomPunishmentCode(): string {
   return `${letters}${num}`;
 }
 
-export function normalizeEscalationSteps(rawSteps: unknown): PunishmentEscalationStep[] {
+export function normalizeIpAddress(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  let clean = raw.trim();
+  if (!clean) return null;
+  if (clean.startsWith('::ffff:') && clean.includes('.')) {
+    clean = clean.slice(7);
+  }
+  if (clean === '::1') return '127.0.0.1';
+  if (clean.length > 64) return null;
+  // Accept valid IPv4 or IPv6 literals only
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(clean)) {
+    const octets = clean.split('.').map(Number);
+    if (octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) return null;
+    return clean;
+  }
+  if (/^[0-9a-fA-F:]+$/.test(clean) && clean.includes(':')) {
+    return clean.toLowerCase();
+  }
+  return null;
+}
+
+export function isPunishmentTypeAllowedForPlatform(
+  platform: PunishmentPlatform,
+  punishmentType: PunishmentType,
+): boolean {
+  return PLATFORM_ALLOWED_PUNISHMENT_TYPES[platform].includes(punishmentType);
+}
+
+const TIMED_REQUIRED_TYPES = new Set<PunishmentType>(['temp_ban', 'temp_block', 'blacklist']);
+const TIMED_OPTIONAL_TYPES = new Set<PunishmentType>(['mute', 'chat_block']);
+
+export function normalizeEscalationSteps(
+  rawSteps: unknown,
+  platform?: PunishmentPlatform,
+): PunishmentEscalationStep[] {
   if (!Array.isArray(rawSteps)) return [];
   const normalized: PunishmentEscalationStep[] = [];
   for (const item of rawSteps) {
@@ -157,17 +233,16 @@ export function normalizeEscalationSteps(rawSteps: unknown): PunishmentEscalatio
     const obj = item as Record<string, unknown>;
     const pType = normalizePunishmentType(obj.punishmentType);
     if (!pType) continue;
+    if (platform && !isPunishmentTypeAllowedForPlatform(platform, pType)) continue;
     const rawDuration =
       obj.durationMinutes === null || obj.durationMinutes === undefined || obj.durationMinutes === ''
         ? null
         : Math.round(Number(obj.durationMinutes));
+    const supportsDuration = TIMED_REQUIRED_TYPES.has(pType) || TIMED_OPTIONAL_TYPES.has(pType);
     const durationMinutes =
-      (pType === 'mute' || pType === 'temp_ban') &&
-      rawDuration !== null &&
-      Number.isFinite(rawDuration) &&
-      rawDuration >= 1
+      supportsDuration && rawDuration !== null && Number.isFinite(rawDuration) && rawDuration >= 1
         ? Math.min(rawDuration, 60 * 24 * 365 * 5)
-        : pType === 'temp_ban'
+        : TIMED_REQUIRED_TYPES.has(pType)
           ? 1440
           : null;
     const offenseNumberRaw = Math.round(Number(obj.offenseNumber));
@@ -178,7 +253,7 @@ export function normalizeEscalationSteps(rawSteps: unknown): PunishmentEscalatio
     const label =
       typeof obj.label === 'string' && obj.label.trim()
         ? obj.label.trim().slice(0, 120)
-        : pType.replace('_', ' ');
+        : PUNISHMENT_TYPE_LABELS[pType];
     normalized.push({
       offenseNumber,
       punishmentType: pType,
@@ -874,12 +949,59 @@ export async function upsertPunishmentReason(
   if (label.length < 2) {
     return {ok: false, status: 400, error: 'Reason label must be at least 2 characters.'};
   }
-  const steps = normalizeEscalationSteps(input.escalationSteps);
-  if (steps.length === 0) {
+  const rawStepList = Array.isArray(input.escalationSteps) ? input.escalationSteps : [];
+  if (rawStepList.length === 0) {
     return {
       ok: false,
       status: 400,
       error: 'Add at least 1 punishment escalation step for this reason.',
+    };
+  }
+  const allowedList = PLATFORM_ALLOWED_PUNISHMENT_TYPES[input.platform];
+  for (const rawItem of rawStepList) {
+    if (!rawItem || typeof rawItem !== 'object') continue;
+    const obj = rawItem as Record<string, unknown>;
+    const pType = normalizePunishmentType(obj.punishmentType);
+    if (!pType || !isPunishmentTypeAllowedForPlatform(input.platform, pType)) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Punishment type "${String(obj.punishmentType ?? '')}" is not allowed on ${input.platform}. Allowed: ${allowedList.map((t) => PUNISHMENT_TYPE_LABELS[t]).join(', ')}.`,
+      };
+    }
+    if (input.platform === 'support' || pType === 'blacklist') {
+      const dur =
+        obj.durationMinutes === null || obj.durationMinutes === undefined || obj.durationMinutes === ''
+          ? NaN
+          : Math.round(Number(obj.durationMinutes));
+      if (!Number.isFinite(dur) || dur < 1 || dur > 60 * 24 * 365 * 5) {
+        return {
+          ok: false,
+          status: 400,
+          error: 'Support blacklists must be temporary (1 minute to 5 years). Permanent blacklists are not allowed.',
+        };
+      }
+    }
+    if (pType === 'temp_block' || pType === 'temp_ban') {
+      const dur =
+        obj.durationMinutes === null || obj.durationMinutes === undefined || obj.durationMinutes === ''
+          ? NaN
+          : Math.round(Number(obj.durationMinutes));
+      if (!Number.isFinite(dur) || dur < 1 || dur > 60 * 24 * 365 * 5) {
+        return {
+          ok: false,
+          status: 400,
+          error: `${PUNISHMENT_TYPE_LABELS[pType]} requires a duration between 1 minute and 5 years.`,
+        };
+      }
+    }
+  }
+  const steps = normalizeEscalationSteps(rawStepList, input.platform);
+  if (steps.length === 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Add at least 1 valid punishment escalation step for this reason.',
     };
   }
 
@@ -1142,6 +1264,7 @@ interface RawPunishmentRow extends Record<string, unknown> {
   target_discord_username: string | null;
   target_minecraft_uuid: string | null;
   target_minecraft_username: string | null;
+  target_ip?: string | null;
   punishment_type: PunishmentType;
   platform: PunishmentPlatform;
   reason_id: string | null;
@@ -1151,6 +1274,8 @@ interface RawPunishmentRow extends Record<string, unknown> {
   duration_minutes: number | null;
   expires_at: string | null;
   status: PunishmentStatus;
+  notify_discord_status?: string | null;
+  notify_email_status?: string | null;
   issued_by_user_id: string | null;
   issued_by_handle: string;
   revoked_by_user_id: string | null;
@@ -1252,6 +1377,7 @@ async function hydratePunishmentRows(
       : null,
     targetMinecraftUuid: r.target_minecraft_uuid,
     targetMinecraftUsername: r.target_minecraft_username,
+    targetIp: r.target_ip ?? null,
     punishmentType: r.punishment_type,
     platform: r.platform,
     reasonId: r.reason_id ?? null,
@@ -1264,6 +1390,8 @@ async function hydratePunishmentRows(
         : null,
     expiresAtIso: r.expires_at,
     status: effectiveStatus(r),
+    notifyDiscordStatus: r.notify_discord_status ?? null,
+    notifyEmailStatus: r.notify_email_status ?? null,
     issuedByUserId: r.issued_by_user_id,
     issuedByHandle: stripLeadingAt(r.issued_by_handle),
     revokedByHandle: r.revoked_by_handle ? stripLeadingAt(r.revoked_by_handle) : null,
@@ -1303,17 +1431,30 @@ async function syncTargetAccountStatusFromPunishments(
     (r) => !r.expires_at || !Number.isFinite(Date.parse(r.expires_at)) || Date.parse(r.expires_at) > nowMs,
   );
 
-  const hasPermBan = stillActive.some((r) => r.punishment_type === 'perm_ban');
-  const hasTempBan = stillActive.some((r) => r.punishment_type === 'temp_ban');
+  const hasPermBlock = stillActive.some(
+    (r) => r.punishment_type === 'perm_ban' || r.punishment_type === 'block',
+  );
+  const hasTempBlock = stillActive.some(
+    (r) => r.punishment_type === 'temp_ban' || r.punishment_type === 'temp_block',
+  );
+  const hasNonWebsiteBlock = stillActive.some(
+    (r) =>
+      r.platform !== 'website' &&
+      (r.punishment_type === 'perm_ban' ||
+        r.punishment_type === 'temp_ban' ||
+        r.punishment_type === 'block' ||
+        r.punishment_type === 'temp_block'),
+  );
 
-  const nextStatus = hasPermBan ? 'banned' : hasTempBan ? 'suspended' : 'active';
+  const nextStatus = hasPermBlock ? 'banned' : hasTempBlock ? 'suspended' : 'active';
   if (userRow.account_status !== nextStatus) {
     await exec.execute(`UPDATE maple_users SET account_status = $1, updated_at = $2 WHERE id = $3`, [
       nextStatus,
       nowIso,
       targetUserId,
     ]);
-    if (nextStatus === 'banned' || nextStatus === 'suspended') {
+    // Only hard-revoke sessions for non-website blocks/bans so website-blocked users can still access Support Center.
+    if ((nextStatus === 'banned' || nextStatus === 'suspended') && hasNonWebsiteBlock) {
       await exec.execute(
         `UPDATE sessions SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL`,
         [nowIso, targetUserId],
@@ -1582,10 +1723,12 @@ export async function createPunishment(
     targetDiscordUsername?: string | null;
     targetMinecraftUuid?: string | null;
     targetMinecraftUsername?: string | null;
+    targetIp?: string | null;
     punishmentType?: PunishmentType | null;
     platform: PunishmentPlatform;
     reasonId?: string | null;
     useEscalation?: boolean;
+    enforceEscalationOnly?: boolean;
     reasons?: string[];
     reasonText?: string;
     durationMinutes?: number | null;
@@ -1595,6 +1738,14 @@ export async function createPunishment(
   | {ok: true; punishment: PunishmentRecordDto; linkedPunishments: PunishmentRecordDto[]}
   | {ok: false; status: number; error: string}
 > {
+  if (input.enforceEscalationOnly && !input.reasonId?.trim()) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Select a punishment reason. Moderators cannot choose punishment types manually.',
+    };
+  }
+
   const reasonRow = input.reasonId?.trim()
     ? await db.queryOne<RawReasonRow>(`SELECT * FROM maple_punishment_reasons WHERE id = $1`, [
         input.reasonId.trim(),
@@ -1631,18 +1782,20 @@ export async function createPunishment(
   }
   const finalReasonText = cleanReasonText || cleanReasons.join(', ');
 
+  const explicitIp = normalizeIpAddress(input.targetIp);
   if (
     !input.targetIdentifier?.trim() &&
     !input.targetUserId?.trim() &&
     !input.targetEmail?.trim() &&
     !input.targetDiscordId?.trim() &&
     !input.targetMinecraftUuid?.trim() &&
-    !input.targetMinecraftUsername?.trim()
+    !input.targetMinecraftUsername?.trim() &&
+    !explicitIp
   ) {
     return {
       ok: false,
       status: 400,
-      error: 'Specify a target player (Discord ID, Minecraft UUID/IGN, Email, or Maple handle).',
+      error: 'Specify a target player (Discord ID, Minecraft UUID/IGN, Email, Maple handle, or IP).',
     };
   }
 
@@ -1664,8 +1817,10 @@ export async function createPunishment(
   await db.transaction(async (tx) => {
     const resolved = await resolveTargetAndLinkGroup(tx, input);
 
-    let effectiveType: PunishmentType | null = input.punishmentType ?? null;
-    let requestedDuration = input.durationMinutes;
+    let effectiveType: PunishmentType | null = input.enforceEscalationOnly
+      ? null
+      : (input.punishmentType ?? null);
+    let requestedDuration = input.enforceEscalationOnly ? null : input.durationMinutes;
     let offenseNumber = 1;
 
     if (matchedReason) {
@@ -1678,7 +1833,7 @@ export async function createPunishment(
       const escalated = computeEscalationForReason(matchedReason.escalationSteps, priorCount);
       offenseNumber = escalated.nextOffenseNumber;
 
-      if (input.useEscalation !== false) {
+      if (input.enforceEscalationOnly || input.useEscalation !== false) {
         effectiveType = escalated.recommendedPunishmentType;
         requestedDuration = escalated.recommendedDurationMinutes;
       }
@@ -1689,12 +1844,27 @@ export async function createPunishment(
       return;
     }
 
+    if (!isPunishmentTypeAllowedForPlatform(input.platform, effectiveType)) {
+      const allowed = PLATFORM_ALLOWED_PUNISHMENT_TYPES[input.platform]
+        .map((t) => PUNISHMENT_TYPE_LABELS[t])
+        .join(', ');
+      validationFailure = {
+        status: 400,
+        error: `${PUNISHMENT_TYPE_LABELS[effectiveType]} is not allowed on ${input.platform}. Allowed types: ${allowed}.`,
+      };
+      return;
+    }
+
     let durationMinutes: number | null = null;
     let expiresAtIso: string | null = null;
+    const isTimedRequired = TIMED_REQUIRED_TYPES.has(effectiveType);
+    const isTimedOptional = TIMED_OPTIONAL_TYPES.has(effectiveType);
+
     if (
-      (effectiveType === 'temp_ban' || effectiveType === 'mute') &&
+      (isTimedRequired || isTimedOptional) &&
       requestedDuration !== undefined &&
-      requestedDuration !== null
+      requestedDuration !== null &&
+      String(requestedDuration).trim() !== ''
     ) {
       const mins = Math.round(Number(requestedDuration));
       if (!Number.isFinite(mins) || mins < 1 || mins > 60 * 24 * 365 * 5) {
@@ -1703,9 +1873,27 @@ export async function createPunishment(
       }
       durationMinutes = mins;
       expiresAtIso = new Date(now.getTime() + mins * 60_000).toISOString();
-    } else if (effectiveType === 'temp_ban') {
-      validationFailure = {status: 400, error: 'Temporary bans require a valid duration.'};
+    } else if (isTimedRequired) {
+      validationFailure = {
+        status: 400,
+        error:
+          effectiveType === 'blacklist'
+            ? 'Support blacklists must be temporary. Permanent blacklists are not allowed.'
+            : `${PUNISHMENT_TYPE_LABELS[effectiveType]} requires a valid duration.`,
+      };
       return;
+    }
+
+    let resolvedTargetIp = explicitIp;
+    if (!resolvedTargetIp && resolved.targetUserId && (input.platform === 'website' || input.platform === 'support')) {
+      const latestSession = await tx.queryOne<{ip_address: string | null}>(
+        `SELECT ip_address FROM sessions
+         WHERE user_id = $1 AND ip_address IS NOT NULL AND ip_address <> ''
+         ORDER BY last_seen_at DESC
+         LIMIT 1`,
+        [resolved.targetUserId],
+      );
+      resolvedTargetIp = normalizeIpAddress(latestSession?.ip_address);
     }
 
     const seq = await generateUniquePunishmentCode(tx);
@@ -1717,6 +1905,7 @@ export async function createPunishment(
         target_user_id, target_handle, target_email,
         target_discord_id, target_discord_username,
         target_minecraft_uuid, target_minecraft_username,
+        target_ip,
         punishment_type, platform, reason_id, offense_number, reasons_json, reason_text,
         duration_minutes, expires_at, status,
         issued_by_user_id, issued_by_handle,
@@ -1727,11 +1916,12 @@ export async function createPunishment(
         $5, $6, $7,
         $8, $9,
         $10, $11,
-        $12, $13, $14, $15, $16, $17,
-        $18, $19, 'active',
-        $20, $21,
+        $12,
+        $13, $14, $15, $16, $17, $18,
+        $19, $20, 'active',
+        $21, $22,
         NULL, NULL, NULL, NULL,
-        $22, $23
+        $23, $24
       )`,
       [
         createdId,
@@ -1745,6 +1935,7 @@ export async function createPunishment(
         resolved.targetDiscordUsername,
         resolved.targetMinecraftUuid,
         resolved.targetMinecraftUsername,
+        resolvedTargetIp,
         effectiveType,
         input.platform,
         matchedReason?.id ?? null,
@@ -2041,7 +2232,11 @@ export async function listPunishmentsForAccount(
     `SELECT * FROM maple_punishments ORDER BY created_at DESC LIMIT 400`,
   );
   const filtered = rows.filter((r) => groupIds.has(r.link_group_id));
-  return hydratePunishmentRows(db, filtered);
+  const hydrated = await hydratePunishmentRows(db, filtered);
+  return hydrated.map((item) => ({
+    ...item,
+    targetIp: null,
+  }));
 }
 
 export async function listPunishmentsByMinecraftUuid(
@@ -2063,5 +2258,121 @@ export async function listPunishmentsByMinecraftUuid(
   return hydrated.map((item) => ({
     ...item,
     targetEmail: null,
+    targetIp: null,
   }));
+}
+
+export async function findActiveIpBlock(
+  db: MapleDatabase,
+  rawIp: string | null | undefined,
+  scope: 'website' | 'support',
+): Promise<PunishmentRecordDto | null> {
+  const ip = normalizeIpAddress(rawIp);
+  if (!ip) return null;
+  const rows =
+    scope === 'website'
+      ? await db.queryAll<RawPunishmentRow>(
+          `SELECT * FROM maple_punishments
+           WHERE target_ip = $1
+             AND platform = 'website'
+             AND status = 'active'
+             AND punishment_type IN ('block', 'temp_block', 'perm_ban', 'temp_ban')
+           ORDER BY created_at DESC
+           LIMIT 10`,
+          [ip],
+        )
+      : await db.queryAll<RawPunishmentRow>(
+          `SELECT * FROM maple_punishments
+           WHERE target_ip = $1
+             AND platform = 'support'
+             AND status = 'active'
+             AND punishment_type = 'blacklist'
+           ORDER BY created_at DESC
+           LIMIT 10`,
+          [ip],
+        );
+  const active = rows.find((r) => effectiveStatus(r) === 'active');
+  if (!active) return null;
+  const hydrated = await hydratePunishmentRows(db, [active]);
+  return hydrated[0] ?? null;
+}
+
+export async function checkSupportBlacklist(
+  db: MapleDatabase,
+  ids: {
+    userId?: string | null;
+    discordId?: string | null;
+    minecraftUuid?: string | null;
+    email?: string | null;
+    ip?: string | null;
+  },
+): Promise<PunishmentRecordDto | null> {
+  const clauses: string[] = [];
+  const params: SqlParam[] = [];
+  const normalizedIp = normalizeIpAddress(ids.ip);
+
+  if (ids.userId) {
+    params.push(ids.userId);
+    clauses.push(`target_user_id = $${params.length}`);
+  }
+  if (ids.discordId) {
+    params.push(ids.discordId);
+    clauses.push(`target_discord_id = $${params.length}`);
+  }
+  if (ids.minecraftUuid) {
+    params.push(ids.minecraftUuid.toLowerCase().replace(/-/g, ''));
+    clauses.push(`LOWER(REPLACE(COALESCE(target_minecraft_uuid, ''), '-', '')) = $${params.length}`);
+  }
+  if (ids.email) {
+    params.push(ids.email.trim().toLowerCase());
+    clauses.push(`LOWER(COALESCE(target_email, '')) = $${params.length}`);
+  }
+  if (normalizedIp) {
+    params.push(normalizedIp);
+    clauses.push(`target_ip = $${params.length}`);
+  }
+  if (clauses.length === 0) return null;
+
+  const rows = await db.queryAll<RawPunishmentRow>(
+    `SELECT * FROM maple_punishments
+     WHERE platform = 'support'
+       AND status = 'active'
+       AND punishment_type = 'blacklist'
+       AND (${clauses.join(' OR ')})
+     ORDER BY created_at DESC
+     LIMIT 15`,
+    params,
+  );
+  const active = rows.find((r) => effectiveStatus(r) === 'active');
+  if (!active) return null;
+  const hydrated = await hydratePunishmentRows(db, [active]);
+  return hydrated[0] ?? null;
+}
+
+export async function listSupportBlacklist(db: MapleDatabase): Promise<PunishmentRecordDto[]> {
+  const rows = await db.queryAll<RawPunishmentRow>(
+    `SELECT * FROM maple_punishments
+     WHERE platform = 'support'
+       AND punishment_type = 'blacklist'
+       AND status = 'active'
+     ORDER BY expires_at ASC, created_at DESC
+     LIMIT 200`,
+  );
+  const active = rows.filter((r) => effectiveStatus(r) === 'active');
+  return hydratePunishmentRows(db, active);
+}
+
+export async function updatePunishmentNotificationStatuses(
+  db: MapleDatabase,
+  punishmentId: string,
+  statuses: {discord?: string | null; email?: string | null},
+): Promise<void> {
+  await db.execute(
+    `UPDATE maple_punishments
+     SET notify_discord_status = COALESCE($1, notify_discord_status),
+         notify_email_status = COALESCE($2, notify_email_status),
+         updated_at = $3
+     WHERE id = $4`,
+    [statuses.discord ?? null, statuses.email ?? null, new Date().toISOString(), punishmentId],
+  );
 }

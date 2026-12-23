@@ -329,7 +329,7 @@ test('Security regression: revokeAll via refreshToken revokes all sessions & /cl
       {
         targetMinecraftUuid: mcUuid,
         targetMinecraftUsername: 'PunishedHero',
-        punishmentType: 'perm_ban',
+        punishmentType: 'block',
         platform: 'client',
         reasonText: 'Security regression punishment flag test',
       },

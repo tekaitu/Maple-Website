@@ -1533,7 +1533,7 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
 
       for (const html of [replyDispatch.html, previewHtml]) {
         // 1. Uses real Maple logo asset centered directly on the header without a square box
-        assert.match(html, /<img[^>]+src="http:\/\/127\.0\.0\.1:3000\/assets\/aistudio\/cirrus-logo\.png"[^>]*margin:0 auto/);
+        assert.match(html, /<img[^>]+src="http:\/\/127\.0\.0\.1:3000\/apple-touch-icon\.png"[^>]*margin:0 auto/);
         assert.doesNotMatch(html, /background-color:#2A1208|border:1px solid #5B2912/i);
         assert.doesNotMatch(html, />\s*M\s*<\/div>/);
         assert.ok(html.includes('max-width:480px'), 'Reply email must use compact 480px layout');
@@ -1563,7 +1563,8 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
         assert.equal(html.split('Line one of the fix.').length - 1, 1);
 
         // 3. Correct outer section ordering (above -> gray box -> below -> security, with no buttons)
-        const idxLogo = html.indexOf('/assets/aistudio/cirrus-logo.png');
+        const idxLogo = html.indexOf('/apple-touch-icon.png');
+        assert.ok(!html.includes('cirrus-logo.png'), 'Must not include legacy Cirrus logo');
         const idxSubject = html.indexOf('<h1');
         const idxGreeting = html.indexOf('Hello <strong');
         const idxNotice = html.indexOf('You have a new reply on your ticket');
@@ -1689,7 +1690,8 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
       assert.ok(directBox[1].includes('DirectMod'));
       assert.ok(directBox[1].includes('Appeals Team'));
       assert.ok(directBox[1].indexOf('Direct line 1') < directBox[1].indexOf('DirectMod'));
-      assert.ok(directHtml.includes('/assets/aistudio/cirrus-logo.png'));
+      assert.ok(directHtml.includes('/apple-touch-icon.png'));
+      assert.ok(!directHtml.includes('cirrus-logo.png'));
       assert.ok(directHtml.includes('max-width:480px'));
       assert.doesNotMatch(directHtml, /View Ticket in Maple Support|Button not working/i);
       assert.doesNotMatch(directHtml, /background-color:#2A1208|border:1px solid #5B2912/i);
@@ -2603,10 +2605,11 @@ test('Cross-Platform Linked Punishments sync Discord, Maple Client & Website wit
         method: 'POST',
         body: JSON.stringify({
           targetIdentifier: 'PunishTarget',
-          punishmentType: 'warning',
+          punishmentType: 'temp_block',
           platform: 'website',
+          durationMinutes: 60,
           reasons: ['Chat Abuse / Harassment'],
-          reasonText: 'First offense warning in support portal.',
+          reasonText: 'First offense temporary block in support portal.',
           evidences: [
             {
               evidenceType: 'image',
@@ -2658,7 +2661,7 @@ test('Cross-Platform Linked Punishments sync Discord, Maple Client & Website wit
         headers: {Authorization: 'Bearer punishment-sync-secret-123456'},
         body: JSON.stringify({
           targetMinecraftUuid: '12345678-1234-4321-abcd-1234567890ef',
-          punishmentType: 'temp_ban',
+          punishmentType: 'temp_block',
           platform: 'client',
           reasons: ['Unfair Advantage / Cheating'],
           reasonText: 'Flagged by anti-cheat.',
@@ -2716,10 +2719,10 @@ test('Cross-Platform Linked Punishments sync Discord, Maple Client & Website wit
         method: 'POST',
         body: JSON.stringify({
           targetUserId,
-          punishmentType: 'perm_ban',
+          punishmentType: 'block',
           platform: 'website',
           reasons: ['Ban Evasion'],
-          reasonText: 'Confirmed website ban sync.',
+          reasonText: 'Confirmed website block sync.',
         }),
       });
       assert.equal(createWebsiteBan.status, 201);
@@ -2733,8 +2736,18 @@ test('Cross-Platform Linked Punishments sync Discord, Maple Client & Website wit
       );
       assert.equal(bannedUserRow?.account_status, 'banned');
 
-      // Revoking active website + client bans restores maple_users.account_status to active
+      // Revoking all active website + client blocks restores maple_users.account_status to active
       const clientPunFull = createClient.json.punishment as {id: string};
+      const revokeInitialWeb = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/staff/punishments/${encodeURIComponent(webPun.id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({status: 'revoked', reason: 'Initial temp block lifted on appeal.'}),
+        },
+      );
+      assert.equal(revokeInitialWeb.status, 200);
       const revokeWeb = await apiFetch(
         base,
         adminJar,

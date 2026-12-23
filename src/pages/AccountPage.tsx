@@ -1,6 +1,7 @@
 import {FormEvent, useEffect, useState} from 'react';
 import {
   AlertTriangle,
+  Bell,
   Check,
   CheckCircle2,
   Coins,
@@ -40,6 +41,8 @@ import {
 import {
   DiscordBotLinkSessionInfo,
   PartnerOverviewResponse,
+  PUNISHMENT_TYPE_LABELS,
+  PunishmentNotifyPreference,
   PunishmentRecordDto,
 } from '../types/platform';
 
@@ -204,6 +207,45 @@ export function AccountPage() {
   const [partnerOverview, setPartnerOverview] = useState<PartnerOverviewResponse | null>(null);
 
   const [accountPunishments, setAccountPunishments] = useState<PunishmentRecordDto[]>([]);
+  const [notifyPref, setNotifyPref] = useState<PunishmentNotifyPreference>(
+    account?.punishmentNotifyPreference ?? 'both',
+  );
+  const [notifySaving, setNotifySaving] = useState(false);
+  const [notifyFeedback, setNotifyFeedback] = useState<{ok: boolean; text: string} | null>(null);
+
+  useEffect(() => {
+    if (account?.punishmentNotifyPreference) {
+      setNotifyPref(account.punishmentNotifyPreference);
+    }
+  }, [account?.punishmentNotifyPreference]);
+
+  const handleSaveNotifyPref = async (nextPref: PunishmentNotifyPreference) => {
+    setNotifyPref(nextPref);
+    setNotifySaving(true);
+    setNotifyFeedback(null);
+    try {
+      const res = await mapleApiRequest<{
+        punishmentNotifyPreference?: PunishmentNotifyPreference;
+        message?: string;
+      }>('/api/v1/account/preferences', {
+        method: 'PATCH',
+        body: JSON.stringify({punishmentNotifyPreference: nextPref}),
+      });
+      if (!res.ok) {
+        setNotifyFeedback({
+          ok: false,
+          text: res.data.error ?? 'Could not save notification preferences.',
+        });
+        return;
+      }
+      setNotifyFeedback({
+        ok: true,
+        text: res.data.message ?? 'Moderation notification preference saved.',
+      });
+    } finally {
+      setNotifySaving(false);
+    }
+  };
 
   useEffect(() => {
     if (!deleteModalOpen) return;
@@ -1847,8 +1889,9 @@ export function AccountPage() {
                               <span className="rounded bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-slate-700 dark:bg-[#202024] dark:text-[#D2CCC6]">
                                 Maple {pun.platform}
                               </span>
-                              <span className="font-semibold capitalize text-slate-950 dark:text-white">
-                                {pun.punishmentType.replace('_', ' ')}
+                              <span className="font-semibold text-slate-950 dark:text-white">
+                                {PUNISHMENT_TYPE_LABELS[pun.punishmentType] ??
+                                  pun.punishmentType.replace('_', ' ')}
                               </span>
                               {pun.offenseNumber > 1 && (
                                 <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
@@ -2430,8 +2473,10 @@ export function AccountPage() {
                       </p>
                       <p className="mt-0.5 text-xs text-slate-600 dark:text-[#A5A09B]">
                         Generate a 10-minute code and run{' '}
-                        <code className="font-mono font-semibold">/link &lt;code&gt;</code> with the
-                        Maple Discord Bot to sync your guild roles.
+                        <code className="font-mono font-semibold">/link code:&lt;code&gt;</code>{' '}
+                        with the Maple Discord Bot (or run{' '}
+                        <code className="font-mono font-semibold">/link</code> alone for a browser
+                        link) to sync your guild roles.
                       </p>
                     </div>
                     <button
@@ -2454,17 +2499,30 @@ export function AccountPage() {
                           Expires at {new Date(discordCode.expiresAtIso).toLocaleTimeString()}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void navigator.clipboard?.writeText(`/link ${discordCode.code}`);
-                          setDiscordCodeCopied(true);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-white"
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                        <span>{discordCodeCopied ? 'Copied /link command' : 'Copy /link command'}</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(discordCode.code);
+                            setDiscordCodeCopied(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-white"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>Copy code</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(`/link code:${discordCode.code}`);
+                            setDiscordCodeCopied(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-white"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>{discordCodeCopied ? 'Copied!' : 'Copy /link command'}</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -2513,6 +2571,76 @@ export function AccountPage() {
                     </p>
                   )}
                 </form>
+
+                <div className="space-y-3 border-t border-slate-900/10 pt-5 dark:border-white/10">
+                  <div>
+                    <p className="flex items-center gap-1.5 text-xs font-bold text-slate-950 dark:text-white">
+                      <Bell className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" />
+                      <span>Punishment Notification Preferences</span>
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                      Choose how you want to be notified if a moderation action is issued on your account.
+                      Discord DM requires a linked Discord account
+                      {account.linkedDiscord ? ' (connected)' : ' (not connected)'}; Email sends to{' '}
+                      {account.email ? account.email : 'your account email (not set)'}.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {(
+                      [
+                        {
+                          value: 'both',
+                          title: 'Both Discord DM & Email',
+                          desc: 'Receive notices via bot DM and Maple email.',
+                        },
+                        {
+                          value: 'discord',
+                          title: 'Discord DM Only',
+                          desc: 'Only receive bot DMs on your linked Discord.',
+                        },
+                        {
+                          value: 'email',
+                          title: 'Email Only',
+                          desc: 'Only receive moderation notices by email.',
+                        },
+                        {
+                          value: 'none',
+                          title: 'Off',
+                          desc: 'Do not send DM or email notifications.',
+                        },
+                      ] as const
+                    ).map((option) => {
+                      const active = notifyPref === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          disabled={notifySaving}
+                          onClick={() => void handleSaveNotifyPref(option.value)}
+                          className={`rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+                            active
+                              ? 'border-[#E25303] bg-[#FFF3EC] text-slate-950 dark:border-[#F09A5A] dark:bg-[#2E1406] dark:text-white'
+                              : 'border-slate-900/12 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:bg-[#141416] dark:text-[#D2CCC6] dark:hover:bg-[#202024]'
+                          }`}
+                        >
+                          <p className="text-xs font-bold">{option.title}</p>
+                          <p className="mt-0.5 text-[11px] opacity-80">{option.desc}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {notifyFeedback && (
+                    <p
+                      className={`text-xs ${
+                        notifyFeedback.ok
+                          ? 'text-emerald-700 dark:text-emerald-300'
+                          : 'text-red-600 dark:text-red-400'
+                      }`}
+                    >
+                      {notifyFeedback.text}
+                    </p>
+                  )}
+                </div>
 
                 <form
                   onSubmit={(e) => void handleEmailChangeSubmit(e)}

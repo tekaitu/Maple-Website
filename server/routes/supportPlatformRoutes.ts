@@ -81,6 +81,7 @@ import {
   createRequireSessionMiddleware,
   type AuthedRequest,
 } from './authRoutes.ts';
+import {checkSupportBlacklist} from '../services/punishmentsRepo.ts';
 
 interface SupportAuthedRequest extends AuthedRequest {
   supportStaff?: ResolvedSupportStaffContext;
@@ -110,6 +111,9 @@ export function registerSupportPlatformRoutes(
 ): void {
   const {config, db, csrfMiddleware, supportTemplateHooks} = deps;
   const requireSession = createRequireSessionMiddleware(db);
+  const requireCustomerSupportSession = createRequireSessionMiddleware(db, {
+    allowBlockedForSupport: true,
+  });
   const requireCompletedMapleAccount = createRequireCompletedMapleAccountMiddleware();
 
   const requireSupportStaff = async (
@@ -273,7 +277,7 @@ export function registerSupportPlatformRoutes(
     '/api/v1/support/attachments',
     csrfMiddleware,
     uploadLimit,
-    requireSession,
+    requireCustomerSupportSession,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as {
@@ -358,7 +362,7 @@ export function registerSupportPlatformRoutes(
   // Customer Ticket Portal (/support/requests*)
   // --------------------------------------------------------------------------
 
-  app.get('/api/v1/support/requests', requireSession, async (req: AuthedRequest, res: Response) => {
+  app.get('/api/v1/support/requests', requireCustomerSupportSession, async (req: AuthedRequest, res: Response) => {
     try {
       const tickets = await listCustomerRequests(db, req.mapleSession!.userId, {
         status: typeof req.query.status === 'string' ? req.query.status : undefined,
@@ -375,7 +379,7 @@ export function registerSupportPlatformRoutes(
     '/api/v1/support/requests',
     csrfMiddleware,
     ticketCreateLimit,
-    requireSession,
+    requireCustomerSupportSession,
     requireCompletedMapleAccount,
     async (req: AuthedRequest, res: Response) => {
       try {
@@ -392,6 +396,27 @@ export function registerSupportPlatformRoutes(
         };
 
         const session = req.mapleSession!;
+        const blacklisted = await checkSupportBlacklist(db, {
+          userId: session.userId,
+          discordId: session.account.linkedDiscord?.discordUserId ?? null,
+          minecraftUuid: session.account.linkedMinecraft?.minecraftUuid ?? null,
+          email:
+            typeof body.senderEmail === 'string' && body.senderEmail.trim()
+              ? body.senderEmail.trim()
+              : session.account.email ?? null,
+          ip: req.ip,
+        });
+        if (blacklisted) {
+          res.status(403).json({
+            error: blacklisted.expiresAtIso
+              ? `You are temporarily blacklisted from submitting support requests until ${blacklisted.expiresAtIso}.`
+              : 'You are temporarily blacklisted from submitting support requests.',
+            code: 'SUPPORT_BLACKLISTED',
+            punishmentCode: blacklisted.punishmentCode,
+            expiresAtIso: blacklisted.expiresAtIso,
+          });
+          return;
+        }
         const senderName =
           typeof body.senderName === 'string' && body.senderName.trim()
             ? body.senderName.trim()
@@ -471,7 +496,7 @@ export function registerSupportPlatformRoutes(
 
   app.get(
     '/api/v1/support/requests/:ticketId',
-    requireSession,
+    requireCustomerSupportSession,
     async (req: AuthedRequest, res: Response) => {
       try {
         const ticket = await getTicketDetailForViewer(db, paramStr(req.params.ticketId), {
@@ -493,7 +518,7 @@ export function registerSupportPlatformRoutes(
   app.post(
     '/api/v1/support/requests/:ticketId/reply',
     csrfMiddleware,
-    requireSession,
+    requireCustomerSupportSession,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as {body?: unknown; attachmentIds?: unknown};
@@ -542,7 +567,7 @@ export function registerSupportPlatformRoutes(
   app.post(
     '/api/v1/support/requests/:ticketId/reopen',
     csrfMiddleware,
-    requireSession,
+    requireCustomerSupportSession,
     async (req: AuthedRequest, res: Response) => {
       try {
         const result = await reopenTicketByCustomer(
@@ -567,7 +592,7 @@ export function registerSupportPlatformRoutes(
   app.post(
     '/api/v1/support/requests/:ticketId/csat',
     csrfMiddleware,
-    requireSession,
+    requireCustomerSupportSession,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as {

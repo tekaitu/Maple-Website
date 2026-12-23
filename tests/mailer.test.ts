@@ -28,8 +28,9 @@ test('Support emails include Maple leaf logo, reply-above line, compact buttonle
   // Confirmation email checks
   assert.match(
     confirmation.html,
-    /https:\/\/mapleclient\.net\/assets\/aistudio\/cirrus-logo\.png/,
+    /https:\/\/mapleclient\.net\/apple-touch-icon\.png/,
   );
+  assert.ok(!confirmation.html.includes('cirrus-logo.png'), 'Must not use legacy Cirrus logo');
   assert.ok(!confirmation.html.includes('>M<'), 'Must not use placeholder M square');
   assert.ok(
     confirmation.html.includes('##- Please type your reply above this line -##'),
@@ -71,7 +72,7 @@ test('Support emails include Maple leaf logo, reply-above line, compact buttonle
   const boxMatch = reply.html.match(/<div data-maple-reply-box="true"[^>]*>([\s\S]*?)<\/div>/);
   assert.ok(boxMatch, 'Reply email must wrap agent reply inside gray box');
   assert.ok(boxMatch[1].includes('background-color:#F3F4F6') || reply.html.includes('data-maple-reply-box="true"'));
-  const replyGreetingIdx = reply.html.indexOf('Hello <strong style="color:#0F172A;">Alex</strong>');
+  const replyGreetingIdx = reply.html.indexOf('Hello <strong style="color:#0F172A;font-weight:700;">Alex</strong>');
   const boxIdx = reply.html.indexOf('data-maple-reply-box="true"');
   const messageIdx = boxMatch[1].indexOf('We checked your ticket.');
   const agentIdx = boxMatch[1].indexOf('dreamy');
@@ -91,7 +92,7 @@ test('Email replies contain long unspaced messages and URLs inside their boxes w
     replyMessage: `Please inspect:\n${ultraLongToken}`,
   });
   const html = renderOfficialMapleEmail({
-    logoUrl: 'https://mapleclient.net/assets/aistudio/cirrus-logo.png',
+    logoUrl: 'https://mapleclient.net/apple-touch-icon.png',
     categoryLabel: 'Support Ticket · #100',
     headline: longHeadline,
     greetingName: 'PlayerOne',

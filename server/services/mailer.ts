@@ -64,11 +64,11 @@ export function renderMapleCtaButtonHtml(ctaLabel: string, ctaUrl: string): stri
   const safeCtaLabel = escapeHtml(ctaLabel);
   const safeCtaUrl = escapeHtml(ctaUrl);
   if (!safeCtaLabel || !safeCtaUrl) return '';
-  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 22px 0;">
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 24px 0;">
     <tr>
-      <td style="border-radius:10px;background-color:#E25303;">
-        <a href="${safeCtaUrl}" target="_blank" style="display:inline-block;padding:13px 26px;font-size:14px;font-weight:700;color:#FFFFFF;text-decoration:none;border-radius:10px;">
-          ${safeCtaLabel}
+      <td align="center" style="border-radius:10px;background-color:#E25303;background-image:linear-gradient(180deg,#F26616 0%,#D44B00 100%);box-shadow:0 6px 16px -4px rgba(226,83,3,0.42);">
+        <a href="${safeCtaUrl}" target="_blank" style="display:inline-block;padding:13px 28px;font-size:14px;font-weight:700;letter-spacing:0.01em;color:#FFFFFF;text-decoration:none;border-radius:10px;">
+          ${safeCtaLabel}&nbsp;&rarr;
         </a>
       </td>
     </tr>
@@ -94,17 +94,17 @@ export function buildSupportReplyGrayBoxHtml(params: {
   const safeReplyHtml = escapeHtml(cleanReply).replaceAll('\n', '<br />');
 
   const avatarCellHtml = safeIconUrl
-    ? `<img src="${escapeHtml(safeIconUrl)}" alt="${safeFirstName}" width="32" height="32" style="display:block;width:32px;height:32px;border-radius:8px;object-fit:cover;border:1px solid #CBD5E1;" />`
-    : `<table role="presentation" cellpadding="0" cellspacing="0"><tr><td align="center" valign="middle" style="width:32px;height:32px;border-radius:8px;background-color:#E25303;color:#FFFFFF;font-weight:800;font-size:13px;">${initial}</td></tr></table>`;
+    ? `<img src="${escapeHtml(safeIconUrl)}" alt="${safeFirstName}" width="34" height="34" style="display:block;width:34px;height:34px;border-radius:9px;object-fit:cover;border:1px solid #D8D2CB;background-color:#FFFFFF;" />`
+    : `<table role="presentation" cellpadding="0" cellspacing="0"><tr><td align="center" valign="middle" style="width:34px;height:34px;border-radius:9px;background-color:#E25303;background-image:linear-gradient(180deg,#F26616 0%,#D44B00 100%);color:#FFFFFF;font-weight:800;font-size:13px;">${initial}</td></tr></table>`;
 
-  return `<div data-maple-reply-box="true" style="margin:0 0 14px 0;padding:14px 16px;background-color:#F3F4F6;border:1px solid #E5E7EB;border-radius:10px;font-size:14px;line-height:1.6;color:#1E293B;overflow:hidden;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">
-  <p style="margin:0;font-size:14px;line-height:1.6;color:#1E293B;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">${safeReplyHtml}</p>
-  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:12px 0 0 0;padding-top:10px;border-top:1px solid #E2E8F0;table-layout:fixed;">
+  return `<div data-maple-reply-box="true" style="margin:0 0 16px 0;padding:18px 20px;background-color:#F3F4F6;border:1px solid #E5E7EB;border-radius:12px;font-size:14px;line-height:1.65;color:#1C1917;overflow:hidden;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">
+  <p style="margin:0;font-size:14px;line-height:1.65;color:#1C1917;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">${safeReplyHtml}</p>
+  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:14px 0 0 0;padding-top:12px;border-top:1px solid #E2E5EA;table-layout:fixed;">
     <tr>
-      <td valign="middle" style="width:40px;padding:0;vertical-align:middle;">${avatarCellHtml}</td>
+      <td valign="middle" style="width:44px;padding:0;vertical-align:middle;">${avatarCellHtml}</td>
       <td valign="middle" style="padding:0;vertical-align:middle;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">
-        <span style="display:block;font-size:13px;line-height:1.3;color:#0F172A;"><strong style="color:#0F172A;">${safeFirstName}</strong> <span style="font-weight:400;color:#475569;">(${safeTeamName})</span></span>
-        <span style="display:block;font-size:11px;line-height:1.3;color:#64748B;margin-top:2px;">${safeTime}</span>
+        <span style="display:block;font-size:13px;line-height:1.35;color:#0F172A;"><strong style="color:#0F172A;font-weight:700;">${safeFirstName}</strong> <span style="font-weight:400;color:#57534E;">(${safeTeamName})</span></span>
+        <span style="display:block;font-size:11px;line-height:1.35;color:#78716C;margin-top:2px;">${safeTime}</span>
       </td>
     </tr>
   </table>
@@ -113,15 +113,20 @@ export function buildSupportReplyGrayBoxHtml(params: {
 
 function resolveSafeLogoUrl(logoUrl?: string): string {
   const resolved = resolveSafeAssetOrHttpUrl(logoUrl);
-  return resolved ?? '/assets/aistudio/cirrus-logo.png';
+  return resolved ?? '/apple-touch-icon.png';
 }
 
 function resolveLogoAssetPath(): string | null {
   try {
-    const primary = path.resolve(process.cwd(), 'public', 'assets', 'aistudio', 'cirrus-logo.png');
-    if (fs.existsSync(primary)) return primary;
-    const fallback = path.resolve(process.cwd(), 'public', 'favicon-64x64.png');
-    return fs.existsSync(fallback) ? fallback : null;
+    const candidates = [
+      path.resolve(process.cwd(), 'public', 'apple-touch-icon.png'),
+      path.resolve(process.cwd(), 'public', 'favicon.png'),
+      path.resolve(process.cwd(), 'public', 'favicon-64x64.png'),
+    ];
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) return candidate;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -212,21 +217,29 @@ export async function deliverEmail(
 
     if (
       logoAssetPath &&
-      (htmlToSend.includes('cirrus-logo.png') || htmlToSend.includes('favicon-64x64.png'))
+      (htmlToSend.includes('apple-touch-icon.png') ||
+        htmlToSend.includes('favicon.png') ||
+        htmlToSend.includes('favicon-64x64.png') ||
+        htmlToSend.includes('cirrus-logo.png'))
     ) {
       htmlToSend = htmlToSend
         .replace(
-          /src="(?:https?:\/\/[^"]*)?\/assets\/aistudio\/cirrus-logo\.png"/gi,
+          /src="(?:https?:\/\/[^"]*)?\/apple-touch-icon\.png"/gi,
           'src="cid:maple-logo@mapleclient.net"',
         )
         .replace(
-          /src="(?:https?:\/\/[^"]*)?\/favicon-64x64\.png"/gi,
+          /src="(?:https?:\/\/[^"]*)?\/favicon(?:-64x64)?\.png"/gi,
+          'src="cid:maple-logo@mapleclient.net"',
+        )
+        .replace(
+          /src="(?:https?:\/\/[^"]*)?\/assets\/aistudio\/cirrus-logo\.png"/gi,
           'src="cid:maple-logo@mapleclient.net"',
         );
       attachments.push({
         filename: 'maple-logo.png',
         path: logoAssetPath,
         cid: 'maple-logo@mapleclient.net',
+        contentType: 'image/png',
         contentDisposition: 'inline',
       });
     }
@@ -314,19 +327,19 @@ export function renderOfficialMapleEmail(params: {
   const safeExpiry = params.expiryNotice ? escapeHtml(params.expiryNotice) : '';
   const safeLogoUrl = escapeHtml(resolveSafeLogoUrl(params.logoUrl));
   const isCompact = Boolean(params.compact);
-  const outerPad = isCompact ? '18px 12px' : '32px 16px';
+  const outerPad = isCompact ? '22px 12px' : '40px 16px';
   const cardMaxWidth = isCompact ? '480px' : '580px';
-  const headerPad = isCompact ? '14px 20px' : '20px 28px';
-  const bodyPad = isCompact ? '20px 20px 16px 20px' : '32px 28px 24px 28px';
-  const footerPad = isCompact ? '12px 20px' : '18px 28px';
-  const headlineSize = isCompact ? '18px' : '22px';
+  const headerPad = isCompact ? '18px 22px' : '24px 32px';
+  const bodyPad = isCompact ? '24px 22px 20px 22px' : '36px 32px 28px 32px';
+  const footerPad = isCompact ? '16px 22px' : '20px 32px';
+  const headlineSize = isCompact ? '19px' : '24px';
 
   const aboveBodyHtml =
     params.customBodyAboveHtml ??
-    `<p style="margin:0 0 ${isCompact ? '10px' : '14px'} 0;font-size:${isCompact ? '14px' : '15px'};line-height:1.55;color:#334155;overflow-wrap:anywhere;word-break:break-word;">
-      Hello <strong style="color:#0F172A;">${safeGreeting}</strong>,
+    `<p style="margin:0 0 ${isCompact ? '10px' : '14px'} 0;font-size:${isCompact ? '14px' : '15px'};line-height:1.6;color:#3A3633;overflow-wrap:anywhere;word-break:break-word;">
+      Hello <strong style="color:#0F172A;font-weight:700;">${safeGreeting}</strong>,
     </p>
-    <p style="margin:0 0 ${isCompact ? '14px' : '20px'} 0;font-size:${isCompact ? '14px' : '15px'};line-height:1.55;color:#334155;overflow-wrap:anywhere;word-break:break-word;">
+    <p style="margin:0 0 ${isCompact ? '16px' : '22px'} 0;font-size:${isCompact ? '14px' : '15px'};line-height:1.6;color:#44403C;overflow-wrap:anywhere;word-break:break-word;">
       ${safeIntro}
     </p>`;
 
@@ -336,7 +349,7 @@ export function renderOfficialMapleEmail(params: {
       : '';
 
   const replyAboveLineHtml = params.showReplyAboveLine
-    ? `<div style="font-size:11px;color:#94A3B8;text-align:center;margin:0 0 10px 0;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;">##- Please type your reply above this line -##</div>`
+    ? `<div style="font-size:11px;letter-spacing:0.02em;color:#A8A29E;text-align:center;margin:0 0 12px 0;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;">##- Please type your reply above this line -##</div>`
     : '';
 
   return `<!DOCTYPE html>
@@ -344,38 +357,40 @@ export function renderOfficialMapleEmail(params: {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light" />
+    <meta name="supported-color-schemes" content="light" />
     <title>${safeHeadline}</title>
   </head>
-  <body style="margin:0;padding:0;background-color:#F7EFE9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1E293B;-webkit-font-smoothing:antialiased;">
-    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color:#F7EFE9;padding:${outerPad};">
+  <body style="margin:0;padding:0;background-color:#F5F2EE;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif;color:#1C1917;-webkit-font-smoothing:antialiased;">
+    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color:#F5F2EE;padding:${outerPad};">
       <tr>
         <td align="center">
           ${replyAboveLineHtml}
-          <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="table-layout:fixed;max-width:${cardMaxWidth};background-color:#FFFFFF;border:1px solid #EED8C9;border-radius:14px;overflow:hidden;">
+          <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="table-layout:fixed;max-width:${cardMaxWidth};background-color:#FFFFFF;border:1px solid #E7DFD6;border-top:3px solid #E25303;border-radius:16px;overflow:hidden;box-shadow:0 16px 36px -18px rgba(20,16,14,0.18),0 2px 6px rgba(20,16,14,0.04);">
             <!-- Official Brand Header -->
             <tr>
-              <td style="background-color:#1D0902;border-bottom:3px solid #E25303;padding:${headerPad};">
+              <td style="background-color:#15110E;background-image:linear-gradient(135deg,#1F1612 0%,#120E0C 100%);border-bottom:1px solid #2A201A;padding:${headerPad};">
                 <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
                   <tr>
                     <td valign="middle">
                       <table role="presentation" cellpadding="0" cellspacing="0">
                         <tr>
-                          <td valign="middle" align="center" style="width:${isCompact ? '30px' : '36px'};height:${isCompact ? '30px' : '36px'};text-align:center;vertical-align:middle;padding:0;line-height:0;">
-                            <img src="${safeLogoUrl}" alt="Maple Client" width="${isCompact ? '28' : '34'}" height="${isCompact ? '28' : '34'}" style="display:block;margin:0 auto;width:${isCompact ? '28px' : '34px'};height:${isCompact ? '28px' : '34px'};border-radius:8px;border:0;outline:none;text-decoration:none;" />
+                          <td valign="middle" align="center" style="width:${isCompact ? '30px' : '38px'};height:${isCompact ? '30px' : '38px'};text-align:center;vertical-align:middle;padding:0;line-height:0;">
+                            <img src="${safeLogoUrl}" alt="Maple Client" width="${isCompact ? '28' : '36'}" height="${isCompact ? '28' : '36'}" style="display:block;margin:0 auto;width:${isCompact ? '28px' : '36px'};height:${isCompact ? '28px' : '36px'};border:0;outline:none;text-decoration:none;" />
                           </td>
-                          <td valign="middle" style="padding-left:10px;vertical-align:middle;">
-                            <div style="font-size:${isCompact ? '13px' : '15px'};font-weight:800;letter-spacing:0.06em;color:#FFFFFF;text-transform:uppercase;line-height:1.2;">
+                          <td valign="middle" style="padding-left:12px;vertical-align:middle;">
+                            <div style="font-size:${isCompact ? '13px' : '15px'};font-weight:800;letter-spacing:0.1em;color:#FFFFFF;text-transform:uppercase;line-height:1.15;">
                               Maple Client
                             </div>
-                            <div style="font-size:11px;font-weight:600;color:#FFB58A;letter-spacing:0.04em;margin-top:2px;">
+                            <div style="font-size:10px;font-weight:700;color:#FF9A62;letter-spacing:0.09em;text-transform:uppercase;margin-top:3px;">
                               ${safeCategory}
                             </div>
                           </td>
                         </tr>
                       </table>
                     </td>
-                    <td valign="middle" align="right" style="font-size:11px;color:#E8C5B3;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;">
-                      mapleclient.net
+                    <td valign="middle" align="right" style="font-size:11px;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;">
+                      <a href="https://mapleclient.net" target="_blank" style="color:#BFB5AC;text-decoration:none;">mapleclient.net</a>
                     </td>
                   </tr>
                 </table>
@@ -385,9 +400,11 @@ export function renderOfficialMapleEmail(params: {
             <!-- Main Content -->
             <tr>
               <td style="padding:${bodyPad};overflow-wrap:anywhere;word-break:break-word;">
-                <h1 style="margin:0 0 ${isCompact ? '10px' : '14px'} 0;font-size:${headlineSize};font-weight:800;line-height:1.3;color:#0F172A;letter-spacing:-0.01em;overflow-wrap:anywhere;word-break:break-word;">
+                <h1 style="margin:0 0 ${isCompact ? '12px' : '16px'} 0;font-size:${headlineSize};font-weight:800;line-height:1.25;color:#0F172A;letter-spacing:-0.02em;overflow-wrap:anywhere;word-break:break-word;">
                   ${safeHeadline}
                 </h1>
+
+                <div style="height:1px;background-color:#F1EBE4;margin:0 0 ${isCompact ? '16px' : '22px'} 0;font-size:0;line-height:0;">&nbsp;</div>
 
                 ${aboveBodyHtml}
 
@@ -399,9 +416,9 @@ export function renderOfficialMapleEmail(params: {
 
                 ${
                   safeExpiry
-                    ? `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 18px 0;background-color:#FFF7F2;border:1px solid #F4D3BE;border-radius:10px;">
+                    ? `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 20px 0;background-color:#FFF7F2;border:1px solid #F3D6C3;border-left:3px solid #E25303;border-radius:10px;">
                         <tr>
-                          <td style="padding:12px 16px;font-size:12px;line-height:1.5;color:#7C2D12;">
+                          <td style="padding:12px 16px;font-size:12px;line-height:1.55;color:#7C2D12;">
                             <strong style="color:#9A3412;">Security Window:</strong> ${safeExpiry}
                           </td>
                         </tr>
@@ -411,11 +428,11 @@ export function renderOfficialMapleEmail(params: {
 
                 ${
                   !isCompact && safeCtaUrl
-                    ? `<div style="margin:0 0 20px 0;padding:14px 16px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;">
-                        <div style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px;">
+                    ? `<div style="margin:0 0 22px 0;padding:14px 16px;background-color:#FAF8F6;border:1px solid #EAE3DC;border-radius:10px;">
+                        <div style="font-size:10px;font-weight:700;color:#78716C;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:6px;">
                           Button not working? Copy and paste this link:
                         </div>
-                        <div style="font-size:12px;line-height:1.5;color:#0F172A;word-break:break-all;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;">
+                        <div style="font-size:12px;line-height:1.55;color:#1C1917;word-break:break-all;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;">
                           <a href="${safeCtaUrl}" style="color:#E25303;text-decoration:underline;">${safeCtaUrl}</a>
                         </div>
                       </div>`
@@ -424,7 +441,7 @@ export function renderOfficialMapleEmail(params: {
 
                 ${
                   safeSecurity
-                    ? `<p style="margin:0;font-size:${isCompact ? '12px' : '13px'};line-height:1.55;color:#64748B;">
+                    ? `<p style="margin:0;font-size:${isCompact ? '12px' : '13px'};line-height:1.6;color:#78716C;">
                   ${safeSecurity}
                 </p>`
                     : ''
@@ -434,13 +451,40 @@ export function renderOfficialMapleEmail(params: {
 
             <!-- Official Footer -->
             <tr>
-              <td style="background-color:#FFF9F5;border-top:1px solid #F1DFD3;padding:${footerPad};">
-                <p style="margin:0 0 4px 0;font-size:12px;font-weight:700;color:#334155;">
-                  Maple Client Account &amp; Security Team
-                </p>
-                <p style="margin:0;font-size:11px;line-height:1.45;color:#64748B;">
-                  Reply directly to this email if you need more help · <a href="mailto:support@mapleclient.net" style="color:#E25303;text-decoration:none;font-weight:600;">support@mapleclient.net</a>
-                </p>
+              <td style="background-color:#FAF8F6;border-top:1px solid #ECE6DF;padding:${footerPad};">
+                <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
+                  <tr>
+                    <td valign="middle">
+                      <table role="presentation" cellpadding="0" cellspacing="0">
+                        <tr>
+                          <td valign="middle" style="padding-right:8px;line-height:0;">
+                            <img src="${safeLogoUrl}" alt="" width="16" height="16" style="display:block;width:16px;height:16px;border:0;outline:none;text-decoration:none;opacity:0.9;" />
+                          </td>
+                          <td valign="middle" style="font-size:12px;font-weight:700;color:#292524;">
+                            Maple Client Account &amp; Security Team
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding-top:8px;font-size:11px;line-height:1.5;color:#78716C;">
+                      Reply directly to this email if you need more help &middot;
+                      <a href="mailto:support@mapleclient.net" style="color:#E25303;text-decoration:none;font-weight:600;">support@mapleclient.net</a>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding-top:10px;font-size:11px;line-height:1.4;color:#A8A29E;">
+                      <a href="https://mapleclient.net" style="color:#78716C;text-decoration:none;">Home</a>
+                      &nbsp;&middot;&nbsp;
+                      <a href="https://store.mapleclient.net" style="color:#78716C;text-decoration:none;">Store</a>
+                      &nbsp;&middot;&nbsp;
+                      <a href="https://support.mapleclient.net" style="color:#78716C;text-decoration:none;">Help Center</a>
+                      &nbsp;&middot;&nbsp;
+                      &copy; ${new Date().getUTCFullYear()} Maple Client
+                    </td>
+                  </tr>
+                </table>
               </td>
             </tr>
           </table>
@@ -481,7 +525,7 @@ export function buildVerificationEmailPayload(params: {
       'Maple Client Account & Security Team · https://mapleclient.net · support@mapleclient.net',
     ].join('\n'),
     html: renderOfficialMapleEmail({
-      logoUrl: `${baseUrl}/assets/aistudio/cirrus-logo.png`,
+      logoUrl: `${baseUrl}/apple-touch-icon.png`,
       categoryLabel: 'Email Verification',
       headline: 'Verify your Maple Account email',
       greetingName: cleanHandle,
@@ -533,7 +577,7 @@ export function buildPasswordResetEmailPayload(params: {
       'Maple Client Account & Security Team · https://mapleclient.net · support@mapleclient.net',
     ].join('\n'),
     html: renderOfficialMapleEmail({
-      logoUrl: `${baseUrl}/assets/aistudio/cirrus-logo.png`,
+      logoUrl: `${baseUrl}/apple-touch-icon.png`,
       categoryLabel: 'Account Security',
       headline: 'Reset your Maple Account password',
       greetingName: cleanHandle,
@@ -583,16 +627,16 @@ export function buildSupportTicketEmailPayloads(params: {
     previewUrl: `${baseUrl}/staff`,
     text: `New Maple Support Ticket ${params.ticketId}\nFrom: ${cleanSender} <${params.senderEmail}>\nMaple Handle: ${cleanAccountHandle || 'Guest'}\nCategory: ${params.category}\nSubject: ${params.subject}\n\n${params.message}`,
     html: renderOfficialMapleEmail({
-      logoUrl: `${baseUrl}/assets/aistudio/cirrus-logo.png`,
+      logoUrl: `${baseUrl}/apple-touch-icon.png`,
       categoryLabel: `Support Queue · ${params.ticketId}`,
       headline: `New Support Request (${params.ticketId})`,
       greetingName: 'Maple Support Staff',
       introParagraph: `${cleanSender} submitted a new request under ${params.category}. Reply directly to this email to reach ${params.senderEmail}.`,
-      detailBlockHtml: `<div style="margin:0 0 22px 0;padding:16px 18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:13px;line-height:1.6;color:#1E293B;overflow:hidden;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">
+      detailBlockHtml: `<div style="margin:0 0 22px 0;padding:18px 20px;background-color:#FAF8F6;border:1px solid #EAE3DC;border-radius:12px;font-size:13px;line-height:1.6;color:#1C1917;overflow:hidden;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">
         <div style="margin-bottom:8px;"><strong>From:</strong> ${safeName} (${safeEmail})</div>
         <div style="margin-bottom:8px;"><strong>Maple Handle:</strong> ${safeHandle}</div>
-        <div style="margin-bottom:12px;"><strong>Category:</strong> ${safeCat} · <strong>Subject:</strong> ${safeSubj}</div>
-        <div style="padding-top:10px;border-top:1px solid #E2E8F0;font-size:14px;">${safeMsg}</div>
+        <div style="margin-bottom:12px;"><strong>Category:</strong> ${safeCat} &middot; <strong>Subject:</strong> ${safeSubj}</div>
+        <div style="padding-top:12px;border-top:1px solid #E7DFD6;font-size:14px;">${safeMsg}</div>
       </div>`,
       showReplyAboveLine: true,
       securityNotice: 'Logged in the Maple Panel under Support Inbox.',
@@ -605,14 +649,14 @@ export function buildSupportTicketEmailPayloads(params: {
     previewUrl: `${baseUrl}/support`,
     text: `Hello ${cleanSender},\n\nWe received your support request (${params.ticketId}) under "${params.category}".\nSubject: ${params.subject}\n\nOur support team will reply to this email address shortly.`,
     html: renderOfficialMapleEmail({
-      logoUrl: `${baseUrl}/assets/aistudio/cirrus-logo.png`,
+      logoUrl: `${baseUrl}/apple-touch-icon.png`,
       categoryLabel: `Support Ticket · ${params.ticketId}`,
       headline: `We received your support request`,
       greetingName: cleanSender,
       introParagraph: `Thank you for contacting Maple Support. Your ticket (${params.ticketId}) under "${params.category}" is now in our staff queue, and we will reply directly to ${params.senderEmail}.`,
-      detailBlockHtml: `<div style="margin:0 0 22px 0;padding:14px 16px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:13px;line-height:1.5;color:#334155;overflow:hidden;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">
-        <strong>Subject:</strong> ${safeSubj}<br />
-        <strong>Ticket ID:</strong> <span style="font-family:'SFMono-Regular',Consolas,monospace;color:#0F172A;">${escapeHtml(params.ticketId)}</span>
+      detailBlockHtml: `<div style="margin:0 0 22px 0;padding:16px 18px;background-color:#FAF8F6;border:1px solid #EAE3DC;border-radius:12px;font-size:13px;line-height:1.55;color:#44403C;overflow:hidden;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">
+        <strong style="color:#0F172A;">Subject:</strong> ${safeSubj}<br />
+        <strong style="color:#0F172A;">Ticket ID:</strong> <span style="font-family:'SFMono-Regular',Consolas,monospace;color:#E25303;font-weight:700;">${escapeHtml(params.ticketId)}</span>
       </div>`,
       ctaLabel: 'View Ticket in Maple Support',
       ctaUrl: `${baseUrl}/support`,
@@ -693,7 +737,7 @@ export function buildSupportReplyEmailPayload(params: {
     previewUrl: ticketUrl,
     text: `Hello ${cleanRecipient},\n\nYou have a new reply on your ticket (${params.ticketId}):\n\n${cleanReply}\n\n— ${firstName} (${teamLabel}) · ${replyTime}`,
     html: renderOfficialMapleEmail({
-      logoUrl: `${baseUrl}/assets/aistudio/cirrus-logo.png`,
+      logoUrl: `${baseUrl}/apple-touch-icon.png`,
       categoryLabel: `Support Ticket · ${params.ticketId}`,
       headline: `Re: [Maple Support · ${params.ticketId}] ${params.subject}`,
       greetingName: cleanRecipient,
@@ -769,13 +813,13 @@ export async function sendSupportStatusUpdateEmail(
     previewUrl: ticketUrl,
     text: `Hello ${cleanRecipient},\n\nYour Maple Support ticket ${params.ticketId} (${params.subject}) is now marked "${params.status.replaceAll('_', ' ')}".${params.note ? `\n\n${params.note}` : ''}\n\nVisit ${ticketUrl} to review the conversation or submit satisfaction feedback.`,
     html: renderOfficialMapleEmail({
-      logoUrl: `${baseUrl}/assets/aistudio/cirrus-logo.png`,
+      logoUrl: `${baseUrl}/apple-touch-icon.png`,
       categoryLabel: `Support Ticket · ${params.ticketId}`,
       headline: `Support ticket status: ${safeStatus}`,
       greetingName: cleanRecipient,
       introParagraph: `Your Maple Support ticket (${params.ticketId}) has been updated to "${safeStatus}".`,
       detailBlockHtml: safeNote
-        ? `<div style="margin:0 0 22px 0;padding:16px 18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:14px;line-height:1.6;color:#1E293B;overflow:hidden;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">${safeNote}</div>`
+        ? `<div style="margin:0 0 22px 0;padding:18px 20px;background-color:#FAF8F6;border:1px solid #EAE3DC;border-radius:12px;font-size:14px;line-height:1.65;color:#1C1917;overflow:hidden;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">${safeNote}</div>`
         : undefined,
       ctaLabel: 'View Ticket in Maple Support',
       ctaUrl: ticketUrl,

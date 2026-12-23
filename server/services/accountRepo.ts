@@ -82,6 +82,7 @@ export interface AccountView {
   mapleAccountCompletedAtIso: string | null;
   role: MapleUserRole;
   accountStatus: MapleAccountStatus;
+  punishmentNotifyPreference: 'both' | 'discord' | 'email' | 'none';
   betaAccess: boolean;
   maplePlus: boolean;
   maplePlusActive: boolean;
@@ -150,6 +151,7 @@ interface UserRow extends Record<string, unknown> {
   maple_account_completed_at?: string | null;
   role: string;
   account_status: string;
+  punishment_notify_preference?: string | null;
   beta_access: number | boolean;
   maple_plus: number | boolean;
   maple_plus_plan_id: string | null;
@@ -407,7 +409,7 @@ export async function getAccountViewByUserId(
     exec.queryOne<UserRow>(
       `SELECT id, handle, handle_lower, primary_email, primary_email_lower, email_verified,
               maple_account_completed, maple_account_completed_at,
-              role, account_status, beta_access, maple_plus, maple_plus_plan_id, maple_plus_expires_at,
+              role, account_status, punishment_notify_preference, beta_access, maple_plus, maple_plus_plan_id, maple_plus_expires_at,
               shards_balance, pending_shards_balance, created_at, updated_at
        FROM maple_users
        WHERE id = $1`,
@@ -552,6 +554,7 @@ export async function getAccountViewByUserId(
     mapleAccountCompletedAtIso: user.maple_account_completed_at ?? null,
     role: resolvedRole,
     accountStatus: normalizeStatus(user.account_status),
+    punishmentNotifyPreference: normalizeNotifyPreference(user.punishment_notify_preference),
     betaAccess: mcEnt ? toBool(mcEnt.beta_access) : false,
     maplePlus: maplePlusActive,
     maplePlusActive,
@@ -661,7 +664,7 @@ export async function createSession(
 export async function resolveSession(
   db: MapleDatabase,
   rawToken: string | undefined,
-  options: {assetBaseUrl?: string} = {},
+  options: {assetBaseUrl?: string; allowBlockedForSupport?: boolean} = {},
 ): Promise<{sessionId: string; userId: string; account: AccountView} | null> {
   if (!rawToken || rawToken.length < 20) return null;
   const tokenHash = sha256Hex(rawToken);
@@ -679,7 +682,10 @@ export async function resolveSession(
   }
 
   const account = await getAccountViewByUserId(db, session.user_id, options);
-  if (!account || account.accountStatus !== 'active') return null;
+  if (!account) return null;
+  if (account.accountStatus !== 'active' && !options.allowBlockedForSupport) {
+    return null;
+  }
 
   const lastSeenMs = session.last_seen_at ? Date.parse(session.last_seen_at) : 0;
   if (!Number.isFinite(lastSeenMs) || nowMs - lastSeenMs > 5 * 60 * 1000) {
@@ -806,7 +812,12 @@ export async function registerWithEmail(
 
 export async function loginWithEmail(
   db: MapleDatabase,
-  input: {email: string; password: string; staffEmails?: string[]},
+  input: {
+    email: string;
+    password: string;
+    staffEmails?: string[];
+    allowBlockedForSupport?: boolean;
+  },
 ): Promise<{ok: true; account: AccountView} | {ok: false; status: number; error: string}> {
   const emailLower = input.email.trim().toLowerCase();
   if (!isValidEmail(emailLower) || !input.password) {
@@ -842,13 +853,48 @@ export async function loginWithEmail(
     return {ok: false, status: 401, error: 'Invalid email or password.'};
   }
   if (account.accountStatus !== 'active') {
+    const activeClientOrLegacyBlock = await db.queryOne<{id: string; platform: string}>(
+      `SELECT id, platform FROM maple_punishments
+       WHERE target_user_id = $1 AND status = 'active'
+         AND platform = 'website'
+         AND punishment_type IN ('block', 'temp_block')
+       LIMIT 1`,
+      [account.id],
+    );
+    if (input.allowBlockedForSupport) {
+      return {ok: true, account};
+    }
     return {
       ok: false,
       status: 403,
-      error: `This Maple Account is ${account.accountStatus}. Contact Maple support for assistance.`,
+      error: activeClientOrLegacyBlock
+        ? `Your account is ${account.accountStatus} from Maple Website. You can still access Maple Support.`
+        : `This Maple Account is ${account.accountStatus}. Contact Maple support for assistance.`,
     };
   }
   return {ok: true, account};
+}
+
+export function normalizeNotifyPreference(
+  raw: unknown,
+): 'both' | 'discord' | 'email' | 'none' {
+  if (raw === 'discord' || raw === 'email' || raw === 'both' || raw === 'none') {
+    return raw;
+  }
+  return 'both';
+}
+
+export async function updatePunishmentNotifyPreference(
+  db: MapleDatabase,
+  userId: string,
+  preference: 'both' | 'discord' | 'email' | 'none',
+): Promise<AccountView | null> {
+  const clean = normalizeNotifyPreference(preference);
+  await db.execute(
+    `UPDATE maple_users SET punishment_notify_preference = $1, updated_at = $2 WHERE id = $3`,
+    [clean, new Date().toISOString(), userId],
+  );
+  return getAccountViewByUserId(db, userId);
 }
 
 export async function verifyEmailToken(

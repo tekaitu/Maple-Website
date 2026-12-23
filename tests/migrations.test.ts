@@ -464,6 +464,8 @@ test('Maple Database Migration Safety Suite', async (t) => {
         '0026_friends_presence_chat',
         '0027_uninstall_feedback',
         '0028_r2_cosmetic_asset_metadata',
+        '0029_cosmetic_discounts_and_gifting',
+        '0030_punishment_types_ip_and_notifications',
       ]);
 
       // Historical 0006/0007 migration records were NOT rewritten
@@ -776,6 +778,8 @@ test('Maple Database Migration Safety Suite', async (t) => {
         '0026_friends_presence_chat',
         '0027_uninstall_feedback',
         '0028_r2_cosmetic_asset_metadata',
+        '0029_cosmetic_discounts_and_gifting',
+        '0030_punishment_types_ip_and_notifications',
       ]);
     } finally {
       await db.close();
@@ -1632,6 +1636,8 @@ test('Maple Database Migration Safety Suite', async (t) => {
       '0026_friends_presence_chat',
       '0027_uninstall_feedback',
       '0028_r2_cosmetic_asset_metadata',
+      '0029_cosmetic_discounts_and_gifting',
+      '0030_punishment_types_ip_and_notifications',
     ]);
 
     // Case 2: All 0001..0027 stamped while maple_badge_catalog is missing

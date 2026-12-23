@@ -336,6 +336,31 @@ test('Punishment creation form, 4 platforms search, admin reason escalation (4->
       });
       assert.equal(nonAdminAttempt.status, 403);
 
+      // Verify permanent support blacklist & disallowed platform types are rejected
+      const permSupportAttempt = await apiFetch(base, adminJar, '/api/v1/staff/punishments/reasons', {
+        method: 'POST',
+        body: JSON.stringify({
+          platform: 'support',
+          label: 'Illegal Permanent Support Blacklist',
+          escalationSteps: [
+            {offenseNumber: 1, punishmentType: 'blacklist', durationMinutes: null, label: 'Perm'},
+          ],
+        }),
+      });
+      assert.equal(permSupportAttempt.status, 400);
+
+      const badWebsiteTypeAttempt = await apiFetch(base, adminJar, '/api/v1/staff/punishments/reasons', {
+        method: 'POST',
+        body: JSON.stringify({
+          platform: 'website',
+          label: 'Disallowed Warning On Website',
+          escalationSteps: [
+            {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Warn'},
+          ],
+        }),
+      });
+      assert.equal(badWebsiteTypeAttempt.status, 400);
+
       const createReasonRes = await apiFetch(base, adminJar, '/api/v1/staff/punishments/reasons', {
         method: 'POST',
         body: JSON.stringify({
@@ -343,19 +368,39 @@ test('Punishment creation form, 4 platforms search, admin reason escalation (4->
           label: 'Ticket Spam / False Reports',
           description: 'Repeated abusive or spam support tickets.',
           escalationSteps: [
-            {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: '1st Offense Warning'},
-            {offenseNumber: 2, punishmentType: 'mute', durationMinutes: 60, label: '1h Ticket Restriction'},
-            {offenseNumber: 3, punishmentType: 'mute', durationMinutes: 1440, label: '24h Ticket Restriction'},
-            {offenseNumber: 4, punishmentType: 'temp_ban', durationMinutes: 4320, label: '3d Support Ban'},
-            {offenseNumber: 5, punishmentType: 'perm_ban', durationMinutes: null, label: 'Permanent Support Ban'},
+            {offenseNumber: 1, punishmentType: 'blacklist', durationMinutes: 60, label: '1h Support Blacklist'},
+            {offenseNumber: 2, punishmentType: 'blacklist', durationMinutes: 1440, label: '24h Support Blacklist'},
+            {offenseNumber: 3, punishmentType: 'blacklist', durationMinutes: 10080, label: '7d Support Blacklist'},
+            {offenseNumber: 4, punishmentType: 'blacklist', durationMinutes: 43200, label: '30d Support Blacklist'},
+            {offenseNumber: 5, punishmentType: 'blacklist', durationMinutes: 129600, label: '90d Support Blacklist'},
           ],
         }),
       });
       assert.equal(createReasonRes.status, 201);
       const customReasonId = (createReasonRes.json.reason as {id: string}).id;
 
-      // 4. Issue 4 offenses for the same reason -> 5th offense auto-escalates to perm_ban!
-      const issuedTypes: {code: string; offenseNumber: number; punishmentType: string; id: string}[] = [];
+      // Moderator cannot issue punishment without selecting a reasonId
+      const noReasonModAttempt = await apiFetch(base, agentJar, '/api/v1/staff/punishments', {
+        method: 'POST',
+        body: JSON.stringify({
+          platform: 'support',
+          targetEmail: 'targetplayer@example.com',
+          punishmentType: 'blacklist',
+          durationMinutes: 60,
+          reasonText: 'Trying to pick type manually',
+        }),
+      });
+      assert.equal(noReasonModAttempt.status, 400);
+
+      // 4. Issue 4 offenses for the same reason -> 5th offense auto-escalates to 90d temporary blacklist!
+      // Verify server ignores moderator-supplied punishmentType/durationMinutes overrides too.
+      const issuedTypes: {
+        code: string;
+        offenseNumber: number;
+        punishmentType: string;
+        durationMinutes: number | null;
+        id: string;
+      }[] = [];
       for (let idx = 0; idx < 5; idx += 1) {
         const previewRes = await apiFetch(
           base,
@@ -377,8 +422,9 @@ test('Punishment creation form, 4 platforms search, admin reason escalation (4->
             platform: 'support',
             targetEmail: 'targetplayer@example.com',
             reasonId: customReasonId,
-            useEscalation: true,
-            // Verify server ignores arbitrary client punishmentCode edits
+            useEscalation: false,
+            punishmentType: 'warning',
+            durationMinutes: 1,
             punishmentCode: 'HACK999',
             reasonText: `Support offense cycle #${idx + 1}`,
           }),
@@ -389,6 +435,7 @@ test('Punishment creation form, 4 platforms search, admin reason escalation (4->
           punishmentCode: string;
           offenseNumber: number;
           punishmentType: string;
+          durationMinutes: number | null;
           platform: string;
         };
         assert.equal(p.platform, 'support');
@@ -400,12 +447,19 @@ test('Punishment creation form, 4 platforms search, admin reason escalation (4->
           code: p.punishmentCode,
           offenseNumber: p.offenseNumber,
           punishmentType: p.punishmentType,
+          durationMinutes: p.durationMinutes,
         });
       }
 
       assert.deepEqual(
-        issuedTypes.map((x) => x.punishmentType),
-        ['warning', 'mute', 'mute', 'temp_ban', 'perm_ban'],
+        issuedTypes.map((x) => [x.punishmentType, x.durationMinutes]),
+        [
+          ['blacklist', 60],
+          ['blacklist', 1440],
+          ['blacklist', 10080],
+          ['blacklist', 43200],
+          ['blacklist', 129600],
+        ],
       );
 
       // 5. All 5 evidence types uploaded onto a punishment & served safely
@@ -478,15 +532,32 @@ test('Punishment creation form, 4 platforms search, admin reason escalation (4->
       assert.match(dlVid.headers.get('content-disposition') ?? '', /^inline;/);
       assert.equal(dlVid.headers.get('content-type'), 'video/mp4');
 
-      // Lift the ban so customer can open a ticket & view agent PFP
-      await apiFetch(base, adminJar, `/api/v1/staff/punishments/${encodeURIComponent(issuedTypes[4].id)}`, {
-        method: 'PATCH',
-        body: JSON.stringify({status: 'revoked', reason: 'Test cleanup'}),
+      // Verify active support blacklists appear in dedicated list & block ticket submission
+      const blListRes = await apiFetch(base, agentJar, '/api/v1/staff/punishments/support-blacklist');
+      assert.equal(blListRes.status, 200);
+      assert.ok((blListRes.json.blacklist as {id: string}[]).some((b) => b.id === issuedTypes[0].id));
+
+      const blockedTicketAttempt = await apiFetch(base, customerJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'TargetPlayer',
+          senderEmail: 'targetplayer@example.com',
+          category: 'suggestions-feedback',
+          priority: 'medium',
+          subject: 'Blocked support attempt',
+          description: 'Should be rejected while blacklisted.',
+        }),
       });
-      await apiFetch(base, adminJar, `/api/v1/staff/punishments/${encodeURIComponent(issuedTypes[3].id)}`, {
-        method: 'PATCH',
-        body: JSON.stringify({status: 'revoked', reason: 'Test cleanup'}),
-      });
+      assert.equal(blockedTicketAttempt.status, 403);
+      assert.equal(blockedTicketAttempt.json.code, 'SUPPORT_BLACKLISTED');
+
+      // Revoke all 5 active support blacklists so customer can open a ticket & view agent PFP
+      for (const issued of issuedTypes) {
+        await apiFetch(base, adminJar, `/api/v1/staff/punishments/${encodeURIComponent(issued.id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({status: 'revoked', reason: 'Test cleanup'}),
+        });
+      }
 
       // 6. Verify all 6 uploaded mascot PFP files exist & are seeded, selectable by agents, and visible to customers in ticket + email
       assert.equal(SEEDED_AGENT_PFP_ICONS.length, 6);
@@ -572,6 +643,154 @@ test('Punishment creation form, 4 platforms search, admin reason escalation (4->
       const staffMsg = custDetail.messages.find((m) => m.authorRole === 'agent');
       assert.ok(staffMsg);
       assert.equal(staffMsg.authorIconUrl, expectedPenguinUrl);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  } finally {
+    await db.close();
+  }
+});
+
+test('Website IP block allows Support Center, Client chat_block keeps account active, and notification preferences dispatch Discord DM', async () => {
+  const cfg = buildPunishmentTestConfig();
+  cfg.discord.botToken = 'test-discord-bot-token-for-dm';
+  const discordCalls: {url: string; body: Record<string, unknown>}[] = [];
+  const mockDiscordFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const parsedBody = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+    discordCalls.push({url, body: parsedBody});
+    if (url.endsWith('/users/@me/channels')) {
+      return new Response(JSON.stringify({id: 'dm_channel_123'}), {status: 200});
+    }
+    return new Response(JSON.stringify({id: 'dm_msg_123'}), {status: 200});
+  }) as typeof fetch;
+
+  const db = createDatabase(cfg);
+  try {
+    await runMigrations(db);
+    await ensureSupportSeeded(db);
+
+    const {app} = await createMapleApp({
+      config: cfg,
+      db,
+      skipFrontend: true,
+      discordFetch: mockDiscordFetch,
+    });
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const adminJar = new CookieJar();
+      const playerJar = new CookieJar();
+
+      assert.equal(
+        (
+          await apiFetch(base, adminJar, '/api/v1/auth/register', {
+            method: 'POST',
+            body: JSON.stringify({
+              handle: 'AdminTwo',
+              email: 'supportadmin@mapleclient.net',
+              password: 'AdminPassword!123',
+            }),
+          })
+        ).status,
+        201,
+      );
+
+      const playerReg = await apiFetch(base, playerJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'PrefPlayer',
+          email: 'prefplayer@example.com',
+          password: 'PlayerPassword!123',
+        }),
+      });
+      assert.equal(playerReg.status, 201);
+      const playerId = (playerReg.json.account as {id: string}).id;
+
+      await db.execute(
+        `INSERT INTO linked_discord_identities (id, user_id, discord_user_id, username, global_name, avatar_url, linked_at, updated_at)
+         VALUES ('ld_notify_1', $1, '987654321098765432', 'pref_dc', 'Pref DC', NULL, $2, $2)`,
+        [playerId, new Date().toISOString()],
+      );
+
+      // Default preference is 'both', update to 'discord'
+      const prefRes = await apiFetch(base, playerJar, '/api/v1/account/preferences', {
+        method: 'PATCH',
+        body: JSON.stringify({punishmentNotifyPreference: 'discord'}),
+      });
+      assert.equal(prefRes.status, 200);
+      assert.equal(prefRes.json.punishmentNotifyPreference, 'discord');
+
+      // Client chat_block dispatches Discord DM and keeps player account active
+      const chatBlockRes = await apiFetch(base, adminJar, '/api/v1/staff/punishments', {
+        method: 'POST',
+        body: JSON.stringify({
+          platform: 'client',
+          targetUserId: playerId,
+          reasonId: 'pr_client_chat',
+          useEscalation: true,
+          reasonText: 'Toxic message in client chat',
+        }),
+      });
+      assert.equal(chatBlockRes.status, 201);
+      const chatPun = chatBlockRes.json.punishment as {punishmentType: string; notifyDiscordStatus: string; notifyEmailStatus: string};
+      assert.equal(chatPun.punishmentType, 'chat_block');
+      assert.equal(chatPun.notifyDiscordStatus, 'sent');
+      assert.equal(chatPun.notifyEmailStatus, 'skipped_pref');
+      assert.equal(discordCalls.length, 2);
+
+      // Account stays active after chat_block
+      const meAfterChat = await apiFetch(base, playerJar, '/api/v1/auth/me');
+      assert.equal((meAfterChat.json.account as {accountStatus: string}).accountStatus, 'active');
+
+      // Switch to 'none' -> next punishment skips both DM and email
+      await apiFetch(base, playerJar, '/api/v1/account/preferences', {
+        method: 'PATCH',
+        body: JSON.stringify({punishmentNotifyPreference: 'none'}),
+      });
+
+      // Website temp_block blocks IP (127.0.0.1) from main website while STILL allowing Support Center
+      const webBlockRes = await apiFetch(base, adminJar, '/api/v1/staff/punishments', {
+        method: 'POST',
+        body: JSON.stringify({
+          platform: 'website',
+          targetUserId: playerId,
+          targetIp: '127.0.0.1',
+          reasonId: 'pr_website_abuse',
+          useEscalation: true,
+          reasonText: 'API scraping',
+        }),
+      });
+      assert.equal(webBlockRes.status, 201);
+      const webPun = webBlockRes.json.punishment as {
+        id: string;
+        punishmentType: string;
+        notifyDiscordStatus: string;
+        notifyEmailStatus: string;
+      };
+      assert.equal(webPun.punishmentType, 'temp_block');
+      assert.equal(webPun.notifyDiscordStatus, 'skipped_pref');
+      assert.equal(webPun.notifyEmailStatus, 'skipped_pref');
+      assert.equal(discordCalls.length, 2); // No new DM sent
+
+      // Non-support route is IP-blocked
+      const mainSiteCheck = await apiFetch(base, null, '/api/v1/store/cosmetics');
+      assert.equal(mainSiteCheck.status, 403);
+      assert.equal(mainSiteCheck.json.code, 'WEBSITE_IP_BLOCKED');
+
+      // Support Center route is STILL allowed for the website-blocked user!
+      const supportCheck = await apiFetch(base, playerJar, '/api/v1/support/requests');
+      assert.equal(supportCheck.status, 200);
+
+      // Account punishment history redacts raw targetIp
+      const ownPunRes = await apiFetch(base, playerJar, '/api/v1/account/punishments');
+      assert.equal(ownPunRes.status, 200);
+      const ownList = ownPunRes.json.punishments as {targetIp: string | null}[];
+      assert.ok(ownList.length >= 2);
+      assert.ok(ownList.every((item) => item.targetIp === null));
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }

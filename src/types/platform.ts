@@ -244,6 +244,7 @@ export interface MapleAccount {
   mapleAccountCompletedAtIso?: string | null;
   role: MapleUserRole;
   accountStatus: MapleAccountStatus;
+  punishmentNotifyPreference?: PunishmentNotifyPreference;
   betaAccess: boolean;
   maplePlus?: boolean;
   maplePlusActive: boolean;
@@ -297,9 +298,38 @@ export interface SupportAccessSummary {
   permissions: string[];
 }
 
-export type PunishmentType = 'warning' | 'mute' | 'kick' | 'temp_ban' | 'perm_ban';
+export type PunishmentType =
+  | 'warning'
+  | 'mute'
+  | 'kick'
+  | 'temp_ban'
+  | 'perm_ban'
+  | 'block'
+  | 'temp_block'
+  | 'chat_block'
+  | 'blacklist';
 export type PunishmentPlatform = 'discord' | 'client' | 'website' | 'support';
 export type PunishmentStatus = 'active' | 'expired' | 'revoked' | 'appealed';
+export type PunishmentNotifyPreference = 'both' | 'discord' | 'email' | 'none';
+
+export const PLATFORM_ALLOWED_PUNISHMENT_TYPES: Record<PunishmentPlatform, PunishmentType[]> = {
+  discord: ['warning', 'mute', 'kick', 'temp_ban', 'perm_ban'],
+  website: ['temp_block', 'block'],
+  client: ['chat_block', 'temp_block', 'block'],
+  support: ['blacklist'],
+};
+
+export const PUNISHMENT_TYPE_LABELS: Record<PunishmentType, string> = {
+  warning: 'Warning',
+  mute: 'Mute / Timeout',
+  kick: 'Kick',
+  temp_ban: 'Temporary Ban',
+  perm_ban: 'Permanent Ban',
+  block: 'Permanent Block',
+  temp_block: 'Temporary Block',
+  chat_block: 'In-Client Chat Block',
+  blacklist: 'Temporary Blacklist',
+};
 export type PunishmentEvidenceType =
   | 'file'
   | 'image'
@@ -381,6 +411,7 @@ export interface PunishmentRecordDto {
   targetDiscordUsername: string | null;
   targetMinecraftUuid: string | null;
   targetMinecraftUsername: string | null;
+  targetIp?: string | null;
   punishmentType: PunishmentType;
   platform: PunishmentPlatform;
   reasonId: string | null;
@@ -390,6 +421,8 @@ export interface PunishmentRecordDto {
   durationMinutes: number | null;
   expiresAtIso: string | null;
   status: PunishmentStatus;
+  notifyDiscordStatus?: string | null;
+  notifyEmailStatus?: string | null;
   issuedByUserId: string | null;
   issuedByHandle: string;
   revokedByHandle: string | null;

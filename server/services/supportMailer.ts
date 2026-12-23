@@ -409,7 +409,7 @@ export async function sendSupportTemplateEmail(
         .map((segment, idx) => {
           const cleanSeg = segment.trim();
           const boxHtml = cleanSeg
-            ? `<div style="margin:0 0 22px 0;padding:16px 18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:14px;line-height:1.65;color:#1E293B;">${escapeHtml(cleanSeg).replaceAll('\n', '<br />')}</div>`
+            ? `<div style="margin:0 0 22px 0;padding:18px 20px;background-color:#FAF8F6;border:1px solid #EAE3DC;border-radius:12px;font-size:14px;line-height:1.65;color:#1C1917;">${escapeHtml(cleanSeg).replaceAll('\n', '<br />')}</div>`
             : '';
           return idx < parts.length - 1 ? `${boxHtml}\n${ctaButtonHtml}` : boxHtml;
         })
@@ -417,7 +417,7 @@ export async function sendSupportTemplateEmail(
         .join('\n');
     } else {
       const safeBoxHtml = escapeHtml(boxRaw).replaceAll('\n', '<br />');
-      detailBlockHtml = `<div style="margin:0 0 22px 0;padding:16px 18px;background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;font-size:14px;line-height:1.65;color:#1E293B;">${safeBoxHtml}</div>`;
+      detailBlockHtml = `<div style="margin:0 0 22px 0;padding:18px 20px;background-color:#FAF8F6;border:1px solid #EAE3DC;border-radius:12px;font-size:14px;line-height:1.65;color:#1C1917;">${safeBoxHtml}</div>`;
     }
     bodyText = interpolatedRaw.replaceAll(BUTTON_TOKEN_SENTINEL, `${ctaLabel}: ${ctaUrl}`);
   }
@@ -426,7 +426,7 @@ export async function sendSupportTemplateEmail(
     isReplyTemplate && Boolean(afterDetailHtml) && /Reply directly to this email/i.test(afterDetailHtml ?? '');
 
   const renderedHtml = renderOfficialMapleEmail({
-    logoUrl: `${appBase}/assets/aistudio/cirrus-logo.png`,
+    logoUrl: `${appBase}/apple-touch-icon.png`,
     categoryLabel: `Support Ticket · ${params.ticketId}`,
     headline: subject,
     greetingName: cleanRecipientName,

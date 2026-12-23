@@ -22,6 +22,7 @@ import {
 } from '../services/discordBotRepo.ts';
 import {syncMapleDiscordRoles} from '../services/discordOAuth.ts';
 import {createRequireSessionMiddleware} from './authRoutes.ts';
+import {dispatchPunishmentNotifications} from '../services/punishmentNotifications.ts';
 import type {AuthedRequest} from './authRoutes.ts';
 import {resolveTrustedBaseUrl, SESSION_COOKIE_NAME} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
@@ -270,9 +271,20 @@ export function registerDiscordBotRoutes(
         res.status(result.status).json({error: result.error});
         return;
       }
+      const notificationStatus = await dispatchPunishmentNotifications(
+        db,
+        config,
+        result.punishment,
+        {discordFetch: deps.fetchImpl},
+      );
       res.status(201).json({
-        punishment: result.punishment,
+        punishment: {
+          ...result.punishment,
+          notifyDiscordStatus: notificationStatus.discordStatus,
+          notifyEmailStatus: notificationStatus.emailStatus,
+        },
         linkedPunishments: result.linkedPunishments,
+        notificationStatus,
       });
     } catch (error) {
       console.error('Discord bot create punishment error:', error);

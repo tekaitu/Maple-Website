@@ -107,6 +107,10 @@ const PUNISHMENT_TYPE_LABELS: Record<PunishmentType, string> = {
   kick: 'Kick',
   temp_ban: 'Temporary Ban',
   perm_ban: 'Permanent Ban',
+  block: 'Block',
+  temp_block: 'Temporary Block',
+  chat_block: 'Chat Block',
+  blacklist: 'Support Blacklist',
 };
 
 const PUNISHMENT_PLATFORM_LABELS: Record<PunishmentPlatform, string> = {

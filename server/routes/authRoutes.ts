@@ -13,6 +13,7 @@ import {
   equipCosmeticForMinecraftUuid,
   issueEmailVerification,
   loginWithEmail,
+  normalizeNotifyPreference,
   registerWithEmail,
   resetPasswordWithToken,
   resolveSession,
@@ -22,6 +23,7 @@ import {
   unlinkDiscordIdentity,
   unlinkMinecraftIdentity,
   updateHandle,
+  updatePunishmentNotifyPreference,
   verifyEmailToken,
 } from '../services/accountRepo.ts';
 import type {AccountView} from '../services/accountRepo.ts';
@@ -41,7 +43,13 @@ import {
 } from '../services/staffRepo.ts';
 import {getPublicFeatureState} from '../services/featureFlagsRepo.ts';
 import {resolveSupportStaffContext} from '../services/supportRbac.ts';
-import {clearAuthCookie, resolveTrustedBaseUrl, SESSION_COOKIE_NAME, setAuthCookie} from '../utils/cookies.ts';
+import {
+  clearAuthCookie,
+  isSupportRequest,
+  resolveTrustedBaseUrl,
+  SESSION_COOKIE_NAME,
+  setAuthCookie,
+} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
 
 export interface MailerHooks {
@@ -67,10 +75,15 @@ function resolveRequestBaseUrl(req: Request, config: ServerConfig): string {
   return resolveTrustedBaseUrl(req, config);
 }
 
-export function createRequireSessionMiddleware(db: MapleDatabase) {
+export function createRequireSessionMiddleware(
+  db: MapleDatabase,
+  options?: {allowBlockedForSupport?: boolean},
+) {
   return async (req: AuthedRequest, res: Response, next: NextFunction): Promise<void> => {
     const rawToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-    const session = await resolveSession(db, rawToken);
+    const session = await resolveSession(db, rawToken, {
+      allowBlockedForSupport: options?.allowBlockedForSupport,
+    });
     if (!session) {
       res
         .status(401)
@@ -130,6 +143,7 @@ export function registerAuthAndAccountRoutes(
       const rawToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
       const session = await resolveSession(db, rawToken, {
         assetBaseUrl: resolveAssetBaseUrl(config),
+        allowBlockedForSupport: isSupportRequest(req, config),
       });
       if (rawToken && !session) {
         clearAuthCookie(req, res, config, SESSION_COOKIE_NAME);
@@ -283,6 +297,7 @@ export function registerAuthAndAccountRoutes(
           email: typeof body.email === 'string' ? body.email : '',
           password: typeof body.password === 'string' ? body.password : '',
           staffEmails: config.staff.emails,
+          allowBlockedForSupport: isSupportRequest(req, config),
         });
         if (!result.ok) {
           res.status(result.status).json({error: result.error});
@@ -313,6 +328,55 @@ export function registerAuthAndAccountRoutes(
       res.status(500).json({error: 'Unable to sign out.'});
     }
   });
+
+  app.get('/api/v1/account/preferences', requireSession, async (req: AuthedRequest, res: Response) => {
+    try {
+      res.json({
+        punishmentNotifyPreference: req.mapleSession!.account.punishmentNotifyPreference,
+        discordConnected: Boolean(req.mapleSession!.account.linkedDiscord?.discordUserId),
+        emailConfigured: Boolean(req.mapleSession!.account.email),
+        emailVerified: Boolean(req.mapleSession!.account.emailVerified),
+      });
+    } catch (error) {
+      console.error('Get account preferences error:', error);
+      res.status(500).json({error: 'Unable to load account preferences.'});
+    }
+  });
+
+  app.patch(
+    '/api/v1/account/preferences',
+    csrfMiddleware,
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {punishmentNotifyPreference?: unknown};
+        const raw = body.punishmentNotifyPreference;
+        if (raw !== 'both' && raw !== 'discord' && raw !== 'email' && raw !== 'none') {
+          res.status(400).json({
+            error: 'Select a valid notification preference (both, discord, email, or none).',
+          });
+          return;
+        }
+        const updated = await updatePunishmentNotifyPreference(
+          db,
+          req.mapleSession!.userId,
+          normalizeNotifyPreference(raw),
+        );
+        if (!updated) {
+          res.status(404).json({error: 'Account not found.'});
+          return;
+        }
+        res.json({
+          account: updated,
+          punishmentNotifyPreference: updated.punishmentNotifyPreference,
+          message: 'Punishment notification preferences updated.',
+        });
+      } catch (error) {
+        console.error('Update account preferences error:', error);
+        res.status(500).json({error: 'Unable to save account preferences.'});
+      }
+    },
+  );
 
   app.post(
     '/api/v1/auth/logout-all',

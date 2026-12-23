@@ -2049,6 +2049,81 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         DISCORD_SLASH_COMMANDS.map((c) => c.name),
       );
       assert.deepEqual(registeredNames, ['link', 'unlink', 'profile', 'rewards', 'verify']);
+
+      // Verify /link exposes the optional code parameter for website-generated link codes
+      const linkCmdDef = DISCORD_SLASH_COMMANDS.find((c) => c.name === 'link');
+      assert.ok(linkCmdDef?.options?.some((o) => o.name === 'code' && o.type === 3 && o.required === false));
+
+      // 11. Website-generated MPL-XXXXXX code can be redeemed directly via /link code:<CODE>
+      const webCodeRes = await apiFetch(u, secondJar, '/api/v1/discord/link-code', {method: 'POST'});
+      assert.equal(webCodeRes.status, 200);
+      const webCode = webCodeRes.json.code as string;
+      assert.match(webCode, /^MPL-[A-F0-9]{6}$/);
+
+      // Malformed code returns clear ephemeral error
+      const invalidCodeLink = await postInteraction(u, {
+        type: 2,
+        guild_id: botCfg.discord.guildId,
+        member: {user: otherDiscordUser},
+        data: {
+          name: 'link',
+          options: [{name: 'code', type: 3, value: 'not-a-code'}],
+        },
+      });
+      assert.equal(invalidCodeLink.status, 200);
+      assert.match(invalidCodeLink.text, /Invalid link code format/i);
+
+      // Valid code (case-insensitive with surrounding whitespace) links immediately
+      const codeLinkRes = await postInteraction(u, {
+        type: 2,
+        guild_id: botCfg.discord.guildId,
+        member: {user: otherDiscordUser},
+        data: {
+          name: 'link',
+          options: [{name: 'code', type: 3, value: ` ${webCode.toLowerCase()} `}],
+        },
+      });
+      assert.equal(codeLinkRes.status, 200);
+      assert.match(codeLinkRes.text, /Discord Account Linked/i);
+      assert.match(codeLinkRes.text, /@OtherPlayer/);
+
+      // Replay of the same code is rejected
+      const replayCodeLink = await postInteraction(u, {
+        type: 2,
+        guild_id: botCfg.discord.guildId,
+        member: {user: otherDiscordUser},
+        data: {
+          name: 'link',
+          options: [{name: 'code', type: 3, value: webCode}],
+        },
+      });
+      assert.equal(replayCodeLink.status, 200);
+      assert.match(replayCodeLink.text, /Could Not Link Discord Account/i);
+
+      // Different Discord user cannot hijack an already-linked Maple account using a fresh code
+      const conflictCodeRes = await apiFetch(u, secondJar, '/api/v1/discord/link-code', {method: 'POST'});
+      assert.equal(conflictCodeRes.status, 200);
+      const conflictCode = conflictCodeRes.json.code as string;
+      const conflictLinkRes = await postInteraction(u, {
+        type: 2,
+        guild_id: botCfg.discord.guildId,
+        member: {user: discordInvoker},
+        data: {
+          name: 'link',
+          options: [{name: 'code', type: 3, value: conflictCode}],
+        },
+      });
+      assert.equal(conflictLinkRes.status, 200);
+      assert.match(conflictLinkRes.text, /different Discord account linked/i);
+
+      // Confirm DB reflects the linked Discord identity for OtherPlayer
+      const linkedOther = await botDb.queryOne<{discord_user_id: string}>(
+        `SELECT d.discord_user_id
+         FROM linked_discord_identities d
+         INNER JOIN maple_users u ON u.id = d.user_id
+         WHERE u.handle = 'OtherPlayer'`,
+      );
+      assert.equal(linkedOther?.discord_user_id, otherDiscordUser.id);
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
       await botDb.close();

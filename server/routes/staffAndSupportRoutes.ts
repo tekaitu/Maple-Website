@@ -45,10 +45,12 @@ import {
   listPunishmentReasons,
   listPunishments,
   listPunishmentsForAccount,
+  listSupportBlacklist,
   normalizePunishmentEvidenceType,
   normalizePunishmentPlatform,
   normalizePunishmentStatus,
   normalizePunishmentType,
+  PLATFORM_ALLOWED_PUNISHMENT_TYPES,
   previewReasonEscalation,
   PUNISHMENT_PRESET_REASONS,
   resolveTargetCandidates,
@@ -56,6 +58,7 @@ import {
   upsertPunishmentReason,
   type EvidenceInput,
 } from '../services/punishmentsRepo.ts';
+import {dispatchPunishmentNotifications} from '../services/punishmentNotifications.ts';
 import {
   clearPlayerShardsByStaff,
   createPaymentRecordByStaff,
@@ -152,13 +155,17 @@ export function registerStaffAndSupportRoutes(
     db: MapleDatabase;
     csrfMiddleware: (req: Request, res: Response, next: NextFunction) => void;
     supportMailerHooks?: SupportMailerHooks;
+    discordFetch?: typeof fetch;
   },
 ): void {
-  const {config, db, csrfMiddleware} = deps;
+  const {config, db, csrfMiddleware, discordFetch} = deps;
   const sendTicketEmail = deps.supportMailerHooks?.sendSupportTicket ?? sendSupportTicketEmail;
   const sendReplyEmail = deps.supportMailerHooks?.sendSupportReply ?? sendSupportReplyEmail;
 
   const requireSession = createRequireSessionMiddleware(db);
+  const requireSupportViewSession = createRequireSessionMiddleware(db, {
+    allowBlockedForSupport: true,
+  });
   const requireCompletedMapleAccount = createRequireCompletedMapleAccountMiddleware();
 
   const requireStaff = (req: AuthedRequest, res: Response, next: NextFunction): void => {
@@ -997,10 +1004,30 @@ export function registerStaffAndSupportRoutes(
           }),
           listPunishmentReasons(db),
         ]);
-        res.json({punishments, presetReasons: PUNISHMENT_PRESET_REASONS, reasonsList});
+        res.json({
+          punishments,
+          presetReasons: PUNISHMENT_PRESET_REASONS,
+          reasonsList,
+          allowedTypesByPlatform: PLATFORM_ALLOWED_PUNISHMENT_TYPES,
+        });
       } catch (error) {
         console.error('Staff punishments list error:', error);
         res.status(500).json({error: 'Unable to load punishments.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/staff/punishments/support-blacklist',
+    requireSession,
+    requireStaff,
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        const blacklist = await listSupportBlacklist(db);
+        res.json({blacklist});
+      } catch (error) {
+        console.error('Staff support blacklist list error:', error);
+        res.status(500).json({error: 'Unable to load support blacklist.'});
       }
     },
   );
@@ -1231,6 +1258,7 @@ export function registerStaffAndSupportRoutes(
           targetDiscordUsername?: unknown;
           targetMinecraftUuid?: unknown;
           targetMinecraftUsername?: unknown;
+          targetIp?: unknown;
           punishmentType?: unknown;
           platform?: unknown;
           reasonId?: unknown;
@@ -1241,9 +1269,16 @@ export function registerStaffAndSupportRoutes(
           evidences?: unknown;
         };
 
-        const punishmentType = normalizePunishmentType(body.punishmentType);
+        const isAdmin = req.mapleSession!.account.role === 'admin';
+        const punishmentType = isAdmin ? normalizePunishmentType(body.punishmentType) : null;
         const platform = normalizePunishmentPlatform(body.platform);
         const reasonId = typeof body.reasonId === 'string' && body.reasonId.trim() ? body.reasonId.trim() : null;
+        if (!isAdmin && !reasonId) {
+          res.status(400).json({
+            error: 'Select a punishment reason. The punishment action is applied automatically from admin rules.',
+          });
+          return;
+        }
         if (!punishmentType && !reasonId) {
           res.status(400).json({error: 'Select a valid punishment type or reason.'});
           return;
@@ -1279,13 +1314,15 @@ export function registerStaffAndSupportRoutes(
               typeof body.targetMinecraftUuid === 'string' ? body.targetMinecraftUuid : null,
             targetMinecraftUsername:
               typeof body.targetMinecraftUsername === 'string' ? body.targetMinecraftUsername : null,
+            targetIp: typeof body.targetIp === 'string' ? body.targetIp : null,
             punishmentType,
             platform,
             reasonId,
-            useEscalation: body.useEscalation !== false,
+            useEscalation: isAdmin ? body.useEscalation !== false : true,
+            enforceEscalationOnly: !isAdmin,
             reasons,
             reasonText,
-            durationMinutes,
+            durationMinutes: isAdmin ? durationMinutes : null,
             evidences: parseEvidenceList(body.evidences),
           },
         );
@@ -1293,9 +1330,20 @@ export function registerStaffAndSupportRoutes(
           res.status(result.status).json({error: result.error});
           return;
         }
+        const notificationStatus = await dispatchPunishmentNotifications(
+          db,
+          config,
+          result.punishment,
+          {discordFetch},
+        );
         res.status(201).json({
-          punishment: result.punishment,
+          punishment: {
+            ...result.punishment,
+            notifyDiscordStatus: notificationStatus.discordStatus,
+            notifyEmailStatus: notificationStatus.emailStatus,
+          },
           linkedPunishments: result.linkedPunishments,
+          notificationStatus,
         });
       } catch (error) {
         console.error('Staff create punishment error:', error);
@@ -1397,7 +1445,7 @@ export function registerStaffAndSupportRoutes(
     async (req: Request, res: Response) => {
       try {
         const rawToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-        const session = await resolveSession(db, rawToken);
+        const session = await resolveSession(db, rawToken, {allowBlockedForSupport: true});
         const result = await getPunishmentEvidenceBinary(
           db,
           paramStr(req.params.evidenceId),
@@ -1429,8 +1477,8 @@ export function registerStaffAndSupportRoutes(
     },
   );
 
-  // Authenticated player punishments view
-  app.get('/api/v1/account/punishments', requireSession, async (req: AuthedRequest, res: Response) => {
+  // Authenticated player punishments view (accessible even if website-blocked)
+  app.get('/api/v1/account/punishments', requireSupportViewSession, async (req: AuthedRequest, res: Response) => {
     try {
       const punishments = await listPunishmentsForAccount(db, req.mapleSession!.account);
       res.json({punishments});
@@ -1531,9 +1579,20 @@ export function registerStaffAndSupportRoutes(
         res.status(result.status).json({error: result.error});
         return;
       }
+      const notificationStatus = await dispatchPunishmentNotifications(
+        db,
+        config,
+        result.punishment,
+        {discordFetch},
+      );
       res.status(201).json({
-        punishment: result.punishment,
+        punishment: {
+          ...result.punishment,
+          notifyDiscordStatus: notificationStatus.discordStatus,
+          notifyEmailStatus: notificationStatus.emailStatus,
+        },
         linkedPunishments: result.linkedPunishments,
+        notificationStatus,
       });
     } catch (error) {
       console.error('Client create punishment error:', error);
