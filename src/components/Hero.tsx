@@ -31,17 +31,9 @@ export function Hero({onExternalAction}: HeroProps) {
 
   return (
     <section id="home" className="relative overflow-hidden pt-16 pb-16 sm:pt-24 sm:pb-24">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="lg:grid lg:grid-cols-[228px_minmax(0,1fr)] lg:items-start lg:gap-8 xl:grid-cols-[248px_minmax(0,1fr)] xl:gap-12">
-          <aside className="hidden lg:block lg:pt-10 xl:pt-14">
-            <Reveal delay={0.08}>
-              <HomepageSectionsNav variant="rail" />
-            </Reveal>
-          </aside>
-
-          <div className="min-w-0">
-            <Reveal>
-              <div className="mx-auto max-w-3xl text-center">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <Reveal>
+          <div className="mx-auto max-w-3xl text-center">
             <h1 className="font-display text-4xl font-light tracking-tight text-slate-900 sm:text-5xl lg:text-[56px] lg:leading-[1.08] text-balance dark:text-white">
               Maple —{' '}
               <span className="font-extrabold text-slate-950 dark:text-white">
@@ -110,23 +102,21 @@ export function Hero({onExternalAction}: HeroProps) {
           </div>
         </Reveal>
 
-            <div className="mx-auto mt-8 max-w-2xl lg:hidden">
-              <Reveal delay={0.08}>
-                <HomepageSectionsNav variant="grid" />
-              </Reveal>
-            </div>
-
-            <Reveal delay={0.12} className="relative mt-10 sm:mt-12 lg:mt-14">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -top-8 left-1/2 h-64 w-3/4 -translate-x-1/2 rounded-full bg-[#E25303]/12 blur-3xl dark:bg-[#E25303]/22"
-              />
-              <div className="relative">
-                <CirrusModMenu />
-              </div>
-            </Reveal>
-          </div>
+        <div className="mx-auto mt-8 max-w-2xl lg:hidden">
+          <Reveal delay={0.08}>
+            <HomepageSectionsNav variant="grid" />
+          </Reveal>
         </div>
+
+        <Reveal delay={0.12} className="relative mt-10 sm:mt-12 lg:mt-14">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-8 left-1/2 h-64 w-3/4 -translate-x-1/2 rounded-full bg-[#E25303]/12 blur-3xl dark:bg-[#E25303]/22"
+          />
+          <div className="relative">
+            <CirrusModMenu />
+          </div>
+        </Reveal>
       </div>
     </section>
   );

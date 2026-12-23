@@ -5,6 +5,7 @@ import {DownloadSection} from '../components/DownloadSection';
 import {FaqSection} from '../components/FaqSection';
 import {Features} from '../components/Features';
 import {Hero} from '../components/Hero';
+import {HomepageSectionsNav} from '../components/HomepageSectionsNav';
 import {LauncherSection} from '../components/LauncherSection';
 import {ModsMarqueeSection} from '../components/ModsMarqueeSection';
 import {PerformanceSection} from '../components/PerformanceSection';
@@ -20,6 +21,7 @@ interface HomePageProps {
 export function HomePage({onExternalAction}: HomePageProps) {
   return (
     <>
+      <HomepageSectionsNav variant="floating" />
       <Hero onExternalAction={onExternalAction} />
       <ModsMarqueeSection />
       <PerformanceSection />
