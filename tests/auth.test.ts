@@ -13,8 +13,10 @@ import {runMigrations} from '../server/db/migrations.ts';
 import {linkOrSignInWithMicrosoftAndMinecraft} from '../server/services/accountRepo.ts';
 import {
   DISCORD_SLASH_COMMANDS,
+  handleDiscordInteraction,
   registerDiscordSlashCommands,
 } from '../server/services/discordBot.ts';
+import {normalizeDiscordLinkCodeInput} from '../server/services/staffRepo.ts';
 import {
   buildDiscordAuthorizeUrl,
   clearDiscordRoleCache,
@@ -2050,9 +2052,28 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       );
       assert.deepEqual(registeredNames, ['link', 'unlink', 'profile', 'rewards', 'verify']);
 
-      // Verify /link exposes the optional code parameter for website-generated link codes
+      // Verify /link exposes the optional code parameter with bounds accepting raw 6-hex and pasted "/link code:MPL-XXXXXX"
       const linkCmdDef = DISCORD_SLASH_COMMANDS.find((c) => c.name === 'link');
-      assert.ok(linkCmdDef?.options?.some((o) => o.name === 'code' && o.type === 3 && o.required === false));
+      const codeOptDef = linkCmdDef?.options?.find((o) => o.name === 'code' && o.type === 3 && o.required === false);
+      assert.ok(codeOptDef);
+      assert.ok((codeOptDef.min_length ?? 0) <= 6);
+      assert.ok((codeOptDef.max_length ?? 0) >= '/link code:MPL-1A2B3C'.length);
+
+      // Verify normalization covers copy-paste quirks without loosening strict format matching
+      assert.equal(normalizeDiscordLinkCodeInput('MPL-1a2b3c'), 'MPL-1A2B3C');
+      assert.equal(normalizeDiscordLinkCodeInput('mpl 1a2b3c'), 'MPL-1A2B3C');
+      assert.equal(normalizeDiscordLinkCodeInput('MPL1A2B3C'), 'MPL-1A2B3C');
+      assert.equal(normalizeDiscordLinkCodeInput('MPL–1a2b3c'), 'MPL-1A2B3C');
+      assert.equal(normalizeDiscordLinkCodeInput('MPL_1a2b3c'), 'MPL-1A2B3C');
+      assert.equal(normalizeDiscordLinkCodeInput('1a2b3c'), 'MPL-1A2B3C');
+      assert.equal(normalizeDiscordLinkCodeInput('`\u200BMPL-1A2B3C\u00A0`'), 'MPL-1A2B3C');
+      assert.equal(normalizeDiscordLinkCodeInput('code:MPL-1A2B3C'), 'MPL-1A2B3C');
+      assert.equal(normalizeDiscordLinkCodeInput('/link code:MPL-1A2B3C'), 'MPL-1A2B3C');
+      assert.equal(normalizeDiscordLinkCodeInput('/link 1a2b3c'), 'MPL-1A2B3C');
+      assert.equal(normalizeDiscordLinkCodeInput('not-a-code'), null);
+      assert.equal(normalizeDiscordLinkCodeInput('MPL-1A2B3C extra'), null);
+      assert.equal(normalizeDiscordLinkCodeInput('MPL-12345'), null);
+      assert.equal(normalizeDiscordLinkCodeInput('MPL-GGGGGG'), null);
 
       // 11. Website-generated MPL-XXXXXX code can be redeemed directly via /link code:<CODE>
       const webCodeRes = await apiFetch(u, secondJar, '/api/v1/discord/link-code', {method: 'POST'});
@@ -2073,21 +2094,34 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       assert.equal(invalidCodeLink.status, 200);
       assert.match(invalidCodeLink.text, /Invalid link code format/i);
 
-      // Valid code (case-insensitive with surrounding whitespace) links immediately
+      // Nonexistent valid-format code returns clear "not found" message
+      const missingCodeLink = await postInteraction(u, {
+        type: 2,
+        guild_id: botCfg.discord.guildId,
+        member: {user: otherDiscordUser},
+        data: {
+          name: 'link',
+          options: [{name: 'code', type: 3, value: 'MPL-000000'}],
+        },
+      });
+      assert.equal(missingCodeLink.status, 200);
+      assert.match(missingCodeLink.text, /not found/i);
+
+      // Pasted "/link code:<lowercase>" with invisible whitespace links immediately
       const codeLinkRes = await postInteraction(u, {
         type: 2,
         guild_id: botCfg.discord.guildId,
         member: {user: otherDiscordUser},
         data: {
           name: 'link',
-          options: [{name: 'code', type: 3, value: ` ${webCode.toLowerCase()} `}],
+          options: [{name: 'code', type: 3, value: ` /link code:\u200B${webCode.toLowerCase()} `}],
         },
       });
       assert.equal(codeLinkRes.status, 200);
       assert.match(codeLinkRes.text, /Discord Account Linked/i);
       assert.match(codeLinkRes.text, /@OtherPlayer/);
 
-      // Replay of the same code is rejected
+      // Replay of the same code is rejected with clear "already been used" message
       const replayCodeLink = await postInteraction(u, {
         type: 2,
         guild_id: botCfg.discord.guildId,
@@ -2098,7 +2132,43 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         },
       });
       assert.equal(replayCodeLink.status, 200);
-      assert.match(replayCodeLink.text, /Could Not Link Discord Account/i);
+      assert.match(replayCodeLink.text, /already been used/i);
+
+      // Raw 6-char hex re-verification for the same linked user works cleanly
+      const rawHexRes = await apiFetch(u, secondJar, '/api/v1/discord/link-code', {method: 'POST'});
+      assert.equal(rawHexRes.status, 200);
+      const rawHex = (rawHexRes.json.code as string).replace(/^MPL-/, '');
+      const rawHexLinkRes = await postInteraction(u, {
+        type: 2,
+        guild_id: botCfg.discord.guildId,
+        member: {user: otherDiscordUser},
+        data: {
+          name: 'link',
+          options: [{name: 'code', type: 3, value: rawHex}],
+        },
+      });
+      assert.equal(rawHexLinkRes.status, 200);
+      assert.match(rawHexLinkRes.text, /Discord Account Linked/i);
+
+      // Expired code returns clear expiration error
+      const expiredCodeRes = await apiFetch(u, secondJar, '/api/v1/discord/link-code', {method: 'POST'});
+      assert.equal(expiredCodeRes.status, 200);
+      const expiredCode = expiredCodeRes.json.code as string;
+      await botDb.execute(`UPDATE discord_link_codes SET expires_at = $1 WHERE code = $2`, [
+        new Date(Date.now() - 60_000).toISOString(),
+        expiredCode,
+      ]);
+      const expiredLinkRes = await postInteraction(u, {
+        type: 2,
+        guild_id: botCfg.discord.guildId,
+        member: {user: otherDiscordUser},
+        data: {
+          name: 'link',
+          options: [{name: 'code', type: 3, value: expiredCode}],
+        },
+      });
+      assert.equal(expiredLinkRes.status, 200);
+      assert.match(expiredLinkRes.text, /expired/i);
 
       // Different Discord user cannot hijack an already-linked Maple account using a fresh code
       const conflictCodeRes = await apiFetch(u, secondJar, '/api/v1/discord/link-code', {method: 'POST'});
@@ -2115,6 +2185,42 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       });
       assert.equal(conflictLinkRes.status, 200);
       assert.match(conflictLinkRes.text, /different Discord account linked/i);
+
+      // Slow Discord role sync does not exceed Discord's 3-second interaction deadline
+      const timeoutCodeRes = await apiFetch(u, secondJar, '/api/v1/discord/link-code', {method: 'POST'});
+      assert.equal(timeoutCodeRes.status, 200);
+      const timeoutCode = timeoutCodeRes.json.code as string;
+      const slowStart = Date.now();
+      let resolveSlowFetch: (() => void) | undefined;
+      const slowRes = await handleDiscordInteraction({
+        config: {
+          ...botCfg,
+          discord: {
+            ...botCfg.discord,
+            discordLinkedRoleId: 'role_slow_test',
+          },
+        },
+        db: botDb,
+        payload: {
+          type: 2,
+          guild_id: botCfg.discord.guildId,
+          member: {user: otherDiscordUser},
+          data: {
+            name: 'link',
+            options: [{name: 'code', type: 3, value: timeoutCode}],
+          },
+        },
+        fetchImpl: (() =>
+          new Promise<Response>((resolve) => {
+            resolveSlowFetch = () => resolve(new Response(null, {status: 204}));
+          })) as typeof fetch,
+      });
+      const slowElapsedMs = Date.now() - slowStart;
+      resolveSlowFetch?.();
+      assert.equal(slowRes.status, 200);
+      assert.ok(slowElapsedMs < 2500, `Expected interaction to respond within 2.5s, got ${slowElapsedMs}ms`);
+      assert.match(JSON.stringify(slowRes.body), /Discord Account Linked/i);
+      assert.match(JSON.stringify(slowRes.body), /Roles are syncing now/i);
 
       // Confirm DB reflects the linked Discord identity for OtherPlayer
       const linkedOther = await botDb.queryOne<{discord_user_id: string}>(

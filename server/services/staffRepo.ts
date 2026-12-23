@@ -2251,9 +2251,22 @@ export async function createDiscordLinkCode(
   return {code, expiresAtIso};
 }
 
-function normalizeDiscordLinkCodeInput(raw: string): string | null {
-  const cleaned = raw.trim().replace(/^[`'"\s]+|[`'"\s]+$/g, '').toUpperCase();
-  const match = cleaned.match(/^MPL[- ]?([A-F0-9]{6})$/);
+export function normalizeDiscordLinkCodeInput(raw: string): string | null {
+  const withoutInvisible = raw.replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').replace(/\u00A0/g, ' ');
+  let cleaned = withoutInvisible
+    .trim()
+    .replace(/^[`'"<>\s]+|[`'"<>\s]+$/g, '')
+    .trim();
+
+  // Accept users pasting the full "/link code:MPL-1A2B3C", "/link MPL-1A2B3C", or "code:MPL-1A2B3C"
+  cleaned = cleaned.replace(/^\/?link\s+/i, '').trim();
+  cleaned = cleaned.replace(/^code\s*[:=]\s*/i, '').trim();
+  cleaned = cleaned
+    .replace(/^[`'"<>\s]+|[`'"<>\s]+$/g, '')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .toUpperCase();
+
+  const match = cleaned.match(/^(?:MPL[\s\-_]+|MPL)?([A-F0-9]{6})$/);
   if (!match) return null;
   return `MPL-${match[1]}`;
 }
@@ -2283,8 +2296,19 @@ export async function verifyDiscordBotLinkCode(
     cleanCode,
   ]);
 
-  if (!row || row.consumed_at) {
-    return {ok: false, status: 404, error: 'Discord link code not found or already used.'};
+  if (!row) {
+    return {
+      ok: false,
+      status: 404,
+      error: 'Discord link code not found. Double-check the code or generate a new one on mapleclient.net.',
+    };
+  }
+  if (row.consumed_at) {
+    return {
+      ok: false,
+      status: 404,
+      error: 'This Discord link code has already been used. Generate a new code on mapleclient.net.',
+    };
   }
   if (Date.parse(row.expires_at) <= Date.now()) {
     return {ok: false, status: 410, error: 'Discord link code expired. Generate a new code on mapleclient.net.'};

@@ -66,8 +66,8 @@ export const DISCORD_SLASH_COMMANDS: DiscordSlashCommandDefinition[] = [
         description: 'Optional 10-minute code from mapleclient.net/account/discord (e.g. MPL-1A2B3C)',
         type: 3,
         required: false,
-        min_length: 9,
-        max_length: 20,
+        min_length: 6,
+        max_length: 32,
       },
     ],
   },
@@ -100,6 +100,13 @@ export interface DiscordInteractionUser {
   avatar?: string | null;
 }
 
+export interface DiscordInteractionOption {
+  name?: string;
+  type?: number;
+  value?: unknown;
+  options?: DiscordInteractionOption[] | null;
+}
+
 export interface DiscordInteractionPayload {
   id?: string;
   type: number;
@@ -113,11 +120,7 @@ export interface DiscordInteractionPayload {
     name?: string;
     custom_id?: string;
     component_type?: number;
-    options?: Array<{
-      name?: string;
-      type?: number;
-      value?: unknown;
-    }> | null;
+    options?: DiscordInteractionOption[] | null;
   } | null;
 }
 
@@ -421,10 +424,23 @@ export async function handleDiscordInteraction(deps: {
       fetchImpl,
     );
 
-    const codeOption = Array.isArray(payload.data?.options)
-      ? payload.data!.options.find((opt) => (opt.name ?? '').toLowerCase() === 'code')
-      : undefined;
-    const rawCode = typeof codeOption?.value === 'string' ? codeOption.value.trim() : '';
+    const findStringOption = (
+      options: DiscordInteractionOption[] | null | undefined,
+      targetName: string,
+    ): string => {
+      if (!Array.isArray(options)) return '';
+      for (const opt of options) {
+        if ((opt.name ?? '').toLowerCase() === targetName && typeof opt.value === 'string') {
+          return opt.value.trim();
+        }
+        if (Array.isArray(opt.options)) {
+          const nested = findStringOption(opt.options, targetName);
+          if (nested) return nested;
+        }
+      }
+      return '';
+    };
+    const rawCode = findStringOption(payload.data?.options, 'code');
 
     if (rawCode) {
       const result = await verifyDiscordBotLinkCode(db, {
@@ -446,9 +462,23 @@ export async function handleDiscordInteraction(deps: {
         });
       }
 
-      const roleOutcome = await syncMapleDiscordRoles(db, config, result.userId, {
+      const ROLE_SYNC_TIMEOUT_MS = 1500;
+      const syncPromise = syncMapleDiscordRoles(db, config, result.userId, {
         fetchImpl,
       }).catch(() => null);
+      let syncTimer: ReturnType<typeof setTimeout> | undefined;
+      let roleSyncTimedOut = false;
+      const roleOutcome = await Promise.race([
+        syncPromise,
+        new Promise<null>((resolve) => {
+          syncTimer = setTimeout(() => {
+            roleSyncTimedOut = true;
+            resolve(null);
+          }, ROLE_SYNC_TIMEOUT_MS);
+        }),
+      ]).finally(() => {
+        if (syncTimer) clearTimeout(syncTimer);
+      });
 
       const syncedRoles: string[] = [];
       if (roleOutcome?.discordLinkedAssigned) syncedRoles.push('Discord Linked');
@@ -458,9 +488,11 @@ export async function handleDiscordInteraction(deps: {
       const roleLine =
         syncedRoles.length > 0
           ? `• **Roles Synced:** ${syncedRoles.join(', ')}`
-          : result.guildMemberVerified
-            ? '• **Server Status:** Verified Member'
-            : '• **Server Status:** Run `/verify` inside the official Maple server to sync roles';
+          : roleSyncTimedOut
+            ? '• **Server Status:** Linked! Roles are syncing now (run `/verify` if they do not appear shortly).'
+            : result.guildMemberVerified
+              ? '• **Server Status:** Verified Member'
+              : '• **Server Status:** Run `/verify` inside the official Maple server to sync roles';
 
       return ephemeralMessage({
         title: 'Discord Account Linked',

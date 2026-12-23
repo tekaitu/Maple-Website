@@ -181,7 +181,7 @@ export function AccountPage() {
 
   const [discordCode, setDiscordCode] = useState<{code: string; expiresAtIso: string} | null>(null);
   const [discordCodeBusy, setDiscordCodeBusy] = useState(false);
-  const [discordCodeCopied, setDiscordCodeCopied] = useState(false);
+  const [discordCodeCopied, setDiscordCodeCopied] = useState<'code' | 'command' | null>(null);
 
   const [pendingBotLinkToken, setPendingBotLinkToken] = useState<string | null>(null);
   const [botLinkSession, setBotLinkSession] = useState<DiscordBotLinkSessionInfo | null>(null);
@@ -673,7 +673,7 @@ export function AccountPage() {
   const handleGenerateDiscordCode = async () => {
     setDiscordCodeBusy(true);
     setLinkFeedback(null);
-    setDiscordCodeCopied(false);
+    setDiscordCodeCopied(null);
     try {
       const res = await createDiscordLinkCode();
       if (!res.ok) {
@@ -2504,23 +2504,23 @@ export function AccountPage() {
                           type="button"
                           onClick={() => {
                             void navigator.clipboard?.writeText(discordCode.code);
-                            setDiscordCodeCopied(true);
+                            setDiscordCodeCopied('code');
                           }}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-white"
                         >
                           <Copy className="h-3.5 w-3.5" />
-                          <span>Copy code</span>
+                          <span>{discordCodeCopied === 'code' ? 'Copied!' : 'Copy code'}</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => {
                             void navigator.clipboard?.writeText(`/link code:${discordCode.code}`);
-                            setDiscordCodeCopied(true);
+                            setDiscordCodeCopied('command');
                           }}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-white"
                         >
                           <Copy className="h-3.5 w-3.5" />
-                          <span>{discordCodeCopied ? 'Copied!' : 'Copy /link command'}</span>
+                          <span>{discordCodeCopied === 'command' ? 'Copied!' : 'Copy /link command'}</span>
                         </button>
                       </div>
                     </div>

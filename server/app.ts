@@ -237,6 +237,8 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
         p.startsWith('/api/v1/punishments/evidences/') ||
         p.startsWith('/api/v1/staff/') ||
         p.startsWith('/api/v1/discord/bot/') ||
+        p === '/api/discord/interactions' ||
+        p === '/api/discord/interactions/' ||
         p.startsWith('/api/v1/client/');
       if (isExempt || (!p.startsWith('/api/') && req.method === 'GET' && /\.[a-zA-Z0-9]+$/.test(p))) {
         next();

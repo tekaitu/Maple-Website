@@ -969,13 +969,9 @@ export function registerAuthAndAccountRoutes(
       }
       const authHeader = req.headers.authorization ?? '';
       const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-      const expectedBuf = Buffer.from(config.discord.botSecret, 'utf8');
-      const providedBuf = Buffer.from(token, 'utf8');
-      if (
-        !token ||
-        expectedBuf.length !== providedBuf.length ||
-        !crypto.timingSafeEqual(expectedBuf, providedBuf)
-      ) {
+      const expectedDigest = crypto.createHash('sha256').update(config.discord.botSecret).digest();
+      const providedDigest = crypto.createHash('sha256').update(token).digest();
+      if (!token || !crypto.timingSafeEqual(expectedDigest, providedDigest)) {
         res.status(401).json({error: 'Invalid Discord bot secret.'});
         return;
       }
@@ -988,15 +984,18 @@ export function registerAuthAndAccountRoutes(
         avatarUrl?: unknown;
         guildMemberVerified?: unknown;
       };
-      if (typeof body.code !== 'string' || typeof body.discordUserId !== 'string' || typeof body.username !== 'string') {
+      const code = typeof body.code === 'string' ? body.code.trim() : '';
+      const discordUserId = typeof body.discordUserId === 'string' ? body.discordUserId.trim() : '';
+      const username = typeof body.username === 'string' ? body.username.trim() : '';
+      if (!code || !discordUserId || !username) {
         res.status(400).json({error: 'code, discordUserId, and username are required.'});
         return;
       }
 
       const result = await verifyDiscordBotLinkCode(db, {
-        code: body.code,
-        discordUserId: body.discordUserId.trim(),
-        username: body.username.trim(),
+        code,
+        discordUserId,
+        username,
         globalName: typeof body.globalName === 'string' ? body.globalName : undefined,
         avatarUrl: typeof body.avatarUrl === 'string' ? body.avatarUrl : null,
         guildMemberVerified: typeof body.guildMemberVerified === 'boolean' ? body.guildMemberVerified : true,
