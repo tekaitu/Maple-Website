@@ -110,7 +110,7 @@ export const LINK_PREVIEW_TEMPLATE = {
       robots: 'index, follow',
     },
     support_tickets: {
-      title: 'My Tickets — Maple Support',
+      title: 'My Requests — Maple Support',
       description:
         'View and reply to your active Maple Client support requests and ticket updates.',
       canonicalPath: '/support/requests',

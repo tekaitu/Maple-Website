@@ -4,8 +4,6 @@ import {usePlatform} from '../../context/PlatformContext';
 import {buildSupportPath} from '../../lib/router';
 import {
   getMainSiteAbsoluteUrl,
-  getPanelAbsoluteUrl,
-  getStoreAbsoluteUrl,
   getSupportAccountSignInUrl,
 } from '../../lib/surface';
 import {AccountAvatar} from '../AccountAvatar';
@@ -54,7 +52,7 @@ export function SupportHeader({isDark, onToggleTheme}: SupportHeaderProps) {
     {subPath: 'requests/new', label: 'Submit Request', active: route.supportView === 'new_request'},
     {
       subPath: 'requests',
-      label: 'My Tickets',
+      label: 'My Requests',
       active: route.supportView === 'my_requests' || route.supportView === 'request_detail',
     },
     ...(supportAccess.isSupportStaff || isStaff
@@ -69,9 +67,9 @@ export function SupportHeader({isDark, onToggleTheme}: SupportHeaderProps) {
     <header className="sticky top-0 z-40 border-b border-slate-900/10 bg-[#FFF8F4]/90 backdrop-blur-md dark:border-white/10 dark:bg-[#0D0D0F]/90">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         <a
-          href={buildSupportPath('', true)}
-          onClick={(e) => handleNav(e, '')}
-          className="flex shrink-0 items-center gap-2 whitespace-nowrap text-slate-950 dark:text-white"
+          href={getMainSiteAbsoluteUrl('/')}
+          aria-label="Maple Support — Return to Maple Client"
+          className="flex shrink-0 items-center gap-2 whitespace-nowrap text-slate-950 transition-opacity hover:opacity-85 dark:text-white"
         >
           <MapleLogo size="md" />
           <span className="font-display text-sm font-extrabold tracking-[0.04em] uppercase">
@@ -95,21 +93,6 @@ export function SupportHeader({isDark, onToggleTheme}: SupportHeaderProps) {
               {item.label}
             </a>
           ))}
-
-          <span className="h-4 w-px bg-slate-900/12 dark:bg-white/15" aria-hidden="true" />
-
-          <a
-            href={getStoreAbsoluteUrl('/')}
-            className="shrink-0 whitespace-nowrap text-sm font-medium text-slate-600 transition-colors hover:text-slate-950 dark:text-[#A5A09B] dark:hover:text-white"
-          >
-            Store
-          </a>
-          <a
-            href={getMainSiteAbsoluteUrl('/')}
-            className="shrink-0 whitespace-nowrap text-sm font-medium text-slate-600 transition-colors hover:text-slate-950 dark:text-[#A5A09B] dark:hover:text-white"
-          >
-            Website
-          </a>
         </nav>
 
         <div className="hidden items-center gap-2 md:flex">
@@ -185,26 +168,6 @@ export function SupportHeader({isDark, onToggleTheme}: SupportHeaderProps) {
                 {item.label}
               </a>
             ))}
-            {isStaff && (
-              <a
-                href={getPanelAbsoluteUrl('/')}
-                className="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-900/5 dark:text-[#D2CCC6] dark:hover:bg-white/10"
-              >
-                Staff Panel
-              </a>
-            )}
-            <a
-              href={getStoreAbsoluteUrl('/')}
-              className="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-900/5 dark:text-[#D2CCC6] dark:hover:bg-white/10"
-            >
-              Store
-            </a>
-            <a
-              href={getMainSiteAbsoluteUrl('/')}
-              className="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-900/5 dark:text-[#D2CCC6] dark:hover:bg-white/10"
-            >
-              Website
-            </a>
             <div className="mt-2 border-t border-slate-900/10 pt-3 dark:border-white/10">
               {account ? (
                 <a

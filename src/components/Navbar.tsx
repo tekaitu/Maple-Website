@@ -1,22 +1,17 @@
 import {
   Bell,
-  Boxes,
   Bug,
   ExternalLink,
-  HelpCircle,
+  Home,
   LifeBuoy,
   Menu,
   Moon,
-  Rocket,
-  Shield,
   ShoppingBag,
-  SlidersHorizontal,
   Sun,
   User,
   X,
 } from 'lucide-react';
 import {
-  ComponentType,
   MouseEvent as ReactMouseEvent,
   useEffect,
   useRef,
@@ -25,16 +20,14 @@ import {
 import {ExternalLinkType, siteConfig} from '../config/site';
 import {usePlatform} from '../context/PlatformContext';
 import {
-  getPanelAbsoluteUrl,
+  getMainSiteAbsoluteUrl,
   getStoreAbsoluteUrl,
   getSupportAbsoluteUrl,
 } from '../lib/surface';
 import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
 import {PageRoute} from '../lib/router';
 import {AccountAvatar} from './AccountAvatar';
-import {ActionLink} from './ActionLink';
 import {MapleLogo} from './CirrusLogo';
-import {DiscordIcon} from './Icons';
 import {EquippedBadgeEmblem, MapleAccountIcon, MaplePlusBadge} from './MaplePlusBadge';
 import {MapleShardIcon} from './MapleShardIcon';
 
@@ -44,26 +37,11 @@ interface NavbarProps {
   onToggleTheme: () => void;
 }
 
-const NAV_LINKS: {
-  label: string;
-  hash: string;
-  icon: ComponentType<{className?: string}>;
-}[] = [
-  {label: 'Features', hash: '#features', icon: SlidersHorizontal},
-  {label: 'Mods', hash: '#mods', icon: Boxes},
-  {label: 'Launcher', hash: '#launcher', icon: Rocket},
-  {label: 'Discord', hash: '#discord', icon: DiscordIcon},
-  {label: 'FAQ', hash: '#faq', icon: HelpCircle},
-];
-
 const REBRAND_ANNOUNCEMENT_EXPIRES_AT = Date.parse('2026-11-29T23:59:59-08:00');
 const BETA_ANNOUNCEMENT_EXPIRES_AT = Date.parse('2026-12-26T23:59:59-08:00');
 
-export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
+export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleTheme}: NavbarProps) {
   const {route, navigate, account, openMaplePlusModal} = usePlatform();
-  const isStaff =
-    account !== null &&
-    (account.role === 'admin' || account.role === 'staff' || account.role === 'moderator');
   const isMaplePlusSubscriber = Boolean(account?.maplePlus || account?.maplePlusActive);
   const displayUsername = account
     ? account.linkedMinecraft?.currentUsername ??
@@ -159,16 +137,6 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
     };
   }, [mobileOpen]);
 
-  const handleAnchorClick = (
-    event: ReactMouseEvent<HTMLAnchorElement>,
-    hash: string,
-  ) => {
-    event.preventDefault();
-    setMobileOpen(false);
-    setAnnouncementOpen(false);
-    navigate('home', 'overview', hash);
-  };
-
   const handleRouteClick = (
     event: ReactMouseEvent<HTMLAnchorElement>,
     targetRoute: PageRoute,
@@ -239,37 +207,40 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
           }`}
           aria-label="Main navigation"
         >
-          {NAV_LINKS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <a
-                key={item.hash}
-                href={`/${item.hash}`}
-                onClick={(event) => handleAnchorClick(event, item.hash)}
-                aria-label={item.label}
-                title={item.label}
-                className={`group relative shrink-0 transition-colors duration-150 ${
-                  isScrolled
-                    ? 'inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.12] dark:hover:text-[#F09A5A]'
-                    : 'whitespace-nowrap text-sm font-medium text-slate-700 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:text-white'
-                }`}
-              >
-                {isScrolled ? (
-                  <>
-                    <Icon className="h-4 w-4" aria-hidden="true" />
-                    <span
-                      role="tooltip"
-                      className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
-                    >
-                      {item.label}
-                    </span>
-                  </>
-                ) : (
-                  <span>{item.label}</span>
-                )}
-              </a>
-            );
-          })}
+          <a
+            href={getMainSiteAbsoluteUrl('/')}
+            onClick={(event) => handleRouteClick(event, 'home')}
+            aria-current={route.page === 'home' ? 'page' : undefined}
+            aria-label="Home"
+            title="Home"
+            className={`group relative shrink-0 transition-colors duration-150 ${
+              isScrolled
+                ? `inline-flex h-8 w-8 items-center justify-center rounded-full ${
+                    route.page === 'home'
+                      ? 'bg-[#E25303]/16 text-[#E25303] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]'
+                      : 'text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.12] dark:hover:text-[#F09A5A]'
+                  }`
+                : `whitespace-nowrap text-sm ${
+                    route.page === 'home'
+                      ? 'font-semibold text-[#E25303] dark:text-[#F09A5A]'
+                      : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:text-white'
+                  }`
+            }`}
+          >
+            {isScrolled ? (
+              <>
+                <Home className="h-4 w-4" aria-hidden="true" />
+                <span
+                  role="tooltip"
+                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
+                >
+                  Home
+                </span>
+              </>
+            ) : (
+              <span>Home</span>
+            )}
+          </a>
 
           <a
             href={getStoreAbsoluteUrl('/')}
@@ -293,39 +264,6 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               </>
             ) : (
               <span>Store</span>
-            )}
-          </a>
-
-          <a
-            href={getStoreAbsoluteUrl('/shards')}
-            aria-label="Shards"
-            title="Shards"
-            className={`group relative shrink-0 transition-colors duration-150 ${
-              isScrolled
-                ? `inline-flex h-8 w-8 items-center justify-center rounded-full ${
-                    route.page === 'shards'
-                      ? 'bg-[#E25303]/16 text-[#E25303] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]'
-                      : 'text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.12] dark:hover:text-[#F09A5A]'
-                  }`
-                : `whitespace-nowrap text-sm ${
-                    route.page === 'shards'
-                      ? 'font-semibold text-[#E25303] dark:text-[#F09A5A]'
-                      : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:text-white'
-                  }`
-            }`}
-          >
-            {isScrolled ? (
-              <>
-                <MapleShardIcon className="h-4 w-4" />
-                <span
-                  role="tooltip"
-                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
-                >
-                  Shards
-                </span>
-              </>
-            ) : (
-              <span>Shards</span>
             )}
           </a>
 
@@ -362,42 +300,6 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
               <span>Support</span>
             )}
           </a>
-
-          {isStaff && (
-            <a
-              href={getPanelAbsoluteUrl('/')}
-              aria-current={route.page === 'staff' ? 'page' : undefined}
-              aria-label="Panel"
-              title="Panel"
-              className={`group relative shrink-0 transition-colors duration-150 ${
-                isScrolled
-                  ? `inline-flex h-8 w-8 items-center justify-center rounded-full ${
-                      route.page === 'staff'
-                        ? 'bg-[#E25303]/16 text-[#E25303] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]'
-                        : 'text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.12] dark:hover:text-[#F09A5A]'
-                    }`
-                  : `whitespace-nowrap text-sm ${
-                      route.page === 'staff'
-                        ? 'font-semibold text-[#E25303] dark:text-[#F09A5A]'
-                        : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:text-white'
-                    }`
-              }`}
-            >
-              {isScrolled ? (
-                <>
-                  <Shield className="h-4 w-4" aria-hidden="true" />
-                  <span
-                    role="tooltip"
-                    className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
-                  >
-                    Panel
-                  </span>
-                </>
-              ) : (
-                <span>Panel</span>
-              )}
-            </a>
-          )}
         </nav>
 
         {isScrolled && (
@@ -824,20 +726,19 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
           }`}
         >
           <nav className="flex flex-col gap-1" aria-label="Mobile navigation">
-            {NAV_LINKS.map((item) => {
-              const Icon = item.icon;
-              return (
-                <a
-                  key={item.hash}
-                  href={`/${item.hash}`}
-                  onClick={(event) => handleAnchorClick(event, item.hash)}
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white"
-                >
-                  <Icon className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
-                  <span>{item.label}</span>
-                </a>
-              );
-            })}
+            <a
+              href={getMainSiteAbsoluteUrl('/')}
+              onClick={(event) => handleRouteClick(event, 'home')}
+              aria-current={route.page === 'home' ? 'page' : undefined}
+              className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                route.page === 'home'
+                  ? 'bg-[#E25303]/10 text-[#E25303] dark:bg-[#E25303]/20 dark:text-[#F09A5A]'
+                  : 'text-slate-700 hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white'
+              }`}
+            >
+              <Home className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+              <span>Home</span>
+            </a>
 
             <a
               href={getStoreAbsoluteUrl('/')}
@@ -849,52 +750,18 @@ export function Navbar({onExternalAction, isDark, onToggleTheme}: NavbarProps) {
             </a>
 
             <a
-              href={getStoreAbsoluteUrl('/shards')}
-              onClick={() => setMobileOpen(false)}
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white"
-            >
-              <MapleShardIcon className="h-5 w-5 shrink-0" />
-              <span>Shards</span>
-            </a>
-
-            <button
-              type="button"
-              onClick={() => {
-                setMobileOpen(false);
-                openMaplePlusModal();
-              }}
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-amber-800 transition-colors hover:bg-white/80 dark:text-amber-300 dark:hover:bg-[#202024]"
-            >
-              <MaplePlusBadge sizeClassName="h-6 w-6" />
-              <span>{isMaplePlusSubscriber ? 'Maple+ (Active)' : 'Subscribe to Maple+'}</span>
-            </button>
-
-            <a
               href={getSupportAbsoluteUrl('/')}
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white"
+              onClick={() => setMobileOpen(false)}
+              aria-current={route.page === 'support' ? 'page' : undefined}
+              className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                route.page === 'support'
+                  ? 'bg-[#E25303]/10 text-[#E25303] dark:bg-[#E25303]/20 dark:text-[#F09A5A]'
+                  : 'text-slate-700 hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white'
+              }`}
             >
               <LifeBuoy className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
               <span>Support</span>
             </a>
-
-            {isStaff && (
-              <a
-                href={getPanelAbsoluteUrl('/')}
-                className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white"
-              >
-                <Shield className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
-                <span>Panel</span>
-              </a>
-            )}
-
-            <ActionLink
-              linkType="discord"
-              onMissingLink={onExternalAction}
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-[#5865F2] transition-colors hover:bg-white/80 dark:text-indigo-300 dark:hover:bg-[#202024]"
-            >
-              <DiscordIcon className="h-4 w-4 shrink-0" />
-              <span>Join Discord Server</span>
-            </ActionLink>
 
             <button
               type="button"

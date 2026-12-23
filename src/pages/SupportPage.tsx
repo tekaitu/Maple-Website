@@ -78,7 +78,7 @@ export function SupportPage() {
               }`}
             >
               <Inbox className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>My Tickets</span>
+              <span>My Requests</span>
             </button>
           </div>
 

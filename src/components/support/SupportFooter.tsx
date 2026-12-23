@@ -48,7 +48,7 @@ export function SupportFooter() {
               }}
               className="transition-colors hover:text-[#E25303] dark:hover:text-white"
             >
-              My Tickets
+              My Requests
             </a>
             <a
               href={getStoreAbsoluteUrl('/')}

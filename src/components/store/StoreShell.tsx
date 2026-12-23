@@ -1,5 +1,6 @@
 import {ReactNode} from 'react';
 import type {StoreCategorySlug} from '../../../shared/storeSurface';
+import {getSupportAbsoluteUrl} from '../../lib/surface';
 import {StoreFooter} from './StoreFooter';
 import {StoreHeader, type StoreHeaderNavItem} from './StoreHeader';
 
@@ -39,6 +40,18 @@ export function StoreShell({
         onToggleTheme={onToggleTheme}
       />
       <main className="flex-1">{children}</main>
+      <div className="border-t border-slate-900/[0.06] px-4 py-5 text-center dark:border-white/10">
+        <p className="text-xs text-slate-600 sm:text-sm dark:text-[#A5A09B]">
+          Need assistance? Visit our{' '}
+          <a
+            href={getSupportAbsoluteUrl('/')}
+            className="font-semibold text-[#E25303] transition-colors hover:underline dark:text-[#F09A5A]"
+          >
+            Help Center
+          </a>
+          .
+        </p>
+      </div>
       <StoreFooter onSelectShards={onSelectShards} />
     </div>
   );

@@ -78,9 +78,9 @@ export function StoreHeader({
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         {/* Zone 1: Brand Wordmark */}
         <a
-          href={buildStorePath('all', undefined, true)}
-          onClick={(e) => handleCategoryClick(e, 'all')}
-          className="flex shrink-0 items-center gap-2 whitespace-nowrap text-slate-950 dark:text-white"
+          href={getMainSiteAbsoluteUrl('/')}
+          aria-label="Maple Store — Return to Maple Client"
+          className="flex shrink-0 items-center gap-2 whitespace-nowrap text-slate-950 transition-opacity hover:opacity-85 dark:text-white"
         >
           <MapleLogo size="md" />
           <span className="font-display text-sm font-extrabold tracking-[0.04em] uppercase">
