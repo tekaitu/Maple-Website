@@ -343,7 +343,10 @@ export function loadServerConfig(): ServerConfig {
   const discordRedirectUri =
     cleanEnv(process.env.DISCORD_REDIRECT_URI) ?? `${appUrl}/api/auth/discord/callback`;
   const discordBotSecret = cleanEnv(process.env.DISCORD_BOT_SECRET);
-  const discordBotToken = cleanEnv(process.env.DISCORD_BOT_TOKEN);
+  const rawDiscordBotToken = cleanEnv(process.env.DISCORD_BOT_TOKEN);
+  const discordBotToken = rawDiscordBotToken
+    ? rawDiscordBotToken.replace(/^Bot\s+/i, '').trim() || null
+    : null;
   const discordGuildId = cleanEnv(process.env.DISCORD_GUILD_ID) ?? DEFAULT_MAPLE_DISCORD_GUILD_ID;
   const discordLinkedRoleId = cleanEnv(process.env.DISCORD_LINKED_ROLE_ID);
   const minecraftLinkedRoleId =

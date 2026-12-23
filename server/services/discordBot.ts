@@ -839,8 +839,12 @@ export async function registerDiscordSlashCommands(
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
+    const hint =
+      res.status === 401
+        ? ' Verify DISCORD_BOT_TOKEN is the active Bot Token (not Client Secret or Public Key) for DISCORD_CLIENT_ID; reset it in the Discord Developer Portal if needed and update your GitHub/Vercel secrets.'
+        : '';
     throw new Error(
-      `Discord command registration failed (HTTP ${res.status}): ${errText || 'Unknown Discord error'}`,
+      `Discord command registration failed (HTTP ${res.status}): ${errText || 'Unknown Discord error'}${hint}`,
     );
   }
 
