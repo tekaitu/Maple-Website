@@ -29,9 +29,9 @@ export interface HomepageSectionItem {
  * Append entries here to add new sections automatically with sequential numbering.
  */
 export const HOMEPAGE_SECTIONS: HomepageSectionItem[] = [
-  {label: 'Features', hash: '#features', icon: SlidersHorizontal},
   {label: 'Mods', hash: '#mods', icon: Boxes},
   {label: 'Launcher', hash: '#launcher', icon: Rocket},
+  {label: 'Features', hash: '#features', icon: SlidersHorizontal},
   {label: 'Discord', hash: '#discord', icon: DiscordIcon},
   {label: 'FAQ', hash: '#faq', icon: HelpCircle},
 ];
