@@ -2018,6 +2018,91 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           responses: {'200': {description: 'Cosmetic thumbnail updated'}},
         },
       },
+      '/api/v1/store/cosmetics/campaigns': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'List active public free-claim campaigns with viewer-specific eligibility (no claimant PII)',
+          responses: {'200': {description: 'Public campaign summaries'}},
+        },
+      },
+      '/api/v1/store/cosmetics/{id}/claim': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Atomically claim a free cosmetic from an active claim campaign (CSRF protected)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Cosmetic claimed and granted'},
+            '403': {description: 'Ineligible or unverified account'},
+            '409': {description: 'Campaign closed, paused, already claimed, or capacity reached'},
+          },
+        },
+      },
+      '/api/v1/staff/cosmetics/analytics': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Return real database analytics for cosmetics, claim campaigns, rejections, and ownership (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          responses: {'200': {description: 'Cosmetics analytics summary'}},
+        },
+      },
+      '/api/v1/staff/cosmetics/history': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'List cosmetic and campaign change history with field diffs (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          responses: {'200': {description: 'Change history feed'}},
+        },
+      },
+      '/api/v1/staff/cosmetics/bulk': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Apply bulk publish, unpublish, archive, restore, or field updates to selected cosmetics (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          responses: {'200': {description: 'Bulk update summary'}},
+        },
+      },
+      '/api/v1/staff/cosmetics/campaigns': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'List all free-claim campaigns with eligibility rules (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          responses: {'200': {description: 'Staff campaign list'}},
+        },
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Create a free-claim campaign (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          responses: {'201': {description: 'Campaign created'}},
+        },
+      },
+      '/api/v1/staff/cosmetics/campaigns/{campaignId}': {
+        patch: {
+          tags: ['Website & Store Authority'],
+          summary: 'Update an existing free-claim campaign (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'campaignId', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Campaign updated'}},
+        },
+      },
+      '/api/v1/staff/cosmetics/campaigns/{campaignId}/pause': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Pause, resume, or emergency-pause a free-claim campaign (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'campaignId', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Campaign pause state updated'}},
+        },
+      },
+      '/api/v1/staff/cosmetics/{id}/duplicate': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Duplicate a cosmetic as a draft without cloning its live Tebex package ID (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'201': {description: 'Draft cosmetic duplicate created'}},
+        },
+      },
       '/api/v1/staff/cosmetic-bundles': {
         get: {
           tags: ['Website & Store Authority'],

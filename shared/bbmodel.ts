@@ -192,6 +192,58 @@ export interface StoreCosmeticDto {
   textures?: CosmeticTextureAssetDto[];
   createdAtIso: string;
   updatedAtIso: string;
+  // Phase 2 management fields (optional for backwards compatibility with older payloads)
+  isFree?: boolean;
+  priceCurrency?: 'LEAF' | 'USD' | 'FREE';
+  promoPriceShards?: number | null;
+  promoPriceUsdCents?: number | null;
+  promoStartsAtIso?: string | null;
+  promoEndsAtIso?: string | null;
+  purchaseEnabled?: boolean;
+  giftable?: boolean;
+  availabilityMode?: 'unlimited' | 'limited';
+  maxTotalPurchases?: number | null;
+  purchasesCount?: number;
+  maxPurchasesPerAccount?: number;
+  maxTotalClaims?: number | null;
+  claimsCount?: number;
+  autoCloseAtLimit?: boolean;
+  manuallyDisabled?: boolean;
+  publishStartsAtIso?: string | null;
+  publishEndsAtIso?: string | null;
+  claimStartsAtIso?: string | null;
+  claimEndsAtIso?: string | null;
+  equippable?: boolean;
+  allowDuplicateOwnership?: boolean;
+  ownershipDurationType?: 'permanent' | 'time_limited';
+  ownershipDurationDays?: number | null;
+  retainAfterCampaignEnd?: boolean;
+  staffNotes?: string;
+  activeClaimCampaign?: {
+    id: string;
+    cosmeticId: string;
+    name: string;
+    description: string;
+    status: 'draft' | 'active' | 'paused' | 'closed' | 'ended';
+    effectiveStatus: 'upcoming' | 'active' | 'paused' | 'sold_out' | 'ended' | 'closed' | 'draft';
+    visibility: 'public' | 'targeted';
+    maxTotalClaims: number | null;
+    claimedCount: number;
+    remainingCount: number | null;
+    perAccountLimit: number;
+    startsAtIso: string | null;
+    endsAtIso: string | null;
+    autoCloseAtLimit: boolean;
+    requiredRole: string | null;
+    requireVerifiedMinecraft: boolean;
+    requireMaplePlus: boolean;
+    retainAfterEnd: boolean;
+    emergencyPaused: boolean;
+    userEligible?: boolean;
+    userAlreadyClaimed?: boolean;
+    userRejectionReason?: string | null;
+    userRejectionMessage?: string | null;
+  } | null;
 }
 
 export function computeCosmeticDiscountPercent(params: {

@@ -992,6 +992,11 @@ export async function uploadCosmeticAssetsToR2(
     animationMetadata?: CosmeticAnimationMetadataDto | null;
     assetBaseUrl?: string;
     existingAssets?: ReadonlyMap<string, ExistingR2AssetEntry>;
+    preserveExistingThumbnail?: {
+      storageKey: string | null;
+      url: string | null;
+      sha256: string | null;
+    } | null;
   },
 ): Promise<UploadedCosmeticR2Result> {
   const {json: modelJson, sha256: modelSha256, byteLength: modelByteLength, assetVersion} =
@@ -1226,6 +1231,22 @@ export async function uploadCosmeticAssetsToR2(
         }
       }
     }
+  } else if (
+    params.thumbnailImageData === undefined &&
+    params.preserveExistingThumbnail &&
+    (params.preserveExistingThumbnail.storageKey ||
+      params.preserveExistingThumbnail.url ||
+      params.preserveExistingThumbnail.sha256)
+  ) {
+    // Preserve saved custom/auto-generated thumbnail when metadata, publish state,
+    // or animation settings change without uploading a replacement thumbnail.
+    thumbnailStorageKey = params.preserveExistingThumbnail.storageKey;
+    thumbnailUrl =
+      params.preserveExistingThumbnail.url &&
+      isValidExternalR2AssetUrl(params.preserveExistingThumbnail.url)
+        ? params.preserveExistingThumbnail.url
+        : null;
+    thumbnailSha256 = params.preserveExistingThumbnail.sha256;
   } else if (previewStorageKey || previewSha256) {
     thumbnailStorageKey = previewStorageKey;
     thumbnailUrl = previewUrl;
