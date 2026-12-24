@@ -700,9 +700,18 @@ export function AccountPage() {
   const currentLinkedDiscordId = account?.linkedDiscord?.discordUserId ?? null;
 
   useEffect(() => {
+    if (currentLinkedDiscordId && discordCode) {
+      setDiscordCode(null);
+      setDiscordCodeCopied(null);
+    }
+  }, [currentLinkedDiscordId, discordCode]);
+
+  useEffect(() => {
     if (!currentAccountId) return;
     const isCodeActive =
-      Boolean(discordCode) && Date.parse(discordCode!.expiresAtIso) > Date.now();
+      !currentLinkedDiscordId &&
+      Boolean(discordCode) &&
+      Date.parse(discordCode!.expiresAtIso) > Date.now();
     let cancelled = false;
     let inFlight = false;
 
@@ -2340,10 +2349,8 @@ export function AccountPage() {
                       Discord Connection
                     </h2>
                     <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
-                      Linking your Discord account requests <code className="font-mono font-semibold">identify</code>{' '}
-                      and <code className="font-mono font-semibold">guilds.join</code> permissions so Maple
-                      Client can link your profile and automatically add you to the official Maple
-                      Discord server (respecting Discord Membership Screening).
+                      Connect your Discord account to link your profile, sync your server roles, and
+                      join the official Maple Discord server.
                     </p>
                   </div>
 
@@ -2502,10 +2509,8 @@ export function AccountPage() {
                               <span>Server Status: Authorization required.</span>
                             </p>
                             <p className="mt-1 text-xs text-amber-900/85 dark:text-amber-100/85">
-                              Your Discord account was linked without{' '}
-                              <code className="font-mono font-semibold">guilds.join</code> consent.
-                              Authorize the additional permission to automatically join the official
-                              Maple Discord server.
+                              Your Discord account is linked, but needs permission to automatically
+                              add you to the official Maple Discord server.
                             </p>
                           </div>
                           <button
@@ -2533,8 +2538,8 @@ export function AccountPage() {
                       </p>
                       <p className="mt-1">
                         {capabilities.discordOAuthConfigured
-                          ? 'Click Link Discord & Join Server above to connect your Discord identity and grant guilds.join consent.'
-                          : 'Use a one-time Discord Bot link code below, or ask an administrator to enable Discord OAuth.'}
+                          ? 'Click Link Discord & Join Server above to connect your Discord account.'
+                          : 'Generate a one-time link code below to connect your Discord account.'}
                       </p>
                     </div>
                     <div className="rounded-xl border border-amber-500/25 bg-amber-50/70 p-4 text-xs text-amber-900 dark:border-amber-400/25 dark:bg-[#2A1A07]/80 dark:text-amber-200">
@@ -2547,69 +2552,71 @@ export function AccountPage() {
                   </div>
                 )}
 
-                {/* Ready Discord Bot Verification Code Generator */}
-                <div className="rounded-xl border border-[#5865F2]/25 bg-[#5865F2]/[0.05] p-4 dark:border-[#5865F2]/35 dark:bg-[#13172C]/90">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-bold text-slate-950 dark:text-white">
-                        Discord Bot Link Code (Server Sync)
-                      </p>
-                      <p className="mt-0.5 text-xs text-slate-600 dark:text-[#A5A09B]">
-                        Generate a 10-minute code and run{' '}
-                        <code className="font-mono font-semibold">/link code:&lt;code&gt;</code>{' '}
-                        with the Maple Discord Bot (or run{' '}
-                        <code className="font-mono font-semibold">/link</code> alone for a browser
-                        link) to sync your guild roles.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={discordCodeBusy}
-                      onClick={() => void handleGenerateDiscordCode()}
-                      className="rounded-xl border border-[#5865F2]/40 bg-white px-3.5 py-2 text-xs font-semibold text-[#4752C4] hover:bg-[#5865F2] hover:text-white dark:bg-[#19191D] dark:text-white"
-                    >
-                      {discordCodeBusy ? 'Generating...' : 'Generate Link Code'}
-                    </button>
-                  </div>
-
-                  {discordCode && (
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-900/10 bg-white px-3.5 py-2.5 dark:border-white/15 dark:bg-[#0D0D0F]">
+                {/* One-time Discord Bot Verification Code Generator (hidden once linked) */}
+                {!account.linkedDiscord && (
+                  <div className="rounded-xl border border-[#5865F2]/25 bg-[#5865F2]/[0.05] p-4 dark:border-[#5865F2]/35 dark:bg-[#13172C]/90">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <p className="font-mono text-base font-extrabold tracking-wider text-[#E25303] dark:text-[#F09A5A]">
-                          {discordCode.code}
+                        <p className="text-xs font-bold text-slate-950 dark:text-white">
+                          Link with a Discord Code
                         </p>
-                        <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                          Expires at {new Date(discordCode.expiresAtIso).toLocaleTimeString()} · Waiting for{' '}
-                          <code className="font-mono">/link code:{discordCode.code}</code> in Discord (this page updates automatically)
+                        <p className="mt-0.5 text-xs text-slate-600 dark:text-[#A5A09B]">
+                          Generate a 10-minute code and run{' '}
+                          <code className="font-mono font-semibold">/link code:&lt;code&gt;</code>{' '}
+                          in Discord (or run{' '}
+                          <code className="font-mono font-semibold">/link</code> alone for a quick
+                          link) to connect your account and sync your roles.
                         </p>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void navigator.clipboard?.writeText(discordCode.code);
-                            setDiscordCodeCopied('code');
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-white"
-                        >
-                          <Copy className="h-3.5 w-3.5" />
-                          <span>{discordCodeCopied === 'code' ? 'Copied!' : 'Copy code'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void navigator.clipboard?.writeText(`/link code:${discordCode.code}`);
-                            setDiscordCodeCopied('command');
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-white"
-                        >
-                          <Copy className="h-3.5 w-3.5" />
-                          <span>{discordCodeCopied === 'command' ? 'Copied!' : 'Copy /link command'}</span>
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        disabled={discordCodeBusy}
+                        onClick={() => void handleGenerateDiscordCode()}
+                        className="rounded-xl border border-[#5865F2]/40 bg-white px-3.5 py-2 text-xs font-semibold text-[#4752C4] hover:bg-[#5865F2] hover:text-white dark:bg-[#19191D] dark:text-white"
+                      >
+                        {discordCodeBusy ? 'Generating...' : 'Generate Link Code'}
+                      </button>
                     </div>
-                  )}
-                </div>
+
+                    {discordCode && (
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-900/10 bg-white px-3.5 py-2.5 dark:border-white/15 dark:bg-[#0D0D0F]">
+                        <div>
+                          <p className="font-mono text-base font-extrabold tracking-wider text-[#E25303] dark:text-[#F09A5A]">
+                            {discordCode.code}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                            Expires at {new Date(discordCode.expiresAtIso).toLocaleTimeString()} · Waiting for{' '}
+                            <code className="font-mono">/link code:{discordCode.code}</code> in Discord (this page updates automatically)
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(discordCode.code);
+                              setDiscordCodeCopied('code');
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-white"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                            <span>{discordCodeCopied === 'code' ? 'Copied!' : 'Copy code'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(`/link code:${discordCode.code}`);
+                              setDiscordCodeCopied('command');
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-white"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                            <span>{discordCodeCopied === 'command' ? 'Copied!' : 'Copy /link command'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

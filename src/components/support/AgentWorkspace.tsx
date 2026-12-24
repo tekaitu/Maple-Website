@@ -632,7 +632,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
             ))}
             {availableIcons.length === 0 && (
               <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
-                No icons uploaded yet. Support Admins can add icons under Support Admin &rarr; Staff &amp; RBAC.
+                No icons uploaded yet. Support Admins can add icons under Support Admin &rarr; Staff &amp; Roles.
               </p>
             )}
           </div>

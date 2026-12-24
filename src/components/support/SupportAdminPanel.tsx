@@ -505,8 +505,7 @@ export function SupportAdminPanel({
           Support Administrator access required
         </h1>
         <p className="mt-2 text-xs text-slate-600 dark:text-[#A5A09B]">
-          Only Support Administrators and Super Admins can configure workflows, RBAC roles, email
-          templates, and platform settings.
+          Only Support Admins can manage staff roles, email templates, and support settings.
         </p>
         <button
           type="button"
@@ -1187,7 +1186,7 @@ export function SupportAdminPanel({
 
   const TABS: {id: AdminTab; label: string; icon: typeof Shield}[] = [
     {id: 'overview', label: 'Overview', icon: Activity},
-    {id: 'staff', label: 'Staff & RBAC', icon: Users},
+    {id: 'staff', label: 'Staff & Roles', icon: Users},
     {id: 'structure', label: 'Teams & Fields', icon: FolderKanban},
     {id: 'canned_tags', label: 'Macros & Tags', icon: MessageSquarePlus},
     {id: 'automations', label: 'Automations', icon: Workflow},
@@ -1206,7 +1205,7 @@ export function SupportAdminPanel({
             Maple Support Administration
           </p>
           <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-slate-950 dark:text-[#F5F3F1]">
-            Support Console &amp; Automation Engine
+            Support Settings
           </h1>
           <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
             Role: {supportAccess.roleName ?? account.role} · Signed in as {account.handle.replace(/^@+/, '')}
@@ -1503,7 +1502,7 @@ export function SupportAdminPanel({
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
-                Granular RBAC Role Permission Matrix
+                Role Permissions
               </h2>
               <div className="w-56">
                 <MapleSelect
