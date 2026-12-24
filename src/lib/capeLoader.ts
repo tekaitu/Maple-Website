@@ -550,6 +550,127 @@ function decodeHtmlImage(
   });
 }
 
+const CAPE_BLOB_CACHE_MAX_ENTRIES = 60;
+const capeBlobCache = new Map<string, Promise<Blob>>();
+
+function setCapeBlobCache(url: string, promise: Promise<Blob>): void {
+  if (capeBlobCache.has(url)) {
+    capeBlobCache.delete(url);
+  } else if (capeBlobCache.size >= CAPE_BLOB_CACHE_MAX_ENTRIES) {
+    const oldestKey = capeBlobCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      capeBlobCache.delete(oldestKey);
+    }
+  }
+  capeBlobCache.set(url, promise);
+}
+
+function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, {once: true});
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
+function fetchCapeBlobWithValidation(
+  fetchFn: typeof fetch,
+  url: string,
+  options: {
+    sameOrigin: boolean;
+    attempt: number;
+    timeoutMs: number;
+    signal?: AbortSignal;
+  },
+): Promise<Blob> {
+  const attemptController = new AbortController();
+  const timeoutId = globalThis.setTimeout(() => attemptController.abort(), options.timeoutMs);
+  const onParentAbort = () => attemptController.abort();
+  options.signal?.addEventListener('abort', onParentAbort, {once: true});
+
+  return (async () => {
+    try {
+      const response = await fetchFn(url, {
+        method: 'GET',
+        mode: options.sameOrigin ? 'same-origin' : 'cors',
+        credentials: options.sameOrigin ? 'same-origin' : 'omit',
+        // Never pass cache:'reload' on cross-origin CORS requests: browsers add
+        // Cache-Control/Pragma request headers which force an OPTIONS preflight.
+        cache: options.sameOrigin && options.attempt > 0 ? 'reload' : 'default',
+        signal: attemptController.signal,
+      });
+
+      if (!response.ok) {
+        const isAuthRejection = response.status === 401 || response.status === 403;
+        const stage: CapeLoadStage = isAuthRejection ? 'cors_or_auth' : 'http';
+        const httpErr = new CapeLoadError(
+          stage,
+          `Cape asset returned HTTP ${response.status}`,
+          {
+            url,
+            httpStatus: response.status,
+            contentType: response.headers?.get?.('content-type') || undefined,
+            attempts: options.attempt + 1,
+          },
+        ) as CapeLoadError & {nonTransient?: boolean};
+        if (NON_TRANSIENT_HTTP_STATUSES.has(response.status)) {
+          httpErr.nonTransient = true;
+        }
+        throw httpErr;
+      }
+
+      const blob = await response.blob();
+      const detectedType = blob?.type || response.headers?.get?.('content-type') || '';
+      if (!blob || blob.size === 0) {
+        throw new CapeLoadError('content_type', 'Cape asset response was empty.', {
+          url,
+          httpStatus: response.status,
+          contentType: detectedType || undefined,
+          attempts: options.attempt + 1,
+        });
+      }
+      if (
+        blob.type &&
+        !blob.type.startsWith('image/') &&
+        blob.type !== 'application/octet-stream'
+      ) {
+        const typeErr = new CapeLoadError(
+          'content_type',
+          `Unexpected cape asset content type: ${blob.type}`,
+          {
+            url,
+            httpStatus: response.status,
+            contentType: blob.type,
+            attempts: options.attempt + 1,
+          },
+        ) as CapeLoadError & {nonTransient?: boolean};
+        typeErr.nonTransient = true;
+        throw typeErr;
+      }
+
+      return blob;
+    } finally {
+      globalThis.clearTimeout(timeoutId);
+      options.signal?.removeEventListener('abort', onParentAbort);
+    }
+  })();
+}
+
 /**
  * Loads a cape texture reliably across data URIs, same-origin proxy endpoints,
  * and cross-origin CDNs (e.g. R2).
@@ -573,6 +694,7 @@ export async function loadCapeTextureImage(
   const maxRetries = Math.max(0, options.retries ?? 2);
   const baseRetryDelayMs = Math.max(0, options.retryDelayMs ?? 350);
   const timeoutMs = Math.max(1000, options.timeoutMs ?? 12_000);
+  const useBlobCache = !options.fetchImpl;
   const fetchFn = options.fetchImpl ?? (typeof fetch === 'function' ? fetch : undefined);
   const createUrl =
     options.createObjectUrl ??
@@ -630,69 +752,35 @@ export async function loadCapeTextureImage(
 
       // Attempt 1: CORS-safe fetch -> Blob -> Object URL (prevents browser CORS-cache poisoning)
       if (fetchFn && createUrl && revokeUrl) {
-        const attemptController = new AbortController();
-        const timeoutId = globalThis.setTimeout(() => attemptController.abort(), timeoutMs);
-        const onParentAbort = () => attemptController.abort();
-        options.signal?.addEventListener('abort', onParentAbort, {once: true});
-
         let objectUrl: string | null = null;
         try {
-          const response = await fetchFn(url, {
-            method: 'GET',
-            mode: sameOrigin ? 'same-origin' : 'cors',
-            credentials: sameOrigin ? 'same-origin' : 'omit',
-            // Never pass cache:'reload' on cross-origin CORS requests: browsers add
-            // Cache-Control/Pragma request headers which force an OPTIONS preflight.
-            cache: sameOrigin && attempt > 0 ? 'reload' : 'default',
-            signal: attemptController.signal,
-          });
-
-          if (!response.ok) {
-            const isAuthRejection = response.status === 401 || response.status === 403;
-            const stage: CapeLoadStage = isAuthRejection ? 'cors_or_auth' : 'http';
-            const httpErr = new CapeLoadError(
-              stage,
-              `Cape asset returned HTTP ${response.status}`,
-              {
-                url,
-                httpStatus: response.status,
-                contentType: response.headers?.get?.('content-type') || undefined,
-                attempts: attempt + 1,
-              },
-            ) as CapeLoadError & {nonTransient?: boolean};
-            if (NON_TRANSIENT_HTTP_STATUSES.has(response.status)) {
-              httpErr.nonTransient = true;
+          let blob: Blob;
+          if (useBlobCache) {
+            let cached = attempt === 0 ? capeBlobCache.get(url) : undefined;
+            if (!cached) {
+              // Shared fetch is not bound to one card's AbortSignal so unmounting one
+              // card never cancels another card or detail view loading the same asset.
+              const promise = fetchCapeBlobWithValidation(fetchFn, url, {
+                sameOrigin,
+                attempt,
+                timeoutMs,
+              });
+              promise.catch(() => {
+                if (capeBlobCache.get(url) === promise) {
+                  capeBlobCache.delete(url);
+                }
+              });
+              setCapeBlobCache(url, promise);
+              cached = promise;
             }
-            throw httpErr;
-          }
-
-          const blob = await response.blob();
-          const detectedType = blob?.type || response.headers?.get?.('content-type') || '';
-          if (!blob || blob.size === 0) {
-            throw new CapeLoadError('content_type', 'Cape asset response was empty.', {
-              url,
-              httpStatus: response.status,
-              contentType: detectedType || undefined,
-              attempts: attempt + 1,
+            blob = await raceWithAbort(cached, options.signal);
+          } else {
+            blob = await fetchCapeBlobWithValidation(fetchFn, url, {
+              sameOrigin,
+              attempt,
+              timeoutMs,
+              signal: options.signal,
             });
-          }
-          if (
-            blob.type &&
-            !blob.type.startsWith('image/') &&
-            blob.type !== 'application/octet-stream'
-          ) {
-            const typeErr = new CapeLoadError(
-              'content_type',
-              `Unexpected cape asset content type: ${blob.type}`,
-              {
-                url,
-                httpStatus: response.status,
-                contentType: blob.type,
-                attempts: attempt + 1,
-              },
-            ) as CapeLoadError & {nonTransient?: boolean};
-            typeErr.nonTransient = true;
-            throw typeErr;
           }
 
           objectUrl = createUrl(blob);
@@ -753,9 +841,6 @@ export async function loadCapeTextureImage(
           if (classified.nonTransient) {
             break;
           }
-        } finally {
-          globalThis.clearTimeout(timeoutId);
-          options.signal?.removeEventListener('abort', onParentAbort);
         }
       }
 

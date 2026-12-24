@@ -48,7 +48,7 @@ export function AnimatedCapeCardPreview({
   const [canvasReady, setCanvasReady] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
 
-  const staticFallback = thumbnailUrl || previewImageUrl || (!isAnimated ? textureUrl || '' : '');
+  const staticFallback = thumbnailUrl || previewImageUrl || '';
   const animKey = buildStableAnimationKey(animationMetadata);
 
   const resolvedSources = resolveStoreCapePreviewSources({
@@ -67,6 +67,13 @@ export function AnimatedCapeCardPreview({
   useEffect(() => {
     const node = containerRef.current;
     if (!node) return;
+    if (typeof window !== 'undefined') {
+      const rect = node.getBoundingClientRect();
+      if (rect.top < window.innerHeight + 600 && rect.bottom > -600) {
+        setInView(true);
+        setEverEnteredView(true);
+      }
+    }
     if (typeof IntersectionObserver === 'undefined') {
       setInView(true);
       setEverEnteredView(true);
@@ -81,7 +88,7 @@ export function AnimatedCapeCardPreview({
           setEverEnteredView(true);
         }
       },
-      {rootMargin: '180px 0px', threshold: 0.01},
+      {rootMargin: '600px 0px', threshold: 0.01},
     );
     observer.observe(node);
     return () => observer.disconnect();
@@ -111,27 +118,17 @@ export function AnimatedCapeCardPreview({
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const startRender = async () => {
-      let lastErr: unknown = null;
-      for (const candidate of candidates) {
-        if (disposed || controller.signal.aborted) return;
-        try {
-          loaded = await loadCapeTextureImage(candidate, {
-            signal: controller.signal,
-            retries: 1,
-            timeoutMs: 12000,
-          });
-          break;
-        } catch (err) {
-          lastErr = err;
-          if (controller.signal.aborted || disposed) return;
-        }
-      }
-
-      if (!loaded) {
-        if (!disposed) {
+      try {
+        loaded = await loadCapeTextureImage(candidates, {
+          signal: controller.signal,
+          retries: 0,
+          timeoutMs: 8000,
+        });
+      } catch (err) {
+        if (!disposed && !controller.signal.aborted) {
           console.warn(
             `[Maple Store] Card cape preview failed for "${name}" (${id}):`,
-            formatCapeLoadDiagnostic(lastErr),
+            formatCapeLoadDiagnostic(err),
           );
           setLoadFailed(true);
         }
@@ -278,21 +275,19 @@ export function AnimatedCapeCardPreview({
       ref={containerRef}
       className="relative flex h-full w-full items-center justify-center [perspective:700px]"
     >
-      {/* Immediate static thumbnail (zero layout shift, fallback on error) */}
-      {(!canvasReady || loadFailed) && (
+      {/* Immediate static thumbnail when available (leaves clean card background if absent or failed) */}
+      {!canvasReady && !loadFailed && staticFallback && (
         <StoreProductImage
           src={staticFallback}
           alt={name}
           pixelated={true}
-          fallbackIcon="box"
-          fallbackLabel={name}
           className="h-[82%] max-h-52 w-auto object-contain drop-shadow-[0_14px_26px_rgba(0,0,0,0.55)] transition-transform duration-300 group-hover:scale-105"
         />
       )}
 
       {/* Lightweight CSS-3D tilted pixelated animated cape canvas */}
       <div
-        className={`relative aspect-[10/16] h-[84%] max-h-56 w-auto transition-all duration-300 [transform-style:preserve-3d] [transform:rotateY(-16deg)_rotateX(5deg)] group-hover:[transform:rotateY(-6deg)_rotateX(2deg)_scale(1.06)] ${
+        className={`relative aspect-[10/16] h-[84%] max-h-56 w-auto transition-all duration-200 [transform-style:preserve-3d] [transform:rotateY(-16deg)_rotateX(5deg)] group-hover:[transform:rotateY(-6deg)_rotateX(2deg)_scale(1.06)] ${
           canvasReady && !loadFailed ? 'opacity-100' : 'pointer-events-none absolute opacity-0'
         }`}
       >
