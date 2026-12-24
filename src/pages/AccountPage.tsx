@@ -31,6 +31,7 @@ import {
   MaplePlusGoldTag,
 } from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
+import {StaffCountryFlagCard} from '../components/StaffCountryFlagCard';
 import {AuthResult, mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {announceOverlayOpen} from '../lib/overlayCoordination';
 import {AccountSubPage, normalizeSafeReturnTo} from '../lib/router';
@@ -2732,6 +2733,8 @@ export function AccountPage() {
                     </p>
                   )}
                 </div>
+
+                {isStaff && <StaffCountryFlagCard />}
 
                 <form
                   onSubmit={(e) => void handleEmailChangeSubmit(e)}

@@ -1,13 +1,13 @@
 import {ExternalLink, Github, Globe} from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
 import {
-  countryCodeToFlagEmoji,
   detectSocialKind,
   groupTeamMembersByRole,
   TEAM_ROLES,
   type TeamMemberDto,
 } from '../../shared/teamRoster';
 import {siteConfig} from '../config/site';
+import {CountryFlag} from '../components/CountryFlag';
 import {DiscordIcon} from '../components/Icons';
 import {MapleAccountIcon} from '../components/MaplePlusBadge';
 import {TeamSkinRender} from '../components/TeamSkinRender';
@@ -56,8 +56,6 @@ function MemberCard({
   member: TeamMemberDto;
   roleIconKey: (typeof TEAM_ROLES)[number]['iconRoleKey'];
 }) {
-  const flag = countryCodeToFlagEmoji(member.countryCode);
-
   return (
     <article className="group flex min-w-0 flex-col">
       <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl border border-[#E6D4C5] bg-[radial-gradient(ellipse_at_center,#FFF9F4_0%,#F6ECE3_72%,#EFE1D5_100%)] transition-colors duration-200 group-hover:border-[#E25303]/45 dark:border-white/[0.08] dark:bg-[radial-gradient(ellipse_at_center,#252020_0%,#151519_72%,#101014_100%)] dark:group-hover:border-[#E25303]/55">
@@ -69,17 +67,16 @@ function MemberCard({
       </div>
 
       <div className="mt-2.5 flex min-w-0 items-center gap-1.5">
-        {flag && (
-          <span
-            aria-label={member.countryCode ?? undefined}
-            className="shrink-0 text-xs leading-none select-none"
-          >
-            {flag}
-          </span>
-        )}
         <h3 className="truncate font-display text-sm font-bold text-slate-950 dark:text-white">
           {member.displayName}
         </h3>
+        {member.countryCode && (
+          <CountryFlag
+            code={member.countryCode}
+            decorative
+            className="h-3 w-[18px] shrink-0"
+          />
+        )}
         <MapleAccountIcon
           primaryRoleId={roleIconKey}
           sizeClassName="h-4 w-4 shrink-0"

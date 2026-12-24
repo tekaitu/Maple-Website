@@ -11,7 +11,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  countryCodeToFlagEmoji,
   getTeamRoleSpec,
   TEAM_ROLES,
   type TeamMemberDto,
@@ -20,8 +19,11 @@ import {
 import {mapleApiRequest} from '../../context/PlatformContext';
 import {getMainSiteAbsoluteUrl} from '../../lib/surface';
 import type {MapleUserRole} from '../../types/platform';
+import {CountryFlag} from '../CountryFlag';
+import {CountrySelector} from '../CountrySelector';
 import {MapleAccountIcon} from '../MaplePlusBadge';
 import {MapleSelect} from '../MapleSelect';
+import {StaffCountryFlagCard} from '../StaffCountryFlagCard';
 import {TeamSkinHeadAvatar} from '../TeamSkinRender';
 
 interface StaffTeamSectionProps {
@@ -46,12 +48,14 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
   const [minecraftUsername, setMinecraftUsername] = useState('');
   const [roleKey, setRoleKey] = useState<TeamRoleKey>('developer');
   const [title, setTitle] = useState('');
-  const [countryCode, setCountryCode] = useState('');
+  const [countryCode, setCountryCode] = useState<string | null>(null);
+  const [showCountryFlag, setShowCountryFlag] = useState(false);
   const [socialUrl, setSocialUrl] = useState('');
   const [sortOrder, setSortOrder] = useState('0');
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
 
   const canEdit = actorRole === 'admin' || actorRole === 'staff';
+  const isAdmin = actorRole === 'admin';
 
   const loadMembers = useCallback(async () => {
     setLoading(true);
@@ -79,7 +83,8 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
     setMinecraftUsername('');
     setRoleKey('developer');
     setTitle('');
-    setCountryCode('');
+    setCountryCode(null);
+    setShowCountryFlag(false);
     setSocialUrl('');
     setSortOrder('0');
   };
@@ -90,7 +95,8 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
     setMinecraftUsername(member.minecraftUsername);
     setRoleKey(member.roleKey);
     setTitle(member.title ?? '');
-    setCountryCode(member.countryCode ?? '');
+    setCountryCode(member.countryCode ?? null);
+    setShowCountryFlag(Boolean(member.showCountryFlag));
     setSocialUrl(member.socialUrl ?? '');
     setSortOrder(String(member.sortOrder ?? 0));
     setConfirmRemoveId(null);
@@ -100,15 +106,18 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
     event.preventDefault();
     if (!canEdit || busy) return;
 
-    const payload = {
+    const payload: Record<string, unknown> = {
       displayName: displayName.trim(),
       minecraftUsername: minecraftUsername.trim(),
       roleKey,
       title: title.trim() || null,
-      countryCode: countryCode.trim().toUpperCase() || null,
       socialUrl: socialUrl.trim() || null,
       sortOrder: Number.parseInt(sortOrder, 10) || 0,
     };
+    if (isAdmin) {
+      payload.countryCode = countryCode ?? null;
+      payload.showCountryFlag = showCountryFlag;
+    }
 
     setBusy(true);
     onFeedback(null);
@@ -231,6 +240,9 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
         </div>
       </div>
 
+      {/* Personal Country Flag Preference (own account only) */}
+      <StaffCountryFlagCard compact onSaved={() => void loadMembers()} />
+
       {/* Add / Edit Member Form */}
       {canEdit ? (
         <form
@@ -320,19 +332,30 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
               />
             </label>
 
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
-                Country (2 letters)
-              </span>
-              <input
-                type="text"
-                maxLength={2}
-                value={countryCode}
-                onChange={(e) => setCountryCode(e.target.value.toUpperCase())}
-                placeholder="US"
-                className={inputClass}
-              />
-            </label>
+            {isAdmin && (
+              <>
+                <div className="block space-y-1 sm:col-span-2">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                    Country Flag (optional)
+                  </span>
+                  <CountrySelector
+                    id="staff-team-country-select"
+                    value={countryCode}
+                    onChange={setCountryCode}
+                  />
+                </div>
+
+                <label className="flex cursor-pointer items-center gap-2 pt-5 text-xs font-semibold text-slate-700 select-none sm:col-span-2 dark:text-[#D2CCC6]">
+                  <input
+                    type="checkbox"
+                    checked={showCountryFlag}
+                    onChange={(e) => setShowCountryFlag(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-900/20 accent-[#E25303] dark:border-white/25"
+                  />
+                  <span>Show country flag in the Staff List</span>
+                </label>
+              </>
+            )}
 
             <label className="block space-y-1 sm:col-span-2">
               <span className="text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
@@ -442,7 +465,6 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
           ) : (
             filteredMembers.map((member) => {
               const spec = getTeamRoleSpec(member.roleKey);
-              const flag = countryCodeToFlagEmoji(member.countryCode);
               const isConfirming = confirmRemoveId === member.id;
               return (
                 <div
@@ -458,10 +480,15 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
                     />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {flag && <span className="text-xs">{flag}</span>}
                         <span className="truncate font-display text-sm font-bold text-slate-950 dark:text-white">
                           {member.displayName}
                         </span>
+                        {member.countryCode && member.showCountryFlag && (
+                          <CountryFlag
+                            code={member.countryCode}
+                            className="h-3 w-[18px] shrink-0"
+                          />
+                        )}
                         <span className="inline-flex items-center gap-1 rounded-md border border-slate-900/10 bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:border-white/10 dark:bg-[#141416] dark:text-[#D2CCC6]">
                           <MapleAccountIcon
                             primaryRoleId={spec.iconRoleKey}

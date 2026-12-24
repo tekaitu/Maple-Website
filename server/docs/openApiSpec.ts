@@ -2591,6 +2591,29 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           },
         },
       },
+      '/api/v1/staff/profile/country-flag': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Load the authenticated staff member’s own optional country flag preference',
+          security: [{CookieAuth: []}],
+          responses: {
+            '200': {description: 'Staff member country code, visibility flag, and linked roster member'},
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Staff authorization required'),
+          },
+        },
+        put: {
+          tags: ['Website & Store Authority'],
+          summary: 'Update only the authenticated staff member’s own country flag and Staff List visibility (audited)',
+          security: [{CookieAuth: []}],
+          responses: {
+            '200': {description: 'Preference updated and recorded in admin_audit_logs'},
+            '400': errorResponse('Invalid ISO country code or visibility value'),
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Staff authorization required or attempted to edit another member'),
+          },
+        },
+      },
     },
   };
 }

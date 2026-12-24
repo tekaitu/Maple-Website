@@ -1,3 +1,7 @@
+import {
+  countryCodeToFlagEmoji as isoCountryCodeToFlagEmoji,
+  normalizeIsoCountryCode,
+} from './countries.ts';
 import type {OfficialMapleRoleIconKey} from './mapleIcons.ts';
 
 export type TeamRoleKey =
@@ -120,12 +124,14 @@ export function isValidTeamRoleKey(raw: unknown): raw is TeamRoleKey {
 
 export interface TeamMemberDto {
   id: string;
+  userId?: string | null;
   displayName: string;
   minecraftUsername: string;
   minecraftUuid: string | null;
   roleKey: TeamRoleKey;
   title: string | null;
   countryCode: string | null;
+  showCountryFlag?: boolean;
   socialUrl: string | null;
   sortOrder: number;
   createdAt: string;
@@ -133,23 +139,27 @@ export interface TeamMemberDto {
 }
 
 export interface TeamMemberInput {
+  userId?: string | null;
   displayName: string;
   minecraftUsername: string;
   minecraftUuid?: string | null;
   roleKey: TeamRoleKey;
   title?: string | null;
   countryCode?: string | null;
+  showCountryFlag?: boolean;
   socialUrl?: string | null;
   sortOrder?: number;
 }
 
 export interface ValidatedTeamMemberInput {
+  userId?: string | null;
   displayName: string;
   minecraftUsername: string;
   minecraftUuid: string | null;
   roleKey: TeamRoleKey;
   title: string | null;
   countryCode: string | null;
+  showCountryFlag: boolean;
   socialUrl: string | null;
   sortOrder: number;
 }
@@ -190,21 +200,11 @@ export function normalizeSafeExternalUrl(raw: unknown): {ok: true; url: string |
 }
 
 export function normalizeCountryCode(raw: unknown): {ok: true; code: string | null} | {ok: false; error: string} {
-  if (raw === undefined || raw === null) return {ok: true, code: null};
-  if (typeof raw !== 'string') return {ok: false, error: 'Country code must be a 2-letter ISO code.'};
-  const trimmed = raw.trim().toUpperCase();
-  if (!trimmed) return {ok: true, code: null};
-  if (!/^[A-Z]{2}$/.test(trimmed)) {
-    return {ok: false, error: 'Country code must be 2 letters (for example US, CA, GB, SA).'};
-  }
-  return {ok: true, code: trimmed};
+  return normalizeIsoCountryCode(raw);
 }
 
 export function countryCodeToFlagEmoji(code: string | null | undefined): string | null {
-  if (!code || !/^[A-Za-z]{2}$/.test(code.trim())) return null;
-  const upper = code.trim().toUpperCase();
-  const base = 0x1f1e6 - 65;
-  return String.fromCodePoint(base + upper.charCodeAt(0), base + upper.charCodeAt(1));
+  return isoCountryCodeToFlagEmoji(code);
 }
 
 export function detectSocialKind(url: string | null | undefined): 'x' | 'github' | 'discord' | 'link' | null {
@@ -277,15 +277,35 @@ export function validateTeamMemberInput(
     minecraftUuid = normalized;
   }
 
+  const showCountryFlag =
+    typeof raw.showCountryFlag === 'boolean'
+      ? raw.showCountryFlag
+      : raw.showCountryFlag === 1 || raw.showCountryFlag === '1' || raw.showCountryFlag === 'true'
+        ? true
+        : false;
+
+  let userId: string | null | undefined = undefined;
+  if (raw.userId !== undefined) {
+    if (raw.userId === null || raw.userId === '') {
+      userId = null;
+    } else if (typeof raw.userId === 'string' && raw.userId.trim().length <= 120) {
+      userId = raw.userId.trim();
+    } else {
+      return {ok: false, error: 'Invalid user ID link.'};
+    }
+  }
+
   return {
     ok: true,
     value: {
+      ...(userId !== undefined ? {userId} : {}),
       displayName,
       minecraftUsername,
       minecraftUuid,
       roleKey: rawRole,
       title,
       countryCode: country.code,
+      showCountryFlag,
       socialUrl: social.url,
       sortOrder,
     },

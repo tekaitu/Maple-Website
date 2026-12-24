@@ -1067,6 +1067,14 @@ MIGRATION_REGISTRY.push(
       await ensureDiscordImportedRolesSchema(tx);
     },
   },
+  {
+    version: '0034',
+    name: 'staff_country_flag_preferences',
+    transactional: false,
+    run: async (tx) => {
+      await ensureStaffCountryFlagPreferencesSchema(tx);
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -4904,6 +4912,21 @@ async function ensureFounderAndTekaituIgn(exec: SqlExecutor): Promise<void> {
          updated_at = $1
      WHERE id = 'seed-tekaitu'`,
     [now],
+  );
+}
+
+async function ensureStaffCountryFlagPreferencesSchema(exec: SqlExecutor): Promise<void> {
+  await ensureTableColumns(exec, 'maple_users', [
+    {name: 'country_code', ddl: 'country_code TEXT'},
+    {name: 'show_country_flag', ddl: 'show_country_flag INTEGER NOT NULL DEFAULT 0'},
+  ]);
+  await ensureTableColumns(exec, 'maple_team_members', [
+    {name: 'user_id', ddl: 'user_id TEXT'},
+    {name: 'show_country_flag', ddl: 'show_country_flag INTEGER NOT NULL DEFAULT 0'},
+  ]);
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_team_members_user_id
+     ON maple_team_members(user_id)`,
   );
 }
 
