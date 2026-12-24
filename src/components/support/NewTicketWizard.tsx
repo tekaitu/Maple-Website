@@ -55,13 +55,26 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
   const [completeError, setCompleteError] = useState<string | null>(null);
 
   useEffect(() => {
+    setStep(1);
+    setSubject('');
+    setDescription('');
+    setDynamicFields({});
+    setAttachments([]);
+    setError(null);
+    setCompleteError(null);
+    setCompletePassword('');
     if (account) {
-      setSenderName((prev) => prev || account.handle);
-      setSenderEmail((prev) => prev || account.email || '');
-      setCompleteHandle((prev) => prev || account.handle.replace(/^@+/, ''));
-      setCompleteEmail((prev) => prev || account.email || '');
+      setSenderName(account.handle);
+      setSenderEmail(account.email || '');
+      setCompleteHandle(account.handle.replace(/^@+/, ''));
+      setCompleteEmail(account.email || '');
+    } else {
+      setSenderName('');
+      setSenderEmail('');
+      setCompleteHandle('');
+      setCompleteEmail('');
     }
-  }, [account]);
+  }, [account?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (config && !selectedCategorySlug && config.categories.length > 0) {
@@ -106,6 +119,22 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
       return !f.categoryId && !f.subcategoryId;
     });
   }, [config, activeCategory, activeSubcategory]);
+
+  useEffect(() => {
+    const allowedKeys = new Set(applicableCustomFields.map((f) => f.fieldKey));
+    setDynamicFields((prev) => {
+      let changed = false;
+      const next: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (allowedKeys.has(k)) {
+          next[k] = v;
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [applicableCustomFields]);
 
   if (isLoadingAuth) {
     return (
@@ -293,6 +322,13 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
       return;
     }
 
+    const scopedDynamicFields: Record<string, unknown> = {};
+    for (const f of applicableCustomFields) {
+      if (Object.prototype.hasOwnProperty.call(dynamicFields, f.fieldKey)) {
+        scopedDynamicFields[f.fieldKey] = dynamicFields[f.fieldKey];
+      }
+    }
+
     setSubmitting(true);
     const res = await mapleApiRequest<{
       ticket?: SupportTicketDetailDto;
@@ -306,7 +342,7 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
         subcategoryId: activeSubcategory?.id ?? null,
         subject,
         description,
-        dynamicFields,
+        dynamicFields: scopedDynamicFields,
         attachmentIds: attachments.map((a) => a.id),
       }),
     });
@@ -317,6 +353,11 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
       return;
     }
 
+    setSubject('');
+    setDescription('');
+    setDynamicFields({});
+    setAttachments([]);
+    setStep(1);
     const ticketSlug = res.data.ticket.ticketCode.replace(/^#/, '');
     navigateSupport(`requests/${encodeURIComponent(ticketSlug)}`);
   };

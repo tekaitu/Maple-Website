@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type {Express, NextFunction, Request, Response} from 'express';
 import type {ServerConfig} from '../config/env.ts';
-import type {MapleDatabase} from '../db/client.ts';
+import type {MapleDatabase, SqlParam} from '../db/client.ts';
 import {isValidEmail, resolveSession} from '../services/accountRepo.ts';
 import {
   evaluateAutomationRulesForTicket,
@@ -48,6 +48,8 @@ import {
   type SupportPermission,
 } from '../services/supportRbac.ts';
 import {
+  buildStaffTicketScopeWhere,
+  canStaffAccessTicket,
   createFullSupportTicket,
   getAttachmentForDownload,
   getCustomerProfileForAgent,
@@ -314,7 +316,9 @@ export function registerSupportPlatformRoutes(
       const rawToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
       const session = await resolveSession(db, rawToken);
       const staff = await resolveSupportStaffContext(db, session?.account);
-      const requester = session ? {userId: session.userId, isStaff: staff.isSupportStaff} : null;
+      const requester = session
+        ? {userId: session.userId, isStaff: staff.isSupportStaff, staff}
+        : null;
 
       const file = await getAttachmentForDownload(db, paramStr(req.params.id), requester);
       if (!file.ok) {
@@ -446,6 +450,15 @@ export function registerSupportPlatformRoutes(
           return;
         }
 
+        if (
+          body.dynamicFields !== undefined &&
+          body.dynamicFields !== null &&
+          (typeof body.dynamicFields !== 'object' || Array.isArray(body.dynamicFields))
+        ) {
+          res.status(400).json({error: 'Submitted form fields must be a key-value object.'});
+          return;
+        }
+
         const created = await createFullSupportTicket(
           db,
           config,
@@ -458,7 +471,7 @@ export function registerSupportPlatformRoutes(
             subject,
             description,
             dynamicFields:
-              body.dynamicFields && typeof body.dynamicFields === 'object'
+              body.dynamicFields && typeof body.dynamicFields === 'object' && !Array.isArray(body.dynamicFields)
                 ? (body.dynamicFields as Record<string, unknown>)
                 : {},
             attachmentIds: Array.isArray(body.attachmentIds)
@@ -656,7 +669,7 @@ export function registerSupportPlatformRoutes(
         const canViewAnalytics = hasSupportPermission(staff, 'analytics.view');
         const [allTickets, analytics, agents, teams] = await Promise.all([
           listTicketsForAgentWorkspace(db, staff, {view: 'all'}),
-          canViewAnalytics ? getSupportAnalytics(db) : Promise.resolve(null),
+          canViewAnalytics ? getSupportAnalytics(db, {}, staff) : Promise.resolve(null),
           listAgentsWithStats(db),
           db.queryAll<{id: string; slug: string; name: string; description: string; is_active: number | boolean}>(
             `SELECT id, slug, name, description, is_active FROM support_teams ORDER BY name ASC`,
@@ -749,7 +762,7 @@ export function registerSupportPlatformRoutes(
           return;
         }
         const customerProfile = ticket.userId
-          ? await getCustomerProfileForAgent(db, ticket.userId)
+          ? await getCustomerProfileForAgent(db, ticket.userId, req.supportStaff!)
           : null;
         res.json({ticket, customerProfile});
       } catch (error) {
@@ -972,6 +985,25 @@ export function registerSupportPlatformRoutes(
     },
   );
 
+  async function canStaffViewCustomer(
+    staff: ResolvedSupportStaffContext,
+    customerUserId: string,
+  ): Promise<boolean> {
+    if (hasSupportPermission(staff, 'tickets.view_all')) return true;
+    const scope = buildStaffTicketScopeWhere(staff);
+    if (scope.blocked) return false;
+    const params: SqlParam[] = [customerUserId, ...scope.params];
+    const whereClause =
+      scope.params.length === 2
+        ? `(assigned_agent_id = $2 OR assigned_team_id IS NULL OR assigned_team_id = $3)`
+        : `(assigned_agent_id = $2 OR assigned_team_id IS NULL)`;
+    const hit = await db.queryOne<{id: string}>(
+      `SELECT id FROM support_tickets WHERE user_id = $1 AND ${whereClause} LIMIT 1`,
+      params,
+    );
+    return Boolean(hit);
+  }
+
   app.get(
     '/api/v1/support/agent/customers',
     requireSession,
@@ -979,6 +1011,16 @@ export function registerSupportPlatformRoutes(
     requirePerm('customers.view'),
     async (req: SupportAuthedRequest, res: Response) => {
       try {
+        const staff = req.supportStaff!;
+        const canViewAll = hasSupportPermission(staff, 'tickets.view_all');
+        const scope = canViewAll
+          ? {blocked: false, whereSql: '', params: [] as SqlParam[]}
+          : buildStaffTicketScopeWhere(staff);
+        if (scope.blocked) {
+          res.json({customers: []});
+          return;
+        }
+
         const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
         const users = await db.queryAll<{
           id: string;
@@ -988,19 +1030,27 @@ export function registerSupportPlatformRoutes(
           created_at: string;
         }>(`SELECT id, handle, primary_email, maple_plus, created_at FROM maple_users ORDER BY created_at DESC LIMIT 200`);
 
-        const [mcRows, ticketCounts] = await Promise.all([
+        const [mcRows, ticketRows] = await Promise.all([
           db.queryAll<{user_id: string; current_username: string}>(
             `SELECT user_id, current_username FROM linked_minecraft_identities`,
           ),
-          db.queryAll<{user_id: string | null}>(`SELECT user_id FROM support_tickets WHERE user_id IS NOT NULL`),
+          db.queryAll<{user_id: string | null; assigned_agent_id: string | null; assigned_team_id: string | null}>(
+            scope.whereSql
+              ? `SELECT user_id, assigned_agent_id, assigned_team_id FROM support_tickets WHERE user_id IS NOT NULL AND ${scope.whereSql}`
+              : `SELECT user_id, assigned_agent_id, assigned_team_id FROM support_tickets WHERE user_id IS NOT NULL`,
+            scope.params,
+          ),
         ]);
         const mcMap = new Map(mcRows.map((m) => [m.user_id, m.current_username]));
         const countMap = new Map<string, number>();
-        for (const t of ticketCounts) {
-          if (t.user_id) countMap.set(t.user_id, (countMap.get(t.user_id) ?? 0) + 1);
+        for (const t of ticketRows) {
+          if (!t.user_id) continue;
+          if (!canViewAll && !canStaffAccessTicket(staff, t)) continue;
+          countMap.set(t.user_id, (countMap.get(t.user_id) ?? 0) + 1);
         }
 
         const filtered = users
+          .filter((u) => canViewAll || countMap.has(u.id))
           .map((u) => ({
             userId: u.id,
             handle: u.handle,
@@ -1034,7 +1084,13 @@ export function registerSupportPlatformRoutes(
     requirePerm('customers.view'),
     async (req: SupportAuthedRequest, res: Response) => {
       try {
-        const profile = await getCustomerProfileForAgent(db, paramStr(req.params.userId));
+        const userId = paramStr(req.params.userId);
+        const allowed = await canStaffViewCustomer(req.supportStaff!, userId);
+        if (!allowed) {
+          res.status(404).json({error: 'Customer not found.'});
+          return;
+        }
+        const profile = await getCustomerProfileForAgent(db, userId, req.supportStaff!);
         if (!profile) {
           res.status(404).json({error: 'Customer not found.'});
           return;
@@ -1062,6 +1118,19 @@ export function registerSupportPlatformRoutes(
           return;
         }
         const userId = paramStr(req.params.userId);
+        const userExists = await db.queryOne<{id: string}>(
+          `SELECT id FROM maple_users WHERE id = $1`,
+          [userId],
+        );
+        if (!userExists) {
+          res.status(404).json({error: 'Customer not found.'});
+          return;
+        }
+        const allowed = await canStaffViewCustomer(req.supportStaff!, userId);
+        if (!allowed) {
+          res.status(404).json({error: 'Customer not found.'});
+          return;
+        }
         await db.execute(
           `INSERT INTO support_customer_notes (id, customer_user_id, author_user_id, author_handle, note, created_at)
            VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -1074,7 +1143,7 @@ export function registerSupportPlatformRoutes(
             new Date().toISOString(),
           ],
         );
-        const profile = await getCustomerProfileForAgent(db, userId);
+        const profile = await getCustomerProfileForAgent(db, userId, req.supportStaff!);
         res.status(201).json({customerProfile: profile});
       } catch (error) {
         console.error('Customer note add error:', error);
@@ -1096,6 +1165,19 @@ export function registerSupportPlatformRoutes(
           ? Array.from(new Set(body.tags.map((t) => String(t).trim().toLowerCase()).filter(Boolean)))
           : [];
         const userId = paramStr(req.params.userId);
+        const userExists = await db.queryOne<{id: string}>(
+          `SELECT id FROM maple_users WHERE id = $1`,
+          [userId],
+        );
+        if (!userExists) {
+          res.status(404).json({error: 'Customer not found.'});
+          return;
+        }
+        const allowed = await canStaffViewCustomer(req.supportStaff!, userId);
+        if (!allowed) {
+          res.status(404).json({error: 'Customer not found.'});
+          return;
+        }
         const nowIso = new Date().toISOString();
         await db.execute(
           `INSERT INTO support_customer_tags (customer_user_id, tags_json, updated_at)
@@ -1103,7 +1185,7 @@ export function registerSupportPlatformRoutes(
            ON CONFLICT (customer_user_id) DO UPDATE SET tags_json = $2, updated_at = $3`,
           [userId, JSON.stringify(tags), nowIso],
         );
-        const profile = await getCustomerProfileForAgent(db, userId);
+        const profile = await getCustomerProfileForAgent(db, userId, req.supportStaff!);
         res.json({customerProfile: profile});
       } catch (error) {
         console.error('Customer tags error:', error);
@@ -1264,13 +1346,17 @@ export function registerSupportPlatformRoutes(
     requirePerm('analytics.view'),
     async (req: SupportAuthedRequest, res: Response) => {
       try {
-        const analytics = await getSupportAnalytics(db, {
-          fromIso: typeof req.query.from === 'string' ? req.query.from : undefined,
-          toIso: typeof req.query.to === 'string' ? req.query.to : undefined,
-          agentId: typeof req.query.agentId === 'string' ? req.query.agentId : undefined,
-          teamId: typeof req.query.teamId === 'string' ? req.query.teamId : undefined,
-          categorySlug: typeof req.query.category === 'string' ? req.query.category : undefined,
-        });
+        const analytics = await getSupportAnalytics(
+          db,
+          {
+            fromIso: typeof req.query.from === 'string' ? req.query.from : undefined,
+            toIso: typeof req.query.to === 'string' ? req.query.to : undefined,
+            agentId: typeof req.query.agentId === 'string' ? req.query.agentId : undefined,
+            teamId: typeof req.query.teamId === 'string' ? req.query.teamId : undefined,
+            categorySlug: typeof req.query.category === 'string' ? req.query.category : undefined,
+          },
+          req.supportStaff!,
+        );
         res.json({analytics});
       } catch (error) {
         console.error('Analytics error:', error);
@@ -1288,12 +1374,12 @@ export function registerSupportPlatformRoutes(
     requireSession,
     requireSupportStaff,
     requireAdminPanel,
-    async (_req: SupportAuthedRequest, res: Response) => {
+    async (req: SupportAuthedRequest, res: Response) => {
       try {
         const [bootstrap, agents, analytics] = await Promise.all([
           getAdminBootstrapData(db, emailConfigStatus),
           listAgentsWithStats(db),
-          getSupportAnalytics(db),
+          getSupportAnalytics(db, {}, req.supportStaff!),
         ]);
         res.json({...bootstrap, agents, analytics});
       } catch (error) {
@@ -2390,14 +2476,34 @@ export function registerSupportPlatformRoutes(
     requireSession,
     requireSupportStaff,
     requirePerm('reports.view'),
-    async (_req: SupportAuthedRequest, res: Response) => {
+    async (req: SupportAuthedRequest, res: Response) => {
       try {
-        const rows = await db.queryAll<Record<string, unknown>>(
-          `SELECT ticket_code, id, subject, category, subcategory_name, workflow_status, priority,
-                  sender_name, sender_email, customer_maple_handle, customer_minecraft_username,
-                  created_at, first_response_at, solved_at, closed_at
-           FROM support_tickets
-           ORDER BY created_at DESC LIMIT 2000`,
+        const staff = req.supportStaff!;
+        const scope = buildStaffTicketScopeWhere(staff);
+        const rowsRaw = scope.blocked
+          ? []
+          : await db.queryAll<Record<string, unknown>>(
+              scope.whereSql
+                ? `SELECT ticket_code, id, subject, category, subcategory_name, workflow_status, priority,
+                          sender_name, sender_email, customer_maple_handle, customer_minecraft_username,
+                          assigned_agent_id, assigned_team_id,
+                          created_at, first_response_at, solved_at, closed_at
+                   FROM support_tickets
+                   WHERE ${scope.whereSql}
+                   ORDER BY created_at DESC LIMIT 2000`
+                : `SELECT ticket_code, id, subject, category, subcategory_name, workflow_status, priority,
+                          sender_name, sender_email, customer_maple_handle, customer_minecraft_username,
+                          assigned_agent_id, assigned_team_id,
+                          created_at, first_response_at, solved_at, closed_at
+                   FROM support_tickets
+                   ORDER BY created_at DESC LIMIT 2000`,
+              scope.params,
+            );
+        const rows = rowsRaw.filter((r) =>
+          canStaffAccessTicket(staff, {
+            assigned_agent_id: (r.assigned_agent_id as string | null | undefined) ?? null,
+            assigned_team_id: (r.assigned_team_id as string | null | undefined) ?? null,
+          }),
         );
         const headers = [
           'Ticket Code',

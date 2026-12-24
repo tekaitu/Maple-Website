@@ -146,7 +146,10 @@ export function SupportPage() {
         {activeView === 'new_request' && <NewTicketWizard config={config} />}
         {activeView === 'my_requests' && <CustomerRequestsList />}
         {activeView === 'request_detail' && (
-          <CustomerTicketDetail ticketId={route.supportTicketId ?? ''} />
+          <CustomerTicketDetail
+            key={route.supportTicketId ?? ''}
+            ticketId={route.supportTicketId ?? ''}
+          />
         )}
         {activeView === 'agent' && <AgentWorkspace config={config} />}
         {activeView === 'admin' && <SupportAdminPanel onConfigChanged={() => void reloadConfig()} />}

@@ -5,7 +5,7 @@ function isSafeLink(url: string): boolean {
   return (
     trimmed.startsWith('https://') ||
     trimmed.startsWith('http://') ||
-    trimmed.startsWith('/')
+    (trimmed.startsWith('/') && !trimmed.startsWith('//'))
   );
 }
 

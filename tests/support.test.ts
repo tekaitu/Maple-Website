@@ -379,7 +379,6 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
         description: '=SUM(1+1) Looking for a billing refund check on my order.',
         dynamicFields: {
           transaction_id: 'tbx_987654321',
-          package_name: 'Maple+ 6 Months',
         },
         attachmentIds: [attachment1Id],
       }),
@@ -2788,6 +2787,778 @@ test('Cross-Platform Linked Punishments sync Discord, Maple Client & Website wit
       const playerHistory = await apiFetch(base, freshTargetJar, '/api/v1/account/punishments');
       assert.equal(playerHistory.status, 200);
       assert.equal((playerHistory.json.punishments as unknown[]).length, 4);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  } finally {
+    await db.close();
+  }
+});
+
+test('Maple Support Privacy & Data Isolation: field allowlist, cross-customer link masking, team-scoped RBAC, attachments, CSV, legacy staff routes & XSS escaping', async () => {
+  const capturedEmails: {html: string; text: string; templateKey: string; toEmail: string}[] = [];
+  const db = createDatabase({databaseUrl: null, databaseSsl: false, sqlitePath: ':memory:'});
+  try {
+    await runMigrations(db);
+    await ensureSupportSeeded(db);
+
+    const config = buildSupportTestConfig();
+    const captureHook = async (info: {
+      templateKey: string;
+      toEmail: string;
+      html: string;
+      text: string;
+    }) => {
+      capturedEmails.push({
+        html: info.html,
+        text: info.text,
+        templateKey: info.templateKey,
+        toEmail: info.toEmail,
+      });
+      return {sent: true, provider: 'smtp' as const};
+    };
+    const {app} = await createMapleApp({
+      config,
+      db,
+      skipFrontend: true,
+      supportTemplateHooks: {
+        onTemplateEmail: captureHook,
+      },
+      mailerHooks: {
+        sendVerification: async () => ({sent: true, provider: 'smtp'}),
+        sendPasswordReset: async () => ({sent: true, provider: 'smtp'}),
+      },
+    });
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const {port} = srv.address() as AddressInfo;
+    const base = `http://127.0.0.1:${port}`;
+
+    try {
+      const adminJar = new CookieJar();
+      const custAJar = new CookieJar();
+      const custBJar = new CookieJar();
+      const techAgentJar = new CookieJar();
+      const legacyModJar = new CookieJar();
+
+      // Seed accounts: Admin (first user gets admin), Customer A, Customer B, TechScopedAgent, LegacyMod
+      const regAdmin = await apiFetch(base, adminJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'PrivacyAdmin',
+          email: 'privacy-admin@example.com',
+          password: 'AdminPassword!123',
+        }),
+      });
+      assert.equal(regAdmin.status, 201);
+      const adminUserId = (regAdmin.json.account as {id: string}).id;
+      await db.execute(`UPDATE maple_users SET role = 'admin' WHERE id = $1`, [adminUserId]);
+
+      const regCustA = await apiFetch(base, custAJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'CustAlpha',
+          email: 'cust-alpha@example.com',
+          password: 'CustPassword!123',
+        }),
+      });
+      assert.equal(regCustA.status, 201);
+      const custAId = (regCustA.json.account as {id: string}).id;
+
+      const regCustB = await apiFetch(base, custBJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'CustBeta',
+          email: 'cust-beta@example.com',
+          password: 'CustPassword!123',
+        }),
+      });
+      assert.equal(regCustB.status, 201);
+      const custBId = (regCustB.json.account as {id: string}).id;
+
+      const regTechAgent = await apiFetch(base, techAgentJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'TechScopedAgent',
+          email: 'tech-agent@example.com',
+          password: 'AgentPassword!123',
+        }),
+      });
+      assert.equal(regTechAgent.status, 201);
+
+      const regLegacyMod = await apiFetch(base, legacyModJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'LegacyTechMod',
+          email: 'legacy-mod@example.com',
+          password: 'ModPassword!123',
+        }),
+      });
+      assert.equal(regLegacyMod.status, 201);
+      const legacyModId = (regLegacyMod.json.account as {id: string}).id;
+      await db.execute(`UPDATE maple_users SET role = 'moderator' WHERE id = $1`, [legacyModId]);
+
+      // Admin creates custom role WITHOUT tickets.view_all (team-scoped only)
+      const saveRole = await apiFetch(base, adminJar, '/api/v1/support/admin/roles', {
+        method: 'PUT',
+        body: JSON.stringify({
+          slug: 'team_scoped_agent',
+          name: 'Team Scoped Agent',
+          description: 'Restricted to own team tickets and unassigned tickets',
+          permissions: [
+            'tickets.view_team',
+            'tickets.reply_public',
+            'customers.view',
+            'customers.notes',
+            'reports.view',
+            'analytics.view',
+          ],
+        }),
+      });
+      assert.equal(saveRole.status, 200);
+      const savedRoleSlug = String(saveRole.json.savedSlug);
+
+      // Assign both TechScopedAgent and LegacyTechMod to team_technical with saved custom role
+      const assignTech = await apiFetch(base, adminJar, '/api/v1/support/admin/staff', {
+        method: 'PUT',
+        body: JSON.stringify({
+          userIdentifier: 'TechScopedAgent',
+          roleSlug: savedRoleSlug,
+          teamId: 'team_technical',
+          isActive: true,
+        }),
+      });
+      assert.equal(assignTech.status, 200);
+
+      const assignMod = await apiFetch(base, adminJar, '/api/v1/support/admin/staff', {
+        method: 'PUT',
+        body: JSON.stringify({
+          userIdentifier: 'LegacyTechMod',
+          roleSlug: savedRoleSlug,
+          teamId: 'team_technical',
+          isActive: true,
+        }),
+      });
+      assert.equal(assignMod.status, 200);
+
+      // Admin custom field validation: reject prototype keys and mismatched category/subcategory
+      const badProtoField = await apiFetch(base, adminJar, '/api/v1/support/admin/custom-fields', {
+        method: 'PUT',
+        body: JSON.stringify({
+          fieldKey: '__proto__',
+          label: 'Proto Field',
+          fieldType: 'text',
+          categoryId: 'cat_technical',
+        }),
+      });
+      assert.equal(badProtoField.status, 400);
+
+      const badSubCatField = await apiFetch(base, adminJar, '/api/v1/support/admin/custom-fields', {
+        method: 'PUT',
+        body: JSON.stringify({
+          fieldKey: 'mismatched_sub_field',
+          label: 'Mismatched',
+          fieldType: 'text',
+          categoryId: 'cat_technical',
+          subcategoryId: 'sub_store_maple_plus',
+        }),
+      });
+      assert.equal(badSubCatField.status, 400);
+
+      // Valid URL & checkbox custom fields on technical-support for validation testing
+      const createUrlField = await apiFetch(base, adminJar, '/api/v1/support/admin/custom-fields', {
+        method: 'PUT',
+        body: JSON.stringify({
+          fieldKey: 'evidence_url',
+          label: 'Evidence URL',
+          fieldType: 'url',
+          categoryId: 'cat_technical',
+          subcategoryId: 'sub_tech_crash',
+          required: false,
+        }),
+      });
+      assert.equal(createUrlField.status, 200);
+
+      const createCheckField = await apiFetch(base, adminJar, '/api/v1/support/admin/custom-fields', {
+        method: 'PUT',
+        body: JSON.stringify({
+          fieldKey: 'logs_attached_confirm',
+          label: 'Logs Attached',
+          fieldType: 'checkbox',
+          categoryId: 'cat_technical',
+          subcategoryId: 'sub_tech_crash',
+          required: false,
+        }),
+      });
+      assert.equal(createCheckField.status, 200);
+
+      // 1. Strict request submission validation (core rejections; remaining payload checks in test below)
+      const invalidCat = await apiFetch(base, custAJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'CustAlpha',
+          senderEmail: 'cust-alpha@example.com',
+          category: 'nonexistent-category',
+          subject: 'Invalid category check',
+          description: 'Testing strict category existence check.',
+        }),
+      });
+      assert.equal(invalidCat.status, 400);
+
+      const mismatchedSub = await apiFetch(base, custAJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'CustAlpha',
+          senderEmail: 'cust-alpha@example.com',
+          category: 'store-support',
+          subcategoryId: 'sub_tech_crash',
+          subject: 'Mismatched subcategory check',
+          description: 'Testing subcategory belongs to selected category.',
+        }),
+      });
+      assert.equal(mismatchedSub.status, 400);
+
+      const crossCategoryKey = await apiFetch(base, custAJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'CustAlpha',
+          senderEmail: 'cust-alpha@example.com',
+          category: 'store-support',
+          subject: 'Cross category key check',
+          description: 'Submitting technical os field on store-support must fail.',
+          dynamicFields: {transaction_id: 'tx_1', os: 'Windows 11'},
+        }),
+      });
+      assert.equal(crossCategoryKey.status, 400);
+
+      const protoPayload = '{"senderName":"CustAlpha","senderEmail":"cust-alpha@example.com","category":"store-support","subject":"Proto key check","description":"Testing prototype key rejection in JSON.","dynamicFields":{"__proto__":{"polluted":true},"transaction_id":"tx_1"}}';
+      const protoRes = await apiFetch(base, custAJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: protoPayload,
+      });
+      assert.equal(protoRes.status, 400);
+
+      const unknownKeyRes = await apiFetch(base, custAJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'CustAlpha',
+          senderEmail: 'cust-alpha@example.com',
+          category: 'store-support',
+          subject: 'Unknown field key check',
+          description: 'Testing unknown field keys are rejected.',
+          dynamicFields: {transaction_id: 'tx_1', package_name: 'Maple+ Unauthorized'},
+        }),
+      });
+      assert.equal(unknownKeyRes.status, 400);
+
+      // Additional strict HTTP payload checks (array, constructor, javascript URL, non-boolean checkbox) run in dedicated rate-limit window below.
+
+      // Upload valid attachments for Customer A (tech), Customer B (store), and unbound draft for Customer B
+      const attARes = await apiFetch(base, custAJar, '/api/v1/support/attachments', {
+        method: 'POST',
+        body: JSON.stringify({
+          originalName: 'alpha-tech.png',
+          mimeType: 'image/png',
+          contentBase64: VALID_PNG_BASE64,
+        }),
+      });
+      assert.equal(attARes.status, 201);
+      const attAId = (attARes.json.attachment as {id: string}).id;
+
+      const attBRes = await apiFetch(base, custBJar, '/api/v1/support/attachments', {
+        method: 'POST',
+        body: JSON.stringify({
+          originalName: 'beta-store-receipt.png',
+          mimeType: 'image/png',
+          contentBase64: VALID_PNG_BASE64,
+        }),
+      });
+      assert.equal(attBRes.status, 201);
+      const attBId = (attBRes.json.attachment as {id: string}).id;
+
+      const draftBRes = await apiFetch(base, custBJar, '/api/v1/support/attachments', {
+        method: 'POST',
+        body: JSON.stringify({
+          originalName: 'beta-unbound-draft.png',
+          mimeType: 'image/png',
+          contentBase64: VALID_PNG_BASE64,
+        }),
+      });
+      assert.equal(draftBRes.status, 201);
+      const draftBId = (draftBRes.json.attachment as {id: string}).id;
+
+      // 2. Create isolated tickets for Customer A (tech) and Customer B (store) + Customer A store ticket
+      const xssValue = '<script>alert(1)</script><img src=x onerror=alert(2)>';
+      const ticketARes = await apiFetch(base, custAJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'CustAlpha',
+          senderEmail: 'cust-alpha@example.com',
+          category: 'technical-support',
+          subcategoryId: 'sub_tech_crash',
+          subject: 'Alpha Launcher Crash',
+          description: 'Alpha private tech crash report <script>alert(1)</script>.',
+          dynamicFields: {
+            os: 'Windows',
+            product: 'Maple Launcher',
+            mc_version: '1.21.4',
+            error_message: xssValue,
+            evidence_url: 'https://example.com/crash-log',
+            logs_attached_confirm: true,
+          },
+          attachmentIds: [attAId],
+        }),
+      });
+      assert.equal(ticketARes.status, 201);
+      const ticketA = ticketARes.json.ticket as {
+        id: string;
+        ticketCode: string;
+        dynamicFields: Record<string, unknown>;
+      };
+      assert.equal(ticketA.dynamicFields.error_message, xssValue);
+      assert.equal(ticketA.dynamicFields.transaction_id, undefined);
+      await db.execute(`UPDATE support_tickets SET assigned_team_id = 'team_technical' WHERE id = $1`, [ticketA.id]);
+
+      const ticketBRes = await apiFetch(base, custBJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'CustBeta',
+          senderEmail: 'cust-beta@example.com',
+          category: 'store-support',
+          subcategoryId: 'sub_store_maple_plus',
+          subject: 'Beta SECRET Store Order',
+          description: 'Beta confidential receipt SECRET_BETA_TX_999999.',
+          dynamicFields: {
+            transaction_id: 'SECRET_BETA_TX_999999',
+          },
+          attachmentIds: [attBId],
+        }),
+      });
+      assert.equal(ticketBRes.status, 201);
+      const ticketB = ticketBRes.json.ticket as {
+        id: string;
+        ticketCode: string;
+        dynamicFields: Record<string, unknown>;
+      };
+      assert.equal(ticketB.dynamicFields.transaction_id, 'SECRET_BETA_TX_999999');
+      assert.equal(ticketB.dynamicFields.os, undefined);
+      assert.equal(ticketB.dynamicFields.error_message, undefined);
+      await db.execute(`UPDATE support_tickets SET assigned_team_id = 'team_store' WHERE id = $1`, [ticketB.id]);
+
+      // Customer A also has a store ticket (assigned to team_store) with CSAT, to verify customerProfile filtering
+      const ticketAStoreRes = await apiFetch(base, custAJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'CustAlpha',
+          senderEmail: 'cust-alpha@example.com',
+          category: 'store-support',
+          subcategoryId: 'sub_store_maple_plus',
+          subject: 'Alpha Private Store Billing',
+          description: 'Alpha store billing secret ALPHA_STORE_TX_777.',
+          dynamicFields: {transaction_id: 'ALPHA_STORE_TX_777'},
+        }),
+      });
+      assert.equal(ticketAStoreRes.status, 201);
+      const ticketAStore = ticketAStoreRes.json.ticket as {id: string; ticketCode: string};
+      await db.execute(
+        `UPDATE support_tickets SET assigned_team_id = 'team_store', workflow_status = 'solved', solved_at = $2 WHERE id = $1`,
+        [ticketAStore.id, new Date().toISOString()],
+      );
+      await apiFetch(
+        base,
+        custAJar,
+        `/api/v1/support/requests/${encodeURIComponent(ticketAStore.ticketCode.replace(/^#/, ''))}/csat`,
+        {
+          method: 'POST',
+          body: JSON.stringify({rating: 5, issueResolved: 'yes', agentRating: 5, feedbackText: 'Store secret csat'}),
+        },
+      );
+
+      // 3. Public category & KB endpoints must NEVER expose submitted customer values
+      const publicCfg = await apiFetch(base, null, '/api/v1/support/config');
+      assert.equal(publicCfg.status, 200);
+      assert.equal(publicCfg.text.includes('SECRET_BETA_TX_999999'), false);
+      assert.equal(publicCfg.text.includes('ALPHA_STORE_TX_777'), false);
+      assert.equal(publicCfg.text.includes('Beta SECRET Store Order'), false);
+
+      const publicKb = await apiFetch(base, null, '/api/v1/support/kb/articles');
+      assert.equal(publicKb.status, 200);
+      assert.equal(publicKb.text.includes('SECRET_BETA_TX_999999'), false);
+      assert.equal(publicKb.text.includes('ALPHA_STORE_TX_777'), false);
+
+      // 4. Cross-customer IDOR checks (#N, %23N, internal ID)
+      for (const variant of [
+        ticketB.ticketCode.replace(/^#/, ''),
+        encodeURIComponent(ticketB.ticketCode),
+        ticketB.id,
+      ]) {
+        const read = await apiFetch(base, custAJar, `/api/v1/support/requests/${variant}`);
+        assert.equal(read.status, 404);
+        const reply = await apiFetch(base, custAJar, `/api/v1/support/requests/${variant}/reply`, {
+          method: 'POST',
+          body: JSON.stringify({body: 'Trying to reply as Alpha'}),
+        });
+        assert.equal(reply.status, 404);
+        const reopen = await apiFetch(base, custAJar, `/api/v1/support/requests/${variant}/reopen`, {
+          method: 'POST',
+        });
+        assert.equal(reopen.status, 404);
+        const csat = await apiFetch(base, custAJar, `/api/v1/support/requests/${variant}/csat`, {
+          method: 'POST',
+          body: JSON.stringify({rating: 1, issueResolved: 'no', agentRating: 1}),
+        });
+        assert.equal(csat.status, 404);
+      }
+      const crossAtt = await apiFetch(base, custAJar, `/api/v1/support/attachments/${attBId}`);
+      assert.equal(crossAtt.status, 403);
+
+      // 5. Cross-customer ticket link/merge must NOT leak the other customer's ticket info
+      const linkRes = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/support/agent/tickets/${ticketA.ticketCode.replace(/^#/, '')}/link`,
+        {
+          method: 'POST',
+          body: JSON.stringify({targetTicketId: ticketB.ticketCode, linkType: 'merged'}),
+        },
+      );
+      assert.equal(linkRes.status, 200);
+
+      const alphaAfterLink = await apiFetch(
+        base,
+        custAJar,
+        `/api/v1/support/requests/${ticketA.ticketCode.replace(/^#/, '')}`,
+      );
+      assert.equal(alphaAfterLink.status, 200);
+      assert.equal(alphaAfterLink.text.includes('Beta SECRET Store Order'), false);
+      assert.equal(alphaAfterLink.text.includes(ticketB.id), false);
+      assert.equal(alphaAfterLink.text.includes(ticketB.ticketCode), false);
+      const alphaTicketDetail = alphaAfterLink.json.ticket as {
+        mergedIntoTicketId: string | null;
+        linkedTickets: unknown[];
+        links: unknown[];
+        assignedTeamId: string | null;
+        assignedAgentId: string | null;
+      };
+      assert.equal(alphaTicketDetail.mergedIntoTicketId, null);
+      assert.equal(alphaTicketDetail.linkedTickets.length, 0);
+      assert.equal(alphaTicketDetail.links.length, 0);
+      assert.equal(alphaTicketDetail.assignedTeamId, null);
+      assert.equal(alphaTicketDetail.assignedAgentId, null);
+
+      // 6. Team-scoped agent isolation (team_technical ONLY)
+      const techList = await apiFetch(base, techAgentJar, '/api/v1/support/agent/tickets?view=all');
+      assert.equal(techList.status, 200);
+      const techCodes = (techList.json.tickets as {ticketCode: string}[]).map((t) => t.ticketCode);
+      assert.ok(techCodes.includes(ticketA.ticketCode));
+      assert.equal(techCodes.includes(ticketB.ticketCode), false);
+      assert.equal(techCodes.includes(ticketAStore.ticketCode), false);
+
+      // CAN access own team ticket & see dynamicFields
+      const techDetailA = await apiFetch(
+        base,
+        techAgentJar,
+        `/api/v1/support/agent/tickets/${ticketA.ticketCode.replace(/^#/, '')}`,
+      );
+      assert.equal(techDetailA.status, 200);
+      const techDetailATicket = techDetailA.json.ticket as {
+        dynamicFields: Record<string, unknown>;
+        linkedTickets: unknown[];
+      };
+      assert.equal(techDetailATicket.dynamicFields.error_message, xssValue);
+      // Linked ticket from team_store must be masked even on agent view of ticketA
+      assert.equal(techDetailATicket.linkedTickets.length, 0);
+      assert.equal(techDetailA.text.includes('Beta SECRET Store Order'), false);
+
+      // customerProfile.tickets & csatHistory exclude team_store ticket
+      const profileA = techDetailA.json.customerProfile as {
+        tickets: {id: string}[];
+        csatHistory: {ticketId: string}[];
+      };
+      assert.ok(profileA.tickets.some((t) => t.id === ticketA.id));
+      assert.equal(profileA.tickets.some((t) => t.id === ticketAStore.id), false);
+      assert.equal(profileA.csatHistory.some((c) => c.ticketId === ticketAStore.id), false);
+
+      // CANNOT view/reply/download attachment on team_store ticket
+      const techDetailB = await apiFetch(
+        base,
+        techAgentJar,
+        `/api/v1/support/agent/tickets/${ticketB.ticketCode.replace(/^#/, '')}`,
+      );
+      assert.equal(techDetailB.status, 404);
+
+      const techReplyB = await apiFetch(
+        base,
+        techAgentJar,
+        `/api/v1/support/agent/tickets/${ticketB.ticketCode.replace(/^#/, '')}/reply`,
+        {
+          method: 'POST',
+          body: JSON.stringify({visibility: 'public', body: 'Should be blocked'}),
+        },
+      );
+      assert.equal(techReplyB.status, 403);
+
+      const techAttA = await apiFetch(base, techAgentJar, `/api/v1/support/attachments/${attAId}`);
+      assert.equal(techAttA.status, 200);
+      const techAttB = await apiFetch(base, techAgentJar, `/api/v1/support/attachments/${attBId}`);
+      assert.equal(techAttB.status, 403);
+      const techDraftB = await apiFetch(base, techAgentJar, `/api/v1/support/attachments/${draftBId}`);
+      assert.equal(techDraftB.status, 403);
+
+      // Customer list, profile, notes, tags exclude team_store-only Customer B
+      const techCusts = await apiFetch(base, techAgentJar, '/api/v1/support/agent/customers');
+      assert.equal(techCusts.status, 200);
+      const visibleCustIds = (techCusts.json.customers as {userId: string}[]).map((c) => c.userId);
+      assert.ok(visibleCustIds.includes(custAId));
+      assert.equal(visibleCustIds.includes(custBId), false);
+
+      const techProfileB = await apiFetch(base, techAgentJar, `/api/v1/support/agent/customers/${custBId}`);
+      assert.equal(techProfileB.status, 404);
+      const techNoteB = await apiFetch(base, techAgentJar, `/api/v1/support/agent/customers/${custBId}/notes`, {
+        method: 'POST',
+        body: JSON.stringify({note: 'Unauthorized cross-team note'}),
+      });
+      assert.equal(techNoteB.status, 404);
+      const techTagB = await apiFetch(base, techAgentJar, `/api/v1/support/agent/customers/${custBId}/tags`, {
+        method: 'PUT',
+        body: JSON.stringify({tags: ['unauthorized']}),
+      });
+      assert.equal(techTagB.status, 404);
+
+      // CSV export excludes team_store tickets for team-scoped agent
+      const techCsv = await apiFetch(base, techAgentJar, '/api/v1/support/admin/reports/csv');
+      assert.equal(techCsv.status, 200);
+      assert.equal(techCsv.text.includes('Alpha Launcher Crash'), true);
+      assert.equal(techCsv.text.includes('Beta SECRET Store Order'), false);
+      assert.equal(techCsv.text.includes('Alpha Private Store Billing'), false);
+
+      // Admin CSV still includes all tickets
+      const adminCsv = await apiFetch(base, adminJar, '/api/v1/support/admin/reports/csv');
+      assert.equal(adminCsv.status, 200);
+      assert.equal(adminCsv.text.includes('Beta SECRET Store Order'), true);
+
+      // postAgentMessage must NOT reassign an attachment already bound to another ticket
+      const agentUpload = await apiFetch(base, adminJar, '/api/v1/support/attachments', {
+        method: 'POST',
+        body: JSON.stringify({
+          originalName: 'agent-bound-to-b.png',
+          mimeType: 'image/png',
+          contentBase64: VALID_PNG_BASE64,
+        }),
+      });
+      assert.equal(agentUpload.status, 201);
+      const agentAttId = (agentUpload.json.attachment as {id: string}).id;
+
+      const replyOnB = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/support/agent/tickets/${ticketB.ticketCode.replace(/^#/, '')}/reply`,
+        {
+          method: 'POST',
+          body: JSON.stringify({visibility: 'internal', body: 'Attaching to B', attachmentIds: [agentAttId]}),
+        },
+      );
+      assert.equal(replyOnB.status, 200);
+
+      await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/support/agent/tickets/${ticketA.ticketCode.replace(/^#/, '')}/reply`,
+        {
+          method: 'POST',
+          body: JSON.stringify({visibility: 'internal', body: 'Trying to steal B attachment', attachmentIds: [agentAttId]}),
+        },
+      );
+      const attOwnerRow = await db.queryOne<{ticket_id: string | null}>(
+        `SELECT ticket_id FROM support_attachments WHERE id = $1`,
+        [agentAttId],
+      );
+      assert.equal(attOwnerRow?.ticket_id, ticketB.id);
+
+      // 7. Legacy /api/v1/staff/support routes enforce team scoping for moderator with team-scoped role
+      const legacyList = await apiFetch(base, legacyModJar, '/api/v1/staff/support');
+      assert.equal(legacyList.status, 200);
+      const legacyIds = (legacyList.json.tickets as {id: string}[]).map((t) => t.id);
+      assert.ok(legacyIds.includes(ticketA.id));
+      assert.equal(legacyIds.includes(ticketB.id), false);
+
+      const legacyPatchB = await apiFetch(base, legacyModJar, `/api/v1/staff/support/${ticketB.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({status: 'in_progress'}),
+      });
+      assert.equal(legacyPatchB.status, 404);
+
+      const legacyReplyB = await apiFetch(base, legacyModJar, `/api/v1/staff/support/${ticketB.id}/reply`, {
+        method: 'POST',
+        body: JSON.stringify({message: 'Should be blocked cross-team reply'}),
+      });
+      assert.equal(legacyReplyB.status, 404);
+
+      // 8. HTML/XSS escaping in rendered support email template
+      const renderedEmails: {html: string; text: string; subject: string}[] = [];
+      const xssEmailRes = await sendSupportTemplateEmail(db, config, {
+        templateKey: 'agent_public_reply',
+        toEmail: 'cust-alpha@example.com',
+        recipientName: '<b>CustAlpha</b>',
+        ticketId: ticketA.ticketCode,
+        variables: {
+          ticket_id: ticketA.ticketCode,
+          customer_name: '<b>CustAlpha</b>',
+          ticket_subject: 'Alpha <script>alert(1)</script>',
+          reply_message: xssValue,
+          agent_name: 'TechAgent',
+          support_team: 'Technical Support',
+          ticket_url: `${config.appUrl}/support/requests/1`,
+        },
+        ctaUrl: 'javascript:alert(1)',
+        hook: async (info) => {
+          renderedEmails.push({html: info.html, text: info.text, subject: info.subject});
+          return {sent: true, provider: 'smtp'};
+        },
+      });
+      assert.equal(xssEmailRes.status, 'sent');
+      assert.equal(renderedEmails.length, 1);
+      assert.equal(renderedEmails[0].html.includes('<script>alert(1)</script>'), false);
+      assert.equal(renderedEmails[0].html.includes('<img src=x onerror=alert(2)>'), false);
+      assert.equal(renderedEmails[0].html.includes('<b>CustAlpha</b>'), false);
+      assert.equal(renderedEmails[0].html.includes('href="javascript:'), false);
+      assert.ok(renderedEmails[0].html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+      assert.ok(renderedEmails[0].html.includes('&lt;img src=x onerror=alert(2)&gt;'));
+      assert.ok(renderedEmails[0].html.includes('&lt;b&gt;CustAlpha&lt;/b&gt;'));
+      assert.ok(capturedEmails.some((e) => e.templateKey === 'ticket_created'));
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  } finally {
+    await db.close();
+  }
+});
+
+test('Maple Support Strict Form Field Validation: rejects arrays, constructor keys, javascript URLs & non-boolean checkboxes', async () => {
+  const db = createDatabase({databaseUrl: null, databaseSsl: false, sqlitePath: ':memory:'});
+  try {
+    await runMigrations(db);
+    await ensureSupportSeeded(db);
+    const config = buildSupportTestConfig();
+    const {app} = await createMapleApp({
+      config,
+      db,
+      skipFrontend: true,
+      mailerHooks: {
+        sendVerification: async () => ({sent: true, provider: 'smtp'}),
+        sendPasswordReset: async () => ({sent: true, provider: 'smtp'}),
+      },
+    });
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    try {
+      const adminJar = new CookieJar();
+      const custJar = new CookieJar();
+      const regAdmin = await apiFetch(base, adminJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({handle: 'ValAdmin', email: 'val-admin@example.com', password: 'AdminPassword!123'}),
+      });
+      await db.execute(`UPDATE maple_users SET role = 'admin' WHERE id = $1`, [(regAdmin.json.account as {id: string}).id]);
+      const regCust = await apiFetch(base, custJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({handle: 'ValCust', email: 'val-cust@example.com', password: 'CustPassword!123'}),
+      });
+      assert.equal(regCust.status, 201);
+
+      const urlField = await apiFetch(base, adminJar, '/api/v1/support/admin/custom-fields', {
+        method: 'PUT',
+        body: JSON.stringify({
+          fieldKey: 'evidence_url',
+          label: 'Evidence URL',
+          fieldType: 'url',
+          categoryId: 'cat_technical',
+          subcategoryId: 'sub_tech_crash',
+          required: false,
+        }),
+      });
+      assert.equal(urlField.status, 200);
+
+      const checkField = await apiFetch(base, adminJar, '/api/v1/support/admin/custom-fields', {
+        method: 'PUT',
+        body: JSON.stringify({
+          fieldKey: 'logs_attached_confirm',
+          label: 'Logs Attached',
+          fieldType: 'checkbox',
+          categoryId: 'cat_technical',
+          subcategoryId: 'sub_tech_crash',
+          required: false,
+        }),
+      });
+      assert.equal(checkField.status, 200);
+
+      const arrayFields = await apiFetch(base, custJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'ValCust',
+          senderEmail: 'val-cust@example.com',
+          category: 'store-support',
+          subject: 'Array dynamic fields check',
+          description: 'Testing dynamicFields rejects arrays.',
+          dynamicFields: ['bad'],
+        }),
+      });
+      assert.equal(arrayFields.status, 400);
+
+      const ctorRes = await apiFetch(base, custJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'ValCust',
+          senderEmail: 'val-cust@example.com',
+          category: 'store-support',
+          subject: 'Constructor key check',
+          description: 'Testing constructor key rejection.',
+          dynamicFields: {constructor: 'evil'},
+        }),
+      });
+      assert.equal(ctorRes.status, 400);
+
+      const badUrlField = await apiFetch(base, custJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'ValCust',
+          senderEmail: 'val-cust@example.com',
+          category: 'technical-support',
+          subcategoryId: 'sub_tech_crash',
+          subject: 'Javascript URL check',
+          description: 'Submitting javascript URL must be rejected.',
+          dynamicFields: {
+            os: 'Windows',
+            product: 'Maple Launcher',
+            mc_version: '1.21.4',
+            error_message: 'crash',
+            evidence_url: 'javascript:alert(1)',
+          },
+        }),
+      });
+      assert.equal(badUrlField.status, 400);
+
+      const badCheckbox = await apiFetch(base, custJar, '/api/v1/support/requests', {
+        method: 'POST',
+        body: JSON.stringify({
+          senderName: 'ValCust',
+          senderEmail: 'val-cust@example.com',
+          category: 'technical-support',
+          subcategoryId: 'sub_tech_crash',
+          subject: 'Non-boolean checkbox check',
+          description: 'Submitting object for checkbox must be rejected.',
+          dynamicFields: {
+            os: 'Windows',
+            product: 'Maple Launcher',
+            mc_version: '1.21.4',
+            error_message: 'crash',
+            logs_attached_confirm: {nested: true},
+          },
+        }),
+      });
+      assert.equal(badCheckbox.status, 400);
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }

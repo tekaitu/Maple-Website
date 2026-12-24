@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type {ServerConfig} from '../config/env.ts';
-import type {MapleDatabase} from '../db/client.ts';
+import type {MapleDatabase, SqlParam} from '../db/client.ts';
 import {
   cleanupUserReferencesBeforeDelete,
   ensureMinecraftEntitlementRow,
@@ -20,7 +20,12 @@ import {
   revokeAdminGrantsForMinecraftUuid,
 } from './entitlementsRepo.ts';
 import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
-import {generateNextTicketNumber} from './supportRepo.ts';
+import {
+  buildStaffTicketScopeWhere,
+  canStaffAccessTicket,
+  generateNextTicketNumber,
+} from './supportRepo.ts';
+import type {ResolvedSupportStaffContext} from './supportRbac.ts';
 import {
   buildMapleIconPresentation,
   resolveIdentityPresentationsBatch,
@@ -2144,15 +2149,29 @@ export async function listSupportTicketsForUser(
 export async function listSupportTicketsForStaff(
   db: MapleDatabase,
   filters: {status?: string; search?: string},
+  staff?: ResolvedSupportStaffContext,
 ): Promise<SupportTicketRecord[]> {
-  const rows = await db.queryAll<SupportTicketRow>(
-    `SELECT * FROM support_tickets ORDER BY created_at DESC LIMIT 250`,
+  const scope = staff ? buildStaffTicketScopeWhere(staff) : {blocked: false, whereSql: '', params: [] as SqlParam[]};
+  if (scope.blocked) return [];
+  const rows = await db.queryAll<
+    SupportTicketRow & {assigned_agent_id?: string | null; assigned_team_id?: string | null}
+  >(
+    scope.whereSql
+      ? `SELECT * FROM support_tickets WHERE ${scope.whereSql} ORDER BY created_at DESC LIMIT 250`
+      : `SELECT * FROM support_tickets ORDER BY created_at DESC LIMIT 250`,
+    scope.params,
   );
   const search = filters.search?.trim().toLowerCase() ?? '';
   const statusFilter = filters.status && filters.status !== 'all' ? filters.status : null;
 
   return rows
     .filter((r) => {
+      if (staff && !canStaffAccessTicket(staff, {
+        assigned_agent_id: r.assigned_agent_id ?? null,
+        assigned_team_id: r.assigned_team_id ?? null,
+      })) {
+        return false;
+      }
       if (statusFilter && normalizeTicketStatus(r.status) !== statusFilter) return false;
       if (!search) return true;
       return (

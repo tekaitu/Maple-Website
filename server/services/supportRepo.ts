@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type {MapleDatabase, SqlExecutor} from '../db/client.ts';
+import type {MapleDatabase, SqlExecutor, SqlParam} from '../db/client.ts';
 import type {ServerConfig} from '../config/env.ts';
 import {getAccountViewByUserId} from './accountRepo.ts';
 import {
@@ -91,6 +91,42 @@ function parseJson<T>(raw: unknown, fallback: T): T {
 
 function toBool(v: unknown): boolean {
   return v === true || v === 1 || v === '1';
+}
+
+const FORBIDDEN_FIELD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+export function buildStaffTicketScopeWhere(
+  staff: ResolvedSupportStaffContext,
+  tableAlias = '',
+): {blocked: boolean; whereSql: string; params: SqlParam[]} {
+  if (!staff.isSupportStaff) {
+    return {blocked: true, whereSql: '1 = 0', params: []};
+  }
+  if (hasSupportPermission(staff, 'tickets.view_all')) {
+    return {blocked: false, whereSql: '', params: []};
+  }
+  if (!hasSupportPermission(staff, 'tickets.view_team')) {
+    return {blocked: true, whereSql: '1 = 0', params: []};
+  }
+  const pfx = tableAlias ? `${tableAlias}.` : '';
+  if (staff.teamId) {
+    return {
+      blocked: false,
+      whereSql: `(${pfx}assigned_agent_id = $1 OR ${pfx}assigned_team_id IS NULL OR ${pfx}assigned_team_id = $2)`,
+      params: [staff.userId, staff.teamId],
+    };
+  }
+  return {
+    blocked: false,
+    whereSql: `(${pfx}assigned_agent_id = $1 OR ${pfx}assigned_team_id IS NULL)`,
+    params: [staff.userId],
+  };
 }
 
 async function resolveSupportTeamLabel(
@@ -536,7 +572,7 @@ export async function saveValidatedAttachment(
 export async function getAttachmentForDownload(
   db: MapleDatabase,
   attachmentId: string,
-  requester: {userId: string; isStaff: boolean} | null,
+  requester: {userId: string; isStaff: boolean; staff?: ResolvedSupportStaffContext | null} | null,
 ): Promise<
   | {ok: true; safeFilename: string; mimeType: string; content: Buffer}
   | {ok: false; status: number; error: string}
@@ -561,7 +597,13 @@ export async function getAttachmentForDownload(
       `SELECT status FROM support_kb_articles WHERE id = $1`,
       [row.article_id],
     );
-    if (art?.status === 'published' || requester?.isStaff) {
+    const canReadDraft = Boolean(
+      requester?.isStaff &&
+        (!requester.staff ||
+          requester.staff.isAdminPanelEligible ||
+          hasSupportPermission(requester.staff, 'kb.manage')),
+    );
+    if (art?.status === 'published' || canReadDraft) {
       return {
         ok: true,
         safeFilename: row.safe_filename,
@@ -576,16 +618,34 @@ export async function getAttachmentForDownload(
     return {ok: false, status: 401, error: 'Authentication required.'};
   }
 
-  if (!requester.isStaff) {
-    if (row.ticket_id) {
-      const ticket = await db.queryOne<{user_id: string | null}>(
-        `SELECT user_id FROM support_tickets WHERE id = $1`,
-        [row.ticket_id],
-      );
-      if (!ticket || ticket.user_id !== requester.userId) {
+  if (row.ticket_id) {
+    const ticket = await db.queryOne<{
+      user_id: string | null;
+      assigned_team_id: string | null;
+      assigned_agent_id: string | null;
+    }>(
+      `SELECT user_id, assigned_team_id, assigned_agent_id FROM support_tickets WHERE id = $1`,
+      [row.ticket_id],
+    );
+    if (!ticket) {
+      return {ok: false, status: 404, error: 'Attachment not found.'};
+    }
+    if (requester.isStaff && requester.staff) {
+      if (!canStaffAccessTicket(requester.staff, ticket)) {
         return {ok: false, status: 403, error: 'You do not have access to this attachment.'};
       }
-    } else if (row.uploader_user_id !== requester.userId) {
+    } else if (!requester.isStaff) {
+      if (ticket.user_id !== requester.userId) {
+        return {ok: false, status: 403, error: 'You do not have access to this attachment.'};
+      }
+    }
+  } else {
+    const isUploader = row.uploader_user_id === requester.userId;
+    const canViewAll = Boolean(
+      requester.isStaff &&
+        (!requester.staff || hasSupportPermission(requester.staff, 'tickets.view_all')),
+    );
+    if (!isUploader && !canViewAll) {
       return {ok: false, status: 403, error: 'You do not have access to this attachment.'};
     }
   }
@@ -1118,8 +1178,12 @@ export async function createFullSupportTicket(
     `SELECT id, slug, name, default_team_id FROM support_categories WHERE (id = $1 OR slug = $1) AND is_active = 1`,
     [input.categoryIdOrSlug],
   );
+  if (!catRow) {
+    return {ok: false, status: 400, error: 'Selected support category is invalid or inactive.'};
+  }
 
-  const subRow = input.subcategoryId
+  const trimmedSubcategoryId = typeof input.subcategoryId === 'string' ? input.subcategoryId.trim() : '';
+  const subRow = trimmedSubcategoryId
     ? await db.queryOne<{
         id: string;
         category_id: string;
@@ -1129,18 +1193,25 @@ export async function createFullSupportTicket(
         default_team_id: string | null;
         required_fields_json: string;
       }>(
-        `SELECT * FROM support_subcategories WHERE (id = $1 OR slug = $1) AND is_active = 1`,
-        [input.subcategoryId],
+        `SELECT * FROM support_subcategories WHERE (id = $1 OR slug = $1) AND category_id = $2 AND is_active = 1`,
+        [trimmedSubcategoryId, catRow.id],
       )
     : null;
+  if (trimmedSubcategoryId && !subRow) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Selected issue type (subcategory) does not belong to the chosen category.',
+    };
+  }
 
-  const categoryName = catRow?.name ?? input.categoryIdOrSlug;
-  const categorySlug = catRow?.slug ?? input.categoryIdOrSlug.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-  const assignedTeamId = subRow?.default_team_id ?? catRow?.default_team_id ?? 'team_general';
+  const categoryName = catRow.name;
+  const categorySlug = catRow.slug;
+  const assignedTeamId = subRow?.default_team_id ?? catRow.default_team_id ?? 'team_general';
   // Customer priority selection is disabled; derive solely from subcategory default / automations
   const priority = normalizePriority(subRow?.default_priority);
 
-  // Validate required & custom dynamic fields for selected category/subcategory
+  // Validate required & custom dynamic fields strictly for selected category/subcategory
   const customFieldRows = await db.queryAll<{
     field_key: string;
     label: string;
@@ -1158,7 +1229,7 @@ export async function createFullSupportTicket(
 
   const isFieldApplicable = (cf: (typeof customFieldRows)[number]) => {
     if (cf.subcategory_id && subRow) return cf.subcategory_id === subRow.id;
-    if (cf.category_id && catRow && !cf.subcategory_id) return cf.category_id === catRow.id;
+    if (cf.category_id && !cf.subcategory_id) return cf.category_id === catRow.id;
     return !cf.category_id && !cf.subcategory_id;
   };
 
@@ -1173,19 +1244,43 @@ export async function createFullSupportTicket(
   }
 
   const dynamicFields: Record<string, string> = {};
-  if (input.dynamicFields && typeof input.dynamicFields === 'object') {
-    for (const [k, v] of Object.entries(input.dynamicFields)) {
+  if (input.dynamicFields !== undefined) {
+    if (!isPlainRecord(input.dynamicFields)) {
+      return {ok: false, status: 400, error: 'Dynamic form fields must be a JSON object.'};
+    }
+    for (const [rawKey, v] of Object.entries(input.dynamicFields)) {
+      if (FORBIDDEN_FIELD_KEYS.has(rawKey)) {
+        return {ok: false, status: 400, error: 'Invalid form field key submitted.'};
+      }
+      const meta = fieldByKey.get(rawKey);
+      if (!meta) {
+        return {
+          ok: false,
+          status: 400,
+          error: `Field "${rawKey}" is not valid for the selected category.`,
+        };
+      }
       if (v === undefined || v === null) continue;
-      const meta = fieldByKey.get(k);
-      if (meta?.field_type === 'checkbox') {
-        if (v === true || String(v).trim().toLowerCase() === 'true' || String(v).trim().toLowerCase() === 'yes') {
-          dynamicFields[k] = 'true';
+      if (meta.field_type === 'checkbox') {
+        if (
+          v === true ||
+          (typeof v === 'string' && ['true', 'yes'].includes(v.trim().toLowerCase()))
+        ) {
+          dynamicFields[rawKey] = 'true';
+        } else if (
+          v !== false &&
+          !(typeof v === 'string' && ['', 'false', 'no'].includes(v.trim().toLowerCase()))
+        ) {
+          return {ok: false, status: 400, error: `Invalid value for checkbox "${meta.label}".`};
         }
         continue;
       }
+      if (typeof v !== 'string' && typeof v !== 'number' && typeof v !== 'boolean') {
+        return {ok: false, status: 400, error: `Invalid value for "${meta.label}".`};
+      }
       const strVal = String(v).trim();
       if (strVal) {
-        dynamicFields[k] = strVal.slice(0, 8000);
+        dynamicFields[rawKey] = strVal.slice(0, 8000);
       }
     }
   }
@@ -1623,28 +1718,36 @@ export async function getTicketDetailForViewer(
     const otherId = lnk.source_ticket_id === row.id ? lnk.target_ticket_id : lnk.source_ticket_id;
     const other = await db.queryOne<{
       id: string;
+      user_id: string | null;
+      assigned_team_id: string | null;
+      assigned_agent_id: string | null;
       ticket_code: string | null;
       subject: string;
       workflow_status: string | null;
-    }>(`SELECT id, ticket_code, subject, workflow_status FROM support_tickets WHERE id = $1`, [otherId]);
-    if (other) {
-      const code = other.ticket_code ?? other.id;
-      linkedTickets.push({
-        id: other.id,
-        ticketCode: code,
-        subject: other.subject,
-        workflowStatus: normalizeWorkflowStatus(other.workflow_status),
-        linkType: lnk.link_type,
-      });
-      links.push({
-        id: lnk.id,
-        targetTicketId: other.id,
-        targetTicketCode: code,
-        targetSubject: other.subject,
-        linkType: lnk.link_type,
-        createdAtIso: lnk.created_at,
-      });
-    }
+    }>(
+      `SELECT id, user_id, assigned_team_id, assigned_agent_id, ticket_code, subject, workflow_status
+       FROM support_tickets WHERE id = $1`,
+      [otherId],
+    );
+    if (!other) continue;
+    if (viewer.viewerType === 'customer' && other.user_id !== viewer.userId) continue;
+    if (viewer.viewerType === 'agent' && !canStaffAccessTicket(viewer.staff, other)) continue;
+    const code = other.ticket_code ?? other.id;
+    linkedTickets.push({
+      id: other.id,
+      ticketCode: code,
+      subject: other.subject,
+      workflowStatus: normalizeWorkflowStatus(other.workflow_status),
+      linkType: lnk.link_type,
+    });
+    links.push({
+      id: lnk.id,
+      targetTicketId: other.id,
+      targetTicketCode: code,
+      targetSubject: other.subject,
+      linkType: lnk.link_type,
+      createdAtIso: lnk.created_at,
+    });
   }
 
   const workflowStatus = normalizeWorkflowStatus(row.workflow_status ?? row.status);
@@ -1731,11 +1834,49 @@ export async function getTicketDetailForViewer(
   };
 
   if (viewer.viewerType === 'customer') {
-    return baseTicket;
+    const safeMergedIntoTicketId =
+      row.merged_into_ticket_id &&
+      linkedTickets.some((lt) => lt.id === row.merged_into_ticket_id)
+        ? row.merged_into_ticket_id
+        : null;
+    const safeActivities = baseTicket.activities.map((a) => {
+      if (a.activityType === 'ticket_merged' && !safeMergedIntoTicketId) {
+        return {...a, summary: 'Merged by support'};
+      }
+      return a;
+    });
+    return {
+      ...baseTicket,
+      activities: safeActivities,
+      assignedTeamId: null,
+      assignedAgentId: null,
+      mergedIntoTicketId: safeMergedIntoTicketId,
+      inactivityReminderStage: 0,
+      solvedByMode: null,
+    };
   }
+
+  const visibleCodes = new Set(linkedTickets.flatMap((lt) => [lt.ticketCode, lt.id]));
+  const safeAgentMergedInto =
+    row.merged_into_ticket_id && visibleCodes.has(row.merged_into_ticket_id)
+      ? row.merged_into_ticket_id
+      : null;
+  const safeAgentActivities = baseTicket.activities.map((a) => {
+    if (
+      (a.activityType === 'ticket_merged' ||
+        a.activityType === 'ticket_merged_in' ||
+        a.activityType === 'ticket_linked') &&
+      !Array.from(visibleCodes).some((code) => a.summary.includes(code))
+    ) {
+      return {...a, summary: 'Ticket linked with a restricted request'};
+    }
+    return a;
+  });
 
   return {
     ...baseTicket,
+    activities: safeAgentActivities,
+    mergedIntoTicketId: safeAgentMergedInto,
     tags: parseJson<string[]>(row.tags_json, []),
     escalated: toBool(row.escalated),
     escalatedAtIso: row.escalated_at,
@@ -2111,8 +2252,15 @@ export async function listTicketsForAgentWorkspace(
     tag?: string;
   },
 ) {
+  const scope = buildStaffTicketScopeWhere(staff);
+  if (scope.blocked) {
+    return [];
+  }
   const rows = await db.queryAll<TicketRow>(
-    `SELECT * FROM support_tickets ORDER BY updated_at DESC LIMIT 400`,
+    scope.whereSql
+      ? `SELECT * FROM support_tickets WHERE ${scope.whereSql} ORDER BY updated_at DESC LIMIT 400`
+      : `SELECT * FROM support_tickets ORDER BY updated_at DESC LIMIT 400`,
+    scope.params,
   );
   const [teams, users] = await Promise.all([
     db.queryAll<{id: string; name: string}>(`SELECT id, name FROM support_teams`),
@@ -2245,12 +2393,17 @@ export async function postAgentMessage(
     const attRow = await db.queryOne<{
       id: string;
       uploader_user_id: string | null;
+      ticket_id: string | null;
       original_name: string;
       mime_type: string;
       extension: string;
       size_bytes: number;
     }>(`SELECT * FROM support_attachments WHERE id = $1`, [attId]);
-    if (attRow && attRow.uploader_user_id === input.staff.userId) {
+    if (
+      attRow &&
+      attRow.uploader_user_id === input.staff.userId &&
+      (!attRow.ticket_id || attRow.ticket_id === row.id)
+    ) {
       verifiedAttachments.push({
         id: attRow.id,
         originalName: attRow.original_name,
@@ -2703,12 +2856,13 @@ export async function linkOrMergeTickets(
          WHERE id = $3`,
         [target.id, nowIso, source.id],
       );
+      const sameOwner = Boolean(source.user_id && target.user_id && source.user_id === target.user_id);
       await appendTicketActivity(tx, {
         ticketId: source.id,
         actorUserId: input.staff.userId,
         actorName: stripLeadingAt(input.staff.handle),
         activityType: 'ticket_merged',
-        visibility: 'public',
+        visibility: sameOwner ? 'public' : 'internal',
         summary: `Merged into ${target.ticket_code ?? target.id}`,
         createdAtIso: nowIso,
       });
@@ -2741,18 +2895,36 @@ export async function linkOrMergeTickets(
 // Customer Profiles, Agents, Teams & Analytics (Real DB Queries)
 // ============================================================================
 
-export async function getCustomerProfileForAgent(db: MapleDatabase, customerUserId: string) {
+export async function getCustomerProfileForAgent(
+  db: MapleDatabase,
+  customerUserId: string,
+  staff?: ResolvedSupportStaffContext,
+) {
   const account = await getAccountViewByUserId(db, customerUserId);
   if (!account) return null;
 
   const verifiedMcUuid =
     account.linkedMinecraft?.ownershipVerifiedViaMicrosoft ? account.linkedMinecraft.minecraftUuid : null;
 
-  const [tickets, notes, tagRow, csatRows, purchases, uuidCosmetics, legacyCosmetics] = await Promise.all([
-    db.queryAll<TicketRow>(
-      `SELECT * FROM support_tickets WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`,
-      [customerUserId],
-    ),
+  const scope = staff ? buildStaffTicketScopeWhere(staff) : {blocked: false, whereSql: '', params: [] as SqlParam[]};
+  const ticketParams: SqlParam[] = [customerUserId, ...scope.params];
+  // Re-index safely for positional params ($1 = customerUserId)
+  const safeTicketWhere =
+    scope.whereSql && scope.params.length === 2
+      ? `(assigned_agent_id = $2 OR assigned_team_id IS NULL OR assigned_team_id = $3)`
+      : scope.whereSql && scope.params.length === 1
+        ? `(assigned_agent_id = $2 OR assigned_team_id IS NULL)`
+        : '';
+
+  const [ticketsRaw, notes, tagRow, csatRows, purchases, uuidCosmetics, legacyCosmetics] = await Promise.all([
+    scope.blocked
+      ? Promise.resolve([] as TicketRow[])
+      : db.queryAll<TicketRow>(
+          safeTicketWhere
+            ? `SELECT * FROM support_tickets WHERE user_id = $1 AND ${safeTicketWhere} ORDER BY created_at DESC LIMIT 50`
+            : `SELECT * FROM support_tickets WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`,
+          ticketParams,
+        ),
     db.queryAll<{
       id: string;
       author_handle: string;
@@ -2840,6 +3012,13 @@ export async function getCustomerProfileForAgent(db: MapleDatabase, customerUser
     return true;
   });
 
+  const tickets = staff ? ticketsRaw.filter((t) => canStaffAccessTicket(staff, t)) : ticketsRaw;
+  const visibleTicketIds = new Set(tickets.map((t) => t.id));
+  const scopedCsatRows =
+    staff && !hasSupportPermission(staff, 'tickets.view_all')
+      ? csatRows.filter((c) => visibleTicketIds.has(c.ticket_id))
+      : csatRows;
+
   const mappedTickets = tickets.map((t) => ({
     id: t.id,
     ticketCode: t.ticket_code ?? t.id,
@@ -2879,7 +3058,7 @@ export async function getCustomerProfileForAgent(db: MapleDatabase, customerUser
     })),
     tickets: mappedTickets,
     pastTickets: mappedTickets,
-    csatHistory: csatRows.map((c) => ({
+    csatHistory: scopedCsatRows.map((c) => ({
       id: c.id,
       ticketId: c.ticket_id,
       ticketCode: c.ticket_code ?? c.ticket_id,
@@ -3130,9 +3309,18 @@ export async function getSupportAnalytics(
     teamId?: string;
     categorySlug?: string;
   } = {},
+  staff?: ResolvedSupportStaffContext,
 ) {
-  const [ticketRows, csatRows, teams, users, emailLogs] = await Promise.all([
-    db.queryAll<TicketRow>(`SELECT * FROM support_tickets ORDER BY created_at DESC`),
+  const scope = staff ? buildStaffTicketScopeWhere(staff) : {blocked: false, whereSql: '', params: [] as SqlParam[]};
+  const [ticketRowsRaw, csatRows, teams, users, emailLogs] = await Promise.all([
+    scope.blocked
+      ? Promise.resolve([] as TicketRow[])
+      : db.queryAll<TicketRow>(
+          scope.whereSql
+            ? `SELECT * FROM support_tickets WHERE ${scope.whereSql} ORDER BY created_at DESC`
+            : `SELECT * FROM support_tickets ORDER BY created_at DESC`,
+          scope.params,
+        ),
     db.queryAll<{
       ticket_id: string;
       agent_user_id: string | null;
@@ -3148,6 +3336,8 @@ export async function getSupportAnalytics(
 
   const fromMs = filters.fromIso ? Date.parse(filters.fromIso) : null;
   const toMs = filters.toIso ? Date.parse(filters.toIso) : null;
+
+  const ticketRows = staff ? ticketRowsRaw.filter((t) => canStaffAccessTicket(staff, t)) : ticketRowsRaw;
 
   const filtered = ticketRows.filter((t) => {
     const createdMs = Date.parse(t.created_at);

@@ -1031,14 +1031,19 @@ export async function upsertCustomField(
   if (cleanLabel.length < 1 || cleanLabel.length > 80) {
     return {ok: false as const, status: 400, error: 'Field label must be between 1 and 80 characters.'};
   }
-  const key = input.fieldKey
-    .trim()
-    .toLowerCase()
+  const rawKey = input.fieldKey.trim().toLowerCase();
+  if (rawKey === '__proto__' || rawKey === 'constructor' || rawKey === 'prototype') {
+    return {ok: false as const, status: 400, error: 'Field key uses a reserved name.'};
+  }
+  const key = rawKey
     .replace(/[^a-z0-9_]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .slice(0, 64);
   if (key.length < 2) {
     return {ok: false as const, status: 400, error: 'Field key must contain at least 2 letters or numbers.'};
+  }
+  if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+    return {ok: false as const, status: 400, error: 'Field key uses a reserved name.'};
   }
 
   const nowIso = new Date().toISOString();
@@ -1094,6 +1099,9 @@ export async function upsertCustomField(
     );
     if (!subExists) {
       return {ok: false as const, status: 400, error: 'Selected subcategory does not exist.'};
+    }
+    if (categoryId && subExists.category_id !== categoryId) {
+      return {ok: false as const, status: 400, error: 'Selected subcategory does not belong to the selected category.'};
     }
   }
 

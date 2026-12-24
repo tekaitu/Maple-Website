@@ -216,6 +216,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
         ticket?: SupportTicketDetailDto;
         customerProfile?: SupportCustomerProfileDto | null;
       }>(`/api/v1/support/agent/tickets/${encodeURIComponent(toTicketParam(ticketCode))}`);
+      if (selectedCodeRef.current !== ticketCode) return;
       if (res.ok && res.data.ticket) {
         setSelectedTicket(res.data.ticket);
         setCustomerProfile(res.data.customerProfile ?? null);
@@ -226,13 +227,37 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
         setError(res.data.error ?? `Unable to open ticket ${ticketCode}.`);
       }
     } catch {
+      if (selectedCodeRef.current !== ticketCode) return;
       setSelectedTicket(null);
       setCustomerProfile(null);
       setError(`Network error while opening ticket ${ticketCode}.`);
     } finally {
-      setLoadingDetail(false);
+      if (selectedCodeRef.current === ticketCode) {
+        setLoadingDetail(false);
+      }
     }
   }, []);
+
+  useEffect(() => {
+    setTickets([]);
+    setSelectedCode(null);
+    setSelectedTicket(null);
+    setCustomerProfile(null);
+    setCustomers([]);
+    setAnalytics(null);
+    setViewCounts({});
+    setComposerBody('');
+    setComposerAttachments([]);
+    setSelectedCannedId('');
+    setVisibility('public');
+    setNewTag('');
+    setLinkTargetCode('');
+    setNewCustomerNote('');
+    setNewCustomerTag('');
+    setEscalationReasonInput('');
+    setNotice(null);
+    setError(null);
+  }, [account?.id]);
 
   useEffect(() => {
     if (!supportAccess.isSupportStaff) return;
@@ -245,6 +270,17 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
   }, [supportAccess.isSupportStaff, loadTicketQueue]);
 
   useEffect(() => {
+    setComposerBody('');
+    setComposerAttachments([]);
+    setSelectedCannedId('');
+    setVisibility('public');
+    setNewTag('');
+    setLinkTargetCode('');
+    setNewCustomerNote('');
+    setNewCustomerTag('');
+    setEscalationReasonInput('');
+    setSelectedTicket(null);
+    setCustomerProfile(null);
     if (!supportAccess.isSupportStaff || !selectedCode) return;
     void loadTicketDetail(selectedCode);
   }, [supportAccess.isSupportStaff, selectedCode, loadTicketDetail]);
@@ -1350,6 +1386,34 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
               <div className="space-y-4 xl:col-span-3">
                 {selectedTicket && (
                   <>
+                    {(() => {
+                      const entries = Object.entries(selectedTicket.dynamicFields ?? {}).filter(
+                        ([, val]) => val !== '' && val !== null && val !== undefined,
+                      );
+                      if (entries.length === 0) return null;
+                      const labelByKey = new Map(
+                        (config?.customFields ?? []).map((f) => [f.fieldKey, f.label]),
+                      );
+                      return (
+                        <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-4 dark:border-[#302A27] dark:bg-[#19191D]">
+                          <h3 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                            Submitted Fields
+                          </h3>
+                          <dl className="mt-3 space-y-2 text-xs">
+                            {entries.map(([key, val]) => (
+                              <div key={key}>
+                                <dt className="font-mono text-[10px] text-slate-500 uppercase dark:text-[#A5A09B]">
+                                  {labelByKey.get(key) ?? key.replaceAll('_', ' ')}
+                                </dt>
+                                <dd className="mt-0.5 break-words text-slate-900 dark:text-[#F5F3F1]">
+                                  {typeof val === 'boolean' ? (val ? 'Yes' : 'No') : String(val)}
+                                </dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </div>
+                      );
+                    })()}
                     <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-4 dark:border-[#302A27] dark:bg-[#19191D]">
                       <h3 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
                         Customer Profile

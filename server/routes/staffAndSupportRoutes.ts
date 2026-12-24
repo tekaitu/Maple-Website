@@ -10,6 +10,11 @@ import {
   type MapleUserRole,
 } from '../services/accountRepo.ts';
 import {
+  hasSupportPermission,
+  resolveSupportStaffContext,
+} from '../services/supportRbac.ts';
+import {canStaffAccessTicket} from '../services/supportRepo.ts';
+import {
   archiveBadgeCatalogItem,
   getBadgeImageAsset,
   grantBadgeToPlayer,
@@ -867,10 +872,19 @@ export function registerStaffAndSupportRoutes(
     requireStaff,
     async (req: AuthedRequest, res: Response) => {
       try {
-        const tickets = await listSupportTicketsForStaff(db, {
-          status: typeof req.query.status === 'string' ? req.query.status : undefined,
-          search: typeof req.query.search === 'string' ? req.query.search : undefined,
-        });
+        const supportStaff = await resolveSupportStaffContext(db, req.mapleSession!.account);
+        if (!supportStaff.isSupportStaff) {
+          res.status(403).json({error: 'Support staff access required.'});
+          return;
+        }
+        const tickets = await listSupportTicketsForStaff(
+          db,
+          {
+            status: typeof req.query.status === 'string' ? req.query.status : undefined,
+            search: typeof req.query.search === 'string' ? req.query.search : undefined,
+          },
+          supportStaff,
+        );
         res.json({tickets});
       } catch (error) {
         console.error('Staff support list error:', error);
@@ -886,6 +900,25 @@ export function registerStaffAndSupportRoutes(
     requireStaff,
     async (req: AuthedRequest, res: Response) => {
       try {
+        const supportStaff = await resolveSupportStaffContext(db, req.mapleSession!.account);
+        if (!supportStaff.isSupportStaff) {
+          res.status(403).json({error: 'Support staff access required.'});
+          return;
+        }
+        const ticketId = paramStr(req.params.ticketId);
+        const scopeRow = await db.queryOne<{
+          id: string;
+          assigned_agent_id: string | null;
+          assigned_team_id: string | null;
+        }>(
+          `SELECT id, assigned_agent_id, assigned_team_id FROM support_tickets WHERE id = $1`,
+          [ticketId],
+        );
+        if (!scopeRow || !canStaffAccessTicket(supportStaff, scopeRow)) {
+          res.status(404).json({error: 'Support ticket not found.'});
+          return;
+        }
+
         const body = (req.body ?? {}) as {status?: unknown; staffReplyNote?: unknown};
         const allowedStatuses: SupportTicketStatus[] = ['open', 'in_progress', 'resolved', 'closed'];
         const status =
@@ -894,7 +927,7 @@ export function registerStaffAndSupportRoutes(
             ? (body.status as SupportTicketStatus)
             : undefined;
         const result = await updateSupportTicketByStaff(db, {
-          ticketId: paramStr(req.params.ticketId),
+          ticketId,
           status,
           staffReplyNote:
             body.staffReplyNote === null || typeof body.staffReplyNote === 'string'
@@ -921,6 +954,12 @@ export function registerStaffAndSupportRoutes(
     requireStaff,
     async (req: AuthedRequest, res: Response) => {
       try {
+        const supportStaff = await resolveSupportStaffContext(db, req.mapleSession!.account);
+        if (!supportStaff.isSupportStaff || !hasSupportPermission(supportStaff, 'tickets.reply_public')) {
+          res.status(403).json({error: 'You do not have permission to send public replies.'});
+          return;
+        }
+
         const body = (req.body ?? {}) as {message?: unknown; status?: unknown};
         const replyMessage = typeof body.message === 'string' ? body.message.trim() : '';
         if (replyMessage.length < 2 || replyMessage.length > 3000) {
@@ -928,7 +967,21 @@ export function registerStaffAndSupportRoutes(
           return;
         }
 
-        const ticket = await getSupportTicketById(db, paramStr(req.params.ticketId));
+        const ticketId = paramStr(req.params.ticketId);
+        const scopeRow = await db.queryOne<{
+          id: string;
+          assigned_agent_id: string | null;
+          assigned_team_id: string | null;
+        }>(
+          `SELECT id, assigned_agent_id, assigned_team_id FROM support_tickets WHERE id = $1`,
+          [ticketId],
+        );
+        if (!scopeRow || !canStaffAccessTicket(supportStaff, scopeRow)) {
+          res.status(404).json({error: 'Support ticket not found.'});
+          return;
+        }
+
+        const ticket = await getSupportTicketById(db, ticketId);
         if (!ticket) {
           res.status(404).json({error: 'Support ticket not found.'});
           return;

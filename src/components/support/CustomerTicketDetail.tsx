@@ -11,7 +11,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import {FormEvent, useCallback, useEffect, useState} from 'react';
+import {FormEvent, useCallback, useEffect, useRef, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
 import {getSupportAccountSignInUrl} from '../../lib/surface';
 import type {SupportAttachmentDto, SupportTicketDetailDto} from '../../types/support';
@@ -31,6 +31,7 @@ export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
   const [ticket, setTicket] = useState<SupportTicketDetailDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
   const [replyBody, setReplyBody] = useState('');
   const [replyAttachments, setReplyAttachments] = useState<SupportAttachmentDto[]>([]);
@@ -48,11 +49,13 @@ export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
   const [csatNotice, setCsatNotice] = useState<string | null>(null);
 
   const loadTicket = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     const res = await mapleApiRequest<{ticket?: SupportTicketDetailDto}>(
       `/api/v1/support/requests/${encodeURIComponent(ticketId.replace(/^#/, ''))}`,
     );
+    if (seq !== requestSeqRef.current) return;
     if (!res.ok || !res.data.ticket) {
       setError(res.data.error ?? 'Support ticket not found.');
       setTicket(null);
@@ -63,12 +66,20 @@ export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
   }, [ticketId]);
 
   useEffect(() => {
+    requestSeqRef.current += 1;
+    setTicket(null);
+    setError(null);
+    setReplyBody('');
+    setReplyAttachments([]);
+    setCsatNotice(null);
+    setCsatFeedback('');
+    setCsatSuggestions('');
     if (account) {
       void loadTicket();
     } else {
       setLoading(false);
     }
-  }, [account, loadTicket]);
+  }, [account?.id, ticketId, loadTicket]);
 
   if (isLoadingAuth || loading) {
     return (
