@@ -127,7 +127,7 @@ export function CustomerRequestsList() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search ticket ID or subject…"
-            className="w-full rounded-xl border border-slate-900/12 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:focus:border-[#E47735]"
+            className="w-full rounded-xl border border-slate-900/12 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:focus:border-[#E47735]"
           />
         </div>
       </div>

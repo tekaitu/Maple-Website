@@ -110,7 +110,7 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search articles, crash codes, Maple+ billing, or Minecraft linking…"
               aria-label="Search support articles"
-              className="w-full rounded-xl border border-slate-900/12 bg-slate-50 py-3.5 pr-4 pl-11 text-sm text-slate-950 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:placeholder:text-[#A5A09B] dark:focus:border-[#E47735]"
+              className="w-full rounded-xl border border-slate-900/12 bg-slate-50 py-3.5 pr-4 pl-11 text-sm text-slate-950 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:placeholder:text-[#A5A09B] dark:focus:border-[#E47735]"
             />
           </div>
 

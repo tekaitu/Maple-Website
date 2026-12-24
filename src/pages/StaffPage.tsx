@@ -3725,7 +3725,7 @@ export function StaffPage() {
                   value={clearReasonInput}
                   onChange={(e) => setClearReasonInput(e.target.value)}
                   placeholder="e.g. Chargeback reversal or moderation reset"
-                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                 />
               </div>
 
@@ -3826,7 +3826,7 @@ export function StaffPage() {
                   value={deleteReasonInput}
                   onChange={(e) => setDeleteReasonInput(e.target.value)}
                   placeholder="e.g. User GDPR request or duplicate account"
-                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                 />
               </div>
 
@@ -3844,7 +3844,7 @@ export function StaffPage() {
                   value={deleteConfirmInput}
                   onChange={(e) => setDeleteConfirmInput(e.target.value)}
                   placeholder="DELETE"
-                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 focus:border-red-500 focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 focus:border-red-500 focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                 />
               </div>
 

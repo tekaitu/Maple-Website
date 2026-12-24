@@ -401,7 +401,7 @@ export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
                 value={replyBody}
                 onChange={(e) => setReplyBody(e.target.value)}
                 placeholder="Write your reply to Maple Support…"
-                className="w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:focus:border-[#E47735]"
+                className="w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:focus:border-[#E47735]"
               />
 
               {replyAttachments.length > 0 && (
