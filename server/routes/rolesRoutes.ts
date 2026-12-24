@@ -2,15 +2,20 @@ import type {Express, NextFunction, Request, Response} from 'express';
 import {
   computeDiscordRoleStats,
   isValidDiscordSnowflake,
+  validateDiscordMemberRoleAssignmentInput,
   validateDiscordRoleMappingInput,
 } from '../../shared/discordRoles.ts';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
 import {isStaffRole} from '../services/accountRepo.ts';
 import {
+  assignMapleRoleForDiscordMember,
   deleteImportedDiscordRole,
   importDiscordGuildRoles,
   listImportedDiscordRoles,
+  lookupDiscordMemberById,
+  removeMaplePanelRoleForDiscordMember,
+  searchDiscordMembers,
   updateImportedDiscordRoleMapping,
 } from '../services/discordRolesRepo.ts';
 import {
@@ -347,7 +352,13 @@ export function registerRolesRoutes(
           res.status(400).json({error: parsed.error});
           return;
         }
-        const updated = await updateImportedDiscordRoleMapping(db, roleId, parsed.value);
+        const actor = req.mapleSession!.account;
+        const updated = await updateImportedDiscordRoleMapping(db, roleId, parsed.value, {
+          userId: actor.id,
+          handle: actor.handle,
+          panelRole: actor.role,
+          isRootEmail: isRootEmail(actor.email),
+        });
         if (!updated) {
           res.status(404).json({error: 'Imported Discord role not found.'});
           return;
@@ -373,7 +384,13 @@ export function registerRolesRoutes(
           res.status(400).json({error: 'Invalid Discord role ID.'});
           return;
         }
-        const deleted = await deleteImportedDiscordRole(db, roleId);
+        const actor = req.mapleSession!.account;
+        const deleted = await deleteImportedDiscordRole(db, roleId, {
+          userId: actor.id,
+          handle: actor.handle,
+          panelRole: actor.role,
+          isRootEmail: isRootEmail(actor.email),
+        });
         if (!deleted) {
           res.status(404).json({error: 'Imported Discord role not found.'});
           return;
@@ -382,6 +399,184 @@ export function registerRolesRoutes(
       } catch (error) {
         console.error('[Maple Roles] Discord role delete error:', error);
         res.status(500).json({error: 'Unable to remove imported Discord role.'});
+      }
+    },
+  );
+
+  // Search Discord members by username or exact User ID, optionally filtered by Discord role (staff read-only)
+  app.get(
+    '/api/v1/staff/roles/discord/members/search',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const q = typeof req.query.q === 'string' ? req.query.q : '';
+        const roleId = typeof req.query.roleId === 'string' ? req.query.roleId : null;
+        const limitRaw = Number(req.query.limit);
+        const result = await searchDiscordMembers(db, config, {
+          query: q,
+          roleId,
+          limit: Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : 20,
+          fetchImpl: discordFetch,
+        });
+        if (!result.ok) {
+          if (result.retryAfterSeconds) {
+            res.setHeader('Retry-After', String(result.retryAfterSeconds));
+          }
+          res.status(result.status).json({
+            error: result.error,
+            ...(result.retryAfterSeconds ? {retryAfterSeconds: result.retryAfterSeconds} : {}),
+          });
+          return;
+        }
+        res.json({
+          ok: true,
+          query: result.query,
+          mode: result.mode,
+          roleIdFilter: result.roleIdFilter,
+          source: result.source,
+          notice: result.notice,
+          members: result.members,
+        });
+      } catch (error) {
+        console.error('[Maple Roles] Discord member search error:', error);
+        res.status(500).json({error: 'Unable to search Discord members right now.'});
+      }
+    },
+  );
+
+  // Inspect a single Discord member and their complete role hierarchy by Discord User ID (staff read-only)
+  app.get(
+    '/api/v1/staff/roles/discord/members/:discordUserId',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const discordUserId = paramStr(req.params.discordUserId).trim();
+        const result = await lookupDiscordMemberById(db, config, discordUserId, {
+          fetchImpl: discordFetch,
+        });
+        if (!result.ok) {
+          if (result.retryAfterSeconds) {
+            res.setHeader('Retry-After', String(result.retryAfterSeconds));
+          }
+          res.status(result.status).json({
+            error: result.error,
+            ...(result.retryAfterSeconds ? {retryAfterSeconds: result.retryAfterSeconds} : {}),
+          });
+          return;
+        }
+        res.json({ok: true, member: result.member});
+      } catch (error) {
+        console.error('[Maple Roles] Discord member lookup error:', error);
+        res.status(500).json({error: 'Unable to inspect Discord member right now.'});
+      }
+    },
+  );
+
+  // Explicitly assign a Maple website role (and optional verified identity role) for a linked Discord member (admin only)
+  app.post(
+    '/api/v1/staff/roles/discord/members/:discordUserId/assign-role',
+    csrfMiddleware,
+    requireSession,
+    requireAdmin,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const discordUserId = paramStr(req.params.discordUserId).trim();
+        if (!isValidDiscordSnowflake(discordUserId)) {
+          res.status(400).json({error: 'Invalid Discord User ID.'});
+          return;
+        }
+        const catalog = await listIdentityRolesCatalog(db);
+        const allowedIdentityIds = new Set(catalog.map((r) => r.id.toLowerCase()));
+        const raw = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<
+          string,
+          unknown
+        >;
+        const parsed = validateDiscordMemberRoleAssignmentInput(raw, allowedIdentityIds);
+        if (!parsed.ok) {
+          res.status(400).json({error: parsed.error});
+          return;
+        }
+        const actor = req.mapleSession!.account;
+        const result = await assignMapleRoleForDiscordMember(
+          db,
+          config,
+          {
+            userId: actor.id,
+            handle: actor.handle,
+            panelRole: actor.role,
+            isRootEmail: isRootEmail(actor.email),
+          },
+          {discordUserId, input: parsed.value},
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({
+          ok: true,
+          linkedAccount: result.linkedAccount,
+          previousPanelRole: result.previousPanelRole,
+          newPanelRole: result.newPanelRole,
+          identityRoleUpdated: result.identityRoleUpdated,
+          auditLogId: result.auditLogId,
+        });
+      } catch (error) {
+        console.error('[Maple Roles] Discord member role assignment error:', error);
+        res.status(500).json({error: 'Unable to assign Maple role for this Discord member.'});
+      }
+    },
+  );
+
+  // Remove elevated Maple website panel role (reset to player) for a linked Discord member (admin only)
+  app.delete(
+    '/api/v1/staff/roles/discord/members/:discordUserId/panel-role',
+    csrfMiddleware,
+    requireSession,
+    requireAdmin,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const discordUserId = paramStr(req.params.discordUserId).trim();
+        if (!isValidDiscordSnowflake(discordUserId)) {
+          res.status(400).json({error: 'Invalid Discord User ID.'});
+          return;
+        }
+        const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+          reason?: unknown;
+        };
+        const reason =
+          typeof body.reason === 'string' && body.reason.trim()
+            ? body.reason.trim().slice(0, 240)
+            : typeof req.query.reason === 'string' && req.query.reason.trim()
+              ? req.query.reason.trim().slice(0, 240)
+              : null;
+        const actor = req.mapleSession!.account;
+        const result = await removeMaplePanelRoleForDiscordMember(
+          db,
+          config,
+          {
+            userId: actor.id,
+            handle: actor.handle,
+            panelRole: actor.role,
+            isRootEmail: isRootEmail(actor.email),
+          },
+          {discordUserId, reason},
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({
+          ok: true,
+          linkedAccount: result.linkedAccount,
+          previousPanelRole: result.previousPanelRole,
+          newPanelRole: result.newPanelRole,
+          auditLogId: result.auditLogId,
+        });
+      } catch (error) {
+        console.error('[Maple Roles] Discord member panel role removal error:', error);
+        res.status(500).json({error: 'Unable to remove Maple staff panel role.'});
       }
     },
   );

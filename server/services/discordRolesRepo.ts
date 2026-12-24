@@ -1,15 +1,28 @@
+import crypto from 'node:crypto';
 import {
+  buildDiscordAvatarUrl,
   buildDiscordRoleIconUrl,
   discordIntColorToHex,
+  filterDiscordMembersByRole,
   isValidDiscordSnowflake,
   normalizeUnicodeEmoji,
+  parseDiscordMemberSearchQuery,
+  parseDiscordRetryAfterSeconds,
+  sortDiscordMemberRolesHierarchy,
   sortDiscordRolesHierarchy,
+  type DiscordMaplePanelRole,
+  type DiscordMemberInspectionDto,
+  type DiscordMemberLinkedAccountDto,
+  type DiscordMemberRoleAssignmentInput,
+  type DiscordMemberRoleDto,
+  type DiscordMemberSearchMode,
   type DiscordPanelPermissionRole,
   type DiscordRoleDto,
   type DiscordRoleMappingInput,
 } from '../../shared/discordRoles.ts';
 import type {ServerConfig} from '../config/env.ts';
-import type {MapleDatabase} from '../db/client.ts';
+import type {MapleDatabase, SqlExecutor} from '../db/client.ts';
+import {assignPrimaryRole} from './rolesRepo.ts';
 
 interface DiscordApiRole {
   id?: unknown;
@@ -485,41 +498,933 @@ export async function importDiscordGuildRoles(
   };
 }
 
+export interface DiscordRoleAuditActor {
+  userId: string;
+  handle: string;
+  panelRole: DiscordMaplePanelRole;
+  isRootEmail?: boolean;
+}
+
+async function writeDiscordAdminAuditLog(
+  exec: SqlExecutor,
+  params: {
+    actorUserId: string;
+    actorHandle: string;
+    targetUserId: string;
+    targetHandle: string;
+    actionType: string;
+    reason: string;
+    nowIso?: string;
+  },
+): Promise<string> {
+  const auditId = `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+  const nowIso = params.nowIso ?? new Date().toISOString();
+  await exec.execute(
+    `INSERT INTO admin_audit_logs (
+       id, actor_user_id, actor_handle, target_user_id, target_handle,
+       action_type, previous_balance, amount_removed, new_balance, reason, created_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, 0, 0, 0, $7, $8)`,
+    [
+      auditId,
+      params.actorUserId,
+      params.actorHandle.slice(0, 120),
+      params.targetUserId,
+      params.targetHandle.slice(0, 120),
+      params.actionType,
+      params.reason.slice(0, 400),
+      nowIso,
+    ],
+  );
+  return auditId;
+}
+
 export async function updateImportedDiscordRoleMapping(
   db: MapleDatabase,
   discordRoleId: string,
   input: DiscordRoleMappingInput,
+  actor?: DiscordRoleAuditActor,
 ): Promise<DiscordRoleDto | null> {
   const existing = await getImportedDiscordRoleById(db, discordRoleId);
   if (!existing) return null;
 
   const nowIso = new Date().toISOString();
-  await db.execute(
-    `UPDATE discord_imported_roles
-     SET mapped_identity_role_id = $1,
-         mapped_panel_role = $2,
-         auto_sync_enabled = $3,
-         notes = $4,
-         updated_at = $5
-     WHERE discord_role_id = $6`,
-    [
-      input.mappedIdentityRoleId,
-      input.mappedPanelRole,
-      input.autoSyncEnabled ? 1 : 0,
-      input.notes,
-      nowIso,
-      discordRoleId,
-    ],
-  );
+  await db.transaction(async (tx) => {
+    await tx.execute(
+      `UPDATE discord_imported_roles
+       SET mapped_identity_role_id = $1,
+           mapped_panel_role = $2,
+           auto_sync_enabled = $3,
+           notes = $4,
+           updated_at = $5
+       WHERE discord_role_id = $6`,
+      [
+        input.mappedIdentityRoleId,
+        input.mappedPanelRole,
+        input.autoSyncEnabled ? 1 : 0,
+        input.notes,
+        nowIso,
+        discordRoleId,
+      ],
+    );
+    if (actor) {
+      const isClearing = !input.mappedIdentityRoleId && !input.mappedPanelRole && !input.notes;
+      await writeDiscordAdminAuditLog(tx, {
+        actorUserId: actor.userId,
+        actorHandle: actor.handle,
+        targetUserId: discordRoleId,
+        targetHandle: existing.name,
+        actionType: isClearing ? 'discord_clear_role_mapping' : 'discord_map_role',
+        reason: `identity=${input.mappedIdentityRoleId ?? 'none'}, panel=${input.mappedPanelRole ?? 'none'}${input.notes ? `, notes=${input.notes}` : ''}`,
+        nowIso,
+      });
+    }
+  });
   return getImportedDiscordRoleById(db, discordRoleId);
 }
 
 export async function deleteImportedDiscordRole(
   db: MapleDatabase,
   discordRoleId: string,
+  actor?: DiscordRoleAuditActor,
 ): Promise<boolean> {
   const existing = await getImportedDiscordRoleById(db, discordRoleId);
   if (!existing) return false;
-  await db.execute(`DELETE FROM discord_imported_roles WHERE discord_role_id = $1`, [discordRoleId]);
+  await db.transaction(async (tx) => {
+    await tx.execute(`DELETE FROM discord_imported_roles WHERE discord_role_id = $1`, [
+      discordRoleId,
+    ]);
+    if (actor) {
+      await writeDiscordAdminAuditLog(tx, {
+        actorUserId: actor.userId,
+        actorHandle: actor.handle,
+        targetUserId: discordRoleId,
+        targetHandle: existing.name,
+        actionType: 'discord_delete_imported_role',
+        reason: `Removed imported Discord role "${existing.name}" (${discordRoleId})`,
+      });
+    }
+  });
   return true;
+}
+
+interface DiscordApiMemberFull {
+  user?: {
+    id?: unknown;
+    username?: unknown;
+    global_name?: unknown;
+    avatar?: unknown;
+    bot?: unknown;
+  };
+  nick?: unknown;
+  avatar?: unknown;
+  roles?: unknown;
+  joined_at?: unknown;
+}
+
+function normalizePanelRole(raw: unknown): DiscordMaplePanelRole {
+  if (raw === 'admin' || raw === 'staff' || raw === 'moderator') {
+    return raw;
+  }
+  return 'player';
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchDiscordGetWithRateLimit(
+  url: string,
+  botToken: string,
+  fetchImpl: typeof fetch,
+  options: {timeoutMs?: number; maxRetries?: number} = {},
+): Promise<Response> {
+  const timeoutMs = options.timeoutMs ?? 8000;
+  const maxRetries = options.maxRetries ?? 1;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const res = await fetchImpl(url, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bot ${botToken}`,
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+
+    if (res.status !== 429 || attempt >= maxRetries) {
+      return res;
+    }
+
+    const retrySeconds = parseDiscordRetryAfterSeconds(res.headers);
+    if (retrySeconds > 2) {
+      return res;
+    }
+    await sleep(Math.max(150, retrySeconds * 1000));
+  }
+
+  return fetchImpl(url, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bot ${botToken}`,
+    },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+}
+
+function buildMemberRolesList(
+  rawRoleIds: readonly string[],
+  guildId: string,
+  importedById: ReadonlyMap<string, DiscordRoleDto>,
+): {roles: DiscordMemberRoleDto[]; missingRoleIds: string[]} {
+  const uniqueIds = new Set<string>();
+  for (const rid of rawRoleIds) {
+    if (isValidDiscordSnowflake(rid)) {
+      uniqueIds.add(rid.trim());
+    }
+  }
+  // Discord omits @everyone from member.roles; include it if imported for completeness
+  if (isValidDiscordSnowflake(guildId) && importedById.has(guildId)) {
+    uniqueIds.add(guildId);
+  }
+
+  const roles: DiscordMemberRoleDto[] = [];
+  const missingRoleIds: string[] = [];
+
+  for (const rid of uniqueIds) {
+    const imported = importedById.get(rid);
+    if (imported) {
+      roles.push({
+        discordRoleId: imported.discordRoleId,
+        name: imported.name,
+        colorHex: imported.colorHex,
+        iconUrl: imported.iconUrl,
+        unicodeEmoji: imported.unicodeEmoji,
+        position: imported.position,
+        hoist: imported.hoist,
+        managed: imported.managed,
+        isEveryone: imported.isEveryone,
+        mappedIdentityRoleId: imported.mappedIdentityRoleId,
+        mappedPanelRole: imported.mappedPanelRole,
+        imported: true,
+      });
+    } else {
+      missingRoleIds.push(rid);
+      roles.push({
+        discordRoleId: rid,
+        name: 'Unimported Role',
+        colorHex: null,
+        iconUrl: null,
+        unicodeEmoji: null,
+        position: -1,
+        hoist: false,
+        managed: false,
+        isEveryone: rid === guildId,
+        mappedIdentityRoleId: null,
+        mappedPanelRole: null,
+        imported: false,
+      });
+    }
+  }
+
+  return {
+    roles: sortDiscordMemberRolesHierarchy(roles),
+    missingRoleIds,
+  };
+}
+
+async function loadLinkedMapleAccountsByDiscordIds(
+  db: MapleDatabase,
+  discordUserIds: readonly string[],
+): Promise<Map<string, DiscordMemberLinkedAccountDto>> {
+  const out = new Map<string, DiscordMemberLinkedAccountDto>();
+  const cleanIds = Array.from(new Set(discordUserIds.filter((id) => isValidDiscordSnowflake(id))));
+  if (cleanIds.length === 0) return out;
+
+  const placeholders = cleanIds.map((_, i) => `$${i + 1}`).join(', ');
+  const rows = await db.queryAll<{
+    discord_user_id: string;
+    user_id: string;
+    handle: string;
+    role: string;
+    minecraft_uuid: string | null;
+    current_username: string | null;
+    ownership_verified: number | boolean | null;
+    primary_role_id: string | null;
+    primary_role_name: string | null;
+  }>(
+    `SELECT ldi.discord_user_id,
+            u.id AS user_id,
+            u.handle,
+            u.role,
+            lmi.minecraft_uuid,
+            lmi.current_username,
+            lmi.ownership_verified,
+            mpr.role_id AS primary_role_id,
+            mir.name AS primary_role_name
+     FROM linked_discord_identities ldi
+     INNER JOIN maple_users u ON u.id = ldi.user_id
+     LEFT JOIN linked_minecraft_identities lmi ON lmi.user_id = u.id
+     LEFT JOIN minecraft_primary_roles mpr ON mpr.minecraft_uuid = lmi.minecraft_uuid
+     LEFT JOIN maple_identity_roles mir ON mir.id = mpr.role_id
+     WHERE ldi.discord_user_id IN (${placeholders})`,
+    cleanIds,
+  );
+
+  const mcUuids = Array.from(
+    new Set(
+      rows
+        .map((r) => (typeof r.minecraft_uuid === 'string' ? r.minecraft_uuid : null))
+        .filter((u): u is string => Boolean(u)),
+    ),
+  );
+  const secondaryByUuid = new Map<string, string[]>();
+  if (mcUuids.length > 0) {
+    const nowIso = new Date().toISOString();
+    const mcPlaceholders = mcUuids.map((_, i) => `$${i + 1}`).join(', ');
+    const secRows = await db
+      .queryAll<{minecraft_uuid: string; role_id: string}>(
+        `SELECT minecraft_uuid, role_id
+         FROM minecraft_secondary_roles
+         WHERE minecraft_uuid IN (${mcPlaceholders})
+           AND status = 'active'
+           AND (expires_at IS NULL OR expires_at > $${mcUuids.length + 1})`,
+        [...mcUuids, nowIso],
+      )
+      .catch(() => []);
+    for (const sr of secRows) {
+      const list = secondaryByUuid.get(sr.minecraft_uuid) ?? [];
+      list.push(sr.role_id);
+      secondaryByUuid.set(sr.minecraft_uuid, list);
+    }
+  }
+
+  for (const row of rows) {
+    const mcUuid = row.minecraft_uuid ?? null;
+    out.set(row.discord_user_id, {
+      userId: row.user_id,
+      handle: row.handle,
+      panelRole: normalizePanelRole(row.role),
+      minecraftUuid: mcUuid,
+      minecraftUsername: row.current_username ?? null,
+      ownershipVerified: toBool(row.ownership_verified),
+      primaryIdentityRoleId: row.primary_role_id ?? (mcUuid ? 'player' : null),
+      primaryIdentityRoleName: row.primary_role_name ?? (mcUuid ? 'Player' : null),
+      secondaryIdentityRoleIds: mcUuid ? (secondaryByUuid.get(mcUuid) ?? []) : [],
+    });
+  }
+
+  return out;
+}
+
+function mapDiscordApiMember(
+  raw: DiscordApiMemberFull,
+  guildId: string,
+  importedById: ReadonlyMap<string, DiscordRoleDto>,
+  linkedByDiscordId: ReadonlyMap<string, DiscordMemberLinkedAccountDto>,
+): DiscordMemberInspectionDto | null {
+  const userId = typeof raw.user?.id === 'string' ? raw.user.id.trim() : '';
+  if (!isValidDiscordSnowflake(userId)) return null;
+
+  const username =
+    typeof raw.user?.username === 'string' && raw.user.username.trim()
+      ? raw.user.username.trim().slice(0, 64)
+      : userId;
+  const globalName =
+    typeof raw.user?.global_name === 'string' && raw.user.global_name.trim()
+      ? raw.user.global_name.trim().slice(0, 64)
+      : null;
+  const nickname =
+    typeof raw.nick === 'string' && raw.nick.trim() ? raw.nick.trim().slice(0, 64) : null;
+  const displayName = nickname ?? globalName ?? username;
+  const avatarHash =
+    typeof raw.user?.avatar === 'string' && raw.user.avatar.trim()
+      ? raw.user.avatar.trim()
+      : null;
+  const roleIds = Array.isArray(raw.roles)
+    ? raw.roles.filter((r): r is string => isValidDiscordSnowflake(r)).map((r) => r.trim())
+    : [];
+  const {roles, missingRoleIds} = buildMemberRolesList(roleIds, guildId, importedById);
+
+  return {
+    discordUserId: userId,
+    username,
+    globalName,
+    nickname,
+    displayName,
+    avatarHash,
+    avatarUrl: buildDiscordAvatarUrl(userId, avatarHash, 128),
+    isBot: raw.user?.bot === true,
+    joinedAt: typeof raw.joined_at === 'string' ? raw.joined_at : null,
+    roleIds,
+    roles,
+    missingRoleIds,
+    liveInspection: true,
+    linkedAccount: linkedByDiscordId.get(userId) ?? null,
+  };
+}
+
+export interface DiscordMemberInspectionResult {
+  ok: true;
+  member: DiscordMemberInspectionDto;
+}
+
+export interface DiscordMemberSearchResponse {
+  ok: true;
+  query: string;
+  mode: DiscordMemberSearchMode;
+  roleIdFilter: string | null;
+  source: 'discord_member_lookup' | 'discord_member_search' | 'linked_accounts';
+  notice: string | null;
+  members: DiscordMemberInspectionDto[];
+}
+
+export interface DiscordMemberApiError {
+  ok: false;
+  status: number;
+  error: string;
+  retryAfterSeconds?: number;
+}
+
+function mapDiscordMemberHttpError(
+  status: number,
+  headers: Headers,
+  context: 'lookup' | 'search',
+): DiscordMemberApiError {
+  if (status === 401) {
+    return {
+      ok: false,
+      status: 502,
+      error: 'Discord rejected the bot token (401 Unauthorized). Check DISCORD_BOT_TOKEN.',
+    };
+  }
+  if (status === 403) {
+    return {
+      ok: false,
+      status: 403,
+      error:
+        context === 'search'
+          ? 'Discord denied username search (403). Enable Server Members Intent for username search, or search by exact Discord User ID instead.'
+          : 'Discord denied access to read this member (403 Forbidden). Verify bot permissions.',
+    };
+  }
+  if (status === 404) {
+    return {
+      ok: false,
+      status: 404,
+      error: 'Discord member not found in this server.',
+    };
+  }
+  if (status === 429) {
+    const retryAfterSeconds = parseDiscordRetryAfterSeconds(headers);
+    return {
+      ok: false,
+      status: 429,
+      retryAfterSeconds,
+      error: `Discord API rate limit reached. Retry in ${retryAfterSeconds}s.`,
+    };
+  }
+  return {
+    ok: false,
+    status: 502,
+    error: `Discord API returned HTTP ${status} while inspecting server members.`,
+  };
+}
+
+/**
+ * Read-only single member lookup by Discord User ID.
+ * Uses GET /guilds/{guildId}/members/{userId}, which does NOT require Server Members Intent.
+ */
+export async function lookupDiscordMemberById(
+  db: MapleDatabase,
+  config: ServerConfig,
+  discordUserId: string,
+  options: {fetchImpl?: typeof fetch} = {},
+): Promise<DiscordMemberInspectionResult | DiscordMemberApiError> {
+  const cleanUserId = discordUserId.trim();
+  if (!isValidDiscordSnowflake(cleanUserId)) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Enter a valid Discord User ID (15 to 22 digits).',
+    };
+  }
+  if (!config.discord.botToken || !config.discord.guildId) {
+    return {
+      ok: false,
+      status: 503,
+      error:
+        'DISCORD_BOT_TOKEN and DISCORD_GUILD_ID must be configured on the server to inspect Discord members.',
+    };
+  }
+
+  const guildId = config.discord.guildId.trim();
+  const fetchImpl = options.fetchImpl ?? fetch;
+
+  let res: Response;
+  try {
+    res = await fetchDiscordGetWithRateLimit(
+      `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/members/${encodeURIComponent(cleanUserId)}`,
+      config.discord.botToken,
+      fetchImpl,
+      {timeoutMs: 8000, maxRetries: 1},
+    );
+  } catch {
+    return {
+      ok: false,
+      status: 502,
+      error: 'Could not reach the Discord API to inspect this member. Please try again.',
+    };
+  }
+
+  if (!res.ok) {
+    return mapDiscordMemberHttpError(res.status, res.headers, 'lookup');
+  }
+
+  const rawMember = (await res.json().catch(() => null)) as DiscordApiMemberFull | null;
+  if (!rawMember || typeof rawMember !== 'object') {
+    return {
+      ok: false,
+      status: 502,
+      error: 'Discord API returned an unexpected member payload.',
+    };
+  }
+
+  const [importedRoles, linkedAccounts] = await Promise.all([
+    listImportedDiscordRoles(db, guildId),
+    loadLinkedMapleAccountsByDiscordIds(db, [cleanUserId]),
+  ]);
+  const importedById = new Map(importedRoles.map((r) => [r.discordRoleId, r]));
+  const member = mapDiscordApiMember(rawMember, guildId, importedById, linkedAccounts);
+  if (!member) {
+    return {
+      ok: false,
+      status: 502,
+      error: 'Discord API response was missing member identity fields.',
+    };
+  }
+
+  return {ok: true, member};
+}
+
+/**
+ * Search Discord members by exact Discord User ID (no Server Members Intent needed)
+ * or username (uses GET /guilds/{id}/members/search with graceful fallback to linked accounts on 403).
+ * Empty query lists locally linked Maple Discord accounts without triggering bulk member scraping.
+ */
+export async function searchDiscordMembers(
+  db: MapleDatabase,
+  config: ServerConfig,
+  options: {
+    query?: string;
+    roleId?: string | null;
+    limit?: number;
+    fetchImpl?: typeof fetch;
+  } = {},
+): Promise<DiscordMemberSearchResponse | DiscordMemberApiError> {
+  const {query, mode} = parseDiscordMemberSearchQuery(options.query);
+  const rawRoleId = typeof options.roleId === 'string' ? options.roleId.trim() : '';
+  const roleIdFilter = rawRoleId && isValidDiscordSnowflake(rawRoleId) ? rawRoleId : null;
+  if (rawRoleId && !roleIdFilter) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Invalid Discord role ID filter.',
+    };
+  }
+  const limit = Math.max(1, Math.min(50, Math.trunc(Number(options.limit) || 20)));
+  const guildId = (config.discord.guildId ?? '').trim();
+
+  if (mode === 'linked') {
+    const linkedRows = await db.queryAll<{
+      discord_user_id: string;
+      username: string;
+      global_name: string | null;
+      avatar_url: string | null;
+      linked_at: string;
+    }>(
+      `SELECT discord_user_id, username, global_name, avatar_url, linked_at
+       FROM linked_discord_identities
+       ORDER BY updated_at DESC
+       LIMIT $1`,
+      [limit],
+    );
+    const linkedAccounts = await loadLinkedMapleAccountsByDiscordIds(
+      db,
+      linkedRows.map((r) => r.discord_user_id),
+    );
+    const members: DiscordMemberInspectionDto[] = linkedRows.map((row) => ({
+      discordUserId: row.discord_user_id,
+      username: row.username,
+      globalName: row.global_name ?? null,
+      nickname: null,
+      displayName: row.global_name || row.username,
+      avatarHash: null,
+      avatarUrl: row.avatar_url || buildDiscordAvatarUrl(row.discord_user_id, null, 128),
+      isBot: false,
+      joinedAt: null,
+      roleIds: [],
+      roles: [],
+      missingRoleIds: [],
+      liveInspection: false,
+      linkedAccount: linkedAccounts.get(row.discord_user_id) ?? null,
+    }));
+
+    return {
+      ok: true,
+      query,
+      mode,
+      roleIdFilter,
+      source: 'linked_accounts',
+      notice: roleIdFilter
+        ? 'Enter a Discord username or exact User ID to inspect live Discord roles and filter by this role.'
+        : 'Showing linked Maple accounts. Search by Discord User ID or username to inspect a member’s live Discord roles.',
+      members: roleIdFilter ? [] : members,
+    };
+  }
+
+  if (mode === 'id') {
+    const lookup = await lookupDiscordMemberById(db, config, query, {
+      fetchImpl: options.fetchImpl,
+    });
+    if (!lookup.ok) {
+      return lookup;
+    }
+    const filtered = filterDiscordMembersByRole([lookup.member], roleIdFilter);
+    return {
+      ok: true,
+      query,
+      mode,
+      roleIdFilter,
+      source: 'discord_member_lookup',
+      notice:
+        roleIdFilter && filtered.length === 0
+          ? 'This member does not hold the selected Discord role.'
+          : null,
+      members: filtered,
+    };
+  }
+
+  if (!config.discord.botToken || !guildId) {
+    return {
+      ok: false,
+      status: 503,
+      error:
+        'DISCORD_BOT_TOKEN and DISCORD_GUILD_ID must be configured on the server to search Discord members.',
+    };
+  }
+
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const qs = new URLSearchParams({query, limit: String(limit)});
+  let res: Response;
+  try {
+    res = await fetchDiscordGetWithRateLimit(
+      `https://discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/members/search?${qs.toString()}`,
+      config.discord.botToken,
+      fetchImpl,
+      {timeoutMs: 8000, maxRetries: 1},
+    );
+  } catch {
+    return {
+      ok: false,
+      status: 502,
+      error: 'Could not reach the Discord API to search server members. Please try again.',
+    };
+  }
+
+  if (!res.ok) {
+    // Gracefully fall back to locally linked Maple accounts if username search returns 403 (missing intent)
+    if (res.status === 403) {
+      const pattern = `%${query.toLowerCase()}%`;
+      const linkedRows = await db.queryAll<{
+        discord_user_id: string;
+        username: string;
+        global_name: string | null;
+        avatar_url: string | null;
+      }>(
+        `SELECT discord_user_id, username, global_name, avatar_url
+         FROM linked_discord_identities
+         WHERE LOWER(username) LIKE $1 OR LOWER(COALESCE(global_name, '')) LIKE $1
+         ORDER BY updated_at DESC
+         LIMIT $2`,
+        [pattern, limit],
+      );
+      const linkedAccounts = await loadLinkedMapleAccountsByDiscordIds(
+        db,
+        linkedRows.map((r) => r.discord_user_id),
+      );
+      const fallbackMembers: DiscordMemberInspectionDto[] = linkedRows.map((row) => ({
+        discordUserId: row.discord_user_id,
+        username: row.username,
+        globalName: row.global_name ?? null,
+        nickname: null,
+        displayName: row.global_name || row.username,
+        avatarHash: null,
+        avatarUrl: row.avatar_url || buildDiscordAvatarUrl(row.discord_user_id, null, 128),
+        isBot: false,
+        joinedAt: null,
+        roleIds: [],
+        roles: [],
+        missingRoleIds: [],
+        liveInspection: false,
+        linkedAccount: linkedAccounts.get(row.discord_user_id) ?? null,
+      }));
+      return {
+        ok: true,
+        query,
+        mode,
+        roleIdFilter,
+        source: 'linked_accounts',
+        notice:
+          'Discord denied username search without Server Members Intent. Search by exact Discord User ID to inspect live roles for any member.',
+        members: roleIdFilter ? [] : fallbackMembers,
+      };
+    }
+    return mapDiscordMemberHttpError(res.status, res.headers, 'search');
+  }
+
+  const rawMembers = (await res.json().catch(() => null)) as unknown;
+  if (!Array.isArray(rawMembers)) {
+    return {
+      ok: false,
+      status: 502,
+      error: 'Discord API returned an unexpected member search payload.',
+    };
+  }
+
+  const discordIds = rawMembers
+    .map((m) => (m as DiscordApiMemberFull)?.user?.id)
+    .filter((id): id is string => isValidDiscordSnowflake(id));
+  const [importedRoles, linkedAccounts] = await Promise.all([
+    listImportedDiscordRoles(db, guildId),
+    loadLinkedMapleAccountsByDiscordIds(db, discordIds),
+  ]);
+  const importedById = new Map(importedRoles.map((r) => [r.discordRoleId, r]));
+
+  const members: DiscordMemberInspectionDto[] = [];
+  for (const item of rawMembers) {
+    const mapped = mapDiscordApiMember(
+      item as DiscordApiMemberFull,
+      guildId,
+      importedById,
+      linkedAccounts,
+    );
+    if (mapped) members.push(mapped);
+  }
+
+  const filtered = filterDiscordMembersByRole(members, roleIdFilter);
+  return {
+    ok: true,
+    query,
+    mode,
+    roleIdFilter,
+    source: 'discord_member_search',
+    notice:
+      roleIdFilter && members.length > 0 && filtered.length === 0
+        ? 'Matching Discord members were found, but none hold the selected role.'
+        : null,
+    members: filtered,
+  };
+}
+
+export interface DiscordMemberRoleChangeResult {
+  ok: true;
+  linkedAccount: DiscordMemberLinkedAccountDto;
+  previousPanelRole: DiscordMaplePanelRole;
+  newPanelRole: DiscordMaplePanelRole;
+  identityRoleUpdated: boolean;
+  auditLogId: string;
+}
+
+export async function assignMapleRoleForDiscordMember(
+  db: MapleDatabase,
+  config: ServerConfig,
+  actor: DiscordRoleAuditActor,
+  params: {
+    discordUserId: string;
+    input: DiscordMemberRoleAssignmentInput;
+  },
+): Promise<DiscordMemberRoleChangeResult | DiscordMemberApiError> {
+  if (actor.panelRole !== 'admin') {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Only authorized Maple administrators can assign Maple roles.',
+    };
+  }
+
+  const discordUserId = params.discordUserId.trim();
+  if (!isValidDiscordSnowflake(discordUserId)) {
+    return {ok: false, status: 400, error: 'Invalid Discord User ID.'};
+  }
+
+  const linkedRow = await db.queryOne<{
+    user_id: string;
+    handle: string;
+    role: string;
+    primary_email_lower: string | null;
+    minecraft_uuid: string | null;
+    ownership_verified: number | boolean | null;
+  }>(
+    `SELECT u.id AS user_id,
+            u.handle,
+            u.role,
+            u.primary_email_lower,
+            lmi.minecraft_uuid,
+            lmi.ownership_verified
+     FROM linked_discord_identities ldi
+     INNER JOIN maple_users u ON u.id = ldi.user_id
+     LEFT JOIN linked_minecraft_identities lmi ON lmi.user_id = u.id
+     WHERE ldi.discord_user_id = $1
+     LIMIT 1`,
+    [discordUserId],
+  );
+
+  if (!linkedRow) {
+    return {
+      ok: false,
+      status: 404,
+      error:
+        'This Discord member has not linked a Maple website account yet. Ask them to sign in and link Discord first.',
+    };
+  }
+
+  const previousPanelRole = normalizePanelRole(linkedRow.role);
+  const nextPanelRole = params.input.panelRole;
+
+  if (linkedRow.user_id === actor.userId && nextPanelRole !== previousPanelRole) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'You cannot change your own Maple website role from this panel.',
+    };
+  }
+
+  const rootEmails = config.staff.emails.map((e) => e.trim().toLowerCase());
+  if (
+    previousPanelRole === 'admin' &&
+    nextPanelRole !== 'admin' &&
+    linkedRow.primary_email_lower &&
+    rootEmails.includes(linkedRow.primary_email_lower.trim().toLowerCase())
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Root server administrator accounts cannot be demoted here.',
+    };
+  }
+
+  if (previousPanelRole === 'admin' && nextPanelRole !== 'admin') {
+    const otherAdmins = await db.queryOne<{cnt: number | string}>(
+      `SELECT COUNT(*) AS cnt FROM maple_users WHERE role = 'admin' AND id <> $1`,
+      [linkedRow.user_id],
+    );
+    if (Number(otherAdmins?.cnt ?? 0) === 0) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Cannot remove the last remaining administrator account.',
+      };
+    }
+  }
+
+  if (params.input.primaryIdentityRoleId) {
+    if (!linkedRow.minecraft_uuid || !toBool(linkedRow.ownership_verified)) {
+      return {
+        ok: false,
+        status: 400,
+        error:
+          'Assigning a Maple Identity Role requires a verified linked Minecraft account. Leave Maple Identity Role set to "Keep unchanged" to update only the website role.',
+      };
+    }
+  }
+
+  let selectedDiscordRoleName: string | null = null;
+  if (params.input.selectedDiscordRoleId) {
+    const imported = await getImportedDiscordRoleById(db, params.input.selectedDiscordRoleId);
+    selectedDiscordRoleName = imported?.name ?? params.input.selectedDiscordRoleId;
+  }
+
+  const nowIso = new Date().toISOString();
+  const reasonParts = [
+    `Maple panel role: ${previousPanelRole} -> ${nextPanelRole}`,
+    `discord_user=${discordUserId}`,
+  ];
+  if (selectedDiscordRoleName) {
+    reasonParts.push(`discord_role=${selectedDiscordRoleName}`);
+  }
+  if (params.input.reason) {
+    reasonParts.push(params.input.reason);
+  }
+  const auditReason = reasonParts.join(' | ');
+  const isRemoval = previousPanelRole !== 'player' && nextPanelRole === 'player';
+
+  const auditLogId = await db.transaction(async (tx) => {
+    await tx.execute(`UPDATE maple_users SET role = $1, updated_at = $2 WHERE id = $3`, [
+      nextPanelRole,
+      nowIso,
+      linkedRow.user_id,
+    ]);
+    return writeDiscordAdminAuditLog(tx, {
+      actorUserId: actor.userId,
+      actorHandle: actor.handle,
+      targetUserId: linkedRow.user_id,
+      targetHandle: linkedRow.handle,
+      actionType: isRemoval ? 'discord_remove_maple_role' : 'discord_assign_maple_role',
+      reason: auditReason,
+      nowIso,
+    });
+  });
+
+  let identityRoleUpdated = false;
+  if (params.input.primaryIdentityRoleId && linkedRow.minecraft_uuid) {
+    const idResult = await assignPrimaryRole(
+      db,
+      {
+        userId: actor.userId,
+        handle: actor.handle,
+        panelRole: actor.panelRole,
+        isRootEmail: actor.isRootEmail,
+      },
+      {
+        minecraftUuid: linkedRow.minecraft_uuid,
+        roleId: params.input.primaryIdentityRoleId,
+        reason: params.input.reason ?? `Assigned via Discord Member Inspection (${discordUserId})`,
+      },
+    );
+    if (!idResult.ok) {
+      return {ok: false, status: idResult.status, error: idResult.error};
+    }
+    identityRoleUpdated = true;
+  }
+
+  const linkedMap = await loadLinkedMapleAccountsByDiscordIds(db, [discordUserId]);
+  const updatedAccount = linkedMap.get(discordUserId);
+  if (!updatedAccount) {
+    return {ok: false, status: 404, error: 'Linked Maple account could not be reloaded.'};
+  }
+
+  return {
+    ok: true,
+    linkedAccount: updatedAccount,
+    previousPanelRole,
+    newPanelRole: nextPanelRole,
+    identityRoleUpdated,
+    auditLogId,
+  };
+}
+
+export async function removeMaplePanelRoleForDiscordMember(
+  db: MapleDatabase,
+  config: ServerConfig,
+  actor: DiscordRoleAuditActor,
+  params: {discordUserId: string; reason?: string | null},
+): Promise<DiscordMemberRoleChangeResult | DiscordMemberApiError> {
+  return assignMapleRoleForDiscordMember(db, config, actor, {
+    discordUserId: params.discordUserId,
+    input: {
+      panelRole: 'player',
+      primaryIdentityRoleId: null,
+      selectedDiscordRoleId: null,
+      reason: params.reason ?? 'Removed Maple staff panel role via Discord Member Inspection',
+    },
+  });
 }

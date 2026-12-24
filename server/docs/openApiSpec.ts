@@ -2526,6 +2526,71 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           },
         },
       },
+      '/api/v1/staff/roles/discord/members/search': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Search Discord members by exact User ID or username with optional role filter (Staff read-only)',
+          security: [{CookieAuth: []}],
+          parameters: [
+            {name: 'q', in: 'query', required: false, schema: {type: 'string'}},
+            {name: 'roleId', in: 'query', required: false, schema: {type: 'string'}},
+            {name: 'limit', in: 'query', required: false, schema: {type: 'integer', minimum: 1, maximum: 50}},
+          ],
+          responses: {
+            '200': {description: 'Matching Discord members with resolved role hierarchy and linked Maple account info'},
+            '400': errorResponse('Invalid filter parameter'),
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Staff authorization required'),
+            '429': errorResponse('Discord API rate limit exceeded'),
+          },
+        },
+      },
+      '/api/v1/staff/roles/discord/members/{discordUserId}': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Inspect a single Discord member and their complete role list by User ID (Staff read-only)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'discordUserId', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Discord member inspection payload'},
+            '400': errorResponse('Invalid Discord User ID'),
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Staff authorization required'),
+            '404': errorResponse('Member not found'),
+            '429': errorResponse('Discord API rate limit exceeded'),
+          },
+        },
+      },
+      '/api/v1/staff/roles/discord/members/{discordUserId}/assign-role': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Explicitly assign a Maple website role (and optional verified identity role) for a linked Discord member (Admin only, audited)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'discordUserId', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Maple role updated and recorded in admin_audit_logs'},
+            '400': errorResponse('Validation failed'),
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Admin authorization required'),
+            '404': errorResponse('Linked Maple account not found'),
+          },
+        },
+      },
+      '/api/v1/staff/roles/discord/members/{discordUserId}/panel-role': {
+        delete: {
+          tags: ['Website & Store Authority'],
+          summary: 'Remove elevated Maple website panel role (reset to player) for a linked Discord member (Admin only, audited)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'discordUserId', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Maple panel role removed and recorded in admin_audit_logs'},
+            '400': errorResponse('Validation failed'),
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('Admin authorization required'),
+            '404': errorResponse('Linked Maple account not found'),
+          },
+        },
+      },
     },
   };
 }

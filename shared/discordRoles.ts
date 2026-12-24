@@ -220,3 +220,220 @@ export function resolveAccessibleRoleColor(
   if (theme === 'light' && luminance > 0.85) return undefined;
   return clean;
 }
+
+export type DiscordMaplePanelRole = 'player' | DiscordPanelPermissionRole;
+
+export interface DiscordMemberRoleDto {
+  discordRoleId: string;
+  name: string;
+  colorHex: string | null;
+  iconUrl: string | null;
+  unicodeEmoji: string | null;
+  position: number;
+  hoist: boolean;
+  managed: boolean;
+  isEveryone: boolean;
+  mappedIdentityRoleId: string | null;
+  mappedPanelRole: DiscordPanelPermissionRole | null;
+  imported: boolean;
+}
+
+export interface DiscordMemberLinkedAccountDto {
+  userId: string;
+  handle: string;
+  panelRole: DiscordMaplePanelRole;
+  minecraftUuid: string | null;
+  minecraftUsername: string | null;
+  ownershipVerified: boolean;
+  primaryIdentityRoleId: string | null;
+  primaryIdentityRoleName: string | null;
+  secondaryIdentityRoleIds: string[];
+}
+
+export interface DiscordMemberInspectionDto {
+  discordUserId: string;
+  username: string;
+  globalName: string | null;
+  nickname: string | null;
+  displayName: string;
+  avatarHash: string | null;
+  avatarUrl: string;
+  isBot: boolean;
+  joinedAt: string | null;
+  roleIds: string[];
+  roles: DiscordMemberRoleDto[];
+  missingRoleIds: string[];
+  liveInspection: boolean;
+  linkedAccount: DiscordMemberLinkedAccountDto | null;
+}
+
+export interface DiscordMemberRoleAssignmentInput {
+  panelRole: DiscordMaplePanelRole;
+  primaryIdentityRoleId: string | null;
+  selectedDiscordRoleId: string | null;
+  reason: string | null;
+}
+
+export type DiscordMemberSearchMode = 'id' | 'username' | 'linked';
+
+const DISCORD_AVATAR_HASH_RE = /^(?:a_)?[a-zA-Z0-9_]{8,64}$/;
+const VALID_MAPLE_PANEL_ROLES = new Set<DiscordMaplePanelRole>([
+  'player',
+  'moderator',
+  'staff',
+  'admin',
+]);
+
+export function buildDiscordAvatarUrl(
+  userId: string | null | undefined,
+  avatarHash: string | null | undefined,
+  size = 128,
+): string {
+  const safeSize = Number.isFinite(size) && size >= 16 && size <= 512 ? Math.trunc(size) : 128;
+  const cleanId = typeof userId === 'string' ? userId.trim() : '';
+  const cleanHash = typeof avatarHash === 'string' ? avatarHash.trim() : '';
+  if (DISCORD_SNOWFLAKE_RE.test(cleanId) && DISCORD_AVATAR_HASH_RE.test(cleanHash)) {
+    const ext = cleanHash.startsWith('a_') ? 'gif' : 'png';
+    return `https://cdn.discordapp.com/avatars/${encodeURIComponent(cleanId)}/${encodeURIComponent(cleanHash)}.${ext}?size=${safeSize}`;
+  }
+  if (DISCORD_SNOWFLAKE_RE.test(cleanId)) {
+    try {
+      const idx = Number((BigInt(cleanId) >> 22n) % 6n);
+      return `https://cdn.discordapp.com/embed/avatars/${idx}.png`;
+    } catch {
+      return 'https://cdn.discordapp.com/embed/avatars/0.png';
+    }
+  }
+  return 'https://cdn.discordapp.com/embed/avatars/0.png';
+}
+
+export function parseDiscordMemberSearchQuery(raw: unknown): {
+  query: string;
+  mode: DiscordMemberSearchMode;
+} {
+  if (typeof raw !== 'string') {
+    return {query: '', mode: 'linked'};
+  }
+  const cleaned = raw
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .replace(/^@+/, '')
+    .slice(0, 64);
+  if (!cleaned) {
+    return {query: '', mode: 'linked'};
+  }
+  if (DISCORD_SNOWFLAKE_RE.test(cleaned)) {
+    return {query: cleaned, mode: 'id'};
+  }
+  return {query: cleaned, mode: 'username'};
+}
+
+export function sortDiscordMemberRolesHierarchy(
+  roles: readonly DiscordMemberRoleDto[],
+): DiscordMemberRoleDto[] {
+  return [...roles].sort((a, b) => {
+    if (a.isEveryone !== b.isEveryone) return a.isEveryone ? 1 : -1;
+    if (a.imported !== b.imported) return a.imported ? -1 : 1;
+    if (a.position !== b.position) return b.position - a.position;
+    try {
+      const diff = BigInt(b.discordRoleId) - BigInt(a.discordRoleId);
+      if (diff > 0n) return 1;
+      if (diff < 0n) return -1;
+      return 0;
+    } catch {
+      return a.name.localeCompare(b.name, undefined, {sensitivity: 'base'});
+    }
+  });
+}
+
+export function filterDiscordMembersByRole(
+  members: readonly DiscordMemberInspectionDto[],
+  roleId: string | null | undefined,
+): DiscordMemberInspectionDto[] {
+  const cleanRoleId = typeof roleId === 'string' ? roleId.trim() : '';
+  if (!cleanRoleId) return [...members];
+  return members.filter(
+    (m) =>
+      m.roleIds.includes(cleanRoleId) ||
+      m.roles.some((r) => r.discordRoleId === cleanRoleId),
+  );
+}
+
+export function parseDiscordRetryAfterSeconds(headers: Headers | null | undefined): number {
+  if (!headers) return 2;
+  const raw = headers.get('retry-after') ?? headers.get('x-ratelimit-reset-after');
+  if (raw === null || raw.trim() === '') return 2;
+  const candidate = Number(raw);
+  if (!Number.isFinite(candidate) || candidate < 0) return 2;
+  return Math.min(60, Math.ceil(candidate));
+}
+
+export function validateDiscordMemberRoleAssignmentInput(
+  raw: Record<string, unknown>,
+  allowedIdentityRoleIds: ReadonlySet<string>,
+): {ok: true; value: DiscordMemberRoleAssignmentInput} | {ok: false; error: string} {
+  if (typeof raw.panelRole !== 'string') {
+    return {
+      ok: false,
+      error: 'Select a valid Maple website role (player, moderator, staff, or admin).',
+    };
+  }
+  const panelRole = raw.panelRole.trim().toLowerCase() as DiscordMaplePanelRole;
+  if (!VALID_MAPLE_PANEL_ROLES.has(panelRole)) {
+    return {
+      ok: false,
+      error: 'Maple website role must be player, moderator, staff, or admin.',
+    };
+  }
+
+  let primaryIdentityRoleId: string | null = null;
+  if (
+    raw.primaryIdentityRoleId !== undefined &&
+    raw.primaryIdentityRoleId !== null &&
+    raw.primaryIdentityRoleId !== ''
+  ) {
+    if (typeof raw.primaryIdentityRoleId !== 'string') {
+      return {ok: false, error: 'Maple identity role must be a valid role ID.'};
+    }
+    const clean = raw.primaryIdentityRoleId.trim().toLowerCase();
+    if (!allowedIdentityRoleIds.has(clean)) {
+      return {ok: false, error: `Unknown Maple identity role "${clean}".`};
+    }
+    primaryIdentityRoleId = clean;
+  }
+
+  let selectedDiscordRoleId: string | null = null;
+  if (
+    raw.selectedDiscordRoleId !== undefined &&
+    raw.selectedDiscordRoleId !== null &&
+    raw.selectedDiscordRoleId !== ''
+  ) {
+    if (!isValidDiscordSnowflake(raw.selectedDiscordRoleId)) {
+      return {ok: false, error: 'Selected Discord role ID is invalid.'};
+    }
+    selectedDiscordRoleId = raw.selectedDiscordRoleId.trim();
+  }
+
+  let reason: string | null = null;
+  if (raw.reason !== undefined && raw.reason !== null && raw.reason !== '') {
+    if (typeof raw.reason !== 'string') {
+      return {ok: false, error: 'Reason must be plain text.'};
+    }
+    const trimmed = raw.reason.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+    if (trimmed.length > 240) {
+      return {ok: false, error: 'Reason must be 240 characters or fewer.'};
+    }
+    reason = trimmed || null;
+  }
+
+  return {
+    ok: true,
+    value: {
+      panelRole,
+      primaryIdentityRoleId,
+      selectedDiscordRoleId,
+      reason,
+    },
+  };
+}
+
