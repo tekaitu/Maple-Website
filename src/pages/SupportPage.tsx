@@ -35,10 +35,17 @@ export function SupportPage() {
   }, [account?.id, route.supportView]);
 
   const activeView = route.supportView;
+  const isFullWidthWorkspace = activeView === 'agent' || activeView === 'admin';
 
   return (
-    <section className="py-8 sm:py-12">
-      <div className="mx-auto max-w-[1400px] px-4 sm:px-6 lg:px-8">
+    <section className={isFullWidthWorkspace ? 'py-5 sm:py-6' : 'py-8 sm:py-12'}>
+      <div
+        className={
+          isFullWidthWorkspace
+            ? 'w-full px-4 sm:px-6 lg:px-6 xl:px-8'
+            : 'mx-auto max-w-[1400px] px-4 sm:px-6 lg:px-8'
+        }
+      >
         {/* Contextual Support Sub-Navigation */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/10 pb-4 dark:border-[#302A27]">
           <div className="flex flex-wrap items-center gap-1.5">

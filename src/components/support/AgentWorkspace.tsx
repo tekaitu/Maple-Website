@@ -651,9 +651,9 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
       )}
 
       {/* Main Split Container */}
-      <div className="grid gap-4 lg:grid-cols-12">
+      <div className="grid gap-4 lg:grid-cols-[216px_minmax(0,1fr)] 2xl:grid-cols-[240px_minmax(0,1fr)] 3xl:grid-cols-[260px_minmax(0,1fr)]">
         {/* Left Navigation & Preset Views Rail */}
-        <aside className="space-y-4 lg:col-span-2">
+        <aside className="min-w-0 space-y-4">
           <nav
             aria-label="Agent workspace modules"
             className="space-y-1 rounded-2xl border border-slate-900/10 bg-white/95 p-2.5 dark:border-[#302A27] dark:bg-[#19191D]"
@@ -706,7 +706,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
         </aside>
 
         {/* Main Section Area */}
-        <div className="lg:col-span-10">
+        <div className="min-w-0">
           {section === 'overview' && analytics && (
             <div className="space-y-5">
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -787,9 +787,9 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
           )}
 
           {section === 'tickets' && (
-            <div className="grid gap-4 xl:grid-cols-12">
+            <div className="grid gap-4 xl:grid-cols-[280px_minmax(0,1fr)_250px] 2xl:grid-cols-[340px_minmax(0,1fr)_300px] 3xl:grid-cols-[380px_minmax(0,1fr)_340px]">
               {/* Ticket Queue List */}
-              <div className="flex flex-col rounded-2xl border border-slate-900/10 bg-white/95 xl:col-span-4 dark:border-[#302A27] dark:bg-[#19191D]">
+              <div className="flex min-w-0 flex-col rounded-2xl border border-slate-900/10 bg-white/95 dark:border-[#302A27] dark:bg-[#19191D]">
                 <div className="space-y-2.5 border-b border-slate-900/8 p-3.5 dark:border-[#302A27]">
                   <div className="relative">
                     <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -801,7 +801,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                       className="w-full rounded-xl border border-slate-900/12 bg-slate-50 py-2 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 gap-2 2xl:grid-cols-2">
                     <MapleSelect
                       value={categoryFilter}
                       onChange={setCategoryFilter}
@@ -829,7 +829,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                   </div>
                 </div>
 
-                <div className="maple-scrollbar max-h-[680px] flex-1 divide-y divide-slate-900/6 overflow-y-auto dark:divide-[#302A27]">
+                <div className="maple-scrollbar min-h-[420px] max-h-[680px] flex-1 divide-y divide-slate-900/6 overflow-y-auto xl:max-h-[calc(100vh-280px)] dark:divide-[#302A27]">
                   {loadingList ? (
                     <div className="p-6 text-center text-xs text-slate-500 dark:text-[#A5A09B]">
                       Loading tickets…
@@ -885,7 +885,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
               </div>
 
               {/* Ticket Detail & Composer */}
-              <div ref={detailPanelRef} className="space-y-4 xl:col-span-5">
+              <div ref={detailPanelRef} className="min-w-0 space-y-4">
                 {!selectedTicket || loadingDetail ? (
                   <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-10 text-center text-xs text-slate-500 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#A5A09B]">
                     {loadingDetail ? 'Loading ticket workspace…' : 'Select a ticket from the queue.'}
@@ -937,7 +937,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                         )}
                       </div>
 
-                      <div className="grid gap-2.5 sm:grid-cols-2">
+                      <div className="grid gap-2.5 sm:grid-cols-2 3xl:grid-cols-4">
                         <div>
                           <label className="block text-[11px] font-semibold text-slate-500 dark:text-[#A5A09B]">
                             Status
@@ -1120,7 +1120,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                     </div>
 
                     {/* Message Thread */}
-                    <div className="maple-scrollbar max-h-[420px] space-y-3 overflow-y-auto pr-1">
+                    <div className="maple-scrollbar max-h-[460px] space-y-3 overflow-y-auto pr-1 xl:max-h-[calc(100vh-440px)] min-h-[300px]">
                       {selectedTicket.messages.map((msg) => {
                         const isInternal = msg.visibility === 'internal';
                         return (
@@ -1383,7 +1383,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
               </div>
 
               {/* Right-Hand Customer Profile & Ticket Merge/Activity Sidebar */}
-              <div className="space-y-4 xl:col-span-3">
+              <div className="min-w-0 space-y-4">
                 {selectedTicket && (
                   <>
                     {(() => {
