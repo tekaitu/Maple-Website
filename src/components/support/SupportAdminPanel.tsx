@@ -40,6 +40,7 @@ import type {
   SupportTeamDto,
 } from '../../types/support';
 import {MapleSelect} from '../MapleSelect';
+import {RichArticleEditor} from './RichArticleEditor';
 import {AgentIconAvatar, formatBytes, formatShortDateTime} from './SupportBadges';
 
 type AdminTab =
@@ -383,6 +384,7 @@ export function SupportAdminPanel({
   const [kbTags, setKbTags] = useState('');
   const [kbStatus, setKbStatus] = useState<'draft' | 'published'>('published');
   const [kbPopular, setKbPopular] = useState(false);
+  const [kbAttachmentIds, setKbAttachmentIds] = useState<string[]>([]);
 
   // Settings drafts
   const [attMaxFiles, setAttMaxFiles] = useState(5);
@@ -1116,8 +1118,19 @@ export function SupportAdminPanel({
     await loadBootstrap();
   };
 
+  const extractInlineAttachmentIds = (content: string): string[] => {
+    const matches = content.match(/\/api\/v1\/support\/attachments\/(att_[a-zA-Z0-9_-]+)/g) ?? [];
+    const ids = matches
+      .map((match) => match.split('/').pop() ?? '')
+      .filter((id) => id.startsWith('att_'));
+    return Array.from(new Set(ids));
+  };
+
   const handleSaveKbArticle = async (e: FormEvent) => {
     e.preventDefault();
+    const mergedAttachmentIds = Array.from(
+      new Set([...kbAttachmentIds, ...extractInlineAttachmentIds(kbContent)]),
+    );
     const res = await mapleApiRequest('/api/v1/support/admin/kb-articles', {
       method: 'PUT',
       body: JSON.stringify({
@@ -1134,6 +1147,7 @@ export function SupportAdminPanel({
           .filter(Boolean),
         status: kbStatus,
         isPopular: kbPopular,
+        ...(mergedAttachmentIds.length > 0 ? {attachmentIds: mergedAttachmentIds} : {}),
       }),
     });
     if (!res.ok) return notify(false, res.data.error ?? 'Unable to save Knowledge Base article.');
@@ -1143,6 +1157,7 @@ export function SupportAdminPanel({
     setKbExcerpt('');
     setKbContent('');
     setKbTags('');
+    setKbAttachmentIds([]);
     notify(true, 'Knowledge Base article saved.');
     await loadBootstrap();
   };
@@ -3103,10 +3118,10 @@ export function SupportAdminPanel({
           </div>
 
           {/* Knowledge Base Articles */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="grid grid-cols-1 gap-6">
             <form
               onSubmit={(e) => void handleSaveKbArticle(e)}
-              className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 lg:col-span-6 dark:border-[#302A27] dark:bg-[#19191D]"
+              className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]"
             >
               <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
                 {kbId ? 'Edit Knowledge Base Article' : 'Publish Knowledge Base Article'}
@@ -3158,13 +3173,13 @@ export function SupportAdminPanel({
                 placeholder="Short summary excerpt"
                 className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
               />
-              <textarea
-                required
-                rows={7}
+              <RichArticleEditor
                 value={kbContent}
-                onChange={(e) => setKbContent(e.target.value)}
-                placeholder="Markdown article body (## Headings, - Lists, ```code blocks```)"
-                className="w-full rounded-lg border border-slate-900/12 bg-slate-50 p-3 font-mono text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                onChange={setKbContent}
+                onImageUploaded={(attId) =>
+                  setKbAttachmentIds((prev) => (prev.includes(attId) ? prev : [...prev, attId]))
+                }
+                required
               />
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <input
@@ -3198,6 +3213,7 @@ export function SupportAdminPanel({
                       setKbSlug('');
                       setKbExcerpt('');
                       setKbContent('');
+                      setKbAttachmentIds([]);
                     }}
                     className="rounded-lg border border-slate-900/12 px-3 py-2 text-xs font-semibold dark:border-[#302A27] dark:text-[#D2CCC6]"
                   >
@@ -3207,7 +3223,7 @@ export function SupportAdminPanel({
               </div>
             </form>
 
-            <div className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 lg:col-span-6 dark:border-[#302A27] dark:bg-[#19191D]">
+            <div className="space-y-3 rounded-xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#19191D]">
               <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
                 Articles ({data.kbArticles.length})
               </h2>
@@ -3240,6 +3256,7 @@ export function SupportAdminPanel({
                             setKbTags(art.tags.join(', '));
                             setKbStatus(art.status);
                             setKbPopular(art.isPopular);
+                            setKbAttachmentIds(extractInlineAttachmentIds(art.content));
                           }}
                           className="rounded border border-slate-900/12 px-2 py-1 text-[11px] dark:border-[#302A27] dark:text-[#D2CCC6]"
                         >
