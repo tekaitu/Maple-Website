@@ -12,7 +12,6 @@ import {PerformanceSection} from '../components/PerformanceSection';
 import {ReviewsSection} from '../components/ReviewsSection';
 import {Showcase} from '../components/Showcase';
 import {StorePreviewSection} from '../components/StorePreviewSection';
-import {TeamSection} from '../components/TeamSection';
 
 interface HomePageProps {
   onExternalAction: (type: ExternalLinkType) => void;
@@ -33,7 +32,6 @@ export function HomePage({onExternalAction}: HomePageProps) {
       <DownloadSection onExternalAction={onExternalAction} />
       <StorePreviewSection />
       <DiscordSection onExternalAction={onExternalAction} />
-      <TeamSection />
       <FaqSection />
     </>
   );

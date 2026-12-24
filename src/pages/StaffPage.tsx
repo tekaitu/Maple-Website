@@ -44,6 +44,7 @@ import {StaffCosmeticsSection} from '../components/staff/StaffCosmeticsSection';
 import {StaffFeaturesSection} from '../components/staff/StaffFeaturesSection';
 import {StaffPartnersSection} from '../components/staff/StaffPartnersSection';
 import {StaffRolesSection} from '../components/staff/StaffRolesSection';
+import {StaffTeamSection} from '../components/staff/StaffTeamSection';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {getMainSiteAbsoluteUrl, getSupportAbsoluteUrl} from '../lib/surface';
 import {
@@ -86,6 +87,7 @@ type StaffSection =
   | 'features'
   | 'punishments'
   | 'support'
+  | 'team'
   | 'audit'
   | 'access';
 
@@ -1522,6 +1524,7 @@ export function StaffPage() {
                 {id: 'features' as const, label: 'Sections & Beta', icon: Sliders},
                 {id: 'punishments' as const, label: 'Punishments', icon: Gavel},
                 {id: 'support' as const, label: 'Support Inbox', icon: Inbox},
+                {id: 'team' as const, label: 'Team Page', icon: Users},
                 {id: 'audit' as const, label: 'Balance Audit', icon: ClipboardList},
                 {id: 'access' as const, label: 'Panel Access', icon: UserPlus},
               ].map((item) => {
@@ -3638,6 +3641,10 @@ export function StaffPage() {
 
             {section === 'features' && (
               <StaffFeaturesSection actorRole={account.role} onFeedback={setActionFeedback} />
+            )}
+
+            {section === 'team' && (
+              <StaffTeamSection actorRole={account.role} onFeedback={setActionFeedback} />
             )}
           </div>
         </div>

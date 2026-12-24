@@ -24,6 +24,7 @@ import {registerSocialRoutes} from './routes/socialRoutes.ts';
 import {registerStaffAndSupportRoutes} from './routes/staffAndSupportRoutes.ts';
 import type {SupportMailerHooks} from './routes/staffAndSupportRoutes.ts';
 import {registerSupportPlatformRoutes} from './routes/supportPlatformRoutes.ts';
+import {registerTeamRoutes} from './routes/teamRoutes.ts';
 import {registerTebexRoutes} from './routes/tebexRoutes.ts';
 import type {TebexRawBodyRequest} from './routes/tebexRoutes.ts';
 import type {SupportMailerDispatchHooks} from './services/supportRepo.ts';
@@ -365,6 +366,7 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     config,
     db,
     csrfMiddleware,
+    discordFetch: options.discordFetch,
   });
   registerPartnerRoutes(app, {
     config,
@@ -380,6 +382,12 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     config,
     db,
     csrfMiddleware,
+  });
+  registerTeamRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
+    minecraftFetch: options.minecraftFetch,
   });
 
   app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {

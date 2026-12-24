@@ -17,6 +17,7 @@ export type PageRoute =
   | 'support'
   | 'staff'
   | 'launcher_handoff'
+  | 'team'
   | 'uninstall_feedback';
 
 export type AccountSubPage = 'overview' | 'wallet' | 'minecraft' | 'discord' | 'security';
@@ -394,6 +395,10 @@ export function parseLocation(
     return {page: 'account', accountTab, supportView: 'home', hash};
   }
 
+  if (root === 'team' || root === 'staff-team') {
+    return {page: 'team', accountTab: 'overview', supportView: 'home', hash};
+  }
+
   if (root === 'feedback' && segments[1]?.toLowerCase() === 'uninstall') {
     return {page: 'uninstall_feedback', accountTab: 'overview', supportView: 'home', hash};
   }
@@ -446,6 +451,7 @@ export function buildPath(
     return buildSupportPath(supportSubPath, Boolean(options.isSupportSurface));
   }
   if (page === 'staff') return options.isPanelSurface ? '/' : '/panel';
+  if (page === 'team') return '/team';
   if (page === 'uninstall_feedback') return '/feedback/uninstall';
   return accountTab === 'overview' ? '/account' : `/account/${accountTab}`;
 }

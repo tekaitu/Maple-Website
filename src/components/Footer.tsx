@@ -78,6 +78,16 @@ export function Footer({onExternalAction}: FooterProps) {
               Support
             </a>
             <a
+              href="/team"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('team');
+              }}
+              className="transition-colors hover:text-[#E25303] dark:hover:text-[#F5F3F1]"
+            >
+              Team
+            </a>
+            <a
               href="/account"
               onClick={(e) => {
                 e.preventDefault();

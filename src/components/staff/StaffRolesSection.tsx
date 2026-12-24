@@ -16,6 +16,7 @@ import type {
   RoleManagementPlayerDto,
 } from '../../types/platform';
 import {MapleAccountIcon, MaplePlusGoldTag} from '../MaplePlusBadge';
+import {DiscordRolesPanel} from './DiscordRolesPanel';
 
 interface StaffRolesSectionProps {
   actorRole: MapleUserRole;
@@ -23,6 +24,7 @@ interface StaffRolesSectionProps {
 }
 
 export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProps) {
+  const [activeTab, setActiveTab] = useState<'discord' | 'players'>('discord');
   const [roles, setRoles] = useState<IdentityRoleDto[]>([]);
   const [players, setPlayers] = useState<RoleManagementPlayerDto[]>([]);
   const [selectedPlayer, setSelectedPlayer] = useState<RoleManagementPlayerDto | null>(null);
@@ -189,10 +191,44 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
 
   return (
     <div className="space-y-6">
-      {/* Role Catalog Legend */}
-      <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#19191D]/90">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+      {/* Sub-navigation Tabs */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-900/10 pb-3 dark:border-white/10">
+        <button
+          type="button"
+          onClick={() => setActiveTab('discord')}
+          className={`rounded-lg border px-3.5 py-2 text-xs font-bold transition-colors ${
+            activeTab === 'discord'
+              ? 'border-[#E25303]/45 bg-[#E25303] text-white'
+              : 'border-slate-900/10 bg-white text-slate-700 hover:text-slate-950 dark:border-white/12 dark:bg-[#141416] dark:text-[#D2CCC6] dark:hover:text-white'
+          }`}
+        >
+          Discord Roles &amp; Import
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('players')}
+          className={`rounded-lg border px-3.5 py-2 text-xs font-bold transition-colors ${
+            activeTab === 'players'
+              ? 'border-[#E25303]/45 bg-[#E25303] text-white'
+              : 'border-slate-900/10 bg-white text-slate-700 hover:text-slate-950 dark:border-white/12 dark:bg-[#141416] dark:text-[#D2CCC6] dark:hover:text-white'
+          }`}
+        >
+          Player Role Assignments
+        </button>
+      </div>
+
+      {activeTab === 'discord' ? (
+        <DiscordRolesPanel
+          actorRole={actorRole}
+          identityRoles={roles}
+          onFeedback={onFeedback}
+        />
+      ) : (
+        <>
+          {/* Role Catalog Legend */}
+          <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#19191D]/90">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
             <h2 className="font-display text-sm font-extrabold text-slate-950 dark:text-white">
               Identity Roles &amp; Permanent Maple Icon Colors
             </h2>
@@ -564,6 +600,8 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
           </table>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

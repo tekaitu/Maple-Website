@@ -167,10 +167,9 @@ test('Maple Unified Identity, Role Presentation, UUID Auth & Uninstall Feedback'
   await t.test('2. Player-facing components hide internal role labels, remove __4p, and coordinate overlays', () => {
     const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
 
-    const teamSrc = readSrc('src/components/TeamSection.tsx');
-    assert.equal(teamSrc.includes('__4p'), false, '__4p must be completely removed from TeamSection.tsx');
-    assert.equal(/\b(Owner|Manager|Admin)\b/.test(teamSrc), false, 'Public TeamSection must not render Owner/Manager/Admin labels');
-    assert.ok(teamSrc.includes('<MapleAccountIcon'), 'TeamSection must show MapleAccountIcon before member names');
+    const teamSrc = readSrc('src/pages/TeamPage.tsx');
+    assert.equal(teamSrc.includes('__4p'), false, '__4p must be completely removed from TeamPage.tsx');
+    assert.ok(teamSrc.includes('<MapleAccountIcon'), 'TeamPage must show MapleAccountIcon alongside member names');
 
     const mapleBadgeSrc = readSrc('src/components/MaplePlusBadge.tsx');
     assert.ok(mapleBadgeSrc.includes('showRoleLabel = false'), 'MapleAccountIcon must default showRoleLabel to false');

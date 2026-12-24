@@ -1043,6 +1043,30 @@ MIGRATION_REGISTRY.push(
       await ensurePunishmentTypesIpAndNotificationsSchema(tx);
     },
   },
+  {
+    version: '0031',
+    name: 'team_members_roster',
+    transactional: false,
+    run: async (tx) => {
+      await ensureTeamMembersSchema(tx);
+    },
+  },
+  {
+    version: '0032',
+    name: 'founder_role_and_tekaitu_ign',
+    transactional: false,
+    run: async (tx) => {
+      await ensureFounderAndTekaituIgn(tx);
+    },
+  },
+  {
+    version: '0033',
+    name: 'discord_imported_roles',
+    transactional: false,
+    run: async (tx) => {
+      await ensureDiscordImportedRolesSchema(tx);
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -4775,6 +4799,146 @@ async function ensurePunishmentTypesIpAndNotificationsSchema(exec: SqlExecutor):
       );
     }
   }
+}
+
+async function ensureTeamMembersSchema(exec: SqlExecutor): Promise<void> {
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS maple_team_members (
+      id TEXT PRIMARY KEY,
+      display_name TEXT NOT NULL,
+      minecraft_username TEXT NOT NULL,
+      minecraft_uuid TEXT,
+      role_key TEXT NOT NULL,
+      title TEXT,
+      country_code TEXT,
+      social_url TEXT,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_by_user_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_team_members_role_sort
+     ON maple_team_members(role_key, sort_order, display_name)`,
+  );
+
+  // Migrate the existing 4 hardcoded Maple team members only when the table is empty
+  const existingCount = await exec.queryOne<{cnt: number | string}>(
+    `SELECT COUNT(*) AS cnt FROM maple_team_members`,
+  );
+  const count = Number(existingCount?.cnt ?? 0);
+  if (count === 0) {
+    const now = new Date().toISOString();
+    const initialMembers = [
+      {
+        id: 'seed-tekaitu',
+        displayName: 'tekaitu',
+        minecraftUsername: 'tekaitu',
+        minecraftUuid: '2ec47f1cd09c40d9a4f042a00cc34a96',
+        roleKey: 'founder',
+        title: 'Founder',
+        sortOrder: 0,
+      },
+      {
+        id: 'seed-iaboud',
+        displayName: 'iAboud',
+        minecraftUsername: 'iAboud',
+        minecraftUuid: 'cb880c34d9854a81afd0455a165eb680',
+        roleKey: 'owner',
+        title: null,
+        sortOrder: 1,
+      },
+      {
+        id: 'seed-0lawi',
+        displayName: '0Lawi',
+        minecraftUsername: '0Lawi',
+        minecraftUuid: 'cad8a39ca8c44dd393097fb7b3ef3971',
+        roleKey: 'manager',
+        title: null,
+        sortOrder: 0,
+      },
+      {
+        id: 'seed-itzdreamy',
+        displayName: 'ItzDreamy',
+        minecraftUsername: 'ItzDreamy',
+        minecraftUuid: 'e749ade2af174eb9b7ae7150493d7599',
+        roleKey: 'manager',
+        title: null,
+        sortOrder: 1,
+      },
+    ];
+    for (const member of initialMembers) {
+      await exec.execute(
+        `INSERT INTO maple_team_members (
+           id, display_name, minecraft_username, minecraft_uuid, role_key,
+           title, country_code, social_url, sort_order, created_by_user_id,
+           created_at, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, NULL, NULL, $7, NULL, $8, $9)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          member.id,
+          member.displayName,
+          member.minecraftUsername,
+          member.minecraftUuid,
+          member.roleKey,
+          member.title,
+          member.sortOrder,
+          now,
+          now,
+        ],
+      );
+    }
+  }
+}
+
+async function ensureFounderAndTekaituIgn(exec: SqlExecutor): Promise<void> {
+  const now = new Date().toISOString();
+  await exec.execute(
+    `UPDATE maple_team_members
+     SET role_key = 'founder',
+         minecraft_username = 'tekaitu',
+         minecraft_uuid = '2ec47f1cd09c40d9a4f042a00cc34a96',
+         title = 'Founder',
+         sort_order = 0,
+         updated_at = $1
+     WHERE id = 'seed-tekaitu'`,
+    [now],
+  );
+}
+
+async function ensureDiscordImportedRolesSchema(exec: SqlExecutor): Promise<void> {
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS discord_imported_roles (
+      discord_role_id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      color_int INTEGER NOT NULL DEFAULT 0,
+      color_hex TEXT,
+      icon_hash TEXT,
+      icon_url TEXT,
+      unicode_emoji TEXT,
+      position INTEGER NOT NULL DEFAULT 0,
+      hoist INTEGER NOT NULL DEFAULT 0,
+      managed INTEGER NOT NULL DEFAULT 0,
+      mentionable INTEGER NOT NULL DEFAULT 0,
+      permissions_bitfield TEXT,
+      member_count INTEGER,
+      is_everyone INTEGER NOT NULL DEFAULT 0,
+      mapped_identity_role_id TEXT,
+      mapped_panel_role TEXT,
+      auto_sync_enabled INTEGER NOT NULL DEFAULT 0,
+      notes TEXT,
+      missing_on_last_sync INTEGER NOT NULL DEFAULT 0,
+      imported_at TEXT NOT NULL,
+      last_synced_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_discord_imported_roles_guild_pos
+     ON discord_imported_roles(guild_id, position DESC)`,
+  );
 }
 
 async function ensureMigrationsTable(db: SqlExecutor): Promise<void> {

@@ -1,7 +1,18 @@
 import type {Express, NextFunction, Request, Response} from 'express';
+import {
+  computeDiscordRoleStats,
+  isValidDiscordSnowflake,
+  validateDiscordRoleMappingInput,
+} from '../../shared/discordRoles.ts';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
 import {isStaffRole} from '../services/accountRepo.ts';
+import {
+  deleteImportedDiscordRole,
+  importDiscordGuildRoles,
+  listImportedDiscordRoles,
+  updateImportedDiscordRoleMapping,
+} from '../services/discordRolesRepo.ts';
 import {
   assignPrimaryRole,
   assignSecondaryRole,
@@ -24,15 +35,25 @@ export function registerRolesRoutes(
     config: ServerConfig;
     db: MapleDatabase;
     csrfMiddleware: (req: Request, res: Response, next: NextFunction) => void;
+    discordFetch?: typeof fetch;
   },
 ): void {
-  const {config, db, csrfMiddleware} = deps;
+  const {config, db, csrfMiddleware, discordFetch} = deps;
   const requireSession = createRequireSessionMiddleware(db);
 
   const requireStaff = (req: AuthedRequest, res: Response, next: NextFunction): void => {
     const account = req.mapleSession?.account;
     if (!account || !isStaffRole(account.role)) {
       res.status(403).json({error: 'Staff authorization is required.'});
+      return;
+    }
+    next();
+  };
+
+  const requireAdmin = (req: AuthedRequest, res: Response, next: NextFunction): void => {
+    const account = req.mapleSession?.account;
+    if (!account || account.role !== 'admin') {
+      res.status(403).json({error: 'Admin authorization is required to manage Discord role imports and mappings.'});
       return;
     }
     next();
@@ -234,6 +255,133 @@ export function registerRolesRoutes(
       } catch (error) {
         console.error('[Maple Roles] Audit log lookup error:', error);
         res.status(500).json({error: 'Unable to load role assignment audit logs.'});
+      }
+    },
+  );
+
+  // List imported Discord roles hierarchy (staff read-only)
+  app.get(
+    '/api/v1/staff/roles/discord',
+    requireSession,
+    requireStaff,
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        const guildId = config.discord.guildId ?? null;
+        const roles = await listImportedDiscordRoles(db, guildId);
+        const lastSyncedAt =
+          roles.length > 0
+            ? roles.reduce(
+                (latest, r) => (r.lastSyncedAt > latest ? r.lastSyncedAt : latest),
+                roles[0].lastSyncedAt,
+              )
+            : null;
+        res.json({
+          configured: Boolean(config.discord.botToken && config.discord.guildId),
+          guildId,
+          roles,
+          stats: computeDiscordRoleStats(roles),
+          lastSyncedAt,
+        });
+      } catch (error) {
+        console.error('[Maple Roles] Discord role list error:', error);
+        res.status(500).json({error: 'Unable to load imported Discord roles.'});
+      }
+    },
+  );
+
+  // Import/sync complete Discord guild role hierarchy (admin only; never auto-grants permissions)
+  app.post(
+    '/api/v1/staff/roles/discord/import',
+    csrfMiddleware,
+    requireSession,
+    requireAdmin,
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        const result = await importDiscordGuildRoles(db, config, {fetchImpl: discordFetch});
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({
+          ok: true,
+          guildId: result.guildId,
+          importedCount: result.importedCount,
+          updatedCount: result.updatedCount,
+          missingCount: result.missingCount,
+          iconsFound: result.iconsFound,
+          unicodeEmojiCount: result.unicodeEmojiCount,
+          memberCountSource: result.memberCountSource,
+          notice: result.notice,
+          lastSyncedAt: result.lastSyncedAt,
+          roles: result.roles,
+          stats: computeDiscordRoleStats(result.roles),
+        });
+      } catch (error) {
+        console.error('[Maple Roles] Discord role import error:', error);
+        res.status(500).json({error: 'Unable to import Discord roles.'});
+      }
+    },
+  );
+
+  // Manually map an imported Discord role to a Maple identity role / Staff Panel role (admin only)
+  app.patch(
+    '/api/v1/staff/roles/discord/:roleId',
+    csrfMiddleware,
+    requireSession,
+    requireAdmin,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const roleId = paramStr(req.params.roleId).trim();
+        if (!isValidDiscordSnowflake(roleId)) {
+          res.status(400).json({error: 'Invalid Discord role ID.'});
+          return;
+        }
+        const catalog = await listIdentityRolesCatalog(db);
+        const allowedIdentityIds = new Set(catalog.map((r) => r.id.toLowerCase()));
+        const raw = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<
+          string,
+          unknown
+        >;
+        const parsed = validateDiscordRoleMappingInput(raw, allowedIdentityIds);
+        if (!parsed.ok) {
+          res.status(400).json({error: parsed.error});
+          return;
+        }
+        const updated = await updateImportedDiscordRoleMapping(db, roleId, parsed.value);
+        if (!updated) {
+          res.status(404).json({error: 'Imported Discord role not found.'});
+          return;
+        }
+        res.json({ok: true, role: updated});
+      } catch (error) {
+        console.error('[Maple Roles] Discord role mapping update error:', error);
+        res.status(500).json({error: 'Unable to update Discord role mapping.'});
+      }
+    },
+  );
+
+  // Remove a stale/imported Discord role record (admin only)
+  app.delete(
+    '/api/v1/staff/roles/discord/:roleId',
+    csrfMiddleware,
+    requireSession,
+    requireAdmin,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const roleId = paramStr(req.params.roleId).trim();
+        if (!isValidDiscordSnowflake(roleId)) {
+          res.status(400).json({error: 'Invalid Discord role ID.'});
+          return;
+        }
+        const deleted = await deleteImportedDiscordRole(db, roleId);
+        if (!deleted) {
+          res.status(404).json({error: 'Imported Discord role not found.'});
+          return;
+        }
+        res.json({ok: true, discordRoleId: roleId});
+      } catch (error) {
+        console.error('[Maple Roles] Discord role delete error:', error);
+        res.status(500).json({error: 'Unable to remove imported Discord role.'});
       }
     },
   );

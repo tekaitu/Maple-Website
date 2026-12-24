@@ -39,6 +39,7 @@ import {ShardsPage} from './pages/ShardsPage';
 import {StaffPage} from './pages/StaffPage';
 import {StorePage} from './pages/StorePage';
 import {SupportPage} from './pages/SupportPage';
+import {TeamPage} from './pages/TeamPage';
 import {UninstallFeedbackPage} from './pages/UninstallFeedbackPage';
 
 const THEME_STORAGE_KEY = 'maple_theme_v1';
@@ -390,6 +391,7 @@ function PlatformShell() {
               </a>
             </section>
           )}
+          {route.page === 'team' && <TeamPage />}
           {route.page === 'uninstall_feedback' && <UninstallFeedbackPage />}
         </main>
 

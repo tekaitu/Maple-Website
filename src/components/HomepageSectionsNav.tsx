@@ -49,7 +49,6 @@ const TRACKED_SECTION_LABELS: {id: string; label: string}[] = [
   {id: 'download', label: 'Download'},
   {id: 'store', label: 'Store Preview'},
   {id: 'discord', label: 'Discord'},
-  {id: 'team', label: 'Team'},
   {id: 'faq', label: 'FAQ'},
 ];
 

@@ -11,6 +11,7 @@ export type LinkPreviewRouteKey =
   | 'account'
   | 'staff'
   | 'launcher_handoff'
+  | 'team'
   | 'uninstall_feedback';
 
 export interface LinkPreviewRouteTemplate {
@@ -192,6 +193,18 @@ export const LINK_PREVIEW_TEMPLATE = {
       imageHeight: EMBED_IMAGE_HEIGHT,
       imageType: EMBED_IMAGE_TYPE,
       robots: 'noindex, nofollow',
+    },
+    team: {
+      title: 'Team — Maple Client Staff',
+      description:
+        'Meet the owners, developers, admins, QA team, and staff who keep Maple Client running smoothly.',
+      canonicalPath: '/team',
+      imagePath: EMBED_IMAGE_PATH,
+      imageAlt: EMBED_IMAGE_ALT,
+      imageWidth: EMBED_IMAGE_WIDTH,
+      imageHeight: EMBED_IMAGE_HEIGHT,
+      imageType: EMBED_IMAGE_TYPE,
+      robots: 'index, follow',
     },
     uninstall_feedback: {
       title: 'Feedback — Maple Client',
@@ -402,6 +415,10 @@ export function resolveLinkPreviewForPath(
 
   if (root === 'staff' || root === 'admin') {
     return {routeKey: 'staff', ...LINK_PREVIEW_TEMPLATE.routes.staff};
+  }
+
+  if (root === 'team' || root === 'staff-team') {
+    return {routeKey: 'team', ...LINK_PREVIEW_TEMPLATE.routes.team};
   }
 
   if (root === 'feedback' && segments[1]?.toLowerCase() === 'uninstall') {
