@@ -169,6 +169,10 @@ test('{{last_comment}} renders in ticket_created confirmation email while preser
     assert.ok(boxHtml.includes('<strong style="font-weight:700;color:#0F172A;">launcher</strong>'));
     assert.ok(boxHtml.includes('<ul '));
     assert.ok(res.html.includes('View Ticket in Maple Support'));
+    assert.ok(!res.html.includes('Here is the latest update on your Maple Support ticket'), 'Must omit uneditable auto intro');
+    assert.ok(!res.html.includes('Button not working? Copy and paste this link:'), 'Must omit uneditable fallback link box');
+    assert.ok(!res.html.includes('You can reply directly in Maple Support or reply to this email thread'), 'Must omit uneditable reply hint');
+    assert.equal(res.html.split('Hello <strong').length - 1, 1, 'Editable greeting must appear once with no auto-injected duplicate');
 
     const agentRes = await sendSupportTemplateEmail(db, cfg, {
       templateKey: 'ticket_created',

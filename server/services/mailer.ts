@@ -320,6 +320,7 @@ export function renderOfficialMapleEmail(params: {
   ctaLabel?: string;
   ctaUrl?: string;
   omitBottomCta?: boolean;
+  omitFallbackLinkBox?: boolean;
   compact?: boolean;
   showReplyAboveLine?: boolean;
   expiryNotice?: string;
@@ -439,7 +440,7 @@ export function renderOfficialMapleEmail(params: {
                 }
 
                 ${
-                  !isCompact && safeCtaUrl
+                  !isCompact && !params.omitFallbackLinkBox && safeCtaUrl
                     ? `<div style="margin:0 0 22px 0;padding:14px 16px;background-color:#FAF8F6;border:1px solid #EAE3DC;border-radius:10px;">
                         <div style="font-size:10px;font-weight:700;color:#78716C;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:6px;">
                           Button not working? Copy and paste this link:

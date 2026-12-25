@@ -68,10 +68,6 @@ function sanitizeCtaUrl(raw: string | undefined, fallback: string): string {
   return fallback;
 }
 
-function stripLeadingGreeting(text: string): string {
-  return text.replace(/^\s*(?:hello|hi)\s+[^\r\n,]{1,100},?\s*\r?\n+/i, '').trim();
-}
-
 function renderEditableParagraphsHtml(
   text: string,
   highlightName?: string,
@@ -350,7 +346,6 @@ export async function sendSupportTemplateEmail(
     effectiveVariables.agent_icon_id || effectiveVariables.agent_icon_url,
   );
 
-  let introParagraph = `Here is the latest update on your Maple Support ticket (${params.ticketId}).`;
   let bodyText: string;
   let detailBlockHtml: string;
   let customBodyAboveHtml: string | undefined;
@@ -368,7 +363,7 @@ export async function sendSupportTemplateEmail(
       bodyTpl.trim() === '{{reply_message}}' ||
       !replyMarkerMatch
     ) {
-      aboveText = `Hello ${cleanRecipientName},\n\nYou have a new reply on your ticket (${params.ticketId}):`;
+      aboveText = '';
     } else {
       const aboveRaw = bodyTpl.slice(0, replyMarkerMatch.index).replace(BUTTON_TOKEN_REGEX, '');
       BUTTON_TOKEN_REGEX.lastIndex = 0;
@@ -423,7 +418,8 @@ export async function sendSupportTemplateEmail(
     const interpolatedRaw = interpolate(tplWithCommentSentinel, effectiveVariables)
       .replace(/\r\n/g, '\n')
       .trim();
-    const boxRaw = stripLeadingGreeting(interpolatedRaw) || interpolatedRaw;
+    const boxRaw = interpolatedRaw;
+    customBodyAboveHtml = '';
 
     const renderLastCommentBlockHtml = (): string => {
       if (!resolvedLastComment) return '';
@@ -444,9 +440,7 @@ export async function sendSupportTemplateEmail(
     const renderSegmentHtml = (seg: string): string => {
       if (!seg.includes(LAST_COMMENT_SENTINEL)) {
         const cleanSeg = seg.trim();
-        return cleanSeg
-          ? `<div style="margin:0 0 16px 0;padding:18px 20px;background-color:#FAF8F6;border:1px solid #EAE3DC;border-radius:12px;font-size:14px;line-height:1.65;color:#1C1917;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(cleanSeg).replaceAll('\n', '<br />')}</div>`
-          : '';
+        return cleanSeg ? renderEditableParagraphsHtml(cleanSeg, cleanRecipientName, 16) : '';
       }
       const commentParts = seg.split(LAST_COMMENT_SENTINEL);
       const commentBoxHtml = renderLastCommentBlockHtml();
@@ -454,7 +448,7 @@ export async function sendSupportTemplateEmail(
         .map((cp, ci) => {
           const cleanCp = cp.trim();
           const textHtml = cleanCp
-            ? `<div style="margin:0 0 16px 0;padding:18px 20px;background-color:#FAF8F6;border:1px solid #EAE3DC;border-radius:12px;font-size:14px;line-height:1.65;color:#1C1917;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(cleanCp).replaceAll('\n', '<br />')}</div>`
+            ? renderEditableParagraphsHtml(cleanCp, cleanRecipientName, 14)
             : '';
           return ci < commentParts.length - 1 ? `${textHtml}\n${commentBoxHtml}` : textHtml;
         })
@@ -480,28 +474,22 @@ export async function sendSupportTemplateEmail(
       .replaceAll(BUTTON_TOKEN_SENTINEL, `${ctaLabel}: ${ctaUrl}`);
   }
 
-  const hasDuplicateReplyClosing =
-    isReplyTemplate && Boolean(afterDetailHtml) && /Reply directly to this email/i.test(afterDetailHtml ?? '');
-
   const renderedHtml = renderOfficialMapleEmail({
     logoUrl: `${appBase}/apple-touch-icon.png`,
     categoryLabel: `Support Ticket · ${params.ticketId}`,
     headline: subject,
     greetingName: cleanRecipientName,
-    introParagraph,
+    introParagraph: undefined,
     customBodyAboveHtml,
     detailBlockHtml,
     afterDetailHtml,
     ctaLabel: isReplyTemplate ? undefined : ctaLabel,
     ctaUrl: isReplyTemplate ? undefined : ctaUrl,
     omitBottomCta,
+    omitFallbackLinkBox: true,
     compact: isReplyTemplate,
     showReplyAboveLine: true,
-    securityNotice: isReplyTemplate
-      ? hasDuplicateReplyClosing
-        ? ''
-        : 'Reply directly to this email if you need anything else.'
-      : 'You can reply directly in Maple Support or reply to this email thread if you need additional help.',
+    securityNotice: '',
   });
 
   const logId = `emlog_${crypto.randomUUID().replace(/-/g, '')}`;
