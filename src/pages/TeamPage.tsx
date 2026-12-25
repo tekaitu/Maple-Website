@@ -69,6 +69,7 @@ function MemberCard({
           minecraftUsername={member.minecraftUsername}
           minecraftUuid={member.minecraftUuid}
           displayName={member.displayName}
+          emoteKey={member.emoteKey}
         />
       </div>
 

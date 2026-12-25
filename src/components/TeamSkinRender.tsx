@@ -1,6 +1,12 @@
 import {useEffect, useRef, useState} from 'react';
 import * as THREE from 'three';
 import {
+  normalizeTeamEmotePreference,
+  TEAM_EMOTE_KEYS,
+  type TeamEmoteKey,
+  type TeamEmotePreference,
+} from '../../shared/teamRoster';
+import {
   createMinecraftCharacterRig,
   fetchMinecraftSkinByProfile,
   renderSkinHeadThumbnailDataUrl,
@@ -14,25 +20,36 @@ const SKIN_DATA_CACHE = new Map<string, MinecraftSkinData>();
 const SNAPSHOT_WIDTH = 280;
 const SNAPSHOT_HEIGHT = 350;
 
-type TeamEmoteKind = 'none' | 'wave' | 'cheer' | 'salute' | 'nod' | 'tilt' | 'shrug';
+type TeamEmoteKind = 'none' | TeamEmoteKey;
 
-const EMOTE_CYCLE: readonly Exclude<TeamEmoteKind, 'none'>[] = [
-  'wave',
-  'cheer',
-  'salute',
-  'tilt',
-  'shrug',
-  'nod',
-];
-
-const EMOTE_DURATION_SEC: Record<Exclude<TeamEmoteKind, 'none'>, number> = {
+const EMOTE_DURATION_SEC: Record<TeamEmoteKey, number> = {
   wave: 1.9,
   cheer: 1.75,
   salute: 1.7,
-  nod: 1.25,
+  nod: 1.35,
   tilt: 2.0,
-  shrug: 1.5,
+  shrug: 1.55,
+  dance: 2.4,
+  dab: 1.7,
+  jump: 1.35,
+  bow: 1.9,
+  spin: 1.5,
+  clap: 1.95,
+  flex: 1.85,
+  peace: 1.75,
+  think: 2.15,
 };
+
+const HOVER_GREETING_CANDIDATES: readonly TeamEmoteKey[] = [
+  'wave',
+  'salute',
+  'peace',
+  'cheer',
+  'nod',
+  'bow',
+];
+
+const AMBIENT_STAGGER_MS = 1400;
 
 interface SharedRenderContext {
   renderer: THREE.WebGLRenderer;
@@ -49,15 +66,19 @@ interface AnimatedSkinEntry {
   visible: boolean;
   hovered: boolean;
   phaseOffset: number;
+  assignedEmote: TeamEmotePreference;
   emote: TeamEmoteKind;
+  lastEmote: TeamEmoteKind;
   emoteElapsed: number;
   emoteDuration: number;
   emoteCycleIndex: number;
   nextAmbientEmoteAt: number;
+  spinYaw: number;
   headYaw: number;
   headPitch: number;
   headRoll: number;
   bodyYaw: number;
+  bodyPitchX: number;
   bodyY: number;
   bodyTiltZ: number;
   rArmX: number;
@@ -74,7 +95,9 @@ let nextEntryId = 1;
 const entries = new Set<AnimatedSkinEntry>();
 let loopActive = false;
 let loopFrameId = 0;
+let loopUsingTimeout = false;
 let lastLoopTimeMs = 0;
+let lastAmbientEmoteStartedAtMs = 0;
 let pointerListening = false;
 
 const pointerState = {
@@ -174,17 +197,66 @@ function removePointerListenersIfIdle() {
   document.removeEventListener('pointerleave', onGlobalPointerLeave);
 }
 
-function triggerEmote(entry: AnimatedSkinEntry, kind: Exclude<TeamEmoteKind, 'none'>, nowSec: number) {
+function collectActiveEmotes(excludeId: number): Set<TeamEmoteKey> {
+  const active = new Set<TeamEmoteKey>();
+  for (const other of entries) {
+    if (other.id !== excludeId && other.emote !== 'none') {
+      active.add(other.emote);
+    }
+  }
+  return active;
+}
+
+function pickUniqueEmote(
+  entry: AnimatedSkinEntry,
+  preferredCandidates?: readonly TeamEmoteKey[],
+): TeamEmoteKey | null {
+  const active = collectActiveEmotes(entry.id);
+
+  if (preferredCandidates && preferredCandidates.length > 0) {
+    for (const candidate of preferredCandidates) {
+      if (!active.has(candidate)) {
+        return candidate;
+      }
+    }
+  }
+
+  const freshPool = TEAM_EMOTE_KEYS.filter(
+    (key) => !active.has(key) && key !== entry.lastEmote,
+  );
+  if (freshPool.length > 0) {
+    return freshPool[Math.floor(Math.random() * freshPool.length)];
+  }
+
+  const availablePool = TEAM_EMOTE_KEYS.filter((key) => !active.has(key));
+  if (availablePool.length > 0) {
+    return availablePool[Math.floor(Math.random() * availablePool.length)];
+  }
+
+  return null;
+}
+
+function triggerEmote(
+  entry: AnimatedSkinEntry,
+  kind: TeamEmoteKey,
+  nowSec: number,
+  options?: {ambient?: boolean; nowMs?: number},
+) {
   entry.emote = kind;
+  entry.lastEmote = kind;
   entry.emoteElapsed = 0;
   entry.emoteDuration = EMOTE_DURATION_SEC[kind];
-  entry.nextAmbientEmoteAt = nowSec + 5.5 + Math.random() * 6.5;
+  entry.nextAmbientEmoteAt = nowSec + 3.6 + Math.random() * 4.2;
+  if (options?.ambient) {
+    lastAmbientEmoteStartedAtMs = options.nowMs ?? nowSec * 1000;
+  }
 }
 
 function renderEntryFrame(shared: SharedRenderContext, entry: AnimatedSkinEntry) {
   const {rig} = entry;
-  rig.root.rotation.y = 0;
+  rig.root.rotation.y = entry.spinYaw;
   rig.bodyPivot.position.y = entry.bodyY;
+  rig.bodyPivot.rotation.x = entry.bodyPitchX;
   rig.bodyPivot.rotation.y = entry.bodyYaw;
   rig.bodyPivot.rotation.z = entry.bodyTiltZ;
   rig.headPivot.rotation.x = entry.headPitch;
@@ -217,49 +289,53 @@ function stepEntryPose(
   dt: number,
   nowSec: number,
   nowMs: number,
+  motionScale: number,
 ) {
   const tIdle = nowSec + entry.phaseOffset;
   const personality = entry.id % 4;
 
-  // Distinct rhythmic breathing, weight shift, and limb motion per card
-  const breath = Math.sin(tIdle * (personality === 2 ? 2.55 : personality === 1 ? 2.15 : 1.75));
-  const breathHarmonic = Math.sin(tIdle * 0.95 + entry.phaseOffset * 0.6);
-  const weightShift = Math.sin(tIdle * (personality === 0 ? 0.72 : personality === 3 ? 0.64 : 0.88));
-  const glanceWave = Math.sin(tIdle * 0.58 + entry.phaseOffset * 1.9);
-  const glanceHold = Math.sign(glanceWave) * Math.pow(Math.abs(glanceWave), 0.75);
+  // Distinct rhythmic breathing, weight shift, and expressive limb motion per card
+  const breathRate = personality === 2 ? 3.1 : personality === 1 ? 2.4 : personality === 3 ? 1.9 : 2.15;
+  const breath = Math.sin(tIdle * breathRate);
+  const weightShift = Math.sin(tIdle * (personality === 0 ? 1.05 : personality === 3 ? 0.92 : 1.25));
+  const glanceWave = Math.sin(tIdle * 0.85 + entry.phaseOffset * 1.9);
+  const glanceHold = Math.sign(glanceWave) * Math.pow(Math.abs(glanceWave), 0.65);
 
-  // Base alive idle pose facing the viewer
-  let targetHeadYaw = -0.2 + glanceHold * (personality === 1 ? 0.2 : 0.12);
-  let targetHeadPitch = -0.02 + breath * 0.032 + Math.sin(tIdle * 0.43 + entry.phaseOffset) * 0.035;
-  let targetHeadRoll = weightShift * 0.055 + breathHarmonic * 0.03;
-  let targetBodyYaw = weightShift * 0.085;
-  let targetBodyY = breath * 0.022 + (personality === 2 ? Math.abs(Math.sin(tIdle * 2.55)) * 0.026 : 0);
-  let targetBodyTiltZ = -weightShift * 0.028;
+  // Expressive idle pose facing the viewer (clearly visible even at card thumbnail size)
+  let targetHeadYaw = -0.2 + glanceHold * (personality === 1 ? 0.34 : 0.24) * motionScale;
+  let targetHeadPitch =
+    (-0.02 + breath * 0.055 + Math.sin(tIdle * 0.65 + entry.phaseOffset) * 0.065) * motionScale;
+  let targetHeadRoll = (weightShift * 0.1 + breath * 0.035) * motionScale;
+  let targetBodyYaw = weightShift * 0.14 * motionScale;
+  let targetBodyPitchX = 0;
+  let targetSpinYaw = 0;
+  let targetBodyY =
+    (breath * 0.036 + (personality === 2 ? Math.abs(Math.sin(tIdle * 3.1)) * 0.05 : 0)) * motionScale;
+  let targetBodyTiltZ = -weightShift * 0.052 * motionScale;
 
-  // Relaxed breathing arm float + natural shoulder counter-swing
-  const armSway = Math.sin(tIdle * (personality === 2 ? 2.55 : 1.55) + 0.5);
-  let targetRArmX =
-    (personality === 3 ? -0.1 : 0.07) + armSway * 0.085 + weightShift * 0.05;
-  let targetRArmZ = -0.065 - (breath * 0.5 + 0.5) * 0.055;
-  let targetLArmX =
-    (personality === 3 ? 0.1 : -0.07) - armSway * 0.085 - weightShift * 0.05;
-  let targetLArmZ = 0.065 + (breath * 0.5 + 0.5) * 0.055;
+  // Noticeable relaxed breathing arm float + natural counter-swing
+  const armSway = Math.sin(tIdle * (personality === 2 ? 3.1 : 1.85) + 0.5);
+  const breatheOpen = (breath * 0.5 + 0.5) * 0.095;
+  let targetRArmX = ((personality === 3 ? -0.18 : 0.08) + armSway * 0.18 + weightShift * 0.09) * motionScale;
+  let targetRArmZ = (-0.11 - breatheOpen - (personality === 0 ? 0.04 : 0)) * motionScale;
+  let targetLArmX = ((personality === 3 ? 0.16 : -0.08) - armSway * 0.18 - weightShift * 0.09) * motionScale;
+  let targetLArmZ = (0.11 + breatheOpen + (personality === 0 ? 0.04 : 0)) * motionScale;
 
-  // Subtle alternating foot weight shift / idle bounce
-  let targetRLegX = -0.03 + weightShift * 0.065;
-  let targetLLegX = 0.03 - weightShift * 0.065;
+  // Alternating foot weight shift / knees-bounce feel
+  let targetRLegX = (-0.03 + weightShift * 0.12) * motionScale;
+  let targetLLegX = (0.03 - weightShift * 0.12) * motionScale;
   if (personality === 2) {
-    const bounce = Math.abs(Math.sin(tIdle * 2.55));
-    targetRLegX -= bounce * 0.05;
-    targetLLegX += bounce * 0.05;
+    const bounce = Math.abs(Math.sin(tIdle * 3.1));
+    targetRLegX -= bounce * 0.1 * motionScale;
+    targetLLegX += bounce * 0.1 * motionScale;
   } else if (personality === 1) {
-    targetHeadPitch -= 0.035;
+    targetHeadPitch -= 0.05 * motionScale;
   } else if (personality === 3) {
-    targetHeadRoll -= 0.045;
+    targetHeadRoll -= 0.07 * motionScale;
   }
 
-  // Live eye/head tracking toward the cursor while the user watches
-  const pointerFresh = pointerState.active && nowMs - pointerState.lastMoveMs < 6000;
+  // Live eye/head tracking toward the cursor while actively watching
+  const pointerFresh = pointerState.active && (entry.hovered || nowMs - pointerState.lastMoveMs < 2200);
   if (pointerFresh) {
     const rect = entry.canvas.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
@@ -271,16 +347,35 @@ function stepEntryPose(
       const normY = THREE.MathUtils.clamp(dy / 300, -1, 1);
       const focusBoost = entry.hovered ? 1.15 : 1;
       targetHeadYaw = THREE.MathUtils.clamp(-0.2 + normX * 0.62 * focusBoost, -0.78, 0.68);
-      targetHeadPitch = THREE.MathUtils.clamp(normY * 0.34 * focusBoost + breath * 0.02, -0.34, 0.4);
-      targetBodyYaw = normX * 0.17 * focusBoost + weightShift * 0.03;
-      targetHeadRoll = weightShift * 0.035 + normX * -0.05;
+      targetHeadPitch = THREE.MathUtils.clamp(normY * 0.34 * focusBoost + breath * 0.035, -0.34, 0.4);
+      targetBodyYaw = normX * 0.18 * focusBoost + weightShift * 0.05;
+      targetHeadRoll = weightShift * 0.05 + normX * -0.06;
     }
   }
 
-  // Periodically play a friendly ambient emote while visible
-  if (entry.emote === 'none' && nowSec >= entry.nextAmbientEmoteAt) {
-    const nextIdx = Math.floor(Math.random() * EMOTE_CYCLE.length);
-    triggerEmote(entry, EMOTE_CYCLE[nextIdx], nowSec);
+  // Periodically play a staggered, collision-free ambient emote while visible
+  if (
+    entry.emote === 'none' &&
+    entry.assignedEmote !== 'none' &&
+    nowSec >= entry.nextAmbientEmoteAt &&
+    nowMs - lastAmbientEmoteStartedAtMs >= AMBIENT_STAGGER_MS
+  ) {
+    if (entry.assignedEmote === 'auto') {
+      const picked = pickUniqueEmote(entry);
+      if (picked) {
+        triggerEmote(entry, picked, nowSec, {ambient: true, nowMs});
+      } else {
+        entry.nextAmbientEmoteAt = nowSec + 1.0 + Math.random() * 0.8;
+      }
+    } else {
+      const active = collectActiveEmotes(entry.id);
+      if (!active.has(entry.assignedEmote)) {
+        triggerEmote(entry, entry.assignedEmote, nowSec, {ambient: true, nowMs});
+      } else {
+        // Wait briefly so two cards never perform the exact same emote at the same time
+        entry.nextAmbientEmoteAt = nowSec + 0.9 + Math.random() * 0.7;
+      }
+    }
   }
 
   if (entry.emote !== 'none') {
@@ -290,8 +385,10 @@ function stepEntryPose(
     if (t >= dur) {
       entry.emote = 'none';
       entry.emoteElapsed = 0;
+      entry.spinYaw = 0;
     } else {
       const w = smoothEnvelope(t, dur);
+      const p = THREE.MathUtils.clamp(t / dur, 0, 1);
       switch (entry.emote) {
         case 'wave': {
           const waveOsc = Math.sin(t * 11.5);
@@ -326,20 +423,20 @@ function stepEntryPose(
           break;
         }
         case 'nod': {
-          const doubleNod = Math.sin(t * 11) * 0.22;
+          const doubleNod = Math.sin(t * 11) * 0.24;
           targetHeadPitch = THREE.MathUtils.lerp(targetHeadPitch, Math.max(-0.08, doubleNod), w);
           targetBodyY += Math.max(0, doubleNod) * 0.06 * w;
           break;
         }
         case 'tilt': {
-          const tiltSide = t < dur * 0.52 ? 0.28 : -0.22;
+          const tiltSide = t < dur * 0.52 ? 0.3 : -0.24;
           targetHeadRoll = THREE.MathUtils.lerp(targetHeadRoll, tiltSide, w);
           targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, -0.14, w);
           targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.14, w);
           break;
         }
         case 'shrug': {
-          const lift = Math.sin(Math.min(1, t / dur) * Math.PI);
+          const lift = Math.sin(p * Math.PI);
           targetRArmX = THREE.MathUtils.lerp(targetRArmX, -0.45, w);
           targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, -0.58 * lift - 0.1, w);
           targetLArmX = THREE.MathUtils.lerp(targetLArmX, -0.45, w);
@@ -348,16 +445,120 @@ function stepEntryPose(
           targetBodyY += lift * 0.03 * w;
           break;
         }
+        case 'dance': {
+          const beat = Math.sin(t * 7.8);
+          const doubleBeat = Math.abs(Math.sin(t * 7.8));
+          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -1.6 + beat * 1.0, w);
+          targetLArmX = THREE.MathUtils.lerp(targetLArmX, -1.6 - beat * 1.0, w);
+          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, -0.28 - doubleBeat * 0.18, w);
+          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.28 + doubleBeat * 0.18, w);
+          targetRLegX = THREE.MathUtils.lerp(targetRLegX, beat * 0.34, w);
+          targetLLegX = THREE.MathUtils.lerp(targetLLegX, -beat * 0.34, w);
+          targetBodyYaw = THREE.MathUtils.lerp(targetBodyYaw, beat * 0.32, w);
+          targetBodyTiltZ = THREE.MathUtils.lerp(targetBodyTiltZ, -beat * 0.09, w);
+          targetBodyY += doubleBeat * 0.08 * w;
+          targetHeadRoll = THREE.MathUtils.lerp(targetHeadRoll, beat * 0.16, w);
+          break;
+        }
+        case 'dab': {
+          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -1.7, w);
+          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, 0.92, w);
+          targetLArmX = THREE.MathUtils.lerp(targetLArmX, -1.85, w);
+          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 1.15, w);
+          targetHeadPitch = THREE.MathUtils.lerp(targetHeadPitch, 0.32, w);
+          targetHeadYaw = THREE.MathUtils.lerp(targetHeadYaw, -0.45, w);
+          targetHeadRoll = THREE.MathUtils.lerp(targetHeadRoll, -0.22, w);
+          targetBodyTiltZ = THREE.MathUtils.lerp(targetBodyTiltZ, -0.1, w);
+          targetBodyYaw = THREE.MathUtils.lerp(targetBodyYaw, -0.18, w);
+          break;
+        }
+        case 'jump': {
+          const arc = Math.sin(p * Math.PI);
+          const airborne = Math.pow(arc, 0.85);
+          targetBodyY += airborne * 0.28 * w;
+          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -1.9 * airborne, w);
+          targetLArmX = THREE.MathUtils.lerp(targetLArmX, -1.9 * airborne, w);
+          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, -0.52 * airborne, w);
+          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.52 * airborne, w);
+          targetRLegX = THREE.MathUtils.lerp(targetRLegX, -0.32 * airborne, w);
+          targetLLegX = THREE.MathUtils.lerp(targetLLegX, 0.28 * airborne, w);
+          targetHeadPitch = THREE.MathUtils.lerp(targetHeadPitch, -0.14 * airborne, w);
+          break;
+        }
+        case 'bow': {
+          const dip = Math.sin(p * Math.PI);
+          targetBodyPitchX = THREE.MathUtils.lerp(targetBodyPitchX, 0.38 * dip, w);
+          targetHeadPitch = THREE.MathUtils.lerp(targetHeadPitch, 0.28 * dip, w);
+          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -0.95 * dip, w);
+          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, 0.55 * dip, w);
+          targetLArmX = THREE.MathUtils.lerp(targetLArmX, 0.25 * dip, w);
+          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.2 * dip, w);
+          targetBodyY -= dip * 0.04 * w;
+          break;
+        }
+        case 'spin': {
+          const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+          targetSpinYaw = eased * Math.PI * 2;
+          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, -0.55, w);
+          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.55, w);
+          targetBodyY += Math.sin(p * Math.PI) * 0.07 * w;
+          break;
+        }
+        case 'clap': {
+          const clapOsc = Math.abs(Math.sin(t * 12));
+          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -1.45, w);
+          targetLArmX = THREE.MathUtils.lerp(targetLArmX, -1.45, w);
+          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, 0.34 - clapOsc * 0.22, w);
+          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, -0.34 + clapOsc * 0.22, w);
+          targetBodyY += (1 - clapOsc) * 0.03 * w;
+          targetHeadPitch = THREE.MathUtils.lerp(targetHeadPitch, 0.04 + (1 - clapOsc) * 0.06, w);
+          break;
+        }
+        case 'flex': {
+          const pulse = Math.sin(t * 7) * 0.08;
+          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -1.55, w);
+          targetLArmX = THREE.MathUtils.lerp(targetLArmX, -1.55, w);
+          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, -0.92 - pulse, w);
+          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.92 + pulse, w);
+          targetHeadPitch = THREE.MathUtils.lerp(targetHeadPitch, -0.1, w);
+          targetHeadRoll = THREE.MathUtils.lerp(targetHeadRoll, -0.1, w);
+          targetBodyY += 0.03 * w;
+          break;
+        }
+        case 'peace': {
+          const sway = Math.sin(t * 4.8) * 0.06;
+          targetLArmX = THREE.MathUtils.lerp(targetLArmX, -2.25, w);
+          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.42 + sway, w);
+          targetRArmX = THREE.MathUtils.lerp(targetRArmX, 0.14, w);
+          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, -0.26, w);
+          targetHeadRoll = THREE.MathUtils.lerp(targetHeadRoll, 0.22, w);
+          targetBodyTiltZ = THREE.MathUtils.lerp(targetBodyTiltZ, 0.08, w);
+          targetRLegX = THREE.MathUtils.lerp(targetRLegX, -0.14, w);
+          break;
+        }
+        case 'think': {
+          const subtle = Math.sin(t * 3.6) * 0.05;
+          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -1.55, w);
+          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, 0.42, w);
+          targetLArmX = THREE.MathUtils.lerp(targetLArmX, -0.45, w);
+          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.32, w);
+          targetHeadPitch = THREE.MathUtils.lerp(targetHeadPitch, -0.12 + subtle, w);
+          targetHeadRoll = THREE.MathUtils.lerp(targetHeadRoll, 0.16, w);
+          targetHeadYaw = THREE.MathUtils.lerp(targetHeadYaw, -0.34, w);
+          break;
+        }
       }
     }
   }
 
   const headSpeed = entry.hovered ? 12 : 8.5;
   const limbSpeed = entry.emote !== 'none' ? 14 : 7.5;
+  entry.spinYaw = entry.emote === 'spin' ? targetSpinYaw : THREE.MathUtils.damp(entry.spinYaw, 0, 12, dt);
   entry.headYaw = THREE.MathUtils.damp(entry.headYaw, targetHeadYaw, headSpeed, dt);
   entry.headPitch = THREE.MathUtils.damp(entry.headPitch, targetHeadPitch, headSpeed, dt);
   entry.headRoll = THREE.MathUtils.damp(entry.headRoll, targetHeadRoll, headSpeed, dt);
   entry.bodyYaw = THREE.MathUtils.damp(entry.bodyYaw, targetBodyYaw, 6.5, dt);
+  entry.bodyPitchX = THREE.MathUtils.damp(entry.bodyPitchX, targetBodyPitchX, 9, dt);
   entry.bodyY = THREE.MathUtils.damp(entry.bodyY, targetBodyY, 12, dt);
   entry.bodyTiltZ = THREE.MathUtils.damp(entry.bodyTiltZ, targetBodyTiltZ, 8, dt);
   entry.rArmX = THREE.MathUtils.damp(entry.rArmX, targetRArmX, limbSpeed, dt);
@@ -370,6 +571,7 @@ function stepEntryPose(
 
 function afterSoftwareDraw(shared: SharedRenderContext, cb: () => void) {
   const gl = shared.renderer.getContext() as WebGL2RenderingContext;
+  loopUsingTimeout = true;
   if (typeof gl.fenceSync !== 'function') {
     loopFrameId = window.setTimeout(cb, 80);
     return;
@@ -405,15 +607,12 @@ function runLoopTick() {
   const dt = Math.min(0.08, Math.max(0.001, (nowMs - lastLoopTimeMs) / 1000));
   lastLoopTimeMs = nowMs;
 
-  const reduced = prefersReducedMotion();
+  const motionScale = prefersReducedMotion() ? 0.55 : 1;
   let renderedAny = false;
 
   for (const entry of entries) {
     if (!entry.visible && !entry.needsStaticDraw) continue;
-    if (reduced && !entry.needsStaticDraw && entry.emote === 'none') continue;
-    if (!reduced) {
-      stepEntryPose(entry, dt, nowSec, nowMs);
-    }
+    stepEntryPose(entry, dt, nowSec, nowMs, motionScale);
     entry.needsStaticDraw = false;
     renderEntryFrame(shared, entry);
     renderedAny = true;
@@ -422,6 +621,7 @@ function runLoopTick() {
   if (shared.isSoftwareGl && renderedAny) {
     afterSoftwareDraw(shared, runLoopTick);
   } else {
+    loopUsingTimeout = false;
     loopFrameId = window.requestAnimationFrame(runLoopTick);
   }
 }
@@ -429,6 +629,7 @@ function runLoopTick() {
 function ensureAnimationLoop() {
   if (loopActive || entries.size === 0 || typeof window === 'undefined') return;
   loopActive = true;
+  loopUsingTimeout = false;
   lastLoopTimeMs = performance.now();
   loopFrameId = window.requestAnimationFrame(runLoopTick);
 }
@@ -436,8 +637,12 @@ function ensureAnimationLoop() {
 function stopAnimationLoopIfIdle() {
   if (entries.size > 0) return;
   loopActive = false;
-  window.cancelAnimationFrame(loopFrameId);
-  window.clearTimeout(loopFrameId);
+  if (loopUsingTimeout) {
+    window.clearTimeout(loopFrameId);
+  } else {
+    window.cancelAnimationFrame(loopFrameId);
+  }
+  loopUsingTimeout = false;
 }
 
 function render2DFallbackBody(skin: MinecraftSkinData): string | null {
@@ -499,19 +704,44 @@ export function TeamSkinRender({
   minecraftUsername,
   minecraftUuid,
   displayName,
+  emoteKey = 'auto',
 }: {
   minecraftUsername: string;
   minecraftUuid?: string | null;
   displayName: string;
+  emoteKey?: TeamEmotePreference;
 }) {
+  const normalizedEmoteKey = normalizeTeamEmotePreference(emoteKey);
   const cacheKey = buildCacheKey(minecraftUuid, minecraftUsername);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const entryRef = useRef<AnimatedSkinEntry | null>(null);
+  const emoteKeyRef = useRef<TeamEmotePreference>(normalizedEmoteKey);
+  emoteKeyRef.current = normalizedEmoteKey;
   const [skinData, setSkinData] = useState<MinecraftSkinData | null>(
     () => SKIN_DATA_CACHE.get(cacheKey) ?? null,
   );
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const [ready, setReady] = useState<boolean>(false);
+
+  // Sync emote preference changes live without tearing down the character rig
+  useEffect(() => {
+    const entry = entryRef.current;
+    if (!entry) return;
+    entry.assignedEmote = normalizedEmoteKey;
+    if (normalizedEmoteKey === 'none') {
+      entry.emote = 'none';
+      entry.emoteElapsed = 0;
+      entry.spinYaw = 0;
+    } else if (normalizedEmoteKey !== 'auto') {
+      const nowSec = performance.now() / 1000;
+      const active = collectActiveEmotes(entry.id);
+      if (!active.has(normalizedEmoteKey)) {
+        triggerEmote(entry, normalizedEmoteKey, nowSec);
+      } else {
+        entry.nextAmbientEmoteAt = nowSec + 0.8;
+      }
+    }
+  }, [normalizedEmoteKey]);
 
   useEffect(() => {
     const cached = SKIN_DATA_CACHE.get(cacheKey);
@@ -587,15 +817,19 @@ export function TeamSkinRender({
       visible: true,
       hovered: false,
       phaseOffset: id * 1.37,
+      assignedEmote: emoteKeyRef.current,
       emote: 'none',
+      lastEmote: 'none',
       emoteElapsed: 0,
       emoteDuration: 0,
-      emoteCycleIndex: id % EMOTE_CYCLE.length,
-      nextAmbientEmoteAt: nowSec + 2.2 + (id % 5) * 1.45 + Math.random() * 2.5,
+      emoteCycleIndex: id % TEAM_EMOTE_KEYS.length,
+      nextAmbientEmoteAt: nowSec + 1.2 + (id % 6) * 1.15 + Math.random() * 1.0,
+      spinYaw: 0,
       headYaw: -0.2,
       headPitch: 0,
       headRoll: 0,
       bodyYaw: 0,
+      bodyPitchX: 0,
       bodyY: 0,
       bodyTiltZ: 0,
       rArmX: 0.06,
@@ -647,8 +881,15 @@ export function TeamSkinRender({
     const entry = entryRef.current;
     if (!entry) return;
     entry.hovered = true;
-    if (!prefersReducedMotion() && entry.emote === 'none') {
-      triggerEmote(entry, 'wave', performance.now() / 1000);
+    if (entry.emote === 'none' && entry.assignedEmote !== 'none') {
+      const preferred =
+        entry.assignedEmote !== 'auto'
+          ? [entry.assignedEmote, ...HOVER_GREETING_CANDIDATES]
+          : HOVER_GREETING_CANDIDATES;
+      const picked = pickUniqueEmote(entry, preferred);
+      if (picked) {
+        triggerEmote(entry, picked, performance.now() / 1000);
+      }
     }
   };
 
@@ -660,10 +901,16 @@ export function TeamSkinRender({
 
   const handleClick = () => {
     const entry = entryRef.current;
-    if (!entry || prefersReducedMotion()) return;
-    const nextKind = EMOTE_CYCLE[entry.emoteCycleIndex % EMOTE_CYCLE.length];
-    entry.emoteCycleIndex = (entry.emoteCycleIndex + 1) % EMOTE_CYCLE.length;
-    triggerEmote(entry, nextKind, performance.now() / 1000);
+    if (!entry) return;
+    const active = collectActiveEmotes(entry.id);
+    for (let step = 0; step < TEAM_EMOTE_KEYS.length; step += 1) {
+      const candidate = TEAM_EMOTE_KEYS[(entry.emoteCycleIndex + step) % TEAM_EMOTE_KEYS.length];
+      if (!active.has(candidate) && candidate !== entry.emote) {
+        entry.emoteCycleIndex = (entry.emoteCycleIndex + step + 1) % TEAM_EMOTE_KEYS.length;
+        triggerEmote(entry, candidate, performance.now() / 1000);
+        return;
+      }
+    }
   };
 
   if (fallbackUrl) {

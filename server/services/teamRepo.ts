@@ -5,6 +5,7 @@ import {
 } from '../../shared/countries.ts';
 import {
   getTeamRoleSpec,
+  normalizeTeamEmotePreference,
   type TeamMemberDto,
   type TeamRoleKey,
   type ValidatedTeamMemberInput,
@@ -24,6 +25,7 @@ interface TeamMemberRow {
   show_country_flag?: number | string | boolean | null;
   social_url: string | null;
   sort_order: number | string;
+  emote_key?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -80,6 +82,7 @@ function mapStaffRow(row: TeamMemberRow): TeamMemberDto {
     showCountryFlag: toBoolFlag(row.show_country_flag),
     socialUrl: row.social_url ?? null,
     sortOrder: Number(row.sort_order) || 0,
+    emoteKey: normalizeTeamEmotePreference(row.emote_key),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -99,6 +102,7 @@ function mapPublicRow(row: TeamMemberRow): TeamMemberDto {
     countryCode: showFlag && validCode ? validCode : null,
     socialUrl: row.social_url ?? null,
     sortOrder: Number(row.sort_order) || 0,
+    emoteKey: normalizeTeamEmotePreference(row.emote_key),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -141,7 +145,7 @@ async function insertTeamFlagAuditLog(
 export async function listPublicTeamMembers(db: MapleDatabase): Promise<TeamMemberDto[]> {
   const rows = await db.queryAll<TeamMemberRow>(
     `SELECT id, display_name, minecraft_username, minecraft_uuid, role_key, title,
-            country_code, show_country_flag, social_url, sort_order, created_at, updated_at
+            country_code, show_country_flag, social_url, sort_order, emote_key, created_at, updated_at
      FROM maple_team_members
      ORDER BY sort_order ASC, LOWER(display_name) ASC, created_at ASC`,
   );
@@ -151,7 +155,7 @@ export async function listPublicTeamMembers(db: MapleDatabase): Promise<TeamMemb
 export async function listTeamMembers(db: MapleDatabase): Promise<TeamMemberDto[]> {
   const rows = await db.queryAll<TeamMemberRow>(
     `SELECT id, user_id, display_name, minecraft_username, minecraft_uuid, role_key, title,
-            country_code, show_country_flag, social_url, sort_order, created_at, updated_at
+            country_code, show_country_flag, social_url, sort_order, emote_key, created_at, updated_at
      FROM maple_team_members
      ORDER BY sort_order ASC, LOWER(display_name) ASC, created_at ASC`,
   );
@@ -164,7 +168,7 @@ export async function getTeamMemberById(
 ): Promise<TeamMemberDto | null> {
   const row = await db.queryOne<TeamMemberRow>(
     `SELECT id, user_id, display_name, minecraft_username, minecraft_uuid, role_key, title,
-            country_code, show_country_flag, social_url, sort_order, created_at, updated_at
+            country_code, show_country_flag, social_url, sort_order, emote_key, created_at, updated_at
      FROM maple_team_members
      WHERE id = $1`,
     [id],
@@ -178,7 +182,7 @@ export async function findLinkedTeamMemberRowForUser(
 ): Promise<TeamMemberRow | null> {
   const direct = await exec.queryOne<TeamMemberRow>(
     `SELECT id, user_id, display_name, minecraft_username, minecraft_uuid, role_key, title,
-            country_code, show_country_flag, social_url, sort_order, created_at, updated_at
+            country_code, show_country_flag, social_url, sort_order, emote_key, created_at, updated_at
      FROM maple_team_members
      WHERE user_id = $1
      ORDER BY sort_order ASC, created_at ASC
@@ -199,7 +203,7 @@ export async function findLinkedTeamMemberRowForUser(
     if (cleanUuid) {
       const byUuid = await exec.queryOne<TeamMemberRow>(
         `SELECT id, user_id, display_name, minecraft_username, minecraft_uuid, role_key, title,
-                country_code, show_country_flag, social_url, sort_order, created_at, updated_at
+                country_code, show_country_flag, social_url, sort_order, emote_key, created_at, updated_at
          FROM maple_team_members
          WHERE (user_id IS NULL OR user_id = '')
            AND LOWER(REPLACE(COALESCE(minecraft_uuid, ''), '-', '')) = $1
@@ -212,7 +216,7 @@ export async function findLinkedTeamMemberRowForUser(
   if (linkedMc?.current_username) {
     const byIgn = await exec.queryOne<TeamMemberRow>(
       `SELECT id, user_id, display_name, minecraft_username, minecraft_uuid, role_key, title,
-              country_code, show_country_flag, social_url, sort_order, created_at, updated_at
+              country_code, show_country_flag, social_url, sort_order, emote_key, created_at, updated_at
        FROM maple_team_members
        WHERE (user_id IS NULL OR user_id = '')
          AND LOWER(minecraft_username) = LOWER($1)
@@ -361,9 +365,9 @@ export async function createTeamMember(
     await tx.execute(
       `INSERT INTO maple_team_members (
          id, user_id, display_name, minecraft_username, minecraft_uuid, role_key,
-         title, country_code, show_country_flag, social_url, sort_order,
+         title, country_code, show_country_flag, social_url, sort_order, emote_key,
          created_by_user_id, created_at, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
       [
         id,
         linkedUserId,
@@ -376,6 +380,7 @@ export async function createTeamMember(
         showFlagInt,
         input.socialUrl,
         input.sortOrder,
+        input.emoteKey,
         actorUserId,
         now,
         now,
@@ -418,6 +423,7 @@ export async function createTeamMember(
     showCountryFlag: input.showCountryFlag,
     socialUrl: input.socialUrl,
     sortOrder: input.sortOrder,
+    emoteKey: input.emoteKey,
     createdAt: now,
     updatedAt: now,
   };
@@ -453,8 +459,9 @@ export async function updateTeamMember(
            show_country_flag = $8,
            social_url = $9,
            sort_order = $10,
-           updated_at = $11
-       WHERE id = $12`,
+           emote_key = $11,
+           updated_at = $12
+       WHERE id = $13`,
       [
         nextUserId,
         input.displayName,
@@ -466,6 +473,7 @@ export async function updateTeamMember(
         showFlagInt,
         input.socialUrl,
         input.sortOrder,
+        input.emoteKey,
         now,
         id,
       ],
@@ -506,6 +514,7 @@ export async function updateTeamMember(
       showCountryFlag: input.showCountryFlag,
       socialUrl: input.socialUrl,
       sortOrder: input.sortOrder,
+      emoteKey: input.emoteKey,
       updatedAt: now,
     };
   });

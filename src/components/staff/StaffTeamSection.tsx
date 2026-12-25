@@ -12,10 +12,14 @@ import {
 } from 'lucide-react';
 import {
   getTeamDepartmentSpec,
+  getTeamEmoteLabel,
   getTeamRoleSpec,
+  normalizeTeamEmotePreference,
   TEAM_DEPARTMENTS,
+  TEAM_EMOTE_OPTIONS,
   TEAM_ROLES,
   type TeamDepartmentKey,
+  type TeamEmotePreference,
   type TeamMemberDto,
   type TeamRoleKey,
 } from '../../../shared/teamRoster';
@@ -50,12 +54,14 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
   const [displayName, setDisplayName] = useState('');
   const [minecraftUsername, setMinecraftUsername] = useState('');
   const [roleKey, setRoleKey] = useState<TeamRoleKey>('client_developer');
+  const [emoteKey, setEmoteKey] = useState<TeamEmotePreference>('auto');
   const [title, setTitle] = useState('');
   const [countryCode, setCountryCode] = useState<string | null>(null);
   const [showCountryFlag, setShowCountryFlag] = useState(false);
   const [socialUrl, setSocialUrl] = useState('');
   const [sortOrder, setSortOrder] = useState('0');
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [updatingEmoteId, setUpdatingEmoteId] = useState<string | null>(null);
 
   const canEdit = actorRole === 'admin' || actorRole === 'staff';
   const isAdmin = actorRole === 'admin';
@@ -85,6 +91,7 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
     setDisplayName('');
     setMinecraftUsername('');
     setRoleKey('client_developer');
+    setEmoteKey('auto');
     setTitle('');
     setCountryCode(null);
     setShowCountryFlag(false);
@@ -97,6 +104,7 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
     setDisplayName(member.displayName);
     setMinecraftUsername(member.minecraftUsername);
     setRoleKey(getTeamRoleSpec(member.roleKey).key);
+    setEmoteKey(normalizeTeamEmotePreference(member.emoteKey));
     setTitle(member.title ?? '');
     setCountryCode(member.countryCode ?? null);
     setShowCountryFlag(Boolean(member.showCountryFlag));
@@ -113,6 +121,7 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
       displayName: displayName.trim(),
       minecraftUsername: minecraftUsername.trim(),
       roleKey,
+      emoteKey,
       title: title.trim() || null,
       socialUrl: socialUrl.trim() || null,
       sortOrder: Number.parseInt(sortOrder, 10) || 0,
@@ -177,6 +186,41 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
       onFeedback({ok: false, text: 'Network error while removing team member.'});
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleQuickEmoteChange = async (
+    member: TeamMemberDto,
+    nextEmote: TeamEmotePreference,
+  ) => {
+    if (!canEdit || updatingEmoteId === member.id) return;
+    setUpdatingEmoteId(member.id);
+    onFeedback(null);
+    try {
+      const res = await mapleApiRequest<{member?: TeamMemberDto}>(
+        `/api/v1/staff/team/${encodeURIComponent(member.id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({emoteKey: nextEmote}),
+        },
+      );
+      if (!res.ok || !res.data.member) {
+        onFeedback({ok: false, text: res.data.error ?? 'Could not update emote.'});
+        return;
+      }
+      const saved = res.data.member;
+      setMembers((prev) => prev.map((m) => (m.id === saved.id ? saved : m)));
+      if (editingId === saved.id) {
+        setEmoteKey(normalizeTeamEmotePreference(saved.emoteKey));
+      }
+      onFeedback({
+        ok: true,
+        text: `Set ${saved.displayName}'s emote to ${getTeamEmoteLabel(saved.emoteKey)}.`,
+      });
+    } catch {
+      onFeedback({ok: false, text: 'Network error while updating emote.'});
+    } finally {
+      setUpdatingEmoteId(null);
     }
   };
 
@@ -401,6 +445,21 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
                 className={inputClass}
               />
             </label>
+
+            <div className="block space-y-1">
+              <span className="text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                Emote
+              </span>
+              <MapleSelect
+                id="staff-team-emote-select"
+                value={emoteKey}
+                onChange={(next) => setEmoteKey(next)}
+                options={TEAM_EMOTE_OPTIONS.map((opt) => ({
+                  value: opt.key,
+                  label: opt.label,
+                }))}
+              />
+            </div>
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -523,12 +582,13 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
                         MC: {member.minecraftUsername}
                         {member.title ? ` · ${member.title}` : ''}
                         {` · Order ${member.sortOrder}`}
+                        {` · Emote: ${getTeamEmoteLabel(member.emoteKey)}`}
                       </p>
                     </div>
                   </div>
 
                   {canEdit && (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {isConfirming ? (
                         <>
                           <button
@@ -549,6 +609,18 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
                         </>
                       ) : (
                         <>
+                          <MapleSelect
+                            size="sm"
+                            aria-label={`Emote for ${member.displayName}`}
+                            value={normalizeTeamEmotePreference(member.emoteKey)}
+                            disabled={updatingEmoteId === member.id || busy}
+                            onChange={(next) => void handleQuickEmoteChange(member, next)}
+                            className="w-36"
+                            options={TEAM_EMOTE_OPTIONS.map((opt) => ({
+                              value: opt.key,
+                              label: opt.label,
+                            }))}
+                          />
                           <button
                             type="button"
                             onClick={() => startEdit(member)}

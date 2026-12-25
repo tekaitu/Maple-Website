@@ -311,6 +311,7 @@ export function registerTeamRoutes(
             raw.showCountryFlag !== undefined ? raw.showCountryFlag : existing.showCountryFlag,
           socialUrl: raw.socialUrl !== undefined ? raw.socialUrl : existing.socialUrl,
           sortOrder: raw.sortOrder !== undefined ? raw.sortOrder : existing.sortOrder,
+          emoteKey: raw.emoteKey !== undefined ? raw.emoteKey : existing.emoteKey,
         };
         const parsed = validateTeamMemberInput(merged);
         if (!parsed.ok) {

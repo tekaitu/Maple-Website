@@ -28,6 +28,72 @@ export type TeamRoleKey =
   | 'artist'
   | 'translator';
 
+export const TEAM_EMOTE_KEYS = [
+  'wave',
+  'cheer',
+  'salute',
+  'nod',
+  'tilt',
+  'shrug',
+  'dance',
+  'dab',
+  'jump',
+  'bow',
+  'spin',
+  'clap',
+  'flex',
+  'peace',
+  'think',
+] as const;
+
+export type TeamEmoteKey = (typeof TEAM_EMOTE_KEYS)[number];
+export type TeamEmotePreference = 'auto' | 'none' | TeamEmoteKey;
+
+export interface TeamEmoteOptionSpec {
+  key: TeamEmotePreference;
+  label: string;
+}
+
+export const TEAM_EMOTE_OPTIONS: readonly TeamEmoteOptionSpec[] = [
+  {key: 'auto', label: 'Random (All)'},
+  {key: 'wave', label: 'Wave'},
+  {key: 'cheer', label: 'Cheer'},
+  {key: 'salute', label: 'Salute'},
+  {key: 'nod', label: 'Nod'},
+  {key: 'tilt', label: 'Head Tilt'},
+  {key: 'shrug', label: 'Shrug'},
+  {key: 'dance', label: 'Dance'},
+  {key: 'dab', label: 'Dab'},
+  {key: 'jump', label: 'Jump'},
+  {key: 'bow', label: 'Bow'},
+  {key: 'spin', label: 'Spin'},
+  {key: 'clap', label: 'Clap'},
+  {key: 'flex', label: 'Flex'},
+  {key: 'peace', label: 'Peace'},
+  {key: 'think', label: 'Think'},
+  {key: 'none', label: 'Idle Only'},
+] as const;
+
+const TEAM_EMOTE_PREFERENCE_MAP = new Map<TeamEmotePreference, TeamEmoteOptionSpec>(
+  TEAM_EMOTE_OPTIONS.map((opt) => [opt.key, opt]),
+);
+
+export function isValidTeamEmotePreference(raw: unknown): raw is TeamEmotePreference {
+  if (typeof raw !== 'string') return false;
+  return TEAM_EMOTE_PREFERENCE_MAP.has(raw.trim().toLowerCase() as TeamEmotePreference);
+}
+
+export function normalizeTeamEmotePreference(raw: unknown): TeamEmotePreference {
+  if (typeof raw !== 'string') return 'auto';
+  const clean = raw.trim().toLowerCase() as TeamEmotePreference;
+  return TEAM_EMOTE_PREFERENCE_MAP.has(clean) ? clean : 'auto';
+}
+
+export function getTeamEmoteLabel(raw: string | null | undefined): string {
+  const key = normalizeTeamEmotePreference(raw);
+  return TEAM_EMOTE_PREFERENCE_MAP.get(key)?.label ?? 'Random (All)';
+}
+
 export interface TeamDepartmentSpec {
   key: TeamDepartmentKey;
   label: string;
@@ -284,6 +350,7 @@ export interface TeamMemberDto {
   showCountryFlag?: boolean;
   socialUrl: string | null;
   sortOrder: number;
+  emoteKey?: TeamEmotePreference;
   createdAt: string;
   updatedAt: string;
 }
@@ -299,6 +366,7 @@ export interface TeamMemberInput {
   showCountryFlag?: boolean;
   socialUrl?: string | null;
   sortOrder?: number;
+  emoteKey?: TeamEmotePreference;
 }
 
 export interface ValidatedTeamMemberInput {
@@ -312,6 +380,7 @@ export interface ValidatedTeamMemberInput {
   showCountryFlag: boolean;
   socialUrl: string | null;
   sortOrder: number;
+  emoteKey: TeamEmotePreference;
 }
 
 export interface TeamRoleGroup {
@@ -451,6 +520,14 @@ export function validateTeamMemberInput(
     }
   }
 
+  let emoteKey: TeamEmotePreference = 'auto';
+  if (raw.emoteKey !== undefined && raw.emoteKey !== null && raw.emoteKey !== '') {
+    if (!isValidTeamEmotePreference(raw.emoteKey)) {
+      return {ok: false, error: 'Select a valid emote option.'};
+    }
+    emoteKey = normalizeTeamEmotePreference(raw.emoteKey);
+  }
+
   return {
     ok: true,
     value: {
@@ -464,6 +541,7 @@ export function validateTeamMemberInput(
       showCountryFlag,
       socialUrl: social.url,
       sortOrder,
+      emoteKey,
     },
   };
 }

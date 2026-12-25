@@ -11,13 +11,18 @@ import {SESSION_COOKIE_NAME} from '../server/utils/cookies.ts';
 import {
   countryCodeToFlagEmoji,
   detectSocialKind,
+  getTeamEmoteLabel,
   getTeamRoleSpec,
   groupTeamMembersByDepartment,
   groupTeamMembersByRole,
+  isValidTeamEmotePreference,
   normalizeCountryCode,
   normalizeSafeExternalUrl,
+  normalizeTeamEmotePreference,
   normalizeTeamUuid,
   TEAM_DEPARTMENTS,
+  TEAM_EMOTE_KEYS,
+  TEAM_EMOTE_OPTIONS,
   validateTeamMemberInput,
   type TeamMemberDto,
 } from '../shared/teamRoster.ts';
@@ -222,6 +227,51 @@ test('team roster shared helpers validate inputs and group roles', async (t) => 
       '123456781234123412341234567890ab',
     );
     assert.equal(normalizeTeamUuid('not-a-uuid'), null);
+  });
+
+  await t.test('emote library exposes 15 distinct emotes plus auto/none and validates preferences', () => {
+    assert.equal(TEAM_EMOTE_KEYS.length, 15);
+    assert.equal(new Set(TEAM_EMOTE_KEYS).size, 15);
+    assert.equal(TEAM_EMOTE_OPTIONS.length, 17);
+    assert.equal(isValidTeamEmotePreference('auto'), true);
+    assert.equal(isValidTeamEmotePreference('none'), true);
+    assert.equal(isValidTeamEmotePreference('dance'), true);
+    assert.equal(isValidTeamEmotePreference('DANCE'), true);
+    assert.equal(isValidTeamEmotePreference('backflip_invalid'), false);
+    assert.equal(normalizeTeamEmotePreference('SPIN'), 'spin');
+    assert.equal(normalizeTeamEmotePreference('unknown'), 'auto');
+    assert.equal(getTeamEmoteLabel('dab'), 'Dab');
+    assert.equal(getTeamEmoteLabel('none'), 'Idle Only');
+    assert.equal(getTeamEmoteLabel(undefined), 'Random (All)');
+
+    const validDefault = validateTeamMemberInput({
+      displayName: 'DefaultEmote',
+      minecraftUsername: 'DefaultEmote',
+      roleKey: 'owner',
+    });
+    assert.equal(validDefault.ok, true);
+    if (validDefault.ok) {
+      assert.equal(validDefault.value.emoteKey, 'auto');
+    }
+
+    const validExplicit = validateTeamMemberInput({
+      displayName: 'CustomEmote',
+      minecraftUsername: 'CustomEmote',
+      roleKey: 'qa',
+      emoteKey: 'flex',
+    });
+    assert.equal(validExplicit.ok, true);
+    if (validExplicit.ok) {
+      assert.equal(validExplicit.value.emoteKey, 'flex');
+    }
+
+    const invalidEmote = validateTeamMemberInput({
+      displayName: 'BadEmote',
+      minecraftUsername: 'BadEmote',
+      roleKey: 'qa',
+      emoteKey: 'not_an_emote',
+    });
+    assert.equal(invalidEmote.ok, false);
   });
 
   await t.test('groupTeamMembersByDepartment matches exact 5-department hierarchy and omits empty groups', () => {
@@ -474,7 +524,7 @@ test('team roster API enforces RBAC, validates input, and supports full CRUD', a
     assert.equal(addedOwner.member.roleKey, 'owner');
     assert.equal(addedOwner.member.minecraftUuid, '069a79f444e94726a5befca90e38aaf5');
 
-    // Staff adds a QA Team member
+    // Staff adds a QA Team member with an assigned emote
     const addQaRes = await fetch(`${baseUrl}/api/v1/staff/team`, {
       method: 'POST',
       headers: csrfHeaders(staff.cookie),
@@ -485,13 +535,15 @@ test('team roster API enforces RBAC, validates input, and supports full CRUD', a
         title: 'QA Lead',
         countryCode: 'CA',
         sortOrder: 0,
+        emoteKey: 'dance',
       }),
     });
     assert.equal(addQaRes.status, 201);
     const addedQa = (await addQaRes.json()) as {member: TeamMemberDto};
     assert.equal(addedQa.member.roleKey, 'qa');
+    assert.equal(addedQa.member.emoteKey, 'dance');
 
-    // Admin updates QA member username & title
+    // Admin updates QA member username & title without overwriting emoteKey
     const patchRes = await fetch(`${baseUrl}/api/v1/staff/team/${encodeURIComponent(addedQa.member.id)}`, {
       method: 'PATCH',
       headers: csrfHeaders(admin.cookie),
@@ -507,14 +559,25 @@ test('team roster API enforces RBAC, validates input, and supports full CRUD', a
     assert.equal(patched.member.minecraftUsername, 'QaLeadV2');
     assert.equal(patched.member.title, 'Principal QA');
     assert.equal(patched.member.roleKey, 'qa');
+    assert.equal(patched.member.emoteKey, 'dance');
 
-    // Public list reflects both additions and update
+    // Quick PATCH updates emoteKey cleanly
+    const patchEmoteRes = await fetch(`${baseUrl}/api/v1/staff/team/${encodeURIComponent(addedQa.member.id)}`, {
+      method: 'PATCH',
+      headers: csrfHeaders(staff.cookie),
+      body: JSON.stringify({emoteKey: 'spin'}),
+    });
+    assert.equal(patchEmoteRes.status, 200);
+    const patchedEmote = (await patchEmoteRes.json()) as {member: TeamMemberDto};
+    assert.equal(patchedEmote.member.emoteKey, 'spin');
+
+    // Public list reflects both additions and emote update
     const pubAfterAdd = await fetch(`${baseUrl}/api/v1/team`);
     assert.equal(pubAfterAdd.status, 200);
     const afterAddJson = (await pubAfterAdd.json()) as {members: TeamMemberDto[]};
     assert.equal(afterAddJson.members.length, 6);
-    assert.ok(afterAddJson.members.some((m) => m.displayName === 'NewOwner' && m.roleKey === 'owner'));
-    assert.ok(afterAddJson.members.some((m) => m.displayName === 'QaLeadUpdated' && m.minecraftUsername === 'QaLeadV2'));
+    assert.ok(afterAddJson.members.some((m) => m.displayName === 'NewOwner' && m.roleKey === 'owner' && m.emoteKey === 'auto'));
+    assert.ok(afterAddJson.members.some((m) => m.displayName === 'QaLeadUpdated' && m.minecraftUsername === 'QaLeadV2' && m.emoteKey === 'spin'));
 
     // Staff removes added members
     const delOwner = await fetch(`${baseUrl}/api/v1/staff/team/${encodeURIComponent(addedOwner.member.id)}`, {

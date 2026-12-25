@@ -1100,6 +1100,14 @@ MIGRATION_REGISTRY.push(
       );
     },
   },
+  {
+    version: '0036',
+    name: 'team_member_emote_key',
+    transactional: false,
+    run: async (tx) => {
+      await ensureTeamMemberEmoteKeySchema(tx);
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -4953,6 +4961,12 @@ async function ensureStaffCountryFlagPreferencesSchema(exec: SqlExecutor): Promi
     `CREATE INDEX IF NOT EXISTS idx_team_members_user_id
      ON maple_team_members(user_id)`,
   );
+}
+
+async function ensureTeamMemberEmoteKeySchema(exec: SqlExecutor): Promise<void> {
+  await ensureTableColumns(exec, 'maple_team_members', [
+    {name: 'emote_key', ddl: `emote_key TEXT NOT NULL DEFAULT 'auto'`},
+  ]);
 }
 
 async function ensureDiscordImportedRolesSchema(exec: SqlExecutor): Promise<void> {
