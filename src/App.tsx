@@ -256,7 +256,6 @@ function PlatformShell() {
             />
           )}
         </StoreShell>
-        <CookieConsentBanner />
       </MotionConfig>
     );
   }
@@ -290,7 +289,6 @@ function PlatformShell() {
             <StaffPage />
           )}
         </PanelShell>
-        <CookieConsentBanner />
       </MotionConfig>
     );
   }
@@ -324,7 +322,6 @@ function PlatformShell() {
             <SupportPage />
           )}
         </SupportShell>
-        <CookieConsentBanner />
       </MotionConfig>
     );
   }
@@ -411,7 +408,6 @@ function PlatformShell() {
           isDark={isDark}
           onToggleTheme={handleToggleTheme}
         />
-        <CookieConsentBanner />
       </div>
     </MotionConfig>
   );
@@ -422,6 +418,7 @@ export function App() {
     <PlatformProvider>
       <AccessibilityProvider>
         <PlatformShell />
+        <CookieConsentBanner />
       </AccessibilityProvider>
     </PlatformProvider>
   );
