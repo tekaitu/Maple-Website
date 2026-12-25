@@ -7,21 +7,40 @@ import {
   type OfficialMapleRoleIconKey,
 } from './mapleIcons.ts';
 
+export type TeamDepartmentKey =
+  | 'admin'
+  | 'developer'
+  | 'director'
+  | 'supervision'
+  | 'production';
+
 export type TeamRoleKey =
   | 'founder'
   | 'owner'
   | 'manager'
-  | 'admin'
-  | 'developer'
+  | 'client_developer'
+  | 'web_developer'
+  | 'creative_director'
+  | 'department_head'
+  | 'moderator'
+  | 'helper'
   | 'qa'
-  | 'staff'
-  | 'agent'
   | 'artist'
-  | 'creator'
-  | 'partner';
+  | 'translator';
+
+export interface TeamDepartmentSpec {
+  key: TeamDepartmentKey;
+  label: string;
+  iconRoleKey: OfficialMapleRoleIconKey;
+  iconAssetPath: string;
+  colorHex: string;
+  order: number;
+}
 
 export interface TeamRoleSpec {
   key: TeamRoleKey;
+  departmentKey: TeamDepartmentKey;
+  departmentLabel: string;
   label: string;
   singularLabel: string;
   iconRoleKey: OfficialMapleRoleIconKey;
@@ -30,10 +49,56 @@ export interface TeamRoleSpec {
   order: number;
 }
 
+export const TEAM_DEPARTMENTS: readonly TeamDepartmentSpec[] = [
+  {
+    key: 'admin',
+    label: 'Admin',
+    iconRoleKey: 'admin',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.administration,
+    colorHex: '#EF4444',
+    order: 0,
+  },
+  {
+    key: 'developer',
+    label: 'Developer',
+    iconRoleKey: 'development',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.development,
+    colorHex: '#3B82F6',
+    order: 10,
+  },
+  {
+    key: 'director',
+    label: 'Director',
+    iconRoleKey: 'head',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.head,
+    colorHex: '#EAB308',
+    order: 20,
+  },
+  {
+    key: 'supervision',
+    label: 'Supervision',
+    iconRoleKey: 'moderation',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.moderation,
+    colorHex: '#06B6D4',
+    order: 30,
+  },
+  {
+    key: 'production',
+    label: 'Production',
+    iconRoleKey: 'production',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.production,
+    colorHex: '#22C55E',
+    order: 40,
+  },
+] as const;
+
 export const TEAM_ROLES: readonly TeamRoleSpec[] = [
+  // Admin (@Administration)
   {
     key: 'founder',
-    label: 'Founders',
+    departmentKey: 'admin',
+    departmentLabel: 'Admin',
+    label: 'Founder',
     singularLabel: 'Founder',
     iconRoleKey: 'owner',
     iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.administration,
@@ -42,7 +107,9 @@ export const TEAM_ROLES: readonly TeamRoleSpec[] = [
   },
   {
     key: 'owner',
-    label: 'Owners',
+    departmentKey: 'admin',
+    departmentLabel: 'Admin',
+    label: 'Owner',
     singularLabel: 'Owner',
     iconRoleKey: 'owner',
     iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.administration,
@@ -51,94 +118,153 @@ export const TEAM_ROLES: readonly TeamRoleSpec[] = [
   },
   {
     key: 'manager',
-    label: 'Managers',
+    departmentKey: 'admin',
+    departmentLabel: 'Admin',
+    label: 'Manager',
     singularLabel: 'Manager',
     iconRoleKey: 'manager',
     iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.administration,
     colorHex: '#EF4444',
     order: 20,
   },
+
+  // Developer (@Development)
   {
-    key: 'admin',
-    label: 'Admins',
-    singularLabel: 'Admin',
-    iconRoleKey: 'admin',
-    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.administration,
-    colorHex: '#EF4444',
+    key: 'client_developer',
+    departmentKey: 'developer',
+    departmentLabel: 'Developer',
+    label: 'Client Developer',
+    singularLabel: 'Client Developer',
+    iconRoleKey: 'development',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.development,
+    colorHex: '#3B82F6',
     order: 30,
   },
   {
-    key: 'developer',
-    label: 'Developers',
-    singularLabel: 'Developer',
+    key: 'web_developer',
+    departmentKey: 'developer',
+    departmentLabel: 'Developer',
+    label: 'Web Developer',
+    singularLabel: 'Web Developer',
     iconRoleKey: 'development',
     iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.development,
     colorHex: '#3B82F6',
     order: 40,
   },
+
+  // Director (@Department Head)
   {
-    key: 'qa',
-    label: 'QA Team',
-    singularLabel: 'QA Tester',
+    key: 'creative_director',
+    departmentKey: 'director',
+    departmentLabel: 'Director',
+    label: 'Creative Director',
+    singularLabel: 'Creative Director',
     iconRoleKey: 'head',
     iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.head,
     colorHex: '#EAB308',
     order: 50,
   },
   {
-    key: 'staff',
-    label: 'Staff',
-    singularLabel: 'Staff',
-    iconRoleKey: 'moderation',
-    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.moderation,
-    colorHex: '#06B6D4',
+    key: 'department_head',
+    departmentKey: 'director',
+    departmentLabel: 'Director',
+    label: 'Department Head',
+    singularLabel: 'Department Head',
+    iconRoleKey: 'head',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.head,
+    colorHex: '#EAB308',
     order: 60,
   },
+
+  // Supervision (@Supervision Department)
   {
-    key: 'agent',
-    label: 'Agents',
-    singularLabel: 'Agent',
+    key: 'moderator',
+    departmentKey: 'supervision',
+    departmentLabel: 'Supervision',
+    label: 'Moderator',
+    singularLabel: 'Moderator',
     iconRoleKey: 'moderation',
     iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.moderation,
     colorHex: '#06B6D4',
     order: 70,
   },
   {
+    key: 'helper',
+    departmentKey: 'supervision',
+    departmentLabel: 'Supervision',
+    label: 'Helper',
+    singularLabel: 'Helper',
+    iconRoleKey: 'moderation',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.moderation,
+    colorHex: '#06B6D4',
+    order: 80,
+  },
+
+  // Production (@Production Department)
+  {
+    key: 'qa',
+    departmentKey: 'production',
+    departmentLabel: 'Production',
+    label: 'QA Team',
+    singularLabel: 'QA Team',
+    iconRoleKey: 'production',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.production,
+    colorHex: '#22C55E',
+    order: 90,
+  },
+  {
     key: 'artist',
-    label: 'Artists',
+    departmentKey: 'production',
+    departmentLabel: 'Production',
+    label: 'Artist',
     singularLabel: 'Artist',
     iconRoleKey: 'production',
     iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.production,
     colorHex: '#22C55E',
-    order: 80,
-  },
-  {
-    key: 'creator',
-    label: 'Creators',
-    singularLabel: 'Creator',
-    iconRoleKey: 'creator',
-    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.creator,
-    colorHex: '#A855F7',
-    order: 90,
-  },
-  {
-    key: 'partner',
-    label: 'Partners',
-    singularLabel: 'Partner',
-    iconRoleKey: 'partner',
-    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.partner,
-    colorHex: '#D946EF',
     order: 100,
   },
+  {
+    key: 'translator',
+    departmentKey: 'production',
+    departmentLabel: 'Production',
+    label: 'Translator',
+    singularLabel: 'Translator',
+    iconRoleKey: 'production',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.production,
+    colorHex: '#22C55E',
+    order: 110,
+  },
 ] as const;
+
+const TEAM_DEPARTMENT_MAP = new Map<TeamDepartmentKey, TeamDepartmentSpec>(
+  TEAM_DEPARTMENTS.map((dept) => [dept.key, dept]),
+);
 
 const TEAM_ROLE_MAP = new Map<TeamRoleKey, TeamRoleSpec>(
   TEAM_ROLES.map((spec) => [spec.key, spec]),
 );
 
+// Preserve backwards compatibility for any older stored role_key values in existing databases
+const LEGACY_TEAM_ROLE_ALIASES: Record<string, TeamRoleKey> = {
+  admin: 'manager',
+  developer: 'client_developer',
+  staff: 'moderator',
+  agent: 'helper',
+  creator: 'creative_director',
+  partner: 'department_head',
+};
+
+export function getTeamDepartmentSpec(deptKey: string | null | undefined): TeamDepartmentSpec {
+  const clean = (deptKey ?? '').trim().toLowerCase() as TeamDepartmentKey;
+  return TEAM_DEPARTMENT_MAP.get(clean) ?? TEAM_DEPARTMENT_MAP.get('supervision')!;
+}
+
 export function getTeamRoleSpec(roleKey: string | null | undefined): TeamRoleSpec {
-  const clean = (roleKey ?? '').trim().toLowerCase() as TeamRoleKey;
-  return TEAM_ROLE_MAP.get(clean) ?? TEAM_ROLE_MAP.get('staff')!;
+  const clean = (roleKey ?? '').trim().toLowerCase();
+  const resolved = (TEAM_ROLE_MAP.has(clean as TeamRoleKey)
+    ? clean
+    : LEGACY_TEAM_ROLE_ALIASES[clean]) as TeamRoleKey | undefined;
+  return (resolved ? TEAM_ROLE_MAP.get(resolved) : undefined) ?? TEAM_ROLE_MAP.get('moderator')!;
 }
 
 export function isValidTeamRoleKey(raw: unknown): raw is TeamRoleKey {
@@ -191,6 +317,12 @@ export interface ValidatedTeamMemberInput {
 export interface TeamRoleGroup {
   role: TeamRoleSpec;
   members: TeamMemberDto[];
+}
+
+export interface TeamDepartmentGroup {
+  department: TeamDepartmentSpec;
+  members: TeamMemberDto[];
+  roles: TeamRoleGroup[];
 }
 
 export function normalizeTeamUuid(raw: unknown): string | null {
@@ -339,7 +471,7 @@ export function validateTeamMemberInput(
 export function groupTeamMembersByRole(members: readonly TeamMemberDto[]): TeamRoleGroup[] {
   const buckets = new Map<TeamRoleKey, TeamMemberDto[]>();
   for (const member of members) {
-    const key = isValidTeamRoleKey(member.roleKey) ? member.roleKey : 'staff';
+    const key = getTeamRoleSpec(member.roleKey).key;
     const list = buckets.get(key) ?? [];
     list.push(member);
     buckets.set(key, list);
@@ -356,4 +488,26 @@ export function groupTeamMembersByRole(members: readonly TeamMemberDto[]): TeamR
     groups.push({role, members: sorted});
   }
   return groups;
+}
+
+export function groupTeamMembersByDepartment(
+  members: readonly TeamMemberDto[],
+): TeamDepartmentGroup[] {
+  const roleGroups = groupTeamMembersByRole(members);
+  const byDept = new Map<TeamDepartmentKey, TeamRoleGroup[]>();
+
+  for (const group of roleGroups) {
+    const list = byDept.get(group.role.departmentKey) ?? [];
+    list.push(group);
+    byDept.set(group.role.departmentKey, list);
+  }
+
+  const departments: TeamDepartmentGroup[] = [];
+  for (const department of TEAM_DEPARTMENTS) {
+    const deptRoles = byDept.get(department.key);
+    if (!deptRoles || deptRoles.length === 0) continue;
+    const deptMembers = deptRoles.flatMap((g) => g.members);
+    departments.push({department, members: deptMembers, roles: deptRoles});
+  }
+  return departments;
 }

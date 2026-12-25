@@ -11,10 +11,13 @@ import {SESSION_COOKIE_NAME} from '../server/utils/cookies.ts';
 import {
   countryCodeToFlagEmoji,
   detectSocialKind,
+  getTeamRoleSpec,
+  groupTeamMembersByDepartment,
   groupTeamMembersByRole,
   normalizeCountryCode,
   normalizeSafeExternalUrl,
   normalizeTeamUuid,
+  TEAM_DEPARTMENTS,
   validateTeamMemberInput,
   type TeamMemberDto,
 } from '../shared/teamRoster.ts';
@@ -153,7 +156,7 @@ test('team roster shared helpers validate inputs and group roles', async (t) => 
       validateTeamMemberInput({
         displayName: 'XSS Link',
         minecraftUsername: 'ValidName',
-        roleKey: 'staff',
+        roleKey: 'moderator',
         socialUrl: 'javascript:alert(1)',
       }).ok,
       false,
@@ -162,7 +165,7 @@ test('team roster shared helpers validate inputs and group roles', async (t) => 
       validateTeamMemberInput({
         displayName: 'Data Link',
         minecraftUsername: 'ValidName',
-        roleKey: 'staff',
+        roleKey: 'helper',
         socialUrl: 'data:text/html,<script>alert(1)</script>',
       }).ok,
       false,
@@ -171,7 +174,7 @@ test('team roster shared helpers validate inputs and group roles', async (t) => 
       validateTeamMemberInput({
         displayName: 'Cred URL',
         minecraftUsername: 'ValidName',
-        roleKey: 'staff',
+        roleKey: 'translator',
         socialUrl: 'https://user:pass@example.com',
       }).ok,
       false,
@@ -180,7 +183,7 @@ test('team roster shared helpers validate inputs and group roles', async (t) => 
       validateTeamMemberInput({
         displayName: 'Bad Country',
         minecraftUsername: 'ValidName',
-        roleKey: 'developer',
+        roleKey: 'client_developer',
         countryCode: 'USA',
       }).ok,
       false,
@@ -189,7 +192,7 @@ test('team roster shared helpers validate inputs and group roles', async (t) => 
       validateTeamMemberInput({
         displayName: 'Bad Sort',
         minecraftUsername: 'ValidName',
-        roleKey: 'developer',
+        roleKey: 'web_developer',
         sortOrder: -1,
       }).ok,
       false,
@@ -198,7 +201,7 @@ test('team roster shared helpers validate inputs and group roles', async (t) => 
       validateTeamMemberInput({
         displayName: 'Float Sort',
         minecraftUsername: 'ValidName',
-        roleKey: 'developer',
+        roleKey: 'department_head',
         sortOrder: 1.5,
       }).ok,
       false,
@@ -221,7 +224,11 @@ test('team roster shared helpers validate inputs and group roles', async (t) => 
     assert.equal(normalizeTeamUuid('not-a-uuid'), null);
   });
 
-  await t.test('groupTeamMembersByRole orders roles, omits empty groups, and sorts members', () => {
+  await t.test('groupTeamMembersByDepartment matches exact 5-department hierarchy and omits empty groups', () => {
+    assert.deepEqual(
+      TEAM_DEPARTMENTS.map((d) => d.key),
+      ['admin', 'developer', 'director', 'supervision', 'production'],
+    );
     const base: Omit<TeamMemberDto, 'id' | 'displayName' | 'roleKey' | 'sortOrder'> = {
       minecraftUsername: 'PlayerOne',
       minecraftUuid: null,
@@ -231,7 +238,7 @@ test('team roster shared helpers validate inputs and group roles', async (t) => 
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
     };
-    const grouped = groupTeamMembersByRole([
+    const groupedRoles = groupTeamMembersByRole([
       {...base, id: '1', displayName: 'Zoe', roleKey: 'qa', sortOrder: 5},
       {...base, id: '2', displayName: 'Alpha', roleKey: 'qa', sortOrder: 5},
       {...base, id: '3', displayName: 'First', roleKey: 'qa', sortOrder: 1},
@@ -239,13 +246,47 @@ test('team roster shared helpers validate inputs and group roles', async (t) => 
       {...base, id: '5', displayName: 'tekaitu', roleKey: 'founder', sortOrder: 0},
     ]);
     assert.deepEqual(
-      grouped.map((g) => g.role.key),
+      groupedRoles.map((g) => g.role.key),
       ['founder', 'owner', 'qa'],
     );
     assert.deepEqual(
-      grouped[2].members.map((m) => m.displayName),
+      groupedRoles[2].members.map((m) => m.displayName),
       ['First', 'Alpha', 'Zoe'],
     );
+
+    const groupedDepts = groupTeamMembersByDepartment([
+      {...base, id: 't1', displayName: 'Poly', roleKey: 'translator', sortOrder: 0},
+      {...base, id: 'a1', displayName: 'Draw', roleKey: 'artist', sortOrder: 0},
+      {...base, id: 'q1', displayName: 'Bug', roleKey: 'qa', sortOrder: 0},
+      {...base, id: 'h1', displayName: 'Help', roleKey: 'helper', sortOrder: 0},
+      {...base, id: 'm1', displayName: 'Mod', roleKey: 'moderator', sortOrder: 0},
+      {...base, id: 'dh1', displayName: 'Head', roleKey: 'department_head', sortOrder: 0},
+      {...base, id: 'cd1', displayName: 'Dir', roleKey: 'creative_director', sortOrder: 0},
+      {...base, id: 'wd1', displayName: 'Web', roleKey: 'web_developer', sortOrder: 0},
+      {...base, id: 'dev1', displayName: 'Cli', roleKey: 'client_developer', sortOrder: 0},
+      {...base, id: 'mg1', displayName: 'Mgr', roleKey: 'manager', sortOrder: 0},
+      {...base, id: 'ow1', displayName: 'Own', roleKey: 'owner', sortOrder: 0},
+      {...base, id: 'fn1', displayName: 'tekaitu', roleKey: 'founder', sortOrder: 0},
+    ]);
+    assert.deepEqual(
+      groupedDepts.map((d) => ({
+        dept: d.department.key,
+        roles: d.roles.map((r) => r.role.key),
+      })),
+      [
+        {dept: 'admin', roles: ['founder', 'owner', 'manager']},
+        {dept: 'developer', roles: ['client_developer', 'web_developer']},
+        {dept: 'director', roles: ['creative_director', 'department_head']},
+        {dept: 'supervision', roles: ['moderator', 'helper']},
+        {dept: 'production', roles: ['qa', 'artist', 'translator']},
+      ],
+    );
+
+    // Legacy aliases resolve cleanly without crashing
+    assert.equal(getTeamRoleSpec('developer').key, 'client_developer');
+    assert.equal(getTeamRoleSpec('staff').key, 'moderator');
+    assert.equal(getTeamRoleSpec('agent').key, 'helper');
+    assert.equal(getTeamRoleSpec('admin').key, 'manager');
   });
 
   await t.test('router and link preview map /team and /staff-team cleanly', () => {
@@ -298,10 +339,23 @@ test('team roster API enforces RBAC, validates input, and supports full CRUD', a
     const pubJson = (await pubRes.json()) as {
       members: Array<Record<string, unknown>>;
       roles: Array<{key: string}>;
+      departments: Array<{key: string}>;
     };
     assert.equal(pubJson.members.length, 4);
+    assert.deepEqual(
+      pubJson.departments.map((d) => d.key),
+      ['admin', 'developer', 'director', 'supervision', 'production'],
+    );
     assert.ok(pubJson.roles.some((r) => r.key === 'owner'));
+    assert.ok(pubJson.roles.some((r) => r.key === 'client_developer'));
+    assert.ok(pubJson.roles.some((r) => r.key === 'web_developer'));
+    assert.ok(pubJson.roles.some((r) => r.key === 'creative_director'));
+    assert.ok(pubJson.roles.some((r) => r.key === 'department_head'));
+    assert.ok(pubJson.roles.some((r) => r.key === 'moderator'));
+    assert.ok(pubJson.roles.some((r) => r.key === 'helper'));
     assert.ok(pubJson.roles.some((r) => r.key === 'qa'));
+    assert.ok(pubJson.roles.some((r) => r.key === 'artist'));
+    assert.ok(pubJson.roles.some((r) => r.key === 'translator'));
     for (const member of pubJson.members) {
       assert.equal('createdByUserId' in member, false);
       assert.equal('email' in member, false);

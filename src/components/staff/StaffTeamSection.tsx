@@ -11,8 +11,11 @@ import {
   X,
 } from 'lucide-react';
 import {
+  getTeamDepartmentSpec,
   getTeamRoleSpec,
+  TEAM_DEPARTMENTS,
   TEAM_ROLES,
+  type TeamDepartmentKey,
   type TeamMemberDto,
   type TeamRoleKey,
 } from '../../../shared/teamRoster';
@@ -39,14 +42,14 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const [roleFilter, setRoleFilter] = useState<'all' | TeamRoleKey>('all');
+  const [departmentFilter, setDepartmentFilter] = useState<'all' | TeamDepartmentKey>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Form state (shared for Add & Edit)
   const [editingId, setEditingId] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState('');
   const [minecraftUsername, setMinecraftUsername] = useState('');
-  const [roleKey, setRoleKey] = useState<TeamRoleKey>('developer');
+  const [roleKey, setRoleKey] = useState<TeamRoleKey>('client_developer');
   const [title, setTitle] = useState('');
   const [countryCode, setCountryCode] = useState<string | null>(null);
   const [showCountryFlag, setShowCountryFlag] = useState(false);
@@ -81,7 +84,7 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
     setEditingId(null);
     setDisplayName('');
     setMinecraftUsername('');
-    setRoleKey('developer');
+    setRoleKey('client_developer');
     setTitle('');
     setCountryCode(null);
     setShowCountryFlag(false);
@@ -93,7 +96,7 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
     setEditingId(member.id);
     setDisplayName(member.displayName);
     setMinecraftUsername(member.minecraftUsername);
-    setRoleKey(member.roleKey);
+    setRoleKey(getTeamRoleSpec(member.roleKey).key);
     setTitle(member.title ?? '');
     setCountryCode(member.countryCode ?? null);
     setShowCountryFlag(Boolean(member.showCountryFlag));
@@ -138,11 +141,12 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
       setMembers((prev) =>
         editingId ? prev.map((m) => (m.id === saved.id ? saved : m)) : [...prev, saved],
       );
+      const savedSpec = getTeamRoleSpec(saved.roleKey);
       onFeedback({
         ok: true,
         text: editingId
           ? `Updated ${saved.displayName}.`
-          : `Added ${saved.displayName} to ${getTeamRoleSpec(saved.roleKey).label}.`,
+          : `Added ${saved.displayName} to ${savedSpec.departmentLabel} · ${savedSpec.singularLabel}.`,
       });
       resetForm();
     } catch {
@@ -176,10 +180,11 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
     }
   };
 
-  const roleCounts = useMemo(() => {
+  const departmentCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const m of members) {
-      counts.set(m.roleKey, (counts.get(m.roleKey) ?? 0) + 1);
+      const deptKey = getTeamRoleSpec(m.roleKey).departmentKey;
+      counts.set(deptKey, (counts.get(deptKey) ?? 0) + 1);
     }
     return counts;
   }, [members]);
@@ -187,24 +192,33 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
   const filteredMembers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return [...members]
-      .filter((m) => (roleFilter === 'all' ? true : m.roleKey === roleFilter))
+      .filter((m) =>
+        departmentFilter === 'all'
+          ? true
+          : getTeamRoleSpec(m.roleKey).departmentKey === departmentFilter,
+      )
       .filter((m) => {
         if (!q) return true;
+        const spec = getTeamRoleSpec(m.roleKey);
         return (
           m.displayName.toLowerCase().includes(q) ||
           m.minecraftUsername.toLowerCase().includes(q) ||
           (m.title ?? '').toLowerCase().includes(q) ||
-          getTeamRoleSpec(m.roleKey).label.toLowerCase().includes(q)
+          spec.label.toLowerCase().includes(q) ||
+          spec.departmentLabel.toLowerCase().includes(q)
         );
       })
       .sort((a, b) => {
-        const ra = getTeamRoleSpec(a.roleKey).order;
-        const rb = getTeamRoleSpec(b.roleKey).order;
-        if (ra !== rb) return ra - rb;
+        const ra = getTeamRoleSpec(a.roleKey);
+        const rb = getTeamRoleSpec(b.roleKey);
+        const da = getTeamDepartmentSpec(ra.departmentKey).order;
+        const db = getTeamDepartmentSpec(rb.departmentKey).order;
+        if (da !== db) return da - db;
+        if (ra.order !== rb.order) return ra.order - rb.order;
         if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
         return a.displayName.localeCompare(b.displayName, undefined, {sensitivity: 'base'});
       });
-  }, [members, roleFilter, searchQuery]);
+  }, [members, departmentFilter, searchQuery]);
 
   return (
     <div className="space-y-6">
@@ -215,7 +229,7 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
             Team Page
           </h2>
           <p className="mt-0.5 text-xs text-slate-600 dark:text-[#A5A09B]">
-            Add, edit, or remove people shown on the public Team page across all roles.
+            Add, edit, or remove people across Admin, Developer, Director, Supervision, and Production.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -314,7 +328,10 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
                 id="staff-team-role-select"
                 value={roleKey}
                 onChange={(next) => setRoleKey(next as TeamRoleKey)}
-                options={TEAM_ROLES.map((r) => ({value: r.key, label: r.label}))}
+                options={TEAM_ROLES.map((r) => ({
+                  value: r.key,
+                  label: `${r.departmentLabel} — ${r.label}`,
+                }))}
               />
             </div>
 
@@ -409,23 +426,23 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
           <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
-              onClick={() => setRoleFilter('all')}
+              onClick={() => setDepartmentFilter('all')}
               className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                roleFilter === 'all'
+                departmentFilter === 'all'
                   ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
                   : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-[#141416] dark:text-[#D2CCC6] dark:hover:bg-[#232329]'
               }`}
             >
               All ({members.length})
             </button>
-            {TEAM_ROLES.map((r) => {
-              const count = roleCounts.get(r.key) ?? 0;
-              const active = roleFilter === r.key;
+            {TEAM_DEPARTMENTS.map((dept) => {
+              const count = departmentCounts.get(dept.key) ?? 0;
+              const active = departmentFilter === dept.key;
               return (
                 <button
-                  key={r.key}
+                  key={dept.key}
                   type="button"
-                  onClick={() => setRoleFilter(r.key)}
+                  onClick={() => setDepartmentFilter(dept.key)}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                     active
                       ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
@@ -433,12 +450,12 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
                   }`}
                 >
                   <MapleAccountIcon
-                    primaryRoleId={r.iconRoleKey}
-                    iconAssetPath={r.iconAssetPath}
+                    primaryRoleId={dept.iconRoleKey}
+                    iconAssetPath={dept.iconAssetPath}
                     sizeClassName="h-4 w-4"
                   />
                   <span>
-                    {r.label} ({count})
+                    {dept.label} ({count})
                   </span>
                 </button>
               );
@@ -499,7 +516,7 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
                             iconAssetPath={spec.iconAssetPath}
                             sizeClassName="h-4 w-4"
                           />
-                          {spec.singularLabel}
+                          {spec.departmentLabel} · {spec.singularLabel}
                         </span>
                       </div>
                       <p className="truncate text-xs text-slate-600 dark:text-[#9A948E]">

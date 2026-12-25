@@ -2,6 +2,7 @@ import type {Express, NextFunction, Request, Response} from 'express';
 import {normalizeIsoCountryCode} from '../../shared/countries.ts';
 import {
   normalizeTeamUuid,
+  TEAM_DEPARTMENTS,
   TEAM_ROLES,
   validateTeamMemberInput,
 } from '../../shared/teamRoster.ts';
@@ -77,7 +78,7 @@ export function registerTeamRoutes(
     try {
       const members = await listPublicTeamMembers(db);
       res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
-      res.json({members, roles: TEAM_ROLES});
+      res.json({members, roles: TEAM_ROLES, departments: TEAM_DEPARTMENTS});
     } catch (error) {
       console.error('[Maple Team] Public list error:', error);
       res.status(500).json({error: 'Unable to load the team list.'});
@@ -169,7 +170,7 @@ export function registerTeamRoutes(
       try {
         const members = await listTeamMembers(db);
         res.setHeader('Cache-Control', 'private, no-store');
-        res.json({members, roles: TEAM_ROLES});
+        res.json({members, roles: TEAM_ROLES, departments: TEAM_DEPARTMENTS});
       } catch (error) {
         console.error('[Maple Team] Staff list error:', error);
         res.status(500).json({error: 'Unable to load team members.'});

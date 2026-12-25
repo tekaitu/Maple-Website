@@ -2,8 +2,8 @@ import {ExternalLink, Github, Globe} from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
 import {
   detectSocialKind,
-  groupTeamMembersByRole,
-  TEAM_ROLES,
+  groupTeamMembersByDepartment,
+  TEAM_DEPARTMENTS,
   type TeamMemberDto,
 } from '../../shared/teamRoster';
 import {siteConfig} from '../config/site';
@@ -51,13 +51,16 @@ function SocialLinkIcon({url, name}: {url: string; name: string}) {
 
 function MemberCard({
   member,
+  roleLabel,
   roleIconKey,
   roleIconAssetPath,
 }: {
   member: TeamMemberDto;
-  roleIconKey: (typeof TEAM_ROLES)[number]['iconRoleKey'];
+  roleLabel: string;
+  roleIconKey: (typeof TEAM_DEPARTMENTS)[number]['iconRoleKey'];
   roleIconAssetPath: string;
 }) {
+  const subtitle = member.title || roleLabel;
   return (
     <article className="group flex min-w-0 flex-col">
       <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl border border-[#E6D4C5] bg-[radial-gradient(ellipse_at_center,#FFF9F4_0%,#F6ECE3_72%,#EFE1D5_100%)] transition-colors duration-200 group-hover:border-[#E25303]/45 dark:border-white/[0.08] dark:bg-[radial-gradient(ellipse_at_center,#252020_0%,#151519_72%,#101014_100%)] dark:group-hover:border-[#E25303]/55">
@@ -86,11 +89,11 @@ function MemberCard({
         />
       </div>
 
-      {(member.title || member.socialUrl) && (
+      {(subtitle || member.socialUrl) && (
         <div className="mt-0.5 flex min-w-0 items-center gap-2">
-          {member.title && (
+          {subtitle && (
             <p className="truncate text-xs text-slate-600 dark:text-[#9A948E]">
-              {member.title}
+              {subtitle}
             </p>
           )}
           {member.socialUrl && (
@@ -129,11 +132,13 @@ export function TeamPage() {
     };
   }, []);
 
-  const groups = useMemo(() => groupTeamMembersByRole(members), [members]);
+  const departments = useMemo(() => groupTeamMembersByDepartment(members), [members]);
 
   useEffect(() => {
-    if (groups.length === 0) return;
-    setActiveRoleKey((prev) => prev || groups[0].role.key);
+    if (departments.length === 0) return;
+    setActiveRoleKey((prev) =>
+      departments.some((d) => d.department.key === prev) ? prev : departments[0].department.key,
+    );
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -148,16 +153,16 @@ export function TeamPage() {
       {rootMargin: '-120px 0px -60% 0px', threshold: 0.05},
     );
 
-    for (const group of groups) {
-      const el = document.getElementById(`team-${group.role.key}`);
+    for (const dept of departments) {
+      const el = document.getElementById(`team-${dept.department.key}`);
       if (el) observer.observe(el);
     }
     return () => observer.disconnect();
-  }, [groups]);
+  }, [departments]);
 
-  const scrollToRole = (roleKey: string) => {
-    setActiveRoleKey(roleKey);
-    const el = document.getElementById(`team-${roleKey}`);
+  const scrollToDepartment = (departmentKey: string) => {
+    setActiveRoleKey(departmentKey);
+    const el = document.getElementById(`team-${departmentKey}`);
     if (el) {
       const top = el.getBoundingClientRect().top + window.scrollY - 96;
       window.scrollTo({top, behavior: 'smooth'});
@@ -193,7 +198,7 @@ export function TeamPage() {
                 </div>
               </div>
             </div>
-          ) : groups.length === 0 ? (
+          ) : departments.length === 0 ? (
             <div className="rounded-2xl border border-slate-900/10 bg-white/80 px-6 py-16 text-center dark:border-white/10 dark:bg-[#16161A]">
               <h2 className="font-display text-lg font-bold text-slate-950 dark:text-white">
                 Team roster coming soon
@@ -203,34 +208,55 @@ export function TeamPage() {
               </p>
             </div>
           ) : (
-            groups.map(({role, members: roleMembers}) => (
+            departments.map(({department, members: deptMembers, roles: deptRoles}) => (
               <section
-                key={role.key}
-                id={`team-${role.key}`}
-                className="scroll-mt-24"
+                key={department.key}
+                id={`team-${department.key}`}
+                className="scroll-mt-24 space-y-6"
               >
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5 border-b border-slate-900/[0.08] pb-3 dark:border-white/[0.08]">
                   <MapleAccountIcon
-                    primaryRoleId={role.iconRoleKey}
-                    iconAssetPath={role.iconAssetPath}
+                    primaryRoleId={department.iconRoleKey}
+                    iconAssetPath={department.iconAssetPath}
                     sizeClassName="h-7 w-7 shrink-0"
                   />
                   <h2 className="font-display text-xl font-extrabold tracking-tight text-slate-950 dark:text-white">
-                    {role.label}
+                    {department.label}
                   </h2>
                   <span className="font-mono text-sm font-semibold text-slate-500 dark:text-[#7D7872]">
-                    ({roleMembers.length})
+                    ({deptMembers.length})
                   </span>
                 </div>
 
-                <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
-                  {roleMembers.map((member) => (
-                    <MemberCard
-                      key={member.id}
-                      member={member}
-                      roleIconKey={role.iconRoleKey}
-                      roleIconAssetPath={role.iconAssetPath}
-                    />
+                <div className="space-y-6">
+                  {deptRoles.map(({role, members: roleMembers}) => (
+                    <div key={role.key} className="space-y-3">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{backgroundColor: department.colorHex}}
+                          aria-hidden="true"
+                        />
+                        <h3 className="font-display text-sm font-bold tracking-wide text-slate-800 dark:text-[#E7E2DC]">
+                          {role.label}
+                        </h3>
+                        <span className="font-mono text-xs font-medium text-slate-500 dark:text-[#7D7872]">
+                          ({roleMembers.length})
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+                        {roleMembers.map((member) => (
+                          <MemberCard
+                            key={member.id}
+                            member={member}
+                            roleLabel={role.singularLabel}
+                            roleIconKey={department.iconRoleKey}
+                            roleIconAssetPath={department.iconAssetPath}
+                          />
+                        ))}
+                      </div>
+                    </div>
                   ))}
                 </div>
               </section>
@@ -239,7 +265,7 @@ export function TeamPage() {
         </div>
 
         {/* Sticky Quick Scroll Sidebar */}
-        {groups.length > 0 && (
+        {departments.length > 0 && (
           <aside className="lg:sticky lg:top-24">
             <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-slate-600 dark:text-[#A5A09B]">
               <span
@@ -249,14 +275,14 @@ export function TeamPage() {
               <span>Quick Scroll</span>
             </div>
 
-            <nav aria-label="Team roles quick scroll" className="mt-3 flex flex-col gap-1.5">
-              {groups.map(({role, members: roleMembers}) => {
-                const isActive = activeRoleKey === role.key;
+            <nav aria-label="Team departments quick scroll" className="mt-3 flex flex-col gap-1.5">
+              {departments.map(({department, members: deptMembers}) => {
+                const isActive = activeRoleKey === department.key;
                 return (
                   <button
-                    key={role.key}
+                    key={department.key}
                     type="button"
-                    onClick={() => scrollToRole(role.key)}
+                    onClick={() => scrollToDepartment(department.key)}
                     className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs font-semibold transition-colors ${
                       isActive
                         ? 'border-[#E25303]/45 bg-[#FFF3EC] text-slate-950 dark:border-[#E25303]/55 dark:bg-[#221A17] dark:text-white'
@@ -265,14 +291,14 @@ export function TeamPage() {
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       <MapleAccountIcon
-                        primaryRoleId={role.iconRoleKey}
-                        iconAssetPath={role.iconAssetPath}
+                        primaryRoleId={department.iconRoleKey}
+                        iconAssetPath={department.iconAssetPath}
                         sizeClassName="h-5 w-5 shrink-0"
                       />
-                      <span className="truncate">{role.label}</span>
+                      <span className="truncate">{department.label}</span>
                     </span>
                     <span className="font-mono text-[11px] font-medium text-slate-500 dark:text-[#7D7872]">
-                      {roleMembers.length}
+                      {deptMembers.length}
                     </span>
                   </button>
                 );
