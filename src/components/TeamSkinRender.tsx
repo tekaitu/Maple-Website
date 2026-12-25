@@ -13,6 +13,11 @@ import {
   type MinecraftCharacterRig,
   type MinecraftSkinData,
 } from '../lib/minecraftSkin';
+import {
+  getActiveTeamReactionMood,
+  subscribeTeamReactionMood,
+  type TeamReactionMood,
+} from '../lib/teamMoodBus';
 
 const HEAD_CACHE = new Map<string, string>();
 const SKIN_DATA_CACHE = new Map<string, MinecraftSkinData>();
@@ -63,6 +68,8 @@ interface AnimatedSkinEntry {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   rig: MinecraftCharacterRig;
+  moneyEyesMesh: THREE.Mesh;
+  moneyEyesMat: THREE.MeshBasicMaterial;
   visible: boolean;
   hovered: boolean;
   phaseOffset: number;
@@ -87,6 +94,8 @@ interface AnimatedSkinEntry {
   lArmZ: number;
   rLegX: number;
   lLegX: number;
+  capeAngleX: number;
+  moneyEyesScale: number;
   needsStaticDraw: boolean;
 }
 
@@ -99,6 +108,12 @@ let loopUsingTimeout = false;
 let lastLoopTimeMs = 0;
 let lastAmbientEmoteStartedAtMs = 0;
 let pointerListening = false;
+let moodListening = false;
+let activeGlobalMood: TeamReactionMood | null = null;
+let sharedMoneyEyesTexture: THREE.CanvasTexture | null = null;
+let sharedMoneyEyesGeo: THREE.PlaneGeometry | null = null;
+
+const SKIN_PIXEL_SCALE = 0.0555;
 
 const pointerState = {
   x: 0,
@@ -159,9 +174,10 @@ function getSharedRenderContext(): SharedRenderContext | null {
     rimLight.position.set(-3.2, 2.2, -2.6);
     scene.add(rimLight);
 
-    // Extra vertical headroom so waving and cheering hands stay cleanly inside the card
+    // Extra vertical headroom so waving and cheering hands stay cleanly inside the card,
+    // and slightly wider 3/4 angle so Mojang capes peek cleanly behind the torso.
     const camera = new THREE.PerspectiveCamera(30, SNAPSHOT_WIDTH / SNAPSHOT_HEIGHT, 0.1, 20);
-    camera.position.set(-1.18, 1.52, 4.42);
+    camera.position.set(-1.3, 1.54, 4.46);
     camera.lookAt(0, 1.18, 0);
 
     sharedCtx = {renderer, scene, camera, isSoftwareGl};
@@ -170,6 +186,103 @@ function getSharedRenderContext(): SharedRenderContext | null {
     sharedCtx = null;
     return null;
   }
+}
+
+function getSharedMoneyEyesAssets(): {
+  texture: THREE.CanvasTexture;
+  geometry: THREE.PlaneGeometry;
+} {
+  if (!sharedMoneyEyesTexture) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const drawDollarEye = (cx: number, cy: number) => {
+      // Soft dark-emerald pill backing so $$ pops unmistakably on every skin color
+      ctx.save();
+      ctx.fillStyle = 'rgba(6, 36, 18, 0.9)';
+      ctx.strokeStyle = '#4ADE80';
+      ctx.lineWidth = 6;
+      const bw = 96;
+      const bh = 96;
+      const rx = cx - bw / 2;
+      const ry = cy - bh / 2;
+      const radius = 20;
+      ctx.beginPath();
+      ctx.moveTo(rx + radius, ry);
+      ctx.lineTo(rx + bw - radius, ry);
+      ctx.quadraticCurveTo(rx + bw, ry, rx + bw, ry + radius);
+      ctx.lineTo(rx + bw, ry + bh - radius);
+      ctx.quadraticCurveTo(rx + bw, ry + bh, rx + bw - radius, ry + bh);
+      ctx.lineTo(rx + radius, ry + bh);
+      ctx.quadraticCurveTo(rx, ry + bh, rx, ry + bh - radius);
+      ctx.lineTo(rx, ry + radius);
+      ctx.quadraticCurveTo(rx, ry, rx + radius, ry);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Bright glowing dollar sign glyph
+      ctx.font = '900 76px "Inter", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#052E16';
+      ctx.fillText('$', cx + 2, cy + 7);
+      ctx.fillStyle = '#4ADE80';
+      ctx.fillText('$', cx, cy + 4);
+      ctx.restore();
+    };
+
+    drawDollarEye(62, 64);
+    drawDollarEye(194, 64);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    sharedMoneyEyesTexture = texture;
+  }
+
+  if (!sharedMoneyEyesGeo) {
+    sharedMoneyEyesGeo = new THREE.PlaneGeometry(7.2 * SKIN_PIXEL_SCALE, 3.6 * SKIN_PIXEL_SCALE);
+  }
+
+  return {texture: sharedMoneyEyesTexture, geometry: sharedMoneyEyesGeo};
+}
+
+function attachMoneyEyesToRig(rig: MinecraftCharacterRig): {
+  mesh: THREE.Mesh;
+  material: THREE.MeshBasicMaterial;
+} {
+  const {texture, geometry} = getSharedMoneyEyesAssets();
+  const material = new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    depthTest: true,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(0, 3.55 * SKIN_PIXEL_SCALE, 4.68 * SKIN_PIXEL_SCALE);
+  mesh.visible = false;
+  mesh.renderOrder = 20;
+  rig.headPivot.add(mesh);
+  return {mesh, material};
+}
+
+function ensureMoodSubscription() {
+  if (moodListening || typeof window === 'undefined') return;
+  moodListening = true;
+  activeGlobalMood = getActiveTeamReactionMood();
+  subscribeTeamReactionMood((mood) => {
+    activeGlobalMood = mood;
+    for (const entry of entries) {
+      entry.needsStaticDraw = true;
+    }
+    ensureAnimationLoop();
+  });
 }
 
 function onGlobalPointerMove(event: PointerEvent) {
@@ -252,7 +365,69 @@ function triggerEmote(
   }
 }
 
-function renderEntryFrame(shared: SharedRenderContext, entry: AnimatedSkinEntry) {
+function drawMoodParticles(
+  ctx: CanvasRenderingContext2D,
+  entry: AnimatedSkinEntry,
+  nowSec: number,
+) {
+  if (!activeGlobalMood) return;
+  const t = nowSec + entry.phaseOffset * 0.7;
+
+  if (activeGlobalMood === 'money') {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const specs = [
+      {bx: 58, by: 96, speed: 1.15, drift: 8, size: 22, phase: 0.0},
+      {bx: 224, by: 108, speed: 0.95, drift: -10, size: 20, phase: 1.4},
+      {bx: 74, by: 162, speed: 1.3, drift: 6, size: 16, phase: 2.3},
+      {bx: 212, by: 158, speed: 1.05, drift: -7, size: 18, phase: 3.1},
+    ];
+    for (const s of specs) {
+      const cycle = ((t * s.speed + s.phase) % 1.4) / 1.4;
+      const y = s.by - cycle * 56;
+      const x = s.bx + Math.sin(t * 3.5 + s.phase) * s.drift;
+      const alpha = Math.sin(cycle * Math.PI);
+      if (alpha <= 0.05) continue;
+      ctx.globalAlpha = Math.min(1, alpha * 0.95);
+      ctx.font = `900 ${s.size}px "Inter", system-ui, sans-serif`;
+      ctx.fillStyle = '#064E3B';
+      ctx.fillText('$', x + 1.5, y + 1.5);
+      ctx.fillStyle = cycle > 0.5 ? '#22C55E' : '#FACC15';
+      ctx.fillText('$', x, y);
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (activeGlobalMood === 'excited') {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const sparks = [
+      {bx: 52, by: 94, color: '#5865F2', size: 18, phase: 0.0},
+      {bx: 228, by: 90, color: '#F59E0B', size: 17, phase: 0.9},
+      {bx: 70, by: 54, color: '#F472B6', size: 14, phase: 1.7},
+      {bx: 214, by: 56, color: '#5865F2', size: 15, phase: 2.5},
+    ];
+    for (const s of sparks) {
+      const pulse = 0.5 + 0.5 * Math.sin(t * 7.2 + s.phase * 2.1);
+      if (pulse < 0.2) continue;
+      const y = s.by - pulse * 14;
+      ctx.globalAlpha = pulse * 0.95;
+      ctx.font = `800 ${Math.round(s.size * (0.7 + pulse * 0.45))}px "Inter", system-ui, sans-serif`;
+      ctx.fillStyle = s.color;
+      ctx.fillText('✦', s.bx, y);
+    }
+    ctx.restore();
+  }
+}
+
+function renderEntryFrame(
+  shared: SharedRenderContext,
+  entry: AnimatedSkinEntry,
+  nowSec = performance.now() / 1000,
+) {
   const {rig} = entry;
   rig.root.rotation.y = entry.spinYaw;
   rig.bodyPivot.position.y = entry.bodyY;
@@ -268,6 +443,15 @@ function renderEntryFrame(shared: SharedRenderContext, entry: AnimatedSkinEntry)
   rig.leftArmPivot.rotation.z = entry.lArmZ;
   rig.rightLegPivot.rotation.x = entry.rLegX;
   rig.leftLegPivot.rotation.x = entry.lLegX;
+  rig.capePivot.rotation.x = entry.capeAngleX;
+
+  const eyesVisible = entry.moneyEyesScale > 0.03;
+  entry.moneyEyesMesh.visible = eyesVisible;
+  if (eyesVisible) {
+    entry.moneyEyesMat.opacity = Math.min(1, entry.moneyEyesScale);
+    const pop = 0.72 + Math.min(1.16, entry.moneyEyesScale) * 0.28;
+    entry.moneyEyesMesh.scale.set(pop, pop, 1);
+  }
 
   shared.scene.add(rig.root);
   shared.renderer.clear();
@@ -276,6 +460,7 @@ function renderEntryFrame(shared: SharedRenderContext, entry: AnimatedSkinEntry)
 
   entry.ctx.clearRect(0, 0, SNAPSHOT_WIDTH, SNAPSHOT_HEIGHT);
   entry.ctx.drawImage(shared.renderer.domElement, 0, 0, SNAPSHOT_WIDTH, SNAPSHOT_HEIGHT);
+  drawMoodParticles(entry.ctx, entry, nowSec);
 }
 
 function smoothEnvelope(t: number, duration: number): number {
@@ -353,32 +538,73 @@ function stepEntryPose(
     }
   }
 
-  // Periodically play a staggered, collision-free ambient emote while visible
-  if (
-    entry.emote === 'none' &&
-    entry.assignedEmote !== 'none' &&
-    nowSec >= entry.nextAmbientEmoteAt &&
-    nowMs - lastAmbientEmoteStartedAtMs >= AMBIENT_STAGGER_MS
-  ) {
-    if (entry.assignedEmote === 'auto') {
-      const picked = pickUniqueEmote(entry);
-      if (picked) {
-        triggerEmote(entry, picked, nowSec, {ambient: true, nowMs});
+  let targetCapeAngleX = (0.14 + Math.sin(tIdle * 2.1) * 0.045 + Math.abs(weightShift) * 0.05) * motionScale;
+  let targetMoneyEyes = 0;
+
+  if (activeGlobalMood === 'money') {
+    // Store hover: money emote with eager hand-rubbing, cha-ching bounce, and glowing $$ eyes
+    const rub = Math.sin(tIdle * 13.5);
+    const bounce = Math.abs(Math.sin(tIdle * 6.8));
+    targetMoneyEyes = 1 + Math.max(0, Math.sin(tIdle * 8.5)) * 0.12;
+    targetHeadYaw = -0.14 + Math.sin(tIdle * 3.8) * 0.09;
+    targetHeadPitch = -0.06 + Math.sin(tIdle * 6.8) * 0.08;
+    targetHeadRoll = Math.sin(tIdle * 4.2) * 0.12;
+    targetBodyYaw = Math.sin(tIdle * 3.2) * 0.12;
+    targetBodyPitchX = 0.05;
+    targetBodyY = 0.03 + bounce * 0.075;
+    targetBodyTiltZ = Math.sin(tIdle * 4.2) * 0.055;
+    targetRArmX = -1.32 + rub * 0.24;
+    targetLArmX = -1.32 - rub * 0.24;
+    targetRArmZ = 0.42 + rub * 0.08;
+    targetLArmZ = -0.42 + rub * 0.08;
+    targetRLegX = -bounce * 0.1;
+    targetLLegX = bounce * 0.1;
+    targetCapeAngleX = 0.24 + bounce * 0.22;
+  } else if (activeGlobalMood === 'excited') {
+    // Join Discord hover: super excited hops, arms thrown overhead pumping, cape flaring
+    const hop = Math.abs(Math.sin(tIdle * 10.2));
+    const pump = Math.sin(tIdle * 11.4);
+    targetHeadYaw = -0.16 + Math.sin(tIdle * 5.2) * 0.18;
+    targetHeadPitch = -0.16 + hop * 0.09;
+    targetHeadRoll = pump * 0.16;
+    targetBodyYaw = Math.sin(tIdle * 4.8) * 0.22;
+    targetBodyY = 0.04 + hop * 0.22;
+    targetBodyTiltZ = -pump * 0.085;
+    targetRArmX = -2.65 + pump * 0.28;
+    targetLArmX = -2.65 - pump * 0.28;
+    targetRArmZ = -0.34 - Math.abs(pump) * 0.2;
+    targetLArmZ = 0.34 + Math.abs(pump) * 0.2;
+    targetRLegX = -hop * 0.32;
+    targetLLegX = hop * 0.28;
+    targetCapeAngleX = 0.32 + hop * 0.34;
+  } else {
+    // Periodically play a staggered, collision-free ambient emote while visible
+    if (
+      entry.emote === 'none' &&
+      entry.assignedEmote !== 'none' &&
+      nowSec >= entry.nextAmbientEmoteAt &&
+      nowMs - lastAmbientEmoteStartedAtMs >= AMBIENT_STAGGER_MS
+    ) {
+      if (entry.assignedEmote === 'auto') {
+        const picked = pickUniqueEmote(entry);
+        if (picked) {
+          triggerEmote(entry, picked, nowSec, {ambient: true, nowMs});
+        } else {
+          entry.nextAmbientEmoteAt = nowSec + 1.0 + Math.random() * 0.8;
+        }
       } else {
-        entry.nextAmbientEmoteAt = nowSec + 1.0 + Math.random() * 0.8;
-      }
-    } else {
-      const active = collectActiveEmotes(entry.id);
-      if (!active.has(entry.assignedEmote)) {
-        triggerEmote(entry, entry.assignedEmote, nowSec, {ambient: true, nowMs});
-      } else {
-        // Wait briefly so two cards never perform the exact same emote at the same time
-        entry.nextAmbientEmoteAt = nowSec + 0.9 + Math.random() * 0.7;
+        const active = collectActiveEmotes(entry.id);
+        if (!active.has(entry.assignedEmote)) {
+          triggerEmote(entry, entry.assignedEmote, nowSec, {ambient: true, nowMs});
+        } else {
+          // Wait briefly so two cards never perform the exact same emote at the same time
+          entry.nextAmbientEmoteAt = nowSec + 0.9 + Math.random() * 0.7;
+        }
       }
     }
   }
 
-  if (entry.emote !== 'none') {
+  if (!activeGlobalMood && entry.emote !== 'none') {
     entry.emoteElapsed += dt;
     const t = entry.emoteElapsed;
     const dur = entry.emoteDuration;
@@ -551,22 +777,41 @@ function stepEntryPose(
     }
   }
 
-  const headSpeed = entry.hovered ? 12 : 8.5;
-  const limbSpeed = entry.emote !== 'none' ? 14 : 7.5;
-  entry.spinYaw = entry.emote === 'spin' ? targetSpinYaw : THREE.MathUtils.damp(entry.spinYaw, 0, 12, dt);
+  if (!activeGlobalMood && entry.emote === 'jump') {
+    targetCapeAngleX = 0.42;
+  } else if (!activeGlobalMood && entry.emote === 'spin') {
+    targetCapeAngleX = 0.56;
+  } else if (!activeGlobalMood && entry.emote === 'dance') {
+    targetCapeAngleX = 0.28 + Math.abs(Math.sin(tIdle * 7.8)) * 0.14;
+  }
+
+  const moodActive = activeGlobalMood !== null;
+  const headSpeed = entry.hovered || moodActive ? 13 : 8.5;
+  const limbSpeed = entry.emote !== 'none' || moodActive ? 15 : 7.5;
+  entry.spinYaw =
+    !moodActive && entry.emote === 'spin'
+      ? targetSpinYaw
+      : THREE.MathUtils.damp(entry.spinYaw, 0, 12, dt);
   entry.headYaw = THREE.MathUtils.damp(entry.headYaw, targetHeadYaw, headSpeed, dt);
   entry.headPitch = THREE.MathUtils.damp(entry.headPitch, targetHeadPitch, headSpeed, dt);
   entry.headRoll = THREE.MathUtils.damp(entry.headRoll, targetHeadRoll, headSpeed, dt);
-  entry.bodyYaw = THREE.MathUtils.damp(entry.bodyYaw, targetBodyYaw, 6.5, dt);
+  entry.bodyYaw = THREE.MathUtils.damp(entry.bodyYaw, targetBodyYaw, 7.5, dt);
   entry.bodyPitchX = THREE.MathUtils.damp(entry.bodyPitchX, targetBodyPitchX, 9, dt);
-  entry.bodyY = THREE.MathUtils.damp(entry.bodyY, targetBodyY, 12, dt);
-  entry.bodyTiltZ = THREE.MathUtils.damp(entry.bodyTiltZ, targetBodyTiltZ, 8, dt);
+  entry.bodyY = THREE.MathUtils.damp(entry.bodyY, targetBodyY, 13, dt);
+  entry.bodyTiltZ = THREE.MathUtils.damp(entry.bodyTiltZ, targetBodyTiltZ, 8.5, dt);
   entry.rArmX = THREE.MathUtils.damp(entry.rArmX, targetRArmX, limbSpeed, dt);
   entry.rArmZ = THREE.MathUtils.damp(entry.rArmZ, targetRArmZ, limbSpeed, dt);
   entry.lArmX = THREE.MathUtils.damp(entry.lArmX, targetLArmX, limbSpeed, dt);
   entry.lArmZ = THREE.MathUtils.damp(entry.lArmZ, targetLArmZ, limbSpeed, dt);
   entry.rLegX = THREE.MathUtils.damp(entry.rLegX, targetRLegX, limbSpeed, dt);
   entry.lLegX = THREE.MathUtils.damp(entry.lLegX, targetLLegX, limbSpeed, dt);
+  entry.capeAngleX = THREE.MathUtils.damp(entry.capeAngleX, targetCapeAngleX, 9, dt);
+  entry.moneyEyesScale = THREE.MathUtils.damp(
+    entry.moneyEyesScale,
+    targetMoneyEyes,
+    activeGlobalMood === 'money' ? 18 : 14,
+    dt,
+  );
 }
 
 function afterSoftwareDraw(shared: SharedRenderContext, cb: () => void) {
@@ -614,7 +859,7 @@ function runLoopTick() {
     if (!entry.visible && !entry.needsStaticDraw) continue;
     stepEntryPose(entry, dt, nowSec, nowMs, motionScale);
     entry.needsStaticDraw = false;
-    renderEntryFrame(shared, entry);
+    renderEntryFrame(shared, entry, nowSec);
     renderedAny = true;
   }
 
@@ -697,7 +942,7 @@ function render2DFallbackBody(skin: MinecraftSkinData): string | null {
 function buildCacheKey(uuid?: string | null, username?: string | null): string {
   const cleanUuid = (uuid ?? '').trim().toLowerCase().replace(/-/g, '');
   const cleanName = (username ?? '').trim().toLowerCase();
-  return cleanUuid ? `uuid:${cleanUuid}` : `user:${cleanName}`;
+  return cleanUuid ? `uuid:${cleanUuid}:cape=1` : `user:${cleanName}:cape=1`;
 }
 
 export function TeamSkinRender({
@@ -758,7 +1003,7 @@ export function TeamSkinRender({
     fetchMinecraftSkinByProfile({
       uuid: minecraftUuid,
       username: minecraftUsername,
-      includeCape: false,
+      includeCape: true,
     })
       .then((resolved) => {
         if (cancelled) return;
@@ -794,10 +1039,7 @@ export function TeamSkinRender({
 
     let rig: MinecraftCharacterRig | null = null;
     try {
-      rig = createMinecraftCharacterRig({
-        ...skinData,
-        capeCanvas: null,
-      });
+      rig = createMinecraftCharacterRig(skinData);
     } catch {
       const url = render2DFallbackBody(skinData);
       if (url) {
@@ -807,6 +1049,8 @@ export function TeamSkinRender({
       return;
     }
 
+    const {mesh: moneyEyesMesh, material: moneyEyesMat} = attachMoneyEyesToRig(rig);
+
     const nowSec = performance.now() / 1000;
     const id = nextEntryId++;
     const entry: AnimatedSkinEntry = {
@@ -814,6 +1058,8 @@ export function TeamSkinRender({
       canvas,
       ctx,
       rig,
+      moneyEyesMesh,
+      moneyEyesMat,
       visible: true,
       hovered: false,
       phaseOffset: id * 1.37,
@@ -838,13 +1084,16 @@ export function TeamSkinRender({
       lArmZ: 0.04,
       rLegX: -0.025,
       lLegX: 0.025,
+      capeAngleX: 0.14,
+      moneyEyesScale: 0,
       needsStaticDraw: true,
     };
 
     entryRef.current = entry;
     entries.add(entry);
     ensurePointerListeners();
-    renderEntryFrame(shared, entry);
+    ensureMoodSubscription();
+    renderEntryFrame(shared, entry, nowSec);
     setReady(true);
     ensureAnimationLoop();
 
@@ -871,6 +1120,8 @@ export function TeamSkinRender({
       if (entryRef.current === entry) {
         entryRef.current = null;
       }
+      entry.rig.headPivot.remove(entry.moneyEyesMesh);
+      entry.moneyEyesMat.dispose();
       entry.rig.dispose();
       stopAnimationLoopIfIdle();
       removePointerListenersIfIdle();

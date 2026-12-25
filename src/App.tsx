@@ -9,6 +9,7 @@ import {
 import {AccessibilityWidget} from './components/AccessibilityWidget';
 import {ActionNoticeModal} from './components/ActionNoticeModal';
 import {BackendActionModal} from './components/BackendActionModal';
+import {CookieConsentBanner} from './components/CookieConsentBanner';
 import {Footer} from './components/Footer';
 import {MapleContextMenu} from './components/MapleContextMenu';
 import {MaplePlusModal} from './components/MaplePlusModal';
@@ -255,6 +256,7 @@ function PlatformShell() {
             />
           )}
         </StoreShell>
+        <CookieConsentBanner />
       </MotionConfig>
     );
   }
@@ -288,6 +290,7 @@ function PlatformShell() {
             <StaffPage />
           )}
         </PanelShell>
+        <CookieConsentBanner />
       </MotionConfig>
     );
   }
@@ -321,6 +324,7 @@ function PlatformShell() {
             <SupportPage />
           )}
         </SupportShell>
+        <CookieConsentBanner />
       </MotionConfig>
     );
   }
@@ -407,6 +411,7 @@ function PlatformShell() {
           isDark={isDark}
           onToggleTheme={handleToggleTheme}
         />
+        <CookieConsentBanner />
       </div>
     </MotionConfig>
   );

@@ -27,6 +27,7 @@ import {
 } from '../lib/surface';
 import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
 import {PageRoute} from '../lib/router';
+import {teamMoodHoverProps} from '../lib/teamMoodBus';
 import {AccountAvatar} from './AccountAvatar';
 import {MapleLogo} from './CirrusLogo';
 import {EquippedBadgeEmblem, MapleAccountIcon, MaplePlusBadge} from './MaplePlusBadge';
@@ -247,6 +248,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             href={getStoreAbsoluteUrl('/')}
             aria-label="Store"
             title="Store"
+            {...teamMoodHoverProps('nav-store-desktop', 'money')}
             className={`group relative shrink-0 transition-colors duration-150 ${
               isScrolled
                 ? 'inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.12] dark:hover:text-[#F09A5A]'
@@ -779,6 +781,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             <a
               href={getStoreAbsoluteUrl('/')}
               onClick={() => setMobileOpen(false)}
+              {...teamMoodHoverProps('nav-store-mobile', 'money')}
               className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white"
             >
               <ShoppingBag className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />

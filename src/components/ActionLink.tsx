@@ -7,6 +7,10 @@ interface ActionLinkProps {
   className?: string;
   title?: string;
   'aria-label'?: string;
+  onPointerEnter?: () => void;
+  onPointerLeave?: () => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
   children: ReactNode;
 }
 
@@ -16,6 +20,10 @@ export function ActionLink({
   className = '',
   title,
   'aria-label': ariaLabel,
+  onPointerEnter,
+  onPointerLeave,
+  onFocus,
+  onBlur,
   children,
 }: ActionLinkProps) {
   const url = siteConfig.links[linkType];
@@ -28,6 +36,10 @@ export function ActionLink({
         rel="noopener noreferrer"
         title={title}
         aria-label={ariaLabel}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
+        onFocus={onFocus}
+        onBlur={onBlur}
         className={className}
       >
         {children}
@@ -41,6 +53,10 @@ export function ActionLink({
       onClick={() => onMissingLink(linkType)}
       title={title}
       aria-label={ariaLabel}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      onFocus={onFocus}
+      onBlur={onBlur}
       className={className}
     >
       {children}

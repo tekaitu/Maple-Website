@@ -8,6 +8,7 @@ import {
   type TeamMemberDto,
 } from '../../shared/teamRoster';
 import {siteConfig} from '../config/site';
+import {teamMoodHoverProps} from '../lib/teamMoodBus';
 import {CountryFlag} from '../components/CountryFlag';
 import {DiscordIcon} from '../components/Icons';
 import {MapleAccountIcon} from '../components/MaplePlusBadge';
@@ -295,6 +296,7 @@ export function TeamPage() {
                 href={siteConfig.links.discord}
                 target="_blank"
                 rel="noopener noreferrer"
+                {...teamMoodHoverProps('team-join-discord', 'excited')}
                 className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-800 transition-colors hover:border-[#E25303]/45 hover:text-[#E25303] dark:border-white/10 dark:bg-[#1D1D22] dark:text-white dark:hover:border-[#F09A5A]/50 dark:hover:text-[#F09A5A]"
               >
                 <DiscordIcon className="h-3.5 w-3.5" aria-hidden="true" />

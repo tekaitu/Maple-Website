@@ -7,6 +7,7 @@ import {
   getStoreAbsoluteUrl,
   getSupportAbsoluteUrl,
 } from '../lib/surface';
+import {teamMoodHoverProps} from '../lib/teamMoodBus';
 import {AccessibilityPersonIcon} from './AccessibilityWidget';
 import {ActionLink} from './ActionLink';
 import {MapleLogo} from './CirrusLogo';
@@ -67,6 +68,7 @@ export function Footer({onExternalAction}: FooterProps) {
             </a>
             <a
               href={getStoreAbsoluteUrl('/')}
+              {...teamMoodHoverProps('footer-store', 'money')}
               className="transition-colors hover:text-[#E25303] dark:hover:text-[#F5F3F1]"
             >
               Store
@@ -108,6 +110,7 @@ export function Footer({onExternalAction}: FooterProps) {
             <ActionLink
               linkType="discord"
               onMissingLink={onExternalAction}
+              {...teamMoodHoverProps('footer-discord', 'excited')}
               className="transition-colors hover:text-[#E25303] dark:hover:text-[#F5F3F1]"
             >
               Discord
