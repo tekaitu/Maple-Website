@@ -80,31 +80,42 @@ export function buildSupportReplyGrayBoxHtml(params: {
   agentName: string;
   agentFirstName?: string;
   teamName?: string | null;
+  showTeamName?: boolean;
   replyTime?: string;
+  replyTypeLabel?: string;
   agentIconUrl?: string | null;
   replyMessage: string;
+  isLastComment?: boolean;
 }): string {
   const firstName = extractFirstName(params.agentFirstName || params.agentName);
   const safeFirstName = escapeHtml(firstName);
-  const teamLabel = (params.teamName ?? '').trim() || 'Maple Support';
+  const shouldShowTeam = params.showTeamName !== false;
+  const teamLabel = shouldShowTeam ? (params.teamName ?? '').trim() || 'Maple Support' : '';
   const safeTeamName = escapeHtml(teamLabel);
   const safeTime = escapeHtml((params.replyTime ?? '').trim() || formatEmailReplyTimestamp());
+  const replyType = (params.replyTypeLabel ?? '').trim() || (params.isLastComment ? 'Comment' : 'Reply');
+  const safeReplyType = escapeHtml(replyType);
   const safeIconUrl = resolveSafeAssetOrHttpUrl(params.agentIconUrl);
   const initial = escapeHtml(firstName.slice(0, 1).toUpperCase() || 'M');
   const cleanReply = params.replyMessage.replace(/\r\n/g, '\n').trim();
   const safeReplyHtml = renderRestrictedReplyEmailHtml(cleanReply);
+  const boxAttr = params.isLastComment ? 'data-maple-last-comment-box="true"' : 'data-maple-reply-box="true"';
+  const boxMargin = params.isLastComment ? '14px 0 18px 0' : '0 0 16px 0';
+  const teamHtml = shouldShowTeam
+    ? ` <span style="font-weight:400;color:#57534E;">(${safeTeamName})</span>`
+    : '';
 
   const avatarCellHtml = safeIconUrl
     ? `<img src="${escapeHtml(safeIconUrl)}" alt="${safeFirstName}" width="34" height="34" style="display:block;width:34px;height:34px;border-radius:9px;object-fit:cover;border:1px solid #D8D2CB;background-color:#FFFFFF;" />`
     : `<table role="presentation" cellpadding="0" cellspacing="0"><tr><td align="center" valign="middle" style="width:34px;height:34px;border-radius:9px;background-color:#E25303;background-image:linear-gradient(180deg,#F26616 0%,#D44B00 100%);color:#FFFFFF;font-weight:800;font-size:13px;">${initial}</td></tr></table>`;
 
-  return `<div data-maple-reply-box="true" style="margin:0 0 16px 0;padding:18px 20px;background-color:#F3F4F6;border:1px solid #E5E7EB;border-radius:12px;font-size:14px;line-height:1.65;color:#1C1917;overflow:hidden;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">
-  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 12px 0;padding-bottom:12px;border-bottom:1px solid #E2E5EA;table-layout:fixed;">
+  return `<div ${boxAttr} style="margin:${boxMargin};padding:18px 20px;background-color:#F3F4F6;border:1px solid #E5E7EB;border-radius:12px;font-size:14px;line-height:1.65;color:#1C1917;overflow:hidden;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">
+  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 14px 0;border-collapse:collapse;table-layout:fixed;">
     <tr>
-      <td valign="middle" style="width:44px;padding:0;vertical-align:middle;">${avatarCellHtml}</td>
-      <td valign="middle" style="padding:0;vertical-align:middle;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">
-        <span style="display:block;font-size:13px;line-height:1.35;color:#0F172A;"><strong style="color:#0F172A;font-weight:700;">${safeFirstName}</strong> <span style="font-weight:400;color:#57534E;">(${safeTeamName})</span></span>
-        <span style="display:block;font-size:11px;line-height:1.35;color:#78716C;margin-top:2px;">${safeTime}</span>
+      <td valign="middle" style="width:46px;padding:0 0 12px 0;vertical-align:middle;border-bottom:1px solid #E2E5EA;">${avatarCellHtml}</td>
+      <td valign="middle" style="padding:0 0 12px 0;vertical-align:middle;border-bottom:1px solid #E2E5EA;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">
+        <span style="display:block;font-size:13px;line-height:1.35;color:#0F172A;"><strong style="color:#0F172A;font-weight:700;">${safeFirstName}</strong>${teamHtml}</span>
+        <span style="display:block;font-size:11px;line-height:1.35;color:#78716C;margin-top:2px;">${safeTime} &middot; <span style="font-weight:600;color:#57534E;">${safeReplyType}</span></span>
       </td>
     </tr>
   </table>

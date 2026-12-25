@@ -155,12 +155,51 @@ test('{{last_comment}} renders in ticket_created confirmation email while preser
       ctaUrl: 'http://127.0.0.1:3000/support/requests/99',
     });
 
-    assert.ok(res.html.includes('data-maple-last-comment-box="true"'));
-    assert.ok(res.html.includes('PlayerOne'));
-    assert.ok(res.html.includes('Last Comment'));
-    assert.ok(res.html.includes('<strong style="font-weight:700;color:#0F172A;">launcher</strong>'));
-    assert.ok(res.html.includes('<ul '));
+    const boxMatch = res.html.match(/<div data-maple-last-comment-box="true"[^>]*>([\s\S]*?)<\/div>/);
+    assert.ok(boxMatch, 'Expected last comment box with single outer div');
+    const boxHtml = boxMatch[1];
+    assert.ok(boxHtml.includes('PlayerOne'));
+    assert.ok(!boxHtml.includes('Last Comment'), 'Should omit wrapping · Last Comment suffix');
+    assert.ok(!boxHtml.includes('(Maple Support)'), 'Customer comment should not append support team');
+    assert.ok(boxHtml.includes('Dec 24, 2026, 16:05 UTC'));
+    assert.ok(boxHtml.includes('>Comment</span>'), 'Customer comment should show Comment type');
+    assert.ok(boxMatch[0].includes('background-color:#F3F4F6'), 'Comment box should use light gray background');
+    assert.ok(boxHtml.includes('border-collapse:collapse'), 'Header divider should span continuously across avatar and text');
+    assert.ok(boxHtml.includes('width:34px;height:34px;border-radius:9px'), 'Should include 34x34 rounded avatar');
+    assert.ok(boxHtml.includes('<strong style="font-weight:700;color:#0F172A;">launcher</strong>'));
+    assert.ok(boxHtml.includes('<ul '));
     assert.ok(res.html.includes('View Ticket in Maple Support'));
+
+    const agentRes = await sendSupportTemplateEmail(db, cfg, {
+      templateKey: 'ticket_created',
+      ticketId: '#100',
+      toEmail: 'player@example.com',
+      recipientName: 'PlayerOne',
+      variables: {
+        ticket_id: '#100',
+        ticket_subject: 'Sync status',
+        customer_name: 'PlayerOne',
+        agent_name: 'ItzDreamy',
+        support_team: 'Management',
+        agent_icon_url: 'https://mapleclient.net/avatar.png',
+        last_comment: 'Confirmed **sync is back online**.',
+        reply_time: 'Dec 25, 2026, 13:08 UTC',
+      },
+      ctaLabel: 'View Ticket in Maple Support',
+      ctaUrl: 'http://127.0.0.1:3000/support/requests/100',
+    });
+
+    const agentBoxMatch = agentRes.html.match(/<div data-maple-last-comment-box="true"[^>]*>([\s\S]*?)<\/div>/);
+    assert.ok(agentBoxMatch, 'Expected agent last comment box with single outer div');
+    const agentBoxHtml = agentBoxMatch[1];
+    assert.ok(agentBoxMatch[0].includes('background-color:#F3F4F6'), 'Agent comment box should always use light gray background');
+    assert.ok(agentBoxHtml.includes('https://mapleclient.net/avatar.png'), 'Should render agent avatar image');
+    assert.ok(agentBoxHtml.includes('>ItzDreamy</strong> <span style="font-weight:400;color:#57534E;">(Management)</span>'));
+    assert.ok(agentBoxHtml.includes('Dec 25, 2026, 13:08 UTC'));
+    assert.ok(agentBoxHtml.includes('>Reply</span>'), 'Agent comment should show Reply type');
+    assert.ok(!agentBoxHtml.includes('Last Comment'));
+    assert.ok(agentBoxHtml.indexOf('ItzDreamy') < agentBoxHtml.indexOf('sync is back online'), 'Agent header must sit above reply body');
+    assert.ok(agentBoxHtml.includes('<strong style="font-weight:700;color:#0F172A;">sync is back online</strong>'));
   } finally {
     await db.close();
   }

@@ -15,7 +15,6 @@ import {
   stripLeadingAt,
 } from './mailer.ts';
 import type {EmailInlineAttachment} from './mailer.ts';
-import {renderRestrictedReplyEmailHtml} from '../../shared/supportReplyFormat.ts';
 
 export type SupportTemplateKey =
   | 'ticket_created'
@@ -428,23 +427,18 @@ export async function sendSupportTemplateEmail(
 
     const renderLastCommentBlockHtml = (): string => {
       if (!resolvedLastComment) return '';
-      const authorLabel = cleanAgentName
-        ? `${extractFirstName(cleanAgentName)} (${effectiveVariables.support_team})`
-        : cleanRecipientName || 'Customer';
-      const safeAuthor = escapeHtml(authorLabel);
-      const safeCommentTime = escapeHtml(replyTime);
-      const formattedCommentHtml = renderRestrictedReplyEmailHtml(resolvedLastComment);
-      return `<div data-maple-last-comment-box="true" style="margin:14px 0 18px 0;padding:16px 18px;background-color:#F3F4F6;border:1px solid #E5E7EB;border-radius:12px;font-size:14px;line-height:1.65;color:#1C1917;overflow:hidden;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">
-  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 10px 0;padding-bottom:10px;border-bottom:1px solid #E2E5EA;table-layout:fixed;">
-    <tr>
-      <td valign="middle" style="padding:0;vertical-align:middle;word-wrap:break-word;overflow-wrap:anywhere;">
-        <span style="display:block;font-size:12px;font-weight:700;color:#0F172A;line-height:1.35;">${safeAuthor} <span style="font-weight:500;color:#78716C;">&middot; Last Comment</span></span>
-        <span style="display:block;font-size:11px;line-height:1.35;color:#78716C;margin-top:2px;">${safeCommentTime}</span>
-      </td>
-    </tr>
-  </table>
-  ${formattedCommentHtml}
-</div>`;
+      const hasAgent = Boolean(cleanAgentName);
+      return buildSupportReplyGrayBoxHtml({
+        agentName: hasAgent ? cleanAgentName : cleanRecipientName || 'Customer',
+        agentFirstName: hasAgent ? agentFirstName : cleanRecipientName || 'Customer',
+        teamName: hasAgent ? effectiveVariables.support_team : null,
+        showTeamName: hasAgent,
+        replyTime,
+        replyTypeLabel: hasAgent ? 'Reply' : 'Comment',
+        agentIconUrl: hasAgent ? previewAgentIconUrl : null,
+        replyMessage: resolvedLastComment,
+        isLastComment: true,
+      });
     };
 
     const renderSegmentHtml = (seg: string): string => {

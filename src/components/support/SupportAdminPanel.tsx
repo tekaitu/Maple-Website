@@ -2850,7 +2850,7 @@ export function SupportAdminPanel({
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
-                      Renders the last comment sent in the support request inside a gray box with the agent&apos;s PFP avatar, first name, support team, and UTC time placed at the top of the box. Supports bold, italic, underline, lists, and code blocks.
+                      Renders the reply or comment inside a light gray box with the agent&apos;s icon, name, support team, UTC time, and reply type placed above the message. Supports bold, italic, underline, lists, and code blocks.
                     </p>
                   </div>
                   <div>
