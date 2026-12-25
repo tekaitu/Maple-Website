@@ -43,10 +43,11 @@ export type SupportTemplateHook = (
   event: SupportTemplateDispatchEvent,
 ) => Promise<{sent: boolean; provider?: 'smtp' | 'unconfigured'}> | {sent: boolean; provider?: 'smtp' | 'unconfigured'};
 
-const BUTTON_TOKEN_REGEX = /\{\{\s*(?:button|action_button)\s*\}\}/g;
+const BUTTON_TOKEN_TEST_REGEX = /\{\{\s*(?:button|action_button)\s*\}\}/i;
+const BUTTON_TOKEN_GLOBAL_REGEX = /\{\{\s*(?:button|action_button)\s*\}\}/gi;
 const BUTTON_TOKEN_SENTINEL = '__MAPLE_CTA_BUTTON_SLOT__';
-const LAST_COMMENT_TOKEN_REGEX = /\{\{\s*(?:last_comment|reply_message)\s*\}\}/;
-const LAST_COMMENT_TOKEN_GLOBAL_REGEX = /\{\{\s*(?:last_comment|reply_message)\s*\}\}/g;
+const LAST_COMMENT_TOKEN_REGEX = /\{\{\s*(?:last_comment|reply_message)\s*\}\}/i;
+const LAST_COMMENT_TOKEN_GLOBAL_REGEX = /\{\{\s*(?:last_comment|reply_message)\s*\}\}/gi;
 const LAST_COMMENT_SENTINEL = '__MAPLE_LAST_COMMENT_SLOT__';
 
 function interpolate(template: string, variables: Record<string, string>): string {
@@ -120,6 +121,71 @@ async function resolveSupportTeamName(db: MapleDatabase, ticketId: string): Prom
   );
   const name = row?.team_name?.trim();
   return name || 'Maple Support';
+}
+
+interface ResolvedLastCommentMeta {
+  body: string;
+  authorName: string;
+  authorType: 'customer' | 'agent' | 'system';
+  teamName: string | null;
+  replyTime: string;
+  agentIconId: string | null;
+  agentIconUrl: string | null;
+}
+
+async function resolveLatestPublicCommentForTicket(
+  db: MapleDatabase,
+  ticketId: string,
+): Promise<ResolvedLastCommentMeta | null> {
+  const row = await db
+    .queryOne<{
+      body: string;
+      author_name: string;
+      author_type: string;
+      created_at: string;
+      avatar_icon_id: string | null;
+      avatar_icon_url: string | null;
+      team_name: string | null;
+    }>(
+      `SELECT msg.body,
+              msg.author_name,
+              msg.author_type,
+              msg.created_at,
+              sm.avatar_icon_id,
+              COALESCE(sm.avatar_icon_url, ic.image_url) AS avatar_icon_url,
+              tm.name AS team_name
+       FROM support_tickets tk
+       JOIN support_ticket_messages msg ON msg.ticket_id = tk.id
+       LEFT JOIN support_staff_members sm ON sm.user_id = msg.author_user_id
+       LEFT JOIN support_agent_icons ic ON ic.id = sm.avatar_icon_id
+       LEFT JOIN support_teams tm ON tm.id = COALESCE(sm.team_id, tk.assigned_team_id)
+       WHERE (tk.ticket_code = $1 OR tk.id = $1)
+         AND msg.visibility = 'public'
+         AND TRIM(msg.body) <> ''
+       ORDER BY
+         CASE WHEN msg.author_type = 'system' THEN 1 ELSE 0 END ASC,
+         msg.created_at DESC
+       LIMIT 1`,
+      [ticketId],
+    )
+    .catch(() => null);
+
+  if (!row || !row.body.trim()) return null;
+  const authorType: 'customer' | 'agent' | 'system' =
+    row.author_type === 'agent'
+      ? 'agent'
+      : row.author_type === 'system'
+        ? 'system'
+        : 'customer';
+  return {
+    body: row.body.replace(/\r\n/g, '\n').trim(),
+    authorName: stripLeadingAt(row.author_name || '') || (authorType === 'agent' ? 'Maple Support' : 'Customer'),
+    authorType,
+    teamName: authorType === 'agent' ? row.team_name?.trim() || 'Maple Support' : null,
+    replyTime: formatEmailReplyTimestamp(row.created_at),
+    agentIconId: authorType === 'agent' ? row.avatar_icon_id ?? null : null,
+    agentIconUrl: authorType === 'agent' ? row.avatar_icon_url ?? null : null,
+  };
 }
 
 function absolutizeIconUrl(rawUrl: string | null | undefined, appBase: string): string | null {
@@ -306,7 +372,10 @@ export async function sendSupportTemplateEmail(
   const agentFirstName = extractFirstName(params.variables.agent_first_name || cleanAgentName);
   const replyTime = (params.variables.reply_time ?? '').trim() || formatEmailReplyTimestamp(nowIso);
 
-  const resolvedLastComment = (
+  const hasLastCommentPlaceholder = LAST_COMMENT_TOKEN_REGEX.test(bodyTpl);
+  const hasInlineButtonPlaceholder = BUTTON_TOKEN_TEST_REGEX.test(bodyTpl);
+
+  let resolvedLastComment = (
     params.variables.last_comment ??
     params.variables.reply_message ??
     ''
@@ -314,11 +383,23 @@ export async function sendSupportTemplateEmail(
     .replace(/\r\n/g, '\n')
     .trim();
 
+  // Automatically load the ticket's latest PUBLIC message when {{last_comment}} is used
+  // on status/automation templates (e.g. ticket_solved, ticket_closed, inactivity reminders, CSAT).
+  // Internal staff notes are strictly excluded by visibility = 'public'.
+  let dbLastCommentMeta: ResolvedLastCommentMeta | null = null;
+  if (hasLastCommentPlaceholder && !resolvedLastComment) {
+    dbLastCommentMeta = await resolveLatestPublicCommentForTicket(db, params.ticketId);
+    if (dbLastCommentMeta) {
+      resolvedLastComment = dbLastCommentMeta.body;
+    }
+  }
+
+  const effectiveReplyTime = dbLastCommentMeta?.replyTime || replyTime;
   const effectiveVariables: Record<string, string> = {
     ...params.variables,
     customer_name: stripLeadingAt(params.variables.customer_name || cleanRecipientName),
     ...(cleanAgentName ? {agent_name: cleanAgentName, agent_first_name: agentFirstName} : {agent_first_name: agentFirstName}),
-    reply_time: replyTime,
+    reply_time: effectiveReplyTime,
     last_comment: resolvedLastComment,
     reply_message: resolvedLastComment,
   };
@@ -330,21 +411,28 @@ export async function sendSupportTemplateEmail(
   const ctaLabel = params.ctaLabel ?? 'View Ticket in Maple Support';
   const ctaUrl = sanitizeCtaUrl(params.ctaUrl ?? effectiveVariables.ticket_url, defaultTicketUrl);
   const ctaButtonHtml = renderMapleCtaButtonHtml(ctaLabel, ctaUrl);
-  const hasInlineButtonPlaceholder = BUTTON_TOKEN_REGEX.test(bodyTpl);
-  BUTTON_TOKEN_REGEX.lastIndex = 0;
 
-  // Populate button/action_button variables for interpolation in editable sections
+  // Replace case-insensitive button & comment tokens with sentinels BEFORE interpolate()
+  // so variants like {{Button}} or {{Last_Comment}} never get silently erased.
+  const normalizeBodyTokens = (raw: string): string =>
+    raw
+      .replace(BUTTON_TOKEN_GLOBAL_REGEX, BUTTON_TOKEN_SENTINEL)
+      .replace(LAST_COMMENT_TOKEN_GLOBAL_REGEX, LAST_COMMENT_SENTINEL);
+
   effectiveVariables.button = BUTTON_TOKEN_SENTINEL;
   effectiveVariables.action_button = BUTTON_TOKEN_SENTINEL;
 
   const subject = interpolate(subjectTpl, effectiveVariables);
   const isReplyTemplate = params.templateKey === 'agent_public_reply';
 
-  const previewAgentIconUrl = absolutizeIconUrl(effectiveVariables.agent_icon_url, appBase);
-  const inlineIconData = await resolveInlineAgentIconAttachment(
-    db,
-    effectiveVariables.agent_icon_id || effectiveVariables.agent_icon_url,
+  const commentIconRef = dbLastCommentMeta
+    ? dbLastCommentMeta.agentIconId || dbLastCommentMeta.agentIconUrl
+    : effectiveVariables.agent_icon_id || effectiveVariables.agent_icon_url;
+  const previewAgentIconUrl = absolutizeIconUrl(
+    dbLastCommentMeta ? dbLastCommentMeta.agentIconUrl : effectiveVariables.agent_icon_url,
+    appBase,
   );
+  const inlineIconData = await resolveInlineAgentIconAttachment(db, commentIconRef);
 
   let bodyText: string;
   let detailBlockHtml: string;
@@ -358,64 +446,66 @@ export async function sendSupportTemplateEmail(
 
     let aboveText = '';
     let belowText = '';
+    const trimmedBody = bodyTpl.trim();
     if (
-      bodyTpl.trim() === '{{last_comment}}' ||
-      bodyTpl.trim() === '{{reply_message}}' ||
-      !replyMarkerMatch
+      /^\{\{\s*(?:last_comment|reply_message)\s*\}\}$/i.test(trimmedBody)
     ) {
       aboveText = '';
+    } else if (!replyMarkerMatch) {
+      aboveText = interpolate(
+        bodyTpl.replace(BUTTON_TOKEN_GLOBAL_REGEX, BUTTON_TOKEN_SENTINEL),
+        effectiveVariables,
+      )
+        .replace(/\r\n/g, '\n')
+        .trim();
     } else {
-      const aboveRaw = bodyTpl.slice(0, replyMarkerMatch.index).replace(BUTTON_TOKEN_REGEX, '');
-      BUTTON_TOKEN_REGEX.lastIndex = 0;
+      const aboveRaw = bodyTpl
+        .slice(0, replyMarkerMatch.index)
+        .replace(BUTTON_TOKEN_GLOBAL_REGEX, BUTTON_TOKEN_SENTINEL);
       const belowRaw = bodyTpl
         .slice(replyMarkerMatch.index + replyMarkerMatch[0].length)
         .replace(LAST_COMMENT_TOKEN_GLOBAL_REGEX, '')
-        .replace(BUTTON_TOKEN_REGEX, '');
-      BUTTON_TOKEN_REGEX.lastIndex = 0;
+        .replace(BUTTON_TOKEN_GLOBAL_REGEX, BUTTON_TOKEN_SENTINEL);
       aboveText = interpolate(aboveRaw, effectiveVariables)
-        .replaceAll(BUTTON_TOKEN_SENTINEL, '')
         .replace(/\r\n/g, '\n')
         .trim();
       belowText = interpolate(belowRaw, effectiveVariables)
-        .replaceAll(BUTTON_TOKEN_SENTINEL, '')
         .replace(/\r\n/g, '\n')
         .trim();
     }
 
-    // Reply emails are compact and never contain CTA buttons.
+    // Default reply emails have no CTA button, but honor an explicit {{button}}/{{action_button}} placeholder.
     omitBottomCta = true;
+    const inlineBtnForReply = hasInlineButtonPlaceholder ? ctaButtonHtml : undefined;
 
     customBodyAboveHtml = aboveText
-      ? renderEditableParagraphsHtml(aboveText, cleanRecipientName, 14, undefined)
+      ? renderEditableParagraphsHtml(aboveText, cleanRecipientName, 14, inlineBtnForReply)
       : '';
     afterDetailHtml = belowText
-      ? renderEditableParagraphsHtml(belowText, undefined, 14, undefined)
+      ? renderEditableParagraphsHtml(belowText, undefined, 14, inlineBtnForReply)
       : undefined;
 
     detailBlockHtml = buildSupportReplyGrayBoxHtml({
       agentName: cleanAgentName || 'Maple Support',
       agentFirstName,
       teamName: effectiveVariables.support_team,
-      replyTime,
+      replyTime: effectiveReplyTime,
       agentIconUrl: previewAgentIconUrl,
       replyMessage: rawReply,
     });
 
-    const abovePlain = aboveText.replaceAll(BUTTON_TOKEN_SENTINEL, '').trim();
-    const belowPlain = belowText.replaceAll(BUTTON_TOKEN_SENTINEL, '').trim();
+    const abovePlain = aboveText.replaceAll(BUTTON_TOKEN_SENTINEL, `${ctaLabel}: ${ctaUrl}`).trim();
+    const belowPlain = belowText.replaceAll(BUTTON_TOKEN_SENTINEL, `${ctaLabel}: ${ctaUrl}`).trim();
     bodyText = [
       ...(abovePlain ? [abovePlain, ''] : []),
-      `— ${agentFirstName} (${effectiveVariables.support_team}) · ${replyTime}`,
+      `— ${agentFirstName} (${effectiveVariables.support_team}) · ${effectiveReplyTime}`,
       '',
       rawReply,
       ...(belowPlain ? ['', belowPlain] : []),
     ].join('\n');
   } else {
-    const hasLastCommentPlaceholder = LAST_COMMENT_TOKEN_REGEX.test(bodyTpl);
-    const tplWithCommentSentinel = hasLastCommentPlaceholder
-      ? bodyTpl.replace(LAST_COMMENT_TOKEN_GLOBAL_REGEX, LAST_COMMENT_SENTINEL)
-      : bodyTpl;
-    const interpolatedRaw = interpolate(tplWithCommentSentinel, effectiveVariables)
+    const tplWithSentinels = normalizeBodyTokens(bodyTpl);
+    const interpolatedRaw = interpolate(tplWithSentinels, effectiveVariables)
       .replace(/\r\n/g, '\n')
       .trim();
     const boxRaw = interpolatedRaw;
@@ -423,13 +513,29 @@ export async function sendSupportTemplateEmail(
 
     const renderLastCommentBlockHtml = (): string => {
       if (!resolvedLastComment) return '';
+      if (dbLastCommentMeta) {
+        const isAgentMsg = dbLastCommentMeta.authorType === 'agent';
+        const isSystemMsg = dbLastCommentMeta.authorType === 'system';
+        const displayAuthor = isSystemMsg ? 'Maple Support' : dbLastCommentMeta.authorName;
+        return buildSupportReplyGrayBoxHtml({
+          agentName: displayAuthor,
+          agentFirstName: isAgentMsg ? extractFirstName(displayAuthor) : displayAuthor,
+          teamName: isAgentMsg ? dbLastCommentMeta.teamName || effectiveVariables.support_team : null,
+          showTeamName: isAgentMsg,
+          replyTime: dbLastCommentMeta.replyTime,
+          replyTypeLabel: isAgentMsg ? 'Reply' : isSystemMsg ? 'Update' : 'Comment',
+          agentIconUrl: isAgentMsg ? previewAgentIconUrl : null,
+          replyMessage: resolvedLastComment,
+          isLastComment: true,
+        });
+      }
       const hasAgent = Boolean(cleanAgentName);
       return buildSupportReplyGrayBoxHtml({
         agentName: hasAgent ? cleanAgentName : cleanRecipientName || 'Customer',
         agentFirstName: hasAgent ? agentFirstName : cleanRecipientName || 'Customer',
         teamName: hasAgent ? effectiveVariables.support_team : null,
         showTeamName: hasAgent,
-        replyTime,
+        replyTime: effectiveReplyTime,
         replyTypeLabel: hasAgent ? 'Reply' : 'Comment',
         agentIconUrl: hasAgent ? previewAgentIconUrl : null,
         replyMessage: resolvedLastComment,

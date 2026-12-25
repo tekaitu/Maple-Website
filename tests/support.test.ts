@@ -1634,14 +1634,15 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
       assert.ok(customBox[1].includes('Maple Support,<br />EmailAdmin'));
       assert.ok(customBox[1].indexOf('EmailAdmin') < customBox[1].indexOf(customReplyText));
       assert.doesNotMatch(customBox[1], /Custom intro above box|Custom closing note/i);
-      assert.doesNotMatch(customDispatch.html, /View Ticket in Maple Support/i);
+      assert.match(customDispatch.html, /View Ticket in Maple Support/i);
       assert.doesNotMatch(customDispatch.html, /Button not working\?/i);
 
       const idxCustomAbove = customDispatch.html.indexOf('Custom intro above box for');
       const idxCustomBox = customDispatch.html.indexOf('data-maple-reply-box="true"');
+      const idxCustomBtn = customDispatch.html.indexOf('View Ticket in Maple Support');
       const idxCustomBelow = customDispatch.html.indexOf('Custom closing note below the reply box.');
       assert.ok(idxCustomAbove > -1 && idxCustomAbove < idxCustomBox);
-      assert.ok(idxCustomBox < idxCustomBelow);
+      assert.ok(idxCustomBox < idxCustomBtn && idxCustomBtn < idxCustomBelow);
 
       // Live draft overrides in Test & Preview endpoint also render above/below immediately without buttons
       const draftTestRes = await apiFetch(base, adminJar, '/api/v1/support/admin/email-templates/test', {

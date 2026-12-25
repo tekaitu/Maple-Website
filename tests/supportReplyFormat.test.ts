@@ -208,3 +208,243 @@ test('{{last_comment}} renders in ticket_created confirmation email while preser
     await db.close();
   }
 });
+
+test('{{button}}, {{Button}}, and {{action_button}} render inline across templates including explicit agent_public_reply', async () => {
+  const cfg = buildTestConfig();
+  const db = createDatabase(cfg);
+  try {
+    await runMigrations(db);
+    await ensureSupportSeeded(db);
+
+    // 1. ticket_solved with capitalized {{Button}} above closing paragraph
+    await db.execute(
+      `UPDATE support_email_templates
+       SET body_template = $1
+       WHERE template_key = 'ticket_solved'`,
+      [
+        'Hello {{customer_name}},\n\nTicket {{ticket_id}} is solved.\n\n{{Button}}\n\nClosing note stays below.',
+      ],
+    );
+
+    const solvedRes = await sendSupportTemplateEmail(db, cfg, {
+      templateKey: 'ticket_solved',
+      ticketId: '#201',
+      toEmail: 'player@example.com',
+      recipientName: 'PlayerOne',
+      variables: {
+        ticket_id: '#201',
+        ticket_subject: 'Launcher fix',
+        customer_name: 'PlayerOne',
+      },
+      ctaLabel: 'Open Ticket',
+      ctaUrl: 'http://127.0.0.1:3000/support/requests/201',
+    });
+
+    const btnIdx = solvedRes.html.indexOf('Open Ticket');
+    const closingIdx = solvedRes.html.indexOf('Closing note stays below.');
+    assert.ok(btnIdx > 0 && closingIdx > 0, 'Both button and closing note must render');
+    assert.ok(btnIdx < closingIdx, '{{Button}} must render at its inline position above closing text');
+    assert.equal(solvedRes.html.split('Open Ticket').length - 1, 1, 'Inline button must not duplicate at bottom');
+    assert.ok(solvedRes.text.includes('Open Ticket: http://127.0.0.1:3000/support/requests/201'));
+    assert.ok(
+      solvedRes.text.indexOf('Open Ticket:') < solvedRes.text.indexOf('Closing note stays below.'),
+      'Plain text button must keep inline position',
+    );
+
+    // 2. ticket_solved with {{action_button}}
+    await db.execute(
+      `UPDATE support_email_templates
+       SET body_template = $1
+       WHERE template_key = 'ticket_solved'`,
+      ['Hello {{customer_name}},\n\n{{action_button}}\n\nAfter action button.'],
+    );
+    const actionRes = await sendSupportTemplateEmail(db, cfg, {
+      templateKey: 'ticket_solved',
+      ticketId: '#202',
+      toEmail: 'player@example.com',
+      recipientName: 'PlayerOne',
+      variables: {ticket_id: '#202', customer_name: 'PlayerOne'},
+      ctaLabel: 'Review Ticket',
+      ctaUrl: 'http://127.0.0.1:3000/support/requests/202',
+    });
+    assert.ok(actionRes.html.indexOf('Review Ticket') > 0);
+    assert.ok(actionRes.html.indexOf('Review Ticket') < actionRes.html.indexOf('After action button.'));
+    assert.ok(actionRes.text.includes('Review Ticket: http://127.0.0.1:3000/support/requests/202'));
+
+    // 3. Default agent_public_reply WITHOUT {{button}} has NO CTA button
+    const defaultReplyRes = await sendSupportTemplateEmail(db, cfg, {
+      templateKey: 'agent_public_reply',
+      ticketId: '#203',
+      toEmail: 'player@example.com',
+      recipientName: 'PlayerOne',
+      variables: {
+        ticket_id: '#203',
+        customer_name: 'PlayerOne',
+        agent_name: 'AlexStaff',
+        last_comment: 'Try restarting your client.',
+      },
+      ctaLabel: 'View Ticket in Maple Support',
+      ctaUrl: 'http://127.0.0.1:3000/support/requests/203',
+    });
+    assert.ok(!defaultReplyRes.html.includes('View Ticket in Maple Support'), 'Default agent reply must omit CTA button');
+
+    // 4. Explicit {{button}} inside agent_public_reply DOES render inline (and in plain text)
+    await db.execute(
+      `UPDATE support_email_templates
+       SET body_template = $1
+       WHERE template_key = 'agent_public_reply'`,
+      ['Hello {{customer_name}},\n\n{{last_comment}}\n\n{{Button}}\n\nThanks for reaching out.'],
+    );
+    const explicitReplyRes = await sendSupportTemplateEmail(db, cfg, {
+      templateKey: 'agent_public_reply',
+      ticketId: '#204',
+      toEmail: 'player@example.com',
+      recipientName: 'PlayerOne',
+      variables: {
+        ticket_id: '#204',
+        customer_name: 'PlayerOne',
+        agent_name: 'AlexStaff',
+        last_comment: 'Patch is live now.',
+      },
+      ctaLabel: 'Open Your Ticket',
+      ctaUrl: 'http://127.0.0.1:3000/support/requests/204',
+    });
+    const replyBtnIdx = explicitReplyRes.html.indexOf('Open Your Ticket');
+    const replyFooterIdx = explicitReplyRes.html.indexOf('Thanks for reaching out.');
+    assert.ok(replyBtnIdx > 0 && replyFooterIdx > 0, 'Explicit {{Button}} in agent reply must render');
+    assert.ok(replyBtnIdx < replyFooterIdx, 'Explicit {{Button}} must sit above closing line');
+    assert.ok(explicitReplyRes.text.includes('Open Your Ticket: http://127.0.0.1:3000/support/requests/204'));
+  } finally {
+    await db.close();
+  }
+});
+
+test('{{last_comment}} falls back to latest public DB message on ticket_solved and automated templates, excluding internal notes', async () => {
+  const cfg = buildTestConfig();
+  const db = createDatabase(cfg);
+  try {
+    await runMigrations(db);
+    await ensureSupportSeeded(db);
+
+    const now1 = '2026-12-25T10:00:00.000Z';
+    const now2 = '2026-12-25T11:00:00.000Z';
+    const now3 = '2026-12-25T12:00:00.000Z';
+
+    await db.execute(
+      `INSERT INTO maple_users (id, handle, handle_lower, primary_email, primary_email_lower, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      ['usr_agent_1', 'ItzDreamy', 'itzdreamy', 'dreamy@mapleclient.net', 'dreamy@mapleclient.net', now1, now1],
+    );
+    await db.execute(
+      `INSERT INTO support_teams (id, slug, name, description, is_active, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, 1, $5, $6)`,
+      ['team_mgmt_1', 'management-test', 'Management', 'Management team', now1, now1],
+    );
+    await db.execute(
+      `INSERT INTO support_staff_members (user_id, role_slug, team_id, availability, max_concurrent_tickets, is_active, assigned_at, updated_at, avatar_icon_url)
+       VALUES ($1, $2, $3, 'online', 25, 1, $4, $5, $6)`,
+      ['usr_agent_1', 'admin', 'team_mgmt_1', now1, now1, 'https://mapleclient.net/dreamy.png'],
+    );
+
+    // Ticket A: latest public message is an AGENT reply; a newer INTERNAL note must be ignored
+    await db.execute(
+      `INSERT INTO support_tickets (id, ticket_code, sender_name, sender_email, category, subject, message, status, assigned_team_id, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, 'general', 'Crash help', 'Initial body', 'resolved', 'team_mgmt_1', $5, $6)`,
+      ['tk_solved_agent', '#301', 'PlayerOne', 'player@example.com', now1, now3],
+    );
+    await db.execute(
+      `INSERT INTO support_ticket_messages (id, ticket_id, author_user_id, author_name, author_type, visibility, body, created_at, updated_at)
+       VALUES
+         ('msg_a1', 'tk_solved_agent', NULL, 'PlayerOne', 'customer', 'public', 'Customer initial question', $1, $1),
+         ('msg_a2', 'tk_solved_agent', 'usr_agent_1', 'ItzDreamy', 'agent', 'public', 'Public **agent solution** steps.', $2, $2),
+         ('msg_a3', 'tk_solved_agent', 'usr_agent_1', 'ItzDreamy', 'agent', 'internal', 'TOP_SECRET_INTERNAL_NOTE_DO_NOT_LEAK', $3, $3)`,
+      [now1, now2, now3],
+    );
+
+    await db.execute(
+      `UPDATE support_email_templates
+       SET body_template = $1
+       WHERE template_key = 'ticket_solved'`,
+      ['Hello {{customer_name}},\n\n{{Last_Comment}}\n\n{{button}}'],
+    );
+
+    const solvedAgentRes = await sendSupportTemplateEmail(db, cfg, {
+      templateKey: 'ticket_solved',
+      ticketId: '#301',
+      toEmail: 'player@example.com',
+      recipientName: 'PlayerOne',
+      variables: {
+        ticket_id: '#301',
+        ticket_subject: 'Crash help',
+        customer_name: 'PlayerOne',
+        agent_name: 'OtherCloser',
+      },
+      ctaLabel: 'View Ticket',
+      ctaUrl: 'http://127.0.0.1:3000/support/requests/301',
+    });
+
+    const agentBoxMatch = solvedAgentRes.html.match(/<div data-maple-last-comment-box="true"[^>]*>([\s\S]*?)<\/div>/);
+    assert.ok(agentBoxMatch, 'ticket_solved should render DB fallback last comment box');
+    const agentBox = agentBoxMatch[1];
+    assert.ok(agentBox.includes('ItzDreamy'), 'Should credit actual author of last public reply');
+    assert.ok(!agentBox.includes('OtherCloser'), 'Should not misattribute message to status updater');
+    assert.ok(agentBox.includes('(Management)'), 'Agent reply should show agent team name');
+    assert.ok(agentBox.includes('https://mapleclient.net/dreamy.png'), 'Agent reply should include avatar');
+    assert.ok(agentBox.includes('>Reply</span>'), 'Agent public reply should show Reply badge');
+    assert.ok(agentBox.includes('Dec 25, 2026, 11:00 UTC'), 'Should show actual message timestamp');
+    assert.ok(agentBox.includes('<strong style="font-weight:700;color:#0F172A;">agent solution</strong>'));
+    assert.ok(!solvedAgentRes.html.includes('TOP_SECRET_INTERNAL_NOTE_DO_NOT_LEAK'), 'Internal note must NEVER leak');
+    assert.ok(!solvedAgentRes.text.includes('TOP_SECRET_INTERNAL_NOTE_DO_NOT_LEAK'), 'Internal note must NEVER leak in text');
+
+    // Ticket B: latest public message is a CUSTOMER comment; verify automated template (ticket_closed) renders it as Comment
+    await db.execute(
+      `INSERT INTO support_tickets (id, ticket_code, sender_name, sender_email, category, subject, message, status, assigned_team_id, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, 'general', 'Billing q', 'Initial body', 'closed', 'team_mgmt_1', $5, $6)`,
+      ['tk_closed_cust', '#302', 'CustomerTwo', 'cust2@example.com', now1, now3],
+    );
+    await db.execute(
+      `INSERT INTO support_ticket_messages (id, ticket_id, author_user_id, author_name, author_type, visibility, body, created_at, updated_at)
+       VALUES
+         ('msg_b1', 'tk_closed_cust', 'usr_agent_1', 'ItzDreamy', 'agent', 'public', 'Earlier agent reply', $1, $1),
+         ('msg_b2', 'tk_closed_cust', NULL, 'CustomerTwo', 'customer', 'public', 'All good now, thanks!', $2, $2),
+         ('msg_b3', 'tk_closed_cust', 'usr_agent_1', 'ItzDreamy', 'agent', 'internal', 'PRIVATE_STAFF_ONLY_FLAG', $3, $3)`,
+      [now1, now2, now3],
+    );
+
+    await db.execute(
+      `UPDATE support_email_templates
+       SET body_template = $1
+       WHERE template_key = 'ticket_closed'`,
+      ['Hello {{customer_name}},\n\n{{last_comment}}\n\n{{button}}'],
+    );
+
+    const closedCustRes = await sendSupportTemplateEmail(db, cfg, {
+      templateKey: 'ticket_closed',
+      ticketId: '#302',
+      toEmail: 'cust2@example.com',
+      recipientName: 'CustomerTwo',
+      variables: {
+        ticket_id: '#302',
+        ticket_subject: 'Billing q',
+        customer_name: 'CustomerTwo',
+        agent_name: 'ItzDreamy',
+      },
+      ctaLabel: 'View Ticket',
+      ctaUrl: 'http://127.0.0.1:3000/support/requests/302',
+    });
+
+    const custBoxMatch = closedCustRes.html.match(/<div data-maple-last-comment-box="true"[^>]*>([\s\S]*?)<\/div>/);
+    assert.ok(custBoxMatch, 'ticket_closed should render DB fallback last comment box');
+    const custBox = custBoxMatch[1];
+    assert.ok(custBox.includes('CustomerTwo'), 'Should credit customer author');
+    assert.ok(!custBox.includes('ItzDreamy'), 'Should not misattribute customer comment to agent who closed ticket');
+    assert.ok(!custBox.includes('(Management)'), 'Customer comment should not append support team');
+    assert.ok(custBox.includes('>Comment</span>'), 'Customer message should show Comment badge');
+    assert.ok(custBox.includes('All good now, thanks!'));
+    assert.ok(!closedCustRes.html.includes('PRIVATE_STAFF_ONLY_FLAG'), 'Internal note must NEVER leak');
+    assert.ok(!closedCustRes.text.includes('PRIVATE_STAFF_ONLY_FLAG'), 'Internal note must NEVER leak in text');
+  } finally {
+    await db.close();
+  }
+});
+

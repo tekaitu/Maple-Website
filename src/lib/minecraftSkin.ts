@@ -174,6 +174,7 @@ function makeSkinBoxSpec(
 
 function createExtrudedOverlayMesh(
   canvas: HTMLCanvasElement,
+  imgData: Uint8ClampedArray | null,
   spec: BoxUVSpec,
   boxW: number,
   boxH: number,
@@ -181,10 +182,11 @@ function createExtrudedOverlayMesh(
   expandPx: number,
   material: THREE.MeshStandardMaterial,
   disposables: Array<{dispose: () => void}>,
-): THREE.Mesh {
-  // Build crisp 3D extruded pixel voxels for every opaque pixel on the 6 overlay faces
-  const ctx = canvas.getContext('2d', {willReadFrequently: true});
-  if (!ctx) {
+  castShadow: boolean,
+  receiveShadow: boolean,
+): THREE.Mesh | null {
+  // Build crisp 3D extruded pixel voxels with inward & adjacent-neighbor face culling
+  if (!imgData) {
     const fallbackGeo = new THREE.BoxGeometry(
       (boxW + expandPx * 2) * SKIN_PIXEL_SCALE,
       (boxH + expandPx * 2) * SKIN_PIXEL_SCALE,
@@ -192,10 +194,14 @@ function createExtrudedOverlayMesh(
     );
     setBoxUVs(fallbackGeo, spec, 64, 64);
     disposables.push(fallbackGeo);
-    return new THREE.Mesh(fallbackGeo, material);
+    const fallbackMesh = new THREE.Mesh(fallbackGeo, material);
+    fallbackMesh.castShadow = castShadow;
+    fallbackMesh.receiveShadow = receiveShadow;
+    return fallbackMesh;
   }
 
-  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  const texW = canvas.width || 64;
+  const texH = canvas.height || 64;
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
@@ -208,8 +214,8 @@ function createExtrudedOverlayMesh(
   const halfD = (boxD * px) / 2;
 
   const isPixelOpaque = (tx: number, ty: number): boolean => {
-    if (tx < 0 || tx >= 64 || ty < 0 || ty >= 64) return false;
-    return imgData[(ty * 64 + tx) * 4 + 3] > 28;
+    if (tx < 0 || tx >= texW || ty < 0 || ty >= texH) return false;
+    return imgData[(ty * texW + tx) * 4 + 3] > 28;
   };
 
   let vertCount = 0;
@@ -238,7 +244,7 @@ function createExtrudedOverlayMesh(
     vertCount += 4;
   };
 
-  const addVoxel = (
+  const addVoxelFace = (
     cx: number,
     cy: number,
     cz: number,
@@ -247,6 +253,14 @@ function createExtrudedOverlayMesh(
     sz: number,
     texX: number,
     texY: number,
+    outerMask: {
+      posZ: boolean;
+      negZ: boolean;
+      posX: boolean;
+      negX: boolean;
+      posY: boolean;
+      negY: boolean;
+    },
   ) => {
     const x0 = cx - sx / 2;
     const x1 = cx + sx / 2;
@@ -260,21 +274,34 @@ function createExtrudedOverlayMesh(
     const vTop = 1 - (texY + 0.12) / 64;
     const vBot = 1 - (texY + 0.88) / 64;
 
-    // +Z
-    pushQuad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], u0, vBot, u1, vTop);
-    // -Z
-    pushQuad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], u0, vBot, u1, vTop);
-    // +X
-    pushQuad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], u0, vBot, u1, vTop);
-    // -X
-    pushQuad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], u0, vBot, u1, vTop);
-    // +Y
-    pushQuad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], u0, vBot, u1, vTop);
-    // -Y
-    pushQuad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], u0, vBot, u1, vTop);
+    if (outerMask.posZ) {
+      pushQuad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], u0, vBot, u1, vTop);
+    }
+    if (outerMask.negZ) {
+      pushQuad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], u0, vBot, u1, vTop);
+    }
+    if (outerMask.posX) {
+      pushQuad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], u0, vBot, u1, vTop);
+    }
+    if (outerMask.negX) {
+      pushQuad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], u0, vBot, u1, vTop);
+    }
+    if (outerMask.posY) {
+      pushQuad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], u0, vBot, u1, vTop);
+    }
+    if (outerMask.negY) {
+      pushQuad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], u0, vBot, u1, vTop);
+    }
   };
 
-  // Front (+Z)
+  // Helper: only emit side walls if the adjacent pixel on the same overlay face is transparent;
+  // always skip the inward face buried directly against the solid base limb/head/torso box.
+  const isLocalOpaque = (rect: FaceUVRect, row: number, col: number): boolean => {
+    if (row < 0 || row >= rect.h || col < 0 || col >= rect.w) return false;
+    return isPixelOpaque(rect.x + col, rect.y + row);
+  };
+
+  // Front (+Z): inward face is -Z (culled)
   for (let row = 0; row < spec.front.h; row++) {
     for (let col = 0; col < spec.front.w; col++) {
       const tx = spec.front.x + col;
@@ -283,11 +310,18 @@ function createExtrudedOverlayMesh(
       const cx = -halfW + (col + 0.5) * px;
       const cy = halfH - (row + 0.5) * px;
       const cz = halfD + voxelDepth / 2;
-      addVoxel(cx, cy, cz, px, px, voxelDepth, tx, ty);
+      addVoxelFace(cx, cy, cz, px, px, voxelDepth, tx, ty, {
+        posZ: true,
+        negZ: false,
+        posX: !isLocalOpaque(spec.front, row, col + 1),
+        negX: !isLocalOpaque(spec.front, row, col - 1),
+        posY: !isLocalOpaque(spec.front, row - 1, col),
+        negY: !isLocalOpaque(spec.front, row + 1, col),
+      });
     }
   }
 
-  // Back (-Z)
+  // Back (-Z): inward face is +Z (culled)
   for (let row = 0; row < spec.back.h; row++) {
     for (let col = 0; col < spec.back.w; col++) {
       const tx = spec.back.x + col;
@@ -296,11 +330,18 @@ function createExtrudedOverlayMesh(
       const cx = halfW - (col + 0.5) * px;
       const cy = halfH - (row + 0.5) * px;
       const cz = -halfD - voxelDepth / 2;
-      addVoxel(cx, cy, cz, px, px, voxelDepth, tx, ty);
+      addVoxelFace(cx, cy, cz, px, px, voxelDepth, tx, ty, {
+        posZ: false,
+        negZ: true,
+        posX: !isLocalOpaque(spec.back, row, col - 1),
+        negX: !isLocalOpaque(spec.back, row, col + 1),
+        posY: !isLocalOpaque(spec.back, row - 1, col),
+        negY: !isLocalOpaque(spec.back, row + 1, col),
+      });
     }
   }
 
-  // Character's Left (+X of model, spec.left: col 0 at +Z front -> col d-1 at -Z back)
+  // Character's Left (+X of model, spec.left: col 0 at +Z front -> col d-1 at -Z back): inward is -X
   for (let row = 0; row < spec.left.h; row++) {
     for (let col = 0; col < spec.left.w; col++) {
       const tx = spec.left.x + col;
@@ -309,11 +350,18 @@ function createExtrudedOverlayMesh(
       const cx = halfW + voxelDepth / 2;
       const cy = halfH - (row + 0.5) * px;
       const cz = halfD - (col + 0.5) * px;
-      addVoxel(cx, cy, cz, voxelDepth, px, px, tx, ty);
+      addVoxelFace(cx, cy, cz, voxelDepth, px, px, tx, ty, {
+        posZ: !isLocalOpaque(spec.left, row, col - 1),
+        negZ: !isLocalOpaque(spec.left, row, col + 1),
+        posX: true,
+        negX: false,
+        posY: !isLocalOpaque(spec.left, row - 1, col),
+        negY: !isLocalOpaque(spec.left, row + 1, col),
+      });
     }
   }
 
-  // Character's Right (-X of model, spec.right: col 0 at -Z back -> col d-1 at +Z front)
+  // Character's Right (-X of model, spec.right: col 0 at -Z back -> col d-1 at +Z front): inward is +X
   for (let row = 0; row < spec.right.h; row++) {
     for (let col = 0; col < spec.right.w; col++) {
       const tx = spec.right.x + col;
@@ -322,11 +370,18 @@ function createExtrudedOverlayMesh(
       const cx = -halfW - voxelDepth / 2;
       const cy = halfH - (row + 0.5) * px;
       const cz = -halfD + (col + 0.5) * px;
-      addVoxel(cx, cy, cz, voxelDepth, px, px, tx, ty);
+      addVoxelFace(cx, cy, cz, voxelDepth, px, px, tx, ty, {
+        posZ: !isLocalOpaque(spec.right, row, col + 1),
+        negZ: !isLocalOpaque(spec.right, row, col - 1),
+        posX: false,
+        negX: true,
+        posY: !isLocalOpaque(spec.right, row - 1, col),
+        negY: !isLocalOpaque(spec.right, row + 1, col),
+      });
     }
   }
 
-  // Top (+Y)
+  // Top (+Y): inward is -Y
   for (let row = 0; row < spec.top.h; row++) {
     for (let col = 0; col < spec.top.w; col++) {
       const tx = spec.top.x + col;
@@ -335,11 +390,18 @@ function createExtrudedOverlayMesh(
       const cx = -halfW + (col + 0.5) * px;
       const cy = halfH + voxelDepth / 2;
       const cz = -halfD + (row + 0.5) * px;
-      addVoxel(cx, cy, cz, px, voxelDepth, px, tx, ty);
+      addVoxelFace(cx, cy, cz, px, voxelDepth, px, tx, ty, {
+        posZ: !isLocalOpaque(spec.top, row + 1, col),
+        negZ: !isLocalOpaque(spec.top, row - 1, col),
+        posX: !isLocalOpaque(spec.top, row, col + 1),
+        negX: !isLocalOpaque(spec.top, row, col - 1),
+        posY: true,
+        negY: false,
+      });
     }
   }
 
-  // Bottom (-Y)
+  // Bottom (-Y): inward is +Y
   for (let row = 0; row < spec.bottom.h; row++) {
     for (let col = 0; col < spec.bottom.w; col++) {
       const tx = spec.bottom.x + col;
@@ -348,8 +410,19 @@ function createExtrudedOverlayMesh(
       const cx = -halfW + (col + 0.5) * px;
       const cy = -halfH - voxelDepth / 2;
       const cz = halfD - (row + 0.5) * px;
-      addVoxel(cx, cy, cz, px, voxelDepth, px, tx, ty);
+      addVoxelFace(cx, cy, cz, px, voxelDepth, px, tx, ty, {
+        posZ: !isLocalOpaque(spec.bottom, row - 1, col),
+        negZ: !isLocalOpaque(spec.bottom, row + 1, col),
+        posX: !isLocalOpaque(spec.bottom, row, col + 1),
+        negX: !isLocalOpaque(spec.bottom, row, col - 1),
+        posY: false,
+        negY: true,
+      });
     }
+  }
+
+  if (indices.length === 0) {
+    return null;
   }
 
   const geo = new THREE.BufferGeometry();
@@ -360,8 +433,8 @@ function createExtrudedOverlayMesh(
   disposables.push(geo);
 
   const mesh = new THREE.Mesh(geo, material);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = receiveShadow;
   return mesh;
 }
 
@@ -768,7 +841,17 @@ export function createPedestalStageGroup(
   };
 }
 
-export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): MinecraftCharacterRig {
+export interface MinecraftCharacterRigOptions {
+  castShadow?: boolean;
+  receiveShadow?: boolean;
+}
+
+export function createMinecraftCharacterRig(
+  initialSkin: MinecraftSkinData,
+  rigOptions: MinecraftCharacterRigOptions = {},
+): MinecraftCharacterRig {
+  const meshCastShadow = rigOptions.castShadow ?? true;
+  const meshReceiveShadow = rigOptions.receiveShadow ?? true;
   const root = new THREE.Group();
   const bodyPivot = new THREE.Group();
   root.position.y = PLINTH_TOP_Y + 0.008;
@@ -957,8 +1040,8 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
       capeTexLayoutKey = nextLayoutKey;
       capeMesh = new THREE.Mesh(capeGeo, capeMat);
       capeMesh.position.set(0, -8 * SKIN_PIXEL_SCALE, -0.5 * SKIN_PIXEL_SCALE);
-      capeMesh.castShadow = true;
-      capeMesh.receiveShadow = true;
+      capeMesh.castShadow = meshCastShadow;
+      capeMesh.receiveShadow = meshReceiveShadow;
       capePivot.add(capeMesh);
     }
   };
@@ -1005,6 +1088,51 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     skinTex.generateMipmaps = false;
     skinDisposables.push(skinTex);
 
+    // Single 64x64 canvas readback shared by all 6 overlay meshes, transparency check, and sole/jacket checks
+    const skinReadCtx = skin.canvas.getContext('2d', {willReadFrequently: true});
+    const skinImgData = skinReadCtx
+      ? skinReadCtx.getImageData(0, 0, skin.canvas.width || 64, skin.canvas.height || 64).data
+      : null;
+
+    const px = SKIN_PIXEL_SCALE;
+    const isSlim = skin.variant === 'slim';
+    const armW = isSlim ? 3 : 4;
+
+    const headOverlaySpec = makeSkinBoxSpec(32, 0, 8, 8, 8);
+    const jacketSpec = makeSkinBoxSpec(16, 32, 8, 12, 4);
+    const rSleeveSpec = makeSkinBoxSpec(40, 32, armW, 12, 4);
+    const lSleeveSpec = makeSkinBoxSpec(48, 48, armW, 12, 4);
+    const rPantsSpec = makeSkinBoxSpec(0, 32, 4, 12, 4);
+    const lPantsSpec = makeSkinBoxSpec(0, 48, 4, 12, 4);
+
+    // Check whether any overlay region actually uses semi-transparent pixels (e.g. tinted glasses)
+    let hasSemiTransparentOverlay = false;
+    if (skinImgData) {
+      const texW = skin.canvas.width || 64;
+      const texH = skin.canvas.height || 64;
+      const checkSpecSemiAlpha = (spec: BoxUVSpec): boolean => {
+        const rects = [spec.front, spec.back, spec.left, spec.right, spec.top, spec.bottom];
+        for (const rect of rects) {
+          for (let ry = rect.y; ry < rect.y + rect.h; ry++) {
+            if (ry < 0 || ry >= texH) continue;
+            for (let rx = rect.x; rx < rect.x + rect.w; rx++) {
+              if (rx < 0 || rx >= texW) continue;
+              const alpha = skinImgData[(ry * texW + rx) * 4 + 3];
+              if (alpha > 28 && alpha < 250) return true;
+            }
+          }
+        }
+        return false;
+      };
+      hasSemiTransparentOverlay =
+        checkSpecSemiAlpha(headOverlaySpec) ||
+        checkSpecSemiAlpha(jacketSpec) ||
+        checkSpecSemiAlpha(rSleeveSpec) ||
+        checkSpecSemiAlpha(lSleeveSpec) ||
+        checkSpecSemiAlpha(rPantsSpec) ||
+        checkSpecSemiAlpha(lPantsSpec);
+    }
+
     // Matte standard material preserving vivid Mojang skin pigments without highlight washout
     const baseMat = new THREE.MeshStandardMaterial({
       map: skinTex,
@@ -1013,19 +1141,21 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
       envMapIntensity: 0.16,
       alphaTest: 0.1,
     });
-    const overlayMat = new THREE.MeshStandardMaterial({
-      map: skinTex,
-      roughness: 0.9,
-      metalness: 0.02,
-      envMapIntensity: 0.16,
-      transparent: true,
-      alphaTest: 0.1,
-    });
-    skinDisposables.push(baseMat, overlayMat);
-
-    const px = SKIN_PIXEL_SCALE;
-    const isSlim = skin.variant === 'slim';
-    const armW = isSlim ? 3 : 4;
+    // Skip transparent blending/sorting overhead on GPUs when all overlay pixels are strictly opaque or cutout
+    const overlayMat = hasSemiTransparentOverlay
+      ? new THREE.MeshStandardMaterial({
+          map: skinTex,
+          roughness: 0.9,
+          metalness: 0.02,
+          envMapIntensity: 0.16,
+          transparent: true,
+          alphaTest: 0.1,
+        })
+      : baseMat;
+    if (overlayMat !== baseMat) {
+      skinDisposables.push(overlayMat);
+    }
+    skinDisposables.push(baseMat);
 
     // 1. Head (8x8x8) pivoted at neck y = 24px
     headPivot.position.set(0, 24 * px, 0);
@@ -1033,48 +1163,56 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     setBoxUVs(headGeo, makeSkinBoxSpec(0, 0, 8, 8, 8));
     const headMesh = new THREE.Mesh(headGeo, baseMat);
     headMesh.position.y = 4 * px;
-    headMesh.castShadow = true;
-    headMesh.receiveShadow = true;
+    headMesh.castShadow = meshCastShadow;
+    headMesh.receiveShadow = meshReceiveShadow;
     headPivot.add(headMesh);
     skinDisposables.push(headGeo);
 
     const hatMesh = createExtrudedOverlayMesh(
       skin.canvas,
-      makeSkinBoxSpec(32, 0, 8, 8, 8),
+      skinImgData,
+      headOverlaySpec,
       8,
       8,
       8,
       0.55,
       overlayMat,
       skinDisposables,
+      false,
+      false,
     );
-    hatMesh.castShadow = false;
-    hatMesh.receiveShadow = false;
-    hatMesh.position.y = 4 * px;
-    headPivot.add(hatMesh);
+    if (hatMesh) {
+      hatMesh.position.y = 4 * px;
+      headPivot.add(hatMesh);
+    }
 
     // 2. Torso (8x12x4) centered at y = 18px
     const torsoGeo = new THREE.BoxGeometry(8 * px, 12 * px, 4 * px);
     setBoxUVs(torsoGeo, makeSkinBoxSpec(16, 16, 8, 12, 4));
     const torsoMesh = new THREE.Mesh(torsoGeo, baseMat);
     torsoMesh.position.y = 18 * px;
-    torsoMesh.castShadow = true;
-    torsoMesh.receiveShadow = true;
+    torsoMesh.castShadow = meshCastShadow;
+    torsoMesh.receiveShadow = meshReceiveShadow;
     bodyPivot.add(torsoMesh);
     skinDisposables.push(torsoGeo);
 
     const jacketMesh = createExtrudedOverlayMesh(
       skin.canvas,
-      makeSkinBoxSpec(16, 32, 8, 12, 4),
+      skinImgData,
+      jacketSpec,
       8,
       12,
       4,
       0.38,
       overlayMat,
       skinDisposables,
+      meshCastShadow,
+      meshReceiveShadow,
     );
-    jacketMesh.position.y = 18 * px;
-    bodyPivot.add(jacketMesh);
+    if (jacketMesh) {
+      jacketMesh.position.y = 18 * px;
+      bodyPivot.add(jacketMesh);
+    }
 
     // 3. Right Arm (-X side in character space = screen-left when facing +Z)
     const armOffsetX = (4 + armW / 2) * px;
@@ -1083,23 +1221,28 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     setBoxUVs(rArmGeo, makeSkinBoxSpec(40, 16, armW, 12, 4));
     const rArmMesh = new THREE.Mesh(rArmGeo, baseMat);
     rArmMesh.position.y = -4 * px;
-    rArmMesh.castShadow = true;
-    rArmMesh.receiveShadow = true;
+    rArmMesh.castShadow = meshCastShadow;
+    rArmMesh.receiveShadow = meshReceiveShadow;
     rightArmPivot.add(rArmMesh);
     skinDisposables.push(rArmGeo);
 
     const rSleeveMesh = createExtrudedOverlayMesh(
       skin.canvas,
-      makeSkinBoxSpec(40, 32, armW, 12, 4),
+      skinImgData,
+      rSleeveSpec,
       armW,
       12,
       4,
       0.34,
       overlayMat,
       skinDisposables,
+      meshCastShadow,
+      meshReceiveShadow,
     );
-    rSleeveMesh.position.y = -4 * px;
-    rightArmPivot.add(rSleeveMesh);
+    if (rSleeveMesh) {
+      rSleeveMesh.position.y = -4 * px;
+      rightArmPivot.add(rSleeveMesh);
+    }
 
     // 4. Left Arm (+X side)
     leftArmPivot.position.set(armOffsetX, 22 * px, 0);
@@ -1107,23 +1250,28 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     setBoxUVs(lArmGeo, makeSkinBoxSpec(32, 48, armW, 12, 4));
     const lArmMesh = new THREE.Mesh(lArmGeo, baseMat);
     lArmMesh.position.y = -4 * px;
-    lArmMesh.castShadow = true;
-    lArmMesh.receiveShadow = true;
+    lArmMesh.castShadow = meshCastShadow;
+    lArmMesh.receiveShadow = meshReceiveShadow;
     leftArmPivot.add(lArmMesh);
     skinDisposables.push(lArmGeo);
 
     const lSleeveMesh = createExtrudedOverlayMesh(
       skin.canvas,
-      makeSkinBoxSpec(48, 48, armW, 12, 4),
+      skinImgData,
+      lSleeveSpec,
       armW,
       12,
       4,
       0.34,
       overlayMat,
       skinDisposables,
+      meshCastShadow,
+      meshReceiveShadow,
     );
-    lSleeveMesh.position.y = -4 * px;
-    leftArmPivot.add(lSleeveMesh);
+    if (lSleeveMesh) {
+      lSleeveMesh.position.y = -4 * px;
+      leftArmPivot.add(lSleeveMesh);
+    }
 
     // 5. Right Leg (-2px X)
     rightLegPivot.position.set(-2 * px, 12 * px, 0);
@@ -1131,23 +1279,28 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     setBoxUVs(rLegGeo, makeSkinBoxSpec(0, 16, 4, 12, 4));
     const rLegMesh = new THREE.Mesh(rLegGeo, baseMat);
     rLegMesh.position.y = -6 * px;
-    rLegMesh.castShadow = true;
-    rLegMesh.receiveShadow = true;
+    rLegMesh.castShadow = meshCastShadow;
+    rLegMesh.receiveShadow = meshReceiveShadow;
     rightLegPivot.add(rLegMesh);
     skinDisposables.push(rLegGeo);
 
     const rPantsMesh = createExtrudedOverlayMesh(
       skin.canvas,
-      makeSkinBoxSpec(0, 32, 4, 12, 4),
+      skinImgData,
+      rPantsSpec,
       4,
       12,
       4,
       0.34,
       overlayMat,
       skinDisposables,
+      meshCastShadow,
+      meshReceiveShadow,
     );
-    rPantsMesh.position.y = -6 * px;
-    rightLegPivot.add(rPantsMesh);
+    if (rPantsMesh) {
+      rPantsMesh.position.y = -6 * px;
+      rightLegPivot.add(rPantsMesh);
+    }
 
     // 6. Left Leg (+2px X)
     leftLegPivot.position.set(2 * px, 12 * px, 0);
@@ -1155,34 +1308,38 @@ export function createMinecraftCharacterRig(initialSkin: MinecraftSkinData): Min
     setBoxUVs(lLegGeo, makeSkinBoxSpec(16, 48, 4, 12, 4));
     const lLegMesh = new THREE.Mesh(lLegGeo, baseMat);
     lLegMesh.position.y = -6 * px;
-    lLegMesh.castShadow = true;
-    lLegMesh.receiveShadow = true;
+    lLegMesh.castShadow = meshCastShadow;
+    lLegMesh.receiveShadow = meshReceiveShadow;
     leftLegPivot.add(lLegMesh);
     skinDisposables.push(lLegGeo);
 
     const lPantsMesh = createExtrudedOverlayMesh(
       skin.canvas,
-      makeSkinBoxSpec(0, 48, 4, 12, 4),
+      skinImgData,
+      lPantsSpec,
       4,
       12,
       4,
       0.34,
       overlayMat,
       skinDisposables,
+      meshCastShadow,
+      meshReceiveShadow,
     );
-    lPantsMesh.position.y = -6 * px;
-    leftLegPivot.add(lPantsMesh);
+    if (lPantsMesh) {
+      lPantsMesh.position.y = -6 * px;
+      leftLegPivot.add(lPantsMesh);
+    }
 
     // Adjust root.position.y so feet rest flush on plinth deckMesh & detect back jacket overlay
     let hasSoleOverlay = false;
     hasBackJacketOverlay = false;
-    const legCtx = skin.canvas.getContext('2d', {willReadFrequently: true});
-    if (legCtx) {
-      const skinImg = legCtx.getImageData(0, 0, 64, 64).data;
+    if (skinImgData) {
+      const texW = skin.canvas.width || 64;
       const hasOpaqueRect = (rx: number, ry: number, rw: number, rh: number): boolean => {
         for (let py = ry; py < ry + rh; py++) {
           for (let pxIdx = rx; pxIdx < rx + rw; pxIdx++) {
-            if (skinImg[(py * 64 + pxIdx) * 4 + 3] > 28) return true;
+            if (skinImgData[(py * texW + pxIdx) * 4 + 3] > 28) return true;
           }
         }
         return false;

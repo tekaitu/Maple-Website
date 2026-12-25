@@ -211,7 +211,7 @@ type DeleteResourceTarget =
   | {type: 'custom_field'; id: string; name: string}
   | {type: 'kb_category'; id: string; name: string};
 
-const REPLY_PLACEHOLDER_REGEX = /\{\{\s*(?:last_comment|reply_message)\s*\}\}/;
+const REPLY_PLACEHOLDER_REGEX = /\{\{\s*(?:last_comment|reply_message)\s*\}\}/i;
 
 function splitReplyTemplate(body: string): {above: string; below: string} {
   const match = REPLY_PLACEHOLDER_REGEX.exec(body);
@@ -221,7 +221,7 @@ function splitReplyTemplate(body: string): {above: string; below: string} {
   const above = body.slice(0, match.index).trim();
   const below = body
     .slice(match.index + match[0].length)
-    .replace(/\{\{\s*(?:last_comment|reply_message)\s*\}\}/g, '')
+    .replace(/\{\{\s*(?:last_comment|reply_message)\s*\}\}/gi, '')
     .trim();
   return {above, below};
 }
@@ -2846,7 +2846,7 @@ export function SupportAdminPanel({
                         Last Comment Box · <span className="font-mono text-[#C65A24]">{'{{last_comment}}'}</span>
                       </span>
                       <span className="text-[11px] font-medium text-slate-500 dark:text-[#8E8983]">
-                        No CTA buttons · Compact width
+                        Compact width · Optional {'{{button}}'}
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
