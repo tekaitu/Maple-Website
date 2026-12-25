@@ -52,9 +52,11 @@ function SocialLinkIcon({url, name}: {url: string; name: string}) {
 function MemberCard({
   member,
   roleIconKey,
+  roleIconAssetPath,
 }: {
   member: TeamMemberDto;
   roleIconKey: (typeof TEAM_ROLES)[number]['iconRoleKey'];
+  roleIconAssetPath: string;
 }) {
   return (
     <article className="group flex min-w-0 flex-col">
@@ -79,7 +81,8 @@ function MemberCard({
         )}
         <MapleAccountIcon
           primaryRoleId={roleIconKey}
-          sizeClassName="h-4 w-4 shrink-0"
+          iconAssetPath={roleIconAssetPath}
+          sizeClassName="h-5 w-5 shrink-0"
         />
       </div>
 
@@ -206,10 +209,11 @@ export function TeamPage() {
                 id={`team-${role.key}`}
                 className="scroll-mt-24"
               >
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2">
                   <MapleAccountIcon
                     primaryRoleId={role.iconRoleKey}
-                    sizeClassName="h-6 w-6 shrink-0"
+                    iconAssetPath={role.iconAssetPath}
+                    sizeClassName="h-7 w-7 shrink-0"
                   />
                   <h2 className="font-display text-xl font-extrabold tracking-tight text-slate-950 dark:text-white">
                     {role.label}
@@ -225,6 +229,7 @@ export function TeamPage() {
                       key={member.id}
                       member={member}
                       roleIconKey={role.iconRoleKey}
+                      roleIconAssetPath={role.iconAssetPath}
                     />
                   ))}
                 </div>
@@ -261,7 +266,8 @@ export function TeamPage() {
                     <span className="flex min-w-0 items-center gap-2">
                       <MapleAccountIcon
                         primaryRoleId={role.iconRoleKey}
-                        sizeClassName="h-4 w-4 shrink-0"
+                        iconAssetPath={role.iconAssetPath}
+                        sizeClassName="h-5 w-5 shrink-0"
                       />
                       <span className="truncate">{role.label}</span>
                     </span>

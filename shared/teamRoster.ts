@@ -2,7 +2,10 @@ import {
   countryCodeToFlagEmoji as isoCountryCodeToFlagEmoji,
   normalizeIsoCountryCode,
 } from './countries.ts';
-import type {OfficialMapleRoleIconKey} from './mapleIcons.ts';
+import {
+  OFFICIAL_MAPLE_ICON_ASSETS,
+  type OfficialMapleRoleIconKey,
+} from './mapleIcons.ts';
 
 export type TeamRoleKey =
   | 'founder'
@@ -14,13 +17,15 @@ export type TeamRoleKey =
   | 'staff'
   | 'agent'
   | 'artist'
-  | 'creator';
+  | 'creator'
+  | 'partner';
 
 export interface TeamRoleSpec {
   key: TeamRoleKey;
   label: string;
   singularLabel: string;
   iconRoleKey: OfficialMapleRoleIconKey;
+  iconAssetPath: string;
   colorHex: string;
   order: number;
 }
@@ -31,6 +36,7 @@ export const TEAM_ROLES: readonly TeamRoleSpec[] = [
     label: 'Founders',
     singularLabel: 'Founder',
     iconRoleKey: 'owner',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.administration,
     colorHex: '#EF4444',
     order: 0,
   },
@@ -39,6 +45,7 @@ export const TEAM_ROLES: readonly TeamRoleSpec[] = [
     label: 'Owners',
     singularLabel: 'Owner',
     iconRoleKey: 'owner',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.administration,
     colorHex: '#EF4444',
     order: 10,
   },
@@ -47,7 +54,8 @@ export const TEAM_ROLES: readonly TeamRoleSpec[] = [
     label: 'Managers',
     singularLabel: 'Manager',
     iconRoleKey: 'manager',
-    colorHex: '#F97316',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.administration,
+    colorHex: '#EF4444',
     order: 20,
   },
   {
@@ -55,6 +63,7 @@ export const TEAM_ROLES: readonly TeamRoleSpec[] = [
     label: 'Admins',
     singularLabel: 'Admin',
     iconRoleKey: 'admin',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.administration,
     colorHex: '#EF4444',
     order: 30,
   },
@@ -63,6 +72,7 @@ export const TEAM_ROLES: readonly TeamRoleSpec[] = [
     label: 'Developers',
     singularLabel: 'Developer',
     iconRoleKey: 'development',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.development,
     colorHex: '#3B82F6',
     order: 40,
   },
@@ -71,6 +81,7 @@ export const TEAM_ROLES: readonly TeamRoleSpec[] = [
     label: 'QA Team',
     singularLabel: 'QA Tester',
     iconRoleKey: 'head',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.head,
     colorHex: '#EAB308',
     order: 50,
   },
@@ -79,6 +90,7 @@ export const TEAM_ROLES: readonly TeamRoleSpec[] = [
     label: 'Staff',
     singularLabel: 'Staff',
     iconRoleKey: 'moderation',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.moderation,
     colorHex: '#06B6D4',
     order: 60,
   },
@@ -86,8 +98,9 @@ export const TEAM_ROLES: readonly TeamRoleSpec[] = [
     key: 'agent',
     label: 'Agents',
     singularLabel: 'Agent',
-    iconRoleKey: 'creator',
-    colorHex: '#A855F7',
+    iconRoleKey: 'moderation',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.moderation,
+    colorHex: '#06B6D4',
     order: 70,
   },
   {
@@ -95,6 +108,7 @@ export const TEAM_ROLES: readonly TeamRoleSpec[] = [
     label: 'Artists',
     singularLabel: 'Artist',
     iconRoleKey: 'production',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.production,
     colorHex: '#22C55E',
     order: 80,
   },
@@ -102,9 +116,19 @@ export const TEAM_ROLES: readonly TeamRoleSpec[] = [
     key: 'creator',
     label: 'Creators',
     singularLabel: 'Creator',
-    iconRoleKey: 'partner',
-    colorHex: '#D946EF',
+    iconRoleKey: 'creator',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.creator,
+    colorHex: '#A855F7',
     order: 90,
+  },
+  {
+    key: 'partner',
+    label: 'Partners',
+    singularLabel: 'Partner',
+    iconRoleKey: 'partner',
+    iconAssetPath: OFFICIAL_MAPLE_ICON_ASSETS.partner,
+    colorHex: '#D946EF',
+    order: 100,
   },
 ] as const;
 

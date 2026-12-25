@@ -432,7 +432,11 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-[#141416] dark:text-[#D2CCC6] dark:hover:bg-[#232329]'
                   }`}
                 >
-                  <MapleAccountIcon primaryRoleId={r.iconRoleKey} sizeClassName="h-3.5 w-3.5" />
+                  <MapleAccountIcon
+                    primaryRoleId={r.iconRoleKey}
+                    iconAssetPath={r.iconAssetPath}
+                    sizeClassName="h-4 w-4"
+                  />
                   <span>
                     {r.label} ({count})
                   </span>
@@ -492,7 +496,8 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
                         <span className="inline-flex items-center gap-1 rounded-md border border-slate-900/10 bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:border-white/10 dark:bg-[#141416] dark:text-[#D2CCC6]">
                           <MapleAccountIcon
                             primaryRoleId={spec.iconRoleKey}
-                            sizeClassName="h-3.5 w-3.5"
+                            iconAssetPath={spec.iconAssetPath}
+                            sizeClassName="h-4 w-4"
                           />
                           {spec.singularLabel}
                         </span>
