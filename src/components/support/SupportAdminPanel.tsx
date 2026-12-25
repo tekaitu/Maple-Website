@@ -211,7 +211,7 @@ type DeleteResourceTarget =
   | {type: 'custom_field'; id: string; name: string}
   | {type: 'kb_category'; id: string; name: string};
 
-const REPLY_PLACEHOLDER_REGEX = /\{\{\s*reply_message\s*\}\}/;
+const REPLY_PLACEHOLDER_REGEX = /\{\{\s*(?:last_comment|reply_message)\s*\}\}/;
 
 function splitReplyTemplate(body: string): {above: string; below: string} {
   const match = REPLY_PLACEHOLDER_REGEX.exec(body);
@@ -221,13 +221,13 @@ function splitReplyTemplate(body: string): {above: string; below: string} {
   const above = body.slice(0, match.index).trim();
   const below = body
     .slice(match.index + match[0].length)
-    .replace(/\{\{\s*reply_message\s*\}\}/g, '')
+    .replace(/\{\{\s*(?:last_comment|reply_message)\s*\}\}/g, '')
     .trim();
   return {above, below};
 }
 
 function composeReplyTemplate(above: string, below: string): string {
-  return [above.trim(), '{{reply_message}}', below.trim()].filter(Boolean).join('\n\n');
+  return [above.trim(), '{{last_comment}}', below.trim()].filter(Boolean).join('\n\n');
 }
 
 export function SupportAdminPanel({
@@ -2806,7 +2806,8 @@ export function SupportAdminPanel({
               <p className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
                 Variables: {'{{ticket_id}}'}, {'{{customer_name}}'}, {'{{ticket_subject}}'},{' '}
                 {'{{ticket_status}}'}, {'{{agent_name}}'}, {'{{agent_first_name}}'},{' '}
-                {'{{support_team}}'}, {'{{reply_time}}'}, {'{{reply_message}}'},{' '}
+                {'{{support_team}}'}, {'{{reply_time}}'},{' '}
+                <strong className="text-[#C65A24]">{'{{last_comment}}'}</strong> (Last Comment),{' '}
                 {'{{button}}'} / {'{{action_button}}'}, {'{{ticket_url}}'}, {'{{csat_survey_url}}'}
               </p>
               <div>
@@ -2820,11 +2821,11 @@ export function SupportAdminPanel({
                   className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
                 />
               </div>
-              {selectedTplKey === 'agent_public_reply' || REPLY_PLACEHOLDER_REGEX.test(tplBody) ? (
+              {selectedTplKey === 'agent_public_reply' ? (
                 <div className="space-y-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
-                      Content Above Reply Box (Greeting &amp; Update Intro)
+                      Content Above Last Comment Box (Greeting &amp; Update Intro)
                     </label>
                     <textarea
                       rows={4}
@@ -2842,14 +2843,14 @@ export function SupportAdminPanel({
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-[#A5A09B]">
                         <Lock className="h-3.5 w-3.5 text-[#C65A24]" />
-                        Compact Gray Reply Box · <span className="font-mono text-[#C65A24]">{'{{reply_message}}'}</span>
+                        Last Comment Box · <span className="font-mono text-[#C65A24]">{'{{last_comment}}'}</span>
                       </span>
                       <span className="text-[11px] font-medium text-slate-500 dark:text-[#8E8983]">
                         No CTA buttons · Compact width
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
-                      Renders the agent&apos;s public reply inside a gray box with their PFP avatar, first name, support team, and UTC time placed at the end of the gray box. Reply emails stay compact and never show action buttons.
+                      Renders the last comment sent in the support request inside a gray box with the agent&apos;s PFP avatar, first name, support team, and UTC time placed at the top of the box. Supports bold, italic, underline, lists, and code blocks.
                     </p>
                   </div>
                   <div>

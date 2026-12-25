@@ -862,7 +862,7 @@ MIGRATION_REGISTRY.push(
     transactional: true,
     run: async (tx) => {
       const compactReplyTpl =
-        'Hello {{customer_name}},\n\nYou have a new reply on your ticket ({{ticket_id}}):\n\n{{reply_message}}\n\nReply directly to this email if you need anything else.';
+        'Hello {{customer_name}},\n\nYou have a new reply on your ticket ({{ticket_id}}):\n\n{{last_comment}}\n\nReply directly to this email if you need anything else.';
       await tx.execute(
         `UPDATE support_email_templates
          SET body_template = $1,
@@ -1073,6 +1073,31 @@ MIGRATION_REGISTRY.push(
     transactional: false,
     run: async (tx) => {
       await ensureStaffCountryFlagPreferencesSchema(tx);
+    },
+  },
+  {
+    version: '0035',
+    name: 'support_last_comment_placeholder',
+    transactional: true,
+    run: async (tx) => {
+      const now = new Date().toISOString();
+      await tx.execute(
+        `UPDATE support_email_templates
+         SET body_template = REPLACE(body_template, '{{reply_message}}', '{{last_comment}}'),
+             updated_at = $1
+         WHERE body_template LIKE '%{{reply_message}}%'`,
+        [now],
+      );
+      await tx.execute(
+        `UPDATE support_email_templates
+         SET description = $1,
+             updated_at = $2
+         WHERE template_key = 'agent_public_reply'`,
+        [
+          'Compact reply email without buttons. Text above {{last_comment}} renders above the gray reply box, and {{last_comment}} renders inside the gray box with the agent PFP, name, team, and UTC time at the top.',
+          now,
+        ],
+      );
     },
   },
 );
@@ -2245,8 +2270,8 @@ async function ensurePunishmentEscalationAndAgentPfpsSchema(exec: SqlExecutor): 
      WHERE template_key = 'agent_public_reply'
        AND body_template LIKE '%{{button}}%'`,
     [
-      'Hello {{customer_name}},\n\nYou have a new reply on your ticket ({{ticket_id}}):\n\n{{reply_message}}\n\nReply directly to this email if you need anything else.',
-      'Sent to the customer when an agent posts a public reply. Uses the compact no-button email layout with a gray reply box and the agent icon, name, and team at the end.',
+      'Hello {{customer_name}},\n\nYou have a new reply on your ticket ({{ticket_id}}):\n\n{{last_comment}}\n\nReply directly to this email if you need anything else.',
+      'Compact reply email without buttons. Text above {{last_comment}} renders above the gray reply box, and {{last_comment}} renders inside the gray box with the agent PFP, name, team, and UTC time at the top.',
       new Date().toISOString(),
     ],
   );

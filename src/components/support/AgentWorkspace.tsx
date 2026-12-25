@@ -38,6 +38,7 @@ import type {
   TicketWorkflowStatus,
 } from '../../types/support';
 import {MapleSelect} from '../MapleSelect';
+import {AgentReplyEditor} from './AgentReplyEditor';
 import {SafeArticleContent} from './SafeArticleContent';
 import {
   AgentIconAvatar,
@@ -1262,16 +1263,16 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                         </p>
                       )}
 
-                      <textarea
-                        rows={4}
+                      <AgentReplyEditor
+                        rows={5}
+                        disabled={sendingReply}
                         value={composerBody}
-                        onChange={(e) => setComposerBody(e.target.value)}
+                        onChange={setComposerBody}
                         placeholder={
                           visibility === 'internal'
                             ? 'Write a private internal note for Maple Support staff…'
                             : 'Write a public reply to the customer…'
                         }
-                        className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2.5 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
                       />
                       {visibility === 'public' && (
                         <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
@@ -1321,20 +1322,6 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                               className="hidden"
                             />
                           </label>
-                          <button
-                            type="button"
-                            onClick={() => setComposerBody((b) => `${b} **bold** `)}
-                            className="rounded-lg border border-slate-900/12 bg-white px-2 py-1.5 font-mono text-[11px] font-bold dark:border-[#302A27] dark:bg-[#141416]"
-                          >
-                            B
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setComposerBody((b) => `${b} \`code\` `)}
-                            className="rounded-lg border border-slate-900/12 bg-white px-2 py-1.5 font-mono text-[11px] dark:border-[#302A27] dark:bg-[#141416]"
-                          >
-                            &lt;/&gt;
-                          </button>
                         </div>
 
                         {visibility === 'internal' ? (

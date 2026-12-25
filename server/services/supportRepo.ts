@@ -1498,6 +1498,9 @@ export async function createFullSupportTicket(
       category_name: categoryName,
       support_team: assignedTeamName,
       priority,
+      reply_time: formatEmailReplyTimestamp(nowIso),
+      last_comment: input.description.trim().slice(0, 8000),
+      reply_message: input.description.trim().slice(0, 8000),
       ticket_url: `${config.appUrl}/support/requests/${toTicketUrlSlug(ticketCode)}`,
     },
     dedupeKey: `created_${ticketId}`,
@@ -2067,6 +2070,9 @@ export async function postCustomerReply(
         ticket_id: ticketCode,
         ticket_subject: row.subject,
         customer_name: row.sender_name,
+        reply_time: formatEmailReplyTimestamp(nowIso),
+        last_comment: input.body.trim().slice(0, 8000),
+        reply_message: input.body.trim().slice(0, 8000),
         ticket_url: `${config.appUrl}/support/requests/${toTicketUrlSlug(ticketCode)}`,
       },
       hook: mailerHooks?.onTemplateEmail,
@@ -2134,6 +2140,13 @@ export async function reopenTicketByCustomer(
     });
   });
 
+  const lastPublicMsg = await db.queryOne<{body: string}>(
+    `SELECT body FROM support_ticket_messages
+     WHERE ticket_id = $1 AND visibility = 'public'
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [row.id],
+  );
   const ticketCode = row.ticket_code ?? row.id;
   await sendSupportTemplateEmail(db, config, {
     templateKey: 'ticket_reopened',
@@ -2144,6 +2157,9 @@ export async function reopenTicketByCustomer(
       ticket_id: ticketCode,
       ticket_subject: row.subject,
       customer_name: row.sender_name,
+      reply_time: formatEmailReplyTimestamp(nowIso),
+      last_comment: (lastPublicMsg?.body ?? '').trim(),
+      reply_message: (lastPublicMsg?.body ?? '').trim(),
       ticket_url: `${config.appUrl}/support/requests/${toTicketUrlSlug(ticketCode)}`,
     },
     hook: mailerHooks?.onTemplateEmail,
@@ -2580,6 +2596,7 @@ export async function postAgentMessage(
         agent_icon_url: input.staff.avatarIconUrl ?? '',
         reply_time: formatEmailReplyTimestamp(nowIso),
         support_team: replyTeamName,
+        last_comment: finalBody,
         reply_message: finalBody,
         ticket_url: `${config.appUrl}/support/requests/${toTicketUrlSlug(ticketCode)}`,
       },

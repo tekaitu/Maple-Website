@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import nodemailer from 'nodemailer';
 import type {ServerConfig} from '../config/env.ts';
+import {renderRestrictedReplyEmailHtml} from '../../shared/supportReplyFormat.ts';
 
 export interface EmailSendResult {
   sent: boolean;
@@ -91,15 +92,14 @@ export function buildSupportReplyGrayBoxHtml(params: {
   const safeIconUrl = resolveSafeAssetOrHttpUrl(params.agentIconUrl);
   const initial = escapeHtml(firstName.slice(0, 1).toUpperCase() || 'M');
   const cleanReply = params.replyMessage.replace(/\r\n/g, '\n').trim();
-  const safeReplyHtml = escapeHtml(cleanReply).replaceAll('\n', '<br />');
+  const safeReplyHtml = renderRestrictedReplyEmailHtml(cleanReply);
 
   const avatarCellHtml = safeIconUrl
     ? `<img src="${escapeHtml(safeIconUrl)}" alt="${safeFirstName}" width="34" height="34" style="display:block;width:34px;height:34px;border-radius:9px;object-fit:cover;border:1px solid #D8D2CB;background-color:#FFFFFF;" />`
     : `<table role="presentation" cellpadding="0" cellspacing="0"><tr><td align="center" valign="middle" style="width:34px;height:34px;border-radius:9px;background-color:#E25303;background-image:linear-gradient(180deg,#F26616 0%,#D44B00 100%);color:#FFFFFF;font-weight:800;font-size:13px;">${initial}</td></tr></table>`;
 
   return `<div data-maple-reply-box="true" style="margin:0 0 16px 0;padding:18px 20px;background-color:#F3F4F6;border:1px solid #E5E7EB;border-radius:12px;font-size:14px;line-height:1.65;color:#1C1917;overflow:hidden;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">
-  <p style="margin:0;font-size:14px;line-height:1.65;color:#1C1917;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">${safeReplyHtml}</p>
-  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:14px 0 0 0;padding-top:12px;border-top:1px solid #E2E5EA;table-layout:fixed;">
+  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 12px 0;padding-bottom:12px;border-bottom:1px solid #E2E5EA;table-layout:fixed;">
     <tr>
       <td valign="middle" style="width:44px;padding:0;vertical-align:middle;">${avatarCellHtml}</td>
       <td valign="middle" style="padding:0;vertical-align:middle;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">
@@ -108,6 +108,7 @@ export function buildSupportReplyGrayBoxHtml(params: {
       </td>
     </tr>
   </table>
+  ${safeReplyHtml}
 </div>`;
 }
 
@@ -735,7 +736,7 @@ export function buildSupportReplyEmailPayload(params: {
     to: params.toEmail,
     subject: `Re: [Maple Support · ${params.ticketId}] ${params.subject}`,
     previewUrl: ticketUrl,
-    text: `Hello ${cleanRecipient},\n\nYou have a new reply on your ticket (${params.ticketId}):\n\n${cleanReply}\n\n— ${firstName} (${teamLabel}) · ${replyTime}`,
+    text: `Hello ${cleanRecipient},\n\nYou have a new reply on your ticket (${params.ticketId}):\n\n— ${firstName} (${teamLabel}) · ${replyTime}\n\n${cleanReply}`,
     html: renderOfficialMapleEmail({
       logoUrl: `${baseUrl}/apple-touch-icon.png`,
       categoryLabel: `Support Ticket · ${params.ticketId}`,

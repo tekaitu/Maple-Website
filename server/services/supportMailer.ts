@@ -15,6 +15,7 @@ import {
   stripLeadingAt,
 } from './mailer.ts';
 import type {EmailInlineAttachment} from './mailer.ts';
+import {renderRestrictedReplyEmailHtml} from '../../shared/supportReplyFormat.ts';
 
 export type SupportTemplateKey =
   | 'ticket_created'
@@ -45,6 +46,9 @@ export type SupportTemplateHook = (
 
 const BUTTON_TOKEN_REGEX = /\{\{\s*(?:button|action_button)\s*\}\}/g;
 const BUTTON_TOKEN_SENTINEL = '__MAPLE_CTA_BUTTON_SLOT__';
+const LAST_COMMENT_TOKEN_REGEX = /\{\{\s*(?:last_comment|reply_message)\s*\}\}/;
+const LAST_COMMENT_TOKEN_GLOBAL_REGEX = /\{\{\s*(?:last_comment|reply_message)\s*\}\}/g;
+const LAST_COMMENT_SENTINEL = '__MAPLE_LAST_COMMENT_SLOT__';
 
 function interpolate(template: string, variables: Record<string, string>): string {
   return template.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_match, key: string) => {
@@ -307,11 +311,21 @@ export async function sendSupportTemplateEmail(
   const agentFirstName = extractFirstName(params.variables.agent_first_name || cleanAgentName);
   const replyTime = (params.variables.reply_time ?? '').trim() || formatEmailReplyTimestamp(nowIso);
 
+  const resolvedLastComment = (
+    params.variables.last_comment ??
+    params.variables.reply_message ??
+    ''
+  )
+    .replace(/\r\n/g, '\n')
+    .trim();
+
   const effectiveVariables: Record<string, string> = {
     ...params.variables,
     customer_name: stripLeadingAt(params.variables.customer_name || cleanRecipientName),
     ...(cleanAgentName ? {agent_name: cleanAgentName, agent_first_name: agentFirstName} : {agent_first_name: agentFirstName}),
     reply_time: replyTime,
+    last_comment: resolvedLastComment,
+    reply_message: resolvedLastComment,
   };
   if (typeof effectiveVariables.support_team !== 'string' || !effectiveVariables.support_team.trim()) {
     effectiveVariables.support_team = await resolveSupportTeamName(db, params.ticketId);
@@ -329,9 +343,7 @@ export async function sendSupportTemplateEmail(
   effectiveVariables.action_button = BUTTON_TOKEN_SENTINEL;
 
   const subject = interpolate(subjectTpl, effectiveVariables);
-  const isReplyTemplate =
-    params.templateKey === 'agent_public_reply' ||
-    (/\{\{\s*reply_message\s*\}\}/.test(bodyTpl) && typeof effectiveVariables.reply_message === 'string');
+  const isReplyTemplate = params.templateKey === 'agent_public_reply';
 
   const previewAgentIconUrl = absolutizeIconUrl(effectiveVariables.agent_icon_url, appBase);
   const inlineIconData = await resolveInlineAgentIconAttachment(
@@ -347,19 +359,23 @@ export async function sendSupportTemplateEmail(
   let omitBottomCta = false;
 
   if (isReplyTemplate) {
-    const rawReply = (effectiveVariables.reply_message ?? '').replace(/\r\n/g, '\n').trim();
-    const replyMarkerMatch = /\{\{\s*reply_message\s*\}\}/.exec(bodyTpl);
+    const rawReply = resolvedLastComment;
+    const replyMarkerMatch = LAST_COMMENT_TOKEN_REGEX.exec(bodyTpl);
 
     let aboveText = '';
     let belowText = '';
-    if (bodyTpl.trim() === '{{reply_message}}' || !replyMarkerMatch) {
+    if (
+      bodyTpl.trim() === '{{last_comment}}' ||
+      bodyTpl.trim() === '{{reply_message}}' ||
+      !replyMarkerMatch
+    ) {
       aboveText = `Hello ${cleanRecipientName},\n\nYou have a new reply on your ticket (${params.ticketId}):`;
     } else {
       const aboveRaw = bodyTpl.slice(0, replyMarkerMatch.index).replace(BUTTON_TOKEN_REGEX, '');
       BUTTON_TOKEN_REGEX.lastIndex = 0;
       const belowRaw = bodyTpl
         .slice(replyMarkerMatch.index + replyMarkerMatch[0].length)
-        .replace(/\{\{\s*reply_message\s*\}\}/g, '')
+        .replace(LAST_COMMENT_TOKEN_GLOBAL_REGEX, '')
         .replace(BUTTON_TOKEN_REGEX, '');
       BUTTON_TOKEN_REGEX.lastIndex = 0;
       aboveText = interpolate(aboveRaw, effectiveVariables)
@@ -395,31 +411,79 @@ export async function sendSupportTemplateEmail(
     const belowPlain = belowText.replaceAll(BUTTON_TOKEN_SENTINEL, '').trim();
     bodyText = [
       ...(abovePlain ? [abovePlain, ''] : []),
-      rawReply,
       `— ${agentFirstName} (${effectiveVariables.support_team}) · ${replyTime}`,
+      '',
+      rawReply,
       ...(belowPlain ? ['', belowPlain] : []),
     ].join('\n');
   } else {
-    const interpolatedRaw = interpolate(bodyTpl, effectiveVariables).replace(/\r\n/g, '\n').trim();
+    const hasLastCommentPlaceholder = LAST_COMMENT_TOKEN_REGEX.test(bodyTpl);
+    const tplWithCommentSentinel = hasLastCommentPlaceholder
+      ? bodyTpl.replace(LAST_COMMENT_TOKEN_GLOBAL_REGEX, LAST_COMMENT_SENTINEL)
+      : bodyTpl;
+    const interpolatedRaw = interpolate(tplWithCommentSentinel, effectiveVariables)
+      .replace(/\r\n/g, '\n')
+      .trim();
     const boxRaw = stripLeadingGreeting(interpolatedRaw) || interpolatedRaw;
+
+    const renderLastCommentBlockHtml = (): string => {
+      if (!resolvedLastComment) return '';
+      const authorLabel = cleanAgentName
+        ? `${extractFirstName(cleanAgentName)} (${effectiveVariables.support_team})`
+        : cleanRecipientName || 'Customer';
+      const safeAuthor = escapeHtml(authorLabel);
+      const safeCommentTime = escapeHtml(replyTime);
+      const formattedCommentHtml = renderRestrictedReplyEmailHtml(resolvedLastComment);
+      return `<div data-maple-last-comment-box="true" style="margin:14px 0 18px 0;padding:16px 18px;background-color:#F3F4F6;border:1px solid #E5E7EB;border-radius:12px;font-size:14px;line-height:1.65;color:#1C1917;overflow:hidden;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;">
+  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 10px 0;padding-bottom:10px;border-bottom:1px solid #E2E5EA;table-layout:fixed;">
+    <tr>
+      <td valign="middle" style="padding:0;vertical-align:middle;word-wrap:break-word;overflow-wrap:anywhere;">
+        <span style="display:block;font-size:12px;font-weight:700;color:#0F172A;line-height:1.35;">${safeAuthor} <span style="font-weight:500;color:#78716C;">&middot; Last Comment</span></span>
+        <span style="display:block;font-size:11px;line-height:1.35;color:#78716C;margin-top:2px;">${safeCommentTime}</span>
+      </td>
+    </tr>
+  </table>
+  ${formattedCommentHtml}
+</div>`;
+    };
+
+    const renderSegmentHtml = (seg: string): string => {
+      if (!seg.includes(LAST_COMMENT_SENTINEL)) {
+        const cleanSeg = seg.trim();
+        return cleanSeg
+          ? `<div style="margin:0 0 16px 0;padding:18px 20px;background-color:#FAF8F6;border:1px solid #EAE3DC;border-radius:12px;font-size:14px;line-height:1.65;color:#1C1917;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(cleanSeg).replaceAll('\n', '<br />')}</div>`
+          : '';
+      }
+      const commentParts = seg.split(LAST_COMMENT_SENTINEL);
+      const commentBoxHtml = renderLastCommentBlockHtml();
+      return commentParts
+        .map((cp, ci) => {
+          const cleanCp = cp.trim();
+          const textHtml = cleanCp
+            ? `<div style="margin:0 0 16px 0;padding:18px 20px;background-color:#FAF8F6;border:1px solid #EAE3DC;border-radius:12px;font-size:14px;line-height:1.65;color:#1C1917;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(cleanCp).replaceAll('\n', '<br />')}</div>`
+            : '';
+          return ci < commentParts.length - 1 ? `${textHtml}\n${commentBoxHtml}` : textHtml;
+        })
+        .filter(Boolean)
+        .join('\n');
+    };
+
     if (hasInlineButtonPlaceholder) {
       omitBottomCta = true;
       const parts = boxRaw.split(BUTTON_TOKEN_SENTINEL);
       detailBlockHtml = parts
         .map((segment, idx) => {
-          const cleanSeg = segment.trim();
-          const boxHtml = cleanSeg
-            ? `<div style="margin:0 0 22px 0;padding:18px 20px;background-color:#FAF8F6;border:1px solid #EAE3DC;border-radius:12px;font-size:14px;line-height:1.65;color:#1C1917;">${escapeHtml(cleanSeg).replaceAll('\n', '<br />')}</div>`
-            : '';
-          return idx < parts.length - 1 ? `${boxHtml}\n${ctaButtonHtml}` : boxHtml;
+          const segHtml = renderSegmentHtml(segment);
+          return idx < parts.length - 1 ? `${segHtml}\n${ctaButtonHtml}` : segHtml;
         })
         .filter(Boolean)
         .join('\n');
     } else {
-      const safeBoxHtml = escapeHtml(boxRaw).replaceAll('\n', '<br />');
-      detailBlockHtml = `<div style="margin:0 0 22px 0;padding:18px 20px;background-color:#FAF8F6;border:1px solid #EAE3DC;border-radius:12px;font-size:14px;line-height:1.65;color:#1C1917;">${safeBoxHtml}</div>`;
+      detailBlockHtml = renderSegmentHtml(boxRaw);
     }
-    bodyText = interpolatedRaw.replaceAll(BUTTON_TOKEN_SENTINEL, `${ctaLabel}: ${ctaUrl}`);
+    bodyText = interpolatedRaw
+      .replaceAll(LAST_COMMENT_SENTINEL, resolvedLastComment)
+      .replaceAll(BUTTON_TOKEN_SENTINEL, `${ctaLabel}: ${ctaUrl}`);
   }
 
   const hasDuplicateReplyClosing =

@@ -1430,7 +1430,7 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
     const cleanedTpl = await db.queryOne<{body_template: string}>(
       `SELECT body_template FROM support_email_templates WHERE template_key = 'agent_public_reply'`,
     );
-    assert.ok(cleanedTpl?.body_template.includes('{{reply_message}}'));
+    assert.ok(cleanedTpl?.body_template.includes('{{last_comment}}'));
     assert.ok(cleanedTpl?.body_template.includes('Hello {{customer_name}}'));
     assert.ok(cleanedTpl?.body_template.includes('Reply directly to this email if you need anything else.'));
     assert.doesNotMatch(cleanedTpl?.body_template ?? '', /\{\{\s*(?:button|action_button)\s*\}\}/i);
@@ -1547,8 +1547,8 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
         assert.ok(boxInner.includes('EmailAdmin'));
         assert.ok(boxInner.includes('UTC'));
         assert.ok(
-          boxInner.indexOf('Line one of the fix.') < boxInner.indexOf('EmailAdmin'),
-          'Agent name/team must appear at the end of the gray reply box after the reply message',
+          boxInner.indexOf('EmailAdmin') < boxInner.indexOf('Line one of the fix.'),
+          'Agent name/team must appear ABOVE the reply message inside the gray reply box',
         );
         assert.doesNotMatch(boxInner, /Hello/i);
         assert.doesNotMatch(boxInner, /EmailCustomer|@EmailAdmin/i);
@@ -1632,7 +1632,7 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
       assert.ok(customBox);
       assert.ok(customBox[1].includes(customReplyText));
       assert.ok(customBox[1].includes('Maple Support,<br />EmailAdmin'));
-      assert.ok(customBox[1].indexOf(customReplyText) < customBox[1].indexOf('EmailAdmin'));
+      assert.ok(customBox[1].indexOf('EmailAdmin') < customBox[1].indexOf(customReplyText));
       assert.doesNotMatch(customBox[1], /Custom intro above box|Custom closing note/i);
       assert.doesNotMatch(customDispatch.html, /View Ticket in Maple Support/i);
       assert.doesNotMatch(customDispatch.html, /Button not working\?/i);
@@ -1688,7 +1688,7 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
       assert.ok(directBox[1].includes('Direct line 1<br />Direct line 2'));
       assert.ok(directBox[1].includes('DirectMod'));
       assert.ok(directBox[1].includes('Appeals Team'));
-      assert.ok(directBox[1].indexOf('Direct line 1') < directBox[1].indexOf('DirectMod'));
+      assert.ok(directBox[1].indexOf('DirectMod') < directBox[1].indexOf('Direct line 1'));
       assert.ok(directHtml.includes('/apple-touch-icon.png'));
       assert.ok(!directHtml.includes('cirrus-logo.png'));
       assert.ok(directHtml.includes('max-width:480px'));
@@ -2484,8 +2484,8 @@ test('Agent Profile Icons Gallery, agent picker, gray reply box metadata, and ig
       assert.ok(box[1].includes('UTC'));
       assert.ok(box[1].includes('Maple Support,<br />Dreamy.Dreamush'));
       assert.ok(
-        box[1].indexOf('This is how the icon looks in the email!') < box[1].indexOf('Dreamy'),
-        'Reply text must appear above agent attribution inside gray box',
+        box[1].indexOf('Dreamy') < box[1].indexOf('This is how the icon looks in the email!'),
+        'Agent attribution must appear above reply text inside gray box',
       );
       assert.ok(emailEv.html.includes('max-width:480px'));
       assert.doesNotMatch(emailEv.html, /View Ticket in Maple Support|Button not working/i);

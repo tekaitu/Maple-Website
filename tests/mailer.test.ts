@@ -78,8 +78,10 @@ test('Support emails include Maple leaf logo, reply-above line, compact buttonle
   const agentIdx = boxMatch[1].indexOf('dreamy');
   assert.ok(replyGreetingIdx > 0);
   assert.ok(boxIdx > replyGreetingIdx, 'Gray reply box must appear after recipient greeting');
-  assert.ok(messageIdx >= 0 && agentIdx > messageIdx, 'Agent name must appear at the end of the gray reply box');
+  assert.ok(agentIdx >= 0 && messageIdx > agentIdx, 'Agent name must appear ABOVE the reply message inside the gray box');
+  assert.ok(boxMatch[1].includes('border-bottom:1px solid #E2E5EA'), 'Agent header must have bottom divider above message');
   assert.ok(boxMatch[1].includes('Account Team'));
+  assert.ok(reply.text.indexOf('dreamy') < reply.text.indexOf('We checked your ticket.'), 'Plain-text attribution must appear above message');
 });
 
 test('Email replies contain long unspaced messages and URLs inside their boxes with line wrapping', () => {

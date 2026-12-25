@@ -569,9 +569,9 @@ export async function ensureSupportSeeded(outerDb: MapleDatabase): Promise<void>
       id: 'tpl_agent_public_reply',
       key: 'agent_public_reply',
       name: 'Public Agent Reply',
-      description: 'Compact reply email without buttons. Text above {{reply_message}} renders above the gray reply box, and {{reply_message}} renders inside the gray box with the agent PFP, name, team, and UTC time at the bottom.',
+      description: 'Compact reply email without buttons. Text above {{last_comment}} renders above the gray reply box, and {{last_comment}} renders inside the gray box with the agent PFP, name, team, and UTC time at the top.',
       subject: 'Re: [Maple Support · {{ticket_id}}] {{ticket_subject}}',
-      body: 'Hello {{customer_name}},\n\nYou have a new reply on your ticket ({{ticket_id}}):\n\n{{reply_message}}\n\nReply directly to this email if you need anything else.',
+      body: 'Hello {{customer_name}},\n\nYou have a new reply on your ticket ({{ticket_id}}):\n\n{{last_comment}}\n\nReply directly to this email if you need anything else.',
     },
     {
       id: 'tpl_ticket_solved',

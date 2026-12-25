@@ -2024,6 +2024,7 @@ export function registerSupportPlatformRoutes(
         const body = (req.body ?? {}) as {
           templateKey?: unknown;
           toEmail?: unknown;
+          lastComment?: unknown;
           replyMessage?: unknown;
           subjectTemplate?: unknown;
           bodyTemplate?: unknown;
@@ -2046,9 +2047,11 @@ export function registerSupportPlatformRoutes(
           return;
         }
         const sampleReply =
-          typeof body.replyMessage === 'string' && body.replyMessage.trim()
-            ? body.replyMessage.trim()
-            : 'Thanks for reaching out!\n\nWe checked your Maple account telemetry and confirmed your sync is back online. Please restart Maple Launcher once and reply here if anything else comes up.';
+          typeof body.lastComment === 'string' && body.lastComment.trim()
+            ? body.lastComment.trim()
+            : typeof body.replyMessage === 'string' && body.replyMessage.trim()
+              ? body.replyMessage.trim()
+              : 'Thanks for reaching out!\n\nWe checked your account and confirmed **sync is back online**. Please follow these steps:\n- Restart Maple Launcher\n- Sign in again\n\n```text\nmaple-client --status=ok\n```';
         const sampleTeamRow = req.supportStaff?.teamId
           ? await db.queryOne<{name: string}>(`SELECT name FROM support_teams WHERE id = $1`, [
               req.supportStaff.teamId,
@@ -2078,6 +2081,7 @@ export function registerSupportPlatformRoutes(
             agent_icon_id: req.supportStaff!.avatarIconId ?? '',
             agent_icon_url: req.supportStaff!.avatarIconUrl ?? '',
             support_team: sampleTeamRow?.name?.trim() || 'Maple Support Team',
+            last_comment: sampleReply,
             reply_message: sampleReply,
             ticket_url: `${previewAppUrl}/support/requests/1`,
             csat_url: `${previewAppUrl}/support/requests/1#csat`,
