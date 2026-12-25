@@ -2,6 +2,7 @@ import {ExternalLink, Github, Globe} from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
 import {
   detectSocialKind,
+  getTeamRoleSpec,
   groupTeamMembersByDepartment,
   TEAM_DEPARTMENTS,
   type TeamMemberDto,
@@ -208,11 +209,11 @@ export function TeamPage() {
               </p>
             </div>
           ) : (
-            departments.map(({department, members: deptMembers, roles: deptRoles}) => (
+            departments.map(({department, members: deptMembers}) => (
               <section
                 key={department.key}
                 id={`team-${department.key}`}
-                className="scroll-mt-24 space-y-6"
+                className="scroll-mt-24 space-y-5"
               >
                 <div className="flex items-center gap-2.5 border-b border-slate-900/[0.08] pb-3 dark:border-white/[0.08]">
                   <MapleAccountIcon
@@ -228,36 +229,19 @@ export function TeamPage() {
                   </span>
                 </div>
 
-                <div className="space-y-6">
-                  {deptRoles.map(({role, members: roleMembers}) => (
-                    <div key={role.key} className="space-y-3">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{backgroundColor: department.colorHex}}
-                          aria-hidden="true"
-                        />
-                        <h3 className="font-display text-sm font-bold tracking-wide text-slate-800 dark:text-[#E7E2DC]">
-                          {role.label}
-                        </h3>
-                        <span className="font-mono text-xs font-medium text-slate-500 dark:text-[#7D7872]">
-                          ({roleMembers.length})
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
-                        {roleMembers.map((member) => (
-                          <MemberCard
-                            key={member.id}
-                            member={member}
-                            roleLabel={role.singularLabel}
-                            roleIconKey={department.iconRoleKey}
-                            roleIconAssetPath={department.iconAssetPath}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  ))}
+                <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+                  {deptMembers.map((member) => {
+                    const roleSpec = getTeamRoleSpec(member.roleKey);
+                    return (
+                      <MemberCard
+                        key={member.id}
+                        member={member}
+                        roleLabel={roleSpec.singularLabel}
+                        roleIconKey={department.iconRoleKey}
+                        roleIconAssetPath={department.iconAssetPath}
+                      />
+                    );
+                  })}
                 </div>
               </section>
             ))
