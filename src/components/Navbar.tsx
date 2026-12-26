@@ -608,7 +608,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
           />
         )}
 
-        {/* Desktop Side Utilities: Borderless Bell, Theme, Maple Shards, Maple+, and Profile Popover */}
+        {/* Desktop Side Utilities: Borderless Bell, Theme, Maple+, and Profile Popover */}
         <div className="hidden items-center gap-1 lg:flex">
           <button
             type="button"
@@ -648,27 +648,6 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
           >
             {isDark ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
           </button>
-
-          <a
-            href={getStoreAbsoluteUrl('/shards')}
-            aria-label="Maple Shards"
-            title="Maple Shards"
-            className={`group relative inline-flex shrink-0 items-center justify-center rounded-full bg-transparent transition-all hover:scale-105 ${
-              isScrolled ? 'h-8 w-8' : 'h-9 w-9'
-            } ${
-              route.page === 'shards'
-                ? 'bg-[#E25303]/12 dark:bg-amber-500/15'
-                : 'hover:bg-[#E25303]/[0.09] dark:hover:bg-white/[0.09]'
-            }`}
-          >
-            <MapleShardIcon className="h-[22px] w-[22px]" />
-            <span
-              role="tooltip"
-              className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
-            >
-              Maple Shards
-            </span>
-          </a>
 
           <button
             type="button"
