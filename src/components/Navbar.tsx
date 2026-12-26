@@ -1,7 +1,5 @@
 import {
   Bell,
-  Bug,
-  ExternalLink,
   Home,
   LayoutGrid,
   LifeBuoy,
@@ -20,10 +18,16 @@ import {
 import {
   FormEvent,
   MouseEvent as ReactMouseEvent,
+  useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
+import {
+  getUnreadAnnouncementIds,
+  type CommunityAnnouncementDto,
+} from '../../shared/announcements';
 import {ExternalLinkType, siteConfig} from '../config/site';
 import {usePlatform} from '../context/PlatformContext';
 import {
@@ -35,6 +39,7 @@ import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordina
 import {PageRoute} from '../lib/router';
 import {teamMoodHoverProps} from '../lib/teamMoodBus';
 import {AccountAvatar} from './AccountAvatar';
+import {AnnouncementsPopover} from './AnnouncementsPopover';
 import {MapleLogo} from './CirrusLogo';
 import {EquippedBadgeEmblem, MapleAccountIcon, MaplePlusBadge} from './MaplePlusBadge';
 import {MapleShardIcon} from './MapleShardIcon';
@@ -53,8 +58,32 @@ interface PlayerLookupResult {
   primaryRole?: {name?: string; colorHex?: string} | null;
 }
 
-const REBRAND_ANNOUNCEMENT_EXPIRES_AT = Date.parse('2026-11-29T23:59:59-08:00');
-const BETA_ANNOUNCEMENT_EXPIRES_AT = Date.parse('2026-12-26T23:59:59-08:00');
+const READ_ANNOUNCEMENTS_STORAGE_KEY = 'maple_read_announcement_ids_v1';
+
+function readStoredAnnouncementIds(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.localStorage.getItem(READ_ANNOUNCEMENTS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((item): item is string => typeof item === 'string'));
+  } catch {
+    return new Set();
+  }
+}
+
+function writeStoredAnnouncementIds(ids: ReadonlySet<string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      READ_ANNOUNCEMENTS_STORAGE_KEY,
+      JSON.stringify(Array.from(ids).slice(-100)),
+    );
+  } catch {
+    // Ignore storage quota or private-mode failures.
+  }
+}
 
 export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleTheme}: NavbarProps) {
   const {route, navigate, account, supportAccess, openMaplePlusModal, pendingTradeCount} = usePlatform();
@@ -76,7 +105,14 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
   const [mobileDashboardExpanded, setMobileDashboardExpanded] = useState(false);
   const [mobileTopProfileOpen, setMobileTopProfileOpen] = useState(false);
   const [mobileDrawerProfileOpen, setMobileDrawerProfileOpen] = useState(false);
-  const [hasReadAnnouncement, setHasReadAnnouncement] = useState(false);
+  const [announcements, setAnnouncements] = useState<CommunityAnnouncementDto[]>([]);
+  const [announcementsLoading, setAnnouncementsLoading] = useState(true);
+  const [readAnnouncementIds, setReadAnnouncementIds] = useState<Set<string>>(() =>
+    readStoredAnnouncementIds(),
+  );
+  const [activeBellSource, setActiveBellSource] = useState<'desktop' | 'mobile' | 'drawer'>(
+    'desktop',
+  );
   const [isScrolled, setIsScrolled] = useState(false);
 
   const [playerQuery, setPlayerQuery] = useState('');
@@ -87,24 +123,61 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
   }>({loading: false, error: null, result: null});
 
   const headerContainerRef = useRef<HTMLDivElement | null>(null);
+  const desktopBellRef = useRef<HTMLButtonElement | null>(null);
+  const mobileBellRef = useRef<HTMLButtonElement | null>(null);
+  const drawerBellRef = useRef<HTMLButtonElement | null>(null);
   const desktopProfileRef = useRef<HTMLDivElement | null>(null);
   const desktopDashboardRef = useRef<HTMLDivElement | null>(null);
   const mobileTopProfileRef = useRef<HTMLDivElement | null>(null);
   const mobileDrawerProfileRef = useRef<HTMLDivElement | null>(null);
 
-  const nowMs = Date.now();
-  const hasActiveRebrandAnnouncement = nowMs < REBRAND_ANNOUNCEMENT_EXPIRES_AT;
-  const rebrandDaysRemaining = hasActiveRebrandAnnouncement
-    ? Math.max(1, Math.ceil((REBRAND_ANNOUNCEMENT_EXPIRES_AT - nowMs) / 86_400_000))
-    : 0;
+  const fetchAnnouncements = useCallback(async () => {
+    try {
+      const res = await fetch('/api/v1/announcements', {credentials: 'include'});
+      if (!res.ok) return;
+      const data = (await res.json()) as {announcements?: CommunityAnnouncementDto[]};
+      if (Array.isArray(data.announcements)) {
+        setAnnouncements(data.announcements);
+      }
+    } catch {
+      // Keep existing state on transient network failure.
+    } finally {
+      setAnnouncementsLoading(false);
+    }
+  }, []);
 
-  const hasActiveBetaAnnouncement = nowMs < BETA_ANNOUNCEMENT_EXPIRES_AT;
-  const betaDaysRemaining = hasActiveBetaAnnouncement
-    ? Math.max(1, Math.ceil((BETA_ANNOUNCEMENT_EXPIRES_AT - nowMs) / 86_400_000))
-    : 0;
+  useEffect(() => {
+    void fetchAnnouncements();
+    const timer = window.setInterval(() => {
+      void fetchAnnouncements();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [fetchAnnouncements]);
 
-  const hasAnyActiveAnnouncement =
-    hasActiveBetaAnnouncement || hasActiveRebrandAnnouncement;
+  const unreadAnnouncementIds = useMemo(
+    () => getUnreadAnnouncementIds(announcements, readAnnouncementIds),
+    [announcements, readAnnouncementIds],
+  );
+  const hasUnreadAnnouncements = unreadAnnouncementIds.length > 0;
+
+  const markAnnouncementsRead = useCallback((items: ReadonlyArray<CommunityAnnouncementDto>) => {
+    if (items.length === 0) return;
+    setReadAnnouncementIds((prev) => {
+      const next = new Set(prev);
+      let changed = false;
+      for (const item of items) {
+        if (!next.has(item.id)) {
+          next.add(item.id);
+          changed = true;
+        }
+      }
+      if (changed) {
+        writeStoredAnnouncementIds(next);
+        return next;
+      }
+      return prev;
+    });
+  }, []);
 
   useEffect(() => {
     let rafId = 0;
@@ -132,12 +205,16 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
       if (event.key === 'Escape') setAnnouncementOpen(false);
     };
     const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.('[data-maple-popover="true"]')) return;
       if (
-        headerContainerRef.current &&
-        !headerContainerRef.current.contains(event.target as Node)
+        desktopBellRef.current?.contains(target) ||
+        mobileBellRef.current?.contains(target) ||
+        drawerBellRef.current?.contains(target)
       ) {
-        setAnnouncementOpen(false);
+        return;
       }
+      setAnnouncementOpen(false);
     };
 
     announceOverlayOpen('navbar-announcement');
@@ -296,15 +373,19 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
     navigate(targetRoute);
   };
 
-  const toggleAnnouncement = () => {
+  const toggleAnnouncement = (source: 'desktop' | 'mobile' | 'drawer' = 'desktop') => {
+    setActiveBellSource(source);
     setAnnouncementOpen((prev) => {
       const next = !prev;
       if (next) {
-        setMobileOpen(false);
+        if (source !== 'drawer') {
+          setMobileOpen(false);
+        }
         setDesktopProfileOpen(false);
         setDesktopDashboardOpen(false);
         setMobileTopProfileOpen(false);
-        setHasReadAnnouncement(true);
+        markAnnouncementsRead(announcements);
+        void fetchAnnouncements();
       }
       return next;
     });
@@ -611,11 +692,12 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
         {/* Desktop Side Utilities: Borderless Bell, Theme, Maple+, and Profile Popover */}
         <div className="hidden items-center gap-1 lg:flex">
           <button
+            ref={desktopBellRef}
             type="button"
-            onClick={toggleAnnouncement}
+            onClick={() => toggleAnnouncement('desktop')}
             aria-expanded={announcementOpen}
-            aria-label="Open announcements"
-            title="Announcements"
+            aria-label="Open notifications"
+            title="Notifications"
             className={`group relative inline-flex shrink-0 items-center justify-center rounded-full bg-transparent transition-colors ${
               isScrolled ? 'h-8 w-8' : 'h-9 w-9'
             } ${
@@ -626,10 +708,10 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
           >
             <Bell
               className={`maple-bell-icon h-[18px] w-[18px] ${
-                hasAnyActiveAnnouncement && !hasReadAnnouncement ? 'maple-bell-unread' : ''
+                hasUnreadAnnouncements ? 'maple-bell-unread' : ''
               }`}
             />
-            {hasAnyActiveAnnouncement && !hasReadAnnouncement && (
+            {hasUnreadAnnouncements && (
               <span
                 aria-hidden="true"
                 className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[#FFF8F4] dark:ring-[#0D0D0F]"
@@ -782,18 +864,19 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
         {/* Mobile & Tablet Controls (< lg only) */}
         <div className="flex items-center gap-0.5 lg:hidden">
           <button
+            ref={mobileBellRef}
             type="button"
-            onClick={toggleAnnouncement}
+            onClick={() => toggleAnnouncement('mobile')}
             aria-expanded={announcementOpen}
-            aria-label="Open announcements"
+            aria-label="Open notifications"
             className="group relative inline-flex h-9 w-9 items-center justify-center rounded-full bg-transparent text-slate-700 transition-colors hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white"
           >
             <Bell
               className={`maple-bell-icon h-[18px] w-[18px] ${
-                hasAnyActiveAnnouncement && !hasReadAnnouncement ? 'maple-bell-unread' : ''
+                hasUnreadAnnouncements ? 'maple-bell-unread' : ''
               }`}
             />
-            {hasAnyActiveAnnouncement && !hasReadAnnouncement && (
+            {hasUnreadAnnouncements && (
               <span
                 aria-hidden="true"
                 className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[#FFF8F4] dark:ring-[#0D0D0F]"
@@ -873,120 +956,23 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
           </button>
         </div>
 
-        {/* Announcements Popover */}
+        {/* Frosted-Glass Portaled Notifications Popover */}
         {announcementOpen && (
-          <div
-            role="dialog"
-            aria-label="Announcements"
-            className={`absolute top-[calc(100%+0.625rem)] z-[55] rounded-2xl border p-4 text-slate-900 backdrop-blur-2xl backdrop-saturate-150 dark:text-white ${
-              isScrolled
-                ? 'left-1/2 w-[min(24rem,calc(100vw-1.5rem))] -translate-x-1/2 border-white/60 bg-white/82 shadow-[0_22px_56px_rgba(15,23,42,0.2)] sm:left-auto sm:right-0 sm:w-[400px] sm:translate-x-0 dark:border-white/16 dark:bg-[#19191D]/95 dark:shadow-[0_24px_60px_rgba(0,0,0,0.72)]'
-                : 'right-4 left-4 border-red-500/25 bg-white/97 shadow-[0_22px_56px_rgba(15,23,42,0.18)] sm:left-auto sm:w-[420px] dark:border-red-400/25 dark:bg-[#19191D]/98 dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)]'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-3 border-b border-slate-900/[0.08] pb-2.5 dark:border-white/[0.1]">
-              <div className="flex items-center gap-2">
-                <Bell className="h-3.5 w-3.5 text-red-600 dark:text-red-400" aria-hidden="true" />
-                <span className="text-xs font-bold tracking-wide text-slate-950 uppercase dark:text-white">
-                  Announcements
-                </span>
-                {hasActiveBetaAnnouncement && (
-                  <span className="text-[11px] font-semibold text-red-600 dark:text-red-300">
-                    · Ends in {betaDaysRemaining} {betaDaysRemaining === 1 ? 'day' : 'days'}
-                  </span>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setAnnouncementOpen(false);
-                  setHasReadAnnouncement(true);
-                }}
-                aria-label="Close announcements"
-                className="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-900/10 hover:text-slate-700 dark:text-[#A5A09B] dark:hover:bg-white/10 dark:hover:text-white"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            {hasActiveBetaAnnouncement ? (
-              <div className="mt-3 rounded-xl border border-red-500/25 bg-red-50/90 p-3.5 dark:border-red-400/25 dark:bg-red-950/35">
-                <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-950 dark:text-white">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Bug className="h-3.5 w-3.5 text-red-600 dark:text-red-400" aria-hidden="true" />
-                    <span>Beta Tester Applications Open</span>
-                  </span>
-                </div>
-
-                <p className="mt-1.5 text-[13px] leading-relaxed text-slate-700 dark:text-[#D2CCC6]">
-                  Want to unlock the Download button? Apply to become a{' '}
-                  <strong className="font-semibold text-red-700 dark:text-red-300">
-                    Beta Tester
-                  </strong>{' '}
-                  by opening a ticket in Discord{' '}
-                  <a
-                    href={siteConfig.links.discordSupportChannel}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-semibold text-red-700 underline underline-offset-2 hover:text-red-800 dark:text-red-300"
-                  >
-                    #support
-                  </a>
-                  .
-                </p>
-
-                <div className="mt-3">
-                  <a
-                    href={siteConfig.links.discordSupportChannel}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-red-700 dark:bg-red-600 dark:hover:bg-red-500"
-                  >
-                    <Bug className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Open Ticket in #support</span>
-                    <ExternalLink className="h-3 w-3 opacity-85" aria-hidden="true" />
-                  </a>
-                </div>
-              </div>
-            ) : (
-              <p className="mt-3 text-xs text-slate-500 dark:text-[#A5A09B]">
-                No active announcements right now.
-              </p>
-            )}
-
-            {hasActiveRebrandAnnouncement && (
-              <div className="mt-3 border-t border-slate-900/[0.08] pt-3 dark:border-white/[0.1]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-slate-950 dark:text-white">
-                    <img
-                      src="/assets/aistudio/cirrus-logo.png"
-                      alt="Cirrus logo"
-                      className="h-4 w-4 shrink-0 object-contain invert select-none dark:invert-0"
-                      draggable={false}
-                    />
-                    <span>Cirrus Client becomes</span>
-                    <img
-                      src={siteConfig.assets.logoMark}
-                      alt="Maple logo"
-                      className="h-5 w-5 shrink-0 scale-[1.35] object-contain select-none"
-                      draggable={false}
-                    />
-                    <span>Maple Client</span>
-                  </div>
-                  <span className="text-[11px] font-medium text-[#E25303] dark:text-[#F09A5A]">
-                    Ends in {rebrandDaysRemaining}{' '}
-                    {rebrandDaysRemaining === 1 ? 'day' : 'days'}
-                  </span>
-                </div>
-
-                <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
-                  We have officially rebranded from Cirrus Client to Maple Client with our new
-                  maple orange visual identity.
-                </p>
-              </div>
-            )}
-          </div>
+          <AnnouncementsPopover
+            announcements={announcements}
+            loading={announcementsLoading}
+            anchorRef={
+              activeBellSource === 'mobile'
+                ? mobileBellRef
+                : activeBellSource === 'drawer'
+                  ? drawerBellRef
+                  : desktopBellRef
+            }
+            onClose={() => {
+              markAnnouncementsRead(announcements);
+              setAnnouncementOpen(false);
+            }}
+          />
         )}
       </div>
 
@@ -1026,17 +1012,18 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               </a>
 
               <button
+                ref={drawerBellRef}
                 type="button"
-                onClick={toggleAnnouncement}
-                aria-label="Open announcements"
+                onClick={() => toggleAnnouncement('drawer')}
+                aria-label="Open notifications"
                 className="group relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-transparent text-slate-700 transition-colors hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white"
               >
                 <Bell
                   className={`maple-bell-icon h-[18px] w-[18px] ${
-                    hasAnyActiveAnnouncement && !hasReadAnnouncement ? 'maple-bell-unread' : ''
+                    hasUnreadAnnouncements ? 'maple-bell-unread' : ''
                   }`}
                 />
-                {hasAnyActiveAnnouncement && !hasReadAnnouncement && (
+                {hasUnreadAnnouncements && (
                   <span
                     aria-hidden="true"
                     className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[#FFF8F4] dark:ring-[#141416]"

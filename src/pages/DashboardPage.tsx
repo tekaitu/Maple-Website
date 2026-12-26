@@ -44,7 +44,11 @@ export function DashboardPage() {
   );
 
   return (
-    <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+    <section
+      className={`mx-auto px-4 py-10 sm:px-6 lg:px-8 ${
+        activeTab === 'friends' ? 'max-w-[1440px]' : 'max-w-7xl'
+      }`}
+    >
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">

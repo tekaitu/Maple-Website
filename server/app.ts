@@ -8,6 +8,7 @@ import {createDatabase} from './db/client.ts';
 import type {MapleDatabase} from './db/client.ts';
 import {withTimeout} from './db/dbDiagnostics.ts';
 import {runStartupMigrationsAndSeed} from './db/migrations.ts';
+import {registerAnnouncementsRoutes} from './routes/announcementsRoutes.ts';
 import {registerAuthAndAccountRoutes} from './routes/authRoutes.ts';
 import type {MailerHooks} from './routes/authRoutes.ts';
 import {registerClientPlatformRoutes} from './routes/clientPlatformRoutes.ts';
@@ -394,6 +395,11 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     db,
     csrfMiddleware,
     minecraftFetch: options.minecraftFetch,
+  });
+  registerAnnouncementsRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
   });
 
   app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {

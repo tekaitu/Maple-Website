@@ -1148,6 +1148,28 @@ MIGRATION_REGISTRY.push(
       `CREATE INDEX IF NOT EXISTS idx_trade_offers_sender ON cosmetic_trade_offers(sender_uuid, status, created_at DESC)`,
     ],
   },
+  {
+    version: '0038',
+    name: 'community_announcements',
+    transactional: true,
+    statements: () => [
+      `CREATE TABLE IF NOT EXISTS community_announcements (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        severity TEXT NOT NULL DEFAULT 'info' CHECK (severity IN ('info', 'update', 'warning', 'event')),
+        link_label TEXT,
+        link_url TEXT,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        expires_at TEXT,
+        created_by_user_id TEXT,
+        created_by_handle TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_community_announcements_active_created ON community_announcements(is_active, created_at DESC)`,
+    ],
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [

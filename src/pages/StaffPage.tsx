@@ -2,6 +2,7 @@ import {FormEvent, useCallback, useEffect, useRef, useState} from 'react';
 import {
   AlertTriangle,
   Ban,
+  Bell,
   CheckCircle2,
   ClipboardList,
   Coins,
@@ -39,6 +40,7 @@ import {
   MaplePlusGoldTag,
 } from '../components/MaplePlusBadge';
 import {MapleSelect} from '../components/MapleSelect';
+import {StaffAnnouncementsSection} from '../components/staff/StaffAnnouncementsSection';
 import {StaffBadgesSection} from '../components/staff/StaffBadgesSection';
 import {StaffCosmeticsSection} from '../components/staff/StaffCosmeticsSection';
 import {StaffFeaturesSection} from '../components/staff/StaffFeaturesSection';
@@ -88,6 +90,7 @@ type StaffSection =
   | 'punishments'
   | 'support'
   | 'team'
+  | 'announcements'
   | 'audit'
   | 'access';
 
@@ -1525,6 +1528,7 @@ export function StaffPage() {
                 {id: 'punishments' as const, label: 'Punishments', icon: Gavel},
                 {id: 'support' as const, label: 'Support Inbox', icon: Inbox},
                 {id: 'team' as const, label: 'Team Page', icon: Users},
+                {id: 'announcements' as const, label: 'Notifications', icon: Bell},
                 {id: 'audit' as const, label: 'Balance Audit', icon: ClipboardList},
                 {id: 'access' as const, label: 'Panel Access', icon: UserPlus},
               ].map((item) => {
@@ -3645,6 +3649,10 @@ export function StaffPage() {
 
             {section === 'team' && (
               <StaffTeamSection actorRole={account.role} onFeedback={setActionFeedback} />
+            )}
+
+            {section === 'announcements' && (
+              <StaffAnnouncementsSection onFeedback={setActionFeedback} />
             )}
           </div>
         </div>

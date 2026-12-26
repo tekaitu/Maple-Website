@@ -1,4 +1,4 @@
-import {Archive, Check, Sparkles, Tag, X} from 'lucide-react';
+import {Archive, ArrowUpDown, Check, Search, Sparkles, Tag, X} from 'lucide-react';
 import {FormEvent, useCallback, useEffect, useMemo, useState} from 'react';
 import {
   dashboardApiFetch,
@@ -13,12 +13,18 @@ interface InventoryTabProps {
   onInventoryChanged?: () => void;
 }
 
+type StatusFilter = 'all' | 'equipped' | 'listed';
+type SortKey = 'equipped' | 'name' | 'listed' | 'kind';
+
 export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTabProps) {
   const [items, setItems] = useState<InventoryCosmeticItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [filter, setFilter] = useState<'all' | 'equipped' | 'listed'>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [kindFilter, setKindFilter] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<SortKey>('equipped');
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const [sellTarget, setSellTarget] = useState<InventoryCosmeticItem | null>(null);
@@ -44,11 +50,79 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
     void loadInventory();
   }, [loadInventory]);
 
+  useEffect(() => {
+    if (!sellTarget) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !sellSubmitting) {
+        setSellTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sellTarget, sellSubmitting]);
+
+  const equippedCount = useMemo(() => items.filter((i) => i.equipped).length, [items]);
+  const listedCount = useMemo(() => items.filter((i) => Boolean(i.activeListing)).length, [items]);
+
+  const availableKinds = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of items) {
+      const key = item.kind.trim().toLowerCase() || 'cosmetic';
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [items]);
+
   const filteredItems = useMemo(() => {
-    if (filter === 'equipped') return items.filter((item) => item.equipped);
-    if (filter === 'listed') return items.filter((item) => Boolean(item.activeListing));
-    return items;
-  }, [items, filter]);
+    const query = searchQuery.trim().toLowerCase();
+    const list = items.filter((item) => {
+      if (statusFilter === 'equipped' && !item.equipped) return false;
+      if (statusFilter === 'listed' && !item.activeListing) return false;
+      if (kindFilter !== 'all' && (item.kind.trim().toLowerCase() || 'cosmetic') !== kindFilter) {
+        return false;
+      }
+      if (query) {
+        const haystack = `${item.cosmeticName} ${formatCosmeticKindLabel(item.kind)}`.toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      return true;
+    });
+
+    const sorted = [...list];
+    sorted.sort((a, b) => {
+      if (sortBy === 'equipped') {
+        if (a.equipped !== b.equipped) return a.equipped ? -1 : 1;
+        return a.cosmeticName.localeCompare(b.cosmeticName);
+      }
+      if (sortBy === 'listed') {
+        const aListed = Boolean(a.activeListing);
+        const bListed = Boolean(b.activeListing);
+        if (aListed !== bListed) return aListed ? -1 : 1;
+        const aPrice = a.activeListing?.priceShards ?? 0;
+        const bPrice = b.activeListing?.priceShards ?? 0;
+        if (aPrice !== bPrice) return bPrice - aPrice;
+        return a.cosmeticName.localeCompare(b.cosmeticName);
+      }
+      if (sortBy === 'kind') {
+        const kindCmp = formatCosmeticKindLabel(a.kind).localeCompare(
+          formatCosmeticKindLabel(b.kind),
+        );
+        if (kindCmp !== 0) return kindCmp;
+        return a.cosmeticName.localeCompare(b.cosmeticName);
+      }
+      return a.cosmeticName.localeCompare(b.cosmeticName);
+    });
+    return sorted;
+  }, [items, statusFilter, kindFilter, searchQuery, sortBy]);
+
+  const hasActiveFilters =
+    statusFilter !== 'all' || kindFilter !== 'all' || searchQuery.trim().length > 0;
+
+  const clearFilters = () => {
+    setStatusFilter('all');
+    setKindFilter('all');
+    setSearchQuery('');
+  };
 
   const handleToggleEquip = async (item: InventoryCosmeticItem) => {
     setBusyId(item.cosmeticId);
@@ -137,56 +211,166 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 rounded-xl border border-[#E25303]/14 bg-white p-1 shadow-2xs dark:border-[#302A27] dark:bg-[#19191D]">
-          {(
-            [
-              {id: 'all', label: `All (${items.length})`},
-              {id: 'equipped', label: `Equipped (${items.filter((i) => i.equipped).length})`},
-              {id: 'listed', label: `For Sale (${items.filter((i) => i.activeListing).length})`},
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilter(tab.id)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                filter === tab.id
-                  ? 'bg-[#E25303] text-white dark:bg-[#C65A24]'
-                  : 'text-slate-600 hover:text-slate-950 dark:text-[#A5A09B] dark:hover:text-[#F5F3F1]'
-              }`}
+      {/* Compact Toolbar: Status tabs, search, sort, store CTA */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-[#E25303]/14 bg-white p-3.5 shadow-xs dark:border-[#302A27] dark:bg-[#19191D]">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[#FFF6F0] p-1 dark:bg-[#141416]">
+            {(
+              [
+                {id: 'all', label: 'All', count: items.length},
+                {id: 'equipped', label: 'Equipped', count: equippedCount},
+                {id: 'listed', label: 'For Sale', count: listedCount},
+              ] as const
+            ).map((tab) => {
+              const active = statusFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-[#E25303] text-white shadow-2xs dark:bg-[#C65A24]'
+                      : 'text-slate-600 hover:text-slate-950 dark:text-[#A5A09B] dark:hover:text-[#F5F3F1]'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`rounded-md px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                      active
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-900/[0.06] text-slate-600 dark:bg-white/[0.08] dark:text-[#B8B2AC]'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
+            <div className="relative min-w-[180px] flex-1 max-w-xs">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-[#8E8882]"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search cosmetics..."
+                aria-label="Search cosmetics inventory"
+                className="h-9 w-full rounded-xl border border-[#E25303]/14 bg-[#FFF8F4] pr-3 pl-8.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:placeholder:text-[#88827C] dark:focus:border-[#F09A5A]"
+              />
+            </div>
+
+            <div className="relative inline-flex items-center">
+              <ArrowUpDown
+                className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400 dark:text-[#8E8882]"
+                aria-hidden="true"
+              />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortKey)}
+                aria-label="Sort cosmetics"
+                className="h-9 rounded-xl border border-[#E25303]/14 bg-[#FFF8F4] pr-3 pl-8 text-xs font-semibold text-slate-700 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#D2CCC6] dark:focus:border-[#F09A5A]"
+              >
+                <option value="equipped">Equipped first</option>
+                <option value="name">Name (A–Z)</option>
+                <option value="listed">For sale first</option>
+                <option value="kind">Type</option>
+              </select>
+            </div>
+
+            <a
+              href={getStoreAbsoluteUrl('/')}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[#E25303]/10 px-3 text-xs font-semibold text-[#C74602] transition-colors hover:bg-[#E25303] hover:text-white dark:bg-[#E25303]/18 dark:text-[#F09A5A] dark:hover:bg-[#C65A24] dark:hover:text-white"
             >
-              {tab.label}
-            </button>
-          ))}
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Store</span>
+            </a>
+          </div>
         </div>
 
-        <a
-          href={getStoreAbsoluteUrl('/')}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-[#E25303]/16 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors hover:border-[#E25303]/45 hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1] dark:hover:border-[#F09A5A]/50 dark:hover:text-[#F09A5A]"
-        >
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Browse Store</span>
-        </a>
+        {/* Dynamic category filter chips when user owns multiple cosmetic types */}
+        {availableKinds.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-900/[0.06] pt-2.5 dark:border-white/[0.08]">
+            <button
+              type="button"
+              onClick={() => setKindFilter('all')}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                kindFilter === 'all'
+                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/[0.06] dark:text-[#B8B2AC] dark:hover:bg-white/[0.12]'
+              }`}
+            >
+              All types
+            </button>
+            {availableKinds.map(([kind, count]) => {
+              const active = kindFilter === kind;
+              return (
+                <button
+                  key={kind}
+                  type="button"
+                  onClick={() => setKindFilter(kind)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    active
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/[0.06] dark:text-[#B8B2AC] dark:hover:bg-white/[0.12]'
+                  }`}
+                >
+                  {formatCosmeticKindLabel(kind)} ({count})
+                </button>
+              );
+            })}
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#E25303] hover:bg-[#FFF3EC] dark:text-[#F09A5A] dark:hover:bg-white/[0.08]"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+                <span>Clear</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {error && (
-        <p className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:bg-red-950/40 dark:text-red-300">
-          {error}
-        </p>
+        <div className="flex items-center justify-between gap-2 rounded-xl bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:bg-red-950/40 dark:text-red-300">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            aria-label="Dismiss error"
+            className="rounded-md p-0.5 hover:bg-red-100 dark:hover:bg-red-900/50"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
       )}
       {notice && (
-        <p className="rounded-xl bg-[#FFF3EC] px-3.5 py-2.5 text-xs font-medium text-[#B44100] dark:bg-[#E25303]/18 dark:text-[#F09A5A]">
-          {notice}
-        </p>
+        <div className="flex items-center justify-between gap-2 rounded-xl bg-[#FFF3EC] px-3.5 py-2.5 text-xs font-medium text-[#B44100] dark:bg-[#E25303]/18 dark:text-[#F09A5A]">
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="Dismiss notice"
+            className="rounded-md p-0.5 hover:bg-[#E25303]/15"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
       )}
 
       {loading ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {[1, 2, 3, 4].map((n) => (
+        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          {[1, 2, 3, 4, 5].map((n) => (
             <div
               key={n}
-              className="h-64 animate-pulse rounded-2xl bg-slate-100 dark:bg-white/[0.06]"
+              className="h-60 animate-pulse rounded-2xl bg-slate-100 dark:bg-white/[0.06]"
             />
           ))}
         </div>
@@ -194,16 +378,25 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/60 px-6 py-14 text-center dark:border-white/[0.14] dark:bg-[#19191D]/60">
           <Archive className="h-9 w-9 text-slate-400" aria-hidden="true" />
           <h3 className="mt-3 font-display text-base font-bold text-slate-900 dark:text-white">
-            {items.length === 0 ? 'Your inventory is empty' : 'No cosmetics match this filter'}
+            {items.length === 0 ? 'Your inventory is empty' : 'No cosmetics match your filters'}
           </h3>
           <p className="mt-1 max-w-sm text-xs text-slate-500 dark:text-[#A5A09B]">
             {items.length === 0
               ? 'Unlock capes, wings, hats, and more in the Maple Store to equip or list them here.'
-              : 'Switch back to All to see every cosmetic in your collection.'}
+              : 'Try clearing your search or switching back to All.'}
           </p>
+          {items.length > 0 && hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="mt-4 rounded-xl bg-[#E25303] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#C74602]"
+            >
+              Reset Filters
+            </button>
+          )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {filteredItems.map((item) => {
             const isBusy =
               busyId === item.cosmeticId ||
@@ -211,49 +404,60 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
             return (
               <div
                 key={item.cosmeticId}
-                className="flex flex-col overflow-hidden rounded-2xl border border-[#E25303]/14 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-[#302A27] dark:bg-[#19191D]"
+                className={`group flex flex-col overflow-hidden rounded-2xl border bg-white shadow-xs transition-all hover:shadow-md dark:bg-[#19191D] ${
+                  item.equipped
+                    ? 'border-emerald-500/40 ring-1 ring-emerald-500/15 dark:border-emerald-500/40'
+                    : 'border-[#E25303]/14 hover:border-[#E25303]/35 dark:border-[#302A27] dark:hover:border-[#E47735]/40'
+                }`}
               >
-                <div className="relative flex aspect-[4/3] items-center justify-center bg-gradient-to-br from-[#FFF5EE] to-[#FFE7D8] p-4 dark:from-[#202024] dark:to-[#141416]">
+                <div className="relative flex aspect-[4/3] items-center justify-center bg-gradient-to-br from-[#FFF6F0] to-[#FFE8D9] p-3.5 dark:from-[#202024] dark:to-[#141416]">
                   {item.textureUrl ? (
                     <img
                       src={item.textureUrl}
                       alt={item.cosmeticName}
-                      className="max-h-full max-w-full object-contain drop-shadow-sm"
+                      loading="lazy"
+                      decoding="async"
+                      className="max-h-full max-w-full object-contain drop-shadow-sm transition-transform duration-200 group-hover:scale-105"
                     />
                   ) : (
                     <Archive
-                      className="h-12 w-12 text-[#E25303]/40 dark:text-[#F09A5A]/40"
+                      className="h-10 w-10 text-[#E25303]/40 dark:text-[#F09A5A]/40"
                       aria-hidden="true"
                     />
                   )}
                   {item.equipped && (
-                    <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-semibold text-white shadow-xs">
-                      <Check className="h-3 w-3" aria-hidden="true" />
+                    <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                      <Check className="h-2.5 w-2.5" aria-hidden="true" />
                       <span>Equipped</span>
                     </span>
                   )}
                   {item.activeListing && (
-                    <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full bg-[#E25303] px-2.5 py-0.5 text-[11px] font-semibold text-white shadow-xs dark:bg-[#C65A24]">
+                    <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-md bg-[#E25303] px-2 py-0.5 text-[10px] font-bold text-white shadow-xs dark:bg-[#C65A24]">
                       <MapleShardIcon className="h-3 w-3" />
-                      <span>{item.activeListing.priceShards.toLocaleString()}</span>
+                      <span className="tabular-nums">
+                        {item.activeListing.priceShards.toLocaleString()}
+                      </span>
                     </span>
                   )}
                 </div>
 
-                <div className="flex flex-1 flex-col p-4">
-                  <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-[#A5A09B]">
+                <div className="flex flex-1 flex-col p-3">
+                  <p className="text-[10px] font-semibold tracking-wide text-slate-500 uppercase dark:text-[#A5A09B]">
                     {formatCosmeticKindLabel(item.kind)}
                   </p>
-                  <h3 className="mt-0.5 truncate font-display text-sm font-bold text-slate-900 dark:text-white">
+                  <h3
+                    title={item.cosmeticName}
+                    className="mt-0.5 truncate font-display text-sm font-bold text-slate-900 dark:text-white"
+                  >
                     {item.cosmeticName}
                   </h3>
 
-                  <div className="mt-auto flex items-center gap-2 pt-4">
+                  <div className="mt-auto flex items-center gap-1.5 pt-3">
                     <button
                       type="button"
                       disabled={Boolean(isBusy)}
                       onClick={() => handleToggleEquip(item)}
-                      className={`flex-1 rounded-xl px-3 py-2 text-xs font-semibold transition-colors disabled:opacity-60 ${
+                      className={`flex-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-60 ${
                         item.equipped
                           ? 'border border-[#E25303]/16 bg-[#FFF8F4] text-slate-700 hover:bg-[#FFF3EC] dark:border-[#302A27] dark:bg-white/[0.06] dark:text-[#F5F3F1] dark:hover:bg-white/[0.1]'
                           : 'bg-[#E25303] text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#E47735]'
@@ -269,7 +473,7 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
                         onClick={() =>
                           handleCancelListing(item.activeListing!.id, item.cosmeticName)
                         }
-                        className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-60 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-300"
+                        className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-60 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-300"
                       >
                         Unlist
                       </button>
@@ -277,9 +481,9 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
                       <button
                         type="button"
                         onClick={() => handleOpenSell(item)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-[#E25303]/16 bg-white px-3 py-2 text-xs font-semibold text-slate-800 transition-colors hover:border-[#E25303]/50 hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:hover:border-[#F09A5A]/50 dark:hover:text-[#F09A5A]"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#E25303]/16 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-[#E25303]/50 hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:hover:border-[#F09A5A]/50 dark:hover:text-[#F09A5A]"
                       >
-                        <Tag className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Tag className="h-3 w-3" aria-hidden="true" />
                         <span>Sell</span>
                       </button>
                     )}
@@ -299,7 +503,7 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
           aria-label={`Sell ${sellTarget.cosmeticName}`}
           className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setSellTarget(null);
+            if (e.target === e.currentTarget && !sellSubmitting) setSellTarget(null);
           }}
         >
           <div className="w-full max-w-md rounded-2xl border border-[#E25303]/16 bg-white p-5 shadow-2xl dark:border-[#302A27] dark:bg-[#19191D]">
@@ -314,9 +518,10 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
               </div>
               <button
                 type="button"
+                disabled={sellSubmitting}
                 onClick={() => setSellTarget(null)}
                 aria-label="Close sell dialog"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50 dark:hover:bg-white/10 dark:hover:text-white"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -356,8 +561,9 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
               <div className="mt-1 flex items-center justify-end gap-2">
                 <button
                   type="button"
+                  disabled={sellSubmitting}
                   onClick={() => setSellTarget(null)}
-                  className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-[#B8B2AC] dark:hover:bg-white/10"
+                  className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:text-[#B8B2AC] dark:hover:bg-white/10"
                 >
                   Cancel
                 </button>

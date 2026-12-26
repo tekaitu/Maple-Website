@@ -294,13 +294,29 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
     void loadFriendsAndRequests();
   };
 
-  const handleRemoveFriend = async (friend: DashboardFriendEntry) => {
+  const [confirmRemoveFriend, setConfirmRemoveFriend] = useState<DashboardFriendEntry | null>(null);
+
+  useEffect(() => {
+    if (!confirmRemoveFriend) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && busyId !== confirmRemoveFriend.player.minecraftUuid) {
+        setConfirmRemoveFriend(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmRemoveFriend, busyId]);
+
+  const handleConfirmRemoveFriend = async () => {
+    const friend = confirmRemoveFriend;
+    if (!friend) return;
     setBusyId(friend.player.minecraftUuid);
     const res = await dashboardApiFetch(
       `/api/v1/client/social/friends/${encodeURIComponent(friend.player.minecraftUuid)}`,
       {method: 'DELETE'},
     );
     setBusyId(null);
+    setConfirmRemoveFriend(null);
     if (!res.ok) {
       setActionMessage(res.data.error ?? 'Could not remove friend.');
       return;
@@ -336,7 +352,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
   };
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[340px_1fr]">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[290px_1fr] xl:grid-cols-[310px_1fr]">
       {/* Left column: Search, Requests, and Friends List */}
       <div className="flex flex-col gap-4">
         <div className="rounded-2xl border border-[#E25303]/14 bg-white p-4 shadow-xs dark:border-[#302A27] dark:bg-[#19191D]">
@@ -580,8 +596,8 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
         </div>
       </div>
 
-      {/* Right column: Real-time 1-to-1 Chat & Quick Trade */}
-      <div className="flex min-h-[460px] flex-col overflow-hidden rounded-2xl border border-[#E25303]/14 bg-white shadow-xs dark:border-[#302A27] dark:bg-[#19191D]">
+      {/* Right column: Wide, compact 1-to-1 Chat & Quick Trade */}
+      <div className="flex h-[360px] flex-col overflow-hidden rounded-2xl border border-[#E25303]/14 bg-white shadow-xs sm:h-[380px] lg:h-[400px] dark:border-[#302A27] dark:bg-[#19191D]">
         {selectedFriend ? (
           <>
             <div className="flex items-center justify-between gap-3 border-b border-[#E25303]/12 px-5 py-3.5 dark:border-[#302A27]">
@@ -629,7 +645,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                 <button
                   type="button"
                   disabled={busyId === selectedFriend.player.minecraftUuid}
-                  onClick={() => handleRemoveFriend(selectedFriend)}
+                  onClick={() => setConfirmRemoveFriend(selectedFriend)}
                   title="Remove friend"
                   aria-label={`Remove ${selectedFriend.player.username}`}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-900/10 text-slate-500 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-[#302A27] dark:text-[#A5A09B] dark:hover:border-red-500/40 dark:hover:bg-red-950/40 dark:hover:text-red-400"
@@ -721,6 +737,66 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
           </div>
         )}
       </div>
+
+      {/* Confirm Remove Friend Dialog */}
+      {confirmRemoveFriend && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Confirm removing ${confirmRemoveFriend.player.username}`}
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (
+              e.target === e.currentTarget &&
+              busyId !== confirmRemoveFriend.player.minecraftUuid
+            ) {
+              setConfirmRemoveFriend(null);
+            }
+          }}
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-red-500/20 bg-white p-5 shadow-2xl dark:border-[#302A27] dark:bg-[#19191D]">
+            <div className="flex items-center gap-3">
+              <img
+                src={getPlayerAvatarUrl(confirmRemoveFriend.player)}
+                alt={confirmRemoveFriend.player.username}
+                className="h-10 w-10 rounded-xl object-cover"
+              />
+              <div className="min-w-0">
+                <h3 className="truncate font-display text-base font-bold text-slate-950 dark:text-white">
+                  Remove {confirmRemoveFriend.player.username}?
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
+                  You will need to send a new request to add them again.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={busyId === confirmRemoveFriend.player.minecraftUuid}
+                onClick={() => setConfirmRemoveFriend(null)}
+                className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:text-[#B8B2AC] dark:hover:bg-white/10"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busyId === confirmRemoveFriend.player.minecraftUuid}
+                onClick={() => void handleConfirmRemoveFriend()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-60"
+              >
+                <UserMinus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {busyId === confirmRemoveFriend.player.minecraftUuid
+                    ? 'Removing...'
+                    : 'Remove Friend'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

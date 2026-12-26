@@ -82,11 +82,11 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
       {/* Help Center Hero */}
       <section className="relative overflow-hidden rounded-2xl border border-[#E25303]/15 bg-white/95 p-6 shadow-xs sm:p-10 dark:border-[#302A27] dark:bg-[#19191D]">
         <div className="mx-auto max-w-3xl text-center">
-          <div className="inline-flex items-center gap-2 text-xs font-bold tracking-wider text-[#E25303] uppercase dark:text-[#F09A5A]">
+          <div className="inline-flex items-center gap-2.5 text-sm font-bold tracking-wider text-[#E25303] uppercase dark:text-[#F09A5A]">
             <img
               src={MAPLE_SUPPORT_LOGO_URL}
               alt="Maple Support"
-              className="h-5 w-5 rounded-md object-cover"
+              className="h-10 w-10 shrink-0 rounded-xl object-contain sm:h-11 sm:w-11"
             />
             <span>Maple Help Center</span>
           </div>
