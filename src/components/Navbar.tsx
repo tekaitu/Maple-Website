@@ -42,12 +42,16 @@ import {teamMoodHoverProps} from '../lib/teamMoodBus';
 import {AccountAvatar} from './AccountAvatar';
 import {AnnouncementsPopover} from './AnnouncementsPopover';
 import {MapleLogo} from './CirrusLogo';
-import {EquippedBadgeEmblem, MapleAccountIcon, MaplePlusBadge} from './MaplePlusBadge';
+import {EquippedBadgeEmblem, MaplePlusBadge} from './MaplePlusBadge';
+import {MaplePlusMenuPopover} from './MaplePlusMenuPopover';
 import {MapleShardIcon} from './MapleShardIcon';
 import {ProfileMenuPopover} from './ProfileMenuPopover';
 import {DashboardMenuPopover, DashboardSubNavList} from './DashboardMenuPopover';
 import {HomeMenuPopover, HomeSubNavList} from './HomeMenuPopover';
 import {SupportMenuPopover, SupportSubNavList} from './SupportMenuPopover';
+import {MAPLE_ICON_SPECS, type OfficialMapleRoleIconKey} from '../../shared/mapleIcons';
+import type {CSSProperties} from 'react';
+import type {MapleAccount} from '../types/platform';
 
 interface NavbarProps {
   onExternalAction: (type: ExternalLinkType) => void;
@@ -88,6 +92,102 @@ function writeStoredAnnouncementIds(ids: ReadonlySet<string>): void {
   }
 }
 
+const REGULAR_ROLE_IDS = new Set([
+  'player',
+  'member',
+  'regular',
+  'regular_user',
+  'default',
+  'maple_plus',
+]);
+
+function parseHexRgb(rawHex: string | null | undefined): [number, number, number] | null {
+  if (!rawHex) return null;
+  const cleaned = rawHex.trim().replace(/^#/, '');
+  if (/^[0-9a-f]{3}$/i.test(cleaned)) {
+    return [
+      parseInt(cleaned[0] + cleaned[0], 16),
+      parseInt(cleaned[1] + cleaned[1], 16),
+      parseInt(cleaned[2] + cleaned[2], 16),
+    ];
+  }
+  if (/^[0-9a-f]{6}$/i.test(cleaned)) {
+    return [
+      parseInt(cleaned.slice(0, 2), 16),
+      parseInt(cleaned.slice(2, 4), 16),
+      parseInt(cleaned.slice(4, 6), 16),
+    ];
+  }
+  return null;
+}
+
+function clampByte(value: number): number {
+  return Math.max(0, Math.min(255, Math.round(value)));
+}
+
+function shiftRgb(rgb: [number, number, number], delta: number): string {
+  return `rgb(${clampByte(rgb[0] + delta)}, ${clampByte(rgb[1] + delta)}, ${clampByte(rgb[2] + delta)})`;
+}
+
+function resolveNavbarRoleBadge(
+  account: MapleAccount | null,
+): {label: string; colorHex: string} | null {
+  if (!account) return null;
+
+  const primary = account.primaryRole;
+  const primaryId = primary?.id?.trim().toLowerCase() ?? '';
+  const primarySlug = primary?.slug?.trim().toLowerCase() ?? '';
+
+  if (
+    primary &&
+    primary.name &&
+    !REGULAR_ROLE_IDS.has(primaryId) &&
+    !REGULAR_ROLE_IDS.has(primarySlug)
+  ) {
+    const fallbackSpec =
+      primaryId in MAPLE_ICON_SPECS
+        ? MAPLE_ICON_SPECS[primaryId as OfficialMapleRoleIconKey].colorHex
+        : '#E25303';
+    const rawColor = primary.iconColorHex?.trim() || fallbackSpec;
+    return {
+      label: primary.name,
+      colorHex: parseHexRgb(rawColor) ? rawColor : fallbackSpec,
+    };
+  }
+
+  if (account.role === 'admin') {
+    return {label: 'Admin', colorHex: '#EF4444'};
+  }
+  if (account.role === 'staff') {
+    return {label: 'Staff', colorHex: '#E25303'};
+  }
+  if (account.role === 'moderator') {
+    return {label: 'Moderator', colorHex: '#06B6D4'};
+  }
+
+  return null;
+}
+
+function buildRolePillAppearance(colorHex: string): {
+  style: CSSProperties;
+  isLight: boolean;
+} {
+  const rgb = parseHexRgb(colorHex) ?? [226, 83, 3];
+  const [r, g, b] = rgb;
+  const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  const isLight = luminance > 0.68;
+
+  return {
+    isLight,
+    style: {
+      background: `linear-gradient(180deg, ${shiftRgb(rgb, 18)} 0%, rgb(${r}, ${g}, ${b}) 48%, ${shiftRgb(rgb, -68)} 100%)`,
+      borderColor: `rgba(${clampByte(r + 65)}, ${clampByte(g + 65)}, ${clampByte(b + 65)}, 0.72)`,
+      boxShadow: `0 6px 20px rgba(${r}, ${g}, ${b}, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.48)`,
+      color: isLight ? '#141416' : '#FFFFFF',
+    },
+  };
+}
+
 export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleTheme}: NavbarProps) {
   const {
     route,
@@ -106,6 +206,11 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
   const isStoreActive = isStoreSurface || route.page === 'store' || route.page === 'shards';
   const isSupportActive = isSupportSurface || route.page === 'support';
   const isMaplePlusSubscriber = Boolean(account?.maplePlus || account?.maplePlusActive);
+  const roleBadge = useMemo(() => resolveNavbarRoleBadge(account), [account]);
+  const rolePillAppearance = useMemo(
+    () => (roleBadge ? buildRolePillAppearance(roleBadge.colorHex) : null),
+    [roleBadge],
+  );
   const isStaff =
     (account !== null &&
       (account.role === 'admin' || account.role === 'staff' || account.role === 'moderator')) ||
@@ -119,6 +224,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
   const [mobileOpen, setMobileOpen] = useState(false);
   const [announcementOpen, setAnnouncementOpen] = useState(false);
   const [desktopProfileOpen, setDesktopProfileOpen] = useState(false);
+  const [desktopPlanOpen, setDesktopPlanOpen] = useState(false);
   const [desktopHomeOpen, setDesktopHomeOpen] = useState(false);
   const [desktopDashboardOpen, setDesktopDashboardOpen] = useState(false);
   const [desktopSupportOpen, setDesktopSupportOpen] = useState(false);
@@ -149,6 +255,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
   const mobileBellRef = useRef<HTMLButtonElement | null>(null);
   const drawerBellRef = useRef<HTMLButtonElement | null>(null);
   const desktopProfileRef = useRef<HTMLDivElement | null>(null);
+  const desktopPlanRef = useRef<HTMLDivElement | null>(null);
   const desktopHomeRef = useRef<HTMLDivElement | null>(null);
   const desktopDashboardRef = useRef<HTMLDivElement | null>(null);
   const desktopSupportRef = useRef<HTMLDivElement | null>(null);
@@ -282,6 +389,34 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
       document.removeEventListener('mousedown', handlePointerDown);
     };
   }, [desktopProfileOpen]);
+
+  useEffect(() => {
+    if (!desktopPlanOpen) return;
+    announceOverlayOpen('navbar-plan-desktop');
+    const unsubOverlay = subscribeOverlayClose('navbar-plan-desktop', () => {
+      setDesktopPlanOpen(false);
+    });
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDesktopPlanOpen(false);
+    };
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.('[data-maple-popover="true"]')) return;
+      if (
+        desktopPlanRef.current &&
+        !desktopPlanRef.current.contains(event.target as Node)
+      ) {
+        setDesktopPlanOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      unsubOverlay();
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [desktopPlanOpen]);
 
   useEffect(() => {
     if (!desktopHomeOpen) return;
@@ -447,6 +582,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
     setMobileOpen(false);
     setAnnouncementOpen(false);
     setDesktopProfileOpen(false);
+    setDesktopPlanOpen(false);
     setDesktopHomeOpen(false);
     setDesktopDashboardOpen(false);
     setDesktopSupportOpen(false);
@@ -470,6 +606,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
           setMobileOpen(false);
         }
         setDesktopProfileOpen(false);
+        setDesktopPlanOpen(false);
         setDesktopHomeOpen(false);
         setDesktopDashboardOpen(false);
         setDesktopSupportOpen(false);
@@ -607,6 +744,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               type="button"
               onClick={() => {
                 setAnnouncementOpen(false);
+                setDesktopPlanOpen(false);
                 setDesktopSupportOpen(false);
                 setDesktopDashboardOpen(false);
                 setDesktopProfileOpen(false);
@@ -689,6 +827,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               type="button"
               onClick={() => {
                 setAnnouncementOpen(false);
+                setDesktopPlanOpen(false);
                 setDesktopHomeOpen(false);
                 setDesktopDashboardOpen(false);
                 setDesktopProfileOpen(false);
@@ -782,6 +921,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               type="button"
               onClick={() => {
                 setAnnouncementOpen(false);
+                setDesktopPlanOpen(false);
                 setDesktopHomeOpen(false);
                 setDesktopSupportOpen(false);
                 setDesktopProfileOpen(false);
@@ -824,6 +964,12 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                       className="h-2 w-2 rounded-full bg-[#E25303] dark:bg-[#E47735]"
                     />
                   )}
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 opacity-70 transition-transform duration-200 ${
+                      desktopDashboardOpen ? 'rotate-180 opacity-100' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
                 </>
               )}
             </button>
@@ -887,42 +1033,120 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             {isDark ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setMobileOpen(false);
-              setAnnouncementOpen(false);
-              setDesktopHomeOpen(false);
-              setDesktopDashboardOpen(false);
-              setDesktopSupportOpen(false);
-              setDesktopProfileOpen(false);
-              openMaplePlusModal();
-            }}
-            aria-label={isMaplePlusSubscriber ? 'Maple+ Subscription' : 'Subscribe to Maple+'}
-            title={isMaplePlusSubscriber ? 'Manage Maple+ Subscription' : 'Unlock perks with Maple+'}
-            className={`maple-subscribe-btn ml-1 inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border font-bold transition-all duration-200 hover:-translate-y-px active:translate-y-0 ${
-              isScrolled ? 'h-8 px-3 text-xs' : 'h-9 px-3.5 text-[12.5px]'
-            } ${
-              isMaplePlusSubscriber
-                ? 'border-[#C88A04]/70 bg-gradient-to-r from-[#FFFDF5] via-[#FFF0C2] to-[#FFD87A] text-[#5E3A00] shadow-[0_6px_20px_rgba(217,145,10,0.28),inset_0_1px_0_rgba(255,255,255,0.92)] hover:shadow-[0_10px_26px_rgba(217,145,10,0.42)] dark:border-[#F6C860]/75 dark:from-[#FFF4D1] dark:via-[#FDE19A] dark:to-[#F3C454] dark:text-[#4A2B00] dark:shadow-[0_6px_24px_rgba(245,190,60,0.34),inset_0_1px_0_rgba(255,255,255,0.85)]'
-                : 'border-[#C88A04]/55 bg-gradient-to-r from-[#FFFBF0] via-[#FFF0C6] to-[#FFDF91] text-[#6A4000] shadow-[0_6px_22px_rgba(217,145,10,0.24),inset_0_1px_0_rgba(255,255,255,0.92)] hover:border-[#B87B00]/80 hover:shadow-[0_10px_28px_rgba(217,145,10,0.42),inset_0_1px_0_rgba(255,255,255,0.96)] dark:border-[#F5C557]/70 dark:from-[#FFF2C9] dark:via-[#FDE094] dark:to-[#F2C150] dark:text-[#4A2B00] dark:shadow-[0_6px_24px_rgba(245,190,60,0.32),inset_0_1px_0_rgba(255,255,255,0.82)] dark:hover:shadow-[0_10px_32px_rgba(245,190,60,0.48)]'
-            }`}
-          >
-            <span className="relative z-[2] inline-flex items-center gap-1.5">
-              <MaplePlusBadge
-                sizeClassName={isScrolled ? 'h-4 w-4' : 'h-[18px] w-[18px]'}
-              />
-              <span className="tracking-[-0.01em]">
-                {isMaplePlusSubscriber ? 'Maple+' : 'Subscribe'}
-              </span>
-            </span>
-          </button>
+          <div ref={desktopPlanRef} className="relative ml-1 shrink-0">
+            {roleBadge && rolePillAppearance ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  setAnnouncementOpen(false);
+                  setDesktopHomeOpen(false);
+                  setDesktopDashboardOpen(false);
+                  setDesktopSupportOpen(false);
+                  setDesktopProfileOpen(false);
+                  if (isMaplePlusSubscriber) {
+                    setDesktopPlanOpen((prev) => !prev);
+                  } else {
+                    openMaplePlusModal();
+                  }
+                }}
+                aria-expanded={isMaplePlusSubscriber ? desktopPlanOpen : undefined}
+                aria-haspopup={isMaplePlusSubscriber ? 'menu' : undefined}
+                aria-label={`${roleBadge.label}${isMaplePlusSubscriber ? ' — Maple+ subscription options' : ' — view Maple+ perks'}`}
+                title={`${roleBadge.label}${isMaplePlusSubscriber ? ' · Manage Maple+ plan' : ''}`}
+                style={rolePillAppearance.style}
+                className={`maple-subscribe-btn inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border font-bold tracking-[-0.01em] transition-all duration-200 hover:-translate-y-px hover:brightness-110 active:translate-y-0 ${
+                  isScrolled ? 'h-8 px-3 text-xs' : 'h-9 px-4 text-[13px]'
+                }`}
+              >
+                <span className="relative z-[2] inline-flex items-center gap-1.5">
+                  <img
+                    src={siteConfig.assets.logoMark}
+                    alt=""
+                    aria-hidden="true"
+                    draggable={false}
+                    className={`block shrink-0 scale-[1.48] object-contain select-none ${
+                      isScrolled ? 'h-4 w-4' : 'h-[18px] w-[18px]'
+                    } ${rolePillAppearance.isLight ? 'brightness-0' : 'brightness-0 invert'}`}
+                  />
+                  <span>{roleBadge.label}</span>
+                </span>
+              </button>
+            ) : isMaplePlusSubscriber ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  setAnnouncementOpen(false);
+                  setDesktopHomeOpen(false);
+                  setDesktopDashboardOpen(false);
+                  setDesktopSupportOpen(false);
+                  setDesktopProfileOpen(false);
+                  setDesktopPlanOpen((prev) => !prev);
+                }}
+                aria-expanded={desktopPlanOpen}
+                aria-haspopup="menu"
+                aria-label="Maple+ Subscription"
+                title="Manage Maple+ Subscription"
+                className={`maple-subscribe-btn inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#C88A04]/70 bg-gradient-to-r from-[#FFFDF5] via-[#FFF0C2] to-[#FFD87A] font-bold text-[#5E3A00] shadow-[0_6px_20px_rgba(217,145,10,0.28),inset_0_1px_0_rgba(255,255,255,0.92)] transition-all duration-200 hover:-translate-y-px hover:shadow-[0_10px_26px_rgba(217,145,10,0.42)] active:translate-y-0 dark:border-[#F6C860]/75 dark:from-[#FFF4D1] dark:via-[#FDE19A] dark:to-[#F3C454] dark:text-[#4A2B00] dark:shadow-[0_6px_24px_rgba(245,190,60,0.34),inset_0_1px_0_rgba(255,255,255,0.85)] ${
+                  isScrolled ? 'h-8 px-3 text-xs' : 'h-9 px-3.5 text-[12.5px]'
+                }`}
+              >
+                <span className="relative z-[2] inline-flex items-center gap-1.5">
+                  <MaplePlusBadge
+                    sizeClassName={isScrolled ? 'h-4 w-4' : 'h-[18px] w-[18px]'}
+                  />
+                  <span className="tracking-[-0.01em]">Maple+</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 opacity-80 transition-transform duration-200 ${
+                      desktopPlanOpen ? 'rotate-180 opacity-100' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  setAnnouncementOpen(false);
+                  setDesktopPlanOpen(false);
+                  setDesktopHomeOpen(false);
+                  setDesktopDashboardOpen(false);
+                  setDesktopSupportOpen(false);
+                  setDesktopProfileOpen(false);
+                  openMaplePlusModal();
+                }}
+                aria-label="Subscribe to Maple+"
+                title="Unlock perks with Maple+"
+                className={`maple-subscribe-btn inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#C88A04]/55 bg-gradient-to-r from-[#FFFBF0] via-[#FFF0C6] to-[#FFDF91] font-bold text-[#6A4000] shadow-[0_6px_22px_rgba(217,145,10,0.24),inset_0_1px_0_rgba(255,255,255,0.92)] transition-all duration-200 hover:-translate-y-px hover:border-[#B87B00]/80 hover:shadow-[0_10px_28px_rgba(217,145,10,0.42),inset_0_1px_0_rgba(255,255,255,0.96)] active:translate-y-0 dark:border-[#F5C557]/70 dark:from-[#FFF2C9] dark:via-[#FDE094] dark:to-[#F2C150] dark:text-[#4A2B00] dark:shadow-[0_6px_24px_rgba(245,190,60,0.32),inset_0_1px_0_rgba(255,255,255,0.82)] dark:hover:shadow-[0_10px_32px_rgba(245,190,60,0.48)] ${
+                  isScrolled ? 'h-8 px-3 text-xs' : 'h-9 px-3.5 text-[12.5px]'
+                }`}
+              >
+                <span className="relative z-[2] inline-flex items-center gap-1.5">
+                  <MaplePlusBadge
+                    sizeClassName={isScrolled ? 'h-4 w-4' : 'h-[18px] w-[18px]'}
+                  />
+                  <span className="tracking-[-0.01em]">Subscribe</span>
+                </span>
+              </button>
+            )}
 
-          <div ref={desktopProfileRef} className="relative ml-0.5">
+            {desktopPlanOpen && isMaplePlusSubscriber && (
+              <MaplePlusMenuPopover
+                anchorRef={desktopPlanRef}
+                onClose={() => setDesktopPlanOpen(false)}
+              />
+            )}
+          </div>
+
+          <div ref={desktopProfileRef} className="relative ml-1">
             <button
               type="button"
               onClick={() => {
                 setAnnouncementOpen(false);
+                setDesktopPlanOpen(false);
                 setDesktopHomeOpen(false);
                 setDesktopDashboardOpen(false);
                 setDesktopSupportOpen(false);
@@ -936,20 +1160,20 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                   ? `${displayUsername} · ${account.shardsBalance.toLocaleString()} Maple Shards`
                   : 'Account menu'
               }
-              className={`relative inline-flex shrink-0 items-center justify-center rounded-full bg-transparent transition-colors ${
+              className={`relative inline-flex shrink-0 items-center justify-center rounded-full transition-colors ${
                 isScrolled
-                  ? `h-8 gap-1.5 px-2 text-xs font-semibold ${
+                  ? `h-8 gap-2 pr-3 pl-1.5 text-xs font-semibold ${
                       desktopProfileOpen || route.page === 'account'
-                        ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-white/[0.12] dark:text-white'
-                        : 'text-slate-900 hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-white dark:hover:bg-white/[0.09]'
+                        ? 'bg-slate-900/12 text-slate-950 dark:bg-white/[0.2] dark:text-white'
+                        : 'bg-slate-900/[0.06] text-slate-900 hover:bg-slate-900/[0.11] dark:bg-white/[0.12] dark:text-white dark:hover:bg-white/[0.18]'
                     }`
                   : account
-                    ? `h-9 gap-2 px-2.5 text-xs font-semibold ${
+                    ? `h-9 gap-2.5 pr-3.5 pl-1.5 text-xs font-semibold ${
                         desktopProfileOpen || route.page === 'account'
-                          ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-white/[0.12] dark:text-white'
-                          : 'text-slate-900 hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-white dark:hover:bg-white/[0.09]'
+                          ? 'bg-slate-900/12 text-slate-950 dark:bg-white/[0.2] dark:text-white'
+                          : 'bg-slate-900/[0.06] text-slate-900 hover:bg-slate-900/[0.11] dark:bg-white/[0.12] dark:text-white dark:hover:bg-white/[0.18]'
                       }`
-                    : `h-9 w-9 ${
+                    : `h-9 w-9 bg-transparent ${
                         desktopProfileOpen || route.page === 'account'
                           ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-white/[0.12] dark:text-white'
                           : 'text-slate-700 hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white'
@@ -961,20 +1185,12 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                   <AccountAvatar
                     account={account}
                     sizeClassName="h-5 w-5"
-                    roundedClassName="rounded-full"
+                    roundedClassName="rounded-md"
                     textSizeClassName="text-[10px]"
                     className={
                       account ? '' : 'bg-slate-900/10 text-slate-700 dark:bg-white/14 dark:text-white'
                     }
                     showOnlineDot={Boolean(account)}
-                  />
-                  <MapleAccountIcon
-                    isMaplePlus={isMaplePlusSubscriber}
-                    primaryRoleId={account?.primaryRole?.id}
-                    iconColorHex={account?.mapleIcon?.colorHex}
-                    iconAssetPath={account?.mapleIcon?.iconAssetPath}
-                    source={account?.mapleIcon?.source}
-                    sizeClassName="h-[22px] w-[22px]"
                   />
                   <span className="max-w-[96px] truncate whitespace-nowrap">
                     {displayUsername ?? 'Account'}
@@ -991,14 +1207,6 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                     roundedClassName="rounded-md"
                     textSizeClassName="text-xs"
                     showOnlineDot
-                  />
-                  <MapleAccountIcon
-                    isMaplePlus={isMaplePlusSubscriber}
-                    primaryRoleId={account.primaryRole?.id}
-                    iconColorHex={account.mapleIcon?.colorHex}
-                    iconAssetPath={account.mapleIcon?.iconAssetPath}
-                    source={account.mapleIcon?.source}
-                    sizeClassName="h-[22px] w-[22px]"
                   />
                   <span className="max-w-[96px] truncate whitespace-nowrap">
                     {displayUsername}
@@ -1072,23 +1280,13 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               }`}
             >
               {account ? (
-                <>
-                  <AccountAvatar
-                    account={account}
-                    sizeClassName="h-6 w-6"
-                    roundedClassName="rounded-full"
-                    textSizeClassName="text-[10px]"
-                    showOnlineDot
-                  />
-                  <MapleAccountIcon
-                    isMaplePlus={isMaplePlusSubscriber}
-                    primaryRoleId={account.primaryRole?.id}
-                    iconColorHex={account.mapleIcon?.colorHex}
-                    iconAssetPath={account.mapleIcon?.iconAssetPath}
-                    source={account.mapleIcon?.source}
-                    sizeClassName="h-5 w-5"
-                  />
-                </>
+                <AccountAvatar
+                  account={account}
+                  sizeClassName="h-6 w-6"
+                  roundedClassName="rounded-full"
+                  textSizeClassName="text-[10px]"
+                  showOnlineDot
+                />
               ) : (
                 <User className="h-[18px] w-[18px]" />
               )}
@@ -1372,9 +1570,15 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                 {pendingTradeCount > 0 && (
                   <span
                     aria-label={`${pendingTradeCount} pending incoming ${pendingTradeCount === 1 ? 'trade' : 'trades'}`}
-                    className="ml-auto h-2.5 w-2.5 rounded-full bg-[#E25303] dark:bg-[#E47735]"
+                    className="h-2 w-2 rounded-full bg-[#E25303] dark:bg-[#E47735]"
                   />
                 )}
+                <ChevronDown
+                  className={`ml-auto h-4 w-4 text-slate-400 transition-transform duration-200 dark:text-[#A5A09B] ${
+                    mobileDashboardExpanded ? 'rotate-180 text-[#E25303] dark:text-[#F09A5A]' : ''
+                  }`}
+                  aria-hidden="true"
+                />
               </button>
 
               {mobileDashboardExpanded && (
@@ -1417,23 +1621,13 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                 className="flex min-w-0 flex-1 items-center justify-center gap-2.5 text-left"
               >
                 {account ? (
-                  <>
-                    <AccountAvatar
-                      account={account}
-                      sizeClassName="h-7 w-7"
-                      roundedClassName="rounded-md"
-                      textSizeClassName="text-xs"
-                      showOnlineDot
-                    />
-                    <MapleAccountIcon
-                      isMaplePlus={isMaplePlusSubscriber}
-                      primaryRoleId={account.primaryRole?.id}
-                      iconColorHex={account.mapleIcon?.colorHex}
-                      iconAssetPath={account.mapleIcon?.iconAssetPath}
-                      source={account.mapleIcon?.source}
-                      sizeClassName="h-[22px] w-[22px]"
-                    />
-                  </>
+                  <AccountAvatar
+                    account={account}
+                    sizeClassName="h-7 w-7"
+                    roundedClassName="rounded-md"
+                    textSizeClassName="text-xs"
+                    showOnlineDot
+                  />
                 ) : (
                   <User className="h-5 w-5 shrink-0" aria-hidden="true" />
                 )}
