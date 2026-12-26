@@ -6,7 +6,6 @@ import {fetchCirrusGitHubData} from '../lib/github';
 import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
 import {CirrusModMenu} from './CirrusModMenu';
 import {DownloadMenuPopover} from './DownloadMenuPopover';
-import {HomepageSectionsNav} from './HomepageSectionsNav';
 import {WindowsIcon} from './Icons';
 import {Reveal} from './Reveal';
 
@@ -111,12 +110,6 @@ export function Hero({onExternalAction}: HeroProps) {
             </p>
           </div>
         </Reveal>
-
-        <div className="mx-auto mt-8 max-w-2xl lg:hidden">
-          <Reveal delay={0.08}>
-            <HomepageSectionsNav variant="grid" />
-          </Reveal>
-        </div>
 
         <Reveal delay={0.12} className="relative mt-10 sm:mt-12 lg:mt-14">
           <div

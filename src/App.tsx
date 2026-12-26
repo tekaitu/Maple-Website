@@ -250,6 +250,9 @@ function PlatformShell() {
           navItems={storeNavItems}
           isDark={isDark}
           onToggleTheme={handleToggleTheme}
+          onExternalAction={setActiveModalLink}
+          activeModalLink={activeModalLink}
+          onCloseModalLink={() => setActiveModalLink(null)}
         >
           {activeStorePage === 'shards' ? (
             <ShardsPage />
@@ -300,7 +303,13 @@ function PlatformShell() {
   if (isSupportSurface) {
     return (
       <MotionConfig reducedMotion={settings.reducedMotion ? 'always' : 'user'}>
-        <SupportShell isDark={isDark} onToggleTheme={handleToggleTheme}>
+        <SupportShell
+          isDark={isDark}
+          onToggleTheme={handleToggleTheme}
+          onExternalAction={setActiveModalLink}
+          activeModalLink={activeModalLink}
+          onCloseModalLink={() => setActiveModalLink(null)}
+        >
           {route.page === 'account' ? (
             <AccountPage />
           ) : route.supportBlocked === 'not_found' ? (
