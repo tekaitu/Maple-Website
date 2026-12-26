@@ -25,6 +25,8 @@ import {
   type MapleIconPresentationDto,
   type PlayerSecondaryRoleDto,
 } from './rolesRepo.ts';
+import {findLinkedTeamMemberRowForUser} from './teamRepo.ts';
+import {getTeamRoleSpec} from '../../shared/teamRoster.ts';
 
 export type MapleUserRole = 'player' | 'moderator' | 'staff' | 'admin';
 export type MapleAccountStatus = 'active' | 'suspended' | 'banned';
@@ -119,6 +121,12 @@ export interface AccountView {
   pendingShardsBalance: number;
   primaryRole: IdentityRoleDto | null;
   secondaryRoles: PlayerSecondaryRoleDto[];
+  teamRole: {
+    key: string;
+    label: string;
+    colorHex: string;
+    title: string | null;
+  } | null;
   mapleIcon: MapleIconPresentationDto | null;
   badges: PlayerBadgeDto[];
   equippedBadge: PlayerBadgeDto | null;
@@ -531,18 +539,30 @@ export async function getAccountViewByUserId(
   const completedFlag =
     toBool(user.maple_account_completed) || hasEmailAuth || isStaffRole(resolvedRole);
 
-  const [identityPresentation, badges] = verifiedMcUuid
-    ? await Promise.all([
-        resolvePlayerIdentityPresentation(exec, verifiedMcUuid, {
+  const [identityPresentation, badges, teamMemberRow] = await Promise.all([
+    verifiedMcUuid
+      ? resolvePlayerIdentityPresentation(exec, verifiedMcUuid, {
           linkedAdminRole: resolvedRole,
           maplePlusActive,
-        }).catch(() => null),
-        resolveBadgesForMinecraftUuid(exec, verifiedMcUuid, {
+        }).catch(() => null)
+      : Promise.resolve(null),
+    verifiedMcUuid
+      ? resolveBadgesForMinecraftUuid(exec, verifiedMcUuid, {
           linkedRole: resolvedRole,
           maplePlusActive,
-        }).catch(() => [] as PlayerBadgeDto[]),
-      ])
-    : [null, [] as PlayerBadgeDto[]];
+        }).catch(() => [] as PlayerBadgeDto[])
+      : Promise.resolve([] as PlayerBadgeDto[]),
+    findLinkedTeamMemberRowForUser(exec, userId).catch(() => null),
+  ]);
+  const teamRoleSpec = teamMemberRow ? getTeamRoleSpec(teamMemberRow.role_key) : null;
+  const teamRole = teamRoleSpec
+    ? {
+        key: teamRoleSpec.key,
+        label: teamRoleSpec.label,
+        colorHex: teamRoleSpec.colorHex,
+        title: teamMemberRow?.title?.trim() || null,
+      }
+    : null;
   const equippedBadge = badges.find((b) => b.equipped) ?? null;
 
   return {
@@ -598,6 +618,7 @@ export async function getAccountViewByUserId(
     pendingShardsBalance: mcEnt ? Number(mcEnt.pending_shards_balance ?? 0) : 0,
     primaryRole: identityPresentation?.primaryRole ?? null,
     secondaryRoles: identityPresentation?.secondaryRoles ?? [],
+    teamRole,
     mapleIcon: identityPresentation?.mapleIcon ?? null,
     badges,
     equippedBadge,

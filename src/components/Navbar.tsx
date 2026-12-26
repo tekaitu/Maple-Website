@@ -134,6 +134,14 @@ function resolveNavbarRoleBadge(
 ): {label: string; colorHex: string} | null {
   if (!account) return null;
 
+  if (account.teamRole?.label) {
+    const rawColor = account.teamRole.colorHex?.trim() || '#EF4444';
+    return {
+      label: account.teamRole.label,
+      colorHex: parseHexRgb(rawColor) ? rawColor : '#EF4444',
+    };
+  }
+
   const primary = account.primaryRole;
   const primaryId = primary?.id?.trim().toLowerCase() ?? '';
   const primarySlug = primary?.slug?.trim().toLowerCase() ?? '';
@@ -151,6 +159,24 @@ function resolveNavbarRoleBadge(
     const rawColor = primary.iconColorHex?.trim() || fallbackSpec;
     return {
       label: primary.name,
+      colorHex: parseHexRgb(rawColor) ? rawColor : fallbackSpec,
+    };
+  }
+
+  const secondary = account.secondaryRoles?.find((sr) => {
+    const id = (sr.roleId || sr.id || '').trim().toLowerCase();
+    const slug = (sr.slug || '').trim().toLowerCase();
+    return Boolean(sr.name) && !REGULAR_ROLE_IDS.has(id) && !REGULAR_ROLE_IDS.has(slug);
+  });
+  if (secondary) {
+    const secId = (secondary.roleId || secondary.id || '').trim().toLowerCase();
+    const fallbackSpec =
+      secId in MAPLE_ICON_SPECS
+        ? MAPLE_ICON_SPECS[secId as OfficialMapleRoleIconKey].colorHex
+        : '#E25303';
+    const rawColor = secondary.iconColorHex?.trim() || fallbackSpec;
+    return {
+      label: secondary.name,
       colorHex: parseHexRgb(rawColor) ? rawColor : fallbackSpec,
     };
   }

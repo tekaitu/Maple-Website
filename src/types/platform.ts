@@ -258,6 +258,12 @@ export interface MapleAccount {
   pendingShardsBalance: number;
   primaryRole?: IdentityRoleDto | null;
   secondaryRoles?: PlayerSecondaryRoleDto[];
+  teamRole?: {
+    key: string;
+    label: string;
+    colorHex: string;
+    title?: string | null;
+  } | null;
   mapleIcon?: MapleIconPresentationDto | null;
   badges?: PlayerBadgeDto[];
   equippedBadge?: PlayerBadgeDto | null;
