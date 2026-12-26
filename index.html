@@ -79,7 +79,13 @@
     />
     <script>
       try {
-        var savedTheme = window.localStorage.getItem('maple_theme_v1');
+        var savedTheme = null;
+        var match = document.cookie.match(/(?:^|;\s*)maple_theme_v1=(dark|light)(?:;|$)/);
+        if (match) {
+          savedTheme = match[1];
+        } else {
+          savedTheme = window.localStorage.getItem('maple_theme_v1');
+        }
         if (savedTheme === 'dark') {
           document.documentElement.classList.add('dark');
         } else if (savedTheme === 'light') {

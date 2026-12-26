@@ -21,6 +21,7 @@ export interface MinecraftSkinData {
 export interface MinecraftCharacterRig {
   root: THREE.Group;
   bodyPivot: THREE.Group;
+  upperBodyPivot: THREE.Group;
   headPivot: THREE.Group;
   rightArmPivot: THREE.Group;
   leftArmPivot: THREE.Group;
@@ -857,6 +858,11 @@ export function createMinecraftCharacterRig(
   root.position.y = PLINTH_TOP_Y + 0.008;
   root.add(bodyPivot);
 
+  // Waist/hip pivot at y = 12 * px lets upper body bend, bow, and twist independently of planted legs.
+  const upperBodyPivot = new THREE.Group();
+  upperBodyPivot.position.set(0, 12 * SKIN_PIXEL_SCALE, 0);
+  bodyPivot.add(upperBodyPivot);
+
   const headPivot = new THREE.Group();
   const rightArmPivot = new THREE.Group();
   const leftArmPivot = new THREE.Group();
@@ -867,7 +873,8 @@ export function createMinecraftCharacterRig(
   let attachedCosmeticSlot: CosmeticAttachmentSlot = 'none';
   let attachedCosmeticObject: THREE.Object3D | null = null;
 
-  bodyPivot.add(headPivot, rightArmPivot, leftArmPivot, rightLegPivot, leftLegPivot, capePivot);
+  upperBodyPivot.add(headPivot, rightArmPivot, leftArmPivot, capePivot);
+  bodyPivot.add(rightLegPivot, leftLegPivot);
 
   let skinDisposables: Array<{dispose: () => void}> = [];
   let capeTex: THREE.CanvasTexture | null = null;
@@ -904,8 +911,9 @@ export function createMinecraftCharacterRig(
     const px = SKIN_PIXEL_SCALE;
     // Seat the cape flush against the torso back (-2.0px) or just outside the
     // extruded jacket back layer (-2.38px) so there is neither a floating gap nor clipping.
+    // Local Y is relative to upperBodyPivot at y = 12 * px (11.8 + 12 = 23.8 * px).
     const zOffset = hasBackJacketOverlay ? -2.42 * px : -2.06 * px;
-    capePivot.position.set(0, 23.8 * px, zOffset);
+    capePivot.position.set(0, 11.8 * px, zOffset);
   };
 
   const reattachCosmeticPivot = () => {
@@ -920,20 +928,20 @@ export function createMinecraftCharacterRig(
         headPivot.add(cosmeticPivot);
         break;
       case 'back':
-        cosmeticPivot.position.set(0, 18.5 * px, zBack);
-        bodyPivot.add(cosmeticPivot);
+        cosmeticPivot.position.set(0, 6.5 * px, zBack);
+        upperBodyPivot.add(cosmeticPivot);
         break;
       case 'nametag':
         cosmeticPivot.position.set(0, 10.6 * px, 0);
         headPivot.add(cosmeticPivot);
         break;
       case 'pet':
-        cosmeticPivot.position.set(11.5 * px, 22 * px, 1 * px);
-        bodyPivot.add(cosmeticPivot);
+        cosmeticPivot.position.set(11.5 * px, 10 * px, 1 * px);
+        upperBodyPivot.add(cosmeticPivot);
         break;
       default:
-        cosmeticPivot.position.set(13 * px, 14 * px, 0);
-        bodyPivot.add(cosmeticPivot);
+        cosmeticPivot.position.set(13 * px, 2 * px, 0);
+        upperBodyPivot.add(cosmeticPivot);
         break;
     }
   };
@@ -1065,19 +1073,17 @@ export function createMinecraftCharacterRig(
     clearGroup(rightLegPivot);
     clearGroup(leftLegPivot);
 
-    // Also remove any static torso meshes directly on bodyPivot (keep the persistent pivot groups)
-    const keepSet = new Set<THREE.Object3D>([
+    // Remove static torso meshes directly on upperBodyPivot (keep persistent pivot groups)
+    const keepUpperSet = new Set<THREE.Object3D>([
       headPivot,
       rightArmPivot,
       leftArmPivot,
-      rightLegPivot,
-      leftLegPivot,
       capePivot,
       cosmeticPivot,
     ]);
-    for (let i = bodyPivot.children.length - 1; i >= 0; i--) {
-      if (!keepSet.has(bodyPivot.children[i])) {
-        bodyPivot.remove(bodyPivot.children[i]);
+    for (let i = upperBodyPivot.children.length - 1; i >= 0; i--) {
+      if (!keepUpperSet.has(upperBodyPivot.children[i])) {
+        upperBodyPivot.remove(upperBodyPivot.children[i]);
       }
     }
 
@@ -1157,8 +1163,8 @@ export function createMinecraftCharacterRig(
     }
     skinDisposables.push(baseMat);
 
-    // 1. Head (8x8x8) pivoted at neck y = 24px
-    headPivot.position.set(0, 24 * px, 0);
+    // 1. Head (8x8x8) pivoted at neck y = 12px relative to upperBodyPivot (world 24px)
+    headPivot.position.set(0, 12 * px, 0);
     const headGeo = new THREE.BoxGeometry(8 * px, 8 * px, 8 * px);
     setBoxUVs(headGeo, makeSkinBoxSpec(0, 0, 8, 8, 8));
     const headMesh = new THREE.Mesh(headGeo, baseMat);
@@ -1186,14 +1192,14 @@ export function createMinecraftCharacterRig(
       headPivot.add(hatMesh);
     }
 
-    // 2. Torso (8x12x4) centered at y = 18px
+    // 2. Torso (8x12x4) centered at y = 6px relative to upperBodyPivot (world 18px)
     const torsoGeo = new THREE.BoxGeometry(8 * px, 12 * px, 4 * px);
     setBoxUVs(torsoGeo, makeSkinBoxSpec(16, 16, 8, 12, 4));
     const torsoMesh = new THREE.Mesh(torsoGeo, baseMat);
-    torsoMesh.position.y = 18 * px;
+    torsoMesh.position.y = 6 * px;
     torsoMesh.castShadow = meshCastShadow;
     torsoMesh.receiveShadow = meshReceiveShadow;
-    bodyPivot.add(torsoMesh);
+    upperBodyPivot.add(torsoMesh);
     skinDisposables.push(torsoGeo);
 
     const jacketMesh = createExtrudedOverlayMesh(
@@ -1210,13 +1216,13 @@ export function createMinecraftCharacterRig(
       meshReceiveShadow,
     );
     if (jacketMesh) {
-      jacketMesh.position.y = 18 * px;
-      bodyPivot.add(jacketMesh);
+      jacketMesh.position.y = 6 * px;
+      upperBodyPivot.add(jacketMesh);
     }
 
     // 3. Right Arm (-X side in character space = screen-left when facing +Z)
     const armOffsetX = (4 + armW / 2) * px;
-    rightArmPivot.position.set(-armOffsetX, 22 * px, 0);
+    rightArmPivot.position.set(-armOffsetX, 10 * px, 0);
     const rArmGeo = new THREE.BoxGeometry(armW * px, 12 * px, 4 * px);
     setBoxUVs(rArmGeo, makeSkinBoxSpec(40, 16, armW, 12, 4));
     const rArmMesh = new THREE.Mesh(rArmGeo, baseMat);
@@ -1245,7 +1251,7 @@ export function createMinecraftCharacterRig(
     }
 
     // 4. Left Arm (+X side)
-    leftArmPivot.position.set(armOffsetX, 22 * px, 0);
+    leftArmPivot.position.set(armOffsetX, 10 * px, 0);
     const lArmGeo = new THREE.BoxGeometry(armW * px, 12 * px, 4 * px);
     setBoxUVs(lArmGeo, makeSkinBoxSpec(32, 48, armW, 12, 4));
     const lArmMesh = new THREE.Mesh(lArmGeo, baseMat);
@@ -1376,6 +1382,7 @@ export function createMinecraftCharacterRig(
   return {
     root,
     bodyPivot,
+    upperBodyPivot,
     headPivot,
     rightArmPivot,
     leftArmPivot,

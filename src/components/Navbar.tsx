@@ -3,9 +3,14 @@ import {
   Bug,
   ExternalLink,
   Home,
+  LayoutGrid,
   LifeBuoy,
+  Lightbulb,
   Menu,
   Moon,
+  MoreHorizontal,
+  Plus,
+  Search,
   ShoppingBag,
   Sun,
   User,
@@ -13,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  FormEvent,
   MouseEvent as ReactMouseEvent,
   useEffect,
   useRef,
@@ -22,6 +28,7 @@ import {ExternalLinkType, siteConfig} from '../config/site';
 import {usePlatform} from '../context/PlatformContext';
 import {
   getMainSiteAbsoluteUrl,
+  getPanelAbsoluteUrl,
   getStoreAbsoluteUrl,
   getSupportAbsoluteUrl,
 } from '../lib/surface';
@@ -32,6 +39,7 @@ import {AccountAvatar} from './AccountAvatar';
 import {MapleLogo} from './CirrusLogo';
 import {EquippedBadgeEmblem, MapleAccountIcon, MaplePlusBadge} from './MaplePlusBadge';
 import {MapleShardIcon} from './MapleShardIcon';
+import {ProfileMenuPopover} from './ProfileMenuPopover';
 
 interface NavbarProps {
   onExternalAction: (type: ExternalLinkType) => void;
@@ -39,22 +47,47 @@ interface NavbarProps {
   onToggleTheme: () => void;
 }
 
+interface PlayerLookupResult {
+  username: string;
+  uuid?: string;
+  primaryRole?: {name?: string; colorHex?: string} | null;
+}
+
 const REBRAND_ANNOUNCEMENT_EXPIRES_AT = Date.parse('2026-11-29T23:59:59-08:00');
 const BETA_ANNOUNCEMENT_EXPIRES_AT = Date.parse('2026-12-26T23:59:59-08:00');
 
 export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleTheme}: NavbarProps) {
-  const {route, navigate, account, openMaplePlusModal} = usePlatform();
+  const {route, navigate, account, supportAccess, openMaplePlusModal} = usePlatform();
   const isMaplePlusSubscriber = Boolean(account?.maplePlus || account?.maplePlusActive);
+  const isStaff =
+    (account !== null &&
+      (account.role === 'admin' || account.role === 'staff' || account.role === 'moderator')) ||
+    supportAccess.isAdminPanelEligible;
   const displayUsername = account
     ? account.linkedMinecraft?.currentUsername ??
       account.linkedDiscord?.globalName ??
       account.handle
     : null;
+
   const [mobileOpen, setMobileOpen] = useState(false);
   const [announcementOpen, setAnnouncementOpen] = useState(false);
+  const [desktopProfileOpen, setDesktopProfileOpen] = useState(false);
+  const [mobileTopProfileOpen, setMobileTopProfileOpen] = useState(false);
+  const [mobileDrawerProfileOpen, setMobileDrawerProfileOpen] = useState(false);
   const [hasReadAnnouncement, setHasReadAnnouncement] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
-  const notificationRef = useRef<HTMLDivElement | null>(null);
+
+  const [playerQuery, setPlayerQuery] = useState('');
+  const [playerSearchState, setPlayerSearchState] = useState<{
+    loading: boolean;
+    error: string | null;
+    result: PlayerLookupResult | null;
+  }>({loading: false, error: null, result: null});
+
+  const headerContainerRef = useRef<HTMLDivElement | null>(null);
+  const desktopProfileRef = useRef<HTMLDivElement | null>(null);
+  const mobileTopProfileRef = useRef<HTMLDivElement | null>(null);
+  const mobileDrawerProfileRef = useRef<HTMLDivElement | null>(null);
 
   const nowMs = Date.now();
   const hasActiveRebrandAnnouncement = nowMs < REBRAND_ANNOUNCEMENT_EXPIRES_AT;
@@ -93,15 +126,12 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
     if (!announcementOpen) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setAnnouncementOpen(false);
-      }
+      if (event.key === 'Escape') setAnnouncementOpen(false);
     };
-
     const handlePointerDown = (event: MouseEvent) => {
       if (
-        notificationRef.current &&
-        !notificationRef.current.contains(event.target as Node)
+        headerContainerRef.current &&
+        !headerContainerRef.current.contains(event.target as Node)
       ) {
         setAnnouncementOpen(false);
       }
@@ -122,13 +152,89 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
   }, [announcementOpen]);
 
   useEffect(() => {
-    if (!mobileOpen) return;
+    if (!desktopProfileOpen) return;
+    announceOverlayOpen('navbar-profile-desktop');
+    const unsubOverlay = subscribeOverlayClose('navbar-profile-desktop', () => {
+      setDesktopProfileOpen(false);
+    });
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDesktopProfileOpen(false);
+    };
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        desktopProfileRef.current &&
+        !desktopProfileRef.current.contains(event.target as Node)
+      ) {
+        setDesktopProfileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      unsubOverlay();
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [desktopProfileOpen]);
+
+  useEffect(() => {
+    if (!mobileTopProfileOpen) return;
+    announceOverlayOpen('navbar-profile-mobile-top');
+    const unsubOverlay = subscribeOverlayClose('navbar-profile-mobile-top', () => {
+      setMobileTopProfileOpen(false);
+    });
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileTopProfileOpen(false);
+    };
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        mobileTopProfileRef.current &&
+        !mobileTopProfileRef.current.contains(event.target as Node)
+      ) {
+        setMobileTopProfileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      unsubOverlay();
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [mobileTopProfileOpen]);
+
+  useEffect(() => {
+    if (!mobileDrawerProfileOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileDrawerProfileOpen(false);
+    };
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        mobileDrawerProfileRef.current &&
+        !mobileDrawerProfileRef.current.contains(event.target as Node)
+      ) {
+        setMobileDrawerProfileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [mobileDrawerProfileOpen]);
+
+  useEffect(() => {
+    if (!mobileOpen) {
+      setMobileDrawerProfileOpen(false);
+      return;
+    }
     announceOverlayOpen('navbar-mobile');
     const unsubOverlay = subscribeOverlayClose('navbar-mobile', () => {
       setMobileOpen(false);
     });
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !mobileDrawerProfileOpen) {
         setMobileOpen(false);
       }
     };
@@ -137,7 +243,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
       unsubOverlay();
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [mobileOpen]);
+  }, [mobileOpen, mobileDrawerProfileOpen]);
 
   const handleRouteClick = (
     event: ReactMouseEvent<HTMLAnchorElement>,
@@ -146,6 +252,9 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
     event.preventDefault();
     setMobileOpen(false);
     setAnnouncementOpen(false);
+    setDesktopProfileOpen(false);
+    setMobileTopProfileOpen(false);
+    setMobileDrawerProfileOpen(false);
     navigate(targetRoute);
   };
 
@@ -154,11 +263,85 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
       const next = !prev;
       if (next) {
         setMobileOpen(false);
+        setDesktopProfileOpen(false);
+        setMobileTopProfileOpen(false);
         setHasReadAnnouncement(true);
       }
       return next;
     });
   };
+
+  const handlePlayerSearch = async (event: FormEvent) => {
+    event.preventDefault();
+    const cleaned = playerQuery.trim();
+    if (!cleaned) {
+      setPlayerSearchState({loading: false, error: null, result: null});
+      return;
+    }
+    setPlayerSearchState({loading: true, error: null, result: null});
+    try {
+      const res = await fetch(`/api/v1/players/${encodeURIComponent(cleaned)}/profile`, {
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        setPlayerSearchState({
+          loading: false,
+          error: 'Player not found.',
+          result: null,
+        });
+        return;
+      }
+      const data = (await res.json()) as {
+        profile?: {
+          username?: string;
+          minecraftUsername?: string;
+          uuid?: string;
+          minecraftUuid?: string;
+          primaryRole?: {name?: string; colorHex?: string} | null;
+        };
+        username?: string;
+        uuid?: string;
+      };
+      const profile = data.profile;
+      const username =
+        profile?.username ?? profile?.minecraftUsername ?? data.username ?? cleaned;
+      setPlayerSearchState({
+        loading: false,
+        error: null,
+        result: {
+          username,
+          uuid: profile?.uuid ?? profile?.minecraftUuid ?? data.uuid,
+          primaryRole: profile?.primaryRole ?? null,
+        },
+      });
+    } catch {
+      setPlayerSearchState({
+        loading: false,
+        error: 'Unable to search players right now.',
+        result: null,
+      });
+    }
+  };
+
+  const desktopLinkClass = (active: boolean) =>
+    isScrolled
+      ? `inline-flex h-8 w-8 items-center justify-center rounded-full ${
+          active
+            ? 'bg-[#E25303]/16 text-[#E25303] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]'
+            : 'text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.12] dark:hover:text-[#F09A5A]'
+        }`
+      : `whitespace-nowrap text-sm ${
+          active
+            ? 'font-semibold text-[#E25303] dark:text-[#F09A5A]'
+            : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:text-white'
+        }`;
+
+  const mobileNavRowClass = (active: boolean) =>
+    `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[15px] font-medium transition-colors ${
+      active
+        ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-[#E25303]/20 dark:text-[#F09A5A]'
+        : 'text-slate-900 hover:bg-white/75 hover:text-[#E25303] dark:text-[#E8E4DF] dark:hover:bg-white/[0.08] dark:hover:text-white'
+    }`;
 
   return (
     <header
@@ -169,7 +352,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
       }`}
     >
       <div
-        ref={notificationRef}
+        ref={headerContainerRef}
         className={`relative flex items-center justify-between transition-all duration-200 ${
           isScrolled
             ? 'h-12 gap-2 px-2 sm:gap-2.5 sm:px-2.5'
@@ -202,7 +385,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
           />
         )}
 
-        {/* Top selecting bar: full text at top, minimizes smoothly into compact glass dock icons on scroll */}
+        {/* Desktop top bar: all navigation options visible directly on PC (never in a mobile pop-out) */}
         <nav
           className={`hidden items-center lg:flex ${
             isScrolled ? 'gap-1' : 'gap-4 xl:gap-6'
@@ -215,26 +398,14 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             aria-current={route.page === 'home' ? 'page' : undefined}
             aria-label="Home"
             title="Home"
-            className={`group relative shrink-0 transition-colors duration-150 ${
-              isScrolled
-                ? `inline-flex h-8 w-8 items-center justify-center rounded-full ${
-                    route.page === 'home'
-                      ? 'bg-[#E25303]/16 text-[#E25303] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]'
-                      : 'text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.12] dark:hover:text-[#F09A5A]'
-                  }`
-                : `whitespace-nowrap text-sm ${
-                    route.page === 'home'
-                      ? 'font-semibold text-[#E25303] dark:text-[#F09A5A]'
-                      : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:text-white'
-                  }`
-            }`}
+            className={`group relative shrink-0 transition-colors duration-150 ${desktopLinkClass(route.page === 'home')}`}
           >
             {isScrolled ? (
               <>
                 <Home className="h-4 w-4" aria-hidden="true" />
                 <span
                   role="tooltip"
-                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
+                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
                 >
                   Home
                 </span>
@@ -249,18 +420,14 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             aria-label="Store"
             title="Store"
             {...teamMoodHoverProps('nav-store-desktop', 'money')}
-            className={`group relative shrink-0 transition-colors duration-150 ${
-              isScrolled
-                ? 'inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.12] dark:hover:text-[#F09A5A]'
-                : 'whitespace-nowrap text-sm font-medium text-slate-700 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:text-white'
-            }`}
+            className={`group relative shrink-0 transition-colors duration-150 ${desktopLinkClass(route.page === 'store')}`}
           >
             {isScrolled ? (
               <>
                 <ShoppingBag className="h-4 w-4" aria-hidden="true" />
                 <span
                   role="tooltip"
-                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
+                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
                 >
                   Store
                 </span>
@@ -275,26 +442,14 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             aria-current={route.page === 'support' ? 'page' : undefined}
             aria-label="Support"
             title="Support"
-            className={`group relative shrink-0 transition-colors duration-150 ${
-              isScrolled
-                ? `inline-flex h-8 w-8 items-center justify-center rounded-full ${
-                    route.page === 'support'
-                      ? 'bg-[#E25303]/16 text-[#E25303] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]'
-                      : 'text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.12] dark:hover:text-[#F09A5A]'
-                  }`
-                : `whitespace-nowrap text-sm ${
-                    route.page === 'support'
-                      ? 'font-semibold text-[#E25303] dark:text-[#F09A5A]'
-                      : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:text-white'
-                  }`
-            }`}
+            className={`group relative shrink-0 transition-colors duration-150 ${desktopLinkClass(route.page === 'support')}`}
           >
             {isScrolled ? (
               <>
                 <LifeBuoy className="h-4 w-4" aria-hidden="true" />
                 <span
                   role="tooltip"
-                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
+                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
                 >
                   Support
                 </span>
@@ -305,31 +460,40 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
           </a>
 
           <a
+            href={getSupportAbsoluteUrl('/requests/new')}
+            aria-label="Feedback"
+            title="Feedback"
+            className={`group relative shrink-0 transition-colors duration-150 ${desktopLinkClass(route.page === 'uninstall_feedback')}`}
+          >
+            {isScrolled ? (
+              <>
+                <Lightbulb className="h-4 w-4" aria-hidden="true" />
+                <span
+                  role="tooltip"
+                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
+                >
+                  Feedback
+                </span>
+              </>
+            ) : (
+              <span>Feedback</span>
+            )}
+          </a>
+
+          <a
             href={getMainSiteAbsoluteUrl('/team')}
             onClick={(event) => handleRouteClick(event, 'team')}
             aria-current={route.page === 'team' ? 'page' : undefined}
             aria-label="Team"
             title="Team"
-            className={`group relative shrink-0 transition-colors duration-150 ${
-              isScrolled
-                ? `inline-flex h-8 w-8 items-center justify-center rounded-full ${
-                    route.page === 'team'
-                      ? 'bg-[#E25303]/16 text-[#E25303] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]'
-                      : 'text-slate-700 hover:bg-white/65 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.12] dark:hover:text-[#F09A5A]'
-                  }`
-                : `whitespace-nowrap text-sm ${
-                    route.page === 'team'
-                      ? 'font-semibold text-[#E25303] dark:text-[#F09A5A]'
-                      : 'font-medium text-slate-700 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:text-white'
-                  }`
-            }`}
+            className={`group relative shrink-0 transition-colors duration-150 ${desktopLinkClass(route.page === 'team')}`}
           >
             {isScrolled ? (
               <>
                 <Users className="h-4 w-4" aria-hidden="true" />
                 <span
                   role="tooltip"
-                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
+                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
                 >
                   Team
                 </span>
@@ -338,6 +502,30 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               <span>Team</span>
             )}
           </a>
+
+          {isStaff && (
+            <a
+              href={getPanelAbsoluteUrl('/')}
+              aria-current={route.page === 'staff' ? 'page' : undefined}
+              aria-label="Dashboard"
+              title="Dashboard"
+              className={`group relative shrink-0 transition-colors duration-150 ${desktopLinkClass(route.page === 'staff')}`}
+            >
+              {isScrolled ? (
+                <>
+                  <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+                  <span
+                    role="tooltip"
+                    className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
+                  >
+                    Dashboard
+                  </span>
+                </>
+              ) : (
+                <span>Dashboard</span>
+              )}
+            </a>
+          )}
         </nav>
 
         {isScrolled && (
@@ -347,7 +535,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
           />
         )}
 
-        {/* Side Utilities: Bell, Theme, Maple Leaf's, Maple+, and Account */}
+        {/* Desktop Side Utilities: Bell, Theme, Maple Leaf's, Maple+, and Profile Popover */}
         <div className="hidden items-center gap-1.5 lg:flex">
           <button
             type="button"
@@ -405,7 +593,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             <MapleShardIcon className="h-5 w-5" />
             <span
               role="tooltip"
-              className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-visible:visible group-focus-visible:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
+              className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
             >
               Maple Leaf&apos;s
             </span>
@@ -416,14 +604,13 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             onClick={() => {
               setMobileOpen(false);
               setAnnouncementOpen(false);
+              setDesktopProfileOpen(false);
               openMaplePlusModal();
             }}
             aria-label={isMaplePlusSubscriber ? 'Maple+ Subscription' : 'Subscribe to Maple+'}
             title={isMaplePlusSubscriber ? 'Manage Maple+ Subscription' : 'Subscribe to Maple+'}
             className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border font-bold transition-all ${
-              isScrolled
-                ? 'h-8 px-2.5 text-xs'
-                : 'h-9 px-3 text-xs shadow-xs'
+              isScrolled ? 'h-8 px-2.5 text-xs' : 'h-9 px-3 text-xs shadow-xs'
             } ${
               isMaplePlusSubscriber
                 ? 'border-amber-500/55 bg-[#FFF0E6] text-[#B44100] hover:bg-[#FFE3D1] dark:border-amber-400/55 dark:bg-[#19191D] dark:text-amber-200 dark:hover:bg-[#202024]'
@@ -434,90 +621,106 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             <span>{isMaplePlusSubscriber ? 'Maple+' : 'Subscribe'}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => navigate('account')}
-            aria-label={account ? `Account (${displayUsername})` : 'Sign in with Microsoft'}
-            title={
-              account
-                ? `${displayUsername} · ${account.shardsBalance.toLocaleString()} Maple Leaf's`
-                : 'Sign in with Microsoft'
-            }
-            className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden border transition-colors ${
-              isScrolled
-                ? `h-8 gap-1.5 rounded-full px-2.5 text-xs font-semibold ${
-                    route.page === 'account'
-                      ? 'border-[#E25303]/55 bg-[#FFF3EC]/85 text-[#E25303] dark:border-[#C65A24]/45 dark:bg-white/[0.16] dark:text-white'
-                      : 'border-white/65 bg-white/55 text-slate-900 hover:border-[#E25303]/45 hover:bg-white/85 dark:border-white/16 dark:bg-white/[0.08] dark:text-white dark:hover:border-[#E47735]/55 dark:hover:bg-white/[0.16]'
-                  }`
-                : account
-                  ? `h-9 gap-2 rounded-lg px-2.5 text-xs font-semibold shadow-xs ${
-                      route.page === 'account'
-                        ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
-                        : 'border-slate-900/10 bg-white/85 text-slate-900 hover:bg-white hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-white dark:hover:bg-[#202024]'
+          <div ref={desktopProfileRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setAnnouncementOpen(false);
+                setDesktopProfileOpen((prev) => !prev);
+              }}
+              aria-expanded={desktopProfileOpen}
+              aria-haspopup="menu"
+              aria-label={account ? `Account menu (${displayUsername})` : 'Open account menu'}
+              title={
+                account
+                  ? `${displayUsername} · ${account.shardsBalance.toLocaleString()} Maple Leaf's`
+                  : 'Account menu'
+              }
+              className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden border transition-colors ${
+                isScrolled
+                  ? `h-8 gap-1.5 rounded-full px-2.5 text-xs font-semibold ${
+                      desktopProfileOpen || route.page === 'account'
+                        ? 'border-[#E25303]/55 bg-[#FFF3EC]/85 text-[#E25303] dark:border-[#C65A24]/45 dark:bg-white/[0.16] dark:text-white'
+                        : 'border-white/65 bg-white/55 text-slate-900 hover:border-[#E25303]/45 hover:bg-white/85 dark:border-white/16 dark:bg-white/[0.08] dark:text-white dark:hover:border-[#E47735]/55 dark:hover:bg-white/[0.16]'
                     }`
-                  : `h-9 w-9 rounded-lg shadow-xs ${
-                      route.page === 'account'
-                        ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
-                        : 'border-slate-900/10 bg-white/85 text-slate-700 hover:bg-white hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white'
-                    }`
-            }`}
-          >
-            {isScrolled ? (
-              <>
-                <AccountAvatar
-                  account={account}
-                  sizeClassName="h-5 w-5"
-                  roundedClassName="rounded-full"
-                  textSizeClassName="text-[10px]"
-                  className={account ? '' : 'bg-slate-900/10 text-slate-700 dark:bg-white/14 dark:text-white'}
-                  showOnlineDot={Boolean(account)}
-                />
-                <MapleAccountIcon
-                  isMaplePlus={isMaplePlusSubscriber}
-                  primaryRoleId={account?.primaryRole?.id}
-                  iconColorHex={account?.mapleIcon?.colorHex}
-                  iconAssetPath={account?.mapleIcon?.iconAssetPath}
-                  source={account?.mapleIcon?.source}
-                  sizeClassName="h-4 w-4"
-                />
-                <span className="max-w-[96px] truncate whitespace-nowrap">
-                  {displayUsername ?? 'Sign in'}
-                </span>
-                {account?.equippedBadge && (
-                  <EquippedBadgeEmblem badge={account.equippedBadge} sizeClassName="h-3.5 w-3.5" />
-                )}
-              </>
-            ) : account ? (
-              <>
-                <AccountAvatar
-                  account={account}
-                  sizeClassName="h-6 w-6"
-                  roundedClassName="rounded-md"
-                  textSizeClassName="text-xs"
-                />
-                <MapleAccountIcon
-                  isMaplePlus={isMaplePlusSubscriber}
-                  primaryRoleId={account.primaryRole?.id}
-                  iconColorHex={account.mapleIcon?.colorHex}
-                  iconAssetPath={account.mapleIcon?.iconAssetPath}
-                  source={account.mapleIcon?.source}
-                  sizeClassName="h-4 w-4"
-                />
-                <span className="max-w-[96px] truncate whitespace-nowrap">
-                  {displayUsername}
-                </span>
-                {account.equippedBadge && (
-                  <EquippedBadgeEmblem badge={account.equippedBadge} sizeClassName="h-3.5 w-3.5" />
-                )}
-              </>
-            ) : (
-              <User className="h-4 w-4" aria-hidden="true" />
+                  : account
+                    ? `h-9 gap-2 rounded-lg px-2.5 text-xs font-semibold shadow-xs ${
+                        desktopProfileOpen || route.page === 'account'
+                          ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
+                          : 'border-slate-900/10 bg-white/85 text-slate-900 hover:bg-white hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-white dark:hover:bg-[#202024]'
+                      }`
+                    : `h-9 w-9 rounded-lg shadow-xs ${
+                        desktopProfileOpen || route.page === 'account'
+                          ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
+                          : 'border-slate-900/10 bg-white/85 text-slate-700 hover:bg-white hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white'
+                      }`
+              }`}
+            >
+              {isScrolled ? (
+                <>
+                  <AccountAvatar
+                    account={account}
+                    sizeClassName="h-5 w-5"
+                    roundedClassName="rounded-full"
+                    textSizeClassName="text-[10px]"
+                    className={
+                      account ? '' : 'bg-slate-900/10 text-slate-700 dark:bg-white/14 dark:text-white'
+                    }
+                    showOnlineDot={Boolean(account)}
+                  />
+                  <MapleAccountIcon
+                    isMaplePlus={isMaplePlusSubscriber}
+                    primaryRoleId={account?.primaryRole?.id}
+                    iconColorHex={account?.mapleIcon?.colorHex}
+                    iconAssetPath={account?.mapleIcon?.iconAssetPath}
+                    source={account?.mapleIcon?.source}
+                    sizeClassName="h-4 w-4"
+                  />
+                  <span className="max-w-[96px] truncate whitespace-nowrap">
+                    {displayUsername ?? 'Account'}
+                  </span>
+                  {account?.equippedBadge && (
+                    <EquippedBadgeEmblem badge={account.equippedBadge} sizeClassName="h-3.5 w-3.5" />
+                  )}
+                </>
+              ) : account ? (
+                <>
+                  <AccountAvatar
+                    account={account}
+                    sizeClassName="h-6 w-6"
+                    roundedClassName="rounded-md"
+                    textSizeClassName="text-xs"
+                  />
+                  <MapleAccountIcon
+                    isMaplePlus={isMaplePlusSubscriber}
+                    primaryRoleId={account.primaryRole?.id}
+                    iconColorHex={account.mapleIcon?.colorHex}
+                    iconAssetPath={account.mapleIcon?.iconAssetPath}
+                    source={account.mapleIcon?.source}
+                    sizeClassName="h-4 w-4"
+                  />
+                  <span className="max-w-[96px] truncate whitespace-nowrap">
+                    {displayUsername}
+                  </span>
+                  {account.equippedBadge && (
+                    <EquippedBadgeEmblem badge={account.equippedBadge} sizeClassName="h-3.5 w-3.5" />
+                  )}
+                </>
+              ) : (
+                <User className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+
+            {desktopProfileOpen && (
+              <ProfileMenuPopover
+                placement="down"
+                onClose={() => setDesktopProfileOpen(false)}
+              />
             )}
-          </button>
+          </div>
         </div>
 
-        {/* Tablet & Mobile Controls */}
+        {/* Mobile & Tablet Controls (< lg only) */}
         <div className="flex items-center gap-1.5 lg:hidden">
           <button
             type="button"
@@ -552,81 +755,62 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
 
-          <a
-            href={getStoreAbsoluteUrl('/shards')}
-            aria-label="Maple Leaf's"
-            title="Maple Leaf's"
-            className={`hidden h-8 w-8 shrink-0 items-center justify-center border sm:inline-flex ${
-              isScrolled
-                ? 'rounded-full border-white/65 bg-white/50 dark:border-white/15 dark:bg-white/[0.08]'
-                : 'rounded-lg border-slate-900/10 bg-white/85 dark:border-[#302A27] dark:bg-[#19191D]/95'
-            }`}
-          >
-            <MapleShardIcon className="h-5 w-5" />
-          </a>
+          <div ref={mobileTopProfileRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                setAnnouncementOpen(false);
+                setMobileTopProfileOpen((prev) => !prev);
+              }}
+              aria-expanded={mobileTopProfileOpen}
+              aria-haspopup="menu"
+              aria-label={account ? `Account menu (${displayUsername})` : 'Open account menu'}
+              className={`relative inline-flex h-8 items-center justify-center gap-1.5 overflow-hidden border px-2 text-xs font-semibold ${
+                isScrolled
+                  ? 'rounded-full border-white/65 bg-white/55 text-slate-900 dark:border-white/16 dark:bg-white/[0.08] dark:text-white'
+                  : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-800 dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6]'
+              }`}
+            >
+              {account ? (
+                <>
+                  <AccountAvatar
+                    account={account}
+                    sizeClassName="h-5 w-5"
+                    roundedClassName="rounded-full"
+                    textSizeClassName="text-[10px]"
+                  />
+                  <MapleAccountIcon
+                    isMaplePlus={isMaplePlusSubscriber}
+                    primaryRoleId={account.primaryRole?.id}
+                    iconColorHex={account.mapleIcon?.colorHex}
+                    iconAssetPath={account.mapleIcon?.iconAssetPath}
+                    source={account.mapleIcon?.source}
+                    sizeClassName="h-4 w-4"
+                  />
+                </>
+              ) : (
+                <User className="h-4 w-4" />
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setMobileOpen(false);
-              openMaplePlusModal();
-            }}
-            aria-label={isMaplePlusSubscriber ? 'Maple+ Subscription' : 'Subscribe to Maple+'}
-            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-0 text-xs font-bold sm:w-auto sm:px-2.5 ${
-              isMaplePlusSubscriber
-                ? 'border-amber-500/55 bg-[#FFF0E6] text-[#B44100] dark:border-amber-400/55 dark:bg-[#19191D] dark:text-amber-200'
-                : 'border-amber-500/40 bg-[#FFF0E6] text-[#B44100] dark:border-amber-400/45 dark:bg-[#19191D] dark:text-amber-200'
-            }`}
-          >
-            <MaplePlusBadge sizeClassName="h-5 w-5" />
-            <span className="hidden sm:inline">{isMaplePlusSubscriber ? 'Maple+' : 'Subscribe'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setMobileOpen(false);
-              navigate('account');
-            }}
-            aria-label={account ? `Account (${displayUsername})` : 'Sign in with Microsoft'}
-            className={`relative inline-flex h-8 items-center justify-center gap-1.5 overflow-hidden border px-2 text-xs font-semibold ${
-              isScrolled
-                ? 'rounded-full border-white/65 bg-white/55 text-slate-900 dark:border-white/16 dark:bg-white/[0.08] dark:text-white'
-                : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-800 dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6]'
-            }`}
-          >
-            {account ? (
-              <>
-                <AccountAvatar
-                  account={account}
-                  sizeClassName="h-5 w-5"
-                  roundedClassName="rounded-full"
-                  textSizeClassName="text-[10px]"
-                />
-                <MapleAccountIcon
-                  isMaplePlus={isMaplePlusSubscriber}
-                  primaryRoleId={account.primaryRole?.id}
-                  iconColorHex={account.mapleIcon?.colorHex}
-                  iconAssetPath={account.mapleIcon?.iconAssetPath}
-                  source={account.mapleIcon?.source}
-                  sizeClassName="h-4 w-4"
-                />
-                <span className="max-w-[72px] truncate whitespace-nowrap">
-                  {displayUsername}
-                </span>
-                {account.equippedBadge && (
-                  <EquippedBadgeEmblem badge={account.equippedBadge} sizeClassName="h-3.5 w-3.5" />
-                )}
-              </>
-            ) : (
-              <User className="h-4 w-4" />
+            {mobileTopProfileOpen && (
+              <ProfileMenuPopover
+                placement="down"
+                onClose={() => setMobileTopProfileOpen(false)}
+              />
             )}
-          </button>
+          </div>
 
           <button
             type="button"
             aria-label="Toggle navigation menu"
-            onClick={() => setMobileOpen((prev) => !prev)}
+            aria-expanded={mobileOpen}
+            onClick={() => {
+              setAnnouncementOpen(false);
+              setMobileTopProfileOpen(false);
+              setMobileOpen((prev) => !prev);
+            }}
             className={`inline-flex h-8 w-8 items-center justify-center border ${
               isScrolled
                 ? 'rounded-full border-white/65 bg-white/50 text-slate-700 hover:text-slate-950 dark:border-white/15 dark:bg-white/[0.08] dark:text-[#D2CCC6] dark:hover:text-white'
@@ -637,7 +821,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
           </button>
         </div>
 
-        {/* Announcements Popover: 1-Month Red Beta Tester Announcement + Rebrand Notice */}
+        {/* Announcements Popover */}
         {announcementOpen && (
           <div
             role="dialog"
@@ -754,27 +938,131 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
         )}
       </div>
 
-      {/* Mobile & Tablet Navigation Drawer */}
+      {/* Mobile-only Pop-Out Menu matching the reference design (hidden on PC lg+) */}
       {mobileOpen && (
         <div
-          className={`relative z-[55] max-h-[calc(100dvh-5rem)] overflow-y-auto px-4 py-4 lg:hidden ${
-            isScrolled
-              ? 'mt-2 rounded-2xl border border-white/60 bg-white/90 shadow-2xl backdrop-blur-2xl backdrop-saturate-150 dark:border-white/16 dark:bg-[#19191D]/95'
-              : 'border-t border-[#E25303]/12 bg-[#FFF3EC] dark:border-white/[0.08] dark:bg-[#0D0D0F]'
+          className={`fixed inset-x-0 top-0 z-[60] flex max-h-[100dvh] flex-col overflow-y-auto bg-[#FFF8F4] px-4 pt-3 pb-5 shadow-2xl lg:hidden dark:bg-[#0D0D0F] ${
+            isScrolled ? 'rounded-b-3xl border-b border-slate-900/10 dark:border-white/10' : 'border-b border-[#E25303]/15 dark:border-white/10'
           }`}
         >
-          <nav className="flex flex-col gap-1" aria-label="Mobile navigation">
+          {/* Drawer top bar: Maple wordmark + Shards balance pill + Bell + Theme + Close */}
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E25303]/12 dark:border-white/10">
+            <a
+              href="/"
+              onClick={(event) => handleRouteClick(event, 'home')}
+              className="flex shrink-0 items-center gap-1.5 text-slate-950 dark:text-white"
+            >
+              <MapleLogo size="md" />
+              <span className="font-display text-sm font-extrabold tracking-[0.05em] uppercase">
+                {siteConfig.brand.shortName}
+              </span>
+            </a>
+
+            <div className="flex items-center gap-1.5">
+              <a
+                href={getStoreAbsoluteUrl('/shards')}
+                onClick={() => setMobileOpen(false)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#E25303]/22 bg-white px-2.5 text-xs font-semibold text-slate-900 shadow-xs transition-colors hover:border-[#E25303]/45 dark:border-white/14 dark:bg-[#19191D] dark:text-white"
+              >
+                <MapleShardIcon className="h-3.5 w-3.5 shrink-0" />
+                <span className="tabular-nums">
+                  {account ? `${account.shardsBalance.toLocaleString()} Shards` : 'Shards'}
+                </span>
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-[#E25303]/30 text-[#E25303] dark:border-white/20 dark:text-[#F09A5A]">
+                  <Plus className="h-2.5 w-2.5" aria-hidden="true" />
+                </span>
+              </a>
+
+              <button
+                type="button"
+                onClick={toggleAnnouncement}
+                aria-label="Open announcements"
+                className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white text-slate-700 dark:border-white/14 dark:bg-[#19191D] dark:text-[#D2CCC6]"
+              >
+                <Bell className="h-4 w-4" />
+                {hasAnyActiveAnnouncement && !hasReadAnnouncement && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#19191D]"
+                  />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white text-slate-700 dark:border-white/14 dark:bg-[#19191D] dark:text-[#D2CCC6]"
+              >
+                {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMobileOpen(false)}
+                aria-label="Close navigation menu"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white text-slate-700 dark:border-white/14 dark:bg-[#19191D] dark:text-[#D2CCC6]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Search player input */}
+          <form onSubmit={handlePlayerSearch} className="mt-3.5">
+            <label htmlFor="mobile-player-search" className="sr-only">
+              Search player
+            </label>
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-[#8E8882]"
+                aria-hidden="true"
+              />
+              <input
+                id="mobile-player-search"
+                type="search"
+                value={playerQuery}
+                onChange={(e) => {
+                  setPlayerQuery(e.target.value);
+                  if (playerSearchState.error || playerSearchState.result) {
+                    setPlayerSearchState({loading: false, error: null, result: null});
+                  }
+                }}
+                placeholder="Search player..."
+                className="h-11 w-full rounded-xl border border-[#E25303]/18 bg-white pr-4 pl-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:outline-none dark:border-white/14 dark:bg-[#19191D] dark:text-white dark:placeholder:text-[#8E8882]"
+              />
+            </div>
+            {playerSearchState.loading && (
+              <p className="mt-1.5 px-1 text-xs text-slate-500 dark:text-[#A5A09B]">Searching...</p>
+            )}
+            {playerSearchState.error && (
+              <p className="mt-1.5 px-1 text-xs text-red-600 dark:text-red-400">
+                {playerSearchState.error}
+              </p>
+            )}
+            {playerSearchState.result && (
+              <div className="mt-2 flex items-center justify-between rounded-xl border border-slate-900/10 bg-white px-3 py-2 text-xs dark:border-white/12 dark:bg-[#19191D]">
+                <span className="font-semibold text-slate-900 dark:text-white">
+                  {playerSearchState.result.username}
+                </span>
+                {playerSearchState.result.primaryRole?.name && (
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
+                    {playerSearchState.result.primaryRole.name}
+                  </span>
+                )}
+              </div>
+            )}
+          </form>
+
+          {/* Navigation stack */}
+          <nav className="mt-3.5 flex flex-col gap-1.5 pb-1" aria-label="Mobile navigation">
             <a
               href={getMainSiteAbsoluteUrl('/')}
               onClick={(event) => handleRouteClick(event, 'home')}
               aria-current={route.page === 'home' ? 'page' : undefined}
-              className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
-                route.page === 'home'
-                  ? 'bg-[#E25303]/10 text-[#E25303] dark:bg-[#E25303]/20 dark:text-[#F09A5A]'
-                  : 'text-slate-700 hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white'
-              }`}
+              className={mobileNavRowClass(route.page === 'home')}
             >
-              <Home className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+              <Home className="h-[18px] w-[18px] shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
               <span>Home</span>
             </a>
 
@@ -782,9 +1070,9 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               href={getStoreAbsoluteUrl('/')}
               onClick={() => setMobileOpen(false)}
               {...teamMoodHoverProps('nav-store-mobile', 'money')}
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white"
+              className={mobileNavRowClass(route.page === 'store')}
             >
-              <ShoppingBag className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+              <ShoppingBag className="h-[18px] w-[18px] shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
               <span>Store</span>
             </a>
 
@@ -792,66 +1080,106 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               href={getSupportAbsoluteUrl('/')}
               onClick={() => setMobileOpen(false)}
               aria-current={route.page === 'support' ? 'page' : undefined}
-              className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
-                route.page === 'support'
-                  ? 'bg-[#E25303]/10 text-[#E25303] dark:bg-[#E25303]/20 dark:text-[#F09A5A]'
-                  : 'text-slate-700 hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white'
-              }`}
+              className={mobileNavRowClass(route.page === 'support')}
             >
-              <LifeBuoy className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+              <LifeBuoy className="h-[18px] w-[18px] shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
               <span>Support</span>
+            </a>
+
+            <a
+              href={getSupportAbsoluteUrl('/requests/new')}
+              onClick={() => setMobileOpen(false)}
+              className={mobileNavRowClass(route.page === 'uninstall_feedback')}
+            >
+              <Lightbulb className="h-[18px] w-[18px] shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+              <span>Feedback</span>
             </a>
 
             <a
               href={getMainSiteAbsoluteUrl('/team')}
               onClick={(event) => handleRouteClick(event, 'team')}
               aria-current={route.page === 'team' ? 'page' : undefined}
-              className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
-                route.page === 'team'
-                  ? 'bg-[#E25303]/10 text-[#E25303] dark:bg-[#E25303]/20 dark:text-[#F09A5A]'
-                  : 'text-slate-700 hover:bg-white/80 hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white'
-              }`}
+              className={mobileNavRowClass(route.page === 'team')}
             >
-              <Users className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+              <Users className="h-[18px] w-[18px] shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
               <span>Team</span>
             </a>
 
-            <button
-              type="button"
-              onClick={() => {
-                setMobileOpen(false);
-                navigate('account');
-              }}
-              className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
-            >
-              {account ? (
-                <>
-                  <AccountAvatar
-                    account={account}
-                    sizeClassName="h-5 w-5"
-                    roundedClassName="rounded"
-                    textSizeClassName="text-[10px]"
-                  />
-                  <MapleAccountIcon
-                    isMaplePlus={isMaplePlusSubscriber}
-                    primaryRoleId={account.primaryRole?.id}
-                    iconColorHex={account.mapleIcon?.colorHex}
-                    iconAssetPath={account.mapleIcon?.iconAssetPath}
-                    source={account.mapleIcon?.source}
-                    sizeClassName="h-5 w-5"
-                  />
-                </>
-              ) : (
-                <User className="h-4 w-4" aria-hidden="true" />
-              )}
-              <span>
-                {displayUsername ?? 'Sign in with Microsoft'}
-              </span>
-              {account?.equippedBadge && (
-                <EquippedBadgeEmblem badge={account.equippedBadge} sizeClassName="h-4 w-4" />
-              )}
-            </button>
+            {isStaff && (
+              <a
+                href={getPanelAbsoluteUrl('/')}
+                onClick={() => setMobileOpen(false)}
+                aria-current={route.page === 'staff' ? 'page' : undefined}
+                className={mobileNavRowClass(route.page === 'staff')}
+              >
+                <LayoutGrid className="h-[18px] w-[18px] shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+                <span>Dashboard</span>
+              </a>
+            )}
           </nav>
+
+          {/* Bottom orange account bar with upward floating ProfileMenuPopover */}
+          <div ref={mobileDrawerProfileRef} className="relative mt-6">
+            {mobileDrawerProfileOpen && (
+              <ProfileMenuPopover
+                placement="up"
+                onClose={() => {
+                  setMobileDrawerProfileOpen(false);
+                  setMobileOpen(false);
+                }}
+              />
+            )}
+
+            <div className="flex w-full items-center justify-between gap-2 rounded-2xl bg-[#FF6200] px-3 py-2.5 text-white shadow-[0_8px_24px_rgba(226,83,3,0.32)] dark:bg-[#C65A24]">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileDrawerProfileOpen(false);
+                  setMobileOpen(false);
+                  navigate('account');
+                }}
+                className="flex min-w-0 flex-1 items-center justify-center gap-2.5 text-left"
+              >
+                {account ? (
+                  <>
+                    <AccountAvatar
+                      account={account}
+                      sizeClassName="h-7 w-7"
+                      roundedClassName="rounded-md"
+                      textSizeClassName="text-xs"
+                    />
+                    <MapleAccountIcon
+                      isMaplePlus={isMaplePlusSubscriber}
+                      primaryRoleId={account.primaryRole?.id}
+                      iconColorHex={account.mapleIcon?.colorHex}
+                      iconAssetPath={account.mapleIcon?.iconAssetPath}
+                      source={account.mapleIcon?.source}
+                      sizeClassName="h-4 w-4"
+                    />
+                  </>
+                ) : (
+                  <User className="h-5 w-5 shrink-0" aria-hidden="true" />
+                )}
+                <span className="truncate text-[15px] font-bold">
+                  {displayUsername ?? 'Sign in with Microsoft'}
+                </span>
+                {account?.equippedBadge && (
+                  <EquippedBadgeEmblem badge={account.equippedBadge} sizeClassName="h-4 w-4 shrink-0" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMobileDrawerProfileOpen((prev) => !prev)}
+                aria-expanded={mobileDrawerProfileOpen}
+                aria-haspopup="menu"
+                aria-label="Open account options"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/20 text-white transition-colors hover:bg-white/30"
+              >
+                <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </header>

@@ -1,5 +1,5 @@
 import {Menu, Moon, Sun, User, X} from 'lucide-react';
-import {MouseEvent as ReactMouseEvent, useEffect, useState} from 'react';
+import {MouseEvent as ReactMouseEvent, useEffect, useRef, useState} from 'react';
 import {usePlatform} from '../../context/PlatformContext';
 import {buildSupportPath} from '../../lib/router';
 import {
@@ -8,6 +8,7 @@ import {
 } from '../../lib/surface';
 import {AccountAvatar} from '../AccountAvatar';
 import {MapleLogo} from '../CirrusLogo';
+import {ProfileMenuPopover} from '../ProfileMenuPopover';
 
 interface SupportHeaderProps {
   isDark: boolean;
@@ -17,6 +18,8 @@ interface SupportHeaderProps {
 export function SupportHeader({isDark, onToggleTheme}: SupportHeaderProps) {
   const {account, supportAccess, route, navigateSupport} = usePlatform();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profileRef = useRef<HTMLDivElement | null>(null);
 
   const displayName = account
     ? account.linkedMinecraft?.currentUsername ??
@@ -32,6 +35,24 @@ export function SupportHeader({isDark, onToggleTheme}: SupportHeaderProps) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileOpen]);
+
+  useEffect(() => {
+    if (!profileOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setProfileOpen(false);
+    };
+    const onPointerDown = (event: MouseEvent) => {
+      if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
+        setProfileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [profileOpen]);
 
   const handleNav = (event: ReactMouseEvent<HTMLAnchorElement>, subPath: string) => {
     event.preventDefault();
@@ -106,18 +127,27 @@ export function SupportHeader({isDark, onToggleTheme}: SupportHeaderProps) {
           </button>
 
           {account ? (
-            <a
-              href={accountHref}
-              className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-900/10 bg-white/90 px-3 text-xs font-semibold text-slate-900 transition-colors hover:border-[#E25303]/45 hover:text-[#E25303] dark:border-white/12 dark:bg-[#19191D] dark:text-white dark:hover:border-[#F09A5A]/50"
-            >
-              <AccountAvatar
-                account={account}
-                sizeClassName="h-5 w-5"
-                roundedClassName="rounded-md"
-                textSizeClassName="text-[10px]"
-              />
-              <span className="max-w-[110px] truncate">{displayName}</span>
-            </a>
+            <div ref={profileRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setProfileOpen((prev) => !prev)}
+                aria-expanded={profileOpen}
+                aria-haspopup="menu"
+                aria-label={`Account menu (${displayName})`}
+                className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-900/10 bg-white/90 px-3 text-xs font-semibold text-slate-900 transition-colors hover:border-[#E25303]/45 hover:text-[#E25303] dark:border-white/12 dark:bg-[#19191D] dark:text-white dark:hover:border-[#F09A5A]/50"
+              >
+                <AccountAvatar
+                  account={account}
+                  sizeClassName="h-5 w-5"
+                  roundedClassName="rounded-md"
+                  textSizeClassName="text-[10px]"
+                />
+                <span className="max-w-[110px] truncate">{displayName}</span>
+              </button>
+              {profileOpen && (
+                <ProfileMenuPopover placement="down" onClose={() => setProfileOpen(false)} />
+              )}
+            </div>
           ) : (
             <a
               href={signInHref}

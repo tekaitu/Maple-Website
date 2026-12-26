@@ -19,6 +19,22 @@ import {
   type TeamReactionMood,
 } from '../lib/teamMoodBus';
 
+import {
+  advanceTeamPoseState,
+  computeTeamPoseTargets,
+  createInitialTeamPoseState,
+  TEAM_AMBIENT_STAGGER_MS,
+  TEAM_BASE_HEAD_YAW,
+  TEAM_CALM_AMBIENT_CANDIDATES,
+  TEAM_CAMERA_POS,
+  TEAM_CAMERA_TARGET,
+  TEAM_EMOTE_DURATION_SEC,
+  TEAM_HOVER_GREETING_CANDIDATES,
+  TEAM_SKIN_PIXEL_SCALE,
+  type TeamEmoteKind,
+  type TeamPoseState,
+} from '../lib/teamSkinAnimation';
+
 const HEAD_CACHE = new Map<string, string>();
 const SKIN_DATA_CACHE = new Map<string, MinecraftSkinData>();
 
@@ -31,42 +47,15 @@ const IDLE_FRAME_INTERVAL_LOW_POWER_MS = 46;
 const IDLE_FRAME_INTERVAL_REDUCED_MS = 68;
 const SLOW_EMA_THRESHOLD_MS = 24;
 const FAST_EMA_THRESHOLD_MS = 11;
-
-type TeamEmoteKind = 'none' | TeamEmoteKey;
-
-const EMOTE_DURATION_SEC: Record<TeamEmoteKey, number> = {
-  wave: 1.9,
-  cheer: 1.75,
-  salute: 1.7,
-  nod: 1.35,
-  tilt: 2.0,
-  shrug: 1.55,
-  dance: 2.4,
-  dab: 1.7,
-  jump: 1.35,
-  bow: 1.9,
-  spin: 1.5,
-  clap: 1.95,
-  flex: 1.85,
-  peace: 1.75,
-  think: 2.15,
-};
-
-const HOVER_GREETING_CANDIDATES: readonly TeamEmoteKey[] = [
-  'wave',
-  'salute',
-  'peace',
-  'cheer',
-  'nod',
-  'bow',
-];
-
-const AMBIENT_STAGGER_MS = 1400;
+const PLINTH_TOP_Y = 0.22;
+const POINTER_FRESH_WINDOW_MS = 1400;
 
 interface SharedRenderContext {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
+  contactShadow: THREE.Mesh;
+  contactShadowMat: THREE.MeshBasicMaterial;
   isSoftwareGl: boolean;
   isLowPower: boolean;
   renderWidth: number;
@@ -98,22 +87,7 @@ interface AnimatedSkinEntry {
   nextAmbientEmoteAt: number;
   neighborLookDir: number;
   neighborRoleIndex: number;
-  spinYaw: number;
-  headYaw: number;
-  headPitch: number;
-  headRoll: number;
-  bodyYaw: number;
-  bodyPitchX: number;
-  bodyY: number;
-  bodyTiltZ: number;
-  rArmX: number;
-  rArmZ: number;
-  lArmX: number;
-  lArmZ: number;
-  rLegX: number;
-  lLegX: number;
-  capeAngleX: number;
-  moneyEyesScale: number;
+  pose: TeamPoseState;
   needsStaticDraw: boolean;
   lastStepMs: number;
   rectLeft: number;
@@ -156,7 +130,7 @@ interface MoodParticleSprites {
 }
 let cachedParticleSprites: MoodParticleSprites | null = null;
 
-const SKIN_PIXEL_SCALE = 0.0555;
+const SKIN_PIXEL_SCALE = TEAM_SKIN_PIXEL_SCALE;
 
 const pointerState = {
   x: 0,
@@ -205,6 +179,25 @@ function detectSoftwareGl(): boolean {
   }
 }
 
+function createContactShadowTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const g = c.getContext('2d');
+  if (g) {
+    const grad = g.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+    grad.addColorStop(0, 'rgba(0, 0, 0, 0.42)');
+    grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.2)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function getSharedRenderContext(): SharedRenderContext | null {
   if (sharedCtx !== undefined) return sharedCtx;
   try {
@@ -222,7 +215,6 @@ function getSharedRenderContext(): SharedRenderContext | null {
       canvas,
       antialias: !isSoftwareGl && !isLowPower,
       alpha: true,
-      // Synchronous drawImage in the same tick reads the freshly rendered buffer safely without extra copy overhead
       preserveDrawingBuffer: false,
       powerPreference: 'default',
     });
@@ -230,31 +222,46 @@ function getSharedRenderContext(): SharedRenderContext | null {
     renderer.setPixelRatio(1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.04;
+    renderer.toneMappingExposure = 1.06;
     renderer.setClearColor(0x000000, 0);
 
     const scene = new THREE.Scene();
-    const hemi = new THREE.HemisphereLight(0xfff7f0, 0x26262e, 1.55);
+    const hemi = new THREE.HemisphereLight(0xfff7f0, 0x3a3a48, 1.58);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.45);
-    keyLight.position.set(2.8, 3.8, 4.2);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.48);
+    keyLight.position.set(2.4, 3.8, 4.4);
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xffcfb3, 0.58);
-    rimLight.position.set(-3.2, 2.2, -2.6);
+    const rimLight = new THREE.DirectionalLight(0xffcfb3, 0.62);
+    rimLight.position.set(-3.0, 2.2, -2.5);
     scene.add(rimLight);
 
-    // Extra vertical headroom so waving and cheering hands stay cleanly inside the card,
-    // and slightly wider 3/4 angle so Mojang capes peek cleanly behind the torso.
-    const camera = new THREE.PerspectiveCamera(30, SNAPSHOT_WIDTH / SNAPSHOT_HEIGHT, 0.1, 20);
-    camera.position.set(-1.3, 1.54, 4.46);
-    camera.lookAt(0, 1.18, 0);
+    // Subtle soft radial contact shadow anchored at floor level so feet feel grounded.
+    const contactShadowGeo = new THREE.CircleGeometry(0.68, 24);
+    contactShadowGeo.rotateX(-Math.PI / 2);
+    const contactShadowMat = new THREE.MeshBasicMaterial({
+      map: createContactShadowTexture(),
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    const contactShadow = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+    contactShadow.position.set(0, PLINTH_TOP_Y + 0.001, 0);
+    contactShadow.scale.set(1.05, 1, 0.76);
+    scene.add(contactShadow);
+
+    // Balanced 3/4 portrait camera with comfortable headroom for waves/hops
+    const camera = new THREE.PerspectiveCamera(29, SNAPSHOT_WIDTH / SNAPSHOT_HEIGHT, 0.1, 20);
+    camera.position.set(TEAM_CAMERA_POS.x, TEAM_CAMERA_POS.y, TEAM_CAMERA_POS.z);
+    camera.lookAt(TEAM_CAMERA_TARGET.x, TEAM_CAMERA_TARGET.y, TEAM_CAMERA_TARGET.z);
 
     sharedCtx = {
       renderer,
       scene,
       camera,
+      contactShadow,
+      contactShadowMat,
       isSoftwareGl,
       isLowPower,
       renderWidth,
@@ -364,9 +371,9 @@ function create3DDollarBufferGeometry(): THREE.BufferGeometry {
 function getSharedMoneyEyes3DAssets(): SharedMoneyEyes3DAssets {
   if (sharedMoneyEyes3D) return sharedMoneyEyes3D;
 
-  const w = 0.145;
-  const h = 0.155;
-  const r = 0.028;
+  const w = 0.128;
+  const h = 0.132;
+  const r = 0.024;
   const hw = w / 2;
   const hh = h / 2;
   const bezelShape = new THREE.Shape();
@@ -381,10 +388,10 @@ function getSharedMoneyEyes3DAssets(): SharedMoneyEyes3DAssets {
   bezelShape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
 
   const bezelGeo = new THREE.ExtrudeGeometry(bezelShape, {
-    depth: 0.018,
+    depth: 0.011,
     bevelEnabled: true,
-    bevelThickness: 0.008,
-    bevelSize: 0.008,
+    bevelThickness: 0.005,
+    bevelSize: 0.005,
     bevelSegments: 1,
     curveSegments: 2,
   });
@@ -393,21 +400,20 @@ function getSharedMoneyEyes3DAssets(): SharedMoneyEyes3DAssets {
   const dollarGeo = create3DDollarBufferGeometry();
   dollarGeo.computeBoundingSphere();
 
-  // Shared PBR materials react dynamically to scene key & rim lights for authentic 3D depth
   const bezelMat = new THREE.MeshStandardMaterial({
     color: 0x052e16,
     emissive: 0x064e3b,
-    emissiveIntensity: 0.4,
+    emissiveIntensity: 0.35,
     roughness: 0.3,
-    metalness: 0.48,
+    metalness: 0.24,
   });
 
   const dollarMat = new THREE.MeshStandardMaterial({
     color: 0x4ade80,
     emissive: 0x16a34a,
-    emissiveIntensity: 0.58,
-    roughness: 0.16,
-    metalness: 0.72,
+    emissiveIntensity: 0.55,
+    roughness: 0.18,
+    metalness: 0.25,
   });
 
   sharedMoneyEyes3D = {bezelGeo, dollarGeo, bezelMat, dollarMat};
@@ -417,7 +423,7 @@ function getSharedMoneyEyes3DAssets(): SharedMoneyEyes3DAssets {
 function attachMoneyEyesToRig(rig: MinecraftCharacterRig): MoneyEyesRigController {
   const {bezelGeo, dollarGeo, bezelMat, dollarMat} = getSharedMoneyEyes3DAssets();
   const group = new THREE.Group();
-  group.position.set(0, 3.55 * SKIN_PIXEL_SCALE, 4.56 * SKIN_PIXEL_SCALE);
+  group.position.set(0, 3.35 * SKIN_PIXEL_SCALE, 4.38 * SKIN_PIXEL_SCALE);
   group.visible = false;
 
   const makeEye = (xOffset: number) => {
@@ -428,14 +434,15 @@ function attachMoneyEyesToRig(rig: MinecraftCharacterRig): MoneyEyesRigControlle
     eyeGroup.add(bezelMesh);
 
     const dollarMesh = new THREE.Mesh(dollarGeo, dollarMat);
-    dollarMesh.position.set(0, 0, 0.022);
+    dollarMesh.scale.setScalar(0.84);
+    dollarMesh.position.set(0, 0, 0.012);
     eyeGroup.add(dollarMesh);
 
     return eyeGroup;
   };
 
-  const leftEye = makeEye(-2.05 * SKIN_PIXEL_SCALE);
-  const rightEye = makeEye(2.05 * SKIN_PIXEL_SCALE);
+  const leftEye = makeEye(-2.0 * SKIN_PIXEL_SCALE);
+  const rightEye = makeEye(2.0 * SKIN_PIXEL_SCALE);
   group.add(leftEye, rightEye);
   rig.headPivot.add(group);
   return {group, leftEye, rightEye};
@@ -583,6 +590,7 @@ function collectActiveEmotes(excludeId: number): Set<TeamEmoteKey> {
 function pickUniqueEmote(
   entry: AnimatedSkinEntry,
   preferredCandidates?: readonly TeamEmoteKey[],
+  pool: readonly TeamEmoteKey[] = TEAM_EMOTE_KEYS,
 ): TeamEmoteKey | null {
   const active = collectActiveEmotes(entry.id);
 
@@ -598,8 +606,8 @@ function pickUniqueEmote(
   let pickedFresh: TeamEmoteKey | null = null;
   let availCount = 0;
   let pickedAvail: TeamEmoteKey | null = null;
-  for (let i = 0; i < TEAM_EMOTE_KEYS.length; i += 1) {
-    const key = TEAM_EMOTE_KEYS[i];
+  for (let i = 0; i < pool.length; i += 1) {
+    const key = pool[i];
     if (active.has(key)) continue;
     availCount += 1;
     if (Math.random() < 1 / availCount) {
@@ -625,8 +633,8 @@ function triggerEmote(
   entry.emote = kind;
   entry.lastEmote = kind;
   entry.emoteElapsed = 0;
-  entry.emoteDuration = EMOTE_DURATION_SEC[kind];
-  entry.nextAmbientEmoteAt = nowSec + 3.6 + Math.random() * 4.2;
+  entry.emoteDuration = TEAM_EMOTE_DURATION_SEC[kind];
+  entry.nextAmbientEmoteAt = nowSec + 11.0 + Math.random() * 9.0;
   if (options?.ambient) {
     lastAmbientEmoteStartedAtMs = options.nowMs ?? nowSec * 1000;
   }
@@ -720,41 +728,50 @@ function renderEntryFrame(
   entry: AnimatedSkinEntry,
   nowSec = performance.now() / 1000,
 ) {
-  const {rig} = entry;
-  rig.root.rotation.y = entry.spinYaw;
-  rig.bodyPivot.position.y = entry.bodyY;
-  rig.bodyPivot.rotation.x = entry.bodyPitchX;
-  rig.bodyPivot.rotation.y = entry.bodyYaw;
-  rig.bodyPivot.rotation.z = entry.bodyTiltZ;
-  rig.headPivot.rotation.x = entry.headPitch;
-  rig.headPivot.rotation.y = entry.headYaw;
-  rig.headPivot.rotation.z = entry.headRoll;
-  rig.rightArmPivot.rotation.x = entry.rArmX;
-  rig.rightArmPivot.rotation.z = entry.rArmZ;
-  rig.leftArmPivot.rotation.x = entry.lArmX;
-  rig.leftArmPivot.rotation.z = entry.lArmZ;
-  rig.rightLegPivot.rotation.x = entry.rLegX;
-  rig.leftLegPivot.rotation.x = entry.lLegX;
-  rig.capePivot.rotation.x = entry.capeAngleX;
+  const {rig, pose} = entry;
+  rig.root.rotation.y = pose.spinYaw;
+  rig.bodyPivot.position.y = pose.bodyY;
+  rig.upperBodyPivot.rotation.x = pose.waistPitchX;
+  rig.upperBodyPivot.rotation.y = pose.waistYaw;
+  rig.upperBodyPivot.rotation.z = pose.waistTiltZ;
+  rig.headPivot.rotation.x = pose.headPitch;
+  rig.headPivot.rotation.y = pose.headYaw;
+  rig.headPivot.rotation.z = pose.headRoll;
+  rig.rightArmPivot.rotation.x = pose.rArmX;
+  rig.rightArmPivot.rotation.y = pose.rArmY;
+  rig.rightArmPivot.rotation.z = pose.rArmZ;
+  rig.leftArmPivot.rotation.x = pose.lArmX;
+  rig.leftArmPivot.rotation.y = pose.lArmY;
+  rig.leftArmPivot.rotation.z = pose.lArmZ;
+  rig.rightLegPivot.rotation.x = pose.rLegX;
+  rig.rightLegPivot.rotation.z = pose.rLegZ;
+  rig.leftLegPivot.rotation.x = pose.lLegX;
+  rig.leftLegPivot.rotation.z = pose.lLegZ;
+  rig.capePivot.rotation.x = pose.capeAngleX;
+  rig.capePivot.rotation.z = pose.capeAngleZ;
 
-  const eyesVisible = entry.moneyEyesScale > 0.04;
+  // Contact shadow shrinks and softens slightly as character hops upward
+  const liftFactor = Math.max(0.55, 1 - pose.bodyY * 1.35);
+  shared.contactShadow.scale.set(1.05 * liftFactor, 1, 0.76 * liftFactor);
+  shared.contactShadowMat.opacity = 0.72 * liftFactor;
+
+  const eyesVisible = pose.moneyEyesScale > 0.04;
   entry.moneyEyes.group.visible = eyesVisible;
   if (eyesVisible) {
-    const pop = Math.min(1.18, entry.moneyEyesScale);
-    const shimmer = Math.sin(nowSec * 7.5 + entry.phaseOffset) * 0.14;
-    const zPop = (pop - 0.15) * 0.032;
+    const pop = Math.min(1.08, pose.moneyEyesScale);
+    const shimmer = Math.sin(nowSec * 5.2 + entry.phaseOffset) * 0.08;
+    const zPop = Math.max(0, pop - 0.2) * 0.016;
     entry.moneyEyes.leftEye.scale.setScalar(pop);
     entry.moneyEyes.rightEye.scale.setScalar(pop);
     entry.moneyEyes.leftEye.position.z = zPop;
     entry.moneyEyes.rightEye.position.z = zPop;
-    entry.moneyEyes.leftEye.rotation.y = 0.1 + shimmer;
-    entry.moneyEyes.rightEye.rotation.y = -0.1 - shimmer;
-    entry.moneyEyes.leftEye.rotation.z = shimmer * 0.45;
-    entry.moneyEyes.rightEye.rotation.z = -shimmer * 0.45;
+    entry.moneyEyes.leftEye.rotation.y = 0.06 + shimmer;
+    entry.moneyEyes.rightEye.rotation.y = -0.06 - shimmer;
+    entry.moneyEyes.leftEye.rotation.z = shimmer * 0.3;
+    entry.moneyEyes.rightEye.rotation.z = -shimmer * 0.3;
   }
 
   shared.scene.add(rig.root);
-  // autoClear is true on WebGLRenderer; skip redundant explicit clear()
   shared.renderer.render(shared.scene, shared.camera);
   shared.scene.remove(rig.root);
 
@@ -773,12 +790,6 @@ function renderEntryFrame(
   drawMoodParticles(entry.ctx, entry, nowSec);
 }
 
-function smoothEnvelope(t: number, duration: number): number {
-  const fadeIn = Math.min(1, t / 0.22);
-  const fadeOut = Math.min(1, (duration - t) / 0.28);
-  return Math.max(0, Math.min(fadeIn, fadeOut));
-}
-
 function stepEntryPose(
   entry: AnimatedSkinEntry,
   dt: number,
@@ -786,363 +797,83 @@ function stepEntryPose(
   nowMs: number,
   motionScale: number,
 ) {
-  const tIdle = nowSec + entry.phaseOffset;
-  const personality = entry.id % 4;
-
-  // Distinct rhythmic breathing, weight shift, and expressive limb motion per card
-  const breathRate = personality === 2 ? 3.1 : personality === 1 ? 2.4 : personality === 3 ? 1.9 : 2.15;
-  const breath = Math.sin(tIdle * breathRate);
-  const weightShift = Math.sin(tIdle * (personality === 0 ? 1.05 : personality === 3 ? 0.92 : 1.25));
-  const glanceWave = Math.sin(tIdle * 0.85 + entry.phaseOffset * 1.9);
-  const glanceHold = Math.sign(glanceWave) * Math.pow(Math.abs(glanceWave), 0.65);
-
-  // Expressive idle pose facing the viewer (clearly visible even at card thumbnail size)
-  let targetHeadYaw = -0.2 + glanceHold * (personality === 1 ? 0.34 : 0.24) * motionScale;
-  let targetHeadPitch =
-    (-0.02 + breath * 0.055 + Math.sin(tIdle * 0.65 + entry.phaseOffset) * 0.065) * motionScale;
-  let targetHeadRoll = (weightShift * 0.1 + breath * 0.035) * motionScale;
-  let targetBodyYaw = weightShift * 0.14 * motionScale;
-  let targetBodyPitchX = 0;
-  let targetSpinYaw = 0;
-  let targetBodyY =
-    (breath * 0.036 + (personality === 2 ? Math.abs(Math.sin(tIdle * 3.1)) * 0.05 : 0)) * motionScale;
-  let targetBodyTiltZ = -weightShift * 0.052 * motionScale;
-
-  // Noticeable relaxed breathing arm float + natural counter-swing
-  const armSway = Math.sin(tIdle * (personality === 2 ? 3.1 : 1.85) + 0.5);
-  const breatheOpen = (breath * 0.5 + 0.5) * 0.095;
-  let targetRArmX = ((personality === 3 ? -0.18 : 0.08) + armSway * 0.18 + weightShift * 0.09) * motionScale;
-  let targetRArmZ = (-0.11 - breatheOpen - (personality === 0 ? 0.04 : 0)) * motionScale;
-  let targetLArmX = ((personality === 3 ? 0.16 : -0.08) - armSway * 0.18 - weightShift * 0.09) * motionScale;
-  let targetLArmZ = (0.11 + breatheOpen + (personality === 0 ? 0.04 : 0)) * motionScale;
-
-  // Alternating foot weight shift / knees-bounce feel
-  let targetRLegX = (-0.03 + weightShift * 0.12) * motionScale;
-  let targetLLegX = (0.03 - weightShift * 0.12) * motionScale;
-  if (personality === 2) {
-    const bounce = Math.abs(Math.sin(tIdle * 3.1));
-    targetRLegX -= bounce * 0.1 * motionScale;
-    targetLLegX += bounce * 0.1 * motionScale;
-  } else if (personality === 1) {
-    targetHeadPitch -= 0.05 * motionScale;
-  } else if (personality === 3) {
-    targetHeadRoll -= 0.07 * motionScale;
-  }
-
-  // Live eye/head tracking toward the cursor using cached layout rects (zero reflow per frame)
-  const pointerFresh = pointerState.active && (entry.hovered || nowMs - pointerState.lastMoveMs < 2200);
-  if (pointerFresh && entry.rectWidth > 0 && entry.rectHeight > 0) {
-    const cx = entry.rectLeft + entry.rectWidth * 0.5;
-    const cy = entry.rectTop + entry.rectHeight * 0.34;
-    const dx = pointerState.x - cx;
-    const dy = pointerState.y - cy;
-    const normX = THREE.MathUtils.clamp(dx / 340, -1, 1);
-    const normY = THREE.MathUtils.clamp(dy / 300, -1, 1);
-    const focusBoost = entry.hovered ? 1.15 : 1;
-    targetHeadYaw = THREE.MathUtils.clamp(-0.2 + normX * 0.62 * focusBoost, -0.78, 0.68);
-    targetHeadPitch = THREE.MathUtils.clamp(normY * 0.34 * focusBoost + breath * 0.035, -0.34, 0.4);
-    targetBodyYaw = normX * 0.18 * focusBoost + weightShift * 0.05;
-    targetHeadRoll = weightShift * 0.05 + normX * -0.06;
-  }
-
-  let targetCapeAngleX = (0.14 + Math.sin(tIdle * 2.1) * 0.045 + Math.abs(weightShift) * 0.05) * motionScale;
-  let targetMoneyEyes = 0;
-
-  if (activeGlobalMood === 'money') {
-    // Store hover: money emote with eager hand-rubbing, cha-ching bounce, and glowing $$ eyes
-    const rub = Math.sin(tIdle * 13.5);
-    const bounce = Math.abs(Math.sin(tIdle * 6.8));
-    targetMoneyEyes = 1 + Math.max(0, Math.sin(tIdle * 8.5)) * 0.12;
-    targetHeadYaw = -0.14 + Math.sin(tIdle * 3.8) * 0.09;
-    targetHeadPitch = -0.06 + Math.sin(tIdle * 6.8) * 0.08;
-    targetHeadRoll = Math.sin(tIdle * 4.2) * 0.12;
-    targetBodyYaw = Math.sin(tIdle * 3.2) * 0.12;
-    targetBodyPitchX = 0.05;
-    targetBodyY = 0.03 + bounce * 0.075;
-    targetBodyTiltZ = Math.sin(tIdle * 4.2) * 0.055;
-    targetRArmX = -1.32 + rub * 0.24;
-    targetLArmX = -1.32 - rub * 0.24;
-    targetRArmZ = 0.42 + rub * 0.08;
-    targetLArmZ = -0.42 + rub * 0.08;
-    targetRLegX = -bounce * 0.1;
-    targetLLegX = bounce * 0.1;
-    targetCapeAngleX = 0.24 + bounce * 0.22;
-  } else if (activeGlobalMood === 'excited') {
-    // Join Discord hover: happily look at each other across neighbors and nod like making a good decision
+  if (activeGlobalMood === 'excited') {
     refreshNeighborLayout(nowMs);
-    const dir = entry.neighborLookDir;
-    const nodWave = Math.sin(nowSec * 5.8 + entry.neighborRoleIndex * 1.15);
-    const approveNod = Math.max(-0.06, nodWave * 0.25);
-    const happyBounce = Math.abs(Math.sin(nowSec * 4.8 + entry.neighborRoleIndex * 0.9));
-
-    targetBodyYaw = dir * 0.4;
-    targetHeadYaw = dir * 0.56 + Math.sin(nowSec * 2.2 + entry.phaseOffset) * 0.06;
-    targetHeadPitch = approveNod - 0.04;
-    targetHeadRoll = -dir * 0.09 + nodWave * 0.05;
-    targetBodyPitchX = 0.04 + Math.max(0, nodWave) * 0.04;
-    targetBodyY = 0.015 + happyBounce * 0.055;
-    targetBodyTiltZ = -dir * 0.075;
-    targetRLegX = -happyBounce * 0.09;
-    targetLLegX = happyBounce * 0.09;
-    targetCapeAngleX = 0.2 + happyBounce * 0.14;
-
-    if (entry.neighborRoleIndex === 0) {
-      // Friendly approving hand raise toward neighbor + warm nod
-      const wave = Math.sin(nowSec * 5.2 + entry.phaseOffset) * 0.14;
-      if (dir >= 0) {
-        targetLArmX = -1.78 + wave;
-        targetLArmZ = 0.42;
-        targetRArmX = -0.25;
-        targetRArmZ = -0.14;
+  } else if (
+    !activeGlobalMood &&
+    entry.emote === 'none' &&
+    entry.assignedEmote !== 'none' &&
+    nowSec >= entry.nextAmbientEmoteAt &&
+    nowMs - lastAmbientEmoteStartedAtMs >= TEAM_AMBIENT_STAGGER_MS
+  ) {
+    if (entry.assignedEmote === 'auto') {
+      // Favor calm, poised lobby emotes in auto-idle mode (all 15 play on click/assign)
+      const picked = pickUniqueEmote(entry, undefined, TEAM_CALM_AMBIENT_CANDIDATES);
+      if (picked) {
+        triggerEmote(entry, picked, nowSec, {ambient: true, nowMs});
       } else {
-        targetRArmX = -1.78 + wave;
-        targetRArmZ = -0.42;
-        targetLArmX = -0.25;
-        targetLArmZ = 0.14;
+        entry.nextAmbientEmoteAt = nowSec + 2.2 + Math.random() * 1.6;
       }
     } else {
-      // Pleased approving double-clap & lean-in agreeing with neighbor
-      const clapOsc = Math.abs(Math.sin(nowSec * 7.8 + entry.phaseOffset));
-      targetRArmX = -1.36;
-      targetLArmX = -1.36;
-      targetRArmZ = 0.34 - clapOsc * 0.2;
-      targetLArmZ = -0.34 + clapOsc * 0.2;
-    }
-  } else {
-    // Periodically play a staggered, collision-free ambient emote while visible
-    if (
-      entry.emote === 'none' &&
-      entry.assignedEmote !== 'none' &&
-      nowSec >= entry.nextAmbientEmoteAt &&
-      nowMs - lastAmbientEmoteStartedAtMs >= AMBIENT_STAGGER_MS
-    ) {
-      if (entry.assignedEmote === 'auto') {
-        const picked = pickUniqueEmote(entry);
-        if (picked) {
-          triggerEmote(entry, picked, nowSec, {ambient: true, nowMs});
-        } else {
-          entry.nextAmbientEmoteAt = nowSec + 1.0 + Math.random() * 0.8;
-        }
+      const active = collectActiveEmotes(entry.id);
+      if (!active.has(entry.assignedEmote)) {
+        triggerEmote(entry, entry.assignedEmote, nowSec, {ambient: true, nowMs});
       } else {
-        const active = collectActiveEmotes(entry.id);
-        if (!active.has(entry.assignedEmote)) {
-          triggerEmote(entry, entry.assignedEmote, nowSec, {ambient: true, nowMs});
-        } else {
-          // Wait briefly so two cards never perform the exact same emote at the same time
-          entry.nextAmbientEmoteAt = nowSec + 0.9 + Math.random() * 0.7;
-        }
+        entry.nextAmbientEmoteAt = nowSec + 1.8 + Math.random() * 1.4;
       }
     }
   }
 
   if (!activeGlobalMood && entry.emote !== 'none') {
     entry.emoteElapsed += dt;
-    const t = entry.emoteElapsed;
-    const dur = entry.emoteDuration;
-    if (t >= dur) {
+    if (entry.emoteElapsed >= entry.emoteDuration) {
       entry.emote = 'none';
       entry.emoteElapsed = 0;
-      entry.spinYaw = 0;
-    } else {
-      const w = smoothEnvelope(t, dur);
-      const p = THREE.MathUtils.clamp(t / dur, 0, 1);
-      switch (entry.emote) {
-        case 'wave': {
-          const waveOsc = Math.sin(t * 11.5);
-          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -2.5, w);
-          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, -0.34 + waveOsc * 0.34, w);
-          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.12, w);
-          targetHeadRoll = THREE.MathUtils.lerp(targetHeadRoll, -0.14 + waveOsc * 0.04, w);
-          targetBodyTiltZ = THREE.MathUtils.lerp(targetBodyTiltZ, -0.035, w);
-          targetBodyY += Math.abs(Math.sin(t * 5.75)) * 0.025 * w;
-          break;
-        }
-        case 'cheer': {
-          const hop = Math.abs(Math.sin(t * 8.2));
-          const cheerShake = Math.sin(t * 10.5) * 0.16;
-          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -2.75, w);
-          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, -0.26 - cheerShake, w);
-          targetLArmX = THREE.MathUtils.lerp(targetLArmX, -2.75, w);
-          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.26 + cheerShake, w);
-          targetBodyY += hop * 0.13 * w;
-          targetRLegX = THREE.MathUtils.lerp(targetRLegX, -hop * 0.22, w);
-          targetLLegX = THREE.MathUtils.lerp(targetLLegX, hop * 0.16, w);
-          targetHeadPitch = THREE.MathUtils.lerp(targetHeadPitch, -0.12, w);
-          break;
-        }
-        case 'salute': {
-          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -1.95, w);
-          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, 0.28, w);
-          targetLArmX = THREE.MathUtils.lerp(targetLArmX, 0.08, w);
-          targetBodyYaw = THREE.MathUtils.lerp(targetBodyYaw, 0.08, w);
-          const nodDip = Math.sin(Math.min(1, t / 0.7) * Math.PI) * 0.1;
-          targetHeadPitch += nodDip * w;
-          break;
-        }
-        case 'nod': {
-          const doubleNod = Math.sin(t * 11) * 0.24;
-          targetHeadPitch = THREE.MathUtils.lerp(targetHeadPitch, Math.max(-0.08, doubleNod), w);
-          targetBodyY += Math.max(0, doubleNod) * 0.06 * w;
-          break;
-        }
-        case 'tilt': {
-          const tiltSide = t < dur * 0.52 ? 0.3 : -0.24;
-          targetHeadRoll = THREE.MathUtils.lerp(targetHeadRoll, tiltSide, w);
-          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, -0.14, w);
-          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.14, w);
-          break;
-        }
-        case 'shrug': {
-          const lift = Math.sin(p * Math.PI);
-          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -0.45, w);
-          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, -0.58 * lift - 0.1, w);
-          targetLArmX = THREE.MathUtils.lerp(targetLArmX, -0.45, w);
-          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.58 * lift + 0.1, w);
-          targetHeadRoll = THREE.MathUtils.lerp(targetHeadRoll, 0.16, w);
-          targetBodyY += lift * 0.03 * w;
-          break;
-        }
-        case 'dance': {
-          const beat = Math.sin(t * 7.8);
-          const doubleBeat = Math.abs(Math.sin(t * 7.8));
-          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -1.6 + beat * 1.0, w);
-          targetLArmX = THREE.MathUtils.lerp(targetLArmX, -1.6 - beat * 1.0, w);
-          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, -0.28 - doubleBeat * 0.18, w);
-          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.28 + doubleBeat * 0.18, w);
-          targetRLegX = THREE.MathUtils.lerp(targetRLegX, beat * 0.34, w);
-          targetLLegX = THREE.MathUtils.lerp(targetLLegX, -beat * 0.34, w);
-          targetBodyYaw = THREE.MathUtils.lerp(targetBodyYaw, beat * 0.32, w);
-          targetBodyTiltZ = THREE.MathUtils.lerp(targetBodyTiltZ, -beat * 0.09, w);
-          targetBodyY += doubleBeat * 0.08 * w;
-          targetHeadRoll = THREE.MathUtils.lerp(targetHeadRoll, beat * 0.16, w);
-          break;
-        }
-        case 'dab': {
-          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -1.7, w);
-          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, 0.92, w);
-          targetLArmX = THREE.MathUtils.lerp(targetLArmX, -1.85, w);
-          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 1.15, w);
-          targetHeadPitch = THREE.MathUtils.lerp(targetHeadPitch, 0.32, w);
-          targetHeadYaw = THREE.MathUtils.lerp(targetHeadYaw, -0.45, w);
-          targetHeadRoll = THREE.MathUtils.lerp(targetHeadRoll, -0.22, w);
-          targetBodyTiltZ = THREE.MathUtils.lerp(targetBodyTiltZ, -0.1, w);
-          targetBodyYaw = THREE.MathUtils.lerp(targetBodyYaw, -0.18, w);
-          break;
-        }
-        case 'jump': {
-          const arc = Math.sin(p * Math.PI);
-          const airborne = Math.pow(arc, 0.85);
-          targetBodyY += airborne * 0.28 * w;
-          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -1.9 * airborne, w);
-          targetLArmX = THREE.MathUtils.lerp(targetLArmX, -1.9 * airborne, w);
-          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, -0.52 * airborne, w);
-          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.52 * airborne, w);
-          targetRLegX = THREE.MathUtils.lerp(targetRLegX, -0.32 * airborne, w);
-          targetLLegX = THREE.MathUtils.lerp(targetLLegX, 0.28 * airborne, w);
-          targetHeadPitch = THREE.MathUtils.lerp(targetHeadPitch, -0.14 * airborne, w);
-          break;
-        }
-        case 'bow': {
-          const dip = Math.sin(p * Math.PI);
-          targetBodyPitchX = THREE.MathUtils.lerp(targetBodyPitchX, 0.38 * dip, w);
-          targetHeadPitch = THREE.MathUtils.lerp(targetHeadPitch, 0.28 * dip, w);
-          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -0.95 * dip, w);
-          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, 0.55 * dip, w);
-          targetLArmX = THREE.MathUtils.lerp(targetLArmX, 0.25 * dip, w);
-          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.2 * dip, w);
-          targetBodyY -= dip * 0.04 * w;
-          break;
-        }
-        case 'spin': {
-          const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-          targetSpinYaw = eased * Math.PI * 2;
-          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, -0.55, w);
-          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.55, w);
-          targetBodyY += Math.sin(p * Math.PI) * 0.07 * w;
-          break;
-        }
-        case 'clap': {
-          const clapOsc = Math.abs(Math.sin(t * 12));
-          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -1.45, w);
-          targetLArmX = THREE.MathUtils.lerp(targetLArmX, -1.45, w);
-          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, 0.34 - clapOsc * 0.22, w);
-          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, -0.34 + clapOsc * 0.22, w);
-          targetBodyY += (1 - clapOsc) * 0.03 * w;
-          targetHeadPitch = THREE.MathUtils.lerp(targetHeadPitch, 0.04 + (1 - clapOsc) * 0.06, w);
-          break;
-        }
-        case 'flex': {
-          const pulse = Math.sin(t * 7) * 0.08;
-          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -1.55, w);
-          targetLArmX = THREE.MathUtils.lerp(targetLArmX, -1.55, w);
-          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, -0.92 - pulse, w);
-          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.92 + pulse, w);
-          targetHeadPitch = THREE.MathUtils.lerp(targetHeadPitch, -0.1, w);
-          targetHeadRoll = THREE.MathUtils.lerp(targetHeadRoll, -0.1, w);
-          targetBodyY += 0.03 * w;
-          break;
-        }
-        case 'peace': {
-          const sway = Math.sin(t * 4.8) * 0.06;
-          targetLArmX = THREE.MathUtils.lerp(targetLArmX, -2.25, w);
-          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.42 + sway, w);
-          targetRArmX = THREE.MathUtils.lerp(targetRArmX, 0.14, w);
-          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, -0.26, w);
-          targetHeadRoll = THREE.MathUtils.lerp(targetHeadRoll, 0.22, w);
-          targetBodyTiltZ = THREE.MathUtils.lerp(targetBodyTiltZ, 0.08, w);
-          targetRLegX = THREE.MathUtils.lerp(targetRLegX, -0.14, w);
-          break;
-        }
-        case 'think': {
-          const subtle = Math.sin(t * 3.6) * 0.05;
-          targetRArmX = THREE.MathUtils.lerp(targetRArmX, -1.55, w);
-          targetRArmZ = THREE.MathUtils.lerp(targetRArmZ, 0.42, w);
-          targetLArmX = THREE.MathUtils.lerp(targetLArmX, -0.45, w);
-          targetLArmZ = THREE.MathUtils.lerp(targetLArmZ, 0.32, w);
-          targetHeadPitch = THREE.MathUtils.lerp(targetHeadPitch, -0.12 + subtle, w);
-          targetHeadRoll = THREE.MathUtils.lerp(targetHeadRoll, 0.16, w);
-          targetHeadYaw = THREE.MathUtils.lerp(targetHeadYaw, -0.34, w);
-          break;
-        }
-      }
     }
   }
 
-  if (!activeGlobalMood && entry.emote === 'jump') {
-    targetCapeAngleX = 0.42;
-  } else if (!activeGlobalMood && entry.emote === 'spin') {
-    targetCapeAngleX = 0.56;
-  } else if (!activeGlobalMood && entry.emote === 'dance') {
-    targetCapeAngleX = 0.28 + Math.abs(Math.sin(tIdle * 7.8)) * 0.14;
+  let pointerTracking = false;
+  let pointerNormX = 0;
+  let pointerNormY = 0;
+  const pointerFresh =
+    pointerState.active && (entry.hovered || nowMs - pointerState.lastMoveMs < POINTER_FRESH_WINDOW_MS);
+  if (pointerFresh && entry.rectWidth > 0 && entry.rectHeight > 0) {
+    const cx = entry.rectLeft + entry.rectWidth * 0.5;
+    const cy = entry.rectTop + entry.rectHeight * 0.34;
+    const dx = pointerState.x - cx;
+    const dy = pointerState.y - cy;
+    const distSq = dx * dx + dy * dy;
+    if (entry.hovered || distSq < 520 * 520) {
+      pointerTracking = true;
+      pointerNormX = THREE.MathUtils.clamp(dx / 360, -1, 1);
+      pointerNormY = THREE.MathUtils.clamp(dy / 320, -1, 1);
+    }
   }
 
-  const moodActive = activeGlobalMood !== null;
-  const headSpeed = entry.hovered || moodActive ? 13 : 8.5;
-  const limbSpeed = entry.emote !== 'none' || moodActive ? 15 : 7.5;
-  entry.spinYaw =
-    !moodActive && entry.emote === 'spin'
-      ? targetSpinYaw
-      : THREE.MathUtils.damp(entry.spinYaw, 0, 12, dt);
-  entry.headYaw = THREE.MathUtils.damp(entry.headYaw, targetHeadYaw, headSpeed, dt);
-  entry.headPitch = THREE.MathUtils.damp(entry.headPitch, targetHeadPitch, headSpeed, dt);
-  entry.headRoll = THREE.MathUtils.damp(entry.headRoll, targetHeadRoll, headSpeed, dt);
-  entry.bodyYaw = THREE.MathUtils.damp(entry.bodyYaw, targetBodyYaw, 7.5, dt);
-  entry.bodyPitchX = THREE.MathUtils.damp(entry.bodyPitchX, targetBodyPitchX, 9, dt);
-  entry.bodyY = THREE.MathUtils.damp(entry.bodyY, targetBodyY, 13, dt);
-  entry.bodyTiltZ = THREE.MathUtils.damp(entry.bodyTiltZ, targetBodyTiltZ, 8.5, dt);
-  entry.rArmX = THREE.MathUtils.damp(entry.rArmX, targetRArmX, limbSpeed, dt);
-  entry.rArmZ = THREE.MathUtils.damp(entry.rArmZ, targetRArmZ, limbSpeed, dt);
-  entry.lArmX = THREE.MathUtils.damp(entry.lArmX, targetLArmX, limbSpeed, dt);
-  entry.lArmZ = THREE.MathUtils.damp(entry.lArmZ, targetLArmZ, limbSpeed, dt);
-  entry.rLegX = THREE.MathUtils.damp(entry.rLegX, targetRLegX, limbSpeed, dt);
-  entry.lLegX = THREE.MathUtils.damp(entry.lLegX, targetLLegX, limbSpeed, dt);
-  entry.capeAngleX = THREE.MathUtils.damp(entry.capeAngleX, targetCapeAngleX, 9, dt);
-  entry.moneyEyesScale = THREE.MathUtils.damp(
-    entry.moneyEyesScale,
-    targetMoneyEyes,
-    activeGlobalMood === 'money' ? 18 : 14,
+  const targets = computeTeamPoseTargets({
+    id: entry.id,
+    phaseOffset: entry.phaseOffset,
+    assignedEmote: entry.assignedEmote,
+    emote: entry.emote,
+    emoteElapsed: entry.emoteElapsed,
+    emoteDuration: entry.emoteDuration,
+    hovered: entry.hovered,
+    neighborLookDir: entry.neighborLookDir,
+    neighborRoleIndex: entry.neighborRoleIndex,
+    globalMood: activeGlobalMood,
+    nowSec,
     dt,
-  );
+    motionScale,
+    pointerNormX,
+    pointerNormY,
+    pointerTracking,
+  });
+
+  advanceTeamPoseState(entry.pose, targets, dt, {
+    interactive: entry.hovered || pointerTracking,
+    moodActive: activeGlobalMood !== null,
+    emoteActive: !activeGlobalMood && entry.emote !== 'none',
+  });
 }
 
 function afterSoftwareDraw(shared: SharedRenderContext, cb: () => void) {
@@ -1195,7 +926,7 @@ function runLoopTick() {
 
   const nowMs = performance.now();
   const nowSec = nowMs / 1000;
-  const pointerTracking = pointerState.active && nowMs - pointerState.lastMoveMs < 2200;
+  const pointerTracking = pointerState.active && nowMs - pointerState.lastMoveMs < POINTER_FRESH_WINDOW_MS;
 
   // Refresh cached DOM bounds only when scrolled, resized, mounted, or mood changed
   if (rectsDirty && (pointerTracking || activeGlobalMood === 'excited')) {
@@ -1222,8 +953,7 @@ function runLoopTick() {
       entry.hovered ||
       entry.emote !== 'none' ||
       activeGlobalMood !== null ||
-      entry.moneyEyesScale > 0.04 ||
-      pointerTracking;
+      entry.pose.moneyEyesScale > 0.04;
 
     const elapsedMs = nowMs - entry.lastStepMs;
     if (!isInteractive && !shared.isSoftwareGl && elapsedMs < idleIntervalMs) {
@@ -1369,7 +1099,7 @@ export function TeamSkinRender({
     if (normalizedEmoteKey === 'none') {
       entry.emote = 'none';
       entry.emoteElapsed = 0;
-      entry.spinYaw = 0;
+      entry.pose.spinYaw = 0;
     } else if (normalizedEmoteKey !== 'auto') {
       const nowSec = performance.now() / 1000;
       const active = collectActiveEmotes(entry.id);
@@ -1445,11 +1175,22 @@ export function TeamSkinRender({
       return;
     }
 
+    // Explicit Euler orders eliminate twisted shoulder arcs and unintended head roll
+    rig.bodyPivot.rotation.order = 'YXZ';
+    rig.upperBodyPivot.rotation.order = 'YXZ';
+    rig.headPivot.rotation.order = 'YXZ';
+    rig.rightArmPivot.rotation.order = 'ZYX';
+    rig.leftArmPivot.rotation.order = 'ZYX';
+    rig.rightLegPivot.rotation.order = 'YXZ';
+    rig.leftLegPivot.rotation.order = 'YXZ';
+
     const moneyEyes = attachMoneyEyesToRig(rig);
 
     const nowMs = performance.now();
     const nowSec = nowMs / 1000;
     const id = nextEntryId++;
+    const initialPose = createInitialTeamPoseState();
+    initialPose.headYaw = TEAM_BASE_HEAD_YAW;
     const entry: AnimatedSkinEntry = {
       id,
       canvas,
@@ -1465,25 +1206,10 @@ export function TeamSkinRender({
       emoteElapsed: 0,
       emoteDuration: 0,
       emoteCycleIndex: id % TEAM_EMOTE_KEYS.length,
-      nextAmbientEmoteAt: nowSec + 1.2 + (id % 6) * 1.15 + Math.random() * 1.0,
+      nextAmbientEmoteAt: nowSec + 2.8 + (id % 6) * 2.2 + Math.random() * 2.0,
       neighborLookDir: 0,
       neighborRoleIndex: id % 2,
-      spinYaw: 0,
-      headYaw: -0.2,
-      headPitch: 0,
-      headRoll: 0,
-      bodyYaw: 0,
-      bodyPitchX: 0,
-      bodyY: 0,
-      bodyTiltZ: 0,
-      rArmX: 0.06,
-      rArmZ: -0.04,
-      lArmX: -0.06,
-      lArmZ: 0.04,
-      rLegX: -0.025,
-      lLegX: 0.025,
-      capeAngleX: 0.14,
-      moneyEyesScale: 0,
+      pose: initialPose,
       needsStaticDraw: true,
       lastStepMs: nowMs,
       rectLeft: 0,
@@ -1543,8 +1269,8 @@ export function TeamSkinRender({
     if (entry.emote === 'none' && entry.assignedEmote !== 'none') {
       const preferred =
         entry.assignedEmote !== 'auto'
-          ? [entry.assignedEmote, ...HOVER_GREETING_CANDIDATES]
-          : HOVER_GREETING_CANDIDATES;
+          ? [entry.assignedEmote, ...TEAM_HOVER_GREETING_CANDIDATES]
+          : TEAM_HOVER_GREETING_CANDIDATES;
       const picked = pickUniqueEmote(entry, preferred);
       if (picked) {
         triggerEmote(entry, picked, performance.now() / 1000);

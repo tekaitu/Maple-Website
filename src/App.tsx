@@ -43,16 +43,16 @@ import {SupportPage} from './pages/SupportPage';
 import {TeamPage} from './pages/TeamPage';
 import {UninstallFeedbackPage} from './pages/UninstallFeedbackPage';
 
-const THEME_STORAGE_KEY = 'maple_theme_v1';
+import {
+  persistThemePreference,
+  readCurrentThemePreference,
+  THEME_STORAGE_KEY,
+} from './lib/theme';
+
 const DEFAULT_STORE_NAV: StoreHeaderNavItem[] = [{id: 'all', label: 'Catalog'}];
 
 function loadInitialTheme(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
-  } catch {
-    return document.documentElement.classList.contains('dark');
-  }
+  return readCurrentThemePreference();
 }
 
 function PlatformShell() {
@@ -78,12 +78,7 @@ function PlatformShell() {
   const handleToggleTheme = useCallback(() => setIsDark((prev) => !prev), []);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDark);
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, isDark ? 'dark' : 'light');
-    } catch {
-      // Ignore storage write errors in restricted browsing modes
-    }
+    persistThemePreference(isDark);
   }, [isDark]);
 
   useEffect(() => {
@@ -91,8 +86,16 @@ function PlatformShell() {
       if (event.key !== THEME_STORAGE_KEY) return;
       setIsDark(event.newValue === 'dark');
     };
+    const handleVisibility = () => {
+      if (document.hidden) return;
+      setIsDark(readCurrentThemePreference());
+    };
     window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, []);
 
   useEffect(() => {
