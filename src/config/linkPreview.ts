@@ -75,9 +75,9 @@ export const LINK_PREVIEW_TEMPLATE = {
       robots: 'index, follow',
     },
     shards: {
-      title: "Maple Leaf's — Virtual Currency Bundles",
+      title: "Maple Shards — Virtual Currency Bundles",
       description:
-        "Purchase Maple Leaf's virtual currency bundles for Maple Client cosmetics, delivered directly to your verified Minecraft UUID.",
+        "Purchase Maple Shards virtual currency bundles for Maple Client cosmetics, delivered directly to your verified Minecraft UUID.",
       canonicalPath: '/shards',
       imagePath: EMBED_IMAGE_PATH,
       imageAlt: EMBED_IMAGE_ALT,
@@ -161,7 +161,7 @@ export const LINK_PREVIEW_TEMPLATE = {
     account: {
       title: 'Maple Account — Link Minecraft & Discord',
       description:
-        "Sign in with Email or Microsoft, link your Minecraft Java and Discord profiles, and manage your Maple Leaf's wallet balance.",
+        "Sign in with Email or Microsoft, link your Minecraft Java and Discord profiles, and manage your Maple Shards wallet balance.",
       canonicalPath: '/account',
       imagePath: EMBED_IMAGE_PATH,
       imageAlt: EMBED_IMAGE_ALT,
@@ -348,7 +348,7 @@ export function resolveLinkPreviewForPath(
       return {
         routeKey: 'shards',
         ...LINK_PREVIEW_TEMPLATE.routes.shards,
-        title: "Shards (Maple Leaf's) — Maple Store",
+        title: "Maple Shards — Maple Store",
         canonicalPath: '/shards',
       };
     }

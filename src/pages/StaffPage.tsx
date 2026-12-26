@@ -1135,7 +1135,7 @@ export function StaffPage() {
         body: JSON.stringify({
           playerIdentifier: newPayIdent,
           bundleId: bundle?.id ?? 'custom-bundle',
-          bundleName: bundle?.name ? `${bundle.name} Bundle` : "Custom Maple Leaf's Bundle",
+          bundleName: bundle?.name ? `${bundle.name} Bundle` : "Custom Maple Shards Bundle",
           shardsAmount: Number.parseInt(newPayShards, 10) || 0,
           amountCents,
           currency: isManualGrant ? 'NONE' : 'USD',
@@ -1239,7 +1239,7 @@ export function StaffPage() {
       if (!res.ok) {
         setActionFeedback({
           ok: false,
-          text: res.data.error ?? "Could not clear Maple Leaf's balance.",
+          text: res.data.error ?? "Could not clear Maple Shards balance.",
         });
         return;
       }
@@ -1258,7 +1258,7 @@ export function StaffPage() {
         ok: true,
         text:
           res.data.message ??
-          `Cleared Maple Leaf's balance for ${res.data.player.handle} (now 0 Maple Leaf's).`,
+          `Cleared Maple Shards balance for ${res.data.player.handle} (now 0 Maple Shards).`,
       });
       await Promise.all([loadOverview(), loadPlayers(), loadAuditLogs()]);
       await refreshSession();
@@ -1472,7 +1472,7 @@ export function StaffPage() {
 
             <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#19191D]/90">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
-                Maple Leaf&apos;s in Circulation
+                Maple Shards in Circulation
               </p>
               <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
                 {overview.totalShardsIssued.toLocaleString()}
@@ -1616,7 +1616,7 @@ export function StaffPage() {
                     />
                     <MapleSelect
                       size="sm"
-                      aria-label="Select Maple Leaf's bundle"
+                      aria-label="Select Maple Shards bundle"
                       value={newPayBundleId}
                       onChange={(nextBundleId) => {
                         setNewPayBundleId(nextBundleId);
@@ -1649,7 +1649,7 @@ export function StaffPage() {
                       required
                       value={newPayShards}
                       onChange={(e) => setNewPayShards(e.target.value)}
-                      placeholder="Maple Leaf's amount"
+                      placeholder="Maple Shards amount"
                       className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
                     />
                     <MapleSelect
@@ -1723,7 +1723,7 @@ export function StaffPage() {
                       value={newPayStatus}
                       onChange={(nextStatus) => setNewPayStatus(nextStatus as PaymentStatus)}
                       options={[
-                        {value: 'completed', label: "completed (credits Maple Leaf's)"},
+                        {value: 'completed', label: "completed (credits Maple Shards)"},
                         {value: 'pending', label: 'pending'},
                         {value: 'disputed', label: 'disputed'},
                         {value: 'failed', label: 'failed'},
@@ -1752,7 +1752,7 @@ export function StaffPage() {
                         <tr>
                           <th className="px-3.5 py-2.5">Payment</th>
                           <th className="px-3.5 py-2.5">Player</th>
-                          <th className="px-3.5 py-2.5 text-right">Maple Leaf&apos;s</th>
+                          <th className="px-3.5 py-2.5 text-right">Maple Shards</th>
                           <th className="px-3.5 py-2.5 text-right">Amount</th>
                           <th className="px-3.5 py-2.5">Status</th>
                         </tr>
@@ -1863,7 +1863,7 @@ export function StaffPage() {
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-slate-500 dark:text-[#A5A09B]">Maple Leaf&apos;s Allocation</dt>
+                            <dt className="text-slate-500 dark:text-[#A5A09B]">Maple Shards Allocation</dt>
                             <dd className="font-mono font-bold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
                               {selectedPayment.shardsAmount.toLocaleString()} (
                               {selectedPayment.shardsCredited ? 'credited' : 'not credited'})
@@ -2199,7 +2199,7 @@ export function StaffPage() {
                         <tr>
                           <th className="px-3.5 py-2.5">Player</th>
                           <th className="px-3.5 py-2.5">Links</th>
-                          <th className="px-3.5 py-2.5 text-right">Maple Leaf&apos;s</th>
+                          <th className="px-3.5 py-2.5 text-right">Maple Shards</th>
                           <th className="px-3.5 py-2.5">Role / Status</th>
                         </tr>
                       </thead>
@@ -2261,7 +2261,7 @@ export function StaffPage() {
                     {!selectedPlayer ? (
                       <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
                         Select a player to view linked Discord/Minecraft profiles, moderate status,
-                        toggle beta access, manage Maple+, adjust Maple Leaf&apos;s, or revoke
+                        toggle beta access, manage Maple+, adjust Maple Shards, or revoke
                         sessions.
                       </p>
                     ) : (
@@ -2455,7 +2455,7 @@ export function StaffPage() {
                           <p className="flex items-center gap-1.5 font-bold text-slate-950 dark:text-white">
                             <Coins className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" />
                             <span>
-                              Adjust Maple Leaf&apos;s (Current: {selectedPlayer.shardsBalance.toLocaleString()})
+                              Adjust Maple Shards (Current: {selectedPlayer.shardsBalance.toLocaleString()})
                             </span>
                           </p>
                           <div className="mt-2 flex flex-col gap-2">
@@ -2497,7 +2497,7 @@ export function StaffPage() {
                                 <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
                                   Current balance:{' '}
                                   <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white">
-                                    {selectedPlayer.shardsBalance.toLocaleString()} Maple Leaf&apos;s
+                                    {selectedPlayer.shardsBalance.toLocaleString()} Maple Shards
                                   </span>
                                 </p>
                               </div>
@@ -2512,7 +2512,7 @@ export function StaffPage() {
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/35 bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-400"
                               >
                                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>Clear All Maple Leaf&apos;s</span>
+                                <span>Clear All Maple Shards</span>
                               </button>
                             </div>
                           </div>
@@ -2557,7 +2557,7 @@ export function StaffPage() {
                                 >
                                   <div className="flex items-center justify-between gap-2 font-mono">
                                     <span className="font-semibold text-red-700 dark:text-red-300">
-                                      -{log.amountRemoved.toLocaleString()} Maple Leaf&apos;s ({log.previousBalance.toLocaleString()} → {log.newBalance.toLocaleString()})
+                                      -{log.amountRemoved.toLocaleString()} Maple Shards ({log.previousBalance.toLocaleString()} → {log.newBalance.toLocaleString()})
                                     </span>
                                     <span className="text-slate-500 dark:text-[#A5A09B]">
                                       by {log.actorHandle}
@@ -3677,7 +3677,7 @@ export function StaffPage() {
                     id="clear-shards-dialog-title"
                     className="font-display text-base font-extrabold text-slate-950 dark:text-white"
                   >
-                    Clear All Maple Leaf&apos;s
+                    Clear All Maple Shards
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
                     Target account: <strong className="font-mono">{selectedPlayer.handle}</strong>
@@ -3702,17 +3702,17 @@ export function StaffPage() {
               <div className="flex items-center justify-between">
                 <span className="text-slate-600 dark:text-[#A5A09B]">Current Balance</span>
                 <span className="font-mono font-extrabold tabular-nums text-slate-950 dark:text-white">
-                  {selectedPlayer.shardsBalance.toLocaleString()} Maple Leaf&apos;s
+                  {selectedPlayer.shardsBalance.toLocaleString()} Maple Shards
                 </span>
               </div>
               <div className="mt-1.5 flex items-center justify-between">
                 <span className="text-slate-600 dark:text-[#A5A09B]">Balance After Clearing</span>
                 <span className="font-mono font-extrabold tabular-nums text-red-700 dark:text-red-300">
-                  0 Maple Leaf&apos;s
+                  0 Maple Shards
                 </span>
               </div>
               <p className="mt-2.5 text-[11px] leading-relaxed text-red-800 dark:text-red-200">
-                This permanently removes all Maple Leaf&apos;s from {selectedPlayer.handle}&apos;s
+                This permanently removes all Maple Shards from {selectedPlayer.handle}&apos;s
                 balance and records an immutable entry in the staff audit log.
               </p>
             </div>
@@ -3755,7 +3755,7 @@ export function StaffPage() {
                   className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-400"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{busy ? 'Clearing...' : "Confirm Clear All Maple Leaf's"}</span>
+                  <span>{busy ? 'Clearing...' : "Confirm Clear All Maple Shards"}</span>
                 </button>
               </div>
             </form>

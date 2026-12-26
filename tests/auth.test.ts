@@ -1945,7 +1945,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       });
       assert.equal(profileRes.status, 200);
       assert.match(profileRes.text, /@SlashPlayer/);
-      assert.match(profileRes.text, /3,000 Maple Leaf's/);
+      assert.match(profileRes.text, /3,000 Maple Shards/);
       assert.equal(profileRes.text.includes('slash@mapleclient.net'), false);
       assert.equal(profileRes.text.includes('test-discord-bot-token'), false);
 
@@ -1960,7 +1960,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         } as unknown as Record<string, unknown>,
       });
       assert.equal(rewardsRes.status, 200);
-      assert.match(rewardsRes.text, /\*\*3,000\*\* Maple Leaf's/);
+      assert.match(rewardsRes.text, /\*\*3,000\*\* Maple Shards/);
       assert.match(rewardsRes.text, /Builder Pack/);
       assert.equal(rewardsRes.text.includes('999999'), false);
 

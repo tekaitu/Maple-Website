@@ -1444,7 +1444,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                             </div>
                             <div className="flex justify-between gap-2">
                               <dt className="text-slate-500 dark:text-[#A5A09B]">
-                                Maple Leaf&apos;s
+                                Maple Shards
                               </dt>
                               <dd className="font-mono tabular-nums text-slate-900 dark:text-[#F5F3F1]">
                                 {customerProfile.shardsBalance.toLocaleString()}

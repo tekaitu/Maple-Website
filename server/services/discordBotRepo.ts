@@ -596,7 +596,7 @@ export async function getDiscordLinkedRewardsSnapshot(
       title: 'Minecraft Java Linked Perk',
       status: account.minecraftVerified ? 'unlocked' : 'pending_link',
       detail: account.minecraftVerified
-        ? `Verified IGN: ${account.minecraftUsername} — eligible for in-client Maple Leaf's & cosmetics sync.`
+        ? `Verified IGN: ${account.minecraftUsername} — eligible for in-client Maple Shards & cosmetics sync.`
         : 'Link your Microsoft / Minecraft Java account on mapleclient.net/account/minecraft to qualify.',
     },
     {
@@ -610,7 +610,7 @@ export async function getDiscordLinkedRewardsSnapshot(
       title: 'Email Security Verification',
       status: account.emailVerified ? 'unlocked' : 'pending_link',
       detail: account.emailVerified
-        ? "Verified Maple email — eligible for official event & Maple Leaf's notifications."
+        ? "Verified Maple email — eligible for official event & Maple Shards notifications."
         : 'Verify your email in your Maple Account dashboard to receive reward alerts.',
     },
   ];

@@ -84,7 +84,7 @@ export const DISCORD_SLASH_COMMANDS: DiscordSlashCommandDefinition[] = [
   {
     name: 'rewards',
     type: 1,
-    description: "View your verified Maple Leaf's balance, grants, and eligible account rewards.",
+    description: "View your verified Maple Shards balance, grants, and eligible account rewards.",
   },
   {
     name: 'verify',
@@ -598,8 +598,8 @@ export async function handleDiscordInteraction(deps: {
       thumbnail: {url: invoker.avatarUrl},
       fields: [
         {
-          name: "Maple Leaf's",
-          value: `${snapshot.shardsBalance.toLocaleString()} Maple Leaf's`,
+          name: "Maple Shards",
+          value: `${snapshot.shardsBalance.toLocaleString()} Maple Shards`,
           inline: true,
         },
         {
@@ -646,7 +646,7 @@ export async function handleDiscordInteraction(deps: {
       return ephemeralMessage({
         title: 'Link Required to View Rewards',
         description:
-          "Run `/link` to connect your Discord account to your Maple Account so Maple Client can check your verified Maple Leaf's balance and eligible rewards.",
+          "Run `/link` to connect your Discord account to your Maple Account so Maple Client can check your verified Maple Shards balance and eligible rewards.",
         color: MAPLE_WARNING_COLOR,
         footer: buildMapleFooter(),
       });
@@ -666,21 +666,21 @@ export async function handleDiscordInteraction(deps: {
         ? rewards.recentCredits
             .map(
               (c) =>
-                `• **${c.bundleName}** (+${c.shardsAmount.toLocaleString()} Maple Leaf's · ${
+                `• **${c.bundleName}** (+${c.shardsAmount.toLocaleString()} Maple Shards · ${
                   c.shardsCredited ? 'Credited' : 'Pending'
                 })`,
             )
             .join('\n')
-        : "No Maple Leaf's grants or bundle credits recorded yet.";
+        : "No Maple Shards grants or bundle credits recorded yet.";
 
     return ephemeralMessage({
-      title: `Maple Rewards & Maple Leaf's · @${rewards.account.handle}`,
+      title: `Maple Rewards & Maple Shards · @${rewards.account.handle}`,
       description: `All balances and reward eligibilities below are verified directly from your Maple Account database record.`,
       color: MAPLE_BRAND_COLOR,
       fields: [
         {
           name: 'Verified Balance',
-          value: `**${rewards.account.shardsBalance.toLocaleString()}** Maple Leaf's` +
+          value: `**${rewards.account.shardsBalance.toLocaleString()}** Maple Shards` +
             (rewards.account.pendingShardsBalance > 0
               ? ` (${rewards.account.pendingShardsBalance.toLocaleString()} pending)`
               : ''),

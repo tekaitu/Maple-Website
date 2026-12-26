@@ -10,8 +10,10 @@ import {
 import type {MapleSurface, StoreCategorySlug} from '../../shared/storeSurface';
 import {
   AccountSubPage,
+  buildDashboardPath,
   buildPath,
   buildStorePath,
+  DashboardTab,
   PageRoute,
   parseLocation,
   ParsedRoute,
@@ -66,8 +68,11 @@ interface PlatformContextValue {
   isPanelSurface: boolean;
   isSupportSurface: boolean;
   navigate: (page: PageRoute, accountTab?: AccountSubPage, hash?: string, query?: string) => void;
+  navigateDashboard: (tab: DashboardTab, query?: string) => void;
   navigateStore: (category?: StoreCategorySlug, itemSlug?: string, query?: string) => void;
   navigateSupport: (subPath?: string, query?: string, hash?: string) => void;
+  pendingTradeCount: number;
+  refreshPendingTradeCount: () => Promise<number>;
   shardsModalOpen: boolean;
   openShardsModal: () => void;
   closeShardsModal: () => void;
@@ -316,6 +321,52 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       } else {
         smoothScrollToY(0, 320);
       }
+    },
+    [routeSurfaceOptions],
+  );
+
+  const [pendingTradeCount, setPendingTradeCount] = useState(0);
+
+  const refreshPendingTradeCount = useCallback(async (): Promise<number> => {
+    if (!account?.linkedMinecraft?.ownershipVerifiedViaMicrosoft) {
+      setPendingTradeCount(0);
+      return 0;
+    }
+    try {
+      const res = await mapleApiRequest<{pendingIncomingCount?: number}>('/api/v1/market/trades?summary=1');
+      if (!res.ok) return 0;
+      const count = Math.max(0, Number(res.data?.pendingIncomingCount ?? 0));
+      setPendingTradeCount(count);
+      return count;
+    } catch {
+      return 0;
+    }
+  }, [account?.linkedMinecraft?.ownershipVerifiedViaMicrosoft]);
+
+  useEffect(() => {
+    if (!account?.linkedMinecraft?.ownershipVerifiedViaMicrosoft) {
+      setPendingTradeCount(0);
+      return;
+    }
+    void refreshPendingTradeCount();
+  }, [account?.linkedMinecraft?.ownershipVerifiedViaMicrosoft, refreshPendingTradeCount]);
+
+  const navigateDashboard = useCallback(
+    (tab: DashboardTab, query = '') => {
+      const nextPath = buildDashboardPath(tab);
+      const normalizedQuery = query && !query.startsWith('?') ? `?${query}` : query;
+      const fullUrl = `${nextPath}${normalizedQuery}`;
+
+      try {
+        if (window.location.pathname + window.location.search !== fullUrl) {
+          window.history.pushState(null, '', fullUrl);
+        }
+      } catch {
+        // Ignore history restrictions in sandboxed embeds
+      }
+
+      setRoute(parseLocation(nextPath, '', routeSurfaceOptions));
+      smoothScrollToY(0, 260);
     },
     [routeSurfaceOptions],
   );
@@ -1013,8 +1064,11 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       isPanelSurface,
       isSupportSurface,
       navigate,
+      navigateDashboard,
       navigateStore,
       navigateSupport,
+      pendingTradeCount,
+      refreshPendingTradeCount,
       shardsModalOpen,
       openShardsModal,
       closeShardsModal,
@@ -1068,8 +1122,11 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       isPanelSurface,
       isSupportSurface,
       navigate,
+      navigateDashboard,
       navigateStore,
       navigateSupport,
+      pendingTradeCount,
+      refreshPendingTradeCount,
       shardsModalOpen,
       openShardsModal,
       closeShardsModal,

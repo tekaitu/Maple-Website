@@ -758,7 +758,7 @@ export async function createStoreCosmetic(
     };
   }
   if (!Number.isFinite(input.priceShards) || input.priceShards < 0 || input.priceShards > 10_000_000) {
-    return {ok: false, status: 400, error: "Price in Maple Leaf's must be a valid non-negative integer."};
+    return {ok: false, status: 400, error: "Price in Maple Shards must be a valid non-negative integer."};
   }
   const priceShards = Math.round(input.priceShards);
   let priceUsdCents: number | null = null;
@@ -775,7 +775,7 @@ export async function createStoreCosmetic(
       input.originalPriceShards < 0 ||
       input.originalPriceShards > 10_000_000
     ) {
-      return {ok: false, status: 400, error: "Original Maple Leaf's price must be non-negative."};
+      return {ok: false, status: 400, error: "Original Maple Shards price must be non-negative."};
     }
     originalPriceShards = Math.round(input.originalPriceShards);
   }
@@ -1057,7 +1057,7 @@ export async function updateStoreCosmetic(
   let nextPriceShards = existing.priceShards;
   if (patch.priceShards !== undefined) {
     if (!Number.isFinite(patch.priceShards) || patch.priceShards < 0 || patch.priceShards > 10_000_000) {
-      return {ok: false, status: 400, error: "Price in Maple Leaf's must be a non-negative integer."};
+      return {ok: false, status: 400, error: "Price in Maple Shards must be a non-negative integer."};
     }
     nextPriceShards = Math.round(patch.priceShards);
   }
@@ -1086,7 +1086,7 @@ export async function updateStoreCosmetic(
       patch.originalPriceShards < 0 ||
       patch.originalPriceShards > 10_000_000
     ) {
-      return {ok: false, status: 400, error: "Original Maple Leaf's price must be non-negative."};
+      return {ok: false, status: 400, error: "Original Maple Shards price must be non-negative."};
     } else {
       nextOriginalPriceShards = Math.round(patch.originalPriceShards);
     }
@@ -1576,7 +1576,7 @@ export async function purchaseStoreCosmeticWithShards(
     return {
       ok: false,
       status: 400,
-      error: "This cosmetic is not available for Maple Leaf's purchase.",
+      error: "This cosmetic is not available for Maple Shards purchase.",
     };
   }
 
@@ -1615,7 +1615,7 @@ export async function purchaseStoreCosmeticWithShards(
       return {
         ok: false as const,
         status: 400,
-        error: `You need ${cosmetic.priceShards.toLocaleString()} Maple Leaf's to unlock ${cosmetic.name} (current balance: ${currentBalance.toLocaleString()}).`,
+        error: `You need ${cosmetic.priceShards.toLocaleString()} Maple Shards to unlock ${cosmetic.name} (current balance: ${currentBalance.toLocaleString()}).`,
       };
     }
 
@@ -1737,7 +1737,7 @@ export async function purchaseCosmeticBundleWithShards(
 
   const bundle = await getCosmeticBundleById(db, bundleId);
   if (!bundle || !bundle.isActive || bundle.priceShards <= 0) {
-    return {ok: false, status: 404, error: 'Cosmetic bundle not found or unavailable for Maple Leaf purchase.'};
+    return {ok: false, status: 404, error: 'Cosmetic bundle not found or unavailable for Maple Shards purchase.'};
   }
 
   const normalizedUuid = normalizeMinecraftUuid(account.linkedMinecraft.minecraftUuid);
@@ -1770,7 +1770,7 @@ export async function purchaseCosmeticBundleWithShards(
       return {
         ok: false as const,
         status: 400,
-        error: `You need ${bundle.priceShards.toLocaleString()} Maple Leaf's to unlock ${bundle.name} (current balance: ${currentBalance.toLocaleString()}).`,
+        error: `You need ${bundle.priceShards.toLocaleString()} Maple Shards to unlock ${bundle.name} (current balance: ${currentBalance.toLocaleString()}).`,
       };
     }
 
@@ -2002,7 +2002,7 @@ export async function giftStoreCosmeticWithShards(
       ok: false,
       status: 400,
       code: 'NOT_GIFTABLE_WITH_SHARDS',
-      error: "This cosmetic cannot be gifted with Maple Leaf's.",
+      error: "This cosmetic cannot be gifted with Maple Shards.",
     };
   }
 
@@ -2128,7 +2128,7 @@ export async function giftStoreCosmeticWithShards(
         ok: false as const,
         status: 400,
         code: 'INSUFFICIENT_BALANCE',
-        error: `You need ${cosmetic.priceShards.toLocaleString()} Maple Leaf's to gift ${cosmetic.name} (current balance: ${currentBalance.toLocaleString()}).`,
+        error: `You need ${cosmetic.priceShards.toLocaleString()} Maple Shards to gift ${cosmetic.name} (current balance: ${currentBalance.toLocaleString()}).`,
       };
     }
 

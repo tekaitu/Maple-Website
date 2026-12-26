@@ -34,6 +34,7 @@ import {
   getSupportAbsoluteUrl,
 } from './lib/surface';
 import {AccountPage} from './pages/AccountPage';
+import {DashboardPage} from './pages/DashboardPage';
 import {HomePage} from './pages/HomePage';
 import {LauncherHandoffPage} from './pages/LauncherHandoffPage';
 import {ShardsPage} from './pages/ShardsPage';
@@ -362,6 +363,7 @@ function PlatformShell() {
           )}
           {route.page === 'shards' && <ShardsPage />}
           {route.page === 'account' && <AccountPage />}
+          {route.page === 'dashboard' && <DashboardPage />}
           {route.page === 'launcher_handoff' && <LauncherHandoffPage />}
           {route.page === 'support' && (
             <section className="flex min-h-[60vh] flex-col items-center justify-center px-4 py-20 text-center">

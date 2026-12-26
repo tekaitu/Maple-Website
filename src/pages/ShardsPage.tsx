@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {MapleShardIcon} from '../components/MapleShardIcon';
+import {ShardsBundleArtwork} from '../components/store/ShardsBundleArtwork';
 import {usePlatform} from '../context/PlatformContext';
 import {fetchPublicStoreCatalog} from '../lib/publicStoreCatalog';
 import {
@@ -48,7 +49,7 @@ const WAYS_TO_EARN = [
 // Presentation copy keyed strictly by real backend product IDs (never defines prices or products).
 const BUNDLE_PRESENTATION: Record<string, {description: string; featured?: boolean}> = {
   'bundle-1200': {
-    description: "Entry Maple Leaf's pack for cloaks, badges, and starter cosmetics.",
+    description: 'Entry Shards pack for cloaks, badges, and starter cosmetics.',
   },
   'bundle-3000': {
     description: 'Balanced pack for animated capes, wings, and custom nametags.',
@@ -314,10 +315,10 @@ export function ShardsPage() {
             </div>
             <div>
               <h1 className="font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl dark:text-white">
-                Maple Shards
+                Shards
               </h1>
               <p className="mt-1.5 max-w-xl text-sm text-slate-600 dark:text-[#B8B2AC]">
-                Maple Leaf&apos;s virtual currency for unlocking cosmetics across Maple Store.
+                Virtual currency for unlocking cosmetics across Maple Store.
                 Delivered directly to your verified Minecraft UUID via Tebex.
               </p>
             </div>
@@ -518,13 +519,20 @@ export function ShardsPage() {
                   <article
                     key={bundle.id}
                     data-product-id={bundle.id}
-                    className={`flex h-full flex-col justify-between rounded-2xl border p-5 transition-colors ${
+                    className={`group flex h-full flex-col justify-between rounded-2xl border p-4 transition-all duration-200 hover:-translate-y-0.5 ${
                       isFeatured
-                        ? 'border-[#E25303]/45 bg-[#FFF6F0] dark:border-amber-400/45 dark:bg-[#23160F]'
-                        : 'border-slate-900/10 bg-white/90 hover:border-[#E25303]/30 dark:border-white/10 dark:bg-[#19191D] dark:hover:border-white/20'
+                        ? 'border-[#E25303]/45 bg-[#FFF6F0] shadow-[0_10px_28px_rgba(226,83,3,0.12)] dark:border-amber-400/45 dark:bg-[#23160F]'
+                        : 'border-slate-900/10 bg-white/95 hover:border-[#E25303]/35 hover:shadow-md dark:border-white/10 dark:bg-[#19191D] dark:hover:border-white/25'
                     }`}
                   >
                     <div>
+                      <ShardsBundleArtwork
+                        bundleId={bundle.id}
+                        bundleName={bundle.name}
+                        aspectClassName="aspect-square"
+                        className="mb-4"
+                      />
+
                       <div className="flex items-baseline justify-between gap-2">
                         <h2 className="text-sm font-bold text-slate-950 dark:text-white">
                           {bundle.name}
@@ -536,16 +544,18 @@ export function ShardsPage() {
                         )}
                       </div>
 
-                      <div className="mt-5 flex items-center gap-2.5">
-                        <MapleShardIcon className="h-7 w-7 shrink-0" />
-                        <p className="font-mono text-3xl font-extrabold tracking-tight tabular-nums text-slate-950 dark:text-white">
+                      <div className="mt-2 flex items-baseline gap-1.5">
+                        <p className="font-mono text-2xl font-extrabold tracking-tight tabular-nums text-slate-950 dark:text-white">
                           {bundle.shardsAmount.toLocaleString()}
                         </p>
+                        <span className="text-xs font-semibold text-slate-500 dark:text-[#A5A09B]">
+                          Shards
+                        </span>
                       </div>
 
-                      <p className="mt-2.5 text-xs leading-relaxed text-slate-600 dark:text-[#B8B2AC]">
+                      <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#B8B2AC]">
                         {presentation?.description ??
-                          `Adds ${bundle.shardsAmount.toLocaleString()} Maple Leaf's directly to your verified Minecraft UUID.`}
+                          `Adds ${bundle.shardsAmount.toLocaleString()} Shards directly to your verified Minecraft UUID.`}
                       </p>
                     </div>
 

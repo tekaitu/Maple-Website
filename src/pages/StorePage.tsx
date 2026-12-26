@@ -119,7 +119,7 @@ function getCapeAssetCandidates(item: StoreCosmeticItem): {
 }
 
 function formatPriceLabel(priceShards: number, priceUsdCents: number | null): string | null {
-  if (priceShards > 0) return `${priceShards.toLocaleString()} Leaf's`;
+  if (priceShards > 0) return `${priceShards.toLocaleString()} Shards`;
   if (priceUsdCents && priceUsdCents > 0) return `$${(priceUsdCents / 100).toFixed(2)}`;
   return null;
 }
@@ -955,7 +955,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                                 </span>
                               ) : null}
                               <MapleShardIcon className="h-4 w-4 shrink-0" />
-                              <span>{detailItem.priceShards.toLocaleString()} Leaf&apos;s</span>
+                              <span>{detailItem.priceShards.toLocaleString()} Shards</span>
                             </div>
                           ) : !detailItem.priceUsdCents ? (
                             <span className="font-mono text-xl font-bold text-slate-950 dark:text-white">
@@ -1036,7 +1036,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               <span>
                                 {isBusyUnlock
                                   ? 'Unlocking…'
-                                  : `Unlock with ${detailItem.priceShards.toLocaleString()} Leaf's`}
+                                  : `Unlock with ${detailItem.priceShards.toLocaleString()} Shards`}
                               </span>
                             </button>
                           )}
@@ -1843,7 +1843,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               <span>
                                 {isBusyUnlock
                                   ? 'Unlocking…'
-                                  : `${bundle.priceShards.toLocaleString()} Leaf's`}
+                                  : `${bundle.priceShards.toLocaleString()} Shards`}
                               </span>
                             </button>
                           )}

@@ -351,14 +351,14 @@ export function CosmeticEditorModal({
       errors.description = 'Description must be between 4 and 600 characters.';
     }
 
-    const shardsCheck = parseStrictNonNegIntInput(priceShards, "Leaf's price", false);
+    const shardsCheck = parseStrictNonNegIntInput(priceShards, "Maple Shards price", false);
     if (!shardsCheck.ok || shardsCheck.value === null) {
-      errors.priceShards = shardsCheck.ok ? "Leaf's price is required." : shardsCheck.error;
+      errors.priceShards = shardsCheck.ok ? "Maple Shards price is required." : shardsCheck.error;
     }
     const usdCheck = parseStrictUsdCents(priceUsd);
     if (!usdCheck.ok) errors.priceUsdCents = usdCheck.error;
 
-    const promoShardsCheck = parseStrictNonNegIntInput(promoPriceShards, "Promo Leaf's price", true);
+    const promoShardsCheck = parseStrictNonNegIntInput(promoPriceShards, "Promo Maple Shards price", true);
     if (!promoShardsCheck.ok) errors.promoPriceShards = promoShardsCheck.error;
     const promoUsdCheck = parseStrictUsdCents(promoPriceUsd);
     if (!promoUsdCheck.ok) errors.promoPriceUsdCents = promoUsdCheck.error;
@@ -1049,14 +1049,14 @@ export function CosmeticEditorModal({
                     onChange={(e) => setPriceCurrency(e.target.value as CosmeticPriceCurrency)}
                     className={inputClass('priceCurrency')}
                   >
-                    <option value="LEAF">Maple Leaf&apos;s</option>
+                    <option value="LEAF">Maple Shards</option>
                     <option value="USD">USD (Tebex)</option>
                     <option value="FREE">Free</option>
                   </select>
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-[#C7C2BC]">
-                    Price (Maple Leaf&apos;s) *
+                    Price (Maple Shards) *
                   </label>
                   <input
                     type="text"
@@ -1104,7 +1104,7 @@ export function CosmeticEditorModal({
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-[#A5A09B]">
-                      Promo Price (Leaf&apos;s)
+                      Promo Price (Maple Shards)
                     </label>
                     <input
                       type="text"

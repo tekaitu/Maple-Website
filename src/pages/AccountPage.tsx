@@ -49,7 +49,7 @@ import {
 
 const ACCOUNT_TABS: {id: AccountSubPage; label: string; icon: typeof LayoutDashboard}[] = [
   {id: 'overview', label: 'Overview', icon: LayoutDashboard},
-  {id: 'wallet', label: "Maple Leaf's", icon: Coins},
+  {id: 'wallet', label: "Maple Shards", icon: Coins},
   {id: 'minecraft', label: 'Minecraft Connection', icon: Gamepad2},
   {id: 'discord', label: 'Discord Connection', icon: ShieldCheck},
   {id: 'security', label: 'Security & Settings', icon: Shield},
@@ -1454,7 +1454,7 @@ export function AccountPage() {
               <p className="mt-0.5 opacity-90">
                 Preserved entitlements:{' '}
                 {account.pendingLegacyClaims.totalShards > 0
-                  ? `${account.pendingLegacyClaims.totalShards.toLocaleString()} Maple Leaf's `
+                  ? `${account.pendingLegacyClaims.totalShards.toLocaleString()} Maple Shards `
                   : ''}
                 {account.pendingLegacyClaims.hasMaplePlus ? '· Maple+ ' : ''}
                 {account.pendingLegacyClaims.cosmeticsCount > 0
@@ -1544,7 +1544,7 @@ export function AccountPage() {
                   className="inline-flex items-center gap-1 font-mono font-semibold tabular-nums text-slate-950 hover:text-[#E25303] dark:text-white dark:hover:text-[#F09A5A]"
                 >
                   <MapleShardIcon className="h-4 w-4" />
-                  <span>{account.shardsBalance.toLocaleString()} Maple Leaf&apos;s</span>
+                  <span>{account.shardsBalance.toLocaleString()} Maple Shards</span>
                 </button>
               </p>
             </div>
@@ -1624,7 +1624,7 @@ export function AccountPage() {
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <div className="rounded-2xl border border-[#E25303]/25 bg-white/95 p-5 dark:border-amber-400/25 dark:bg-gradient-to-br dark:from-[#2C1404]/95 dark:to-[#1D0D04]/95">
                     <p className="text-xs font-medium text-slate-500 dark:text-amber-300/85">
-                      Maple Leaf&apos;s
+                      Maple Shards
                     </p>
                     <div className="mt-2 flex items-center gap-2.5 font-mono text-2xl font-extrabold tabular-nums text-[#E25303] dark:text-amber-300">
                       <MapleShardIcon className="h-8 w-8" />
@@ -2025,7 +2025,7 @@ export function AccountPage() {
             {activeTab === 'wallet' && (
               <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
                 <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
-                  Maple Leaf&apos;s Wallet
+                  Maple Shards Wallet
                 </h2>
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#E25303]/25 bg-[#FFF3EC] p-5 dark:border-[#E47735]/25 dark:bg-[#202024]">
                   <div>
@@ -2035,7 +2035,7 @@ export function AccountPage() {
                     <div className="mt-1.5 flex items-center gap-3 font-mono text-3xl font-extrabold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
                       <MapleShardIcon className="h-9 w-9" />
                       <span>{account.shardsBalance.toLocaleString()}</span>
-                      <span className="text-base font-bold">Maple Leaf&apos;s</span>
+                      <span className="text-base font-bold">Maple Shards</span>
                     </div>
                   </div>
                   <button
@@ -2043,7 +2043,7 @@ export function AccountPage() {
                     onClick={openShardsModal}
                     className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
                   >
-                    How to Get Maple Leaf&apos;s
+                    How to Get Maple Shards
                   </button>
                 </div>
 
@@ -2132,7 +2132,7 @@ export function AccountPage() {
                   </h3>
                   {transactions.length === 0 ? (
                     <p className="mt-2 text-xs text-slate-500 dark:text-[#A5A09B]">
-                      No Maple Leaf&apos;s transactions recorded yet.
+                      No Maple Shards transactions recorded yet.
                     </p>
                   ) : (
                     <div className="mt-3 divide-y divide-slate-900/10 rounded-xl border border-slate-900/10 dark:divide-white/10 dark:border-white/10">
@@ -2170,7 +2170,7 @@ export function AccountPage() {
                                 }`}
                               >
                                 {tx.amountShards > 0 ? '+' : ''}
-                                {tx.amountShards.toLocaleString()} Maple Leaf&apos;s
+                                {tx.amountShards.toLocaleString()} Maple Shards
                               </span>
                             ) : (
                               <span className="font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300">
@@ -2920,7 +2920,7 @@ export function AccountPage() {
                       </p>
                       <p className="mt-1 text-[11px] leading-relaxed text-red-900/80 dark:text-red-200/80">
                         Permanently removes your Maple Account, active sessions, linked Discord and
-                        Minecraft identities, and Maple Leaf&apos;s balance. This cannot be undone.
+                        Minecraft identities, and Maple Shards balance. This cannot be undone.
                       </p>
                     </div>
                     <button
@@ -2989,7 +2989,7 @@ export function AccountPage() {
             </div>
 
             <p className="mt-4 rounded-xl border border-red-500/25 bg-red-50/80 p-3 text-xs leading-relaxed text-red-900 dark:border-red-400/25 dark:bg-red-950/40 dark:text-red-200">
-              All linked profiles, active sessions, Maple+ status, and Maple Leaf&apos;s balance
+              All linked profiles, active sessions, Maple+ status, and Maple Shards balance
               for <strong>{account.handle}</strong> will be permanently deleted.
             </p>
 

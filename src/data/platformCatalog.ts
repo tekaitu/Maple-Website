@@ -10,7 +10,7 @@ export interface ShardsDiscountPhase {
 }
 
 /**
- * Staged Maple Leaf's Launch Discount Plan:
+ * Staged Maple Shards Launch Discount Plan:
  * - Starts at 40% OFF (Days 0-3)
  * - Drops to 30% OFF after 3 days (Days 3-6)
  * - Drops to 20% OFF after 6 days (Day 6+)
@@ -97,22 +97,22 @@ export function formatUsdPrice(amountUsd: number): string {
 }
 
 /**
- * Official Maple Leaf's Currency Tiers (USD base pricing).
+ * Official Maple Shards Currency Tiers (USD base pricing).
  */
 export const MAPLE_SHARDS_BUNDLES: ShardsBundle[] = [
   {
     id: 'bundle-1200',
-    name: "1,200 Maple Leaf's Pack",
+    name: '1,200 Shards Pack',
     baseShards: 1200,
     bonusShards: 0,
     totalShards: 1200,
     basePriceUsd: 7.0,
-    description: "Entry Maple Leaf's pack for cloaks, badges, and starter cosmetics.",
+    description: 'Entry Shards pack for cloaks, badges, and starter cosmetics.',
     pricingStatus: 'configurable_pending_provider',
   },
   {
     id: 'bundle-3000',
-    name: "3,000 Maple Leaf's Pack",
+    name: '3,000 Shards Pack',
     baseShards: 3000,
     bonusShards: 0,
     totalShards: 3000,
@@ -122,7 +122,7 @@ export const MAPLE_SHARDS_BUNDLES: ShardsBundle[] = [
   },
   {
     id: 'bundle-6000',
-    name: "6,000 Maple Leaf's Pack",
+    name: '6,000 Shards Pack',
     baseShards: 6000,
     bonusShards: 0,
     totalShards: 6000,
@@ -133,7 +133,7 @@ export const MAPLE_SHARDS_BUNDLES: ShardsBundle[] = [
   },
   {
     id: 'bundle-12000',
-    name: "12,000 Maple Leaf's Pack",
+    name: '12,000 Shards Pack',
     baseShards: 12000,
     bonusShards: 0,
     totalShards: 12000,

@@ -1108,6 +1108,46 @@ MIGRATION_REGISTRY.push(
       await ensureTeamMemberEmoteKeySchema(tx);
     },
   },
+  {
+    version: '0037',
+    name: 'cosmetic_market_and_trades',
+    transactional: true,
+    statements: () => [
+      `CREATE TABLE IF NOT EXISTS cosmetic_market_listings (
+        id TEXT PRIMARY KEY,
+        seller_uuid TEXT NOT NULL REFERENCES minecraft_entitlements(minecraft_uuid),
+        cosmetic_id TEXT NOT NULL,
+        cosmetic_name TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'cosmetic',
+        texture_url TEXT,
+        price_shards INTEGER NOT NULL CHECK (price_shards > 0),
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'sold', 'cancelled')),
+        buyer_uuid TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sold_at TEXT
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_market_listings_status_created ON cosmetic_market_listings(status, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_market_listings_seller ON cosmetic_market_listings(seller_uuid, status, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_market_listings_cosmetic ON cosmetic_market_listings(cosmetic_id, status)`,
+      `CREATE TABLE IF NOT EXISTS cosmetic_trade_offers (
+        id TEXT PRIMARY KEY,
+        sender_uuid TEXT NOT NULL REFERENCES minecraft_entitlements(minecraft_uuid),
+        recipient_uuid TEXT NOT NULL REFERENCES minecraft_entitlements(minecraft_uuid),
+        offered_cosmetic_ids_json TEXT NOT NULL DEFAULT '[]',
+        requested_cosmetic_ids_json TEXT NOT NULL DEFAULT '[]',
+        offered_shards INTEGER NOT NULL DEFAULT 0 CHECK (offered_shards >= 0),
+        requested_shards INTEGER NOT NULL DEFAULT 0 CHECK (requested_shards >= 0),
+        note TEXT,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected', 'cancelled')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        resolved_at TEXT
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_trade_offers_recipient ON cosmetic_trade_offers(recipient_uuid, status, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_trade_offers_sender ON cosmetic_trade_offers(sender_uuid, status, created_at DESC)`,
+    ],
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -3001,7 +3041,7 @@ async function ensureStoreCosmeticsAndFeatureFlagsSchema(exec: SqlExecutor): Pro
     {
       key: 'beta_cosmetics_showcase',
       label: 'Store · Cosmetics',
-      description: 'Interactive 3D cosmetics catalog and Leaf unlock showcase inside Store.',
+      description: 'Interactive 3D cosmetics catalog and Maple Shards unlock showcase inside Store.',
       buttonLabel: 'Store Cosmetics',
       targetPath: '/store',
       kind: 'section',

@@ -520,11 +520,11 @@ export function registerStaffAndSupportRoutes(
           ok: true,
           player: result.player,
           auditLog: result.auditLog,
-          message: `Cleared ${result.auditLog.amountRemoved.toLocaleString()} Maple Leaf's from ${result.auditLog.targetHandle}.`,
+          message: `Cleared ${result.auditLog.amountRemoved.toLocaleString()} Maple Shards from ${result.auditLog.targetHandle}.`,
         });
       } catch (error) {
         console.error('Staff clear shards error:', error);
-        res.status(500).json({error: "Unable to clear player Maple Leaf's balance."});
+        res.status(500).json({error: "Unable to clear player Maple Shards balance."});
       }
     },
   );
@@ -771,7 +771,7 @@ export function registerStaffAndSupportRoutes(
           actorUserId: req.mapleSession!.userId,
           playerIdentifier: typeof body.playerIdentifier === 'string' ? body.playerIdentifier : '',
           bundleId: typeof body.bundleId === 'string' ? body.bundleId : 'custom-bundle',
-          bundleName: typeof body.bundleName === 'string' ? body.bundleName : "Maple Leaf's Bundle",
+          bundleName: typeof body.bundleName === 'string' ? body.bundleName : "Maple Shards Bundle",
           shardsAmount: Number(body.shardsAmount ?? 0),
           amountCents: Number(body.amountCents ?? 0),
           currency: typeof body.currency === 'string' ? body.currency : 'USD',

@@ -145,7 +145,7 @@ export function GiftCosmeticModal({
           {!signedIn ? (
             <div className="space-y-3 text-center">
               <p className="text-xs text-slate-600 dark:text-[#A5A09B]">
-                Sign in with your verified Maple account to gift cosmetics using Maple Leaf&apos;s.
+                Sign in with your verified Maple account to gift cosmetics using Shards.
               </p>
               <button
                 type="button"
@@ -161,7 +161,7 @@ export function GiftCosmeticModal({
                 <span className="text-slate-500 dark:text-[#9A948E]">Gift cost</span>
                 <span className="inline-flex items-center gap-1.5 font-mono font-bold tabular-nums text-slate-950 dark:text-white">
                   <MapleShardIcon className="h-4 w-4" />
-                  <span>{cosmetic.priceShards.toLocaleString()} Leaf&apos;s</span>
+                  <span>{cosmetic.priceShards.toLocaleString()} Shards</span>
                 </span>
               </div>
 
@@ -235,7 +235,7 @@ export function GiftCosmeticModal({
 
               {insufficientBalance && (
                 <p className="rounded-xl border border-amber-500/30 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-                  You need {(cosmetic.priceShards - currentBalance).toLocaleString()} more Maple Leaf&apos;s to send this gift.
+                  You need {(cosmetic.priceShards - currentBalance).toLocaleString()} more Shards to send this gift.
                 </p>
               )}
 

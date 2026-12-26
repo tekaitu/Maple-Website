@@ -23,6 +23,7 @@ import {
   SHARDS_DISCOUNT_SCHEDULE,
 } from '../data/platformCatalog';
 import {MapleShardIcon} from './MapleShardIcon';
+import {ShardsBundleArtwork} from './store/ShardsBundleArtwork';
 
 const WAYS_TO_EARN = [
   {
@@ -132,7 +133,7 @@ export function ShardsModal() {
                   id="shards-modal-title"
                   className="font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-white"
                 >
-                  Maple Leaf&apos;s
+                  Shards
                 </h2>
                 <span className="text-xs font-semibold text-[#E25303] dark:text-amber-300">
                   · {discountState.activePercent}% OFF Launch Rate
@@ -147,7 +148,7 @@ export function ShardsModal() {
           <button
             type="button"
             onClick={closeShardsModal}
-            aria-label="Close Maple Leaf's window"
+            aria-label="Close Shards window"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#EAD4C6] bg-white/80 text-[#6B3E26] transition-colors hover:bg-[#FFF0E5] dark:border-[#4A1C08] dark:bg-[#2C1005] dark:text-[#D9B8A6] dark:hover:bg-[#3B1708]"
           >
             <X className="h-4 w-4" />
@@ -173,7 +174,7 @@ export function ShardsModal() {
                       ·
                     </span>
                     <span className="font-mono font-extrabold tabular-nums text-[#E25303] dark:text-amber-300">
-                      {account.shardsBalance.toLocaleString()} Maple Leaf&apos;s
+                      {account.shardsBalance.toLocaleString()} Shards
                     </span>
                   </p>
                 ) : (
@@ -268,13 +269,19 @@ export function ShardsModal() {
                 <div
                   key={bundle.id}
                   data-product-id={bundle.id}
-                  className={`flex h-full flex-col justify-between rounded-xl border p-4 transition-all ${
+                  className={`group flex h-full flex-col justify-between rounded-xl border p-4 transition-all ${
                     bundle.isFeatured
                       ? 'border-amber-500/50 bg-gradient-to-br from-[#FFF4EB] via-[#FFF9F4] to-[#FEF3C7]/55 shadow-xs dark:border-amber-400/45 dark:from-[#361706] dark:via-[#260E04] dark:to-[#2D1505]'
                       : 'border-[#EAD4C6] bg-white/90 hover:border-[#D99B72] dark:border-[#4A1C08] dark:bg-[#260E04]/85 dark:hover:border-[#7B3516]'
                   }`}
                 >
                   <div>
+                    <ShardsBundleArtwork
+                      bundleId={bundle.id}
+                      bundleName={bundle.name}
+                      aspectClassName="aspect-[16/10]"
+                      className="mb-3"
+                    />
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-slate-900 dark:text-white">
                         {bundle.name}
@@ -286,11 +293,13 @@ export function ShardsModal() {
                       </span>
                     </div>
 
-                    <div className="mt-3 flex items-center gap-2.5">
-                      <MapleShardIcon className="h-7 w-7 shrink-0" />
+                    <div className="mt-2 flex items-baseline gap-1.5">
                       <p className="font-mono text-2xl font-extrabold tracking-tight tabular-nums text-slate-950 dark:text-white">
                         {bundle.totalShards.toLocaleString()}
                       </p>
+                      <span className="text-xs font-semibold text-[#6B3E26] dark:text-[#CFA38C]">
+                        Shards
+                      </span>
                     </div>
 
                     <p className="mt-1.5 text-xs leading-relaxed text-[#6B3E26] dark:text-[#CFA38C]">
@@ -368,7 +377,7 @@ export function ShardsModal() {
           {/* Also Earn In-Community */}
           <div className="mt-4 border-t border-[#EAD4C6] pt-4 dark:border-[#4A1C08]">
             <p className="text-[11px] font-bold tracking-wider text-[#8C5A3E] uppercase dark:text-[#B9876E]">
-              Other Ways to Earn Maple Leaf&apos;s
+              Other Ways to Earn Shards
             </p>
             <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
               {WAYS_TO_EARN.map((item) => {

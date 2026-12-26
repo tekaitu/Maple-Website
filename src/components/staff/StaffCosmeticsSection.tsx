@@ -870,7 +870,7 @@ export function StaffCosmeticsSection({
           </h2>
           <p className="text-xs text-slate-600 dark:text-[#A5A09B]">
             Upload <code className="font-mono">.bbmodel</code> assets, replace textures or preview thumbnails,
-            archive items, and set Maple Leaf&apos;s or USD prices.
+            archive items, and set Maple Shards or USD prices.
           </p>
         </div>
 
@@ -1232,7 +1232,7 @@ export function StaffCosmeticsSection({
 
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
-                  Price (Maple Leaf&apos;s)
+                  Price (Maple Shards)
                 </label>
                 <input
                   type="number"
@@ -1246,7 +1246,7 @@ export function StaffCosmeticsSection({
 
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
-                  Original Price (Maple Leaf&apos;s, Optional)
+                  Original Price (Maple Shards, Optional)
                 </label>
                 <input
                   type="number"
@@ -1713,7 +1713,7 @@ export function StaffCosmeticsSection({
                 min={0}
                 value={bundleShardsInput}
                 onChange={(e) => setBundleShardsInput(e.target.value)}
-                placeholder="Price (Maple Leaf's)"
+                placeholder="Price (Maple Shards)"
                 className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
               />
               <input
@@ -1805,7 +1805,7 @@ export function StaffCosmeticsSection({
                   <p className="font-bold text-slate-950 dark:text-white">{b.name}</p>
                   <p className="mt-0.5 text-[11px] text-slate-600 dark:text-[#A5A09B]">
                     {b.cosmeticIds.length} cosmetic{b.cosmeticIds.length === 1 ? '' : 's'} ·{' '}
-                    {b.priceShards.toLocaleString()} Maple Leaf&apos;s
+                    {b.priceShards.toLocaleString()} Maple Shards
                     {b.priceUsdCents ? ` / $${(b.priceUsdCents / 100).toFixed(2)}` : ''}
                   </p>
                 </div>

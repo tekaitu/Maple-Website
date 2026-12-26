@@ -1477,7 +1477,7 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
       '/api/v1/launcher/transactions': {
         get: {
           tags: ['Client Player & Entitlements'],
-          summary: 'Read Maple Leaf ledger entries and PII-scrubbed payment history for the authenticated Minecraft UUID',
+          summary: 'Read Maple Shards ledger entries and PII-scrubbed payment history for the authenticated Minecraft UUID',
           security: [{BearerAuth: []}],
           responses: {
             '200': {
@@ -1762,11 +1762,11 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
       '/api/v1/store/cosmetics/{id}/purchase': {
         post: {
           tags: ['Website & Store Authority'],
-          summary: 'Purchase a store cosmetic using Maple Leaf balance (requires verified website session)',
+          summary: 'Purchase a store cosmetic using Maple Shards balance (requires verified website session)',
           security: [{CookieAuth: []}],
           parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
           responses: {
-            '200': {description: 'Cosmetic unlocked and debited from Maple Leaf balance'},
+            '200': {description: 'Cosmetic unlocked and debited from Maple Shards balance'},
             '401': errorResponse('Website session required'),
             '403': errorResponse('Store cosmetics disabled or Minecraft account verification required'),
             '404': errorResponse('Cosmetic not found'),
@@ -1776,7 +1776,7 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
       '/api/v1/store/cosmetics/bundles/{id}/purchase': {
         post: {
           tags: ['Website & Store Authority'],
-          summary: 'Purchase a cosmetic bundle using Maple Leaf balance (requires verified website session)',
+          summary: 'Purchase a cosmetic bundle using Maple Shards balance (requires verified website session)',
           security: [{CookieAuth: []}],
           parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
           responses: {

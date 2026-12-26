@@ -256,7 +256,7 @@ export function MapleContextMenu({isDark, onToggleTheme}: MapleContextMenuProps)
       },
       {
         id: 'open-shards',
-        label: "Shards (Maple Leaf's)",
+        label: "Maple Shards",
         icon: ({className}) => <MapleShardIcon className={className} />,
         accent: true,
         onSelect: () => {

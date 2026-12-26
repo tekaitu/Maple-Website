@@ -33,7 +33,7 @@ const PAID_SOURCES = new Set(['tebex', 'shards_purchase', 'gift']);
 
 const SOURCE_LABELS: Record<string, string> = {
   tebex: 'Tebex Purchase',
-  shards_purchase: "Maple Leaf's Purchase",
+  shards_purchase: "Maple Shards Purchase",
   gift: 'Player Gift',
   admin_grant: 'Staff Free Grant',
   system_role: 'System Role',

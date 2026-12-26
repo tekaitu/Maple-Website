@@ -761,7 +761,7 @@ export async function updatePlayerByStaff(
     ? Math.trunc(params.shardsDelta)
     : 0;
   if (Math.abs(delta) > 1_000_000) {
-    return {ok: false, status: 400, error: "Maple Leaf's adjustment cannot exceed 1,000,000 per action."};
+    return {ok: false, status: 400, error: "Maple Shards adjustment cannot exceed 1,000,000 per action."};
   }
 
   const touchesMcEntitlements =
@@ -927,7 +927,7 @@ export async function updatePlayerByStaff(
             target.handle,
             target.primary_email,
             delta >= 0 ? 'staff-grant' : 'staff-deduct',
-            delta >= 0 ? "Staff Maple Leaf's Grant" : "Staff Maple Leaf's Adjustment",
+            delta >= 0 ? "Staff Maple Shards Grant" : "Staff Maple Shards Adjustment",
             delta,
             nowIso,
             cleanReason,
@@ -1137,7 +1137,7 @@ export async function clearPlayerShardsByStaff(
           params.actorUserId,
           -amountRemoved,
           auditId,
-          cleanReason ?? 'Staff cleared Maple Leaf balance',
+          cleanReason ?? 'Staff cleared Maple Shards balance',
           nowIso,
         ],
       );
@@ -1186,7 +1186,7 @@ export async function clearPlayerShardsByStaff(
 
   const detail = await getPlayerDetailForStaff(db, txResult.targetId);
   if (!detail) {
-    return {ok: false, status: 404, error: "Player not found after clearing Maple Leaf's balance."};
+    return {ok: false, status: 404, error: "Player not found after clearing Maple Shards balance."};
   }
 
   return {ok: true, player: detail, auditLog: txResult.auditLog};
@@ -1562,7 +1562,7 @@ export async function createPaymentRecordByStaff(
   const amountCents = isManualGrant ? 0 : Math.max(0, Math.trunc(params.amountCents));
   const currency = isManualGrant ? 'NONE' : (params.currency || 'USD').trim().toUpperCase().slice(0, 8);
   if (!Number.isFinite(shardsAmount) || shardsAmount === 0) {
-    return {ok: false, status: 400, error: "Maple Leaf's amount must be a non-zero integer."};
+    return {ok: false, status: 400, error: "Maple Shards amount must be a non-zero integer."};
   }
 
   const nowIso = new Date().toISOString();
@@ -1575,7 +1575,7 @@ export async function createPaymentRecordByStaff(
         ? 'revoked'
         : 'pending';
   const cleanBundleId = params.bundleId.trim().slice(0, 64) || 'custom-bundle';
-  const cleanBundleName = params.bundleName.trim().slice(0, 80) || "Maple Leaf's Bundle";
+  const cleanBundleName = params.bundleName.trim().slice(0, 80) || "Maple Shards Bundle";
   const lockClause = db.dialect === 'postgres' ? ' FOR UPDATE' : '';
 
   await db.transaction(async (tx) => {

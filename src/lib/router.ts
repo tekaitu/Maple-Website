@@ -14,6 +14,7 @@ export type PageRoute =
   | 'store'
   | 'shards'
   | 'account'
+  | 'dashboard'
   | 'support'
   | 'staff'
   | 'launcher_handoff'
@@ -21,6 +22,8 @@ export type PageRoute =
   | 'uninstall_feedback';
 
 export type AccountSubPage = 'overview' | 'wallet' | 'minecraft' | 'discord' | 'security';
+
+export type DashboardTab = 'friends' | 'inventory' | 'trade' | 'listings';
 
 export type SupportSubView =
   | 'home'
@@ -34,6 +37,7 @@ export type SupportSubView =
 export interface ParsedRoute {
   page: PageRoute;
   accountTab: AccountSubPage;
+  dashboardTab?: DashboardTab;
   supportView: SupportSubView;
   supportTicketId?: string;
   supportArticleSlug?: string;
@@ -52,6 +56,13 @@ const VALID_ACCOUNT_TABS: AccountSubPage[] = [
   'minecraft',
   'discord',
   'security',
+];
+
+const VALID_DASHBOARD_TABS: DashboardTab[] = [
+  'friends',
+  'inventory',
+  'trade',
+  'listings',
 ];
 
 export function isShardsLegacyPath(pathname = window.location.pathname): boolean {
@@ -395,6 +406,21 @@ export function parseLocation(
     return {page: 'account', accountTab, supportView: 'home', hash};
   }
 
+  if (root === 'dashboard') {
+    const subRaw = segments[1]?.toLowerCase();
+    const mapped =
+      subRaw === 'my-listings' || subRaw === 'mylistings'
+        ? 'listings'
+        : subRaw === 'trades'
+          ? 'trade'
+          : subRaw;
+    const dashboardTab: DashboardTab =
+      mapped && VALID_DASHBOARD_TABS.includes(mapped as DashboardTab)
+        ? (mapped as DashboardTab)
+        : 'inventory';
+    return {page: 'dashboard', accountTab: 'overview', dashboardTab, supportView: 'home', hash};
+  }
+
   if (root === 'team' || root === 'staff-team') {
     return {page: 'team', accountTab: 'overview', supportView: 'home', hash};
   }
@@ -433,6 +459,10 @@ export function buildSupportPath(
   return cleaned ? `/support/${cleaned}` : '/support';
 }
 
+export function buildDashboardPath(tab: DashboardTab = 'inventory'): string {
+  return `/dashboard/${tab}`;
+}
+
 export function buildPath(
   page: PageRoute,
   accountTab: AccountSubPage = 'overview',
@@ -441,11 +471,13 @@ export function buildPath(
     isStoreSurface?: boolean;
     isPanelSurface?: boolean;
     isSupportSurface?: boolean;
+    dashboardTab?: DashboardTab;
   } = {},
 ): string {
   if (page === 'home') return '/';
   if (page === 'store') return buildStorePath('all', undefined, Boolean(options.isStoreSurface));
   if (page === 'shards') return '/shards';
+  if (page === 'dashboard') return buildDashboardPath(options.dashboardTab ?? 'inventory');
   if (page === 'launcher_handoff') return '/auth/launcher-handoff';
   if (page === 'support') {
     return buildSupportPath(supportSubPath, Boolean(options.isSupportSurface));

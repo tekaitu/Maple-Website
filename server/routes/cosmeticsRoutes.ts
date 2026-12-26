@@ -650,7 +650,7 @@ export function registerCosmeticsRoutes(
     }
   });
 
-  // Unlock / buy a store cosmetic using Maple Leaf's balance
+  // Unlock / buy a store cosmetic using Maple Shards balance
   app.post(
     '/api/v1/store/cosmetics/:id/purchase',
     csrfMiddleware,
@@ -687,7 +687,7 @@ export function registerCosmeticsRoutes(
     },
   );
 
-  // Unlock / buy a cosmetic bundle using Maple Leaf's balance
+  // Unlock / buy a cosmetic bundle using Maple Shards balance
   app.post(
     '/api/v1/store/cosmetics/bundles/:id/purchase',
     csrfMiddleware,
@@ -750,7 +750,7 @@ export function registerCosmeticsRoutes(
     },
   );
 
-  // Gift a store cosmetic to another verified Maple player using sender's Maple Leaf's balance
+  // Gift a store cosmetic to another verified Maple player using sender's Maple Shards balance
   app.post(
     '/api/v1/store/cosmetics/:id/gift',
     csrfMiddleware,

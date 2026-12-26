@@ -16,6 +16,7 @@ import {registerDiscordBotRoutes} from './routes/discordBotRoutes.ts';
 import type {RawBodyRequest} from './routes/discordBotRoutes.ts';
 import {registerFeedbackRoutes} from './routes/feedbackRoutes.ts';
 import {registerLauncherRoutes} from './routes/launcherRoutes.ts';
+import {registerMarketRoutes} from './routes/marketRoutes.ts';
 import {registerOAuthRoutes} from './routes/oauthRoutes.ts';
 import type {OAuthProviderOverrides} from './routes/oauthRoutes.ts';
 import {registerPartnerRoutes} from './routes/partnerRoutes.ts';
@@ -374,6 +375,11 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     csrfMiddleware,
   });
   registerSocialRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
+  });
+  registerMarketRoutes(app, {
     config,
     db,
     csrfMiddleware,

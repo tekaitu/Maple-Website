@@ -125,7 +125,7 @@ export function Footer({onExternalAction}: FooterProps) {
               Microsoft.
             </span>
             <span>
-              Maple Leaf&apos;s is an internal platform virtual currency, not a cryptocurrency.
+              Maple Shards are an internal platform virtual currency, not a cryptocurrency.
             </span>
           </div>
 

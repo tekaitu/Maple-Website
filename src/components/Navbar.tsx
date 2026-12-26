@@ -28,7 +28,6 @@ import {ExternalLinkType, siteConfig} from '../config/site';
 import {usePlatform} from '../context/PlatformContext';
 import {
   getMainSiteAbsoluteUrl,
-  getPanelAbsoluteUrl,
   getStoreAbsoluteUrl,
   getSupportAbsoluteUrl,
 } from '../lib/surface';
@@ -40,6 +39,7 @@ import {MapleLogo} from './CirrusLogo';
 import {EquippedBadgeEmblem, MapleAccountIcon, MaplePlusBadge} from './MaplePlusBadge';
 import {MapleShardIcon} from './MapleShardIcon';
 import {ProfileMenuPopover} from './ProfileMenuPopover';
+import {DashboardMenuPopover, DashboardSubNavList} from './DashboardMenuPopover';
 
 interface NavbarProps {
   onExternalAction: (type: ExternalLinkType) => void;
@@ -57,7 +57,7 @@ const REBRAND_ANNOUNCEMENT_EXPIRES_AT = Date.parse('2026-11-29T23:59:59-08:00');
 const BETA_ANNOUNCEMENT_EXPIRES_AT = Date.parse('2026-12-26T23:59:59-08:00');
 
 export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleTheme}: NavbarProps) {
-  const {route, navigate, account, supportAccess, openMaplePlusModal} = usePlatform();
+  const {route, navigate, account, supportAccess, openMaplePlusModal, pendingTradeCount} = usePlatform();
   const isMaplePlusSubscriber = Boolean(account?.maplePlus || account?.maplePlusActive);
   const isStaff =
     (account !== null &&
@@ -72,6 +72,8 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
   const [mobileOpen, setMobileOpen] = useState(false);
   const [announcementOpen, setAnnouncementOpen] = useState(false);
   const [desktopProfileOpen, setDesktopProfileOpen] = useState(false);
+  const [desktopDashboardOpen, setDesktopDashboardOpen] = useState(false);
+  const [mobileDashboardExpanded, setMobileDashboardExpanded] = useState(false);
   const [mobileTopProfileOpen, setMobileTopProfileOpen] = useState(false);
   const [mobileDrawerProfileOpen, setMobileDrawerProfileOpen] = useState(false);
   const [hasReadAnnouncement, setHasReadAnnouncement] = useState(false);
@@ -86,6 +88,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
 
   const headerContainerRef = useRef<HTMLDivElement | null>(null);
   const desktopProfileRef = useRef<HTMLDivElement | null>(null);
+  const desktopDashboardRef = useRef<HTMLDivElement | null>(null);
   const mobileTopProfileRef = useRef<HTMLDivElement | null>(null);
   const mobileDrawerProfileRef = useRef<HTMLDivElement | null>(null);
 
@@ -178,6 +181,32 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
   }, [desktopProfileOpen]);
 
   useEffect(() => {
+    if (!desktopDashboardOpen) return;
+    announceOverlayOpen('navbar-dashboard-desktop');
+    const unsubOverlay = subscribeOverlayClose('navbar-dashboard-desktop', () => {
+      setDesktopDashboardOpen(false);
+    });
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDesktopDashboardOpen(false);
+    };
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        desktopDashboardRef.current &&
+        !desktopDashboardRef.current.contains(event.target as Node)
+      ) {
+        setDesktopDashboardOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      unsubOverlay();
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [desktopDashboardOpen]);
+
+  useEffect(() => {
     if (!mobileTopProfileOpen) return;
     announceOverlayOpen('navbar-profile-mobile-top');
     const unsubOverlay = subscribeOverlayClose('navbar-profile-mobile-top', () => {
@@ -253,6 +282,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
     setMobileOpen(false);
     setAnnouncementOpen(false);
     setDesktopProfileOpen(false);
+    setDesktopDashboardOpen(false);
     setMobileTopProfileOpen(false);
     setMobileDrawerProfileOpen(false);
     navigate(targetRoute);
@@ -503,17 +533,31 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             )}
           </a>
 
-          {isStaff && (
-            <a
-              href={getPanelAbsoluteUrl('/')}
-              aria-current={route.page === 'staff' ? 'page' : undefined}
+          <div ref={desktopDashboardRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setAnnouncementOpen(false);
+                setDesktopProfileOpen(false);
+                setDesktopDashboardOpen((prev) => !prev);
+              }}
+              aria-expanded={desktopDashboardOpen}
+              aria-haspopup="menu"
               aria-label="Dashboard"
               title="Dashboard"
-              className={`group relative shrink-0 transition-colors duration-150 ${desktopLinkClass(route.page === 'staff')}`}
+              className={`group relative inline-flex shrink-0 items-center gap-1.5 transition-colors duration-150 ${desktopLinkClass(
+                route.page === 'dashboard' || route.page === 'staff' || desktopDashboardOpen,
+              )}`}
             >
               {isScrolled ? (
                 <>
-                  <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+                  <LayoutGrid className="h-4 w-4 text-[#C8530E] dark:text-[#F09A5A]" aria-hidden="true" />
+                  {pendingTradeCount > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-1 right-1 h-2 w-2 rounded-full bg-[#FF6200] ring-2 ring-white dark:ring-[#141416]"
+                    />
+                  )}
                   <span
                     role="tooltip"
                     className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
@@ -522,10 +566,29 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                   </span>
                 </>
               ) : (
-                <span>Dashboard</span>
+                <>
+                  <LayoutGrid
+                    className="h-4 w-4 text-[#C8530E] dark:text-[#F09A5A]"
+                    aria-hidden="true"
+                  />
+                  <span>Dashboard</span>
+                  {pendingTradeCount > 0 && (
+                    <span
+                      aria-label={`${pendingTradeCount} pending incoming ${pendingTradeCount === 1 ? 'trade' : 'trades'}`}
+                      className="h-2 w-2 rounded-full bg-[#FF6200]"
+                    />
+                  )}
+                </>
               )}
-            </a>
-          )}
+            </button>
+
+            {desktopDashboardOpen && (
+              <DashboardMenuPopover
+                showAdminLink={isStaff}
+                onClose={() => setDesktopDashboardOpen(false)}
+              />
+            )}
+          </div>
         </nav>
 
         {isScrolled && (
@@ -535,7 +598,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
           />
         )}
 
-        {/* Desktop Side Utilities: Bell, Theme, Maple Leaf's, Maple+, and Profile Popover */}
+        {/* Desktop Side Utilities: Bell, Theme, Maple Shards, Maple+, and Profile Popover */}
         <div className="hidden items-center gap-1.5 lg:flex">
           <button
             type="button"
@@ -574,8 +637,8 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
 
           <a
             href={getStoreAbsoluteUrl('/shards')}
-            aria-label="Maple Leaf's"
-            title="Maple Leaf's"
+            aria-label="Maple Shards"
+            title="Maple Shards"
             className={`group relative inline-flex shrink-0 items-center justify-center border transition-colors ${
               isScrolled
                 ? `h-8 w-8 rounded-full ${
@@ -595,7 +658,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               role="tooltip"
               className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
             >
-              Maple Leaf&apos;s
+              Maple Shards
             </span>
           </a>
 
@@ -633,7 +696,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               aria-label={account ? `Account menu (${displayUsername})` : 'Open account menu'}
               title={
                 account
-                  ? `${displayUsername} · ${account.shardsBalance.toLocaleString()} Maple Leaf's`
+                  ? `${displayUsername} · ${account.shardsBalance.toLocaleString()} Maple Shards`
                   : 'Account menu'
               }
               className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden border transition-colors ${
@@ -1105,17 +1168,40 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               <span>Team</span>
             </a>
 
-            {isStaff && (
-              <a
-                href={getPanelAbsoluteUrl('/')}
-                onClick={() => setMobileOpen(false)}
-                aria-current={route.page === 'staff' ? 'page' : undefined}
-                className={mobileNavRowClass(route.page === 'staff')}
+            <div className="flex flex-col">
+              <button
+                type="button"
+                aria-expanded={mobileDashboardExpanded}
+                onClick={() => setMobileDashboardExpanded((prev) => !prev)}
+                className={mobileNavRowClass(route.page === 'dashboard' || route.page === 'staff')}
               >
-                <LayoutGrid className="h-[18px] w-[18px] shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+                <LayoutGrid
+                  className="h-[18px] w-[18px] shrink-0 text-[#C8530E] dark:text-[#F09A5A]"
+                  aria-hidden="true"
+                />
                 <span>Dashboard</span>
-              </a>
-            )}
+                {pendingTradeCount > 0 && (
+                  <span
+                    aria-label={`${pendingTradeCount} pending incoming ${pendingTradeCount === 1 ? 'trade' : 'trades'}`}
+                    className="ml-auto h-2.5 w-2.5 rounded-full bg-[#FF6200]"
+                  />
+                )}
+              </button>
+
+              {mobileDashboardExpanded && (
+                <div className="pl-3.5">
+                  <DashboardSubNavList
+                    compact
+                    activeTab={route.page === 'dashboard' ? route.dashboardTab : undefined}
+                    showAdminLink={isStaff}
+                    onSelect={() => {
+                      setMobileDashboardExpanded(false);
+                      setMobileOpen(false);
+                    }}
+                  />
+                </div>
+              )}
+            </div>
           </nav>
 
           {/* Bottom orange account bar with upward floating ProfileMenuPopover */}

@@ -50,7 +50,7 @@ export const PREVIEW_ONLY_COSMETIC_IDS = new Set([
 export const MAPLE_STORE_PRODUCTS: Record<string, MapleStoreProductDef> = {
   'bundle-1200': {
     id: 'bundle-1200',
-    name: "1,200 Maple Leaf's Pack",
+    name: '1,200 Shards Pack',
     productType: 'shards_bundle',
     tebexAddType: 'single',
     priceCents: 700,
@@ -58,7 +58,7 @@ export const MAPLE_STORE_PRODUCTS: Record<string, MapleStoreProductDef> = {
   },
   'bundle-3000': {
     id: 'bundle-3000',
-    name: "3,000 Maple Leaf's Pack",
+    name: '3,000 Shards Pack',
     productType: 'shards_bundle',
     tebexAddType: 'single',
     priceCents: 1750,
@@ -66,7 +66,7 @@ export const MAPLE_STORE_PRODUCTS: Record<string, MapleStoreProductDef> = {
   },
   'bundle-6000': {
     id: 'bundle-6000',
-    name: "6,000 Maple Leaf's Pack",
+    name: '6,000 Shards Pack',
     productType: 'shards_bundle',
     tebexAddType: 'single',
     priceCents: 3400,
@@ -74,7 +74,7 @@ export const MAPLE_STORE_PRODUCTS: Record<string, MapleStoreProductDef> = {
   },
   'bundle-12000': {
     id: 'bundle-12000',
-    name: "12,000 Maple Leaf's Pack",
+    name: '12,000 Shards Pack',
     productType: 'shards_bundle',
     tebexAddType: 'single',
     priceCents: 6550,

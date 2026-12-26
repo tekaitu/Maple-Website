@@ -644,7 +644,7 @@ export function LauncherHandoffPage() {
                         <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-[#F09A5A]" />
                         <span>
                           Read your verified Minecraft identity, Maple+ status, cosmetics, badges,
-                          and Maple Leaf&apos;s balance (<code className="text-[11px]">launcher:read</code>)
+                          and Maple Shards balance (<code className="text-[11px]">launcher:read</code>)
                         </span>
                       </li>
                       <li className="flex items-start gap-2">
