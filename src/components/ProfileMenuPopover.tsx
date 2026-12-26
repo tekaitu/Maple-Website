@@ -19,6 +19,11 @@ import {
 } from 'react';
 import {createPortal} from 'react-dom';
 import {usePlatform} from '../context/PlatformContext';
+import {
+  PRESENCE_OPTIONS,
+  RESOLVED_PRESENCE_META,
+  usePlayerPresence,
+} from '../lib/presence';
 import type {AccountSubPage, DashboardTab} from '../lib/router';
 import {
   getMainSiteAbsoluteUrl,
@@ -63,6 +68,8 @@ export function ProfileMenuPopover({
   } = usePlatform();
 
   const [portalStyle, setPortalStyle] = useState<CSSProperties | null>(null);
+  const {preference: presencePref, status: presenceStatus, setPreference: setPresencePref} =
+    usePlayerPresence(Boolean(account));
   const isUp = placement === 'up';
   const isExternalSubdomain = isStoreSurface || isPanelSurface || isSupportSurface;
   const isMaplePlusSubscriber = Boolean(account?.maplePlus || account?.maplePlusActive);
@@ -188,8 +195,9 @@ export function ProfileMenuPopover({
   const iconClass =
     'h-[18px] w-[18px] shrink-0 text-slate-600 transition-colors group-hover:text-[#E25303] dark:text-[#B5AEA8] dark:group-hover:text-[#F09A5A]';
 
-  const glassSurfaceClass =
-    'overflow-hidden rounded-2xl border border-white/75 bg-white/58 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_22px_54px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-white/[0.16] dark:bg-[#19191D]/62 dark:ring-white/[0.06] dark:shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]';
+  const glassSurfaceClass = `${
+    isUp ? 'maple-popover-in-up' : 'maple-popover-in'
+  } overflow-hidden rounded-2xl border border-white/75 bg-white/58 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_22px_54px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-white/[0.16] dark:bg-[#19191D]/62 dark:ring-white/[0.06] dark:shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]`;
 
   const content = (
     <div
@@ -241,6 +249,55 @@ export function ProfileMenuPopover({
                 <MapleShardIcon className="h-3.5 w-3.5" />
                 <span className="tabular-nums">{account.shardsBalance.toLocaleString()} Shards</span>
               </button>
+            </div>
+          </div>
+
+          {/* Adjustable Presence Status Selector (Auto / Online / Away / Offline) */}
+          <div className="mb-1.5 rounded-xl bg-white/40 p-1.5 dark:bg-white/[0.04]">
+            <div className="mb-1 flex items-center justify-between px-1">
+              <span className="text-[10px] font-bold tracking-wider text-slate-500 uppercase dark:text-[#A5A09B]">
+                Status
+              </span>
+              <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-slate-700 dark:text-[#DCD6D0]">
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${RESOLVED_PRESENCE_META[presenceStatus].dotClass}`}
+                />
+                <span>
+                  {presencePref === 'auto'
+                    ? `Auto · ${RESOLVED_PRESENCE_META[presenceStatus].label}`
+                    : RESOLVED_PRESENCE_META[presenceStatus].label}
+                </span>
+              </span>
+            </div>
+            <div
+              role="group"
+              aria-label="Set online status"
+              className="grid grid-cols-4 gap-1"
+            >
+              {PRESENCE_OPTIONS.map((opt) => {
+                const selected = presencePref === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={selected}
+                    title={opt.description}
+                    onClick={() => setPresencePref(opt.value)}
+                    className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10.5px] font-semibold transition-colors ${
+                      selected
+                        ? 'bg-[#E25303]/16 text-[#C74602] ring-1 ring-[#E25303]/30 dark:bg-[#E25303]/28 dark:text-[#F09A5A] dark:ring-[#F09A5A]/35'
+                        : 'text-slate-600 hover:bg-white/70 hover:text-slate-900 dark:text-[#B5AEA8] dark:hover:bg-white/[0.08] dark:hover:text-white'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`h-2 w-2 rounded-full ${opt.dotClass}`}
+                    />
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

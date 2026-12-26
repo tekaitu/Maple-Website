@@ -1,5 +1,6 @@
 import {
   Bell,
+  ChevronDown,
   Home,
   LayoutGrid,
   LifeBuoy,
@@ -45,6 +46,7 @@ import {EquippedBadgeEmblem, MapleAccountIcon, MaplePlusBadge} from './MaplePlus
 import {MapleShardIcon} from './MapleShardIcon';
 import {ProfileMenuPopover} from './ProfileMenuPopover';
 import {DashboardMenuPopover, DashboardSubNavList} from './DashboardMenuPopover';
+import {SupportMenuPopover, SupportSubNavList} from './SupportMenuPopover';
 
 interface NavbarProps {
   onExternalAction: (type: ExternalLinkType) => void;
@@ -102,7 +104,9 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
   const [announcementOpen, setAnnouncementOpen] = useState(false);
   const [desktopProfileOpen, setDesktopProfileOpen] = useState(false);
   const [desktopDashboardOpen, setDesktopDashboardOpen] = useState(false);
+  const [desktopSupportOpen, setDesktopSupportOpen] = useState(false);
   const [mobileDashboardExpanded, setMobileDashboardExpanded] = useState(false);
+  const [mobileSupportExpanded, setMobileSupportExpanded] = useState(false);
   const [mobileTopProfileOpen, setMobileTopProfileOpen] = useState(false);
   const [mobileDrawerProfileOpen, setMobileDrawerProfileOpen] = useState(false);
   const [announcements, setAnnouncements] = useState<CommunityAnnouncementDto[]>([]);
@@ -128,6 +132,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
   const drawerBellRef = useRef<HTMLButtonElement | null>(null);
   const desktopProfileRef = useRef<HTMLDivElement | null>(null);
   const desktopDashboardRef = useRef<HTMLDivElement | null>(null);
+  const desktopSupportRef = useRef<HTMLDivElement | null>(null);
   const mobileTopProfileRef = useRef<HTMLDivElement | null>(null);
   const mobileDrawerProfileRef = useRef<HTMLDivElement | null>(null);
 
@@ -288,6 +293,34 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
   }, [desktopDashboardOpen]);
 
   useEffect(() => {
+    if (!desktopSupportOpen) return;
+    announceOverlayOpen('navbar-support-desktop');
+    const unsubOverlay = subscribeOverlayClose('navbar-support-desktop', () => {
+      setDesktopSupportOpen(false);
+    });
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDesktopSupportOpen(false);
+    };
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.('[data-maple-popover="true"]')) return;
+      if (
+        desktopSupportRef.current &&
+        !desktopSupportRef.current.contains(event.target as Node)
+      ) {
+        setDesktopSupportOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      unsubOverlay();
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [desktopSupportOpen]);
+
+  useEffect(() => {
     if (!mobileTopProfileOpen) return;
     announceOverlayOpen('navbar-profile-mobile-top');
     const unsubOverlay = subscribeOverlayClose('navbar-profile-mobile-top', () => {
@@ -368,6 +401,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
     setAnnouncementOpen(false);
     setDesktopProfileOpen(false);
     setDesktopDashboardOpen(false);
+    setDesktopSupportOpen(false);
     setMobileTopProfileOpen(false);
     setMobileDrawerProfileOpen(false);
     navigate(targetRoute);
@@ -383,6 +417,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
         }
         setDesktopProfileOpen(false);
         setDesktopDashboardOpen(false);
+        setDesktopSupportOpen(false);
         setMobileTopProfileOpen(false);
         markAnnouncementsRead(announcements);
         void fetchAnnouncements();
@@ -557,27 +592,53 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             )}
           </a>
 
-          <a
-            href={getSupportAbsoluteUrl('/')}
-            aria-current={route.page === 'support' ? 'page' : undefined}
-            aria-label="Support"
-            title="Support"
-            className={`group relative shrink-0 transition-colors duration-150 ${desktopLinkClass(route.page === 'support')}`}
-          >
-            {isScrolled ? (
-              <>
-                <LifeBuoy className="h-4 w-4" aria-hidden="true" />
-                <span
-                  role="tooltip"
-                  className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
-                >
-                  Support
-                </span>
-              </>
-            ) : (
-              <span>Support</span>
+          <div ref={desktopSupportRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setAnnouncementOpen(false);
+                setDesktopDashboardOpen(false);
+                setDesktopProfileOpen(false);
+                setDesktopSupportOpen((prev) => !prev);
+              }}
+              aria-expanded={desktopSupportOpen}
+              aria-haspopup="menu"
+              aria-label="Support"
+              title="Support"
+              className={`group relative inline-flex shrink-0 items-center gap-1 transition-colors duration-150 ${desktopLinkClass(
+                route.page === 'support' || desktopSupportOpen,
+              )}`}
+            >
+              {isScrolled ? (
+                <>
+                  <LifeBuoy className="h-4 w-4" aria-hidden="true" />
+                  <span
+                    role="tooltip"
+                    className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
+                  >
+                    Support
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span>Support</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 opacity-70 transition-transform duration-200 ${
+                      desktopSupportOpen ? 'rotate-180 opacity-100' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </>
+              )}
+            </button>
+
+            {desktopSupportOpen && (
+              <SupportMenuPopover
+                anchorRef={desktopSupportRef}
+                onClose={() => setDesktopSupportOpen(false)}
+              />
             )}
-          </a>
+          </div>
 
           <a
             href={getSupportAbsoluteUrl('/requests/new')}
@@ -628,6 +689,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               type="button"
               onClick={() => {
                 setAnnouncementOpen(false);
+                setDesktopSupportOpen(false);
                 setDesktopProfileOpen(false);
                 setDesktopDashboardOpen((prev) => !prev);
               }}
@@ -766,6 +828,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               onClick={() => {
                 setAnnouncementOpen(false);
                 setDesktopDashboardOpen(false);
+                setDesktopSupportOpen(false);
                 setDesktopProfileOpen((prev) => !prev);
               }}
               aria-expanded={desktopProfileOpen}
@@ -830,6 +893,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                     sizeClassName="h-6 w-6"
                     roundedClassName="rounded-md"
                     textSizeClassName="text-xs"
+                    showOnlineDot
                   />
                   <MapleAccountIcon
                     isMaplePlus={isMaplePlusSubscriber}
@@ -917,6 +981,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                     sizeClassName="h-6 w-6"
                     roundedClassName="rounded-full"
                     textSizeClassName="text-[10px]"
+                    showOnlineDot
                   />
                   <MapleAccountIcon
                     isMaplePlus={isMaplePlusSubscriber}
@@ -1119,15 +1184,35 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               <span>Store</span>
             </a>
 
-            <a
-              href={getSupportAbsoluteUrl('/')}
-              onClick={() => setMobileOpen(false)}
-              aria-current={route.page === 'support' ? 'page' : undefined}
-              className={mobileNavRowClass(route.page === 'support')}
-            >
-              <LifeBuoy className="h-[18px] w-[18px] shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
-              <span>Support</span>
-            </a>
+            <div className="flex flex-col">
+              <button
+                type="button"
+                aria-expanded={mobileSupportExpanded}
+                onClick={() => setMobileSupportExpanded((prev) => !prev)}
+                className={mobileNavRowClass(route.page === 'support')}
+              >
+                <LifeBuoy className="h-[18px] w-[18px] shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+                <span>Support</span>
+                <ChevronDown
+                  className={`ml-auto h-4 w-4 text-slate-400 transition-transform duration-200 dark:text-[#A5A09B] ${
+                    mobileSupportExpanded ? 'rotate-180 text-[#E25303] dark:text-[#F09A5A]' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {mobileSupportExpanded && (
+                <div className="maple-expand-in pl-3.5">
+                  <SupportSubNavList
+                    compact
+                    onSelect={() => {
+                      setMobileSupportExpanded(false);
+                      setMobileOpen(false);
+                    }}
+                  />
+                </div>
+              )}
+            </div>
 
             <a
               href={getSupportAbsoluteUrl('/requests/new')}
@@ -1169,7 +1254,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               </button>
 
               {mobileDashboardExpanded && (
-                <div className="pl-3.5">
+                <div className="maple-expand-in pl-3.5">
                   <DashboardSubNavList
                     compact
                     activeTab={route.page === 'dashboard' ? route.dashboardTab : undefined}
@@ -1214,6 +1299,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                       sizeClassName="h-7 w-7"
                       roundedClassName="rounded-md"
                       textSizeClassName="text-xs"
+                      showOnlineDot
                     />
                     <MapleAccountIcon
                       isMaplePlus={isMaplePlusSubscriber}

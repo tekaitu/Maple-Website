@@ -201,7 +201,7 @@ export function MapleSelect<T extends string = string>({
           ref={listRef}
           role="listbox"
           className={`maple-scrollbar absolute right-0 left-0 z-[95] max-h-60 min-w-[11rem] overflow-y-auto rounded-xl border border-[#EAD4C6] bg-[#FFFDFB]/98 p-1 shadow-[0_18px_40px_rgba(42,14,1,0.16)] backdrop-blur-xl dark:border-[#4A1C08] dark:bg-[#1D0A02]/98 dark:shadow-[0_20px_48px_rgba(0,0,0,0.65)] ${
-            openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+            openUpward ? 'maple-popover-in-up bottom-full mb-1.5' : 'maple-popover-in top-full mt-1.5'
           }`}
         >
           {options.map((option, index) => {

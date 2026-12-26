@@ -183,6 +183,7 @@ export function StoreHeader({
                   sizeClassName="h-6 w-6"
                   roundedClassName="rounded-md"
                   textSizeClassName="text-[10px]"
+                  showOnlineDot
                 />
                 <MapleAccountIcon
                   isMaplePlus={Boolean(account.maplePlus || account.maplePlusActive)}

@@ -11,6 +11,7 @@ interface ActionLinkProps {
   onPointerLeave?: () => void;
   onFocus?: () => void;
   onBlur?: () => void;
+  onClick?: () => void;
   children: ReactNode;
 }
 
@@ -24,6 +25,7 @@ export function ActionLink({
   onPointerLeave,
   onFocus,
   onBlur,
+  onClick,
   children,
 }: ActionLinkProps) {
   const url = siteConfig.links[linkType];
@@ -40,6 +42,7 @@ export function ActionLink({
         onPointerLeave={onPointerLeave}
         onFocus={onFocus}
         onBlur={onBlur}
+        onClick={onClick}
         className={className}
       >
         {children}
@@ -50,7 +53,10 @@ export function ActionLink({
   return (
     <button
       type="button"
-      onClick={() => onMissingLink(linkType)}
+      onClick={() => {
+        onClick?.();
+        onMissingLink(linkType);
+      }}
       title={title}
       aria-label={ariaLabel}
       onPointerEnter={onPointerEnter}

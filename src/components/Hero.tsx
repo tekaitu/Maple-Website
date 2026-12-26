@@ -1,14 +1,14 @@
-import {useEffect, useState} from 'react';
+import {ChevronDown} from 'lucide-react';
+import {useEffect, useRef, useState} from 'react';
 import {ExternalLinkType} from '../config/site';
+import {getHeroDownloadButtonLabel} from '../lib/downloadPlatforms';
 import {fetchCirrusGitHubData} from '../lib/github';
-import {ActionLink} from './ActionLink';
+import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
 import {CirrusModMenu} from './CirrusModMenu';
+import {DownloadMenuPopover} from './DownloadMenuPopover';
 import {HomepageSectionsNav} from './HomepageSectionsNav';
-import {DiscordIcon, GitHubIcon, WindowsIcon} from './Icons';
+import {WindowsIcon} from './Icons';
 import {Reveal} from './Reveal';
-
-const BETA_DOWNLOAD_NOTICE =
-  'Beta Tester access required — check the Beta announcement in Notifications or Discord #support.';
 
 interface HeroProps {
   onExternalAction: (type: ExternalLinkType) => void;
@@ -16,6 +16,8 @@ interface HeroProps {
 
 export function Hero({onExternalAction}: HeroProps) {
   const [latestTag, setLatestTag] = useState<string | null>(null);
+  const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
+  const downloadBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -28,6 +30,22 @@ export function Hero({onExternalAction}: HeroProps) {
       });
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    return subscribeOverlayClose('hero-download', () => {
+      setDownloadMenuOpen(false);
+    });
+  }, []);
+
+  const handleToggleDownloadMenu = () => {
+    setDownloadMenuOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        announceOverlayOpen('hero-download');
+      }
+      return next;
+    });
+  };
 
   return (
     <section id="home" className="relative overflow-hidden pt-16 pb-16 sm:pt-24 sm:pb-24">
@@ -50,54 +68,42 @@ export function Hero({onExternalAction}: HeroProps) {
             </p>
 
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
-              <span
-                title={BETA_DOWNLOAD_NOTICE}
-                className="group/dl relative inline-flex cursor-not-allowed"
-              >
-                <button
-                  type="button"
-                  disabled
-                  aria-disabled="true"
-                  className="pointer-events-none inline-flex whitespace-nowrap shrink-0 items-center gap-2.5 rounded-xl bg-[#E25303] px-6 py-3.5 text-sm font-semibold text-white opacity-60 shadow-[0_12px_32px_rgba(226,83,3,0.28)] dark:bg-white dark:text-black dark:shadow-[0_10px_28px_rgba(255,255,255,0.12)]"
-                >
-                  <WindowsIcon className="h-4 w-4 shrink-0" />
-                  <span>
-                    {latestTag
-                      ? `Download for Windows (${latestTag})`
-                      : 'Download for Windows'}
-                  </span>
-                </button>
-                <span
-                  role="tooltip"
-                  className="pointer-events-none invisible absolute bottom-full left-1/2 z-30 mb-2.5 w-64 -translate-x-1/2 rounded-xl border border-slate-900/10 bg-slate-950 px-3.5 py-2 text-center text-xs font-medium leading-snug text-white opacity-0 shadow-xl transition-all duration-150 group-hover/dl:visible group-hover/dl:opacity-100 dark:border-white/15 dark:bg-[#202024]"
-                >
-                  {BETA_DOWNLOAD_NOTICE}
-                </span>
-              </span>
-
-              <ActionLink
-                linkType="discord"
-                onMissingLink={onExternalAction}
-                className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-xl border border-slate-900/12 bg-white/90 px-5 py-3.5 text-sm font-semibold text-slate-900 shadow-[0_6px_18px_rgba(15,23,42,0.06)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-white dark:border-white/15 dark:bg-[#19191D]/80 dark:text-white dark:hover:bg-[#19191D]"
-              >
-                <DiscordIcon className="h-4 w-4 shrink-0" />
-                <span>Support</span>
-              </ActionLink>
-
               <button
+                ref={downloadBtnRef}
                 type="button"
-                disabled
-                aria-disabled="true"
-                className="inline-flex whitespace-nowrap shrink-0 cursor-not-allowed items-center gap-2 rounded-xl border border-slate-900/10 bg-white/60 px-5 py-3.5 text-sm font-semibold text-slate-400 opacity-70 dark:border-white/12 dark:bg-[#19191D]/50 dark:text-[#A5A09B]/60"
+                onClick={handleToggleDownloadMenu}
+                aria-expanded={downloadMenuOpen}
+                aria-haspopup="menu"
+                aria-controls="hero-download-menu"
+                className="inline-flex shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-xl bg-[#E25303] px-5 py-3.5 text-sm font-semibold text-white shadow-[0_12px_32px_rgba(226,83,3,0.3)] transition-all duration-150 hover:bg-[#cf4b02] active:translate-y-px dark:bg-white dark:text-black dark:shadow-[0_10px_28px_rgba(255,255,255,0.14)] dark:hover:bg-white/92"
               >
-                <GitHubIcon className="h-4 w-4 shrink-0" />
-                <span>View on GitHub</span>
+                <WindowsIcon className="h-4 w-4 shrink-0" />
+                <span>{getHeroDownloadButtonLabel(latestTag)}</span>
+                <span
+                  aria-hidden="true"
+                  className="mx-0.5 h-4 w-px bg-white/30 dark:bg-black/20"
+                />
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
+                    downloadMenuOpen ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
               </button>
+
+              {downloadMenuOpen && (
+                <DownloadMenuPopover
+                  anchorRef={downloadBtnRef}
+                  latestTag={latestTag}
+                  onClose={() => setDownloadMenuOpen(false)}
+                  onExternalAction={onExternalAction}
+                />
+              )}
             </div>
 
             <p className="mt-4 text-xs text-slate-500 dark:text-[#A5A09B]">
               Supports all Minecraft versions (1.8.9 – 1.21.4+) · Direct Windows installer
-              download · Native Linux support in development.
+              download · macOS &amp; Linux coming soon.
             </p>
           </div>
         </Reveal>
