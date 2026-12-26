@@ -719,7 +719,8 @@ html.dark .maple-snowflake {
   box-shadow: 0 0 6px rgba(255, 255, 255, 0.28);
 }
 
-/* Sculpted low-profile snow drifts resting strictly OUTSIDE on top of the widget border (0px inside) */
+/* Volumetric multi-tone snow drifts resting strictly OUTSIDE on top of the widget border (0px inside).
+   Repeats naturally across any card width with feathered corner fade and subtle per-card asymmetry. */
 .maple-widget-snow-cap {
   position: relative;
 }
@@ -728,21 +729,31 @@ html.dark .maple-snowflake {
   content: '';
   position: absolute;
   bottom: calc(100% + 1px);
-  left: 18px;
-  right: 18px;
-  height: 7px;
+  left: 12px;
+  right: 12px;
+  height: 9px;
   pointer-events: none;
   z-index: 25;
-  background-repeat: no-repeat;
-  background-size: 100% 100%;
-  background-position: bottom center;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 10' preserveAspectRatio='none'%3E%3Cpath d='M0 10 C12 10 18 6 32 6 C46 6 54 9 70 9 C88 9 98 2.5 118 2.5 C138 2.5 148 7.5 168 8 C186 8.5 198 10 214 10 C228 10 238 4.5 256 4.5 C274 4.5 284 8 302 8 C318 8 326 4 340 4 C349 4 354 8 360 10 Z' fill='%23ffffff' fill-opacity='0.96'/%3E%3Cpath d='M0 10 C12 10 18 6 32 6 C46 6 54 9 70 9 C88 9 98 2.5 118 2.5 C138 2.5 148 7.5 168 8 C186 8.5 198 10 214 10 C228 10 238 4.5 256 4.5 C274 4.5 284 8 302 8 C318 8 326 4 340 4 C349 4 354 8 360 10' fill='none' stroke='%2394a3b8' stroke-width='0.6' stroke-opacity='0.45'/%3E%3C/svg%3E");
-  filter: drop-shadow(0 -1px 1px rgba(15, 23, 42, 0.05));
+  background-repeat: repeat-x;
+  background-size: 220px 9px;
+  background-position: 0px bottom;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 22px, black calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, black 22px, black calc(100% - 22px), transparent 100%);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 220 12' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='sL' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ffffff'/%3E%3Cstop offset='65%25' stop-color='%23f4f8fd'/%3E%3Cstop offset='100%25' stop-color='%23dce6f2'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 12 L0 10.6 C10 10.5 16 7.5 28 7.5 C40 7.5 46 10 58 10 C70 10 79 3.6 96 3.6 C113 3.6 121 8.8 135 9.2 C148 9.6 156 10.8 168 10.8 C179 10.8 186 5.8 198 5.8 C208 5.8 214 9.5 220 10.6 L220 12 Z' fill='url(%23sL)'/%3E%3Cpath d='M0 10.6 C10 10.5 16 7.5 28 7.5 C40 7.5 46 10 58 10 C70 10 79 3.6 96 3.6 C113 3.6 121 8.8 135 9.2 C148 9.6 156 10.8 168 10.8 C179 10.8 186 5.8 198 5.8 C208 5.8 214 9.5 220 10.6' fill='none' stroke='%2394a3b8' stroke-width='0.55' stroke-opacity='0.42'/%3E%3Cpath d='M78 5.2 C84 4.2 90 3.9 96 3.9 C103 3.9 109 4.5 114 5.5 C107 4.9 101 4.6 96 4.6 C89 4.6 84 4.9 78 5.2 Z' fill='%23ffffff' fill-opacity='0.95'/%3E%3Cpath d='M187 7.1 C191 6.3 195 6 198 6 C202 6 206 6.4 209 7.3 C205 6.8 201 6.6 198 6.6 C194 6.6 190 6.8 187 7.1 Z' fill='%23ffffff' fill-opacity='0.9'/%3E%3C/svg%3E");
+  filter: drop-shadow(0 -1px 1.5px rgba(15, 23, 42, 0.08));
 }
 
 html.dark .maple-widget-snow-cap::before {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 10' preserveAspectRatio='none'%3E%3Cpath d='M0 10 C12 10 18 6 32 6 C46 6 54 9 70 9 C88 9 98 2.5 118 2.5 C138 2.5 148 7.5 168 8 C186 8.5 198 10 214 10 C228 10 238 4.5 256 4.5 C274 4.5 284 8 302 8 C318 8 326 4 340 4 C349 4 354 8 360 10 Z' fill='%23dbe7f5' fill-opacity='0.78'/%3E%3Cpath d='M16 10 C22 7 26 6.8 32 6.8 C44 6.8 54 9.5 70 9.5 C88 9.5 98 3.2 118 3.2 C136 3.2 148 8.2 168 8.6 C186 9 198 10 214 10 C228 10 238 5.2 256 5.2 C272 5.2 284 8.6 302 8.6 C318 8.6 326 4.8 340 4.8 C346 4.8 350 7 355 10 Z' fill='%23ffffff' fill-opacity='0.48'/%3E%3C/svg%3E");
-  filter: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 220 12' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='sD' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23f8fbff' stop-opacity='0.96'/%3E%3Cstop offset='52%25' stop-color='%23d7e6f7' stop-opacity='0.88'/%3E%3Cstop offset='100%25' stop-color='%238aa6c7' stop-opacity='0.72'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 12 L0 10.6 C10 10.5 16 7.5 28 7.5 C40 7.5 46 10 58 10 C70 10 79 3.6 96 3.6 C113 3.6 121 8.8 135 9.2 C148 9.6 156 10.8 168 10.8 C179 10.8 186 5.8 198 5.8 C208 5.8 214 9.5 220 10.6 L220 12 Z' fill='url(%23sD)'/%3E%3Cpath d='M76 5.7 C82 4.3 89 3.7 96 3.7 C104 3.7 111 4.4 116 5.9 C109 5.0 102 4.7 96 4.7 C89 4.7 82 5.0 76 5.7 Z' fill='%23ffffff' fill-opacity='0.92'/%3E%3Cpath d='M185 7.4 C189 6.3 194 5.9 198 5.9 C203 5.9 207 6.4 211 7.6 C206 6.9 202 6.6 198 6.6 C193 6.6 189 6.9 185 7.4 Z' fill='%23ffffff' fill-opacity='0.86'/%3E%3Cpath d='M18 8.7 C22 7.8 25 7.6 28 7.6 C32 7.6 35 7.9 38 8.8 C34 8.3 31 8.1 28 8.1 C25 8.1 21 8.3 18 8.7 Z' fill='%23ffffff' fill-opacity='0.78'/%3E%3C/svg%3E");
+  filter: drop-shadow(0 -1px 3px rgba(186, 220, 255, 0.22));
+}
+
+.maple-widget-snow-cap:nth-child(2n)::before {
+  background-position-x: -74px;
+}
+
+.maple-widget-snow-cap:nth-child(3n)::before {
+  background-position-x: -148px;
 }
 
 /* Subtle diagonal sheen drift & ambient icon animations */

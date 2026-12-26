@@ -644,9 +644,9 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
           {/* Login Streak — Authentic animated pixelated Minecraft fire background */}
           <div className="maple-dash-surface maple-widget-snow-cap relative flex min-h-[168px] flex-col justify-between rounded-2xl border border-orange-500/30 bg-[#1B0E09] p-5 ring-1 ring-orange-500/20 dark:border-orange-400/25 dark:bg-[#140B08] dark:ring-white/[0.04]">
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
-              <div className="absolute inset-0 bg-gradient-to-b from-[#160C08] via-[#261108] to-[#3B1607]" />
-              <MinecraftFireCanvas className="absolute inset-x-0 bottom-0 h-[88%] w-full opacity-90" />
-              <div className="absolute inset-0 bg-gradient-to-b from-[#140A07]/90 via-[#140A07]/35 to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-b from-[#130906] via-[#210D06] to-[#361205]" />
+              <MinecraftFireCanvas className="absolute inset-x-0 bottom-0 h-[92%] w-full opacity-95" />
+              <div className="absolute inset-0 bg-gradient-to-b from-[#120805]/72 via-[#120805]/20 to-transparent" />
             </div>
 
             <div className="relative z-10 flex items-center justify-between gap-2">
