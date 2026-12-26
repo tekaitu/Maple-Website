@@ -27,7 +27,7 @@ import {AccountAvatar} from '../AccountAvatar';
 import {MaplePlusBadge} from '../MaplePlusBadge';
 import {MapleShardIcon} from '../MapleShardIcon';
 import {ServerLogoBadge} from '../ServerLogoBadge';
-import {TeamSkinRender} from '../TeamSkinRender';
+import {DashboardSkinHero} from './DashboardSkinHero';
 import {MinecraftFireCanvas} from './MinecraftFireCanvas';
 
 interface OverviewSummaryResponse {
@@ -267,12 +267,10 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
           <div className="relative z-10 my-1 flex flex-1 items-center justify-center">
             {isVerifiedMc && linkedMc?.currentUsername ? (
               <div className="h-[370px] w-full max-w-[340px] sm:h-[405px]">
-                <TeamSkinRender
+                <DashboardSkinHero
                   minecraftUsername={linkedMc.currentUsername}
                   minecraftUuid={linkedMc.minecraftUuid}
                   displayName={displayName}
-                  idleOnly
-                  cameraZoom={1.24}
                 />
               </div>
             ) : account ? (
