@@ -469,6 +469,8 @@ async function activateOwnedCosmeticRow(
     slug: string;
     name: string;
     category: string;
+    is_published?: number | boolean | null;
+    is_archived?: number | boolean | null;
     primary_texture_url?: string | null;
     bbmodel_json: string | null;
   } | null = null;
@@ -478,10 +480,12 @@ async function activateOwnedCosmeticRow(
       slug: string;
       name: string;
       category: string;
+      is_published: number | boolean;
+      is_archived: number | boolean | null;
       primary_texture_url: string | null;
       bbmodel_json: string | null;
     }>(
-      `SELECT id, slug, name, category, primary_texture_url,
+      `SELECT id, slug, name, category, is_published, is_archived, primary_texture_url,
               CASE WHEN primary_texture_url IS NOT NULL THEN NULL ELSE bbmodel_json END AS bbmodel_json
        FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
       [params.cosmeticKey],
@@ -493,9 +497,12 @@ async function activateOwnedCosmeticRow(
         slug: string;
         name: string;
         category: string;
+        is_published?: number | boolean;
+        is_archived?: number | boolean | null;
         bbmodel_json: string | null;
       }>(
-        `SELECT id, slug, name, category, bbmodel_json FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
+        `SELECT id, slug, name, category, is_published, is_archived, bbmodel_json
+         FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
         [params.cosmeticKey],
       )
       .catch(() => null);
@@ -504,15 +511,35 @@ async function activateOwnedCosmeticRow(
   const resolvedId = catalogRow?.id ?? params.cosmeticKey;
   const resolvedName = catalogRow?.name ?? params.cosmeticKey;
   const resolvedKind = catalogRow?.category ?? 'cosmetic';
-  let resolvedTextureUrl: string | null =
-    catalogRow?.primary_texture_url && /^https?:\/\//i.test(catalogRow.primary_texture_url)
-      ? catalogRow.primary_texture_url
-      : null;
+  const catalogIsPublic = Boolean(
+    catalogRow &&
+      (catalogRow.is_published === true || catalogRow.is_published === 1) &&
+      !(catalogRow.is_archived === true || catalogRow.is_archived === 1),
+  );
+  const requireHttps = process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production';
+  let resolvedTextureUrl: string | null = null;
+  if (
+    catalogIsPublic &&
+    catalogRow?.primary_texture_url &&
+    (requireHttps
+      ? /^https:\/\//i.test(catalogRow.primary_texture_url)
+      : /^https?:\/\//i.test(catalogRow.primary_texture_url))
+  ) {
+    resolvedTextureUrl = catalogRow.primary_texture_url;
+  }
   if (!resolvedTextureUrl && catalogRow?.bbmodel_json) {
     try {
       const parsed = parseAndValidateBbmodel(catalogRow.bbmodel_json);
       if (parsed.ok) {
-        resolvedTextureUrl = buildCosmeticAssetMetadata({id: resolvedId, bbmodel: parsed.model}, '').textureUrl;
+        resolvedTextureUrl = buildCosmeticAssetMetadata(
+          {
+            id: resolvedId,
+            isPublished: catalogIsPublic,
+            isArchived: Boolean(catalogRow.is_archived === true || catalogRow.is_archived === 1),
+            bbmodel: parsed.model,
+          },
+          '',
+        ).textureUrl;
       }
     } catch {
       resolvedTextureUrl = null;

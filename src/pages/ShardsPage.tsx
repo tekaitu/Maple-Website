@@ -273,7 +273,7 @@ export function ShardsPage() {
 
   return (
     <div className="min-h-[75vh] px-4 py-10 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-6xl">
+      <div className="w-full">
         {/* Top Navigation Row */}
         <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           {isStoreSurface ? (

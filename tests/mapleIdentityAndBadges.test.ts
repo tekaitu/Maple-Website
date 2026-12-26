@@ -241,6 +241,7 @@ test('Maple Identity & Badges Separation: Official PNGs, Empty Catalog, Migratio
         '0026_friends_presence_chat',
         '0027_uninstall_feedback',
         '0028_r2_cosmetic_asset_metadata',
+        '0029_r2_asset_lifecycle_and_cache_version',
       ]);
 
       // Synthetic 'owner' & 'developer' have zero paid refs -> removed completely

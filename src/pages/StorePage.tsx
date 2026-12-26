@@ -724,7 +724,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
 
     return (
       <section className="min-h-[calc(100vh-8rem)] pb-24 pt-8 sm:pb-16 sm:pt-10">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="w-full px-4 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
@@ -1324,7 +1324,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
 
   return (
     <section className="min-h-[calc(100vh-8rem)] py-10 sm:py-14">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+      <div className="w-full px-4 sm:px-6 lg:px-8">
         {/* Clean Minimal Header */}
         <div className="border-b border-slate-900/10 pb-7 dark:border-white/10">
           {!onDedicatedDomain && (
@@ -1528,7 +1528,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
 
         {/* Published Cosmetics Grid */}
         {!isLoadingCatalog && filteredCosmetics.length > 0 && (
-          <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
             {filteredCosmetics.map((item) => {
               const isCape = item.category === 'cloaks';
               const ownedRecord = getOwnedRecord(item);

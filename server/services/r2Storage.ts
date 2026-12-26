@@ -17,7 +17,7 @@ export interface R2StorageClient {
     sha256Hex?: string;
     metadata?: Record<string, string>;
   }): Promise<{ok: true; key: string; url: string | null; etag: string | null; sha256: string} | {ok: false; error: string; status?: number}>;
-  headObject(key: string): Promise<{ok: true; exists: boolean; contentLength: number | null; contentType: string | null; etag: string | null} | {ok: false; error: string}>;
+  headObject(key: string): Promise<{ok: true; exists: boolean; contentLength: number | null; contentType: string | null; cacheControl: string | null; etag: string | null} | {ok: false; error: string}>;
   getObject(key: string): Promise<{ok: true; body: Buffer; contentType: string; etag: string | null} | {ok: false; notFound?: boolean; error: string}>;
   deleteObject(key: string): Promise<{ok: true} | {ok: false; error: string}>;
   createPresignedPutUrl(params: {
@@ -79,6 +79,35 @@ export function assertSafeR2Key(rawKey: string): string {
 export function mimeTypeToExtension(contentType: string): string {
   const clean = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
   return MIME_TO_EXT[clean] ?? 'bin';
+}
+
+export function isApprovedAssetUrl(
+  rawUrl: string | null | undefined,
+  options: {approvedHosts?: readonly string[]; requireHttps?: boolean} = {},
+): boolean {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    const requireHttps = options.requireHttps !== false;
+    if (requireHttps) {
+      if (parsed.protocol !== 'https:') return false;
+    } else if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return false;
+    }
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    if (!host) return false;
+    const allowed = options.approvedHosts;
+    if (allowed && allowed.length > 0) {
+      const normalized = new Set(allowed.map((h) => h.trim().toLowerCase()).filter(Boolean));
+      if (!normalized.has(host)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function sanitizeIdSegment(raw: string): string {
@@ -415,7 +444,7 @@ export function createR2StorageClient(
           headers: signed.headers,
         });
         if (res.status === 404) {
-          return {ok: true, exists: false, contentLength: null, contentType: null, etag: null};
+          return {ok: true, exists: false, contentLength: null, contentType: null, cacheControl: null, etag: null};
         }
         if (!res.ok) {
           return {ok: false, error: sanitizeHttpErrorMessage(res.status, 'HEAD')};
@@ -427,6 +456,7 @@ export function createR2StorageClient(
           exists: true,
           contentLength: Number.isFinite(contentLength) ? contentLength : null,
           contentType: res.headers.get('content-type'),
+          cacheControl: res.headers.get('cache-control'),
           etag: res.headers.get('etag'),
         };
       } catch {

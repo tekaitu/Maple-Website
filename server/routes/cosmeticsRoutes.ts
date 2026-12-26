@@ -208,7 +208,7 @@ export function registerCosmeticsRoutes(
           : listStoreCosmetics(db, {includeUnpublished: false, assetBaseUrl}),
         listCosmeticBundles(db, {includeInactive: false}),
       ]);
-      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
       res.json({cosmetics, bundles, enabled: true, betaEnabled: true, summary: summaryOnly});
     } catch (error) {
       console.error('Public store cosmetics error:', error);
@@ -1366,7 +1366,10 @@ export function registerCosmeticsRoutes(
           res.status(result.status).json({error: result.error});
           return;
         }
-        res.json({ok: true});
+        res.json({
+          ok: true,
+          ...(result.r2Cleanup ? {r2Cleanup: result.r2Cleanup} : {}),
+        });
       } catch (error) {
         console.error('Staff delete cosmetic error:', error);
         res.status(500).json({error: 'Unable to delete store cosmetic.'});

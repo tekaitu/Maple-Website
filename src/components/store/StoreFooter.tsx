@@ -8,7 +8,7 @@ interface StoreFooterProps {
 export function StoreFooter({onSelectShards}: StoreFooterProps = {}) {
   return (
     <footer className="border-t border-slate-900/10 bg-white/75 py-10 dark:border-white/10 dark:bg-[#111114]/90">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+      <div className="w-full px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-center">
           <div className="flex items-center gap-3">
             <MapleLogo size="sm" />

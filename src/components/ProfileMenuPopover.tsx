@@ -1,7 +1,6 @@
 import {
   ArrowLeftRight,
   BellOff,
-  Gem,
   LayoutGrid,
   LifeBuoy,
   Link2,
@@ -385,16 +384,6 @@ export function ProfileMenuPopover({
             >
               <ReceiptText className={iconClass} aria-hidden="true" />
               <span>Transactions</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={goToShards}
-              className={rowClass}
-            >
-              <Gem className={iconClass} aria-hidden="true" />
-              <span>Shards &amp; Store</span>
             </button>
 
             <button

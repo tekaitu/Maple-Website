@@ -27,7 +27,7 @@ import {
   listStoreCosmetics,
   listStoreCosmeticSummaries,
 } from '../services/cosmeticsRepo.ts';
-import {getSharedR2Client, type R2StorageClient} from '../services/r2Storage.ts';
+import {getSharedR2Client, isApprovedAssetUrl, type R2StorageClient} from '../services/r2Storage.ts';
 import {
   getPlayerEntitlementSummary,
   listCosmeticBundles,
@@ -578,9 +578,9 @@ export function registerClientPlatformRoutes(
 
   async function authorizeCosmeticAssetAccess(
     req: Request,
-    cosmetic: {id: string; slug: string; isPublished: boolean},
+    cosmetic: {id: string; slug: string; isPublished: boolean; isArchived?: boolean},
   ): Promise<{ok: true} | {ok: false; status: 401 | 403; code: string; error: string}> {
-    if (cosmetic.isPublished) {
+    if (cosmetic.isPublished && !cosmetic.isArchived) {
       return {ok: true};
     }
 
@@ -841,8 +841,15 @@ export function registerClientPlatformRoutes(
     if (!opts.isPublished) return false;
     const requestedVersion = typeof req.query.v === 'string' ? req.query.v.trim() : '';
 
-    if (wantsRedirect(req) && opts.publicUrl && /^https:\/\//i.test(opts.publicUrl)) {
-      res.setHeader('Cache-Control', 'public, max-age=300');
+    if (
+      wantsRedirect(req) &&
+      opts.publicUrl &&
+      isApprovedAssetUrl(opts.publicUrl, {
+        approvedHosts: approvedCdnHosts,
+        requireHttps: true,
+      })
+    ) {
+      res.setHeader('Cache-Control', 'public, max-age=60');
       res.setHeader('X-Maple-Storage-Backend', 'r2');
       if (opts.sha256) res.setHeader('X-Maple-Asset-Sha256', opts.sha256);
       setPublicAssetCorsHeaders(res);
@@ -891,7 +898,7 @@ export function registerClientPlatformRoutes(
     try {
       const id = paramStr(req.params.id);
       const pointers = await getStoreCosmeticR2Pointers(db, id);
-      if (pointers && pointers.isPublished && (pointers.modelStorageKey || pointers.modelUrl)) {
+      if (pointers && pointers.isPublished && !pointers.isArchived && (pointers.modelStorageKey || pointers.modelUrl)) {
         const served = await tryServeFromR2(req, res, {
           isPublished: true,
           storageKey: pointers.modelStorageKey,
@@ -918,6 +925,7 @@ export function registerClientPlatformRoutes(
 
       const access = await authorizeCosmeticAssetAccess(req, cosmetic);
       if (!access.ok) {
+        res.setHeader('Cache-Control', 'private, no-store');
         res.status(access.status).json({error: access.error, code: access.code, status: access.status});
         return;
       }
@@ -961,7 +969,7 @@ export function registerClientPlatformRoutes(
         const id = paramStr(req.params.id);
 
         const pointers = await getStoreCosmeticR2Pointers(db, id);
-        if (pointers && pointers.isPublished && pointers.texturesManifestJson) {
+        if (pointers && pointers.isPublished && !pointers.isArchived && pointers.texturesManifestJson) {
           try {
             const manifest = JSON.parse(pointers.texturesManifestJson) as Array<{
               index?: number;
@@ -1001,6 +1009,7 @@ export function registerClientPlatformRoutes(
 
         const access = await authorizeCosmeticAssetAccess(req, cosmetic);
         if (!access.ok) {
+          res.setHeader('Cache-Control', 'private, no-store');
           res.status(access.status).json({error: access.error, code: access.code, status: access.status});
           return;
         }
@@ -1040,7 +1049,7 @@ export function registerClientPlatformRoutes(
     try {
       const id = paramStr(req.params.id);
       const pointers = await getStoreCosmeticR2Pointers(db, id);
-      if (pointers && pointers.isPublished && (pointers.previewStorageKey || pointers.previewUrl)) {
+      if (pointers && pointers.isPublished && !pointers.isArchived && (pointers.previewStorageKey || pointers.previewUrl)) {
         const served = await tryServeFromR2(req, res, {
           isPublished: true,
           storageKey: pointers.previewStorageKey,
@@ -1069,6 +1078,7 @@ export function registerClientPlatformRoutes(
 
       const access = await authorizeCosmeticAssetAccess(req, cosmetic);
       if (!access.ok) {
+        res.setHeader('Cache-Control', 'private, no-store');
         res.status(access.status).json({error: access.error, code: access.code, status: access.status});
         return;
       }
@@ -1107,7 +1117,7 @@ export function registerClientPlatformRoutes(
     try {
       const id = paramStr(req.params.id);
       const pointers = await getStoreCosmeticR2Pointers(db, id);
-      if (pointers && pointers.isPublished) {
+      if (pointers && pointers.isPublished && !pointers.isArchived) {
         const servedThumb = await tryServeFromR2(req, res, {
           isPublished: true,
           storageKey: pointers.thumbnailStorageKey ?? pointers.previewStorageKey,
@@ -1136,6 +1146,7 @@ export function registerClientPlatformRoutes(
 
       const access = await authorizeCosmeticAssetAccess(req, cosmetic);
       if (!access.ok) {
+        res.setHeader('Cache-Control', 'private, no-store');
         res.status(access.status).json({error: access.error, code: access.code, status: access.status});
         return;
       }
@@ -1174,7 +1185,7 @@ export function registerClientPlatformRoutes(
     try {
       const id = paramStr(req.params.id);
       const pointers = await getStoreCosmeticR2Pointers(db, id);
-      if (pointers && pointers.isPublished && (pointers.animationSpriteStorageKey || pointers.animationSpriteUrl)) {
+      if (pointers && pointers.isPublished && !pointers.isArchived && (pointers.animationSpriteStorageKey || pointers.animationSpriteUrl)) {
         const served = await tryServeFromR2(req, res, {
           isPublished: true,
           storageKey: pointers.animationSpriteStorageKey,
@@ -1200,6 +1211,7 @@ export function registerClientPlatformRoutes(
 
       const access = await authorizeCosmeticAssetAccess(req, cosmetic);
       if (!access.ok) {
+        res.setHeader('Cache-Control', 'private, no-store');
         res.status(access.status).json({error: access.error, code: access.code, status: access.status});
         return;
       }
