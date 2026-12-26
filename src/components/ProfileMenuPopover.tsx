@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  BellOff,
   Gem,
   LayoutGrid,
   LifeBuoy,
@@ -9,6 +10,7 @@ import {
   ReceiptText,
   Settings,
   ShoppingBag,
+  SmilePlus,
   User,
 } from 'lucide-react';
 import {
@@ -64,6 +66,7 @@ export function ProfileMenuPopover({
     isSupportSurface,
     navigate,
     navigateDashboard,
+    openCustomStatusModal,
     signOut,
   } = usePlatform();
 
@@ -223,6 +226,9 @@ export function ProfileMenuPopover({
               roundedClassName="rounded-lg"
               textSizeClassName="text-sm"
               showOnlineDot
+              customStatusColorHex={isMaplePlusSubscriber ? account.customStatus?.colorHex : null}
+              customStatusLabel={isMaplePlusSubscriber ? account.customStatus?.label : null}
+              muteNotifications={Boolean(isMaplePlusSubscriber && account.customStatus?.muteNotifications)}
             />
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-1.5">
@@ -299,6 +305,40 @@ export function ProfileMenuPopover({
                 );
               })}
             </div>
+
+            {isMaplePlusSubscriber && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onClose();
+                  openCustomStatusModal();
+                }}
+                className="mt-1.5 flex w-full items-center gap-2 rounded-lg border border-slate-900/[0.08] bg-white/65 px-2.5 py-1.5 text-left text-[11.5px] font-semibold text-slate-800 transition-colors hover:border-[#E25303]/35 hover:bg-white dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-[#EFEAE4] dark:hover:border-[#F09A5A]/35 dark:hover:bg-white/[0.1]"
+              >
+                {account.customStatus ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/20"
+                      style={{backgroundColor: account.customStatus.colorHex}}
+                    />
+                    <span className="min-w-0 flex-1 truncate">{account.customStatus.label}</span>
+                    {account.customStatus.muteNotifications && (
+                      <BellOff
+                        className="h-3 w-3 shrink-0 text-red-500 dark:text-red-400"
+                        aria-label="Do not disturb"
+                      />
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <SmilePlus className="h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">Custom status</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
 
           <div className="flex flex-col gap-0.5">
@@ -315,7 +355,7 @@ export function ProfileMenuPopover({
             <button
               type="button"
               role="menuitem"
-              onClick={() => goToDashboardTab('friends')}
+              onClick={() => goToDashboardTab('overview')}
               className={rowClass}
             >
               <LayoutGrid className={iconClass} aria-hidden="true" />

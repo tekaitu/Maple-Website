@@ -4,6 +4,7 @@ import {
   LayoutGrid,
   LogIn,
   ShieldCheck,
+  Sparkles,
   Tag,
   Users,
 } from 'lucide-react';
@@ -25,6 +26,7 @@ export interface DashboardNavItemConfig {
 }
 
 export const DASHBOARD_NAV_ITEMS: DashboardNavItemConfig[] = [
+  {id: 'overview', label: 'Overview', icon: Sparkles},
   {id: 'friends', label: 'Friends', icon: Users},
   {id: 'inventory', label: 'Inventory', icon: Archive},
   {id: 'trade', label: 'Trade', icon: ArrowLeftRight},

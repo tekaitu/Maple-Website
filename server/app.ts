@@ -13,6 +13,7 @@ import {registerAuthAndAccountRoutes} from './routes/authRoutes.ts';
 import type {MailerHooks} from './routes/authRoutes.ts';
 import {registerClientPlatformRoutes} from './routes/clientPlatformRoutes.ts';
 import {registerCosmeticsRoutes} from './routes/cosmeticsRoutes.ts';
+import {registerDashboardOverviewRoutes} from './routes/dashboardOverviewRoutes.ts';
 import {registerDiscordBotRoutes} from './routes/discordBotRoutes.ts';
 import type {RawBodyRequest} from './routes/discordBotRoutes.ts';
 import {registerFeedbackRoutes} from './routes/feedbackRoutes.ts';
@@ -399,6 +400,11 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     minecraftFetch: options.minecraftFetch,
   });
   registerAnnouncementsRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
+  });
+  registerDashboardOverviewRoutes(app, {
     config,
     db,
     csrfMiddleware,

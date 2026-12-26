@@ -235,6 +235,13 @@ export interface BadgeOwnershipHistoryDto {
   createdAtIso: string;
 }
 
+export interface CustomStatusDto {
+  label: string;
+  colorHex: string;
+  muteNotifications: boolean;
+  updatedAtIso?: string;
+}
+
 export interface MapleAccount {
   id: string;
   handle: string;
@@ -264,6 +271,7 @@ export interface MapleAccount {
     colorHex: string;
     title?: string | null;
   } | null;
+  customStatus?: CustomStatusDto | null;
   mapleIcon?: MapleIconPresentationDto | null;
   badges?: PlayerBadgeDto[];
   equippedBadge?: PlayerBadgeDto | null;

@@ -1,3 +1,5 @@
+import type {CustomStatusDto} from '../types/platform';
+
 export function buildClientHeaders(hasBody = false): HeadersInit {
   const headers: Record<string, string> = {
     'X-Requested-With': 'maple-web',
@@ -46,6 +48,7 @@ export interface DashboardPlayerCard {
     colorHex?: string;
   } | null;
   maplePlusActive?: boolean;
+  customStatus?: CustomStatusDto | null;
 }
 
 export interface DashboardPresence {
@@ -55,6 +58,8 @@ export interface DashboardPresence {
   serverAddress: string | null;
   lastSeenAtIso: string | null;
   hidden: boolean;
+  customStatus?: CustomStatusDto | null;
+  doNotDisturb?: boolean;
 }
 
 export interface DashboardFriendEntry {

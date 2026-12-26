@@ -10,6 +10,10 @@ import {
   type MapleIconPresentationDto,
 } from './rolesRepo.ts';
 import {
+  getCustomStatusesByMinecraftUuids,
+  type CustomStatusDto,
+} from './customStatusRepo.ts';
+import {
   canSendDirectMessage,
   canViewPresence,
   canonicalUuidPair,
@@ -54,6 +58,7 @@ export interface SocialPlayerCardDto {
   primaryRole: IdentityRoleDto;
   mapleIcon: MapleIconPresentationDto;
   maplePlusActive: boolean;
+  customStatus: CustomStatusDto | null;
   equippedBadgeId: string | null;
   equippedBadge: PlayerBadgeDto | null;
 }
@@ -74,6 +79,8 @@ export interface SocialPresenceDto {
   lastSeenAtIso: string | null;
   expiresAtIso: string | null;
   hidden: boolean;
+  customStatus?: CustomStatusDto | null;
+  doNotDisturb?: boolean;
 }
 
 export interface SocialFriendDto {
@@ -362,7 +369,10 @@ export async function resolveSocialPlayerCardsBatch(
       };
     });
 
-  const presentations = await resolveIdentityPresentationsBatch(db, presentInputs);
+  const [presentations, customStatusMap] = await Promise.all([
+    resolveIdentityPresentationsBatch(db, presentInputs),
+    getCustomStatusesByMinecraftUuids(db, presentInputs.map((i) => i.minecraftUuid)),
+  ]);
 
   await Promise.all(
     presentInputs.map(async (item) => {
@@ -382,6 +392,9 @@ export async function resolveSocialPlayerCardsBatch(
             }),
       ]);
       const equippedBadge = badges.find((b) => b.equipped) ?? null;
+      const customStatus = item.maplePlusActive
+        ? customStatusMap.get(item.minecraftUuid) ?? null
+        : null;
       result.set(item.minecraftUuid, {
         minecraftUuid: item.minecraftUuid,
         username: ent?.current_username ?? link?.current_username ?? item.minecraftUuid,
@@ -392,6 +405,7 @@ export async function resolveSocialPlayerCardsBatch(
         primaryRole: presentation.primaryRole,
         mapleIcon: presentation.mapleIcon,
         maplePlusActive: item.maplePlusActive,
+        customStatus,
         equippedBadgeId: equippedBadge?.id ?? null,
         equippedBadge,
       });
@@ -743,7 +757,7 @@ export async function getBatchPresence(
   }
 
   const placeholders = uuids.map((_, idx) => `$${idx + 1}`).join(', ');
-  const [rows, privacyMap, friendSet, blocks] = await Promise.all([
+  const [rows, privacyMap, friendSet, blocks, customStatusMap] = await Promise.all([
     db.queryAll<{
       minecraft_uuid: string;
       status: PresenceStatus;
@@ -760,6 +774,7 @@ export async function getBatchPresence(
     getPrivacySettingsMap(db, uuids),
     getFriendUuidSet(db, callerUuid),
     getBlockSetsForCaller(db, callerUuid),
+    getCustomStatusesByMinecraftUuids(db, uuids, nowMs),
   ]);
 
   const rowMap = new Map(rows.map((r) => [r.minecraft_uuid, r]));
@@ -771,6 +786,7 @@ export async function getBatchPresence(
     const isBlocked = blocks.eitherBlocked.has(uuid);
     const isFriend = friendSet.has(uuid);
     const policy = privacyMap.get(uuid)?.presencePolicy ?? 'friends';
+    const customStatus = customStatusMap.get(uuid) ?? null;
 
     if (!canViewPresence({policy, isSelf, isFriend, isBlocked})) {
       const hiddenDto: SocialPresenceDto = {
@@ -781,6 +797,8 @@ export async function getBatchPresence(
         lastSeenAtIso: null,
         expiresAtIso: null,
         hidden: true,
+        customStatus: isBlocked ? null : customStatus,
+        doNotDisturb: isBlocked ? false : Boolean(customStatus?.muteNotifications),
       };
       presences[uuid] = hiddenDto;
       items.push(hiddenDto);
@@ -803,6 +821,8 @@ export async function getBatchPresence(
       lastSeenAtIso: row?.last_seen_at ?? null,
       expiresAtIso: eff.active ? row?.expires_at ?? null : null,
       hidden: false,
+      customStatus,
+      doNotDisturb: Boolean(customStatus?.muteNotifications),
     };
     presences[uuid] = dto;
     items.push(dto);

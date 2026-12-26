@@ -11,6 +11,7 @@ import {ActionNoticeModal} from './components/ActionNoticeModal';
 import {BackendActionModal} from './components/BackendActionModal';
 import {CookieConsentBanner} from './components/CookieConsentBanner';
 import {Footer} from './components/Footer';
+import {CustomStatusModal} from './components/CustomStatusModal';
 import {MapleContextMenu} from './components/MapleContextMenu';
 import {MaplePlusModal} from './components/MaplePlusModal';
 import {Navbar} from './components/Navbar';
@@ -412,6 +413,7 @@ function PlatformShell() {
 
         <Footer onExternalAction={setActiveModalLink} />
         <MaplePlusModal />
+        <CustomStatusModal />
         <BackendActionModal />
         <ActionNoticeModal
           activeLinkType={activeModalLink}

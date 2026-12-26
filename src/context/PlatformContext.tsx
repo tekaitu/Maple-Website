@@ -19,6 +19,7 @@ import {
   ParsedRoute,
 } from '../lib/router';
 import {getCurrentMapleSurface, isAllowedCrossSubdomainOrigin} from '../lib/surface';
+import {recordRecentMainPage} from '../lib/recentPage';
 import {smoothScrollToHash, smoothScrollToY} from '../lib/smoothScroll';
 import {
   DiscordBotLinkSessionInfo,
@@ -79,6 +80,9 @@ interface PlatformContextValue {
   maplePlusModalOpen: boolean;
   openMaplePlusModal: () => void;
   closeMaplePlusModal: () => void;
+  customStatusModalOpen: boolean;
+  openCustomStatusModal: () => void;
+  closeCustomStatusModal: () => void;
   startStoreCheckout: (productId: string) => Promise<{
     ok: boolean;
     checkoutUrl?: string;
@@ -235,6 +239,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
   );
   const [shardsModalOpen, setShardsModalOpen] = useState<boolean>(false);
   const [maplePlusModalOpen, setMaplePlusModalOpen] = useState<boolean>(false);
+  const [customStatusModalOpen, setCustomStatusModalOpen] = useState<boolean>(false);
   const [account, setAccount] = useState<MapleAccount | null>(null);
   const [supportAccess, setSupportAccess] = useState<SupportAccessSummary>(DEFAULT_SUPPORT_ACCESS);
   const [transactions, setTransactions] = useState<ShardsTransaction[]>([]);
@@ -248,6 +253,8 @@ export function PlatformProvider({children}: {children: ReactNode}) {
   const closeShardsModal = useCallback(() => setShardsModalOpen(false), []);
   const openMaplePlusModal = useCallback(() => setMaplePlusModalOpen(true), []);
   const closeMaplePlusModal = useCallback(() => setMaplePlusModalOpen(false), []);
+  const openCustomStatusModal = useCallback(() => setCustomStatusModalOpen(true), []);
+  const closeCustomStatusModal = useCallback(() => setCustomStatusModalOpen(false), []);
 
   const refreshSession = useCallback(async (): Promise<MapleAccount | null> => {
     try {
@@ -287,6 +294,10 @@ export function PlatformProvider({children}: {children: ReactNode}) {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, [routeSurfaceOptions]);
+
+  useEffect(() => {
+    recordRecentMainPage(route, window.location.href);
+  }, [route]);
 
   const dismissLegacyNotice = useCallback(() => {
     try {
@@ -1075,6 +1086,9 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       maplePlusModalOpen,
       openMaplePlusModal,
       closeMaplePlusModal,
+      customStatusModalOpen,
+      openCustomStatusModal,
+      closeCustomStatusModal,
       startStoreCheckout,
       getCheckoutSessionStatus,
       subscribeToMaplePlus,
@@ -1133,6 +1147,9 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       maplePlusModalOpen,
       openMaplePlusModal,
       closeMaplePlusModal,
+      customStatusModalOpen,
+      openCustomStatusModal,
+      closeCustomStatusModal,
       startStoreCheckout,
       getCheckoutSessionStatus,
       subscribeToMaplePlus,

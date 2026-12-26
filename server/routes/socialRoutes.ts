@@ -34,6 +34,15 @@ import {
 import {SESSION_COOKIE_NAME} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
 import {createRequireSessionMiddleware, type AuthedRequest} from './authRoutes.ts';
+import {
+  deleteCustomStatusForMinecraftUuid,
+  deleteCustomStatusForUser,
+  getCustomStatusForMinecraftUuid,
+  getCustomStatusForUser,
+  isMaplePlusActiveForMinecraftUuid,
+  upsertCustomStatus,
+  validateCustomStatusInput,
+} from '../services/customStatusRepo.ts';
 
 export interface SocialAuthContext {
   minecraftUuid: string;
@@ -840,6 +849,151 @@ export function registerSocialRoutes(
       } catch (error) {
         console.error('Staff review social report error:', error);
         res.status(500).json({error: 'Unable to update social report.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+  // 7. Maple+ Custom Status (Web Account + Client Social API)
+  app.get(
+    '/api/v1/account/custom-status',
+    requireWebSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const account = req.mapleSession!.account;
+        const allowed = Boolean(account.maplePlus || account.maplePlusActive);
+        const customStatus = allowed
+          ? await getCustomStatusForUser(db, req.mapleSession!.userId)
+          : null;
+        res.json({ok: true, allowed, customStatus});
+      } catch (error) {
+        console.error('Get custom status error:', error);
+        res.status(500).json({error: 'Unable to load custom status.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+
+  app.put(
+    '/api/v1/account/custom-status',
+    csrfMiddleware,
+    requireWebSession,
+    socialWriteLimit,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const account = req.mapleSession!.account;
+        const allowed = Boolean(account.maplePlus || account.maplePlusActive);
+        if (!allowed) {
+          res.status(403).json({
+            error: 'An active Maple+ subscription is required to set a custom status.',
+            code: 'MAPLE_PLUS_REQUIRED',
+            status: 403,
+          });
+          return;
+        }
+        const validated = validateCustomStatusInput((req.body ?? {}) as Record<string, unknown>);
+        if (!validated.ok) {
+          res.status(400).json({error: validated.error, code: 'VALIDATION_ERROR', status: 400});
+          return;
+        }
+        const mcUuid = account.linkedMinecraft?.ownershipVerifiedViaMicrosoft
+          ? account.linkedMinecraft.minecraftUuid
+          : null;
+        const customStatus = await upsertCustomStatus(db, {
+          userId: req.mapleSession!.userId,
+          minecraftUuid: mcUuid,
+          label: validated.label,
+          colorHex: validated.colorHex,
+          muteNotifications: validated.muteNotifications,
+        });
+        res.json({ok: true, customStatus});
+      } catch (error) {
+        console.error('Save custom status error:', error);
+        res.status(500).json({error: 'Unable to save custom status.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+
+  app.delete(
+    '/api/v1/account/custom-status',
+    csrfMiddleware,
+    requireWebSession,
+    socialWriteLimit,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        await deleteCustomStatusForUser(db, req.mapleSession!.userId);
+        res.json({ok: true, customStatus: null});
+      } catch (error) {
+        console.error('Delete custom status error:', error);
+        res.status(500).json({error: 'Unable to clear custom status.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/client/social/custom-status',
+    requireSocialAuth,
+    socialReadLimit,
+    async (req: SocialAuthedRequest, res: Response) => {
+      try {
+        const uuid = req.socialAuth!.minecraftUuid;
+        const allowed = await isMaplePlusActiveForMinecraftUuid(db, uuid);
+        const customStatus = allowed
+          ? await getCustomStatusForMinecraftUuid(db, uuid)
+          : null;
+        res.json({ok: true, allowed, customStatus});
+      } catch (error) {
+        console.error('Client get custom status error:', error);
+        res.status(500).json({error: 'Unable to load custom status.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+
+  app.put(
+    '/api/v1/client/social/custom-status',
+    requireSocialAuth,
+    socialWriteLimit,
+    async (req: SocialAuthedRequest, res: Response) => {
+      try {
+        const uuid = req.socialAuth!.minecraftUuid;
+        const allowed = await isMaplePlusActiveForMinecraftUuid(db, uuid);
+        if (!allowed) {
+          res.status(403).json({
+            error: 'An active Maple+ subscription is required to set a custom status.',
+            code: 'MAPLE_PLUS_REQUIRED',
+            status: 403,
+          });
+          return;
+        }
+        const validated = validateCustomStatusInput((req.body ?? {}) as Record<string, unknown>);
+        if (!validated.ok) {
+          res.status(400).json({error: validated.error, code: 'VALIDATION_ERROR', status: 400});
+          return;
+        }
+        const userId = req.socialAuth!.linkedUserId ?? `mc:${uuid}`;
+        const customStatus = await upsertCustomStatus(db, {
+          userId,
+          minecraftUuid: uuid,
+          label: validated.label,
+          colorHex: validated.colorHex,
+          muteNotifications: validated.muteNotifications,
+        });
+        res.json({ok: true, customStatus});
+      } catch (error) {
+        console.error('Client save custom status error:', error);
+        res.status(500).json({error: 'Unable to save custom status.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
+
+  app.delete(
+    '/api/v1/client/social/custom-status',
+    requireSocialAuth,
+    socialWriteLimit,
+    async (req: SocialAuthedRequest, res: Response) => {
+      try {
+        await deleteCustomStatusForMinecraftUuid(db, req.socialAuth!.minecraftUuid);
+        res.json({ok: true, customStatus: null});
+      } catch (error) {
+        console.error('Client delete custom status error:', error);
+        res.status(500).json({error: 'Unable to clear custom status.', code: 'INTERNAL_ERROR', status: 500});
       }
     },
   );

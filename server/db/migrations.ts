@@ -1194,6 +1194,47 @@ MIGRATION_REGISTRY.push(
       `CREATE INDEX IF NOT EXISTS idx_maple_shard_packages_pub_sort ON maple_shard_packages(is_published, sort_order ASC, shards_amount ASC)`,
     ],
   },
+  {
+    version: '0040',
+    name: 'maple_plus_custom_status',
+    transactional: true,
+    statements: () => [
+      `CREATE TABLE IF NOT EXISTS maple_custom_statuses (
+        user_id TEXT PRIMARY KEY,
+        minecraft_uuid TEXT,
+        label TEXT NOT NULL,
+        color_hex TEXT NOT NULL,
+        mute_notifications INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_maple_custom_statuses_mc_uuid ON maple_custom_statuses(minecraft_uuid)`,
+    ],
+  },
+  {
+    version: '0041',
+    name: 'dashboard_streaks_and_notifications',
+    transactional: true,
+    statements: () => [
+      `CREATE TABLE IF NOT EXISTS maple_daily_streaks (
+        user_id TEXT PRIMARY KEY,
+        minecraft_uuid TEXT,
+        current_streak INTEGER NOT NULL DEFAULT 0,
+        longest_streak INTEGER NOT NULL DEFAULT 0,
+        last_claim_date TEXT,
+        last_claim_at TEXT,
+        total_claims INTEGER NOT NULL DEFAULT 0,
+        claimed_milestones_json TEXT NOT NULL DEFAULT '[]',
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_maple_daily_streaks_mc_uuid ON maple_daily_streaks(minecraft_uuid)`,
+      `CREATE TABLE IF NOT EXISTS maple_dashboard_notification_reads (
+        user_id TEXT NOT NULL,
+        notification_id TEXT NOT NULL,
+        read_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, notification_id)
+      )`,
+    ],
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -5218,6 +5259,16 @@ async function isDatabaseAlreadyMigratedAndSeeded(
       return false;
     }
     if (!appliedSet.has('0039') || !(await tableExistsOrMockedPostgresColumns(db, 'maple_shard_packages'))) {
+      return false;
+    }
+    if (!appliedSet.has('0040') || !(await tableExistsOrMockedPostgresColumns(db, 'maple_custom_statuses'))) {
+      return false;
+    }
+    if (
+      !appliedSet.has('0041') ||
+      !(await tableExistsOrMockedPostgresColumns(db, 'maple_daily_streaks')) ||
+      !(await tableExistsOrMockedPostgresColumns(db, 'maple_dashboard_notification_reads'))
+    ) {
       return false;
     }
     return await isReadyCheck(db);

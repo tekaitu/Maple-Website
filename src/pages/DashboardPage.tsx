@@ -4,6 +4,7 @@ import {DASHBOARD_NAV_ITEMS} from '../components/DashboardMenuPopover';
 import {FriendsTab} from '../components/dashboard/FriendsTab';
 import {InventoryTab} from '../components/dashboard/InventoryTab';
 import {ListingsTab} from '../components/dashboard/ListingsTab';
+import {OverviewTab} from '../components/dashboard/OverviewTab';
 import {TradeTab} from '../components/dashboard/TradeTab';
 import {usePlatform} from '../context/PlatformContext';
 import type {DashboardTab} from '../lib/router';
@@ -20,7 +21,7 @@ export function DashboardPage() {
     refreshSession,
   } = usePlatform();
 
-  const activeTab: DashboardTab = route.dashboardTab ?? 'inventory';
+  const activeTab: DashboardTab = route.dashboardTab ?? 'overview';
   const [quickTradeTarget, setQuickTradeTarget] = useState<{
     minecraftUuid: string;
     username: string;
@@ -119,6 +120,14 @@ export function DashboardPage() {
               <span>Sign in</span>
             </button>
           </div>
+        ) : activeTab === 'overview' ? (
+          <OverviewTab
+            onNavigateDashboardTab={navigateDashboard}
+            onDataMutated={() => {
+              void refreshSession();
+              void refreshPendingTradeCount();
+            }}
+          />
         ) : !isVerifiedMc ? (
           <div className="flex flex-col items-center justify-center rounded-3xl border border-[#E25303]/14 bg-white px-6 py-16 text-center shadow-xs dark:border-[#302A27] dark:bg-[#19191D]">
             <Link2 className="h-10 w-10 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />

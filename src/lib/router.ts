@@ -23,7 +23,7 @@ export type PageRoute =
 
 export type AccountSubPage = 'overview' | 'wallet' | 'minecraft' | 'discord' | 'security';
 
-export type DashboardTab = 'friends' | 'inventory' | 'trade' | 'listings';
+export type DashboardTab = 'overview' | 'friends' | 'inventory' | 'trade' | 'listings';
 
 export type SupportSubView =
   | 'home'
@@ -59,6 +59,7 @@ const VALID_ACCOUNT_TABS: AccountSubPage[] = [
 ];
 
 const VALID_DASHBOARD_TABS: DashboardTab[] = [
+  'overview',
   'friends',
   'inventory',
   'trade',
@@ -417,7 +418,7 @@ export function parseLocation(
     const dashboardTab: DashboardTab =
       mapped && VALID_DASHBOARD_TABS.includes(mapped as DashboardTab)
         ? (mapped as DashboardTab)
-        : 'inventory';
+        : 'overview';
     return {page: 'dashboard', accountTab: 'overview', dashboardTab, supportView: 'home', hash};
   }
 
@@ -459,7 +460,7 @@ export function buildSupportPath(
   return cleaned ? `/support/${cleaned}` : '/support';
 }
 
-export function buildDashboardPath(tab: DashboardTab = 'inventory'): string {
+export function buildDashboardPath(tab: DashboardTab = 'overview'): string {
   return `/dashboard/${tab}`;
 }
 
@@ -477,7 +478,7 @@ export function buildPath(
   if (page === 'home') return '/';
   if (page === 'store') return buildStorePath('all', undefined, Boolean(options.isStoreSurface));
   if (page === 'shards') return '/shards';
-  if (page === 'dashboard') return buildDashboardPath(options.dashboardTab ?? 'inventory');
+  if (page === 'dashboard') return buildDashboardPath(options.dashboardTab ?? 'overview');
   if (page === 'launcher_handoff') return '/auth/launcher-handoff';
   if (page === 'support') {
     return buildSupportPath(supportSubPath, Boolean(options.isSupportSurface));

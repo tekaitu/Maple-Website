@@ -27,6 +27,7 @@ import {
 } from './rolesRepo.ts';
 import {findLinkedTeamMemberRowForUser} from './teamRepo.ts';
 import {getTeamRoleSpec} from '../../shared/teamRoster.ts';
+import {getCustomStatusForUser, type CustomStatusDto} from './customStatusRepo.ts';
 
 export type MapleUserRole = 'player' | 'moderator' | 'staff' | 'admin';
 export type MapleAccountStatus = 'active' | 'suspended' | 'banned';
@@ -128,6 +129,7 @@ export interface AccountView {
     title: string | null;
   } | null;
   mapleIcon: MapleIconPresentationDto | null;
+  customStatus: CustomStatusDto | null;
   badges: PlayerBadgeDto[];
   equippedBadge: PlayerBadgeDto | null;
   ownedCosmetics: {
@@ -539,7 +541,7 @@ export async function getAccountViewByUserId(
   const completedFlag =
     toBool(user.maple_account_completed) || hasEmailAuth || isStaffRole(resolvedRole);
 
-  const [identityPresentation, badges, teamMemberRow] = await Promise.all([
+  const [identityPresentation, badges, teamMemberRow, rawCustomStatus] = await Promise.all([
     verifiedMcUuid
       ? resolvePlayerIdentityPresentation(exec, verifiedMcUuid, {
           linkedAdminRole: resolvedRole,
@@ -553,7 +555,9 @@ export async function getAccountViewByUserId(
         }).catch(() => [] as PlayerBadgeDto[])
       : Promise.resolve([] as PlayerBadgeDto[]),
     findLinkedTeamMemberRowForUser(exec, userId).catch(() => null),
+    maplePlusActive ? getCustomStatusForUser(exec, userId).catch(() => null) : Promise.resolve(null),
   ]);
+  const customStatus = maplePlusActive ? rawCustomStatus : null;
   const teamRoleSpec = teamMemberRow ? getTeamRoleSpec(teamMemberRow.role_key) : null;
   const teamRole = teamRoleSpec
     ? {
@@ -620,6 +624,7 @@ export async function getAccountViewByUserId(
     secondaryRoles: identityPresentation?.secondaryRoles ?? [],
     teamRole,
     mapleIcon: identityPresentation?.mapleIcon ?? null,
+    customStatus,
     badges,
     equippedBadge,
     ownedCosmetics: ownedCosmeticsRows.map((c) => {

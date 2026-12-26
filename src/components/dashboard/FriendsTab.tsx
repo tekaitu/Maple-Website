@@ -1,23 +1,29 @@
 import {
   ArrowLeftRight,
+  BellOff,
   Check,
   MessageSquare,
   Search,
   Send,
+  SmilePlus,
   UserMinus,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import {FormEvent, useCallback, useEffect, useRef, useState} from 'react';
+import {usePlatform} from '../../context/PlatformContext';
 import {
   dashboardApiFetch,
   type DashboardDmMessage,
   type DashboardFriendEntry,
   type DashboardFriendRequestEntry,
   type DashboardPlayerCard,
+  type DashboardPresence,
   getPlayerAvatarUrl,
 } from '../../lib/dashboardApi';
+import type {CustomStatusDto} from '../../types/platform';
+import {CUSTOM_STATUS_UPDATED_EVENT} from '../CustomStatusModal';
 
 interface FriendsTabProps {
   myMinecraftUuid: string;
@@ -45,7 +51,53 @@ function formatMessageTime(iso: string): string {
   return date.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
 }
 
+const VALID_HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function resolveSafeStatusColor(hex: string | null | undefined): string {
+  return hex && VALID_HEX_COLOR_RE.test(hex.trim()) ? hex.trim().toUpperCase() : '#22C55E';
+}
+
+function resolvePlayerCustomStatus(
+  player?: DashboardPlayerCard | null,
+  presence?: DashboardPresence | null,
+): CustomStatusDto | null {
+  return player?.customStatus ?? presence?.customStatus ?? null;
+}
+
+function renderCustomStatusBadge(customStatus: CustomStatusDto | null | undefined) {
+  if (!customStatus?.label) return null;
+  const color = resolveSafeStatusColor(customStatus.colorHex);
+  return (
+    <span
+      title={`${customStatus.label}${customStatus.muteNotifications ? ' · Do not disturb' : ''}`}
+      className="inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold leading-tight"
+      style={{
+        borderColor: `${color}55`,
+        backgroundColor: `${color}18`,
+        color,
+      }}
+    >
+      <span
+        aria-hidden="true"
+        className="h-1.5 w-1.5 shrink-0 rounded-full"
+        style={{backgroundColor: color}}
+      />
+      <span className="truncate">{customStatus.label}</span>
+      {customStatus.muteNotifications && (
+        <BellOff
+          className="h-2.5 w-2.5 shrink-0"
+          aria-label="Do not disturb"
+        />
+      )}
+    </span>
+  );
+}
+
 export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
+  const {account, openCustomStatusModal} = usePlatform();
+  const isMaplePlusSubscriber = Boolean(account?.maplePlus || account?.maplePlusActive);
+  const myCustomStatus = isMaplePlusSubscriber ? account?.customStatus ?? null : null;
+
   const [friends, setFriends] = useState<DashboardFriendEntry[]>([]);
   const [incomingRequests, setIncomingRequests] = useState<DashboardFriendRequestEntry[]>([]);
   const [outgoingRequests, setOutgoingRequests] = useState<DashboardFriendRequestEntry[]>([]);
@@ -100,6 +152,16 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
 
   useEffect(() => {
     void loadFriendsAndRequests();
+  }, [loadFriendsAndRequests]);
+
+  useEffect(() => {
+    const onCustomStatusUpdated = () => {
+      void loadFriendsAndRequests();
+    };
+    window.addEventListener(CUSTOM_STATUS_UPDATED_EVENT, onCustomStatusUpdated);
+    return () => {
+      window.removeEventListener(CUSTOM_STATUS_UPDATED_EVENT, onCustomStatusUpdated);
+    };
   }, [loadFriendsAndRequests]);
 
   const openChatWithFriend = useCallback(async (friend: DashboardFriendEntry) => {
@@ -219,6 +281,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
         skinUrl?: string;
         skinVariant?: 'classic' | 'slim';
         mapleVerified?: boolean;
+        customStatus?: CustomStatusDto | null;
         relationshipStatus?: string;
         relationship?: {status?: string};
       }[];
@@ -239,6 +302,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
               skinUrl: entry.skinUrl ?? '',
               skinVariant: entry.skinVariant ?? 'classic',
               mapleVerified: Boolean(entry.mapleVerified),
+              customStatus: entry.customStatus ?? null,
             }
           : null);
       if (!player) continue;
@@ -405,9 +469,16 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                         alt={player.username}
                         className="h-7 w-7 shrink-0 rounded-md object-cover"
                       />
-                      <span className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                        {player.username}
-                      </span>
+                      <div className="min-w-0">
+                        <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
+                          {player.username}
+                        </span>
+                        {player.customStatus && (
+                          <div className="mt-0.5 max-w-[140px]">
+                            {renderCustomStatusBadge(player.customStatus)}
+                          </div>
+                        )}
+                      </div>
                     </div>
                     {isSelf ? (
                       <span className="text-[11px] font-medium text-slate-400">You</span>
@@ -452,11 +523,18 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                     <img
                       src={getPlayerAvatarUrl(req.player)}
                       alt={req.player.username}
-                      className="h-7 w-7 rounded-md"
+                      className="h-7 w-7 shrink-0 rounded-md"
                     />
-                    <span className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                      {req.player.username}
-                    </span>
+                    <div className="min-w-0">
+                      <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
+                        {req.player.username}
+                      </span>
+                      {req.player.customStatus && (
+                        <div className="mt-0.5 max-w-[140px]">
+                          {renderCustomStatusBadge(req.player.customStatus)}
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <div className="flex items-center gap-1">
                     <button
@@ -495,7 +573,13 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                       <p className="truncate text-sm font-medium text-slate-800 dark:text-[#E8E4DF]">
                         {req.player.username}
                       </p>
-                      <p className="text-[11px] text-slate-500 dark:text-[#9F9A94]">Sent request</p>
+                      {req.player.customStatus ? (
+                        <div className="mt-0.5 max-w-[150px]">
+                          {renderCustomStatusBadge(req.player.customStatus)}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-slate-500 dark:text-[#9F9A94]">Sent request</p>
+                      )}
                     </div>
                   </div>
                   <button
@@ -513,11 +597,42 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
         )}
 
         <div className="rounded-2xl border border-[#E25303]/14 bg-white p-4 shadow-xs dark:border-[#302A27] dark:bg-[#19191D]">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-[#F5F3F1]">
               <Users className="h-4 w-4 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
               <span>Friends ({friends.length})</span>
             </h3>
+            {isMaplePlusSubscriber && (
+              <button
+                type="button"
+                onClick={openCustomStatusModal}
+                title={
+                  myCustomStatus
+                    ? `Edit custom status: ${myCustomStatus.label}`
+                    : 'Set custom status'
+                }
+                className="inline-flex max-w-[140px] items-center gap-1.5 rounded-full border border-[#E25303]/20 bg-[#FFF8F4] px-2.5 py-1 text-[11px] font-semibold text-slate-800 transition-colors hover:border-[#E25303]/50 hover:bg-[#FFF3EC] dark:border-[#302A27] dark:bg-[#141416] dark:text-[#EAE4DE] dark:hover:border-[#F09A5A]/50"
+              >
+                {myCustomStatus ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{backgroundColor: resolveSafeStatusColor(myCustomStatus.colorHex)}}
+                    />
+                    <span className="truncate">{myCustomStatus.label}</span>
+                    {myCustomStatus.muteNotifications && (
+                      <BellOff className="h-2.5 w-2.5 shrink-0 text-red-500 dark:text-red-400" aria-hidden="true" />
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <SmilePlus className="h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+                    <span className="truncate">Custom status</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
 
           {error && <p className="mt-3 text-xs text-red-600 dark:text-red-400">{error}</p>}
@@ -537,6 +652,10 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
               {friends.map((friend) => {
                 const isSelected =
                   selectedFriend?.player.minecraftUuid === friend.player.minecraftUuid;
+                const friendCustomStatus = resolvePlayerCustomStatus(
+                  friend.player,
+                  friend.presence,
+                );
                 return (
                   <div
                     key={friend.friendshipId}
@@ -559,18 +678,33 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                         />
                         <span
                           aria-hidden="true"
-                          className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full ring-2 ring-white dark:ring-[#19191D] ${presenceDotClass(
-                            friend.presence?.status,
-                          )}`}
+                          style={
+                            friendCustomStatus
+                              ? {
+                                  backgroundColor: resolveSafeStatusColor(
+                                    friendCustomStatus.colorHex,
+                                  ),
+                                }
+                              : undefined
+                          }
+                          className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full ring-2 ring-white dark:ring-[#19191D] ${
+                            friendCustomStatus ? '' : presenceDotClass(friend.presence?.status)
+                          }`}
                         />
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
                           {friend.player.username}
                         </p>
-                        <p className="truncate text-xs text-slate-500 dark:text-[#A5A09B]">
-                          {presenceLabel(friend.presence?.status, friend.presence?.serverAddress)}
-                        </p>
+                        {friendCustomStatus ? (
+                          <div className="mt-0.5 max-w-full">
+                            {renderCustomStatusBadge(friendCustomStatus)}
+                          </div>
+                        ) : (
+                          <p className="truncate text-xs text-slate-500 dark:text-[#A5A09B]">
+                            {presenceLabel(friend.presence?.status, friend.presence?.serverAddress)}
+                          </p>
+                        )}
                       </div>
                     </button>
 
@@ -601,32 +735,54 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
         {selectedFriend ? (
           <>
             <div className="flex items-center justify-between gap-3 border-b border-[#E25303]/12 px-5 py-3.5 dark:border-[#302A27]">
-              <div className="flex min-w-0 items-center gap-3">
-                <div className="relative shrink-0">
-                  <img
-                    src={getPlayerAvatarUrl(selectedFriend.player)}
-                    alt={selectedFriend.player.username}
-                    className="h-10 w-10 rounded-xl object-cover"
-                  />
-                  <span
-                    aria-hidden="true"
-                    className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full ring-2 ring-white dark:ring-[#19191D] ${presenceDotClass(
-                      selectedFriend.presence?.status,
-                    )}`}
-                  />
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate font-display text-base font-bold text-slate-900 dark:text-white">
-                    {selectedFriend.player.username}
-                  </p>
-                  <p className="truncate text-xs text-slate-500 dark:text-[#A5A09B]">
-                    {presenceLabel(
-                      selectedFriend.presence?.status,
-                      selectedFriend.presence?.serverAddress,
-                    )}
-                  </p>
-                </div>
-              </div>
+              {(() => {
+                const selectedCustomStatus = resolvePlayerCustomStatus(
+                  selectedFriend.player,
+                  selectedFriend.presence,
+                );
+                return (
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="relative shrink-0">
+                      <img
+                        src={getPlayerAvatarUrl(selectedFriend.player)}
+                        alt={selectedFriend.player.username}
+                        className="h-10 w-10 rounded-xl object-cover"
+                      />
+                      <span
+                        aria-hidden="true"
+                        style={
+                          selectedCustomStatus
+                            ? {
+                                backgroundColor: resolveSafeStatusColor(
+                                  selectedCustomStatus.colorHex,
+                                ),
+                              }
+                            : undefined
+                        }
+                        className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full ring-2 ring-white dark:ring-[#19191D] ${
+                          selectedCustomStatus
+                            ? ''
+                            : presenceDotClass(selectedFriend.presence?.status)
+                        }`}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate font-display text-base font-bold text-slate-900 dark:text-white">
+                          {selectedFriend.player.username}
+                        </p>
+                        {selectedCustomStatus && renderCustomStatusBadge(selectedCustomStatus)}
+                      </div>
+                      <p className="truncate text-xs text-slate-500 dark:text-[#A5A09B]">
+                        {presenceLabel(
+                          selectedFriend.presence?.status,
+                          selectedFriend.presence?.serverAddress,
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="flex shrink-0 items-center gap-2">
                 <button

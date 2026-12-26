@@ -1,9 +1,13 @@
-import {MouseEvent as ReactMouseEvent} from 'react';
+import {ArrowLeft} from 'lucide-react';
+import {type MouseEvent as ReactMouseEvent, useMemo} from 'react';
 import {usePlatform} from '../../context/PlatformContext';
+import {readRecentPage} from '../../lib/recentPage';
 import {buildSupportPath} from '../../lib/router';
 
 export function SupportHeader() {
   const {account, supportAccess, route, navigateSupport} = usePlatform();
+
+  const recentPage = useMemo(() => readRecentPage('Home'), []);
 
   const handleNav = (event: ReactMouseEvent<HTMLAnchorElement>, subPath: string) => {
     event.preventDefault();
@@ -22,7 +26,7 @@ export function SupportHeader() {
     },
     {
       subPath: 'requests/new',
-      label: 'Submit Request',
+      label: 'Submit a Support Request',
       active: route.supportView === 'new_request',
     },
     {
@@ -40,15 +44,19 @@ export function SupportHeader() {
   ];
 
   return (
-    <div className="border-b border-slate-900/10 bg-[#FFF8F4]/70 backdrop-blur-sm dark:border-white/10 dark:bg-[#111114]/70">
-      <div className="mx-auto flex h-12 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-        <span className="hidden shrink-0 whitespace-nowrap font-display text-xs font-extrabold tracking-[0.08em] text-slate-500 uppercase sm:inline dark:text-[#9A948E]">
-          Maple Support
-        </span>
+    <header className="sticky top-0 z-50 border-b border-slate-900/10 bg-[#FFF8F4]/85 backdrop-blur-xl transition-colors dark:border-white/10 dark:bg-[#111114]/85">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        <a
+          href={recentPage.url}
+          className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-medium text-slate-500 transition-colors hover:text-slate-900 sm:text-sm dark:text-[#9A948E] dark:hover:text-[#F5F3F1]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
+          <span>Back to {recentPage.label}</span>
+        </a>
 
         <nav
           aria-label="Support navigation"
-          className="flex min-w-0 flex-1 items-center gap-4 overflow-x-auto [scrollbar-width:none] sm:justify-end sm:gap-5 [&::-webkit-scrollbar]:hidden"
+          className="flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] sm:gap-2 [&::-webkit-scrollbar]:hidden"
         >
           {navItems.map((item) => (
             <a
@@ -56,10 +64,10 @@ export function SupportHeader() {
               href={buildSupportPath(item.subPath, true)}
               onClick={(e) => handleNav(e, item.subPath)}
               aria-current={item.active ? 'page' : undefined}
-              className={`shrink-0 whitespace-nowrap text-sm transition-colors ${
+              className={`shrink-0 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition-colors sm:px-3.5 sm:text-sm ${
                 item.active
-                  ? 'font-semibold text-[#E25303] dark:text-[#F09A5A]'
-                  : 'font-medium text-slate-600 hover:text-slate-950 dark:text-[#A5A09B] dark:hover:text-white'
+                  ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-[#E25303]/20 dark:text-[#F09A5A]'
+                  : 'text-slate-700 hover:bg-slate-900/[0.06] hover:text-slate-950 dark:text-[#C4BDB6] dark:hover:bg-white/[0.08] dark:hover:text-white'
               }`}
             >
               {item.label}
@@ -67,6 +75,6 @@ export function SupportHeader() {
           ))}
         </nav>
       </div>
-    </div>
+    </header>
   );
 }

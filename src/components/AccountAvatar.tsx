@@ -16,7 +16,12 @@ interface AccountAvatarProps {
   className?: string;
   showOnlineDot?: boolean;
   statusOverride?: ResolvedPresenceStatus;
+  customStatusColorHex?: string | null;
+  customStatusLabel?: string | null;
+  muteNotifications?: boolean;
 }
+
+const VALID_HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 export function AccountAvatar({
   account,
@@ -26,6 +31,9 @@ export function AccountAvatar({
   className = '',
   showOnlineDot = false,
   statusOverride,
+  customStatusColorHex,
+  customStatusLabel,
+  muteNotifications = false,
 }: AccountAvatarProps) {
   const resolved = resolveAccountAvatar(account);
   const {status: liveStatus} = usePlayerPresence(Boolean(account && showOnlineDot));
@@ -55,13 +63,23 @@ export function AccountAvatar({
   const isPixelated = stage === 'primary' && resolved.kind === 'minecraft';
   const effectiveStatus = statusOverride ?? liveStatus;
   const statusMeta = RESOLVED_PRESENCE_META[effectiveStatus];
+  const validCustomColor =
+    customStatusColorHex && VALID_HEX_COLOR_RE.test(customStatusColorHex.trim())
+      ? customStatusColorHex.trim().toUpperCase()
+      : null;
+  const dotTitle = customStatusLabel?.trim()
+    ? `${customStatusLabel.trim()}${muteNotifications ? ' · Do not disturb' : ''}`
+    : `Status: ${statusMeta.label}`;
 
   const statusDot = showOnlineDot ? (
     <span
-      title={`Status: ${statusMeta.label}`}
-      aria-label={`Status: ${statusMeta.label}`}
+      title={dotTitle}
+      aria-label={dotTitle}
       data-presence-status={effectiveStatus}
-      className={`pointer-events-none absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#FFF8F4] transition-colors dark:ring-[#141416] ${statusMeta.dotClass}`}
+      style={validCustomColor ? {backgroundColor: validCustomColor} : undefined}
+      className={`pointer-events-none absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#FFF8F4] transition-colors dark:ring-[#141416] ${
+        validCustomColor ? '' : statusMeta.dotClass
+      }`}
     />
   ) : null;
 

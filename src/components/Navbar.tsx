@@ -1,8 +1,8 @@
 import {
   Bell,
+  BellOff,
   ChevronDown,
   Home,
-  LayoutGrid,
   LifeBuoy,
   Lightbulb,
   Menu,
@@ -46,7 +46,6 @@ import {EquippedBadgeEmblem, MaplePlusBadge} from './MaplePlusBadge';
 import {MaplePlusMenuPopover} from './MaplePlusMenuPopover';
 import {MapleShardIcon} from './MapleShardIcon';
 import {ProfileMenuPopover} from './ProfileMenuPopover';
-import {DashboardMenuPopover, DashboardSubNavList} from './DashboardMenuPopover';
 import {HomeMenuPopover, HomeSubNavList} from './HomeMenuPopover';
 import {SupportMenuPopover, SupportSubNavList} from './SupportMenuPopover';
 import {MAPLE_ICON_SPECS, type OfficialMapleRoleIconKey} from '../../shared/mapleIcons';
@@ -223,24 +222,20 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
     isSupportSurface,
     isPanelSurface,
     account,
-    supportAccess,
     openMaplePlusModal,
-    pendingTradeCount,
   } = usePlatform();
   const isMainSite = !isStoreSurface && !isSupportSurface && !isPanelSurface;
   const isHomeActive = isMainSite && route.page === 'home';
   const isStoreActive = isStoreSurface || route.page === 'store' || route.page === 'shards';
   const isSupportActive = isSupportSurface || route.page === 'support';
   const isMaplePlusSubscriber = Boolean(account?.maplePlus || account?.maplePlusActive);
+  const activeCustomStatus = isMaplePlusSubscriber ? account?.customStatus ?? null : null;
+  const isDndMuted = Boolean(activeCustomStatus?.muteNotifications);
   const roleBadge = useMemo(() => resolveNavbarRoleBadge(account), [account]);
   const rolePillAppearance = useMemo(
     () => (roleBadge ? buildRolePillAppearance(roleBadge.colorHex) : null),
     [roleBadge],
   );
-  const isStaff =
-    (account !== null &&
-      (account.role === 'admin' || account.role === 'staff' || account.role === 'moderator')) ||
-    supportAccess.isAdminPanelEligible;
   const displayUsername = account
     ? account.linkedMinecraft?.currentUsername ??
       account.linkedDiscord?.globalName ??
@@ -252,10 +247,8 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
   const [desktopProfileOpen, setDesktopProfileOpen] = useState(false);
   const [desktopPlanOpen, setDesktopPlanOpen] = useState(false);
   const [desktopHomeOpen, setDesktopHomeOpen] = useState(false);
-  const [desktopDashboardOpen, setDesktopDashboardOpen] = useState(false);
   const [desktopSupportOpen, setDesktopSupportOpen] = useState(false);
   const [mobileHomeExpanded, setMobileHomeExpanded] = useState(false);
-  const [mobileDashboardExpanded, setMobileDashboardExpanded] = useState(false);
   const [mobileSupportExpanded, setMobileSupportExpanded] = useState(false);
   const [mobileTopProfileOpen, setMobileTopProfileOpen] = useState(false);
   const [mobileDrawerProfileOpen, setMobileDrawerProfileOpen] = useState(false);
@@ -283,7 +276,6 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
   const desktopProfileRef = useRef<HTMLDivElement | null>(null);
   const desktopPlanRef = useRef<HTMLDivElement | null>(null);
   const desktopHomeRef = useRef<HTMLDivElement | null>(null);
-  const desktopDashboardRef = useRef<HTMLDivElement | null>(null);
   const desktopSupportRef = useRef<HTMLDivElement | null>(null);
   const mobileTopProfileRef = useRef<HTMLDivElement | null>(null);
   const mobileDrawerProfileRef = useRef<HTMLDivElement | null>(null);
@@ -473,34 +465,6 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
   }, [desktopHomeOpen]);
 
   useEffect(() => {
-    if (!desktopDashboardOpen) return;
-    announceOverlayOpen('navbar-dashboard-desktop');
-    const unsubOverlay = subscribeOverlayClose('navbar-dashboard-desktop', () => {
-      setDesktopDashboardOpen(false);
-    });
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setDesktopDashboardOpen(false);
-    };
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest?.('[data-maple-popover="true"]')) return;
-      if (
-        desktopDashboardRef.current &&
-        !desktopDashboardRef.current.contains(event.target as Node)
-      ) {
-        setDesktopDashboardOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('mousedown', handlePointerDown);
-    return () => {
-      unsubOverlay();
-      window.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('mousedown', handlePointerDown);
-    };
-  }, [desktopDashboardOpen]);
-
-  useEffect(() => {
     if (!desktopSupportOpen) return;
     announceOverlayOpen('navbar-support-desktop');
     const unsubOverlay = subscribeOverlayClose('navbar-support-desktop', () => {
@@ -610,7 +574,6 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
     setDesktopProfileOpen(false);
     setDesktopPlanOpen(false);
     setDesktopHomeOpen(false);
-    setDesktopDashboardOpen(false);
     setDesktopSupportOpen(false);
     setMobileTopProfileOpen(false);
     setMobileDrawerProfileOpen(false);
@@ -634,7 +597,6 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
         setDesktopProfileOpen(false);
         setDesktopPlanOpen(false);
         setDesktopHomeOpen(false);
-        setDesktopDashboardOpen(false);
         setDesktopSupportOpen(false);
         setMobileTopProfileOpen(false);
         markAnnouncementsRead(announcements);
@@ -772,7 +734,6 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                 setAnnouncementOpen(false);
                 setDesktopPlanOpen(false);
                 setDesktopSupportOpen(false);
-                setDesktopDashboardOpen(false);
                 setDesktopProfileOpen(false);
                 setDesktopHomeOpen((prev) => !prev);
               }}
@@ -822,7 +783,6 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                 event.preventDefault();
                 setDesktopHomeOpen(false);
                 setDesktopSupportOpen(false);
-                setDesktopDashboardOpen(false);
                 setDesktopProfileOpen(false);
                 navigateStore('all');
               }
@@ -855,7 +815,6 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                 setAnnouncementOpen(false);
                 setDesktopPlanOpen(false);
                 setDesktopHomeOpen(false);
-                setDesktopDashboardOpen(false);
                 setDesktopProfileOpen(false);
                 setDesktopSupportOpen((prev) => !prev);
               }}
@@ -941,73 +900,6 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               <span>Team</span>
             )}
           </a>
-
-          <div ref={desktopDashboardRef} className="relative shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setAnnouncementOpen(false);
-                setDesktopPlanOpen(false);
-                setDesktopHomeOpen(false);
-                setDesktopSupportOpen(false);
-                setDesktopProfileOpen(false);
-                setDesktopDashboardOpen((prev) => !prev);
-              }}
-              aria-expanded={desktopDashboardOpen}
-              aria-haspopup="menu"
-              aria-label="Dashboard"
-              title="Dashboard"
-              className={`group relative inline-flex shrink-0 items-center gap-1.5 transition-colors duration-150 ${desktopLinkClass(
-                route.page === 'dashboard' || route.page === 'staff' || desktopDashboardOpen,
-              )}`}
-            >
-              {isScrolled ? (
-                <>
-                  <LayoutGrid className="h-4 w-4 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
-                  {pendingTradeCount > 0 && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-1 right-1 h-2 w-2 rounded-full bg-[#E25303] ring-2 ring-white dark:bg-[#E47735] dark:ring-[#141416]"
-                    />
-                  )}
-                  <span
-                    role="tooltip"
-                    className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
-                  >
-                    Dashboard
-                  </span>
-                </>
-              ) : (
-                <>
-                  <LayoutGrid
-                    className="h-4 w-4 text-[#E25303] dark:text-[#F09A5A]"
-                    aria-hidden="true"
-                  />
-                  <span>Dashboard</span>
-                  {pendingTradeCount > 0 && (
-                    <span
-                      aria-label={`${pendingTradeCount} pending incoming ${pendingTradeCount === 1 ? 'trade' : 'trades'}`}
-                      className="h-2 w-2 rounded-full bg-[#E25303] dark:bg-[#E47735]"
-                    />
-                  )}
-                  <ChevronDown
-                    className={`h-3.5 w-3.5 opacity-70 transition-transform duration-200 ${
-                      desktopDashboardOpen ? 'rotate-180 opacity-100' : ''
-                    }`}
-                    aria-hidden="true"
-                  />
-                </>
-              )}
-            </button>
-
-            {desktopDashboardOpen && (
-              <DashboardMenuPopover
-                anchorRef={desktopDashboardRef}
-                showAdminLink={isStaff}
-                onClose={() => setDesktopDashboardOpen(false)}
-              />
-            )}
-          </div>
         </nav>
 
         {isScrolled && (
@@ -1024,22 +916,28 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             type="button"
             onClick={() => toggleAnnouncement('desktop')}
             aria-expanded={announcementOpen}
-            aria-label="Open notifications"
-            title="Notifications"
+            aria-label={isDndMuted ? 'Notifications muted (Do not disturb)' : 'Open notifications'}
+            title={isDndMuted ? 'Notifications muted · Do not disturb' : 'Notifications'}
             className={`group relative inline-flex shrink-0 items-center justify-center rounded-full bg-transparent transition-colors ${
               isScrolled ? 'h-8 w-8' : 'h-9 w-9'
             } ${
               announcementOpen
                 ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-white/[0.12] dark:text-[#F09A5A]'
-                : 'text-slate-700 hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white'
+                : isDndMuted
+                  ? 'text-red-500/85 hover:bg-red-500/10 hover:text-red-600 dark:text-red-400/90 dark:hover:bg-red-500/15 dark:hover:text-red-300'
+                  : 'text-slate-700 hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white'
             }`}
           >
-            <Bell
-              className={`maple-bell-icon h-[18px] w-[18px] ${
-                hasUnreadAnnouncements ? 'maple-bell-unread' : ''
-              }`}
-            />
-            {hasUnreadAnnouncements && (
+            {isDndMuted ? (
+              <BellOff className="h-[18px] w-[18px]" aria-hidden="true" />
+            ) : (
+              <Bell
+                className={`maple-bell-icon h-[18px] w-[18px] ${
+                  hasUnreadAnnouncements ? 'maple-bell-unread' : ''
+                }`}
+              />
+            )}
+            {hasUnreadAnnouncements && !isDndMuted && (
               <span
                 aria-hidden="true"
                 className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[#FFF8F4] dark:ring-[#0D0D0F]"
@@ -1067,7 +965,6 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                   setMobileOpen(false);
                   setAnnouncementOpen(false);
                   setDesktopHomeOpen(false);
-                  setDesktopDashboardOpen(false);
                   setDesktopSupportOpen(false);
                   setDesktopProfileOpen(false);
                   if (isMaplePlusSubscriber) {
@@ -1105,7 +1002,6 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                   setMobileOpen(false);
                   setAnnouncementOpen(false);
                   setDesktopHomeOpen(false);
-                  setDesktopDashboardOpen(false);
                   setDesktopSupportOpen(false);
                   setDesktopProfileOpen(false);
                   setDesktopPlanOpen((prev) => !prev);
@@ -1139,7 +1035,6 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                   setAnnouncementOpen(false);
                   setDesktopPlanOpen(false);
                   setDesktopHomeOpen(false);
-                  setDesktopDashboardOpen(false);
                   setDesktopSupportOpen(false);
                   setDesktopProfileOpen(false);
                   openMaplePlusModal();
@@ -1174,7 +1069,6 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                 setAnnouncementOpen(false);
                 setDesktopPlanOpen(false);
                 setDesktopHomeOpen(false);
-                setDesktopDashboardOpen(false);
                 setDesktopSupportOpen(false);
                 setDesktopProfileOpen((prev) => !prev);
               }}
@@ -1217,6 +1111,9 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                       account ? '' : 'bg-slate-900/10 text-slate-700 dark:bg-white/14 dark:text-white'
                     }
                     showOnlineDot={Boolean(account)}
+                    customStatusColorHex={activeCustomStatus?.colorHex}
+                    customStatusLabel={activeCustomStatus?.label}
+                    muteNotifications={isDndMuted}
                   />
                   <span className="max-w-[96px] truncate whitespace-nowrap">
                     {displayUsername ?? 'Account'}
@@ -1233,6 +1130,9 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                     roundedClassName="rounded-md"
                     textSizeClassName="text-xs"
                     showOnlineDot
+                    customStatusColorHex={activeCustomStatus?.colorHex}
+                    customStatusLabel={activeCustomStatus?.label}
+                    muteNotifications={isDndMuted}
                   />
                   <span className="max-w-[96px] truncate whitespace-nowrap">
                     {displayUsername}
@@ -1263,15 +1163,24 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             type="button"
             onClick={() => toggleAnnouncement('mobile')}
             aria-expanded={announcementOpen}
-            aria-label="Open notifications"
-            className="group relative inline-flex h-9 w-9 items-center justify-center rounded-full bg-transparent text-slate-700 transition-colors hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white"
+            aria-label={isDndMuted ? 'Notifications muted (Do not disturb)' : 'Open notifications'}
+            title={isDndMuted ? 'Notifications muted · Do not disturb' : 'Notifications'}
+            className={`group relative inline-flex h-9 w-9 items-center justify-center rounded-full bg-transparent transition-colors ${
+              isDndMuted
+                ? 'text-red-500/85 hover:bg-red-500/10 hover:text-red-600 dark:text-red-400/90 dark:hover:bg-red-500/15 dark:hover:text-red-300'
+                : 'text-slate-700 hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white'
+            }`}
           >
-            <Bell
-              className={`maple-bell-icon h-[18px] w-[18px] ${
-                hasUnreadAnnouncements ? 'maple-bell-unread' : ''
-              }`}
-            />
-            {hasUnreadAnnouncements && (
+            {isDndMuted ? (
+              <BellOff className="h-[18px] w-[18px]" aria-hidden="true" />
+            ) : (
+              <Bell
+                className={`maple-bell-icon h-[18px] w-[18px] ${
+                  hasUnreadAnnouncements ? 'maple-bell-unread' : ''
+                }`}
+              />
+            )}
+            {hasUnreadAnnouncements && !isDndMuted && (
               <span
                 aria-hidden="true"
                 className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[#FFF8F4] dark:ring-[#0D0D0F]"
@@ -1312,6 +1221,9 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                   roundedClassName="rounded-full"
                   textSizeClassName="text-[10px]"
                   showOnlineDot
+                  customStatusColorHex={activeCustomStatus?.colorHex}
+                  customStatusLabel={activeCustomStatus?.label}
+                  muteNotifications={isDndMuted}
                 />
               ) : (
                 <User className="h-[18px] w-[18px]" />
@@ -1401,15 +1313,24 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                 ref={drawerBellRef}
                 type="button"
                 onClick={() => toggleAnnouncement('drawer')}
-                aria-label="Open notifications"
-                className="group relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-transparent text-slate-700 transition-colors hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white"
+                aria-label={isDndMuted ? 'Notifications muted (Do not disturb)' : 'Open notifications'}
+                title={isDndMuted ? 'Notifications muted · Do not disturb' : 'Notifications'}
+                className={`group relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-transparent transition-colors ${
+                  isDndMuted
+                    ? 'text-red-500/85 hover:bg-red-500/10 hover:text-red-600 dark:text-red-400/90 dark:hover:bg-red-500/15 dark:hover:text-red-300'
+                    : 'text-slate-700 hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white'
+                }`}
               >
-                <Bell
-                  className={`maple-bell-icon h-[18px] w-[18px] ${
-                    hasUnreadAnnouncements ? 'maple-bell-unread' : ''
-                  }`}
-                />
-                {hasUnreadAnnouncements && (
+                {isDndMuted ? (
+                  <BellOff className="h-[18px] w-[18px]" aria-hidden="true" />
+                ) : (
+                  <Bell
+                    className={`maple-bell-icon h-[18px] w-[18px] ${
+                      hasUnreadAnnouncements ? 'maple-bell-unread' : ''
+                    }`}
+                  />
+                )}
+                {hasUnreadAnnouncements && !isDndMuted && (
                   <span
                     aria-hidden="true"
                     className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[#FFF8F4] dark:ring-[#141416]"
@@ -1580,47 +1501,6 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               <Users className="h-[18px] w-[18px] shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
               <span>Team</span>
             </a>
-
-            <div className="flex flex-col">
-              <button
-                type="button"
-                aria-expanded={mobileDashboardExpanded}
-                onClick={() => setMobileDashboardExpanded((prev) => !prev)}
-                className={mobileNavRowClass(route.page === 'dashboard' || route.page === 'staff')}
-              >
-                <LayoutGrid
-                  className="h-[18px] w-[18px] shrink-0 text-[#E25303] dark:text-[#F09A5A]"
-                  aria-hidden="true"
-                />
-                <span>Dashboard</span>
-                {pendingTradeCount > 0 && (
-                  <span
-                    aria-label={`${pendingTradeCount} pending incoming ${pendingTradeCount === 1 ? 'trade' : 'trades'}`}
-                    className="h-2 w-2 rounded-full bg-[#E25303] dark:bg-[#E47735]"
-                  />
-                )}
-                <ChevronDown
-                  className={`ml-auto h-4 w-4 text-slate-400 transition-transform duration-200 dark:text-[#A5A09B] ${
-                    mobileDashboardExpanded ? 'rotate-180 text-[#E25303] dark:text-[#F09A5A]' : ''
-                  }`}
-                  aria-hidden="true"
-                />
-              </button>
-
-              {mobileDashboardExpanded && (
-                <div className="maple-expand-in pl-3.5">
-                  <DashboardSubNavList
-                    compact
-                    activeTab={route.page === 'dashboard' ? route.dashboardTab : undefined}
-                    showAdminLink={isStaff}
-                    onSelect={() => {
-                      setMobileDashboardExpanded(false);
-                      setMobileOpen(false);
-                    }}
-                  />
-                </div>
-              )}
-            </div>
           </nav>
 
           {/* Bottom orange account bar with upward floating ProfileMenuPopover */}
@@ -1653,6 +1533,9 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                     roundedClassName="rounded-md"
                     textSizeClassName="text-xs"
                     showOnlineDot
+                    customStatusColorHex={activeCustomStatus?.colorHex}
+                    customStatusLabel={activeCustomStatus?.label}
+                    muteNotifications={isDndMuted}
                   />
                 ) : (
                   <User className="h-5 w-5 shrink-0" aria-hidden="true" />

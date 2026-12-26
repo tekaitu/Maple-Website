@@ -1,7 +1,9 @@
 import {
+  BellOff,
   Clock,
   RefreshCw,
   SlidersHorizontal,
+  SmilePlus,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -117,6 +119,7 @@ export function MaplePlusMenuPopover({
   const {
     account,
     openMaplePlusModal,
+    openCustomStatusModal,
     navigate,
     isStoreSurface,
     isSupportSurface,
@@ -169,6 +172,11 @@ export function MaplePlusMenuPopover({
   const handleOpenPlanModal = () => {
     onClose();
     openMaplePlusModal();
+  };
+
+  const handleOpenCustomStatus = () => {
+    onClose();
+    openCustomStatusModal();
   };
 
   const handleManageAccount = () => {
@@ -242,6 +250,34 @@ export function MaplePlusMenuPopover({
       </div>
 
       <div className="mt-3 ml-[10px] flex flex-col gap-0.5 border-l-2 border-[#E25303]/22 py-1 pl-3.5 dark:border-white/[0.14]">
+        <button
+          type="button"
+          role="menuitem"
+          onClick={handleOpenCustomStatus}
+          className="group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14.5px] font-medium text-slate-900 transition-colors hover:bg-[#E25303]/[0.1] hover:text-[#C74602] dark:text-[#F0ECE8] dark:hover:bg-white/[0.1] dark:hover:text-white"
+        >
+          <SmilePlus
+            className="h-[18px] w-[18px] shrink-0 text-slate-600 transition-colors group-hover:text-[#E25303] dark:text-[#B5AEA8] dark:group-hover:text-[#F09A5A]"
+            aria-hidden="true"
+          />
+          <span className="min-w-0 flex-1 truncate">Custom status</span>
+          {account?.customStatus && (
+            <span className="inline-flex max-w-[100px] items-center gap-1 rounded-full bg-slate-900/[0.06] px-2 py-0.5 text-[10.5px] font-semibold dark:bg-white/[0.1]">
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{backgroundColor: account.customStatus.colorHex}}
+              />
+              <span className="truncate text-slate-700 dark:text-[#EAE6E2]">
+                {account.customStatus.label}
+              </span>
+              {account.customStatus.muteNotifications && (
+                <BellOff className="h-2.5 w-2.5 shrink-0 text-red-500 dark:text-red-400" aria-hidden="true" />
+              )}
+            </span>
+          )}
+        </button>
+
         <button
           type="button"
           role="menuitem"
