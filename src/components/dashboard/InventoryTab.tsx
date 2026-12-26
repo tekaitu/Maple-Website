@@ -358,10 +358,10 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
   return (
     <div className="flex flex-col gap-5">
       {/* Saved Outfits Quick-Swap Section */}
-      <div className="rounded-3xl border border-[#E25303]/18 bg-gradient-to-br from-[#FFF6EE] via-white to-[#FFF0E4] p-4 shadow-xs sm:p-5 dark:border-[#C65A24]/30 dark:bg-gradient-to-br dark:from-[#26160E] dark:via-[#19191D] dark:to-[#161519]">
+      <div className="maple-dash-surface maple-widget-snow-cap rounded-2xl border border-white/80 bg-gradient-to-br from-[#FFF6EE] via-white to-[#FFF0E4] p-4 ring-1 ring-slate-900/[0.08] sm:p-5 dark:border-white/[0.16] dark:bg-gradient-to-br dark:from-[#26160E] dark:via-[#19191D] dark:to-[#161519] dark:ring-white/[0.06]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#E25303]/14 text-[#E25303] dark:bg-[#E25303]/22 dark:text-[#F09A5A]">
+            <span className="maple-icon-float flex h-9 w-9 items-center justify-center rounded-lg border border-[#E25303]/18 bg-[#E25303]/12 text-[#E25303] dark:border-[#F09A5A]/20 dark:bg-[#E25303]/22 dark:text-[#F09A5A]">
               <Layers className="h-4 w-4" aria-hidden="true" />
             </span>
             <div>
@@ -416,10 +416,10 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
               return (
                 <div
                   key={outfit.id}
-                  className={`flex flex-col justify-between rounded-2xl border bg-white p-3.5 transition-colors dark:bg-[#141418] ${
+                  className={`flex flex-col justify-between rounded-xl border bg-white/95 p-3.5 ring-1 transition-colors dark:bg-[#141418]/95 ${
                     isActive
-                      ? 'border-emerald-500/45 ring-1 ring-emerald-500/20'
-                      : 'border-slate-900/10 hover:border-[#E25303]/40 dark:border-white/10 dark:hover:border-[#E47735]/40'
+                      ? 'border-emerald-500/45 ring-emerald-500/20'
+                      : 'border-white/75 ring-slate-900/[0.07] hover:border-[#E25303]/45 dark:border-white/[0.14] dark:ring-white/[0.05] dark:hover:border-[#E47735]/45'
                   }`}
                 >
                   <div>
@@ -518,7 +518,7 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
       </div>
 
       {/* Compact Toolbar: Status tabs, search, sort, store CTA */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-[#E25303]/14 bg-white p-3.5 shadow-xs dark:border-[#302A27] dark:bg-[#19191D]">
+      <div className="maple-dash-surface maple-widget-snow-cap flex flex-col gap-3 rounded-2xl border border-white/80 bg-white/95 p-3.5 ring-1 ring-slate-900/[0.08] dark:border-white/[0.16] dark:bg-[#16161B]/95 dark:ring-white/[0.06]">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[#FFF6F0] p-1 dark:bg-[#141416]">
             {(
@@ -593,7 +593,7 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
               href={getStoreAbsoluteUrl('/')}
               className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[#E25303]/10 px-3 text-xs font-semibold text-[#C74602] transition-colors hover:bg-[#E25303] hover:text-white dark:bg-[#E25303]/18 dark:text-[#F09A5A] dark:hover:bg-[#C65A24] dark:hover:text-white"
             >
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <Sparkles className="maple-sparkle-twinkle h-3.5 w-3.5" aria-hidden="true" />
               <span>Store</span>
             </a>
           </div>
@@ -710,10 +710,10 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
             return (
               <div
                 key={item.cosmeticId}
-                className={`group flex flex-col overflow-hidden rounded-2xl border bg-white shadow-xs transition-all hover:shadow-md dark:bg-[#19191D] ${
+                className={`group maple-dash-surface flex flex-col overflow-hidden rounded-2xl border bg-white/95 ring-1 transition-all hover:-translate-y-0.5 dark:bg-[#16161B]/95 ${
                   item.equipped
-                    ? 'border-emerald-500/40 ring-1 ring-emerald-500/15 dark:border-emerald-500/40'
-                    : 'border-[#E25303]/14 hover:border-[#E25303]/35 dark:border-[#302A27] dark:hover:border-[#E47735]/40'
+                    ? 'border-emerald-500/45 ring-emerald-500/20 dark:border-emerald-500/45'
+                    : 'border-white/80 ring-slate-900/[0.08] hover:border-[#E25303]/40 dark:border-white/[0.15] dark:ring-white/[0.05] dark:hover:border-[#E47735]/45'
                 }`}
               >
                 <div className="relative flex aspect-[4/3] items-center justify-center bg-gradient-to-br from-[#FFF6F0] to-[#FFE8D9] p-3.5 dark:from-[#202024] dark:to-[#141416]">

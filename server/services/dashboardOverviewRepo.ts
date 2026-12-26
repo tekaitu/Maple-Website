@@ -67,6 +67,8 @@ export interface DashboardOverviewDto {
     rankLabel: string;
     rankColorHex: string;
     favoriteServer: string | null;
+    favoriteServerAddress: string | null;
+    favoriteServerLogoUrl: string | null;
     maplePlusActive: boolean;
     customStatus: {
       label: string;
@@ -410,8 +412,14 @@ export async function getDashboardOverview(
       : Promise.resolve(null),
     mcUuid
       ? db
-          .queryOne<{name: string; visit_count: number; last_joined_at: string}>(
-            `SELECT ps.name, v.visit_count, v.last_joined_at
+          .queryOne<{
+            name: string;
+            logo_url: string | null;
+            minecraft_address: string | null;
+            visit_count: number;
+            last_joined_at: string;
+          }>(
+            `SELECT ps.name, ps.logo_url, ps.minecraft_address, v.visit_count, v.last_joined_at
              FROM partner_player_visits v
              INNER JOIN partner_servers ps ON ps.id = v.partner_server_id
              WHERE v.minecraft_uuid = $1
@@ -551,6 +559,12 @@ export async function getDashboardOverview(
     favoriteServerRow?.name?.trim() ||
     presenceRow?.server_address?.trim() ||
     null;
+  const favoriteServerAddress =
+    favoriteServerRow?.minecraft_address?.trim() ||
+    presenceRow?.server_address?.trim() ||
+    null;
+  const favoriteServerLogoUrl =
+    favoriteServerRow?.logo_url?.trim() || null;
 
   // Skins
   const activeSkin: DashboardOverviewSkinItem = {
@@ -787,6 +801,8 @@ export async function getDashboardOverview(
       rankLabel: rank.label,
       rankColorHex: rank.colorHex,
       favoriteServer,
+      favoriteServerAddress,
+      favoriteServerLogoUrl,
       maplePlusActive: Boolean(account.maplePlus || account.maplePlusActive),
       customStatus: account.customStatus
         ? {

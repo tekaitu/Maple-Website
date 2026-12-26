@@ -203,10 +203,10 @@ export function TradeTab({
     return (
       <div
         key={trade.id}
-        className={`rounded-2xl border bg-white p-4 shadow-xs dark:bg-[#19191D] ${
+        className={`maple-dash-surface maple-widget-snow-cap rounded-2xl border bg-white/95 p-4 ring-1 dark:bg-[#16161B]/95 ${
           trade.status === 'pending' && trade.direction === 'incoming'
-            ? 'border-[#E25303]/38 dark:border-[#E47735]/45'
-            : 'border-[#E25303]/14 dark:border-[#302A27]'
+            ? 'border-[#E25303]/45 ring-[#E25303]/15 dark:border-[#E47735]/50 dark:ring-[#E47735]/15'
+            : 'border-white/80 ring-slate-900/[0.08] dark:border-white/[0.16] dark:ring-white/[0.06]'
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -361,7 +361,7 @@ export function TradeTab({
       {composerOpen && (
         <form
           onSubmit={handleSubmitTrade}
-          className="rounded-2xl border border-[#E25303]/25 bg-white p-5 shadow-xs dark:border-[#F09A5A]/25 dark:bg-[#19191D]"
+          className="maple-dash-surface maple-widget-snow-cap rounded-2xl border border-white/80 bg-white/95 p-5 ring-1 ring-[#E25303]/18 dark:border-white/[0.16] dark:bg-[#16161B]/95 dark:ring-[#F09A5A]/20"
         >
           <h3 className="flex items-center gap-2 font-display text-base font-bold text-slate-900 dark:text-white">
             <ArrowLeftRight className="h-4 w-4 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />

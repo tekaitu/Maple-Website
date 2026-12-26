@@ -24,6 +24,7 @@ import {
 } from '../../lib/dashboardApi';
 import type {CustomStatusDto} from '../../types/platform';
 import {CUSTOM_STATUS_UPDATED_EVENT} from '../CustomStatusModal';
+import {ServerLogoBadge} from '../ServerLogoBadge';
 
 interface FriendsTabProps {
   myMinecraftUuid: string;
@@ -419,7 +420,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[290px_1fr] xl:grid-cols-[310px_1fr]">
       {/* Left column: Search, Requests, and Friends List */}
       <div className="flex flex-col gap-4">
-        <div className="rounded-2xl border border-[#E25303]/14 bg-white p-4 shadow-xs dark:border-[#302A27] dark:bg-[#19191D]">
+        <div className="maple-dash-surface maple-widget-snow-cap rounded-2xl border border-white/80 bg-white/95 p-4 ring-1 ring-slate-900/[0.08] dark:border-white/[0.16] dark:bg-[#16161B]/95 dark:ring-white/[0.06]">
           <form onSubmit={handleSearch} className="flex gap-2">
             <div className="relative flex-1">
               <Search
@@ -596,7 +597,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
           </div>
         )}
 
-        <div className="rounded-2xl border border-[#E25303]/14 bg-white p-4 shadow-xs dark:border-[#302A27] dark:bg-[#19191D]">
+        <div className="maple-dash-surface maple-widget-snow-cap rounded-2xl border border-white/80 bg-white/95 p-4 ring-1 ring-slate-900/[0.08] dark:border-white/[0.16] dark:bg-[#16161B]/95 dark:ring-white/[0.06]">
           <div className="flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-[#F5F3F1]">
               <Users className="h-4 w-4 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
@@ -701,8 +702,19 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                             {renderCustomStatusBadge(friendCustomStatus)}
                           </div>
                         ) : (
-                          <p className="truncate text-xs text-slate-500 dark:text-[#A5A09B]">
-                            {presenceLabel(friend.presence?.status, friend.presence?.serverAddress)}
+                          <p className="flex items-center gap-1.5 truncate text-xs text-slate-500 dark:text-[#A5A09B]">
+                            {friend.presence?.status?.toLowerCase() === 'in_game' &&
+                              friend.presence?.serverAddress && (
+                                <ServerLogoBadge
+                                  serverAddress={friend.presence.serverAddress}
+                                  sizeClassName="h-4 w-4"
+                                  roundedClassName="rounded-sm"
+                                  iconClassName="h-2.5 w-2.5"
+                                />
+                              )}
+                            <span className="truncate">
+                              {presenceLabel(friend.presence?.status, friend.presence?.serverAddress)}
+                            </span>
                           </p>
                         )}
                       </div>
@@ -731,7 +743,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
       </div>
 
       {/* Right column: Wide, compact 1-to-1 Chat & Quick Trade */}
-      <div className="flex h-[360px] flex-col overflow-hidden rounded-2xl border border-[#E25303]/14 bg-white shadow-xs sm:h-[380px] lg:h-[400px] dark:border-[#302A27] dark:bg-[#19191D]">
+      <div className="maple-dash-surface maple-widget-snow-cap flex h-[360px] flex-col rounded-2xl border border-white/80 bg-white/95 ring-1 ring-slate-900/[0.08] sm:h-[380px] lg:h-[400px] dark:border-white/[0.16] dark:bg-[#16161B]/95 dark:ring-white/[0.06]">
         {selectedFriend ? (
           <>
             <div className="flex items-center justify-between gap-3 border-b border-[#E25303]/12 px-5 py-3.5 dark:border-[#302A27]">
@@ -773,11 +785,22 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                         </p>
                         {selectedCustomStatus && renderCustomStatusBadge(selectedCustomStatus)}
                       </div>
-                      <p className="truncate text-xs text-slate-500 dark:text-[#A5A09B]">
-                        {presenceLabel(
-                          selectedFriend.presence?.status,
-                          selectedFriend.presence?.serverAddress,
-                        )}
+                      <p className="flex items-center gap-1.5 truncate text-xs text-slate-500 dark:text-[#A5A09B]">
+                        {selectedFriend.presence?.status?.toLowerCase() === 'in_game' &&
+                          selectedFriend.presence?.serverAddress && (
+                            <ServerLogoBadge
+                              serverAddress={selectedFriend.presence.serverAddress}
+                              sizeClassName="h-4 w-4"
+                              roundedClassName="rounded-sm"
+                              iconClassName="h-2.5 w-2.5"
+                            />
+                          )}
+                        <span className="truncate">
+                          {presenceLabel(
+                            selectedFriend.presence?.status,
+                            selectedFriend.presence?.serverAddress,
+                          )}
+                        </span>
                       </p>
                     </div>
                   </div>

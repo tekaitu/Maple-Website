@@ -77,6 +77,7 @@ interface AnimatedSkinEntry {
   moneyEyes: MoneyEyesRigController;
   visible: boolean;
   hovered: boolean;
+  idleOnly: boolean;
   phaseOffset: number;
   assignedEmote: TeamEmotePreference;
   emote: TeamEmoteKind;
@@ -683,7 +684,7 @@ function drawMoodParticles(
   entry: AnimatedSkinEntry,
   nowSec: number,
 ) {
-  if (!activeGlobalMood) return;
+  if (entry.idleOnly || !activeGlobalMood) return;
   const sprites = getMoodParticleSprites();
   const t = nowSec + entry.phaseOffset * 0.7;
 
@@ -797,6 +798,35 @@ function stepEntryPose(
   nowMs: number,
   motionScale: number,
 ) {
+  if (entry.idleOnly) {
+    entry.emote = 'none';
+    entry.emoteElapsed = 0;
+    const targets = computeTeamPoseTargets({
+      id: entry.id,
+      phaseOffset: entry.phaseOffset,
+      assignedEmote: 'none',
+      emote: 'none',
+      emoteElapsed: 0,
+      emoteDuration: 0,
+      hovered: false,
+      neighborLookDir: 0,
+      neighborRoleIndex: 0,
+      globalMood: null,
+      nowSec,
+      dt,
+      motionScale,
+      pointerNormX: 0,
+      pointerNormY: 0,
+      pointerTracking: false,
+    });
+    advanceTeamPoseState(entry.pose, targets, dt, {
+      interactive: false,
+      moodActive: false,
+      emoteActive: false,
+    });
+    return;
+  }
+
   if (activeGlobalMood === 'excited') {
     refreshNeighborLayout(nowMs);
   } else if (
@@ -1073,18 +1103,22 @@ export function TeamSkinRender({
   minecraftUuid,
   displayName,
   emoteKey = 'auto',
+  idleOnly = false,
 }: {
   minecraftUsername: string;
   minecraftUuid?: string | null;
   displayName: string;
   emoteKey?: TeamEmotePreference;
+  idleOnly?: boolean;
 }) {
-  const normalizedEmoteKey = normalizeTeamEmotePreference(emoteKey);
+  const normalizedEmoteKey = idleOnly ? 'none' : normalizeTeamEmotePreference(emoteKey);
   const cacheKey = buildCacheKey(minecraftUuid, minecraftUsername);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const entryRef = useRef<AnimatedSkinEntry | null>(null);
   const emoteKeyRef = useRef<TeamEmotePreference>(normalizedEmoteKey);
   emoteKeyRef.current = normalizedEmoteKey;
+  const idleOnlyRef = useRef<boolean>(idleOnly);
+  idleOnlyRef.current = idleOnly;
   const [skinData, setSkinData] = useState<MinecraftSkinData | null>(
     () => SKIN_DATA_CACHE.get(cacheKey) ?? null,
   );
@@ -1095,11 +1129,13 @@ export function TeamSkinRender({
   useEffect(() => {
     const entry = entryRef.current;
     if (!entry) return;
+    entry.idleOnly = idleOnly;
     entry.assignedEmote = normalizedEmoteKey;
-    if (normalizedEmoteKey === 'none') {
+    if (idleOnly || normalizedEmoteKey === 'none') {
       entry.emote = 'none';
       entry.emoteElapsed = 0;
       entry.pose.spinYaw = 0;
+      entry.pose.moneyEyesScale = 0;
     } else if (normalizedEmoteKey !== 'auto') {
       const nowSec = performance.now() / 1000;
       const active = collectActiveEmotes(entry.id);
@@ -1109,7 +1145,7 @@ export function TeamSkinRender({
         entry.nextAmbientEmoteAt = nowSec + 0.8;
       }
     }
-  }, [normalizedEmoteKey]);
+  }, [idleOnly, normalizedEmoteKey]);
 
   useEffect(() => {
     const cached = SKIN_DATA_CACHE.get(cacheKey);
@@ -1199,6 +1235,7 @@ export function TeamSkinRender({
       moneyEyes,
       visible: true,
       hovered: false,
+      idleOnly: idleOnlyRef.current,
       phaseOffset: id * 1.37,
       assignedEmote: emoteKeyRef.current,
       emote: 'none',
@@ -1263,7 +1300,7 @@ export function TeamSkinRender({
 
   const handlePointerEnter = () => {
     const entry = entryRef.current;
-    if (!entry) return;
+    if (!entry || entry.idleOnly) return;
     entry.hovered = true;
     rectsDirty = true;
     if (entry.emote === 'none' && entry.assignedEmote !== 'none') {
@@ -1287,7 +1324,7 @@ export function TeamSkinRender({
 
   const handleClick = () => {
     const entry = entryRef.current;
-    if (!entry) return;
+    if (!entry || entry.idleOnly) return;
     const active = collectActiveEmotes(entry.id);
     for (let step = 0; step < TEAM_EMOTE_KEYS.length; step += 1) {
       const candidate = TEAM_EMOTE_KEYS[(entry.emoteCycleIndex + step) % TEAM_EMOTE_KEYS.length];
@@ -1308,7 +1345,9 @@ export function TeamSkinRender({
         loading="eager"
         decoding="async"
         draggable={false}
-        className="h-full w-full object-contain px-2 pt-3 pb-1 transition-transform duration-300 select-none group-hover:scale-[1.04]"
+        className={`h-full w-full object-contain px-2 pt-3 pb-1 select-none ${
+          idleOnly ? '' : 'transition-transform duration-300 group-hover:scale-[1.04]'
+        }`}
       />
     );
   }
@@ -1323,9 +1362,9 @@ export function TeamSkinRender({
       onPointerEnter={handlePointerEnter}
       onPointerLeave={handlePointerLeave}
       onClick={handleClick}
-      className={`h-full w-full cursor-pointer object-contain px-2 pt-2 pb-1 transition-transform duration-300 select-none group-hover:scale-[1.03] ${
-        ready ? 'opacity-100' : 'opacity-0'
-      }`}
+      className={`h-full w-full object-contain px-2 pt-2 pb-1 select-none ${
+        idleOnly ? 'cursor-default' : 'cursor-pointer transition-transform duration-300 group-hover:scale-[1.03]'
+      } ${ready ? 'opacity-100' : 'opacity-0'}`}
     />
   );
 }

@@ -686,3 +686,193 @@ html[data-a11y-reduced-motion="true"] .cirrus-review-flow {
   transform: none !important;
 }
 
+/* ==========================================================================
+   Dashboard Sharp Popover Styling, Ambient Snow Rim & Subtle Icon Motion
+   ========================================================================== */
+
+@keyframes maple-snow-fall {
+  0% {
+    transform: translate3d(0, -14px, 0);
+  }
+  50% {
+    transform: translate3d(var(--maple-snow-drift, 14px), 52vh, 0);
+  }
+  100% {
+    transform: translate3d(0, 108vh, 0);
+  }
+}
+
+.maple-snowflake {
+  position: absolute;
+  top: -12px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.98), rgba(226, 240, 255, 0.65));
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.16);
+  animation-name: maple-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+html.dark .maple-snowflake {
+  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.95), rgba(212, 232, 255, 0.48));
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.28);
+}
+
+/* Sculpted organic snow drifts settled delicately on TOP edge of dashboard widgets (never inside) */
+.maple-widget-snow-cap {
+  position: relative;
+}
+
+.maple-widget-snow-cap::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: 16px;
+  right: 16px;
+  height: 9px;
+  pointer-events: none;
+  z-index: 25;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 12' preserveAspectRatio='none'%3E%3Cpath d='M0 10 C10 10 16 5 28 5 C40 5 46 8 58 8 C70 8 78 2 96 2 C112 2 118 6 132 7 C148 8 158 9 178 9 C194 9 204 4 218 4 C232 4 240 7 254 7 C268 7 274 3 288 3 C300 3 308 8 320 10 L320 12 L0 12 Z' fill='%23ffffff' fill-opacity='0.95'/%3E%3Cpath d='M0 10 C10 10 16 5 28 5 C40 5 46 8 58 8 C70 8 78 2 96 2 C112 2 118 6 132 7 C148 8 158 9 178 9 C194 9 204 4 218 4 C232 4 240 7 254 7 C268 7 274 3 288 3 C300 3 308 8 320 10' fill='none' stroke='%23cbd5e1' stroke-width='0.6' stroke-opacity='0.55'/%3E%3C/svg%3E");
+  filter: drop-shadow(0 1px 1px rgba(15, 23, 42, 0.09));
+}
+
+html.dark .maple-widget-snow-cap::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 12' preserveAspectRatio='none'%3E%3Cpath d='M0 10 C10 10 16 5 28 5 C40 5 46 8 58 8 C70 8 78 2 96 2 C112 2 118 6 132 7 C148 8 158 9 178 9 C194 9 204 4 218 4 C232 4 240 7 254 7 C268 7 274 3 288 3 C300 3 308 8 320 10 L320 12 L0 12 Z' fill='%23edf4fc' fill-opacity='0.82'/%3E%3Cpath d='M0 10 C10 10 16 5 28 5 C40 5 46 8 58 8 C70 8 78 2 96 2 C112 2 118 6 132 7 C148 8 158 9 178 9 C194 9 204 4 218 4 C232 4 240 7 254 7 C268 7 274 3 288 3 C300 3 308 8 320 10 L320 11 C308 9 300 4 288 4 C274 4 268 8 254 8 C240 8 232 5 218 5 C204 5 194 10 178 10 C158 10 148 9 132 8 C118 7 112 3 96 3 C78 3 70 9 58 9 C46 9 40 6 28 6 C16 6 10 10 0 11 Z' fill='%23ffffff' fill-opacity='0.55'/%3E%3C/svg%3E");
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+}
+
+/* Subtle diagonal sheen drift & ambient icon animations */
+@keyframes maple-plane-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(22deg);
+  }
+  50% {
+    transform: translate3d(10px, -6px, 0) rotate(22deg);
+  }
+}
+
+@keyframes maple-glow-breathe {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: scale(1) rotate(12deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08) rotate(16deg);
+  }
+}
+
+@keyframes maple-flame-flicker {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+  25% {
+    transform: scale(1.08, 1.12) rotate(-4deg);
+  }
+  50% {
+    transform: scale(0.96, 1.04) rotate(3deg);
+  }
+  75% {
+    transform: scale(1.06, 1.1) rotate(-2deg);
+  }
+}
+
+@keyframes maple-sparkle-twinkle {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1.16) rotate(10deg);
+    opacity: 1;
+  }
+}
+
+@keyframes maple-icon-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -2.5px, 0);
+  }
+}
+
+.maple-plane-drift {
+  animation: maple-plane-drift 11s ease-in-out infinite;
+  will-change: transform;
+}
+
+.maple-glow-breathe {
+  animation: maple-glow-breathe 7.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.maple-flame-flicker {
+  transform-origin: 50% 85%;
+  animation: maple-flame-flicker 2.8s ease-in-out infinite;
+}
+
+.maple-sparkle-twinkle {
+  animation: maple-sparkle-twinkle 3.4s ease-in-out infinite;
+}
+
+.maple-icon-float {
+  animation: maple-icon-float 3.6s ease-in-out infinite;
+}
+
+/* Sharp popover-matched dashboard surface helper */
+.maple-dash-surface {
+  border-radius: 1rem;
+  box-shadow:
+    0 18px 42px rgba(15, 23, 42, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.94);
+}
+
+html.dark .maple-dash-surface {
+  box-shadow:
+    0 22px 54px rgba(0, 0, 0, 0.68),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .maple-snow-layer,
+  .maple-snowflake,
+  .maple-plane-drift,
+  .maple-glow-breathe,
+  .maple-flame-flicker,
+  .maple-sparkle-twinkle,
+  .maple-icon-float {
+    animation: none !important;
+  }
+  .maple-snow-layer {
+    display: none;
+  }
+}
+
+html[data-a11y-reduced-motion="true"] .maple-snowflake,
+html[data-a11y-reduced-motion="true"] .maple-plane-drift,
+html[data-a11y-reduced-motion="true"] .maple-glow-breathe,
+html[data-a11y-reduced-motion="true"] .maple-flame-flicker,
+html[data-a11y-reduced-motion="true"] .maple-sparkle-twinkle,
+html[data-a11y-reduced-motion="true"] .maple-icon-float {
+  animation: none !important;
+}
+
+html[data-a11y-reduced-motion="true"] .maple-snow-layer {
+  display: none;
+}
+
+html[data-a11y-high-contrast="true"] .maple-widget-snow-cap::before,
+html[data-a11y-high-contrast="true"] .maple-snow-layer {
+  display: none !important;
+}
+
+

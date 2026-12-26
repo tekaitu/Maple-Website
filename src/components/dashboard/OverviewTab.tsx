@@ -6,7 +6,6 @@ import {
   LifeBuoy,
   Link2,
   Plus,
-  Server,
   Sparkles,
   Users,
   X,
@@ -25,6 +24,7 @@ import {getSupportAbsoluteUrl} from '../../lib/surface';
 import {AccountAvatar} from '../AccountAvatar';
 import {MaplePlusBadge} from '../MaplePlusBadge';
 import {MapleShardIcon} from '../MapleShardIcon';
+import {ServerLogoBadge} from '../ServerLogoBadge';
 import {TeamSkinRender} from '../TeamSkinRender';
 
 interface OverviewSummaryResponse {
@@ -32,6 +32,8 @@ interface OverviewSummaryResponse {
     profile?: {
       username?: string;
       favoriteServer?: string | null;
+      favoriteServerAddress?: string | null;
+      favoriteServerLogoUrl?: string | null;
       presenceStatus?: string;
       bodyRenderUrl?: string;
       avatarUrl?: string;
@@ -72,6 +74,8 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
   const [canClaimStreak, setCanClaimStreak] = useState<boolean>(false);
   const [todayRewardShards, setTodayRewardShards] = useState<number>(0);
   const [favoriteServer, setFavoriteServer] = useState<string | null>(null);
+  const [favoriteServerAddress, setFavoriteServerAddress] = useState<string | null>(null);
+  const [favoriteServerLogoUrl, setFavoriteServerLogoUrl] = useState<string | null>(null);
   const [claimingStreak, setClaimingStreak] = useState(false);
 
   const [showSaveForm, setShowSaveForm] = useState(false);
@@ -99,6 +103,8 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
       setCanClaimStreak(Boolean(ov.streak?.canClaimToday));
       setTodayRewardShards(ov.streak?.todayRewardShards ?? 0);
       setFavoriteServer(ov.profile?.favoriteServer ?? null);
+      setFavoriteServerAddress(ov.profile?.favoriteServerAddress ?? null);
+      setFavoriteServerLogoUrl(ov.profile?.favoriteServerLogoUrl ?? null);
     }
     if (invRes && invRes.ok) {
       setInventory(invRes.data.items ?? []);
@@ -218,14 +224,14 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
         </div>
       )}
 
-      {/* 3-Column Bento Grid echoing the reference silhouette in Maple's signature style */}
+      {/* 3-Column Bento Grid: Sharp dropdown-matched surfaces + top-edge snow caps */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-stretch">
-        {/* LEFT COLUMN (tall): Live 3D Character Hero Showcase + Welcome inset */}
-        <div className="group relative flex min-h-[440px] flex-col justify-between overflow-hidden rounded-3xl border border-[#E25303]/20 bg-gradient-to-b from-[#FFE6D3] via-[#FFD2B3] to-[#FBC098] p-5 shadow-xs lg:col-span-4 lg:min-h-[490px] dark:border-[#E25303]/22 dark:bg-gradient-to-b dark:from-[#3A1C0E] dark:via-[#231411] dark:to-[#131216]">
-          {/* Subtle Maple diagonal geometric planes */}
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-            <div className="absolute -top-16 -right-12 h-[140%] w-36 rotate-[22deg] bg-white/25 dark:bg-[#E25303]/10" />
-            <div className="absolute -bottom-20 left-8 h-[85%] w-24 rotate-[22deg] bg-[#E25303]/10 dark:bg-white/[0.03]" />
+        {/* LEFT COLUMN (tall): Live 3D Character Hero Showcase (idle-only!) + Welcome inset */}
+        <div className="maple-dash-surface maple-widget-snow-cap group relative flex min-h-[440px] flex-col justify-between rounded-2xl border border-white/80 bg-gradient-to-b from-[#FFE8D8] via-[#FFD3B4] to-[#FBC098] p-5 ring-1 ring-slate-900/[0.08] lg:col-span-4 lg:min-h-[490px] dark:border-white/[0.16] dark:bg-gradient-to-b dark:from-[#3A1C0E] dark:via-[#231411] dark:to-[#131216] dark:ring-white/[0.06]">
+          {/* Subtle animated Maple diagonal geometric planes (clipped cleanly inside radius) */}
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
+            <div className="maple-plane-drift absolute -top-16 -right-12 h-[140%] w-36 bg-white/25 dark:bg-[#E25303]/12" />
+            <div className="maple-plane-drift absolute -bottom-20 left-8 h-[85%] w-24 bg-[#E25303]/10 [animation-delay:-5s] dark:bg-white/[0.035]" />
           </div>
 
           {/* Top subtle link to Cosmetics */}
@@ -237,15 +243,15 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
               <button
                 type="button"
                 onClick={() => onNavigateDashboardTab('inventory')}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#9A3803]/15 bg-white/65 px-2.5 py-1 text-[11px] font-semibold text-slate-900 backdrop-blur-xs transition-colors hover:bg-white dark:border-white/12 dark:bg-black/35 dark:text-[#F5F3F1] dark:hover:bg-black/55"
+                className="inline-flex items-center gap-1 rounded-lg border border-white/80 bg-white/78 px-2.5 py-1 text-[11px] font-semibold text-slate-900 ring-1 ring-slate-900/[0.06] backdrop-blur-md transition-colors hover:bg-white dark:border-white/[0.16] dark:bg-black/45 dark:text-[#F5F3F1] dark:ring-white/[0.06] dark:hover:bg-black/65"
               >
-                <Sparkles className="h-3 w-3 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+                <Sparkles className="maple-sparkle-twinkle h-3 w-3 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
                 <span>{equippedItems.length} equipped</span>
               </button>
             )}
           </div>
 
-          {/* Character Stage */}
+          {/* Character Stage — strictly idle animation on Dashboard */}
           <div className="relative z-10 my-2 flex flex-1 items-center justify-center">
             {isVerifiedMc && linkedMc?.currentUsername ? (
               <div className="h-[340px] w-full max-w-[300px] sm:h-[370px]">
@@ -253,6 +259,7 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
                   minecraftUsername={linkedMc.currentUsername}
                   minecraftUuid={linkedMc.minecraftUuid}
                   displayName={displayName}
+                  idleOnly
                 />
               </div>
             ) : account ? (
@@ -260,13 +267,13 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
                 <AccountAvatar
                   account={account}
                   sizeClassName="h-24 w-24"
-                  roundedClassName="rounded-3xl"
+                  roundedClassName="rounded-2xl"
                   textSizeClassName="text-3xl"
                 />
                 <button
                   type="button"
                   onClick={() => navigate('account', 'minecraft')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#C74602]"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white shadow-[0_6px_18px_rgba(226,83,3,0.32),inset_0_1px_0_rgba(255,255,255,0.25)] transition-colors hover:bg-[#C74602]"
                 >
                   <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Link Minecraft</span>
@@ -275,15 +282,17 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
             ) : null}
           </div>
 
-          {/* Floating Welcome Inset Card */}
-          <div className="relative z-10 rounded-2xl border border-slate-900/10 bg-white/88 px-4 py-3.5 backdrop-blur-md shadow-sm dark:border-white/10 dark:bg-[#0E0E11]/90">
+          {/* Sharp Welcome Inset Card */}
+          <div className="relative z-10 rounded-xl border border-white/80 bg-white/92 px-4 py-3.5 ring-1 ring-slate-900/[0.08] shadow-[0_10px_24px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.95)] dark:border-white/[0.14] dark:bg-[#111115]/95 dark:ring-white/[0.05] dark:shadow-[0_12px_28px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.12)]">
             <p className="truncate font-display text-lg font-extrabold tracking-tight text-slate-950 dark:text-white">
               Welcome back, {displayName}!
             </p>
-            <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-slate-900/[0.08] bg-slate-100/90 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:border-white/10 dark:bg-white/[0.07] dark:text-[#D4CEC8]">
+            <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-slate-900/[0.08] bg-slate-100/95 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:border-white/10 dark:bg-white/[0.07] dark:text-[#D4CEC8]">
               <span
                 aria-hidden="true"
-                className={`h-2 w-2 rounded-full ${presenceMeta.dotClass}`}
+                className={`h-2 w-2 rounded-full ${presenceMeta.dotClass} ${
+                  livePresence === 'online' ? 'animate-pulse' : ''
+                }`}
               />
               <span>{presenceMeta.label}</span>
             </div>
@@ -292,13 +301,15 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
 
         {/* CENTER COLUMN: Saved Outfits (dominant hero) | Shards + Equipped | Friends */}
         <div className="flex flex-col gap-4 lg:col-span-5">
-          {/* Row 1: Saved Outfits Quick-Swap Hero Card (dominant ember/amber gradient) */}
-          <div className="relative flex min-h-[224px] flex-1 flex-col justify-between overflow-hidden rounded-3xl border border-[#E25303]/25 bg-gradient-to-br from-[#FFF2E6] via-[#FFE5D1] to-[#FFD2B0] p-5 shadow-xs dark:border-[#C65A24]/35 dark:bg-gradient-to-br dark:from-[#4A220E] dark:via-[#2D180F] dark:to-[#181312]">
-            <div aria-hidden="true" className="pointer-events-none absolute -top-10 -right-10 h-44 w-44 rotate-12 rounded-3xl bg-[#E25303]/12 blur-2xl dark:bg-[#E25303]/20" />
+          {/* Row 1: Saved Outfits Quick-Swap Hero Card */}
+          <div className="maple-dash-surface maple-widget-snow-cap relative flex min-h-[224px] flex-1 flex-col justify-between rounded-2xl border border-white/80 bg-gradient-to-br from-[#FFF2E6] via-[#FFE5D1] to-[#FFD2B0] p-5 ring-1 ring-[#E25303]/[0.16] dark:border-white/[0.16] dark:bg-gradient-to-br dark:from-[#4A220E] dark:via-[#2D180F] dark:to-[#181312] dark:ring-[#C65A24]/30">
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
+              <div className="maple-glow-breathe absolute -top-10 -right-10 h-44 w-44 rounded-2xl bg-[#E25303]/16 blur-2xl dark:bg-[#E25303]/24" />
+            </div>
 
             <div className="relative z-10 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Layers className="h-4 w-4 text-[#C74602] dark:text-[#F09A5A]" aria-hidden="true" />
+                <Layers className="maple-icon-float h-4 w-4 text-[#C74602] dark:text-[#F09A5A]" aria-hidden="true" />
                 <span className="font-mono text-[11px] font-bold tracking-wider text-[#9A3803] uppercase dark:text-[#F09A5A]">
                   Saved Outfits
                 </span>
@@ -312,7 +323,7 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
                       setShowSaveForm((prev) => !prev);
                       setFeedback(null);
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-[#E25303] px-2.5 py-1 text-[11px] font-bold text-white transition-colors hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#E47735]"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#E25303] px-2.5 py-1 text-[11px] font-bold text-white shadow-[0_4px_12px_rgba(226,83,3,0.3),inset_0_1px_0_rgba(255,255,255,0.24)] transition-colors hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#E47735]"
                   >
                     <Plus className="h-3 w-3" aria-hidden="true" />
                     <span>Save Look</span>
@@ -321,7 +332,7 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
                 <button
                   type="button"
                   onClick={() => onNavigateDashboardTab('inventory')}
-                  className="rounded-lg border border-slate-900/10 bg-white/70 px-2.5 py-1 text-[11px] font-semibold text-slate-800 transition-colors hover:bg-white dark:border-white/12 dark:bg-black/30 dark:text-[#E5DFD9] dark:hover:bg-black/50"
+                  className="rounded-lg border border-white/80 bg-white/80 px-2.5 py-1 text-[11px] font-semibold text-slate-800 ring-1 ring-slate-900/[0.06] transition-colors hover:bg-white dark:border-white/[0.16] dark:bg-black/35 dark:text-[#E5DFD9] dark:ring-white/[0.05] dark:hover:bg-black/55"
                 >
                   Manage
                 </button>
@@ -331,7 +342,7 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
             {showSaveForm && (
               <form
                 onSubmit={handleSaveCurrent}
-                className="relative z-10 mt-3 flex items-center gap-2 rounded-xl border border-[#E25303]/20 bg-white/85 p-2 backdrop-blur-xs dark:border-white/12 dark:bg-black/40"
+                className="relative z-10 mt-3 flex items-center gap-2 rounded-xl border border-white/80 bg-white/90 p-2 ring-1 ring-slate-900/[0.07] dark:border-white/[0.14] dark:bg-black/50 dark:ring-white/[0.06]"
               >
                 <input
                   type="text"
@@ -387,10 +398,10 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
                     return (
                       <div
                         key={outfit.id}
-                        className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 backdrop-blur-xs transition-colors ${
+                        className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 ring-1 transition-colors ${
                           isActive
-                            ? 'border-emerald-500/40 bg-white/90 dark:border-emerald-400/35 dark:bg-black/45'
-                            : 'border-slate-900/[0.08] bg-white/70 hover:bg-white/90 dark:border-white/10 dark:bg-black/30 dark:hover:bg-black/45'
+                            ? 'border-emerald-500/45 bg-white/94 ring-emerald-500/15 dark:border-emerald-400/40 dark:bg-black/52 dark:ring-emerald-400/10'
+                            : 'border-white/75 bg-white/78 ring-slate-900/[0.06] hover:bg-white/94 dark:border-white/[0.12] dark:bg-black/38 dark:ring-white/[0.04] dark:hover:bg-black/54'
                         }`}
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
@@ -399,7 +410,7 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
                               thumbs.map((t) => (
                                 <div
                                   key={t.cosmeticId}
-                                  className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg border border-white bg-[#FFF6F0] dark:border-[#19191D] dark:bg-[#242022]"
+                                  className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg border border-white bg-[#FFF6F0] shadow-xs dark:border-[#19191D] dark:bg-[#242022]"
                                 >
                                   {t.textureUrl ? (
                                     <img
@@ -436,7 +447,7 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
                           className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-colors disabled:opacity-60 ${
                             isActive
                               ? 'bg-emerald-600/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
-                              : 'bg-[#E25303] text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#E47735]'
+                              : 'bg-[#E25303] text-white shadow-[0_3px_10px_rgba(226,83,3,0.28)] hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#E47735]'
                           }`}
                         >
                           {isActive ? (
@@ -467,12 +478,12 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
 
           {/* Row 2: Maple Shards | Equipped */}
           <div className="grid grid-cols-2 gap-4">
-            <div className="flex min-h-[112px] flex-col justify-between rounded-3xl border border-amber-500/25 bg-gradient-to-br from-[#FFF9E8] to-[#FCEBB6]/75 p-4 shadow-xs dark:border-amber-400/20 dark:bg-gradient-to-br dark:from-[#2B220E] dark:to-[#171512]">
+            <div className="maple-dash-surface maple-widget-snow-cap relative flex min-h-[112px] flex-col justify-between rounded-2xl border border-white/80 bg-gradient-to-br from-[#FFF9E8] to-[#FCEBB6] p-4 ring-1 ring-amber-600/[0.14] dark:border-white/[0.16] dark:bg-gradient-to-br dark:from-[#2B220E] dark:to-[#171512] dark:ring-amber-400/[0.14]">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-[10.5px] font-bold tracking-wider text-amber-800 uppercase dark:text-amber-300">
                   Maple Shards
                 </span>
-                <MapleShardIcon className="h-5 w-5 shrink-0" />
+                <MapleShardIcon className="maple-icon-float h-5 w-5 shrink-0" />
               </div>
               <p className="font-display text-3xl font-extrabold tabular-nums text-slate-950 dark:text-white">
                 {(account?.shardsBalance ?? 0).toLocaleString()}
@@ -482,13 +493,13 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
             <button
               type="button"
               onClick={() => onNavigateDashboardTab('inventory')}
-              className="flex min-h-[112px] flex-col justify-between rounded-3xl border border-teal-500/22 bg-gradient-to-br from-[#ECFAF8] to-[#CCF0EB]/70 p-4 text-left shadow-xs transition-transform hover:-translate-y-0.5 dark:border-teal-400/20 dark:bg-gradient-to-br dark:from-[#0E272B] dark:to-[#12161A]"
+              className="maple-dash-surface maple-widget-snow-cap group relative flex min-h-[112px] flex-col justify-between rounded-2xl border border-white/80 bg-gradient-to-br from-[#ECFAF8] to-[#CCF0EB] p-4 text-left ring-1 ring-teal-600/[0.14] transition-transform hover:-translate-y-0.5 dark:border-white/[0.16] dark:bg-gradient-to-br dark:from-[#0E272B] dark:to-[#12161A] dark:ring-teal-400/[0.14]"
             >
               <div className="flex w-full items-center justify-between gap-2">
                 <span className="font-mono text-[10.5px] font-bold tracking-wider text-teal-800 uppercase dark:text-teal-300">
                   Equipped
                 </span>
-                <Sparkles className="h-4 w-4 text-teal-600 dark:text-teal-300" aria-hidden="true" />
+                <Sparkles className="maple-sparkle-twinkle h-4 w-4 text-teal-600 dark:text-teal-300" aria-hidden="true" />
               </div>
               <div>
                 <p className="font-display text-3xl font-extrabold tabular-nums text-slate-950 dark:text-white">
@@ -501,11 +512,11 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
             </button>
           </div>
 
-          {/* Row 3: Friends wide card (emerald/forest tint matching bottom center card) */}
+          {/* Row 3: Friends wide card */}
           <button
             type="button"
             onClick={() => onNavigateDashboardTab('friends')}
-            className="flex min-h-[96px] w-full items-end justify-between gap-4 rounded-3xl border border-emerald-500/22 bg-gradient-to-br from-[#ECFBF3] to-[#C8F2DC]/65 p-4 text-left shadow-xs transition-transform hover:-translate-y-0.5 dark:border-emerald-400/20 dark:bg-gradient-to-br dark:from-[#0E2A1D] dark:to-[#121615]"
+            className="maple-dash-surface maple-widget-snow-cap group relative flex min-h-[96px] w-full items-end justify-between gap-4 rounded-2xl border border-white/80 bg-gradient-to-br from-[#ECFBF3] to-[#C8F2DC] p-4 text-left ring-1 ring-emerald-600/[0.14] transition-transform hover:-translate-y-0.5 dark:border-white/[0.16] dark:bg-gradient-to-br dark:from-[#0E2A1D] dark:to-[#121615] dark:ring-emerald-400/[0.14]"
           >
             <div>
               <span className="font-mono text-[10.5px] font-bold tracking-wider text-emerald-800 uppercase dark:text-emerald-300">
@@ -516,67 +527,90 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
               </p>
             </div>
             <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-              <Users className="h-4 w-4" aria-hidden="true" />
+              <Users className="h-4 w-4 transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
               <span>Open Friends</span>
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
             </div>
           </button>
         </div>
 
         {/* RIGHT COLUMN: Favorite Server | Maple+ Membership | Login Streak | Need Help? */}
         <div className="flex flex-col gap-4 lg:col-span-3">
-          {/* Favorite Server */}
-          <div className="rounded-3xl border border-slate-900/10 bg-white p-4 shadow-xs dark:border-white/[0.08] dark:bg-[#16161B]">
+          {/* Favorite Server — displays actual server logo */}
+          <div className="maple-dash-surface maple-widget-snow-cap rounded-2xl border border-white/80 bg-white/95 p-4 ring-1 ring-slate-900/[0.08] dark:border-white/[0.16] dark:bg-[#16161B]/95 dark:ring-white/[0.06]">
             <div className="flex items-start gap-3">
-              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600 dark:bg-white/[0.06] dark:text-[#A5A09B]">
-                <Server className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
+              <ServerLogoBadge
+                serverName={favoriteServer}
+                serverAddress={favoriteServerAddress}
+                logoUrl={favoriteServerLogoUrl}
+                sizeClassName="mt-0.5 h-10 w-10"
+                roundedClassName="rounded-lg"
+                iconClassName="h-4 w-4"
+              />
+              <div className="min-w-0 flex-1">
                 <p className="font-mono text-[10.5px] font-bold tracking-wider text-slate-500 uppercase dark:text-[#A5A09B]">
                   Favorite Server
                 </p>
-                <p className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-[#C8C2BC]">
-                  {favoriteServer
-                    ? favoriteServer
-                    : 'Play with Maple Client on a server to see your favorite here.'}
-                </p>
+                {favoriteServer ? (
+                  <div className="mt-1">
+                    <p className="truncate text-sm font-bold text-slate-950 dark:text-white">
+                      {favoriteServer}
+                    </p>
+                    {favoriteServerAddress && favoriteServerAddress !== favoriteServer && (
+                      <p className="truncate font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                        {favoriteServerAddress}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-[#C8C2BC]">
+                    Play with Maple Client on a server to see your favorite here.
+                  </p>
+                )}
               </div>
             </div>
           </div>
 
           {/* Maple+ Membership */}
-          <div className="relative overflow-hidden rounded-3xl border border-[#E25303]/22 bg-gradient-to-br from-[#FFF6EE] to-[#FFE7D4] p-5 shadow-xs dark:border-amber-400/20 dark:bg-gradient-to-br dark:from-[#211A16] dark:to-[#151419]">
-            <div className="flex items-center gap-2">
-              <MaplePlusBadge sizeClassName="h-4 w-4" />
-              <span className="font-mono text-[10.5px] font-bold tracking-wider text-amber-800 uppercase dark:text-amber-300">
-                Maple+ Membership
-              </span>
+          <div className="maple-dash-surface maple-widget-snow-cap group relative rounded-2xl border border-white/80 bg-gradient-to-br from-[#FFF6EE] to-[#FFE7D4] p-5 ring-1 ring-amber-600/[0.16] dark:border-white/[0.16] dark:bg-gradient-to-br dark:from-[#211A16] dark:to-[#151419] dark:ring-amber-400/[0.14]">
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
+              <div className="maple-glow-breathe absolute -right-8 -bottom-8 h-28 w-28 rounded-full bg-amber-400/20 blur-2xl dark:bg-amber-400/15" />
             </div>
-            <h3 className="mt-2 font-display text-lg font-extrabold text-slate-950 dark:text-white">
-              {isMaplePlus ? 'Maple+ Active' : 'Get Maple+'}
-            </h3>
-            <p className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-[#B8B1AA]">
-              {isMaplePlus
-                ? 'Custom status colors, exclusive perks, and supporter badge active.'
-                : 'Unlock custom statuses, supporter perks, and exclusive Maple+ cosmetics.'}
-            </p>
-            <button
-              type="button"
-              onClick={() => openMaplePlusModal()}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400"
-            >
-              <span>{isMaplePlus ? 'Manage Perks' : 'Explore Maple+'}</span>
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+            <div className="relative z-10">
+              <div className="flex items-center gap-2">
+                <span className="maple-icon-float inline-flex">
+                  <MaplePlusBadge sizeClassName="h-4 w-4" />
+                </span>
+                <span className="font-mono text-[10.5px] font-bold tracking-wider text-amber-800 uppercase dark:text-amber-300">
+                  Maple+ Membership
+                </span>
+              </div>
+              <h3 className="mt-2 font-display text-lg font-extrabold text-slate-950 dark:text-white">
+                {isMaplePlus ? 'Maple+ Active' : 'Get Maple+'}
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-[#B8B1AA]">
+                {isMaplePlus
+                  ? 'Custom status colors, exclusive perks, and supporter badge active.'
+                  : 'Unlock custom statuses, supporter perks, and exclusive Maple+ cosmetics.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => openMaplePlusModal()}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-[0_4px_14px_rgba(245,158,11,0.3),inset_0_1px_0_rgba(255,255,255,0.4)] transition-colors hover:bg-amber-400"
+              >
+                <span>{isMaplePlus ? 'Manage Perks' : 'Explore Maple+'}</span>
+                <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
           {/* Login Streak */}
-          <div className="rounded-3xl border border-[#E25303]/20 bg-gradient-to-br from-[#FFF3EA] to-white p-4 shadow-xs dark:border-[#C65A24]/25 dark:bg-gradient-to-br dark:from-[#281810] dark:to-[#161519]">
+          <div className="maple-dash-surface maple-widget-snow-cap rounded-2xl border border-white/80 bg-gradient-to-br from-[#FFF3EA] to-white p-4 ring-1 ring-[#E25303]/[0.14] dark:border-white/[0.16] dark:bg-gradient-to-br dark:from-[#281810] dark:to-[#161519] dark:ring-[#C65A24]/25">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[10.5px] font-bold tracking-wider text-[#9A3803] uppercase dark:text-[#F09A5A]">
                 Login Streak
               </span>
-              <Flame className="h-4 w-4 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+              <Flame className="maple-flame-flicker h-4 w-4 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
             </div>
             <div className="mt-2 flex items-end justify-between gap-2">
               <div className="flex items-baseline gap-1.5">
@@ -592,7 +626,7 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
                   type="button"
                   disabled={claimingStreak}
                   onClick={() => void handleClaimStreak()}
-                  className="rounded-lg bg-[#E25303] px-2.5 py-1 text-[11px] font-bold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60"
+                  className="rounded-lg bg-[#E25303] px-2.5 py-1 text-[11px] font-bold text-white shadow-[0_3px_10px_rgba(226,83,3,0.3)] transition-colors hover:bg-[#C74602] disabled:opacity-60"
                 >
                   {claimingStreak ? '...' : `Claim +${todayRewardShards}`}
                 </button>
@@ -603,10 +637,10 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
           {/* Need Help? */}
           <a
             href={getSupportAbsoluteUrl('/')}
-            className="mt-auto flex items-center justify-between gap-3 rounded-3xl border border-slate-900/10 bg-white p-4 shadow-xs transition-colors hover:border-[#E25303]/40 dark:border-white/[0.08] dark:bg-[#16161B] dark:hover:border-[#E25303]/45"
+            className="maple-dash-surface maple-widget-snow-cap group mt-auto flex items-center justify-between gap-3 rounded-2xl border border-white/80 bg-white/95 p-4 ring-1 ring-slate-900/[0.08] transition-colors hover:border-[#E25303]/40 dark:border-white/[0.16] dark:bg-[#16161B]/95 dark:ring-white/[0.06] dark:hover:border-[#E25303]/45"
           >
             <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/12 text-sky-600 dark:bg-sky-500/18 dark:text-sky-300">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-sky-500/20 bg-sky-500/12 text-sky-600 transition-transform duration-300 group-hover:rotate-12 dark:border-sky-400/20 dark:bg-sky-500/18 dark:text-sky-300">
                 <LifeBuoy className="h-4 w-4" aria-hidden="true" />
               </span>
               <div>
@@ -618,7 +652,7 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
                 </p>
               </div>
             </div>
-            <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 dark:text-[#8E8882]" aria-hidden="true" />
+            <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 group-hover:translate-x-0.5 dark:text-[#8E8882]" aria-hidden="true" />
           </a>
         </div>
       </div>
