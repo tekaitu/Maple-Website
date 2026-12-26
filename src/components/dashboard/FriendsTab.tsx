@@ -420,7 +420,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[290px_1fr] xl:grid-cols-[310px_1fr]">
       {/* Left column: Search, Requests, and Friends List */}
       <div className="flex flex-col gap-4">
-        <div className="maple-dash-surface maple-widget-snow-cap rounded-2xl border border-white/80 bg-white/95 p-4 ring-1 ring-slate-900/[0.08] dark:border-white/[0.16] dark:bg-[#16161B]/95 dark:ring-white/[0.06]">
+        <div className="maple-dash-surface maple-widget-snow-cap rounded-2xl border border-white/80 bg-white/[0.97] p-4 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04]">
           <form onSubmit={handleSearch} className="flex gap-2">
             <div className="relative flex-1">
               <Search
@@ -597,7 +597,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
           </div>
         )}
 
-        <div className="maple-dash-surface maple-widget-snow-cap rounded-2xl border border-white/80 bg-white/95 p-4 ring-1 ring-slate-900/[0.08] dark:border-white/[0.16] dark:bg-[#16161B]/95 dark:ring-white/[0.06]">
+        <div className="maple-dash-surface maple-widget-snow-cap rounded-2xl border border-white/80 bg-white/[0.97] p-4 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04]">
           <div className="flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-[#F5F3F1]">
               <Users className="h-4 w-4 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
@@ -743,7 +743,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
       </div>
 
       {/* Right column: Wide, compact 1-to-1 Chat & Quick Trade */}
-      <div className="maple-dash-surface maple-widget-snow-cap flex h-[360px] flex-col rounded-2xl border border-white/80 bg-white/95 ring-1 ring-slate-900/[0.08] sm:h-[380px] lg:h-[400px] dark:border-white/[0.16] dark:bg-[#16161B]/95 dark:ring-white/[0.06]">
+      <div className="maple-dash-surface maple-widget-snow-cap flex h-[360px] flex-col rounded-2xl border border-white/80 bg-white/[0.97] ring-1 ring-slate-900/[0.08] sm:h-[380px] lg:h-[400px] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04]">
         {selectedFriend ? (
           <>
             <div className="flex items-center justify-between gap-3 border-b border-[#E25303]/12 px-5 py-3.5 dark:border-[#302A27]">

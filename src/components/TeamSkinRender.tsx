@@ -78,6 +78,7 @@ interface AnimatedSkinEntry {
   visible: boolean;
   hovered: boolean;
   idleOnly: boolean;
+  cameraZoom: number;
   phaseOffset: number;
   assignedEmote: TeamEmotePreference;
   emote: TeamEmoteKind;
@@ -772,6 +773,19 @@ function renderEntryFrame(
     entry.moneyEyes.rightEye.rotation.z = -shimmer * 0.3;
   }
 
+  // Apply per-entry camera zoom around TEAM_CAMERA_TARGET (default 1 keeps Team page unchanged)
+  const zoom = Math.max(0.75, Math.min(1.6, entry.cameraZoom || 1));
+  const targetY = zoom > 1.01 ? 1.11 : TEAM_CAMERA_TARGET.y;
+  const dx = TEAM_CAMERA_POS.x - TEAM_CAMERA_TARGET.x;
+  const dy = TEAM_CAMERA_POS.y - targetY;
+  const dz = TEAM_CAMERA_POS.z - TEAM_CAMERA_TARGET.z;
+  shared.camera.position.set(
+    TEAM_CAMERA_TARGET.x + dx / zoom,
+    targetY + dy / zoom,
+    TEAM_CAMERA_TARGET.z + dz / zoom,
+  );
+  shared.camera.lookAt(TEAM_CAMERA_TARGET.x, targetY, TEAM_CAMERA_TARGET.z);
+
   shared.scene.add(rig.root);
   shared.renderer.render(shared.scene, shared.camera);
   shared.scene.remove(rig.root);
@@ -1104,12 +1118,14 @@ export function TeamSkinRender({
   displayName,
   emoteKey = 'auto',
   idleOnly = false,
+  cameraZoom = 1,
 }: {
   minecraftUsername: string;
   minecraftUuid?: string | null;
   displayName: string;
   emoteKey?: TeamEmotePreference;
   idleOnly?: boolean;
+  cameraZoom?: number;
 }) {
   const normalizedEmoteKey = idleOnly ? 'none' : normalizeTeamEmotePreference(emoteKey);
   const cacheKey = buildCacheKey(minecraftUuid, minecraftUsername);
@@ -1119,18 +1135,22 @@ export function TeamSkinRender({
   emoteKeyRef.current = normalizedEmoteKey;
   const idleOnlyRef = useRef<boolean>(idleOnly);
   idleOnlyRef.current = idleOnly;
+  const cameraZoomRef = useRef<number>(cameraZoom);
+  cameraZoomRef.current = cameraZoom;
   const [skinData, setSkinData] = useState<MinecraftSkinData | null>(
     () => SKIN_DATA_CACHE.get(cacheKey) ?? null,
   );
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const [ready, setReady] = useState<boolean>(false);
 
-  // Sync emote preference changes live without tearing down the character rig
+  // Sync emote preference and camera zoom changes live without tearing down the character rig
   useEffect(() => {
     const entry = entryRef.current;
     if (!entry) return;
     entry.idleOnly = idleOnly;
+    entry.cameraZoom = cameraZoom;
     entry.assignedEmote = normalizedEmoteKey;
+    entry.needsStaticDraw = true;
     if (idleOnly || normalizedEmoteKey === 'none') {
       entry.emote = 'none';
       entry.emoteElapsed = 0;
@@ -1145,7 +1165,7 @@ export function TeamSkinRender({
         entry.nextAmbientEmoteAt = nowSec + 0.8;
       }
     }
-  }, [idleOnly, normalizedEmoteKey]);
+  }, [cameraZoom, idleOnly, normalizedEmoteKey]);
 
   useEffect(() => {
     const cached = SKIN_DATA_CACHE.get(cacheKey);
@@ -1236,6 +1256,7 @@ export function TeamSkinRender({
       visible: true,
       hovered: false,
       idleOnly: idleOnlyRef.current,
+      cameraZoom: cameraZoomRef.current,
       phaseOffset: id * 1.37,
       assignedEmote: emoteKeyRef.current,
       emote: 'none',
@@ -1362,7 +1383,9 @@ export function TeamSkinRender({
       onPointerEnter={handlePointerEnter}
       onPointerLeave={handlePointerLeave}
       onClick={handleClick}
-      className={`h-full w-full object-contain px-2 pt-2 pb-1 select-none ${
+      className={`h-full w-full object-contain select-none ${
+        cameraZoom > 1.01 ? 'p-0' : 'px-2 pt-2 pb-1'
+      } ${
         idleOnly ? 'cursor-default' : 'cursor-pointer transition-transform duration-300 group-hover:scale-[1.03]'
       } ${ready ? 'opacity-100' : 'opacity-0'}`}
     />

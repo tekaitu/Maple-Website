@@ -23,7 +23,7 @@ export type PageRoute =
 
 export type AccountSubPage = 'overview' | 'wallet' | 'minecraft' | 'discord' | 'security';
 
-export type DashboardTab = 'overview' | 'friends' | 'inventory' | 'trade' | 'listings';
+export type DashboardTab = 'overview' | 'friends' | 'inventory' | 'trade' | 'listings' | 'transactions';
 
 export type SupportSubView =
   | 'home'
@@ -64,6 +64,7 @@ const VALID_DASHBOARD_TABS: DashboardTab[] = [
   'inventory',
   'trade',
   'listings',
+  'transactions',
 ];
 
 export function isShardsLegacyPath(pathname = window.location.pathname): boolean {
@@ -416,7 +417,9 @@ export function parseLocation(
           ? 'trade'
           : subRaw === 'cosmetics' || subRaw === 'wardrobe' || subRaw === 'outfits'
             ? 'inventory'
-            : subRaw;
+            : subRaw === 'history' || subRaw === 'billing' || subRaw === 'payments'
+              ? 'transactions'
+              : subRaw;
     const dashboardTab: DashboardTab =
       mapped && VALID_DASHBOARD_TABS.includes(mapped as DashboardTab)
         ? (mapped as DashboardTab)

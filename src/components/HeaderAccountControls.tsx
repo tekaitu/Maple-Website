@@ -3,8 +3,8 @@ import {
   BellOff,
   ChevronDown,
   LogOut,
+  LayoutGrid,
   Moon,
-  ReceiptText,
   Settings,
   Sun,
   User,
@@ -295,11 +295,11 @@ export function HeaderAccountControls({
               </a>
               <a
                 role="menuitem"
-                href={getMainSiteAbsoluteUrl('/account/wallet')}
+                href={getMainSiteAbsoluteUrl('/dashboard/overview')}
                 className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-900/[0.06] hover:text-slate-950 dark:text-[#DDD7D1] dark:hover:bg-white/[0.08] dark:hover:text-white"
               >
-                <ReceiptText className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Transactions</span>
+                <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Dashboard</span>
               </a>
               <a
                 role="menuitem"

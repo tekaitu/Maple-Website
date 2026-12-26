@@ -358,7 +358,7 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
   return (
     <div className="flex flex-col gap-5">
       {/* Saved Outfits Quick-Swap Section */}
-      <div className="maple-dash-surface maple-widget-snow-cap rounded-2xl border border-white/80 bg-gradient-to-br from-[#FFF6EE] via-white to-[#FFF0E4] p-4 ring-1 ring-slate-900/[0.08] sm:p-5 dark:border-white/[0.16] dark:bg-gradient-to-br dark:from-[#26160E] dark:via-[#19191D] dark:to-[#161519] dark:ring-white/[0.06]">
+      <div className="maple-dash-surface maple-widget-snow-cap rounded-2xl border border-white/80 bg-gradient-to-br from-[#FFF6EE] via-white to-[#FFF0E4] p-4 ring-1 ring-slate-900/[0.08] sm:p-5 dark:border-white/[0.11] dark:bg-gradient-to-br dark:from-[#191920] dark:via-[#141418] dark:to-[#111115] dark:ring-white/[0.04]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span className="maple-icon-float flex h-9 w-9 items-center justify-center rounded-lg border border-[#E25303]/18 bg-[#E25303]/12 text-[#E25303] dark:border-[#F09A5A]/20 dark:bg-[#E25303]/22 dark:text-[#F09A5A]">
@@ -518,7 +518,7 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
       </div>
 
       {/* Compact Toolbar: Status tabs, search, sort, store CTA */}
-      <div className="maple-dash-surface maple-widget-snow-cap flex flex-col gap-3 rounded-2xl border border-white/80 bg-white/95 p-3.5 ring-1 ring-slate-900/[0.08] dark:border-white/[0.16] dark:bg-[#16161B]/95 dark:ring-white/[0.06]">
+      <div className="maple-dash-surface maple-widget-snow-cap flex flex-col gap-3 rounded-2xl border border-white/80 bg-white/[0.97] p-3.5 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04]">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[#FFF6F0] p-1 dark:bg-[#141416]">
             {(
@@ -710,7 +710,7 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
             return (
               <div
                 key={item.cosmeticId}
-                className={`group maple-dash-surface flex flex-col overflow-hidden rounded-2xl border bg-white/95 ring-1 transition-all hover:-translate-y-0.5 dark:bg-[#16161B]/95 ${
+                className={`group maple-dash-surface flex flex-col overflow-hidden rounded-2xl border bg-white/[0.97] ring-1 transition-all hover:-translate-y-0.5 dark:bg-[#141418]/[0.98] ${
                   item.equipped
                     ? 'border-emerald-500/45 ring-emerald-500/20 dark:border-emerald-500/45'
                     : 'border-white/80 ring-slate-900/[0.08] hover:border-[#E25303]/40 dark:border-white/[0.15] dark:ring-white/[0.05] dark:hover:border-[#E47735]/45'

@@ -83,12 +83,12 @@ export function ListingsTab({onGoToInventory}: ListingsTabProps) {
       {loading ? (
         <div className="h-44 animate-pulse rounded-2xl bg-slate-100 dark:bg-white/[0.06]" />
       ) : listings.length === 0 ? (
-        <div className="maple-dash-surface maple-widget-snow-cap flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#E25303]/30 bg-white/92 px-6 py-14 text-center ring-1 ring-slate-900/[0.06] dark:border-white/[0.18] dark:bg-[#16161B]/92 dark:ring-white/[0.05]">
-          <Tag className="h-9 w-9 text-slate-400" aria-hidden="true" />
-          <h3 className="mt-3 font-display text-base font-bold text-slate-900 dark:text-[#F5F3F1]">
+        <div className="maple-dash-surface maple-widget-snow-cap flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#E25303]/30 bg-white/[0.97] px-6 py-14 text-center ring-1 ring-slate-900/[0.06] dark:border-white/[0.14] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04]">
+          <Tag className="h-9 w-9 text-slate-400 dark:text-zinc-500" aria-hidden="true" />
+          <h3 className="mt-3 font-display text-base font-bold text-slate-900 dark:text-[#F5F5F7]">
             No listings yet
           </h3>
-          <p className="mt-1 max-w-sm text-xs text-slate-500 dark:text-[#A5A09B]">
+          <p className="mt-1 max-w-sm text-xs text-slate-500 dark:text-zinc-400">
             Open Cosmetics to put any owned cosmetic up for sale for Maple Shards.
           </p>
         </div>
@@ -97,7 +97,7 @@ export function ListingsTab({onGoToInventory}: ListingsTabProps) {
           {listings.map((listing) => (
             <div
               key={listing.id}
-              className="maple-dash-surface maple-widget-snow-cap flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/80 bg-white/95 p-4 ring-1 ring-slate-900/[0.08] dark:border-white/[0.16] dark:bg-[#16161B]/95 dark:ring-white/[0.06]"
+              className="maple-dash-surface maple-widget-snow-cap flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/80 bg-white/[0.97] p-4 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04]"
             >
               <div className="flex min-w-0 items-center gap-3.5">
                 <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#FFF5EE] to-[#FFE7D8] p-2 dark:from-[#202024] dark:to-[#141416]">

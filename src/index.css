@@ -719,7 +719,7 @@ html.dark .maple-snowflake {
   box-shadow: 0 0 6px rgba(255, 255, 255, 0.28);
 }
 
-/* Sculpted organic snow drifts settled delicately on TOP edge of dashboard widgets (never inside) */
+/* Sculpted low-profile snow drifts resting strictly OUTSIDE on top of the widget border (0px inside) */
 .maple-widget-snow-cap {
   position: relative;
 }
@@ -727,21 +727,22 @@ html.dark .maple-snowflake {
 .maple-widget-snow-cap::before {
   content: '';
   position: absolute;
-  top: -5px;
-  left: 16px;
-  right: 16px;
-  height: 9px;
+  bottom: calc(100% + 1px);
+  left: 18px;
+  right: 18px;
+  height: 7px;
   pointer-events: none;
   z-index: 25;
   background-repeat: no-repeat;
   background-size: 100% 100%;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 12' preserveAspectRatio='none'%3E%3Cpath d='M0 10 C10 10 16 5 28 5 C40 5 46 8 58 8 C70 8 78 2 96 2 C112 2 118 6 132 7 C148 8 158 9 178 9 C194 9 204 4 218 4 C232 4 240 7 254 7 C268 7 274 3 288 3 C300 3 308 8 320 10 L320 12 L0 12 Z' fill='%23ffffff' fill-opacity='0.95'/%3E%3Cpath d='M0 10 C10 10 16 5 28 5 C40 5 46 8 58 8 C70 8 78 2 96 2 C112 2 118 6 132 7 C148 8 158 9 178 9 C194 9 204 4 218 4 C232 4 240 7 254 7 C268 7 274 3 288 3 C300 3 308 8 320 10' fill='none' stroke='%23cbd5e1' stroke-width='0.6' stroke-opacity='0.55'/%3E%3C/svg%3E");
-  filter: drop-shadow(0 1px 1px rgba(15, 23, 42, 0.09));
+  background-position: bottom center;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 10' preserveAspectRatio='none'%3E%3Cpath d='M0 10 C12 10 18 6 32 6 C46 6 54 9 70 9 C88 9 98 2.5 118 2.5 C138 2.5 148 7.5 168 8 C186 8.5 198 10 214 10 C228 10 238 4.5 256 4.5 C274 4.5 284 8 302 8 C318 8 326 4 340 4 C349 4 354 8 360 10 Z' fill='%23ffffff' fill-opacity='0.96'/%3E%3Cpath d='M0 10 C12 10 18 6 32 6 C46 6 54 9 70 9 C88 9 98 2.5 118 2.5 C138 2.5 148 7.5 168 8 C186 8.5 198 10 214 10 C228 10 238 4.5 256 4.5 C274 4.5 284 8 302 8 C318 8 326 4 340 4 C349 4 354 8 360 10' fill='none' stroke='%2394a3b8' stroke-width='0.6' stroke-opacity='0.45'/%3E%3C/svg%3E");
+  filter: drop-shadow(0 -1px 1px rgba(15, 23, 42, 0.05));
 }
 
 html.dark .maple-widget-snow-cap::before {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 12' preserveAspectRatio='none'%3E%3Cpath d='M0 10 C10 10 16 5 28 5 C40 5 46 8 58 8 C70 8 78 2 96 2 C112 2 118 6 132 7 C148 8 158 9 178 9 C194 9 204 4 218 4 C232 4 240 7 254 7 C268 7 274 3 288 3 C300 3 308 8 320 10 L320 12 L0 12 Z' fill='%23edf4fc' fill-opacity='0.82'/%3E%3Cpath d='M0 10 C10 10 16 5 28 5 C40 5 46 8 58 8 C70 8 78 2 96 2 C112 2 118 6 132 7 C148 8 158 9 178 9 C194 9 204 4 218 4 C232 4 240 7 254 7 C268 7 274 3 288 3 C300 3 308 8 320 10 L320 11 C308 9 300 4 288 4 C274 4 268 8 254 8 C240 8 232 5 218 5 C204 5 194 10 178 10 C158 10 148 9 132 8 C118 7 112 3 96 3 C78 3 70 9 58 9 C46 9 40 6 28 6 C16 6 10 10 0 11 Z' fill='%23ffffff' fill-opacity='0.55'/%3E%3C/svg%3E");
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 10' preserveAspectRatio='none'%3E%3Cpath d='M0 10 C12 10 18 6 32 6 C46 6 54 9 70 9 C88 9 98 2.5 118 2.5 C138 2.5 148 7.5 168 8 C186 8.5 198 10 214 10 C228 10 238 4.5 256 4.5 C274 4.5 284 8 302 8 C318 8 326 4 340 4 C349 4 354 8 360 10 Z' fill='%23dbe7f5' fill-opacity='0.78'/%3E%3Cpath d='M16 10 C22 7 26 6.8 32 6.8 C44 6.8 54 9.5 70 9.5 C88 9.5 98 3.2 118 3.2 C136 3.2 148 8.2 168 8.6 C186 9 198 10 214 10 C228 10 238 5.2 256 5.2 C272 5.2 284 8.6 302 8.6 C318 8.6 326 4.8 340 4.8 C346 4.8 350 7 355 10 Z' fill='%23ffffff' fill-opacity='0.48'/%3E%3C/svg%3E");
+  filter: none;
 }
 
 /* Subtle diagonal sheen drift & ambient icon animations */

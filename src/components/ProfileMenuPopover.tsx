@@ -6,7 +6,6 @@ import {
   Link2,
   LogIn,
   LogOut,
-  ReceiptText,
   Settings,
   ShoppingBag,
   SmilePlus,
@@ -374,16 +373,6 @@ export function ProfileMenuPopover({
             >
               <Settings className={iconClass} aria-hidden="true" />
               <span>Settings</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => goToAccountTab('wallet')}
-              className={rowClass}
-            >
-              <ReceiptText className={iconClass} aria-hidden="true" />
-              <span>Transactions</span>
             </button>
 
             <button

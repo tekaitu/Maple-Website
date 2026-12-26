@@ -2,6 +2,7 @@ import {
   ArrowLeftRight,
   LayoutGrid,
   LogIn,
+  ReceiptText,
   ShieldCheck,
   Sparkles,
   Tag,
@@ -30,6 +31,7 @@ export const DASHBOARD_NAV_ITEMS: DashboardNavItemConfig[] = [
   {id: 'friends', label: 'Friends', icon: Users},
   {id: 'trade', label: 'Trade', icon: ArrowLeftRight},
   {id: 'listings', label: 'My Listings', icon: Tag},
+  {id: 'transactions', label: 'Transactions', icon: ReceiptText},
 ];
 
 interface DashboardSubNavListProps {
