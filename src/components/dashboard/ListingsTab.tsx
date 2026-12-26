@@ -1,4 +1,4 @@
-import {Archive, Tag} from 'lucide-react';
+import {Sparkles, Tag} from 'lucide-react';
 import {useCallback, useEffect, useState} from 'react';
 import {
   dashboardApiFetch,
@@ -64,8 +64,8 @@ export function ListingsTab({onGoToInventory}: ListingsTabProps) {
           onClick={onGoToInventory}
           className="inline-flex items-center gap-1.5 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#C74602]"
         >
-          <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Sell from Inventory</span>
+          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Sell from Cosmetics</span>
         </button>
       </div>
 
@@ -89,7 +89,7 @@ export function ListingsTab({onGoToInventory}: ListingsTabProps) {
             No listings yet
           </h3>
           <p className="mt-1 max-w-sm text-xs text-slate-500 dark:text-[#A5A09B]">
-            Open your Inventory to put any cosmetic up for sale for Maple Shards.
+            Open Cosmetics to put any owned cosmetic up for sale for Maple Shards.
           </p>
         </div>
       ) : (

@@ -1,5 +1,4 @@
 import {
-  Archive,
   ArrowLeftRight,
   LayoutGrid,
   LogIn,
@@ -26,9 +25,9 @@ export interface DashboardNavItemConfig {
 }
 
 export const DASHBOARD_NAV_ITEMS: DashboardNavItemConfig[] = [
-  {id: 'overview', label: 'Overview', icon: Sparkles},
+  {id: 'overview', label: 'Overview', icon: LayoutGrid},
+  {id: 'inventory', label: 'Cosmetics', icon: Sparkles},
   {id: 'friends', label: 'Friends', icon: Users},
-  {id: 'inventory', label: 'Inventory', icon: Archive},
   {id: 'trade', label: 'Trade', icon: ArrowLeftRight},
   {id: 'listings', label: 'My Listings', icon: Tag},
 ];

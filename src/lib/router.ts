@@ -414,7 +414,9 @@ export function parseLocation(
         ? 'listings'
         : subRaw === 'trades'
           ? 'trade'
-          : subRaw;
+          : subRaw === 'cosmetics' || subRaw === 'wardrobe' || subRaw === 'outfits'
+            ? 'inventory'
+            : subRaw;
     const dashboardTab: DashboardTab =
       mapped && VALID_DASHBOARD_TABS.includes(mapped as DashboardTab)
         ? (mapped as DashboardTab)
@@ -461,6 +463,7 @@ export function buildSupportPath(
 }
 
 export function buildDashboardPath(tab: DashboardTab = 'overview'): string {
+  if (tab === 'inventory') return '/dashboard/cosmetics';
   return `/dashboard/${tab}`;
 }
 
