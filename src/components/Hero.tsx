@@ -75,20 +75,24 @@ export function Hero({onExternalAction}: HeroProps) {
                 aria-expanded={downloadMenuOpen}
                 aria-haspopup="menu"
                 aria-controls="hero-download-menu"
-                className="inline-flex shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-xl bg-[#E25303] px-5 py-3.5 text-sm font-semibold text-white shadow-[0_12px_32px_rgba(226,83,3,0.3)] transition-all duration-150 hover:bg-[#cf4b02] active:translate-y-px dark:bg-white dark:text-black dark:shadow-[0_10px_28px_rgba(255,255,255,0.14)] dark:hover:bg-white/92"
+                className="inline-flex min-w-[276px] shrink-0 cursor-pointer items-center justify-between gap-3 whitespace-nowrap rounded-xl bg-[#E25303] px-5 py-3.5 text-sm font-semibold text-white shadow-[0_12px_32px_rgba(226,83,3,0.3)] transition-all duration-150 hover:bg-[#cf4b02] active:translate-y-px sm:min-w-[288px] dark:bg-white dark:text-black dark:shadow-[0_10px_28px_rgba(255,255,255,0.14)] dark:hover:bg-white/92"
               >
-                <WindowsIcon className="h-4 w-4 shrink-0" />
-                <span>{getHeroDownloadButtonLabel(latestTag)}</span>
-                <span
-                  aria-hidden="true"
-                  className="mx-0.5 h-4 w-px bg-white/30 dark:bg-black/20"
-                />
-                <ChevronDown
-                  className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
-                    downloadMenuOpen ? 'rotate-180' : ''
-                  }`}
-                  aria-hidden="true"
-                />
+                <span className="inline-flex items-center gap-2.5">
+                  <WindowsIcon className="h-4 w-4 shrink-0" />
+                  <span>{getHeroDownloadButtonLabel(latestTag)}</span>
+                </span>
+                <span className="inline-flex items-center gap-2.5">
+                  <span
+                    aria-hidden="true"
+                    className="h-4 w-px bg-white/30 dark:bg-black/20"
+                  />
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
+                      downloadMenuOpen ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </span>
               </button>
 
               {downloadMenuOpen && (

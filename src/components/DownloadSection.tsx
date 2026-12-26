@@ -4,7 +4,14 @@ import {ExternalLinkType} from '../config/site';
 import {BETA_DOWNLOAD_NOTICE, getDownloadPlatform} from '../lib/downloadPlatforms';
 import {fetchCirrusGitHubData} from '../lib/github';
 import {ActionLink} from './ActionLink';
-import {AppleIcon, DiscordIcon, LinuxIcon, WindowsIcon} from './Icons';
+import {
+  AppleIcon,
+  DiscordIcon,
+  LinuxColorIcon,
+  LinuxIcon,
+  WindowsColorIcon,
+  WindowsIcon,
+} from './Icons';
 import {TiltCard} from './TiltCard';
 import {Reveal} from './Reveal';
 
@@ -55,8 +62,8 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
               <div className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/18 bg-white/92 p-6 shadow-[0_14px_36px_rgba(15,23,42,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 sm:p-7 dark:border-[#E47735]/28 dark:bg-gradient-to-br dark:from-[#2C1306]/95 dark:to-[#180A05]/95 dark:shadow-[0_14px_36px_rgba(0,0,0,0.48)] dark:hover:border-[#E47735]/48">
                 <div>
                   <div className="flex items-center justify-between gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#E25303]/20 bg-[#FFF3EC] text-[#E25303] dark:border-[#E47735]/30 dark:bg-[#E25303]/20 dark:text-[#F09A5A]">
-                      <WindowsIcon className="h-5 w-5" />
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-900/10 bg-white shadow-xs dark:border-white/[0.12] dark:bg-white/[0.06]">
+                      <WindowsColorIcon className="h-5 w-5" />
                     </div>
 
                     <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-red-500/30 bg-red-50 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-red-700 dark:border-red-400/35 dark:bg-red-950/50 dark:text-red-300">
@@ -131,7 +138,7 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
               <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/85 p-6 shadow-[0_12px_32px_rgba(15,23,42,0.05)] transition-colors duration-150 hover:border-[#E25303]/35 sm:p-7 dark:border-amber-400/22 dark:bg-gradient-to-br dark:from-[#2A1906]/92 dark:to-[#180A05]/95 dark:shadow-[0_12px_32px_rgba(0,0,0,0.45)] dark:hover:border-amber-400/42">
                 <div>
                   <div className="flex items-center justify-between gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-900/10 bg-slate-100 text-slate-600 dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-300">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-900/10 bg-white text-[#1D1D1F] shadow-xs dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-[#F5F5F7]">
                       <AppleIcon className="h-5 w-5" />
                     </div>
 
@@ -185,8 +192,8 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
               <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/85 p-6 shadow-[0_12px_32px_rgba(15,23,42,0.05)] transition-colors duration-150 hover:border-[#E25303]/35 sm:p-7 dark:border-amber-400/22 dark:bg-gradient-to-br dark:from-[#2A1906]/92 dark:to-[#180A05]/95 dark:shadow-[0_12px_32px_rgba(0,0,0,0.45)] dark:hover:border-amber-400/42">
                 <div>
                   <div className="flex items-center justify-between gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-900/10 bg-slate-100 text-slate-600 dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-300">
-                      <LinuxIcon className="h-5 w-5" />
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-900/10 bg-white shadow-xs dark:border-white/[0.12] dark:bg-white/[0.06]">
+                      <LinuxColorIcon className="h-6 w-6" />
                     </div>
 
                     <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-900/10 bg-slate-100 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-slate-600 dark:border-amber-400/30 dark:bg-amber-950/60 dark:text-amber-200">
