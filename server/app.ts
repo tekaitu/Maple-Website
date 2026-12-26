@@ -194,6 +194,8 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     if (req.path === '/api/v1/staff/cosmetics') return true;
     if (/^\/api\/v1\/staff\/cosmetics\/[^/]+(\/(archive|texture|preview|thumbnail))?$/.test(req.path)) return true;
     if (req.path === '/api/v1/staff/badges/catalog') return true;
+    if (req.path === '/api/v1/staff/shards-packages') return true;
+    if (/^\/api\/v1\/staff\/shards-packages\/[^/]+$/.test(req.path)) return true;
     return false;
   };
   app.use((req, res, next) => {

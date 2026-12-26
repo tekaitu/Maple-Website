@@ -240,6 +240,8 @@ export function DiscordRolesPanel({
   const [memberSearchError, setMemberSearchError] = useState<string | null>(null);
   const [memberSource, setMemberSource] = useState<string | null>(null);
   const [inspectingMemberId, setInspectingMemberId] = useState<string | null>(null);
+  const [syncingMemberId, setSyncingMemberId] = useState<string | null>(null);
+  const [syncingAllLinked, setSyncingAllLinked] = useState(false);
 
   // Explicit admin-only Maple role assignment modal state
   const [assigningMember, setAssigningMember] = useState<DiscordMemberInspectionDto | null>(null);
@@ -358,6 +360,74 @@ export function DiscordRolesPanel({
       });
     } finally {
       setInspectingMemberId(null);
+    }
+  };
+
+  const handleSyncMemberFromDiscord = async (discordUserId: string) => {
+    if (syncingMemberId) return;
+    setSyncingMemberId(discordUserId);
+    onFeedback(null);
+    try {
+      const res = await mapleApiRequest<{
+        ok?: boolean;
+        member?: DiscordMemberInspectionDto;
+        changes?: string[];
+        error?: string;
+      }>(`/api/v1/staff/roles/discord/members/${encodeURIComponent(discordUserId)}/sync`, {
+        method: 'POST',
+      });
+      if (!res.ok || !res.data.member) {
+        onFeedback({
+          ok: false,
+          text: res.data.error ?? 'Could not sync roles from Discord for this member.',
+        });
+        return;
+      }
+      const fresh = res.data.member;
+      setMembers((prev) =>
+        prev.map((m) => (m.discordUserId === fresh.discordUserId ? fresh : m)),
+      );
+      const changed = res.data.changes ?? [];
+      onFeedback({
+        ok: true,
+        text:
+          changed.length > 0
+            ? `Synced ${fresh.displayName} from Discord: ${changed.join(' · ')}`
+            : `${fresh.displayName} is already in sync with Discord.`,
+      });
+    } finally {
+      setSyncingMemberId(null);
+    }
+  };
+
+  const handleSyncAllLinkedFromDiscord = async () => {
+    if (syncingAllLinked || !isAdmin) return;
+    setSyncingAllLinked(true);
+    onFeedback(null);
+    try {
+      const res = await mapleApiRequest<{
+        ok?: boolean;
+        checkedCount?: number;
+        updatedCount?: number;
+        errorCount?: number;
+        error?: string;
+      }>('/api/v1/staff/roles/discord/sync-linked', {method: 'POST'});
+      if (!res.ok) {
+        onFeedback({
+          ok: false,
+          text: res.data.error ?? 'Could not sync linked members from Discord.',
+        });
+        return;
+      }
+      onFeedback({
+        ok: true,
+        text: `Checked ${res.data.checkedCount ?? 0} linked member(s): updated ${res.data.updatedCount ?? 0}${
+          res.data.errorCount ? `, ${res.data.errorCount} skipped` : ''
+        }.`,
+      });
+      await runMemberSearch(memberQuery, memberRoleFilter);
+    } finally {
+      setSyncingAllLinked(false);
     }
   };
 
@@ -1164,6 +1234,20 @@ export function DiscordRolesPanel({
               </div>
             </form>
 
+            {isAdmin && (
+              <div className="mt-2.5 flex justify-end">
+                <button
+                  type="button"
+                  disabled={syncingAllLinked}
+                  onClick={() => void handleSyncAllLinkedFromDiscord()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-500/20 disabled:opacity-50 dark:text-emerald-300"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncingAllLinked ? 'animate-spin' : ''}`} />
+                  <span>{syncingAllLinked ? 'Syncing Linked…' : 'Sync All Linked (Discord → Web)'}</span>
+                </button>
+              </div>
+            )}
+
             <div className="mt-3 flex items-start gap-2 rounded-lg border border-slate-900/8 bg-slate-50 px-3 py-2 text-[11px] text-slate-600 dark:border-white/8 dark:bg-[#141416] dark:text-[#A5A09B]">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-[#F09A5A]" />
               <span>
@@ -1268,6 +1352,19 @@ export function DiscordRolesPanel({
                           <RefreshCw className={`h-3.5 w-3.5 ${isInspecting ? 'animate-spin' : ''}`} />
                           <span>{member.liveInspection ? 'Refresh Roles' : 'Inspect Live Roles'}</span>
                         </button>
+                        {member.linkedAccount && (
+                          <button
+                            type="button"
+                            onClick={() => void handleSyncMemberFromDiscord(member.discordUserId)}
+                            disabled={syncingMemberId === member.discordUserId}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-500/20 disabled:opacity-50 dark:text-emerald-300"
+                          >
+                            <RefreshCw
+                              className={`h-3.5 w-3.5 ${syncingMemberId === member.discordUserId ? 'animate-spin' : ''}`}
+                            />
+                            <span>Sync → Web</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => openAssignmentModal(member)}

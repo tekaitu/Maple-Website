@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import type {MapleDatabase} from '../db/client.ts';
+import type {MapleDatabase, SqlExecutor} from '../db/client.ts';
+import type {CosmeticChangeDiffEntry} from '../../shared/cosmeticManagement.ts';
 import {
   computeCosmeticDiscountPercent,
   inspectBbmodelCompatibilityWarnings,
@@ -2276,4 +2277,38 @@ export async function listAccountCosmeticGifts(
       createdAtIso: r.created_at,
     };
   });
+}
+
+export async function recordCosmeticChangeHistory(
+  tx: SqlExecutor,
+  entry: {
+    cosmeticId?: string | null;
+    campaignId?: string | null;
+    actorUserId?: string | null;
+    actorHandle: string;
+    actionType: string;
+    summary: string;
+    changes?: CosmeticChangeDiffEntry[];
+    nowIso?: string;
+  },
+): Promise<void> {
+  const id = `cch_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`;
+  const createdAt = entry.nowIso ?? new Date().toISOString();
+  await tx.execute(
+    `INSERT INTO cosmetic_change_history (
+       id, cosmetic_id, campaign_id, actor_user_id, actor_handle,
+       action_type, summary, changes_json, created_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [
+      id,
+      entry.cosmeticId ?? null,
+      entry.campaignId ?? null,
+      entry.actorUserId ?? null,
+      entry.actorHandle,
+      entry.actionType,
+      entry.summary,
+      JSON.stringify(entry.changes ?? []),
+      createdAt,
+    ],
+  );
 }

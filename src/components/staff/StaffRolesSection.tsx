@@ -99,7 +99,10 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
     setBusy(true);
     onFeedback(null);
     try {
-      const res = await mapleApiRequest<{player?: RoleManagementPlayerDto}>(
+      const res = await mapleApiRequest<{
+        player?: RoleManagementPlayerDto;
+        discordSync?: {synced?: boolean; note?: string | null};
+      }>(
         `/api/v1/staff/roles/players/${encodeURIComponent(selectedPlayer.minecraftUuid)}/primary`,
         {
           method: 'PUT',
@@ -115,9 +118,10 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
       }
       setSelectedPlayer(res.data.player);
       setPrimaryReasonInput('');
+      const syncNote = res.data.discordSync?.note ? ` — Discord: ${res.data.discordSync.note}` : '';
       onFeedback({
         ok: true,
-        text: `Updated Primary Role to ${res.data.player.primaryRole.name} (${res.data.player.mapleIcon.colorName} Maple Icon).`,
+        text: `Updated Primary Role to ${res.data.player.primaryRole.name} (${res.data.player.mapleIcon.colorName} Maple Icon).${syncNote}`,
       });
       await Promise.all([loadCatalogAndLogs(), searchPlayers(searchQuery)]);
     } finally {
@@ -134,7 +138,10 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
       const expiresAtIso = secondaryExpiresInput.trim()
         ? new Date(secondaryExpiresInput).toISOString()
         : null;
-      const res = await mapleApiRequest<{player?: RoleManagementPlayerDto}>(
+      const res = await mapleApiRequest<{
+        player?: RoleManagementPlayerDto;
+        discordSync?: {synced?: boolean; note?: string | null};
+      }>(
         `/api/v1/staff/roles/players/${encodeURIComponent(selectedPlayer.minecraftUuid)}/secondary`,
         {
           method: 'POST',
@@ -152,9 +159,10 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
       setSelectedPlayer(res.data.player);
       setSecondaryReasonInput('');
       setSecondaryExpiresInput('');
+      const syncNote = res.data.discordSync?.note ? ` — Discord: ${res.data.discordSync.note}` : '';
       onFeedback({
         ok: true,
-        text: `Added secondary role to ${res.data.player.minecraftUsername ?? res.data.player.minecraftUuid}.`,
+        text: `Added secondary role to ${res.data.player.minecraftUsername ?? res.data.player.minecraftUuid}.${syncNote}`,
       });
       await Promise.all([loadCatalogAndLogs(), searchPlayers(searchQuery)]);
     } finally {
@@ -167,7 +175,10 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
     setBusy(true);
     onFeedback(null);
     try {
-      const res = await mapleApiRequest<{player?: RoleManagementPlayerDto}>(
+      const res = await mapleApiRequest<{
+        player?: RoleManagementPlayerDto;
+        discordSync?: {synced?: boolean; note?: string | null};
+      }>(
         `/api/v1/staff/roles/players/${encodeURIComponent(selectedPlayer.minecraftUuid)}/secondary/${encodeURIComponent(roleId)}`,
         {
           method: 'DELETE',
@@ -179,9 +190,10 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
         return;
       }
       setSelectedPlayer(res.data.player);
+      const syncNote = res.data.discordSync?.note ? ` — Discord: ${res.data.discordSync.note}` : '';
       onFeedback({
         ok: true,
-        text: `Revoked ${roleName} from ${res.data.player.minecraftUsername ?? res.data.player.minecraftUuid}.`,
+        text: `Revoked ${roleName} from ${res.data.player.minecraftUsername ?? res.data.player.minecraftUuid}.${syncNote}`,
       });
       await Promise.all([loadCatalogAndLogs(), searchPlayers(searchQuery)]);
     } finally {

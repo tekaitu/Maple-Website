@@ -13,7 +13,6 @@ import {
   FolderKanban,
   Gavel,
   ImagePlus,
-  Inbox,
   Link2,
   Lock,
   Paperclip,
@@ -46,6 +45,7 @@ import {StaffCosmeticsSection} from '../components/staff/StaffCosmeticsSection';
 import {StaffFeaturesSection} from '../components/staff/StaffFeaturesSection';
 import {StaffPartnersSection} from '../components/staff/StaffPartnersSection';
 import {StaffRolesSection} from '../components/staff/StaffRolesSection';
+import {StaffShardsPackagesSection} from '../components/staff/StaffShardsPackagesSection';
 import {StaffTeamSection} from '../components/staff/StaffTeamSection';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {getMainSiteAbsoluteUrl, getSupportAbsoluteUrl} from '../lib/surface';
@@ -88,6 +88,7 @@ type StaffSection =
   | 'cosmetics'
   | 'features'
   | 'punishments'
+  | 'shards'
   | 'support'
   | 'team'
   | 'announcements'
@@ -1526,7 +1527,7 @@ export function StaffPage() {
                 {id: 'cosmetics' as const, label: 'Cosmetics', icon: Sparkles},
                 {id: 'features' as const, label: 'Sections & Beta', icon: Sliders},
                 {id: 'punishments' as const, label: 'Punishments', icon: Gavel},
-                {id: 'support' as const, label: 'Support Inbox', icon: Inbox},
+                {id: 'shards' as const, label: 'Shard Packages', icon: Coins},
                 {id: 'team' as const, label: 'Team Page', icon: Users},
                 {id: 'announcements' as const, label: 'Notifications', icon: Bell},
                 {id: 'audit' as const, label: 'Balance Audit', icon: ClipboardList},
@@ -3182,6 +3183,10 @@ export function StaffPage() {
                   </div>
                 </div>
               </div>
+            )}
+
+            {section === 'shards' && (
+              <StaffShardsPackagesSection onFeedback={setActionFeedback} />
             )}
 
             {section === 'support' && (

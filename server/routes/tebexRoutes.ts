@@ -7,10 +7,18 @@ import {
   syncMapleDiscordRolesByMinecraftUuid,
 } from '../services/discordOAuth.ts';
 import {listCosmeticBundles} from '../services/entitlementsRepo.ts';
+import {isStaffRole} from '../services/accountRepo.ts';
+import {
+  deleteShardPackage,
+  listShardPackages,
+  setShardPackagePublished,
+  upsertShardPackage,
+} from '../services/shardPackagesRepo.ts';
 import {
   createTebexCheckoutSession,
   getCheckoutSessionStatusForUser,
   getStoreCatalogCapabilities,
+  invalidateTebexPackageMappingsCache,
   MAPLE_STORE_PRODUCTS,
   processTebexWebhook,
 } from '../services/tebexService.ts';
@@ -55,25 +63,60 @@ export function registerTebexRoutes(
     keyPrefix: 'maple-tebex-checkout',
   });
 
+  const requireStaff = (req: AuthedRequest, res: Response, next: NextFunction): void => {
+    const account = req.mapleSession?.account;
+    if (!account || !isStaffRole(account.role)) {
+      res.status(403).json({error: 'Staff authorization is required.'});
+      return;
+    }
+    next();
+  };
+
   app.get('/api/v1/store/catalog', async (_req: Request, res: Response) => {
     try {
-      const [capabilities, bundles, badges] = await Promise.all([
+      const [capabilities, bundles, badges, shardPackages] = await Promise.all([
         getStoreCatalogCapabilities(db, config),
         listCosmeticBundles(db, {includeInactive: false}),
         listBadgeCatalog(db, {includeInactive: false}),
+        listShardPackages(db, {includeUnpublished: false}),
       ]);
-      res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
-      res.json({
-        ...capabilities,
-        products: Object.values(MAPLE_STORE_PRODUCTS).map((p) => ({
+      const nonShardProducts = Object.values(MAPLE_STORE_PRODUCTS)
+        .filter((p) => p.productType !== 'shards_bundle')
+        .map((p) => ({
           id: p.id,
           name: p.name,
           productType: p.productType,
           priceCents: p.priceCents,
           shardsAmount: p.shardsAmount,
+          bonusShards: 0,
+          description: '',
+          imageUrl: null,
+          isFeatured: false,
+          isPublished: true,
+          sortOrder: 100,
           maplePlusPlanId: p.maplePlusPlanId ?? null,
           checkoutEnabled: Boolean(capabilities.productAvailability[p.id]),
-        })),
+        }));
+      const dynamicShardProducts = shardPackages.map((pkg) => ({
+        id: pkg.id,
+        name: pkg.name,
+        productType: 'shards_bundle' as const,
+        priceCents: pkg.priceCents,
+        shardsAmount: pkg.totalShards,
+        baseShardsAmount: pkg.shardsAmount,
+        bonusShards: pkg.bonusShards,
+        description: pkg.description,
+        imageUrl: pkg.imageUrl,
+        isFeatured: pkg.isFeatured,
+        isPublished: pkg.isPublished,
+        sortOrder: pkg.sortOrder,
+        maplePlusPlanId: null,
+        checkoutEnabled: Boolean(capabilities.productAvailability[pkg.id]),
+      }));
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        ...capabilities,
+        products: [...dynamicShardProducts, ...nonShardProducts],
         cosmeticBundles: bundles.map((b) => ({
           ...b,
           checkoutEnabled: Boolean(capabilities.productAvailability[b.id]),
@@ -90,6 +133,142 @@ export function registerTebexRoutes(
       res.status(500).json({error: 'Unable to load store catalog.', code: 'INTERNAL_ERROR', status: 500});
     }
   });
+
+  app.get(
+    '/api/v1/staff/shards-packages',
+    requireSession,
+    requireStaff,
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        const packages = await listShardPackages(db, {includeUnpublished: true});
+        res.json({packages});
+      } catch (error) {
+        console.error('[Maple Shards] Staff list error:', error);
+        res.status(500).json({error: 'Unable to load shard packages.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/shards-packages',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const actor = req.mapleSession!.account;
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const result = await upsertShardPackage(db, actor.id, {
+          id: typeof body.id === 'string' ? body.id : undefined,
+          name: typeof body.name === 'string' ? body.name : '',
+          description: typeof body.description === 'string' ? body.description : '',
+          shardsAmount: Number(body.shardsAmount),
+          bonusShards: body.bonusShards === undefined ? 0 : Number(body.bonusShards),
+          priceCents: Number(body.priceCents),
+          imageUrl: body.imageUrl === null ? null : typeof body.imageUrl === 'string' ? body.imageUrl : undefined,
+          isFeatured: Boolean(body.isFeatured),
+          isPublished: body.isPublished === undefined ? false : Boolean(body.isPublished),
+          sortOrder: body.sortOrder === undefined ? 50 : Number(body.sortOrder),
+          tebexPackageId: typeof body.tebexPackageId === 'string' ? body.tebexPackageId : null,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        invalidateTebexPackageMappingsCache(db);
+        res.status(201).json({ok: true, package: result.pkg});
+      } catch (error) {
+        console.error('[Maple Shards] Staff create error:', error);
+        res.status(500).json({error: 'Unable to create shard package.'});
+      }
+    },
+  );
+
+  app.put(
+    '/api/v1/staff/shards-packages/:id',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const actor = req.mapleSession!.account;
+        const id = Array.isArray(req.params.id) ? req.params.id[0] ?? '' : req.params.id ?? '';
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const result = await upsertShardPackage(
+          db,
+          actor.id,
+          {
+            name: typeof body.name === 'string' ? body.name : '',
+            description: typeof body.description === 'string' ? body.description : '',
+            shardsAmount: Number(body.shardsAmount),
+            bonusShards: body.bonusShards === undefined ? 0 : Number(body.bonusShards),
+            priceCents: Number(body.priceCents),
+            imageUrl: body.imageUrl === null ? null : typeof body.imageUrl === 'string' ? body.imageUrl : undefined,
+            isFeatured: Boolean(body.isFeatured),
+            isPublished: body.isPublished === undefined ? undefined : Boolean(body.isPublished),
+            sortOrder: body.sortOrder === undefined ? 50 : Number(body.sortOrder),
+            tebexPackageId: typeof body.tebexPackageId === 'string' ? body.tebexPackageId : null,
+          },
+          id,
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        invalidateTebexPackageMappingsCache(db);
+        res.json({ok: true, package: result.pkg});
+      } catch (error) {
+        console.error('[Maple Shards] Staff update error:', error);
+        res.status(500).json({error: 'Unable to save shard package.'});
+      }
+    },
+  );
+
+  app.patch(
+    '/api/v1/staff/shards-packages/:id/publish',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const actor = req.mapleSession!.account;
+        const id = Array.isArray(req.params.id) ? req.params.id[0] ?? '' : req.params.id ?? '';
+        const body = (req.body ?? {}) as {isPublished?: unknown};
+        const result = await setShardPackagePublished(db, id, Boolean(body.isPublished), actor.id);
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        invalidateTebexPackageMappingsCache(db);
+        res.json({ok: true, package: result.pkg});
+      } catch (error) {
+        console.error('[Maple Shards] Staff publish error:', error);
+        res.status(500).json({error: 'Unable to update publish status.'});
+      }
+    },
+  );
+
+  app.delete(
+    '/api/v1/staff/shards-packages/:id',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const id = Array.isArray(req.params.id) ? req.params.id[0] ?? '' : req.params.id ?? '';
+        const result = await deleteShardPackage(db, id);
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        invalidateTebexPackageMappingsCache(db);
+        res.json({ok: true});
+      } catch (error) {
+        console.error('[Maple Shards] Staff delete error:', error);
+        res.status(500).json({error: 'Unable to delete shard package.'});
+      }
+    },
+  );
 
   app.post(
     '/api/v1/store/checkout',

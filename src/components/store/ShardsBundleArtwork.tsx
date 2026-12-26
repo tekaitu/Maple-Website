@@ -38,6 +38,7 @@ const BUNDLE_ARTWORK: Record<string, BundleArtMeta> = {
 interface ShardsBundleArtworkProps {
   bundleId: string;
   bundleName: string;
+  imageUrl?: string | null;
   aspectClassName?: string;
   className?: string;
 }
@@ -45,13 +46,15 @@ interface ShardsBundleArtworkProps {
 export function ShardsBundleArtwork({
   bundleId,
   bundleName,
+  imageUrl,
   aspectClassName = 'aspect-[4/3]',
   className = '',
 }: ShardsBundleArtworkProps) {
   const [failed, setFailed] = useState(false);
-  const meta = BUNDLE_ARTWORK[bundleId];
+  const customSrc = imageUrl && imageUrl.trim() ? imageUrl.trim() : null;
+  const meta = customSrc ? null : BUNDLE_ARTWORK[bundleId];
 
-  if (!meta || failed) {
+  if ((!customSrc && !meta) || failed) {
     return (
       <div
         className={`relative flex ${aspectClassName} w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-[#FFF5EE] to-[#FFE6D8] ring-1 ring-inset ring-[#E25303]/15 dark:from-[#202024] dark:to-[#141416] dark:ring-[#302A27] ${className}`}
@@ -71,12 +74,12 @@ export function ShardsBundleArtwork({
     >
       <div className="h-full w-full transition-transform duration-300 group-hover:scale-[1.05]">
         <img
-          src={meta.src}
-          alt={meta.alt || bundleName}
+          src={customSrc ?? meta!.src}
+          alt={customSrc ? bundleName : meta!.alt || bundleName}
           referrerPolicy="no-referrer"
           draggable={false}
           onError={() => setFailed(true)}
-          className={`h-full w-full object-cover ${meta.imgClassName ?? ''}`}
+          className={`h-full w-full object-cover ${customSrc ? '' : meta?.imgClassName ?? ''}`}
         />
       </div>
       <div

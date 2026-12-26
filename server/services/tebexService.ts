@@ -136,6 +136,42 @@ async function resolveDynamicProductAndPackage(
   exec: SqlExecutor,
   productId: string,
 ): Promise<{product: MapleStoreProductDef; tebexPackageId?: string} | null> {
+  const dbShardPkg = await exec
+    .queryOne<{
+      id: string;
+      name: string;
+      shards_amount: number | string;
+      bonus_shards: number | string;
+      price_cents: number | string;
+      tebex_package_id: string | null;
+      is_published: number | boolean;
+    }>(
+      `SELECT id, name, shards_amount, bonus_shards, price_cents, tebex_package_id, is_published
+       FROM maple_shard_packages
+       WHERE id = $1
+       LIMIT 1`,
+      [productId],
+    )
+    .catch(() => null);
+  if (dbShardPkg) {
+    if (dbShardPkg.is_published !== true && dbShardPkg.is_published !== 1) {
+      return null;
+    }
+    const baseShards = Math.max(0, Math.trunc(Number(dbShardPkg.shards_amount) || 0));
+    const bonusShards = Math.max(0, Math.trunc(Number(dbShardPkg.bonus_shards) || 0));
+    return {
+      product: {
+        id: dbShardPkg.id,
+        name: dbShardPkg.name,
+        productType: 'shards_bundle',
+        tebexAddType: 'single',
+        priceCents: Math.max(0, Math.trunc(Number(dbShardPkg.price_cents) || 0)),
+        shardsAmount: baseShards + bonusShards,
+      },
+      tebexPackageId: dbShardPkg.tebex_package_id ?? undefined,
+    };
+  }
+
   const staticProd = MAPLE_STORE_PRODUCTS[productId];
   if (staticProd) {
     return {product: staticProd};
@@ -327,6 +363,17 @@ export async function resolveEffectivePackageMappings(
       isValidPackageId(row.tebex_package_id) &&
       !merged[row.id]
     ) {
+      merged[row.id] = row.tebex_package_id.trim();
+    }
+  }
+
+  const dynamicShardPackages = await exec
+    .queryAll<{id: string; tebex_package_id: string | null; is_published: number | boolean}>(
+      `SELECT id, tebex_package_id, is_published FROM maple_shard_packages WHERE tebex_package_id IS NOT NULL`,
+    )
+    .catch(() => []);
+  for (const row of dynamicShardPackages) {
+    if (isTrue(row.is_published) && isValidPackageId(row.tebex_package_id)) {
       merged[row.id] = row.tebex_package_id.trim();
     }
   }

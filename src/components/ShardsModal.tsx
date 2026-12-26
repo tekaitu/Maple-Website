@@ -22,6 +22,8 @@ import {
   MAPLE_SHARDS_BUNDLES,
   SHARDS_DISCOUNT_SCHEDULE,
 } from '../data/platformCatalog';
+import {fetchPublicStoreCatalog} from '../lib/publicStoreCatalog';
+import type {ShardsBundle} from '../types/platform';
 import {MapleShardIcon} from './MapleShardIcon';
 import {ShardsBundleArtwork} from './store/ShardsBundleArtwork';
 
@@ -54,6 +56,7 @@ export function ShardsModal() {
   } = usePlatform();
   const discountState = getActiveShardsDiscount();
   const [busyBundleId, setBusyBundleId] = useState<string | null>(null);
+  const [liveBundles, setLiveBundles] = useState<(ShardsBundle & {imageUrl?: string | null})[]>(MAPLE_SHARDS_BUNDLES);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [checkoutSuccess, setCheckoutSuccess] = useState<{
     bundleName: string;
@@ -66,11 +69,37 @@ export function ShardsModal() {
     setBusyBundleId(null);
     setCheckoutError(null);
     setCheckoutSuccess(null);
+    let active = true;
+    void fetchPublicStoreCatalog({forceRefresh: true}).then((data) => {
+      if (!active || !data?.products) return;
+      const shardsProducts = data.products
+        .filter((p) => p.productType === 'shards_bundle' && p.shardsAmount > 0)
+        .sort((a, b) => (a.sortOrder ?? 100) - (b.sortOrder ?? 100) || a.shardsAmount - b.shardsAmount);
+      if (shardsProducts.length > 0) {
+        setLiveBundles(
+          shardsProducts.map((p) => ({
+            id: p.id,
+            name: p.name,
+            baseShards: p.baseShardsAmount ?? p.shardsAmount,
+            bonusShards: p.bonusShards ?? 0,
+            totalShards: p.shardsAmount,
+            basePriceUsd: p.priceCents / 100,
+            description: p.description ?? '',
+            imageUrl: p.imageUrl ?? null,
+            pricingStatus: 'configurable_pending_provider' as const,
+            isFeatured: Boolean(p.isFeatured),
+          })),
+        );
+      }
+    });
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') closeShardsModal();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      active = false;
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [shardsModalOpen, closeShardsModal]);
 
   if (!shardsModalOpen) return null;
@@ -91,7 +120,7 @@ export function ShardsModal() {
       return;
     }
 
-    const bundle = MAPLE_SHARDS_BUNDLES.find((b) => b.id === bundleId);
+    const bundle = liveBundles.find((b) => b.id === bundleId);
     setBusyBundleId(bundleId);
     const res = await startStoreCheckout(bundleId);
     setBusyBundleId(null);
@@ -259,7 +288,7 @@ export function ShardsModal() {
 
           {/* Primary 2x2 Package Purchase Grid */}
           <div className="mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-            {MAPLE_SHARDS_BUNDLES.map((bundle) => {
+            {liveBundles.map((bundle) => {
               const discountedUsd = calculateDiscountedUsd(
                 bundle.basePriceUsd,
                 discountState.activePercent,
@@ -279,6 +308,7 @@ export function ShardsModal() {
                     <ShardsBundleArtwork
                       bundleId={bundle.id}
                       bundleName={bundle.name}
+                      imageUrl={bundle.imageUrl}
                       aspectClassName="aspect-[16/10]"
                       className="mb-3"
                     />

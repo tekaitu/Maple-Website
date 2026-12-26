@@ -593,8 +593,33 @@ export interface StoreCatalogProductDto {
   productType: 'shards_bundle' | 'maple_plus' | 'cosmetic' | 'cosmetic_bundle' | 'badge';
   priceCents: number;
   shardsAmount: number;
+  baseShardsAmount?: number;
+  bonusShards?: number;
+  description?: string;
+  imageUrl?: string | null;
+  isFeatured?: boolean;
+  isPublished?: boolean;
+  sortOrder?: number;
   maplePlusPlanId: string | null;
   checkoutEnabled: boolean;
+}
+
+export interface ShardPackageAdminDto {
+  id: string;
+  name: string;
+  description: string;
+  shardsAmount: number;
+  bonusShards: number;
+  totalShards: number;
+  priceCents: number;
+  imageUrl: string | null;
+  isFeatured: boolean;
+  isPublished: boolean;
+  sortOrder: number;
+  tebexPackageId: string | null;
+  updatedByUserId: string | null;
+  createdAtIso: string;
+  updatedAtIso: string;
 }
 
 export interface StoreCatalogResponse {

@@ -511,7 +511,10 @@ export function ShardsPage() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {packages.map((bundle) => {
                 const presentation = BUNDLE_PRESENTATION[bundle.id];
-                const isFeatured = Boolean(presentation?.featured);
+                const isFeatured =
+                  typeof bundle.isFeatured === 'boolean'
+                    ? bundle.isFeatured
+                    : Boolean(presentation?.featured);
                 const isBusy = busyBundleId === bundle.id;
                 const canBuy = Boolean(tebexConfigured && bundle.checkoutEnabled);
 
@@ -529,6 +532,7 @@ export function ShardsPage() {
                       <ShardsBundleArtwork
                         bundleId={bundle.id}
                         bundleName={bundle.name}
+                        imageUrl={bundle.imageUrl}
                         aspectClassName="aspect-square"
                         className="mb-4"
                       />
@@ -552,9 +556,15 @@ export function ShardsPage() {
                           Shards
                         </span>
                       </div>
+                      {bundle.bonusShards && bundle.bonusShards > 0 ? (
+                        <p className="mt-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          Includes +{bundle.bonusShards.toLocaleString()} bonus shards
+                        </p>
+                      ) : null}
 
                       <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
-                        {presentation?.description ??
+                        {(bundle.description && bundle.description.trim()) ||
+                          presentation?.description ||
                           `Adds ${bundle.shardsAmount.toLocaleString()} Shards directly to your verified Minecraft UUID.`}
                       </p>
                     </div>

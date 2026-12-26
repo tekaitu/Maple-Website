@@ -1170,6 +1170,30 @@ MIGRATION_REGISTRY.push(
       `CREATE INDEX IF NOT EXISTS idx_community_announcements_active_created ON community_announcements(is_active, created_at DESC)`,
     ],
   },
+  {
+    version: '0039',
+    name: 'maple_shard_packages',
+    transactional: true,
+    statements: () => [
+      `CREATE TABLE IF NOT EXISTS maple_shard_packages (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        shards_amount INTEGER NOT NULL,
+        bonus_shards INTEGER NOT NULL DEFAULT 0,
+        price_cents INTEGER NOT NULL,
+        image_url TEXT,
+        is_featured INTEGER NOT NULL DEFAULT 0,
+        is_published INTEGER NOT NULL DEFAULT 1,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        tebex_package_id TEXT,
+        updated_by_user_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_maple_shard_packages_pub_sort ON maple_shard_packages(is_published, sort_order ASC, shards_amount ASC)`,
+    ],
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -5191,6 +5215,9 @@ async function isDatabaseAlreadyMigratedAndSeeded(
         appliedSet.has('0025')) &&
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_badge_catalog'))
     ) {
+      return false;
+    }
+    if (!appliedSet.has('0039') || !(await tableExistsOrMockedPostgresColumns(db, 'maple_shard_packages'))) {
       return false;
     }
     return await isReadyCheck(db);

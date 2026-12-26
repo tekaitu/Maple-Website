@@ -27,7 +27,8 @@ export type EntitlementSource =
   | 'gift'
   | 'system_role'
   | 'migration'
-  | 'partner_plugin';
+  | 'partner_plugin'
+  | 'free_campaign_claim';
 
 export type EntitlementStatus = 'active' | 'expired' | 'revoked';
 

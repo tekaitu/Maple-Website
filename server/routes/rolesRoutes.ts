@@ -16,6 +16,9 @@ import {
   lookupDiscordMemberById,
   removeMaplePanelRoleForDiscordMember,
   searchDiscordMembers,
+  syncAllLinkedDiscordMembersToMaple,
+  syncDiscordMemberRolesToMaple,
+  syncMapleRoleChangeToDiscord,
   updateImportedDiscordRoleMapping,
 } from '../services/discordRolesRepo.ts';
 import {
@@ -131,6 +134,7 @@ export function registerRolesRoutes(
         const actor = req.mapleSession!.account;
         const body = (req.body ?? {}) as {roleId?: unknown; reason?: unknown};
         const uuid = paramStr(req.params.uuid);
+        const previousPlayer = await getRoleManagementPlayer(db, uuid);
         const result = await assignPrimaryRole(
           db,
           {
@@ -149,8 +153,15 @@ export function registerRolesRoutes(
           res.status(result.status).json({error: result.error, code: result.code});
           return;
         }
+        const discordSync = await syncMapleRoleChangeToDiscord(db, config, {
+          minecraftUuid: uuid,
+          roleId: typeof body.roleId === 'string' ? body.roleId : '',
+          previousRoleId: previousPlayer?.primaryRole.id ?? null,
+          action: 'assign_primary',
+          fetchImpl: discordFetch,
+        });
         const player = await getRoleManagementPlayer(db, uuid);
-        res.json({ok: true, presentation: result.presentation, player});
+        res.json({ok: true, presentation: result.presentation, player, discordSync});
       } catch (error) {
         console.error('[Maple Roles] Primary role assignment error:', error);
         res.status(500).json({error: 'Unable to update primary role.'});
@@ -191,8 +202,14 @@ export function registerRolesRoutes(
           res.status(result.status).json({error: result.error, code: result.code});
           return;
         }
+        const discordSync = await syncMapleRoleChangeToDiscord(db, config, {
+          minecraftUuid: uuid,
+          roleId: typeof body.roleId === 'string' ? body.roleId : '',
+          action: 'assign_secondary',
+          fetchImpl: discordFetch,
+        });
         const player = await getRoleManagementPlayer(db, uuid);
-        res.status(201).json({ok: true, presentation: result.presentation, player});
+        res.status(201).json({ok: true, presentation: result.presentation, player, discordSync});
       } catch (error) {
         console.error('[Maple Roles] Secondary role assignment error:', error);
         res.status(500).json({error: 'Unable to assign secondary role.'});
@@ -235,8 +252,14 @@ export function registerRolesRoutes(
           res.status(result.status).json({error: result.error, code: result.code});
           return;
         }
+        const discordSync = await syncMapleRoleChangeToDiscord(db, config, {
+          minecraftUuid: uuid,
+          roleId,
+          action: 'revoke_secondary',
+          fetchImpl: discordFetch,
+        });
         const player = await getRoleManagementPlayer(db, uuid);
-        res.json({ok: true, presentation: result.presentation, player});
+        res.json({ok: true, presentation: result.presentation, player, discordSync});
       } catch (error) {
         console.error('[Maple Roles] Revoke secondary role error:', error);
         res.status(500).json({error: 'Unable to revoke secondary role.'});
@@ -514,6 +537,15 @@ export function registerRolesRoutes(
           res.status(result.status).json({error: result.error});
           return;
         }
+        let discordSync = null;
+        if (parsed.value.primaryIdentityRoleId && result.linkedAccount.minecraftUuid) {
+          discordSync = await syncMapleRoleChangeToDiscord(db, config, {
+            minecraftUuid: result.linkedAccount.minecraftUuid,
+            roleId: parsed.value.primaryIdentityRoleId,
+            action: 'assign_primary',
+            fetchImpl: discordFetch,
+          });
+        }
         res.json({
           ok: true,
           linkedAccount: result.linkedAccount,
@@ -521,6 +553,7 @@ export function registerRolesRoutes(
           newPanelRole: result.newPanelRole,
           identityRoleUpdated: result.identityRoleUpdated,
           auditLogId: result.auditLogId,
+          discordSync,
         });
       } catch (error) {
         console.error('[Maple Roles] Discord member role assignment error:', error);
@@ -577,6 +610,68 @@ export function registerRolesRoutes(
       } catch (error) {
         console.error('[Maple Roles] Discord member panel role removal error:', error);
         res.status(500).json({error: 'Unable to remove Maple staff panel role.'});
+      }
+    },
+  );
+
+  // Sync a single linked Discord member's live roles from Discord -> Web
+  app.post(
+    '/api/v1/staff/roles/discord/members/:discordUserId/sync',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const actor = req.mapleSession!.account;
+        const discordUserId = paramStr(req.params.discordUserId).trim();
+        const result = await syncDiscordMemberRolesToMaple(db, config, discordUserId, {
+          fetchImpl: discordFetch,
+          actor: {
+            userId: actor.id,
+            handle: actor.handle,
+            panelRole: actor.role,
+            isRootEmail: isRootEmail(actor.email),
+          },
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json(result);
+      } catch (error) {
+        console.error('[Maple Roles] Discord member sync error:', error);
+        res.status(500).json({error: 'Unable to sync Discord member roles right now.'});
+      }
+    },
+  );
+
+  // Sync all linked Discord members' live roles from Discord -> Web (admin only)
+  app.post(
+    '/api/v1/staff/roles/discord/sync-linked',
+    csrfMiddleware,
+    requireSession,
+    requireAdmin,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const actor = req.mapleSession!.account;
+        const result = await syncAllLinkedDiscordMembersToMaple(db, config, {
+          limit: 30,
+          fetchImpl: discordFetch,
+          actor: {
+            userId: actor.id,
+            handle: actor.handle,
+            panelRole: actor.role,
+            isRootEmail: isRootEmail(actor.email),
+          },
+        });
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json(result);
+      } catch (error) {
+        console.error('[Maple Roles] Sync all linked Discord members error:', error);
+        res.status(500).json({error: 'Unable to sync linked Discord members right now.'});
       }
     },
   );

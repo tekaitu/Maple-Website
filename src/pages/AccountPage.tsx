@@ -1730,39 +1730,6 @@ export function AccountPage() {
                   </dl>
                 </div>
 
-                {/* Official Maple Icon (Mandatory, Unequippable) */}
-                <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-slate-900/10 bg-slate-50 dark:border-white/12 dark:bg-[#141416]">
-                        <MapleAccountIcon
-                          isMaplePlus={Boolean(account.maplePlus || account.maplePlusActive)}
-                          primaryRoleId={account.primaryRole?.id}
-                          iconColorHex={account.mapleIcon?.colorHex}
-                          iconAssetPath={account.mapleIcon?.iconAssetPath}
-                          source={account.mapleIcon?.source}
-                          sizeClassName="h-8 w-8"
-                        />
-                      </div>
-                      <div>
-                        <h2 className="font-display text-base font-bold text-slate-950 dark:text-white">
-                          Official Maple Icon
-                        </h2>
-                        <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
-                          Always shown before your username across the Website, Launcher, and Mod
-                          {(account.maplePlus || account.maplePlusActive) &&
-                          (!account.primaryRole || account.primaryRole.id === 'player')
-                            ? ' (+Maple Gold active).'
-                            : ' (cannot be unequipped).'}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="font-mono text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
-                      {account.mapleIcon?.colorName ?? 'Silver'} Maple Icon
-                    </span>
-                  </div>
-                </div>
-
                 {/* Optional Player Badges (Partner / Event Only, Displayed After Username) */}
                 <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
                   <div className="flex flex-wrap items-center justify-between gap-2">
