@@ -54,20 +54,20 @@ export function ShardsBundleArtwork({
   if (!meta || failed) {
     return (
       <div
-        className={`relative flex ${aspectClassName} w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-[#2C180E] via-[#1C120E] to-[#120C0A] ring-1 ring-inset ring-amber-400/15 ${className}`}
+        className={`relative flex ${aspectClassName} w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-[#FFF5EE] to-[#FFE6D8] ring-1 ring-inset ring-[#E25303]/15 dark:from-[#202024] dark:to-[#141416] dark:ring-[#302A27] ${className}`}
       >
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-[radial-gradient(circle_at_50%_55%,rgba(226,83,3,0.36),transparent_68%)]"
+          className="absolute inset-0 bg-[radial-gradient(circle_at_50%_55%,rgba(226,83,3,0.28),transparent_68%)]"
         />
-        <MapleShardIcon className="relative h-14 w-14 drop-shadow-[0_6px_18px_rgba(226,83,3,0.45)]" />
+        <MapleShardIcon className="relative h-14 w-14 drop-shadow-[0_6px_18px_rgba(226,83,3,0.38)]" />
       </div>
     );
   }
 
   return (
     <div
-      className={`relative ${aspectClassName} w-full overflow-hidden rounded-xl bg-[#16110F] ring-1 ring-inset ring-white/10 ${className}`}
+      className={`relative ${aspectClassName} w-full overflow-hidden rounded-xl bg-[#FFF5EE] ring-1 ring-inset ring-[#E25303]/12 dark:bg-[#141416] dark:ring-white/10 ${className}`}
     >
       <div className="h-full w-full transition-transform duration-300 group-hover:scale-[1.05]">
         <img

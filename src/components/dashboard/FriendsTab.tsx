@@ -339,11 +339,11 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[340px_1fr]">
       {/* Left column: Search, Requests, and Friends List */}
       <div className="flex flex-col gap-4">
-        <div className="rounded-2xl border border-slate-900/[0.08] bg-white p-4 shadow-xs dark:border-white/[0.1] dark:bg-[#19191D]">
+        <div className="rounded-2xl border border-[#E25303]/14 bg-white p-4 shadow-xs dark:border-[#302A27] dark:bg-[#19191D]">
           <form onSubmit={handleSearch} className="flex gap-2">
             <div className="relative flex-1">
               <Search
-                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-[#8E8882]"
                 aria-hidden="true"
               />
               <input
@@ -351,13 +351,13 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Add friend by username..."
-                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/[0.12] dark:bg-[#121215] dark:text-white dark:placeholder:text-[#88827C] dark:focus:border-[#F09A5A]"
+                className="h-10 w-full rounded-xl border border-[#E25303]/16 bg-[#FFF8F4] pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:placeholder:text-[#88827C] dark:focus:border-[#F09A5A]"
               />
             </div>
             <button
               type="submit"
               disabled={searching}
-              className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl bg-[#E25303] px-3.5 text-sm font-semibold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60"
+              className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl bg-[#E25303] px-3.5 text-sm font-semibold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60 dark:bg-[#C65A24] dark:hover:bg-[#E47735]"
             >
               {searching ? '...' : 'Find'}
             </button>
@@ -373,7 +373,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
           )}
 
           {searchResults.length > 0 && (
-            <div className="mt-3 flex flex-col gap-1.5 border-t border-slate-100 pt-3 dark:border-white/[0.08]">
+            <div className="mt-3 flex flex-col gap-1.5 border-t border-[#E25303]/12 pt-3 dark:border-[#302A27]">
               {searchResults.map(({player, relationship}) => {
                 const isSelf = player.minecraftUuid === myMinecraftUuid;
                 const isFriend = relationship === 'friends';
@@ -381,7 +381,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                 return (
                   <div
                     key={player.minecraftUuid}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-2.5 py-2 dark:bg-white/[0.04]"
+                    className="flex items-center justify-between gap-2 rounded-xl bg-[#FFF8F4] px-2.5 py-2 dark:bg-[#202024]"
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       <img
@@ -422,8 +422,8 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
         </div>
 
         {(incomingRequests.length > 0 || outgoingRequests.length > 0) && (
-          <div className="rounded-2xl border border-[#E25303]/20 bg-[#FFF8F4] p-4 dark:border-[#E25303]/30 dark:bg-[#1E1714]">
-            <h3 className="text-xs font-bold tracking-wide text-[#C8530E] uppercase dark:text-[#F09A5A]">
+          <div className="rounded-2xl border border-[#E25303]/20 bg-[#FFF8F4] p-4 dark:border-[#302A27] dark:bg-[#202024]">
+            <h3 className="text-xs font-bold tracking-wide text-[#E25303] uppercase dark:text-[#F09A5A]">
               Friend Requests
             </h3>
             <div className="mt-2.5 flex flex-col gap-2">
@@ -496,10 +496,10 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
           </div>
         )}
 
-        <div className="rounded-2xl border border-slate-900/[0.08] bg-white p-4 shadow-xs dark:border-white/[0.1] dark:bg-[#19191D]">
+        <div className="rounded-2xl border border-[#E25303]/14 bg-white p-4 shadow-xs dark:border-[#302A27] dark:bg-[#19191D]">
           <div className="flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-              <Users className="h-4 w-4 text-[#C8530E] dark:text-[#F09A5A]" aria-hidden="true" />
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-[#F5F3F1]">
+              <Users className="h-4 w-4 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
               <span>Friends ({friends.length})</span>
             </h3>
           </div>
@@ -513,7 +513,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
               ))}
             </div>
           ) : friends.length === 0 ? (
-            <p className="mt-4 rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500 dark:border-white/[0.12] dark:text-[#A5A09B]">
+            <p className="mt-4 rounded-xl border border-dashed border-[#E25303]/20 p-4 text-center text-xs text-slate-500 dark:border-[#302A27] dark:text-[#A5A09B]">
               No friends yet. Search a Maple player above to send a friend request.
             </p>
           ) : (
@@ -527,7 +527,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                     className={`group flex items-center gap-2.5 rounded-xl p-2 transition-colors ${
                       isSelected
                         ? 'bg-[#FFF3EC] dark:bg-[#E25303]/18'
-                        : 'hover:bg-slate-50 dark:hover:bg-white/[0.06]'
+                        : 'hover:bg-[#FFF8F4] dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <button
@@ -568,7 +568,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                       }
                       title={`Trade with ${friend.player.username}`}
                       aria-label={`Quick trade with ${friend.player.username}`}
-                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-[#C8530E] transition-colors hover:border-[#E25303]/50 hover:bg-[#FFF3EC] dark:border-white/[0.12] dark:bg-[#121215] dark:text-[#F09A5A] dark:hover:border-[#F09A5A]/50"
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E25303]/18 bg-white text-[#E25303] transition-colors hover:border-[#E25303]/50 hover:bg-[#FFF3EC] dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F09A5A] dark:hover:border-[#F09A5A]/50"
                     >
                       <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -581,10 +581,10 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
       </div>
 
       {/* Right column: Real-time 1-to-1 Chat & Quick Trade */}
-      <div className="flex min-h-[460px] flex-col overflow-hidden rounded-2xl border border-slate-900/[0.08] bg-white shadow-xs dark:border-white/[0.1] dark:bg-[#19191D]">
+      <div className="flex min-h-[460px] flex-col overflow-hidden rounded-2xl border border-[#E25303]/14 bg-white shadow-xs dark:border-[#302A27] dark:bg-[#19191D]">
         {selectedFriend ? (
           <>
-            <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5 dark:border-white/[0.08]">
+            <div className="flex items-center justify-between gap-3 border-b border-[#E25303]/12 px-5 py-3.5 dark:border-[#302A27]">
               <div className="flex min-w-0 items-center gap-3">
                 <div className="relative shrink-0">
                   <img
@@ -632,7 +632,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                   onClick={() => handleRemoveFriend(selectedFriend)}
                   title="Remove friend"
                   aria-label={`Remove ${selectedFriend.player.username}`}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 text-slate-500 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-white/[0.12] dark:text-[#A5A09B] dark:hover:border-red-500/40 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-900/10 text-slate-500 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-[#302A27] dark:text-[#A5A09B] dark:hover:border-red-500/40 dark:hover:bg-red-950/40 dark:hover:text-red-400"
                 >
                   <UserMinus className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -688,7 +688,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
 
             <form
               onSubmit={handleSendMessage}
-              className="flex items-center gap-2 border-t border-slate-100 px-4 py-3 dark:border-white/[0.08]"
+              className="flex items-center gap-2 border-t border-[#E25303]/12 px-4 py-3 dark:border-[#302A27]"
             >
               <input
                 type="text"
@@ -696,13 +696,13 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder={`Message ${selectedFriend.player.username}...`}
                 maxLength={500}
-                className="h-10 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/[0.12] dark:bg-[#121215] dark:text-white dark:placeholder:text-[#88827C] dark:focus:border-[#F09A5A]"
+                className="h-10 flex-1 rounded-xl border border-[#E25303]/16 bg-[#FFF8F4] px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:placeholder:text-[#88827C] dark:focus:border-[#F09A5A]"
               />
               <button
                 type="submit"
                 disabled={!draft.trim() || sending || !conversationId}
                 aria-label="Send message"
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#E25303] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#C74602] disabled:opacity-50"
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#E25303] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#C74602] disabled:opacity-50 dark:bg-[#C65A24] dark:hover:bg-[#E47735]"
               >
                 <Send className="h-4 w-4" aria-hidden="true" />
                 <span className="hidden sm:inline">Send</span>

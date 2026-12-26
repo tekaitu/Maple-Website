@@ -511,7 +511,7 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
                   <MapleAccountIcon
                     primaryRoleId={dept.iconRoleKey}
                     iconAssetPath={dept.iconAssetPath}
-                    sizeClassName="h-4 w-4"
+                    sizeClassName="h-5 w-5"
                   />
                   <span>
                     {dept.label} ({count})
@@ -573,7 +573,7 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
                           <MapleAccountIcon
                             primaryRoleId={spec.iconRoleKey}
                             iconAssetPath={spec.iconAssetPath}
-                            sizeClassName="h-4 w-4"
+                            sizeClassName="h-5 w-5"
                           />
                           {spec.departmentLabel} · {spec.singularLabel}
                         </span>

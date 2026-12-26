@@ -325,10 +325,10 @@ export function ShardsPage() {
           </div>
 
           {/* Authenticated Wallet Balance Bar */}
-          <div className="flex shrink-0 flex-wrap items-center gap-4 rounded-xl border border-[#EAD4C6] bg-white/90 px-4 py-3 dark:border-white/10 dark:bg-[#19191D]">
+          <div className="flex shrink-0 flex-wrap items-center gap-4 rounded-xl border border-[#E25303]/16 bg-white/90 px-4 py-3 dark:border-[#302A27] dark:bg-[#19191D]">
             <div className="flex items-center gap-2.5">
               <Wallet
-                className="h-4 w-4 shrink-0 text-[#E25303] dark:text-amber-300"
+                className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]"
                 aria-hidden="true"
               />
               {isLoadingAuth ? (
@@ -370,7 +370,7 @@ export function ShardsPage() {
                   ? goToSignIn()
                   : goToAccountTab(hasVerifiedMinecraft ? 'wallet' : 'minecraft')
               }
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-bold text-[#E25303] transition-colors hover:text-[#C74602] dark:text-amber-300 dark:hover:text-amber-200"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-bold text-[#E25303] transition-colors hover:text-[#C74602] dark:text-[#F09A5A] dark:hover:text-white"
             >
               <span>
                 {!account
@@ -521,8 +521,8 @@ export function ShardsPage() {
                     data-product-id={bundle.id}
                     className={`group flex h-full flex-col justify-between rounded-2xl border p-4 transition-all duration-200 hover:-translate-y-0.5 ${
                       isFeatured
-                        ? 'border-[#E25303]/45 bg-[#FFF6F0] shadow-[0_10px_28px_rgba(226,83,3,0.12)] dark:border-amber-400/45 dark:bg-[#23160F]'
-                        : 'border-slate-900/10 bg-white/95 hover:border-[#E25303]/35 hover:shadow-md dark:border-white/10 dark:bg-[#19191D] dark:hover:border-white/25'
+                        ? 'border-[#E25303]/45 bg-[#FFF6F0] shadow-[0_10px_28px_rgba(226,83,3,0.12)] dark:border-[#E47735]/45 dark:bg-[#202024]'
+                        : 'border-[#E25303]/14 bg-white/95 hover:border-[#E25303]/35 hover:shadow-md dark:border-[#302A27] dark:bg-[#19191D] dark:hover:border-[#C65A24]/50'
                     }`}
                   >
                     <div>
@@ -534,18 +534,18 @@ export function ShardsPage() {
                       />
 
                       <div className="flex items-baseline justify-between gap-2">
-                        <h2 className="text-sm font-bold text-slate-950 dark:text-white">
+                        <h2 className="text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
                           {bundle.name}
                         </h2>
                         {isFeatured && (
-                          <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-bold text-[#E25303] dark:text-amber-300">
+                          <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-bold text-[#E25303] dark:text-[#F09A5A]">
                             Popular
                           </span>
                         )}
                       </div>
 
                       <div className="mt-2 flex items-baseline gap-1.5">
-                        <p className="font-mono text-2xl font-extrabold tracking-tight tabular-nums text-slate-950 dark:text-white">
+                        <p className="font-mono text-2xl font-extrabold tracking-tight tabular-nums text-slate-950 dark:text-[#F5F3F1]">
                           {bundle.shardsAmount.toLocaleString()}
                         </p>
                         <span className="text-xs font-semibold text-slate-500 dark:text-[#A5A09B]">
@@ -553,18 +553,18 @@ export function ShardsPage() {
                         </span>
                       </div>
 
-                      <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#B8B2AC]">
+                      <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
                         {presentation?.description ??
                           `Adds ${bundle.shardsAmount.toLocaleString()} Shards directly to your verified Minecraft UUID.`}
                       </p>
                     </div>
 
-                    <div className="mt-6 border-t border-slate-900/10 pt-4 dark:border-white/10">
+                    <div className="mt-6 border-t border-[#E25303]/12 pt-4 dark:border-[#302A27]">
                       <div className="mb-3.5 flex items-baseline justify-between gap-2 font-mono tabular-nums">
-                        <span className="text-xl font-extrabold text-[#E25303] dark:text-amber-300">
+                        <span className="text-xl font-extrabold text-[#E25303] dark:text-[#F09A5A]">
                           {formatUsdFromCents(bundle.priceCents)}
                         </span>
-                        <span className="font-sans text-[11px] text-slate-500 dark:text-[#8C8680]">
+                        <span className="font-sans text-[11px] text-slate-500 dark:text-[#8E8882]">
                           USD
                         </span>
                       </div>
@@ -576,8 +576,8 @@ export function ShardsPage() {
                         onClick={() => void handleBundleCheckout(bundle)}
                         className={`inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
                           isFeatured
-                            ? 'bg-[#E25303] text-white hover:bg-[#C74602]'
-                            : 'bg-slate-900 text-white hover:bg-[#E25303] dark:bg-white dark:text-slate-950 dark:hover:bg-amber-300'
+                            ? 'bg-[#E25303] text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#E47735]'
+                            : 'bg-slate-900 text-white hover:bg-[#E25303] dark:bg-[#F5F3F1] dark:text-[#141416] dark:hover:bg-[#F09A5A]'
                         }`}
                       >
                         {isBusy ? (
@@ -618,7 +618,7 @@ export function ShardsPage() {
               return (
                 <div key={item.title} className="flex items-start gap-3">
                   <Icon
-                    className="mt-0.5 h-4 w-4 shrink-0 text-[#E25303] dark:text-amber-300"
+                    className="mt-0.5 h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]"
                     aria-hidden="true"
                   />
                   <div>

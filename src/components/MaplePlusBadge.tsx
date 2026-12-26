@@ -26,7 +26,7 @@ export function MaplePlusBadge({
         src={OFFICIAL_MAPLE_ICON_ASSETS.maple_plus}
         alt="+Maple"
         title="+Maple Subscriber"
-        className="block h-full w-full bg-transparent object-contain object-center select-none"
+        className="block h-full w-full scale-[1.52] bg-transparent object-contain object-center select-none"
         draggable={false}
       />
     </span>
@@ -61,7 +61,7 @@ export function MapleAccountIcon({
   roleTitle,
   showRoleLabel = false,
   className = '',
-  sizeClassName = 'h-5 w-5',
+  sizeClassName = 'h-[22px] w-[22px]',
 }: MapleAccountIconProps) {
   const resolved = resolveOfficialMapleIcon({
     primaryRoleId,
@@ -90,7 +90,7 @@ export function MapleAccountIcon({
       <img
         src={resolved.assetPath}
         alt={title}
-        className="block h-full w-full bg-transparent object-contain object-center select-none"
+        className="block h-full w-full scale-[1.52] bg-transparent object-contain object-center select-none"
         draggable={false}
       />
     </span>
@@ -130,7 +130,7 @@ export interface EquippedBadgeVisual {
  */
 export function EquippedBadgeEmblem({
   badge,
-  sizeClassName = 'h-4 w-4',
+  sizeClassName = 'h-5 w-5',
   className = '',
   showNamePill = false,
 }: {
@@ -204,8 +204,8 @@ export function PlayerIdentityLockup({
   isMaplePlus = false,
   showMaplePlusTag = false,
   equippedBadge,
-  iconSizeClassName = 'h-5 w-5',
-  badgeSizeClassName = 'h-4 w-4',
+  iconSizeClassName = 'h-[22px] w-[22px]',
+  badgeSizeClassName = 'h-5 w-5',
   usernameClassName = 'font-bold text-slate-950 dark:text-white',
   className = '',
   childrenAfterUsername,

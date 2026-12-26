@@ -164,6 +164,8 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
       if (event.key === 'Escape') setDesktopProfileOpen(false);
     };
     const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.('[data-maple-popover="true"]')) return;
       if (
         desktopProfileRef.current &&
         !desktopProfileRef.current.contains(event.target as Node)
@@ -190,6 +192,8 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
       if (event.key === 'Escape') setDesktopDashboardOpen(false);
     };
     const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.('[data-maple-popover="true"]')) return;
       if (
         desktopDashboardRef.current &&
         !desktopDashboardRef.current.contains(event.target as Node)
@@ -216,6 +220,8 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
       if (event.key === 'Escape') setMobileTopProfileOpen(false);
     };
     const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.('[data-maple-popover="true"]')) return;
       if (
         mobileTopProfileRef.current &&
         !mobileTopProfileRef.current.contains(event.target as Node)
@@ -238,6 +244,8 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
       if (event.key === 'Escape') setMobileDrawerProfileOpen(false);
     };
     const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.('[data-maple-popover="true"]')) return;
       if (
         mobileDrawerProfileRef.current &&
         !mobileDrawerProfileRef.current.contains(event.target as Node)
@@ -294,6 +302,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
       if (next) {
         setMobileOpen(false);
         setDesktopProfileOpen(false);
+        setDesktopDashboardOpen(false);
         setMobileTopProfileOpen(false);
         setHasReadAnnouncement(true);
       }
@@ -551,11 +560,11 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             >
               {isScrolled ? (
                 <>
-                  <LayoutGrid className="h-4 w-4 text-[#C8530E] dark:text-[#F09A5A]" aria-hidden="true" />
+                  <LayoutGrid className="h-4 w-4 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
                   {pendingTradeCount > 0 && (
                     <span
                       aria-hidden="true"
-                      className="absolute top-1 right-1 h-2 w-2 rounded-full bg-[#FF6200] ring-2 ring-white dark:ring-[#141416]"
+                      className="absolute top-1 right-1 h-2 w-2 rounded-full bg-[#E25303] ring-2 ring-white dark:bg-[#E47735] dark:ring-[#141416]"
                     />
                   )}
                   <span
@@ -568,14 +577,14 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               ) : (
                 <>
                   <LayoutGrid
-                    className="h-4 w-4 text-[#C8530E] dark:text-[#F09A5A]"
+                    className="h-4 w-4 text-[#E25303] dark:text-[#F09A5A]"
                     aria-hidden="true"
                   />
                   <span>Dashboard</span>
                   {pendingTradeCount > 0 && (
                     <span
                       aria-label={`${pendingTradeCount} pending incoming ${pendingTradeCount === 1 ? 'trade' : 'trades'}`}
-                      className="h-2 w-2 rounded-full bg-[#FF6200]"
+                      className="h-2 w-2 rounded-full bg-[#E25303] dark:bg-[#E47735]"
                     />
                   )}
                 </>
@@ -584,6 +593,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
 
             {desktopDashboardOpen && (
               <DashboardMenuPopover
+                anchorRef={desktopDashboardRef}
                 showAdminLink={isStaff}
                 onClose={() => setDesktopDashboardOpen(false)}
               />
@@ -598,25 +608,31 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
           />
         )}
 
-        {/* Desktop Side Utilities: Bell, Theme, Maple Shards, Maple+, and Profile Popover */}
-        <div className="hidden items-center gap-1.5 lg:flex">
+        {/* Desktop Side Utilities: Borderless Bell, Theme, Maple Shards, Maple+, and Profile Popover */}
+        <div className="hidden items-center gap-1 lg:flex">
           <button
             type="button"
             onClick={toggleAnnouncement}
             aria-expanded={announcementOpen}
             aria-label="Open announcements"
             title="Announcements"
-            className={`relative inline-flex shrink-0 items-center justify-center border transition-colors ${
-              isScrolled
-                ? 'h-8 w-8 rounded-full border-white/65 bg-white/50 text-slate-700 hover:bg-white/80 hover:text-[#E25303] dark:border-white/15 dark:bg-white/[0.08] dark:text-[#D2CCC6] dark:hover:bg-white/[0.16] dark:hover:text-white'
-                : 'h-9 w-9 rounded-lg border-slate-900/10 bg-white/85 text-slate-700 shadow-xs hover:bg-white hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white'
+            className={`group relative inline-flex shrink-0 items-center justify-center rounded-full bg-transparent transition-colors ${
+              isScrolled ? 'h-8 w-8' : 'h-9 w-9'
+            } ${
+              announcementOpen
+                ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-white/[0.12] dark:text-[#F09A5A]'
+                : 'text-slate-700 hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white'
             }`}
           >
-            <Bell className="h-4 w-4" />
+            <Bell
+              className={`maple-bell-icon h-[18px] w-[18px] ${
+                hasAnyActiveAnnouncement && !hasReadAnnouncement ? 'maple-bell-unread' : ''
+              }`}
+            />
             {hasAnyActiveAnnouncement && !hasReadAnnouncement && (
               <span
                 aria-hidden="true"
-                className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#141416]"
+                className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[#FFF8F4] dark:ring-[#0D0D0F]"
               />
             )}
           </button>
@@ -626,34 +642,26 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             onClick={onToggleTheme}
             aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
             title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            className={`inline-flex shrink-0 items-center justify-center border transition-colors ${
-              isScrolled
-                ? 'h-8 w-8 rounded-full border-white/65 bg-white/50 text-slate-700 hover:bg-white/80 hover:text-[#E25303] dark:border-white/15 dark:bg-white/[0.08] dark:text-[#D2CCC6] dark:hover:bg-white/[0.16] dark:hover:text-white'
-                : 'h-9 w-9 rounded-lg border-slate-900/10 bg-white/85 text-slate-700 shadow-xs hover:bg-white hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white'
+            className={`inline-flex shrink-0 items-center justify-center rounded-full bg-transparent text-slate-700 transition-colors hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white ${
+              isScrolled ? 'h-8 w-8' : 'h-9 w-9'
             }`}
           >
-            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {isDark ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
           </button>
 
           <a
             href={getStoreAbsoluteUrl('/shards')}
             aria-label="Maple Shards"
             title="Maple Shards"
-            className={`group relative inline-flex shrink-0 items-center justify-center border transition-colors ${
-              isScrolled
-                ? `h-8 w-8 rounded-full ${
-                    route.page === 'shards'
-                      ? 'border-[#E25303]/45 bg-[#FFF3EC] dark:border-amber-400/45 dark:bg-amber-500/15'
-                      : 'border-white/65 bg-white/50 hover:bg-white/80 dark:border-white/15 dark:bg-white/[0.08] dark:hover:bg-white/[0.16]'
-                  }`
-                : `h-9 w-9 rounded-lg shadow-xs ${
-                    route.page === 'shards'
-                      ? 'border-[#E25303]/45 bg-[#FFF3EC] dark:border-amber-400/45 dark:bg-amber-500/15'
-                      : 'border-slate-900/10 bg-white/85 hover:bg-white dark:border-[#302A27] dark:bg-[#19191D]/95 dark:hover:bg-[#202024]'
-                  }`
+            className={`group relative inline-flex shrink-0 items-center justify-center rounded-full bg-transparent transition-all hover:scale-105 ${
+              isScrolled ? 'h-8 w-8' : 'h-9 w-9'
+            } ${
+              route.page === 'shards'
+                ? 'bg-[#E25303]/12 dark:bg-amber-500/15'
+                : 'hover:bg-[#E25303]/[0.09] dark:hover:bg-white/[0.09]'
             }`}
           >
-            <MapleShardIcon className="h-5 w-5" />
+            <MapleShardIcon className="h-[22px] w-[22px]" />
             <span
               role="tooltip"
               className="pointer-events-none invisible absolute top-full left-1/2 z-50 mt-2.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-slate-900 opacity-0 shadow-lg backdrop-blur-xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 dark:border-white/18 dark:bg-[#202024]/95 dark:text-white"
@@ -667,28 +675,36 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             onClick={() => {
               setMobileOpen(false);
               setAnnouncementOpen(false);
+              setDesktopDashboardOpen(false);
               setDesktopProfileOpen(false);
               openMaplePlusModal();
             }}
             aria-label={isMaplePlusSubscriber ? 'Maple+ Subscription' : 'Subscribe to Maple+'}
-            title={isMaplePlusSubscriber ? 'Manage Maple+ Subscription' : 'Subscribe to Maple+'}
-            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border font-bold transition-all ${
-              isScrolled ? 'h-8 px-2.5 text-xs' : 'h-9 px-3 text-xs shadow-xs'
+            title={isMaplePlusSubscriber ? 'Manage Maple+ Subscription' : 'Unlock perks with Maple+'}
+            className={`maple-subscribe-btn ml-1 inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border font-bold transition-all duration-200 hover:-translate-y-px active:translate-y-0 ${
+              isScrolled ? 'h-8 px-3 text-xs' : 'h-9 px-3.5 text-[12.5px]'
             } ${
               isMaplePlusSubscriber
-                ? 'border-amber-500/55 bg-[#FFF0E6] text-[#B44100] hover:bg-[#FFE3D1] dark:border-amber-400/55 dark:bg-[#19191D] dark:text-amber-200 dark:hover:bg-[#202024]'
-                : 'border-amber-500/40 bg-[#FFF0E6] text-[#B44100] hover:border-amber-500/70 hover:bg-[#FFE3D1] dark:border-amber-400/45 dark:bg-[#19191D] dark:text-amber-200 dark:hover:bg-[#202024]'
+                ? 'border-[#C88A04]/70 bg-gradient-to-r from-[#FFFDF5] via-[#FFF0C2] to-[#FFD87A] text-[#5E3A00] shadow-[0_6px_20px_rgba(217,145,10,0.28),inset_0_1px_0_rgba(255,255,255,0.92)] hover:shadow-[0_10px_26px_rgba(217,145,10,0.42)] dark:border-[#F6C860]/75 dark:from-[#FFF4D1] dark:via-[#FDE19A] dark:to-[#F3C454] dark:text-[#4A2B00] dark:shadow-[0_6px_24px_rgba(245,190,60,0.34),inset_0_1px_0_rgba(255,255,255,0.85)]'
+                : 'border-[#C88A04]/55 bg-gradient-to-r from-[#FFFBF0] via-[#FFF0C6] to-[#FFDF91] text-[#6A4000] shadow-[0_6px_22px_rgba(217,145,10,0.24),inset_0_1px_0_rgba(255,255,255,0.92)] hover:border-[#B87B00]/80 hover:shadow-[0_10px_28px_rgba(217,145,10,0.42),inset_0_1px_0_rgba(255,255,255,0.96)] dark:border-[#F5C557]/70 dark:from-[#FFF2C9] dark:via-[#FDE094] dark:to-[#F2C150] dark:text-[#4A2B00] dark:shadow-[0_6px_24px_rgba(245,190,60,0.32),inset_0_1px_0_rgba(255,255,255,0.82)] dark:hover:shadow-[0_10px_32px_rgba(245,190,60,0.48)]'
             }`}
           >
-            <MaplePlusBadge sizeClassName={isScrolled ? 'h-5 w-5' : 'h-6 w-6'} />
-            <span>{isMaplePlusSubscriber ? 'Maple+' : 'Subscribe'}</span>
+            <span className="relative z-[2] inline-flex items-center gap-1.5">
+              <MaplePlusBadge
+                sizeClassName={isScrolled ? 'h-4 w-4' : 'h-[18px] w-[18px]'}
+              />
+              <span className="tracking-[-0.01em]">
+                {isMaplePlusSubscriber ? 'Maple+' : 'Subscribe'}
+              </span>
+            </span>
           </button>
 
-          <div ref={desktopProfileRef} className="relative">
+          <div ref={desktopProfileRef} className="relative ml-0.5">
             <button
               type="button"
               onClick={() => {
                 setAnnouncementOpen(false);
+                setDesktopDashboardOpen(false);
                 setDesktopProfileOpen((prev) => !prev);
               }}
               aria-expanded={desktopProfileOpen}
@@ -699,23 +715,23 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                   ? `${displayUsername} · ${account.shardsBalance.toLocaleString()} Maple Shards`
                   : 'Account menu'
               }
-              className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden border transition-colors ${
+              className={`relative inline-flex shrink-0 items-center justify-center rounded-full bg-transparent transition-colors ${
                 isScrolled
-                  ? `h-8 gap-1.5 rounded-full px-2.5 text-xs font-semibold ${
+                  ? `h-8 gap-1.5 px-2 text-xs font-semibold ${
                       desktopProfileOpen || route.page === 'account'
-                        ? 'border-[#E25303]/55 bg-[#FFF3EC]/85 text-[#E25303] dark:border-[#C65A24]/45 dark:bg-white/[0.16] dark:text-white'
-                        : 'border-white/65 bg-white/55 text-slate-900 hover:border-[#E25303]/45 hover:bg-white/85 dark:border-white/16 dark:bg-white/[0.08] dark:text-white dark:hover:border-[#E47735]/55 dark:hover:bg-white/[0.16]'
+                        ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-white/[0.12] dark:text-white'
+                        : 'text-slate-900 hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-white dark:hover:bg-white/[0.09]'
                     }`
                   : account
-                    ? `h-9 gap-2 rounded-lg px-2.5 text-xs font-semibold shadow-xs ${
+                    ? `h-9 gap-2 px-2.5 text-xs font-semibold ${
                         desktopProfileOpen || route.page === 'account'
-                          ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
-                          : 'border-slate-900/10 bg-white/85 text-slate-900 hover:bg-white hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-white dark:hover:bg-[#202024]'
+                          ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-white/[0.12] dark:text-white'
+                          : 'text-slate-900 hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-white dark:hover:bg-white/[0.09]'
                       }`
-                    : `h-9 w-9 rounded-lg shadow-xs ${
+                    : `h-9 w-9 ${
                         desktopProfileOpen || route.page === 'account'
-                          ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
-                          : 'border-slate-900/10 bg-white/85 text-slate-700 hover:bg-white hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white'
+                          ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-white/[0.12] dark:text-white'
+                          : 'text-slate-700 hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white'
                       }`
               }`}
             >
@@ -737,13 +753,13 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                     iconColorHex={account?.mapleIcon?.colorHex}
                     iconAssetPath={account?.mapleIcon?.iconAssetPath}
                     source={account?.mapleIcon?.source}
-                    sizeClassName="h-4 w-4"
+                    sizeClassName="h-[22px] w-[22px]"
                   />
                   <span className="max-w-[96px] truncate whitespace-nowrap">
                     {displayUsername ?? 'Account'}
                   </span>
                   {account?.equippedBadge && (
-                    <EquippedBadgeEmblem badge={account.equippedBadge} sizeClassName="h-3.5 w-3.5" />
+                    <EquippedBadgeEmblem badge={account.equippedBadge} sizeClassName="h-[18px] w-[18px]" />
                   )}
                 </>
               ) : account ? (
@@ -760,22 +776,23 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                     iconColorHex={account.mapleIcon?.colorHex}
                     iconAssetPath={account.mapleIcon?.iconAssetPath}
                     source={account.mapleIcon?.source}
-                    sizeClassName="h-4 w-4"
+                    sizeClassName="h-[22px] w-[22px]"
                   />
                   <span className="max-w-[96px] truncate whitespace-nowrap">
                     {displayUsername}
                   </span>
                   {account.equippedBadge && (
-                    <EquippedBadgeEmblem badge={account.equippedBadge} sizeClassName="h-3.5 w-3.5" />
+                    <EquippedBadgeEmblem badge={account.equippedBadge} sizeClassName="h-[18px] w-[18px]" />
                   )}
                 </>
               ) : (
-                <User className="h-4 w-4" aria-hidden="true" />
+                <User className="h-[18px] w-[18px]" aria-hidden="true" />
               )}
             </button>
 
             {desktopProfileOpen && (
               <ProfileMenuPopover
+                anchorRef={desktopProfileRef}
                 placement="down"
                 onClose={() => setDesktopProfileOpen(false)}
               />
@@ -784,23 +801,23 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
         </div>
 
         {/* Mobile & Tablet Controls (< lg only) */}
-        <div className="flex items-center gap-1.5 lg:hidden">
+        <div className="flex items-center gap-0.5 lg:hidden">
           <button
             type="button"
             onClick={toggleAnnouncement}
             aria-expanded={announcementOpen}
             aria-label="Open announcements"
-            className={`relative inline-flex h-8 w-8 items-center justify-center border ${
-              isScrolled
-                ? 'rounded-full border-white/65 bg-white/50 text-slate-700 dark:border-white/15 dark:bg-white/[0.08] dark:text-[#D2CCC6]'
-                : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-700 dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6]'
-            }`}
+            className="group relative inline-flex h-9 w-9 items-center justify-center rounded-full bg-transparent text-slate-700 transition-colors hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white"
           >
-            <Bell className="h-4 w-4" />
+            <Bell
+              className={`maple-bell-icon h-[18px] w-[18px] ${
+                hasAnyActiveAnnouncement && !hasReadAnnouncement ? 'maple-bell-unread' : ''
+              }`}
+            />
             {hasAnyActiveAnnouncement && !hasReadAnnouncement && (
               <span
                 aria-hidden="true"
-                className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#19191D]"
+                className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[#FFF8F4] dark:ring-[#0D0D0F]"
               />
             )}
           </button>
@@ -809,13 +826,9 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
             type="button"
             onClick={onToggleTheme}
             aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            className={`inline-flex h-8 w-8 items-center justify-center border ${
-              isScrolled
-                ? 'rounded-full border-white/65 bg-white/50 text-slate-700 dark:border-white/15 dark:bg-white/[0.08] dark:text-[#D2CCC6]'
-                : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-700 dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6]'
-            }`}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-transparent text-slate-700 transition-colors hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white"
           >
-            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {isDark ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
           </button>
 
           <div ref={mobileTopProfileRef} className="relative">
@@ -829,17 +842,17 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               aria-expanded={mobileTopProfileOpen}
               aria-haspopup="menu"
               aria-label={account ? `Account menu (${displayUsername})` : 'Open account menu'}
-              className={`relative inline-flex h-8 items-center justify-center gap-1.5 overflow-hidden border px-2 text-xs font-semibold ${
-                isScrolled
-                  ? 'rounded-full border-white/65 bg-white/55 text-slate-900 dark:border-white/16 dark:bg-white/[0.08] dark:text-white'
-                  : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-800 dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6]'
+              className={`relative inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-transparent px-2 text-xs font-semibold transition-colors ${
+                mobileTopProfileOpen
+                  ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-white/[0.12] dark:text-white'
+                  : 'text-slate-800 hover:bg-[#E25303]/[0.09] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white'
               }`}
             >
               {account ? (
                 <>
                   <AccountAvatar
                     account={account}
-                    sizeClassName="h-5 w-5"
+                    sizeClassName="h-6 w-6"
                     roundedClassName="rounded-full"
                     textSizeClassName="text-[10px]"
                   />
@@ -849,16 +862,17 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                     iconColorHex={account.mapleIcon?.colorHex}
                     iconAssetPath={account.mapleIcon?.iconAssetPath}
                     source={account.mapleIcon?.source}
-                    sizeClassName="h-4 w-4"
+                    sizeClassName="h-5 w-5"
                   />
                 </>
               ) : (
-                <User className="h-4 w-4" />
+                <User className="h-[18px] w-[18px]" />
               )}
             </button>
 
             {mobileTopProfileOpen && (
               <ProfileMenuPopover
+                anchorRef={mobileTopProfileRef}
                 placement="down"
                 onClose={() => setMobileTopProfileOpen(false)}
               />
@@ -874,13 +888,9 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               setMobileTopProfileOpen(false);
               setMobileOpen((prev) => !prev);
             }}
-            className={`inline-flex h-8 w-8 items-center justify-center border ${
-              isScrolled
-                ? 'rounded-full border-white/65 bg-white/50 text-slate-700 hover:text-slate-950 dark:border-white/15 dark:bg-white/[0.08] dark:text-[#D2CCC6] dark:hover:text-white'
-                : 'rounded-lg border-slate-900/10 bg-white/85 text-slate-700 hover:text-slate-950 dark:border-[#302A27] dark:bg-[#19191D]/95 dark:text-[#D2CCC6] dark:hover:text-white'
-            }`}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-transparent text-slate-700 transition-colors hover:bg-[#E25303]/[0.09] hover:text-slate-950 dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white"
           >
-            {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            {mobileOpen ? <X className="h-[18px] w-[18px]" /> : <Menu className="h-[18px] w-[18px]" />}
           </button>
         </div>
 
@@ -1005,7 +1015,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
       {mobileOpen && (
         <div
           className={`fixed inset-x-0 top-0 z-[60] flex max-h-[100dvh] flex-col overflow-y-auto bg-[#FFF8F4] px-4 pt-3 pb-5 shadow-2xl lg:hidden dark:bg-[#0D0D0F] ${
-            isScrolled ? 'rounded-b-3xl border-b border-slate-900/10 dark:border-white/10' : 'border-b border-[#E25303]/15 dark:border-white/10'
+            isScrolled ? 'rounded-b-3xl border-b border-slate-900/10 dark:border-[#302A27]' : 'border-b border-[#E25303]/15 dark:border-[#302A27]'
           }`}
         >
           {/* Drawer top bar: Maple wordmark + Shards balance pill + Bell + Theme + Close */}
@@ -1040,13 +1050,17 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                 type="button"
                 onClick={toggleAnnouncement}
                 aria-label="Open announcements"
-                className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white text-slate-700 dark:border-white/14 dark:bg-[#19191D] dark:text-[#D2CCC6]"
+                className="group relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-transparent text-slate-700 transition-colors hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white"
               >
-                <Bell className="h-4 w-4" />
+                <Bell
+                  className={`maple-bell-icon h-[18px] w-[18px] ${
+                    hasAnyActiveAnnouncement && !hasReadAnnouncement ? 'maple-bell-unread' : ''
+                  }`}
+                />
                 {hasAnyActiveAnnouncement && !hasReadAnnouncement && (
                   <span
                     aria-hidden="true"
-                    className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#19191D]"
+                    className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[#FFF8F4] dark:ring-[#141416]"
                   />
                 )}
               </button>
@@ -1055,18 +1069,18 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                 type="button"
                 onClick={onToggleTheme}
                 aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white text-slate-700 dark:border-white/14 dark:bg-[#19191D] dark:text-[#D2CCC6]"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-transparent text-slate-700 transition-colors hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white"
               >
-                {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                {isDark ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
               </button>
 
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}
                 aria-label="Close navigation menu"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white text-slate-700 dark:border-white/14 dark:bg-[#19191D] dark:text-[#D2CCC6]"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-transparent text-slate-700 transition-colors hover:bg-[#E25303]/[0.09] hover:text-slate-950 dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white"
               >
-                <X className="h-4 w-4" />
+                <X className="h-[18px] w-[18px]" />
               </button>
             </div>
           </div>
@@ -1176,14 +1190,14 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                 className={mobileNavRowClass(route.page === 'dashboard' || route.page === 'staff')}
               >
                 <LayoutGrid
-                  className="h-[18px] w-[18px] shrink-0 text-[#C8530E] dark:text-[#F09A5A]"
+                  className="h-[18px] w-[18px] shrink-0 text-[#E25303] dark:text-[#F09A5A]"
                   aria-hidden="true"
                 />
                 <span>Dashboard</span>
                 {pendingTradeCount > 0 && (
                   <span
                     aria-label={`${pendingTradeCount} pending incoming ${pendingTradeCount === 1 ? 'trade' : 'trades'}`}
-                    className="ml-auto h-2.5 w-2.5 rounded-full bg-[#FF6200]"
+                    className="ml-auto h-2.5 w-2.5 rounded-full bg-[#E25303] dark:bg-[#E47735]"
                   />
                 )}
               </button>
@@ -1208,6 +1222,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
           <div ref={mobileDrawerProfileRef} className="relative mt-6">
             {mobileDrawerProfileOpen && (
               <ProfileMenuPopover
+                anchorRef={mobileDrawerProfileRef}
                 placement="up"
                 onClose={() => {
                   setMobileDrawerProfileOpen(false);
@@ -1216,7 +1231,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               />
             )}
 
-            <div className="flex w-full items-center justify-between gap-2 rounded-2xl bg-[#FF6200] px-3 py-2.5 text-white shadow-[0_8px_24px_rgba(226,83,3,0.32)] dark:bg-[#C65A24]">
+            <div className="flex w-full items-center justify-between gap-2 rounded-2xl bg-[#E25303] px-3 py-2.5 text-white shadow-[0_8px_24px_rgba(226,83,3,0.32)] dark:bg-[#C65A24]">
               <button
                 type="button"
                 onClick={() => {
@@ -1240,7 +1255,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                       iconColorHex={account.mapleIcon?.colorHex}
                       iconAssetPath={account.mapleIcon?.iconAssetPath}
                       source={account.mapleIcon?.source}
-                      sizeClassName="h-4 w-4"
+                      sizeClassName="h-[22px] w-[22px]"
                     />
                   </>
                 ) : (
@@ -1250,7 +1265,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                   {displayUsername ?? 'Sign in with Microsoft'}
                 </span>
                 {account?.equippedBadge && (
-                  <EquippedBadgeEmblem badge={account.equippedBadge} sizeClassName="h-4 w-4 shrink-0" />
+                  <EquippedBadgeEmblem badge={account.equippedBadge} sizeClassName="h-5 w-5 shrink-0" />
                 )}
               </button>
 

@@ -83,9 +83,9 @@ export function ListingsTab({onGoToInventory}: ListingsTabProps) {
       {loading ? (
         <div className="h-44 animate-pulse rounded-2xl bg-slate-100 dark:bg-white/[0.06]" />
       ) : listings.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/60 px-6 py-14 text-center dark:border-white/[0.14] dark:bg-[#19191D]/60">
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#E25303]/22 bg-white/60 px-6 py-14 text-center dark:border-[#302A27] dark:bg-[#19191D]/60">
           <Tag className="h-9 w-9 text-slate-400" aria-hidden="true" />
-          <h3 className="mt-3 font-display text-base font-bold text-slate-900 dark:text-white">
+          <h3 className="mt-3 font-display text-base font-bold text-slate-900 dark:text-[#F5F3F1]">
             No listings yet
           </h3>
           <p className="mt-1 max-w-sm text-xs text-slate-500 dark:text-[#A5A09B]">
@@ -97,10 +97,10 @@ export function ListingsTab({onGoToInventory}: ListingsTabProps) {
           {listings.map((listing) => (
             <div
               key={listing.id}
-              className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-900/[0.08] bg-white p-4 shadow-xs dark:border-white/[0.1] dark:bg-[#19191D]"
+              className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E25303]/14 bg-white p-4 shadow-xs dark:border-[#302A27] dark:bg-[#19191D]"
             >
               <div className="flex min-w-0 items-center gap-3.5">
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#FFF5EE] to-[#FFE7D8] p-2 dark:from-[#241C18] dark:to-[#17171A]">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#FFF5EE] to-[#FFE7D8] p-2 dark:from-[#202024] dark:to-[#141416]">
                   {listing.textureUrl ? (
                     <img
                       src={listing.textureUrl}
@@ -123,7 +123,7 @@ export function ListingsTab({onGoToInventory}: ListingsTabProps) {
               </div>
 
               <div className="flex items-center gap-3">
-                <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF3EC] px-3 py-1.5 text-sm font-bold text-[#C8530E] tabular-nums dark:bg-[#E25303]/20 dark:text-[#F09A5A]">
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF3EC] px-3 py-1.5 text-sm font-bold text-[#E25303] tabular-nums dark:bg-[#E25303]/18 dark:text-[#F09A5A]">
                   <MapleShardIcon className="h-4 w-4" />
                   <span>{listing.priceShards.toLocaleString()}</span>
                 </span>
@@ -133,7 +133,7 @@ export function ListingsTab({onGoToInventory}: ListingsTabProps) {
                     listing.status === 'active'
                       ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
                       : listing.status === 'sold'
-                        ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300'
+                        ? 'bg-[#FFF3EC] text-[#E25303] dark:bg-[#E25303]/20 dark:text-[#F09A5A]'
                         : 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-[#A5A09B]'
                   }`}
                 >

@@ -2224,14 +2224,14 @@ export function StaffPage() {
                                   iconColorHex={pl.mapleIcon?.colorHex}
                                   roleTitle={pl.primaryRole?.name}
                                   showRoleLabel
-                                  sizeClassName="h-4 w-4"
+                                  sizeClassName="h-[22px] w-[22px]"
                                 />
                                 <span>{pl.minecraftUsername ?? pl.handle}</span>
                                 {(pl.maplePlus || pl.maplePlusActive) && <MaplePlusGoldTag />}
                                 {pl.equippedBadge && (
                                   <EquippedBadgeEmblem
                                     badge={pl.equippedBadge}
-                                    sizeClassName="h-3.5 w-3.5"
+                                    sizeClassName="h-[18px] w-[18px]"
                                   />
                                 )}
                               </p>
@@ -2279,7 +2279,7 @@ export function StaffPage() {
                                 iconColorHex={selectedPlayer.mapleIcon?.colorHex}
                                 roleTitle={selectedPlayer.primaryRole?.name}
                                 showRoleLabel
-                                sizeClassName="h-5 w-5"
+                                sizeClassName="h-6 w-6"
                               />
                               <span>
                                 {selectedPlayer.minecraftUsername ?? selectedPlayer.handle}
@@ -2290,7 +2290,7 @@ export function StaffPage() {
                               {selectedPlayer.equippedBadge && (
                                 <EquippedBadgeEmblem
                                   badge={selectedPlayer.equippedBadge}
-                                  sizeClassName="h-4 w-4"
+                                  sizeClassName="h-5 w-5"
                                   showNamePill
                                 />
                               )}

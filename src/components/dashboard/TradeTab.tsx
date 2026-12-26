@@ -205,8 +205,8 @@ export function TradeTab({
         key={trade.id}
         className={`rounded-2xl border bg-white p-4 shadow-xs dark:bg-[#19191D] ${
           trade.status === 'pending' && trade.direction === 'incoming'
-            ? 'border-[#FF6200]/35 dark:border-[#F09A5A]/40'
-            : 'border-slate-900/[0.08] dark:border-white/[0.1]'
+            ? 'border-[#E25303]/38 dark:border-[#E47735]/45'
+            : 'border-[#E25303]/14 dark:border-[#302A27]'
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -242,7 +242,7 @@ export function TradeTab({
                 type="button"
                 disabled={busyId === trade.id}
                 onClick={() => handleTradeAction(trade.id, 'reject')}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60 dark:border-white/[0.12] dark:text-[#D2CCC6] dark:hover:bg-white/10"
+                className="inline-flex items-center gap-1 rounded-xl border border-[#E25303]/16 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-[#FFF8F4] disabled:opacity-60 dark:border-[#302A27] dark:text-[#D2CCC6] dark:hover:bg-white/10"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Decline</span>
@@ -263,7 +263,7 @@ export function TradeTab({
         </div>
 
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="rounded-xl bg-slate-50 p-3 dark:bg-white/[0.04]">
+          <div className="rounded-xl bg-[#FFF8F4]/70 p-3 dark:bg-[#141416]">
             <p className="text-[11px] font-bold tracking-wide text-slate-500 uppercase dark:text-[#A5A09B]">
               You give
             </p>
@@ -274,13 +274,13 @@ export function TradeTab({
                 {youGiveCosmetics.map((c) => (
                   <span
                     key={c.cosmeticId}
-                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-800 dark:border-white/[0.1] dark:bg-[#121215] dark:text-[#E8E4DF]"
+                    className="rounded-lg border border-[#E25303]/14 bg-white px-2 py-1 text-xs font-medium text-slate-800 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1]"
                   >
                     {c.cosmeticName}
                   </span>
                 ))}
                 {youGiveShards > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-[#FFF3EC] px-2 py-1 text-xs font-semibold text-[#C8530E] dark:bg-[#E25303]/20 dark:text-[#F09A5A]">
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-[#FFF3EC] px-2 py-1 text-xs font-semibold text-[#E25303] dark:bg-[#E25303]/18 dark:text-[#F09A5A]">
                     <MapleShardIcon className="h-3.5 w-3.5" />
                     <span>{youGiveShards.toLocaleString()} Shards</span>
                   </span>
@@ -289,8 +289,8 @@ export function TradeTab({
             )}
           </div>
 
-          <div className="rounded-xl bg-[#FFF8F4] p-3 dark:bg-[#221915]">
-            <p className="text-[11px] font-bold tracking-wide text-[#C8530E] uppercase dark:text-[#F09A5A]">
+          <div className="rounded-xl bg-[#FFF3EC] p-3 dark:bg-[#202024]">
+            <p className="text-[11px] font-bold tracking-wide text-[#E25303] uppercase dark:text-[#F09A5A]">
               You receive
             </p>
             {youGetCosmetics.length === 0 && youGetShards === 0 ? (
@@ -300,13 +300,13 @@ export function TradeTab({
                 {youGetCosmetics.map((c) => (
                   <span
                     key={c.cosmeticId}
-                    className="rounded-lg border border-[#E25303]/20 bg-white px-2 py-1 text-xs font-medium text-slate-900 dark:border-white/[0.1] dark:bg-[#19191D] dark:text-white"
+                    className="rounded-lg border border-[#E25303]/20 bg-white px-2 py-1 text-xs font-medium text-slate-900 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1]"
                   >
                     {c.cosmeticName}
                   </span>
                 ))}
                 {youGetShards > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-[#C8530E] dark:bg-[#19191D] dark:text-[#F09A5A]">
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-xs font-semibold text-[#E25303] dark:bg-[#19191D] dark:text-[#F09A5A]">
                     <MapleShardIcon className="h-3.5 w-3.5" />
                     <span>{youGetShards.toLocaleString()} Shards</span>
                   </span>
@@ -373,7 +373,7 @@ export function TradeTab({
               Trade with Friend
             </label>
             {friends.length === 0 && !targetUuid ? (
-              <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500 dark:bg-white/[0.04] dark:text-[#A5A09B]">
+              <p className="rounded-xl bg-[#FFF8F4] px-3 py-2 text-xs text-slate-500 dark:bg-[#202024] dark:text-[#A5A09B]">
                 Add a friend in the Friends tab first to send a quick trade.
               </p>
             ) : (
@@ -391,8 +391,8 @@ export function TradeTab({
                       }}
                       className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
                         active
-                          ? 'border-[#E25303] bg-[#FFF3EC] text-[#C8530E] dark:border-[#F09A5A] dark:bg-[#E25303]/20 dark:text-[#F09A5A]'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-[#D2CCC6]'
+                          ? 'border-[#E25303] bg-[#FFF3EC] text-[#E25303] dark:border-[#F09A5A] dark:bg-[#E25303]/20 dark:text-[#F09A5A]'
+                          : 'border-[#E25303]/16 bg-[#FFF8F4] text-slate-700 hover:border-[#E25303]/40 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6]'
                       }`}
                     >
                       <img
@@ -405,7 +405,7 @@ export function TradeTab({
                   );
                 })}
                 {targetUuid && !friends.some((f) => f.player.minecraftUuid === targetUuid) && (
-                  <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#E25303] bg-[#FFF3EC] px-3 py-1.5 text-xs font-semibold text-[#C8530E] dark:bg-[#E25303]/20 dark:text-[#F09A5A]">
+                  <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#E25303] bg-[#FFF3EC] px-3 py-1.5 text-xs font-semibold text-[#E25303] dark:bg-[#E25303]/20 dark:text-[#F09A5A]">
                     <span>{targetUsername || 'Selected player'}</span>
                   </span>
                 )}
@@ -415,8 +415,8 @@ export function TradeTab({
 
           <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
             {/* You Offer */}
-            <div className="rounded-xl border border-slate-200 p-3.5 dark:border-white/[0.1]">
-              <p className="text-xs font-bold text-slate-900 dark:text-white">You offer</p>
+            <div className="rounded-xl border border-[#E25303]/14 p-3.5 dark:border-[#302A27]">
+              <p className="text-xs font-bold text-slate-900 dark:text-[#F5F3F1]">You offer</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {myInventory.length === 0 ? (
                   <p className="text-xs text-slate-400">No unlisted cosmetics available.</p>
@@ -430,8 +430,8 @@ export function TradeTab({
                         onClick={() => toggleId(offeredIds, item.cosmeticId, setOfferedIds)}
                         className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
                           selected
-                            ? 'border-[#E25303] bg-[#E25303] text-white'
-                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-[#E25303]/45 dark:border-white/[0.12] dark:bg-white/[0.04] dark:text-[#D2CCC6]'
+                            ? 'border-[#E25303] bg-[#E25303] text-white dark:border-[#C65A24] dark:bg-[#C65A24]'
+                            : 'border-[#E25303]/16 bg-[#FFF8F4] text-slate-700 hover:border-[#E25303]/45 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6]'
                         }`}
                       >
                         {item.cosmeticName}{' '}
@@ -452,14 +452,14 @@ export function TradeTab({
                   value={offeredShards}
                   onChange={(e) => setOfferedShards(e.target.value)}
                   placeholder="0"
-                  className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 focus:border-[#E25303] focus:outline-none dark:border-white/[0.12] dark:bg-[#121215] dark:text-white"
+                  className="h-9 w-full rounded-lg border border-[#E25303]/16 bg-[#FFF8F4] px-3 text-xs font-semibold text-slate-900 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
                 />
               </div>
             </div>
 
             {/* You Request */}
-            <div className="rounded-xl border border-slate-200 p-3.5 dark:border-white/[0.1]">
-              <p className="text-xs font-bold text-slate-900 dark:text-white">
+            <div className="rounded-xl border border-[#E25303]/14 p-3.5 dark:border-[#302A27]">
+              <p className="text-xs font-bold text-slate-900 dark:text-[#F5F3F1]">
                 You request {targetUsername ? `from ${targetUsername}` : ''}
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -479,8 +479,8 @@ export function TradeTab({
                         onClick={() => toggleId(requestedIds, item.cosmeticId, setRequestedIds)}
                         className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
                           selected
-                            ? 'border-[#E25303] bg-[#E25303] text-white'
-                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-[#E25303]/45 dark:border-white/[0.12] dark:bg-white/[0.04] dark:text-[#D2CCC6]'
+                            ? 'border-[#E25303] bg-[#E25303] text-white dark:border-[#C65A24] dark:bg-[#C65A24]'
+                            : 'border-[#E25303]/16 bg-[#FFF8F4] text-slate-700 hover:border-[#E25303]/45 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6]'
                         }`}
                       >
                         {item.cosmeticName}{' '}
@@ -501,7 +501,7 @@ export function TradeTab({
                   value={requestedShards}
                   onChange={(e) => setRequestedShards(e.target.value)}
                   placeholder="0"
-                  className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-900 focus:border-[#E25303] focus:outline-none dark:border-white/[0.12] dark:bg-[#121215] dark:text-white"
+                  className="h-9 w-full rounded-lg border border-[#E25303]/16 bg-[#FFF8F4] px-3 text-xs font-semibold text-slate-900 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
                 />
               </div>
             </div>
@@ -514,12 +514,12 @@ export function TradeTab({
               onChange={(e) => setNote(e.target.value)}
               maxLength={200}
               placeholder="Optional note (e.g. Want to swap capes?)"
-              className="h-10 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 focus:border-[#E25303] focus:outline-none dark:border-white/[0.12] dark:bg-[#121215] dark:text-white"
+              className="h-10 flex-1 rounded-xl border border-[#E25303]/16 bg-[#FFF8F4] px-3 text-xs text-slate-900 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
             />
             <button
               type="submit"
               disabled={submitting || !targetUuid}
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#E25303] px-5 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] disabled:opacity-50"
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#E25303] px-5 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] disabled:opacity-50 dark:bg-[#C65A24] dark:hover:bg-[#E47735]"
             >
               <span>{submitting ? 'Sending...' : 'Send Trade Offer'}</span>
             </button>
@@ -538,14 +538,14 @@ export function TradeTab({
       ) : (
         <div className="flex flex-col gap-5">
           <div>
-            <h3 className="mb-2.5 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+            <h3 className="mb-2.5 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-[#F5F3F1]">
               <span>Incoming Offers ({incoming.length})</span>
               {incoming.length > 0 && (
-                <span className="h-2.5 w-2.5 rounded-full bg-[#FF6200]" aria-hidden="true" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#E25303] dark:bg-[#E47735]" aria-hidden="true" />
               )}
             </h3>
             {incoming.length === 0 ? (
-              <p className="rounded-2xl border border-dashed border-slate-200 p-5 text-center text-xs text-slate-500 dark:border-white/[0.12] dark:text-[#A5A09B]">
+              <p className="rounded-2xl border border-dashed border-[#E25303]/20 p-5 text-center text-xs text-slate-500 dark:border-[#302A27] dark:text-[#A5A09B]">
                 No incoming trade offers right now.
               </p>
             ) : (
@@ -554,11 +554,11 @@ export function TradeTab({
           </div>
 
           <div>
-            <h3 className="mb-2.5 text-sm font-bold text-slate-900 dark:text-white">
+            <h3 className="mb-2.5 text-sm font-bold text-slate-900 dark:text-[#F5F3F1]">
               Sent Offers ({outgoing.length})
             </h3>
             {outgoing.length === 0 ? (
-              <p className="rounded-2xl border border-dashed border-slate-200 p-5 text-center text-xs text-slate-500 dark:border-white/[0.12] dark:text-[#A5A09B]">
+              <p className="rounded-2xl border border-dashed border-[#E25303]/20 p-5 text-center text-xs text-slate-500 dark:border-[#302A27] dark:text-[#A5A09B]">
                 No pending outgoing trades.
               </p>
             ) : (

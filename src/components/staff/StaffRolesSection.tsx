@@ -251,7 +251,7 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
                 iconColorHex={r.iconColorHex}
                 source={r.id === 'player' ? 'default' : 'primary_role'}
                 roleTitle={r.name}
-                sizeClassName="h-4 w-4"
+                sizeClassName="h-5 w-5"
               />
               <span className="font-semibold text-slate-900 dark:text-white">{r.name}</span>
               <span className="font-mono text-[10px] text-slate-500 dark:text-[#A5A09B]">
@@ -326,7 +326,7 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
                           isMaplePlus={p.maplePlusActive}
                           roleTitle={p.primaryRole.name}
                           showRoleLabel
-                          sizeClassName="h-4 w-4"
+                          sizeClassName="h-5 w-5"
                         />
                         <span className="truncate font-bold text-slate-950 dark:text-white">
                           {p.minecraftUsername ?? 'Unresolved IGN'}
@@ -464,7 +464,7 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
                               source="primary_role"
                               iconColorHex={sr.iconColorHex}
                               roleTitle={sr.name}
-                              sizeClassName="h-4 w-4"
+                              sizeClassName="h-5 w-5"
                             />
                             <span className="font-bold text-slate-950 dark:text-white">
                               {sr.name}

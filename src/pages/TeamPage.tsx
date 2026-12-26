@@ -88,7 +88,7 @@ function MemberCard({
         <MapleAccountIcon
           primaryRoleId={roleIconKey}
           iconAssetPath={roleIconAssetPath}
-          sizeClassName="h-5 w-5 shrink-0"
+          sizeClassName="h-6 w-6 shrink-0"
         />
       </div>
 
@@ -221,7 +221,7 @@ export function TeamPage() {
                   <MapleAccountIcon
                     primaryRoleId={department.iconRoleKey}
                     iconAssetPath={department.iconAssetPath}
-                    sizeClassName="h-7 w-7 shrink-0"
+                    sizeClassName="h-8 w-8 shrink-0"
                   />
                   <h2 className="font-display text-xl font-extrabold tracking-tight text-slate-950 dark:text-white">
                     {department.label}
@@ -279,7 +279,7 @@ export function TeamPage() {
                       <MapleAccountIcon
                         primaryRoleId={department.iconRoleKey}
                         iconAssetPath={department.iconAssetPath}
-                        sizeClassName="h-5 w-5 shrink-0"
+                        sizeClassName="h-6 w-6 shrink-0"
                       />
                       <span className="truncate">{department.label}</span>
                     </span>

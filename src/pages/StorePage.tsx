@@ -1904,7 +1904,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               eventName: badge.eventName,
                               associatedPartnerName: badge.associatedPartnerName,
                             }}
-                            sizeClassName="h-6 w-6"
+                            sizeClassName="h-7 w-7"
                           />
                           <span>{badge.name}</span>
                         </span>

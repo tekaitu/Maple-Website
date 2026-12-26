@@ -973,7 +973,7 @@ export function DiscordRolesPanel({
                                   iconAssetPath={mappedIdentity.iconAssetPath}
                                   iconColorHex={mappedIdentity.iconColorHex}
                                   source={mappedIdentity.id === 'player' ? 'default' : 'primary_role'}
-                                  sizeClassName="h-3.5 w-3.5"
+                                  sizeClassName="h-5 w-5"
                                 />
                                 <span>{mappedIdentity.name}</span>
                               </span>

@@ -1515,7 +1515,7 @@ export function AccountPage() {
                   iconColorHex={account.mapleIcon?.colorHex}
                   iconAssetPath={account.mapleIcon?.iconAssetPath}
                   source={account.mapleIcon?.source}
-                  sizeClassName="h-6 w-6"
+                  sizeClassName="h-7 w-7"
                 />
                 <h1 className="font-display text-xl font-extrabold text-slate-950 dark:text-white">
                   {account.linkedMinecraft
@@ -1526,7 +1526,7 @@ export function AccountPage() {
                 {account.equippedBadge && (
                   <EquippedBadgeEmblem
                     badge={account.equippedBadge}
-                    sizeClassName="h-5 w-5"
+                    sizeClassName="h-6 w-6"
                   />
                 )}
                 {account.linkedMinecraft && (
@@ -1734,14 +1734,14 @@ export function AccountPage() {
                 <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-900/10 bg-slate-50 dark:border-white/12 dark:bg-[#141416]">
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-slate-900/10 bg-slate-50 dark:border-white/12 dark:bg-[#141416]">
                         <MapleAccountIcon
                           isMaplePlus={Boolean(account.maplePlus || account.maplePlusActive)}
                           primaryRoleId={account.primaryRole?.id}
                           iconColorHex={account.mapleIcon?.colorHex}
                           iconAssetPath={account.mapleIcon?.iconAssetPath}
                           source={account.mapleIcon?.source}
-                          sizeClassName="h-7 w-7"
+                          sizeClassName="h-8 w-8"
                         />
                       </div>
                       <div>

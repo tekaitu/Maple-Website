@@ -8,6 +8,7 @@ import {
 } from '../../lib/surface';
 import {AccountAvatar} from '../AccountAvatar';
 import {MapleLogo} from '../CirrusLogo';
+import {MapleAccountIcon} from '../MaplePlusBadge';
 import {ProfileMenuPopover} from '../ProfileMenuPopover';
 
 interface SupportHeaderProps {
@@ -42,6 +43,8 @@ export function SupportHeader({isDark, onToggleTheme}: SupportHeaderProps) {
       if (event.key === 'Escape') setProfileOpen(false);
     };
     const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.('[data-maple-popover="true"]')) return;
       if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
         setProfileOpen(false);
       }
@@ -116,14 +119,14 @@ export function SupportHeader({isDark, onToggleTheme}: SupportHeaderProps) {
           ))}
         </nav>
 
-        <div className="hidden items-center gap-2 md:flex">
+        <div className="hidden items-center gap-1 md:flex">
           <button
             type="button"
             onClick={onToggleTheme}
             aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white/80 text-slate-700 transition-colors hover:text-[#E25303] dark:border-white/12 dark:bg-[#19191D] dark:text-[#D2CCC6] dark:hover:text-white"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-transparent text-slate-700 transition-colors hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white"
           >
-            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {isDark ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
           </button>
 
           {account ? (
@@ -134,18 +137,34 @@ export function SupportHeader({isDark, onToggleTheme}: SupportHeaderProps) {
                 aria-expanded={profileOpen}
                 aria-haspopup="menu"
                 aria-label={`Account menu (${displayName})`}
-                className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-900/10 bg-white/90 px-3 text-xs font-semibold text-slate-900 transition-colors hover:border-[#E25303]/45 hover:text-[#E25303] dark:border-white/12 dark:bg-[#19191D] dark:text-white dark:hover:border-[#F09A5A]/50"
+                className={`inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-transparent px-2.5 text-xs font-semibold transition-colors ${
+                  profileOpen
+                    ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-white/[0.12] dark:text-white'
+                    : 'text-slate-900 hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-white dark:hover:bg-white/[0.09]'
+                }`}
               >
                 <AccountAvatar
                   account={account}
-                  sizeClassName="h-5 w-5"
+                  sizeClassName="h-6 w-6"
                   roundedClassName="rounded-md"
                   textSizeClassName="text-[10px]"
+                />
+                <MapleAccountIcon
+                  isMaplePlus={Boolean(account.maplePlus || account.maplePlusActive)}
+                  primaryRoleId={account.primaryRole?.id}
+                  iconColorHex={account.mapleIcon?.colorHex}
+                  iconAssetPath={account.mapleIcon?.iconAssetPath}
+                  source={account.mapleIcon?.source}
+                  sizeClassName="h-[22px] w-[22px]"
                 />
                 <span className="max-w-[110px] truncate">{displayName}</span>
               </button>
               {profileOpen && (
-                <ProfileMenuPopover placement="down" onClose={() => setProfileOpen(false)} />
+                <ProfileMenuPopover
+                  anchorRef={profileRef}
+                  placement="down"
+                  onClose={() => setProfileOpen(false)}
+                />
               )}
             </div>
           ) : (
@@ -159,23 +178,23 @@ export function SupportHeader({isDark, onToggleTheme}: SupportHeaderProps) {
           )}
         </div>
 
-        <div className="flex items-center gap-2 md:hidden">
+        <div className="flex items-center gap-1 md:hidden">
           <button
             type="button"
             onClick={onToggleTheme}
             aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white/80 text-slate-700 dark:border-white/12 dark:bg-[#19191D] dark:text-[#D2CCC6]"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-transparent text-slate-700 transition-colors hover:bg-[#E25303]/[0.09] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09]"
           >
-            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {isDark ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
           </button>
           <button
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
             aria-label="Toggle support menu"
             aria-expanded={mobileOpen}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white/80 text-slate-700 dark:border-white/12 dark:bg-[#19191D] dark:text-[#D2CCC6]"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-transparent text-slate-700 transition-colors hover:bg-[#E25303]/[0.09] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09]"
           >
-            {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            {mobileOpen ? <X className="h-[18px] w-[18px]" /> : <Menu className="h-[18px] w-[18px]" />}
           </button>
         </div>
       </div>

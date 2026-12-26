@@ -564,7 +564,7 @@ export function LauncherHandoffPage() {
                               iconColorHex={account.mapleIcon?.colorHex}
                               iconAssetPath={account.mapleIcon?.iconAssetPath}
                               source={account.mapleIcon?.source}
-                              sizeClassName="h-4 w-4"
+                              sizeClassName="h-[22px] w-[22px]"
                             />
                             <p className="truncate text-sm font-bold text-slate-950 dark:text-white">
                               @{account.handle}
@@ -573,7 +573,7 @@ export function LauncherHandoffPage() {
                             {account.equippedBadge && (
                               <EquippedBadgeEmblem
                                 badge={account.equippedBadge}
-                                sizeClassName="h-4 w-4"
+                                sizeClassName="h-5 w-5"
                               />
                             )}
                           </div>
@@ -608,7 +608,7 @@ export function LauncherHandoffPage() {
                                 iconColorHex={account.mapleIcon?.colorHex}
                                 iconAssetPath={account.mapleIcon?.iconAssetPath}
                                 source={account.mapleIcon?.source}
-                                sizeClassName="h-4 w-4"
+                                sizeClassName="h-[22px] w-[22px]"
                               />
                               <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
                                 {account.linkedMinecraft.currentUsername}
@@ -617,7 +617,7 @@ export function LauncherHandoffPage() {
                               {account.equippedBadge && (
                                 <EquippedBadgeEmblem
                                   badge={account.equippedBadge}
-                                  sizeClassName="h-3.5 w-3.5"
+                                  sizeClassName="h-5 w-5"
                                 />
                               )}
                             </div>

@@ -120,26 +120,26 @@ export function ShardsModal() {
         }
       }}
     >
-      <div className="relative flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#F5DDD0] bg-[#FFF8F4] text-slate-900 shadow-2xl dark:border-[#4A1C08] dark:bg-[#202024] dark:text-white">
+      <div className="relative flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#E25303]/16 bg-[#FFF8F4] text-slate-900 shadow-2xl dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1]">
         {/* Header */}
-        <div className="flex items-center justify-between gap-4 border-b border-[#F5DDD0] bg-gradient-to-r from-[#FFF0E5] via-[#FFF8F4] to-[#FEF3C7]/60 px-6 py-4 dark:border-[#4A1C08] dark:from-[#2C1005] dark:via-[#202024] dark:to-[#3A1905]">
+        <div className="flex items-center justify-between gap-4 border-b border-[#E25303]/14 bg-gradient-to-r from-[#FFF3EC] via-[#FFF8F4] to-[#FFFFFF] px-6 py-4 dark:border-[#302A27] dark:from-[#202024] dark:via-[#19191D] dark:to-[#19191D]">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#E25303]/25 bg-[#FFF3EC] shadow-xs dark:border-amber-400/30 dark:bg-amber-500/15">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#E25303]/22 bg-[#FFF3EC] shadow-xs dark:border-[#C65A24]/35 dark:bg-[#E25303]/16">
               <MapleShardIcon className="h-8 w-8" />
             </div>
             <div>
               <div className="flex flex-wrap items-baseline gap-2">
                 <h2
                   id="shards-modal-title"
-                  className="font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-white"
+                  className="font-display text-lg font-extrabold tracking-tight text-slate-950 dark:text-[#F5F3F1]"
                 >
                   Shards
                 </h2>
-                <span className="text-xs font-semibold text-[#E25303] dark:text-amber-300">
+                <span className="text-xs font-semibold text-[#E25303] dark:text-[#F09A5A]">
                   · {discountState.activePercent}% OFF Launch Rate
                 </span>
               </div>
-              <p className="mt-0.5 text-xs text-[#6B3E26] dark:text-[#D9B8A6]">
+              <p className="mt-0.5 text-xs text-slate-600 dark:text-[#A5A09B]">
                 Cosmetic store currency · Delivered automatically to your verified Minecraft UUID
               </p>
             </div>
@@ -149,7 +149,7 @@ export function ShardsModal() {
             type="button"
             onClick={closeShardsModal}
             aria-label="Close Shards window"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#EAD4C6] bg-white/80 text-[#6B3E26] transition-colors hover:bg-[#FFF0E5] dark:border-[#4A1C08] dark:bg-[#2C1005] dark:text-[#D9B8A6] dark:hover:bg-[#3B1708]"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E25303]/16 bg-white/85 text-slate-600 transition-colors hover:bg-[#FFF3EC] hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#202024] dark:text-[#A5A09B] dark:hover:bg-white/10 dark:hover:text-[#F5F3F1]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -158,32 +158,32 @@ export function ShardsModal() {
         {/* Scrollable Body */}
         <div className="overflow-y-auto p-6">
           {/* Wallet Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#EAD4C6] bg-white/85 px-4 py-3 dark:border-[#4A1C08] dark:bg-[#260E04]/90">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E25303]/16 bg-white px-4 py-3 dark:border-[#302A27] dark:bg-[#141416]">
             <div className="flex items-center gap-2.5">
               <Wallet
-                className="h-4 w-4 shrink-0 text-[#E25303] dark:text-amber-300"
+                className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]"
                 aria-hidden="true"
               />
               {account ? (
                 account.linkedMinecraft?.ownershipVerifiedViaMicrosoft ? (
-                  <p className="text-xs text-[#6B3E26] dark:text-[#D9B8A6]">
-                    <span className="font-semibold text-slate-900 dark:text-white">
+                  <p className="text-xs text-slate-600 dark:text-[#A5A09B]">
+                    <span className="font-semibold text-slate-900 dark:text-[#F5F3F1]">
                       {account.linkedMinecraft.currentUsername}
                     </span>
                     <span className="mx-1.5" aria-hidden="true">
                       ·
                     </span>
-                    <span className="font-mono font-extrabold tabular-nums text-[#E25303] dark:text-amber-300">
+                    <span className="font-mono font-extrabold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
                       {account.shardsBalance.toLocaleString()} Shards
                     </span>
                   </p>
                 ) : (
-                  <p className="text-xs text-[#6B3E26] dark:text-[#D9B8A6]">
+                  <p className="text-xs text-slate-600 dark:text-[#A5A09B]">
                     Connect Minecraft via Microsoft before purchasing.
                   </p>
                 )
               ) : (
-                <p className="text-xs text-[#6B3E26] dark:text-[#D9B8A6]">
+                <p className="text-xs text-slate-600 dark:text-[#A5A09B]">
                   Sign in to your Maple Account before purchasing a bundle.
                 </p>
               )}
@@ -204,7 +204,7 @@ export function ShardsModal() {
                   account ? '' : '?returnTo=/store',
                 );
               }}
-              className="inline-flex items-center gap-1 text-xs font-bold whitespace-nowrap text-[#E25303] transition-colors hover:text-[#C74602] dark:text-amber-300 dark:hover:text-amber-200"
+              className="inline-flex items-center gap-1 text-xs font-bold whitespace-nowrap text-[#E25303] transition-colors hover:text-[#C74602] dark:text-[#F09A5A] dark:hover:text-white"
             >
               <span>
                 {!account
@@ -271,8 +271,8 @@ export function ShardsModal() {
                   data-product-id={bundle.id}
                   className={`group flex h-full flex-col justify-between rounded-xl border p-4 transition-all ${
                     bundle.isFeatured
-                      ? 'border-amber-500/50 bg-gradient-to-br from-[#FFF4EB] via-[#FFF9F4] to-[#FEF3C7]/55 shadow-xs dark:border-amber-400/45 dark:from-[#361706] dark:via-[#260E04] dark:to-[#2D1505]'
-                      : 'border-[#EAD4C6] bg-white/90 hover:border-[#D99B72] dark:border-[#4A1C08] dark:bg-[#260E04]/85 dark:hover:border-[#7B3516]'
+                      ? 'border-[#E25303]/45 bg-[#FFF3EC] shadow-xs dark:border-[#E47735]/45 dark:bg-[#202024]'
+                      : 'border-[#E25303]/14 bg-white hover:border-[#E25303]/35 dark:border-[#302A27] dark:bg-[#141416] dark:hover:border-[#C65A24]/50'
                   }`}
                 >
                   <div>
@@ -283,10 +283,10 @@ export function ShardsModal() {
                       className="mb-3"
                     />
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-900 dark:text-white">
+                      <span className="text-xs font-bold text-slate-900 dark:text-[#F5F3F1]">
                         {bundle.name}
                       </span>
-                      <span className="font-mono text-[11px] font-bold tabular-nums text-[#E25303] dark:text-amber-300">
+                      <span className="font-mono text-[11px] font-bold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
                         {bundle.isFeatured
                           ? `Popular · -${discountState.activePercent}%`
                           : `-${discountState.activePercent}%`}
@@ -294,30 +294,30 @@ export function ShardsModal() {
                     </div>
 
                     <div className="mt-2 flex items-baseline gap-1.5">
-                      <p className="font-mono text-2xl font-extrabold tracking-tight tabular-nums text-slate-950 dark:text-white">
+                      <p className="font-mono text-2xl font-extrabold tracking-tight tabular-nums text-slate-950 dark:text-[#F5F3F1]">
                         {bundle.totalShards.toLocaleString()}
                       </p>
-                      <span className="text-xs font-semibold text-[#6B3E26] dark:text-[#CFA38C]">
+                      <span className="text-xs font-semibold text-slate-500 dark:text-[#A5A09B]">
                         Shards
                       </span>
                     </div>
 
-                    <p className="mt-1.5 text-xs leading-relaxed text-[#6B3E26] dark:text-[#CFA38C]">
+                    <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
                       {bundle.description}
                     </p>
                   </div>
 
-                  <div className="mt-4 border-t border-[#EAD4C6]/70 pt-3.5 dark:border-white/[0.08]">
+                  <div className="mt-4 border-t border-[#E25303]/12 pt-3.5 dark:border-[#302A27]">
                     <div className="mb-3 flex items-baseline justify-between gap-2 font-mono tabular-nums">
                       <div className="flex items-baseline gap-2">
-                        <span className="text-lg font-extrabold text-[#E25303] dark:text-amber-300">
+                        <span className="text-lg font-extrabold text-[#E25303] dark:text-[#F09A5A]">
                           {formatUsdPrice(discountedUsd)}
                         </span>
-                        <span className="text-xs text-[#8C5A3E] line-through opacity-75 dark:text-[#B9876E]">
+                        <span className="text-xs text-slate-400 line-through dark:text-[#8E8882]">
                           {formatUsdPrice(bundle.basePriceUsd)}
                         </span>
                       </div>
-                      <span className="font-sans text-[11px] text-[#8C5A3E] dark:text-[#B9876E]">
+                      <span className="font-sans text-[11px] text-slate-500 dark:text-[#8E8882]">
                         USD
                       </span>
                     </div>
@@ -327,10 +327,10 @@ export function ShardsModal() {
                       aria-busy={isBusy}
                       disabled={isLoadingAuth || busyBundleId !== null}
                       onClick={() => void handleBundleCheckout(bundle.id)}
-                      className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold whitespace-nowrap transition-all disabled:cursor-not-allowed disabled:opacity-60 ${
+                      className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                         bundle.isFeatured
-                          ? 'bg-gradient-to-r from-[#E25303] to-amber-500 text-white shadow-sm shadow-[#E25303]/25 hover:brightness-110'
-                          : 'bg-[#E25303] text-white hover:bg-[#C74602] dark:bg-amber-400 dark:text-[#202024] dark:hover:bg-amber-300'
+                          ? 'bg-[#E25303] text-white shadow-xs hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#E47735]'
+                          : 'bg-slate-900 text-white hover:bg-[#E25303] dark:bg-[#F5F3F1] dark:text-[#141416] dark:hover:bg-[#F09A5A]'
                       }`}
                     >
                       {isBusy ? (
@@ -347,12 +347,12 @@ export function ShardsModal() {
           </div>
 
           {/* Launch Discount Schedule (Hairline Strip) */}
-          <div className="mt-5 border-t border-[#EAD4C6] pt-4 dark:border-[#4A1C08]">
+          <div className="mt-5 border-t border-[#E25303]/14 pt-4 dark:border-[#302A27]">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-bold text-slate-900 dark:text-white">
+              <span className="font-bold text-slate-900 dark:text-[#F5F3F1]">
                 Launch Discount Schedule
               </span>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#6B3E26] dark:text-[#CFA38C]">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-600 dark:text-[#A5A09B]">
                 {SHARDS_DISCOUNT_SCHEDULE.map((phase, idx) => {
                   const isCurrent = phase.id === discountState.activePhase.id;
                   return (
@@ -361,7 +361,7 @@ export function ShardsModal() {
                       <span
                         className={
                           isCurrent
-                            ? 'font-bold text-[#E25303] dark:text-amber-300'
+                            ? 'font-bold text-[#E25303] dark:text-[#F09A5A]'
                             : undefined
                         }
                       >
@@ -375,8 +375,8 @@ export function ShardsModal() {
           </div>
 
           {/* Also Earn In-Community */}
-          <div className="mt-4 border-t border-[#EAD4C6] pt-4 dark:border-[#4A1C08]">
-            <p className="text-[11px] font-bold tracking-wider text-[#8C5A3E] uppercase dark:text-[#B9876E]">
+          <div className="mt-4 border-t border-[#E25303]/14 pt-4 dark:border-[#302A27]">
+            <p className="text-[11px] font-bold tracking-wider text-slate-500 uppercase dark:text-[#A5A09B]">
               Other Ways to Earn Shards
             </p>
             <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -385,14 +385,14 @@ export function ShardsModal() {
                 return (
                   <div key={item.title} className="flex items-start gap-2.5">
                     <Icon
-                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-amber-300"
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-[#F09A5A]"
                       aria-hidden="true"
                     />
                     <div>
-                      <p className="text-xs font-bold text-slate-900 dark:text-white">
+                      <p className="text-xs font-bold text-slate-900 dark:text-[#F5F3F1]">
                         {item.title}
                       </p>
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-[#6B3E26] dark:text-[#CFA38C]">
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600 dark:text-[#A5A09B]">
                         {item.body}
                       </p>
                     </div>
@@ -404,14 +404,14 @@ export function ShardsModal() {
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#F5DDD0] bg-[#FFF3EC]/70 px-6 py-3.5 text-xs dark:border-[#4A1C08] dark:bg-[#180802]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E25303]/14 bg-[#FFF3EC]/65 px-6 py-3.5 text-xs dark:border-[#302A27] dark:bg-[#141416]">
           <button
             type="button"
             onClick={() => {
               closeShardsModal();
               window.location.assign(getSupportAbsoluteUrl('/'));
             }}
-            className="inline-flex items-center gap-1.5 font-semibold text-[#6B3E26] transition-colors hover:text-[#E25303] dark:text-[#D9B8A6] dark:hover:text-white"
+            className="inline-flex items-center gap-1.5 font-semibold text-slate-600 transition-colors hover:text-[#E25303] dark:text-[#A5A09B] dark:hover:text-[#F5F3F1]"
           >
             <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Need help with a purchase? Contact Support</span>
@@ -423,7 +423,7 @@ export function ShardsModal() {
               closeShardsModal();
               window.location.assign(getStoreAbsoluteUrl('/'));
             }}
-            className="inline-flex items-center gap-1 font-bold whitespace-nowrap text-[#E25303] transition-colors hover:text-[#C74602] dark:text-amber-300 dark:hover:text-amber-200"
+            className="inline-flex items-center gap-1 font-bold whitespace-nowrap text-[#E25303] transition-colors hover:text-[#C74602] dark:text-[#F09A5A] dark:hover:text-white"
           >
             <span>View Full Store</span>
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />

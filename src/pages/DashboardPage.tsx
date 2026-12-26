@@ -48,14 +48,14 @@ export function DashboardPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#FFF3EC] text-[#C8530E] shadow-xs dark:bg-[#E25303]/20 dark:text-[#F09A5A]">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#E25303]/16 bg-[#FFF3EC] text-[#E25303] shadow-xs dark:border-[#C65A24]/30 dark:bg-[#E25303]/18 dark:text-[#F09A5A]">
             <LayoutGrid className="h-5 w-5" strokeWidth={2.2} aria-hidden="true" />
           </div>
           <div>
-            <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+            <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-950 dark:text-[#F5F3F1]">
               Dashboard
             </h1>
-            <p className="text-sm text-slate-600 dark:text-[#B8B2AC]">
+            <p className="text-sm text-slate-600 dark:text-[#A5A09B]">
               Manage your friends, cosmetics inventory, trades, and sale listings.
             </p>
           </div>
@@ -63,7 +63,7 @@ export function DashboardPage() {
       </div>
 
       {/* Section tabs mirroring the Dashboard popup order */}
-      <div className="mt-6 flex flex-wrap gap-1.5 border-b border-slate-900/[0.08] pb-3 dark:border-white/[0.1]">
+      <div className="mt-6 flex flex-wrap gap-1.5 border-b border-[#E25303]/14 pb-3 dark:border-[#302A27]">
         {DASHBOARD_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
@@ -75,8 +75,8 @@ export function DashboardPage() {
               onClick={() => navigateDashboard(item.id)}
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
                 isActive
-                  ? 'bg-[#E25303] text-white shadow-xs'
-                  : 'text-slate-700 hover:bg-white/80 hover:text-slate-950 dark:text-[#C8C2BC] dark:hover:bg-white/[0.08] dark:hover:text-white'
+                  ? 'bg-[#E25303] text-white shadow-xs dark:bg-[#C65A24]'
+                  : 'text-slate-700 hover:bg-white/80 hover:text-slate-950 dark:text-[#A5A09B] dark:hover:bg-white/[0.08] dark:hover:text-[#F5F3F1]'
               }`}
             >
               <Icon className="h-4 w-4" aria-hidden="true" />
@@ -85,7 +85,7 @@ export function DashboardPage() {
                 <span
                   aria-label={`${pendingTradeCount} pending incoming ${pendingTradeCount === 1 ? 'trade' : 'trades'}`}
                   className={`h-2.5 w-2.5 rounded-full ${
-                    isActive ? 'bg-white' : 'bg-[#FF6200]'
+                    isActive ? 'bg-white' : 'bg-[#E25303] dark:bg-[#E47735]'
                   }`}
                 />
               )}
@@ -98,9 +98,9 @@ export function DashboardPage() {
         {isLoadingAuth ? (
           <div className="h-64 animate-pulse rounded-2xl bg-white/70 dark:bg-[#19191D]/70" />
         ) : !account ? (
-          <div className="flex flex-col items-center justify-center rounded-3xl border border-slate-900/[0.08] bg-white px-6 py-16 text-center shadow-xs dark:border-white/[0.1] dark:bg-[#19191D]">
+          <div className="flex flex-col items-center justify-center rounded-3xl border border-[#E25303]/14 bg-white px-6 py-16 text-center shadow-xs dark:border-[#302A27] dark:bg-[#19191D]">
             <LogIn className="h-10 w-10 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
-            <h2 className="mt-4 font-display text-xl font-bold text-slate-950 dark:text-white">
+            <h2 className="mt-4 font-display text-xl font-bold text-slate-950 dark:text-[#F5F3F1]">
               Sign in to access your Dashboard
             </h2>
             <p className="mt-1.5 max-w-md text-sm text-slate-600 dark:text-[#A5A09B]">
@@ -109,14 +109,14 @@ export function DashboardPage() {
             <button
               type="button"
               onClick={() => navigate('account')}
-              className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#C74602]"
+              className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#E47735]"
             >
               <LogIn className="h-4 w-4" aria-hidden="true" />
               <span>Sign in</span>
             </button>
           </div>
         ) : !isVerifiedMc ? (
-          <div className="flex flex-col items-center justify-center rounded-3xl border border-slate-900/[0.08] bg-white px-6 py-16 text-center shadow-xs dark:border-white/[0.1] dark:bg-[#19191D]">
+          <div className="flex flex-col items-center justify-center rounded-3xl border border-[#E25303]/14 bg-white px-6 py-16 text-center shadow-xs dark:border-[#302A27] dark:bg-[#19191D]">
             <Link2 className="h-10 w-10 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
             <h2 className="mt-4 font-display text-xl font-bold text-slate-950 dark:text-white">
               Link & verify your Minecraft account

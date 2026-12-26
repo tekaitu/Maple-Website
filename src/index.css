@@ -346,10 +346,117 @@ html.dark input[type="range"]::-moz-range-thumb {
   animation-delay: -5.5s;
 }
 
+@keyframes maple-bell-ring {
+  0%,
+  26%,
+  100% {
+    transform: rotate(0deg);
+  }
+  4% {
+    transform: rotate(16deg);
+  }
+  8% {
+    transform: rotate(-14deg);
+  }
+  12% {
+    transform: rotate(10deg);
+  }
+  16% {
+    transform: rotate(-8deg);
+  }
+  20% {
+    transform: rotate(4deg);
+  }
+  23% {
+    transform: rotate(-2deg);
+  }
+}
+
+@keyframes maple-bell-ring-once {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  16% {
+    transform: rotate(17deg);
+  }
+  32% {
+    transform: rotate(-15deg);
+  }
+  48% {
+    transform: rotate(11deg);
+  }
+  64% {
+    transform: rotate(-7deg);
+  }
+  80% {
+    transform: rotate(3deg);
+  }
+}
+
+.maple-bell-icon {
+  transform-origin: 50% 3px;
+}
+
+.maple-bell-unread {
+  animation: maple-bell-ring 3.8s ease-in-out infinite;
+}
+
+.group:hover .maple-bell-icon,
+button:hover > .maple-bell-icon,
+button:focus-visible > .maple-bell-icon {
+  animation: maple-bell-ring-once 0.65s ease-in-out;
+}
+
+@keyframes maple-subscribe-shimmer {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  32%,
+  100% {
+    transform: translateX(260%) skewX(-20deg);
+  }
+}
+
+.maple-subscribe-btn {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.maple-subscribe-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.38) 50%,
+    transparent 100%
+  );
+  transform: translateX(-140%) skewX(-20deg);
+  animation: maple-subscribe-shimmer 5.2s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.maple-subscribe-btn:hover::after {
+  animation-duration: 1.4s;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cirrus-float,
   .cirrus-float-soft,
-  .cirrus-review-flow {
+  .cirrus-review-flow,
+  .maple-bell-unread,
+  .maple-subscribe-btn::after {
+    animation: none;
+  }
+
+  .group:hover .maple-bell-icon,
+  button:hover > .maple-bell-icon,
+  button:focus-visible > .maple-bell-icon {
     animation: none;
   }
 
@@ -361,6 +468,7 @@ html.dark input[type="range"]::-moz-range-thumb {
     justify-content: center;
   }
 }
+
 
 /* ==========================================================================
    Accessibility Preferences (Persisted via AccessibilityContext, Staff-only)
