@@ -42,7 +42,7 @@ export function StoreShell({
   return (
     <div
       id="maple-store-shell"
-      className="relative isolate flex min-h-screen flex-col overflow-x-clip bg-gradient-to-b from-[#DCE7F4] via-[#E9EFF6] to-[#F5EAE2] text-slate-900 transition-colors duration-200 dark:bg-gradient-to-b dark:from-[#080C14] dark:via-[#0A0D13] dark:to-[#0B0B0F] dark:text-[#F5F3F1]"
+      className="relative isolate flex min-h-screen flex-col overflow-x-clip bg-gradient-to-b from-[#FFF3EC] via-[#FFF8F4] to-[#FFE6D8]/60 text-slate-900 transition-colors duration-200 dark:bg-gradient-to-b dark:from-[#0D0D0F] dark:via-[#111114] dark:to-[#0D0D0F] dark:text-[#F5F3F1]"
     >
       <DashboardSnowLayer />
       <ScrollProgressBar />

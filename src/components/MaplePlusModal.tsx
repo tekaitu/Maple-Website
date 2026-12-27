@@ -98,7 +98,7 @@ export function MaplePlusModal() {
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-[#111114]/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-xs dark:bg-black/45"
       role="dialog"
       aria-modal="true"
       aria-labelledby="maple-plus-modal-title"
@@ -108,9 +108,9 @@ export function MaplePlusModal() {
         }
       }}
     >
-      <div className="relative w-full max-w-2xl overflow-hidden rounded-2xl border border-[#F5DDD0] bg-[#FFF8F4] text-slate-900 shadow-2xl dark:border-[#4A1C08] dark:bg-[#202024] dark:text-white">
+      <div className="relative w-full max-w-2xl overflow-hidden rounded-2xl border border-white/75 bg-white/58 text-slate-900 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_22px_54px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-white/[0.16] dark:bg-[#19191D]/62 dark:text-white dark:ring-white/[0.06] dark:shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#F5DDD0] bg-gradient-to-r from-[#FFF0E5] via-[#FFF8F4] to-[#FFF8F4] px-6 py-4 dark:border-[#4A1C08] dark:from-[#2C1005] dark:via-[#202024] dark:to-[#2C1005]">
+        <div className="flex items-center justify-between border-b border-slate-900/[0.08] px-6 py-4 dark:border-white/[0.1]">
           <div className="flex items-center gap-3.5">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center bg-transparent">
               <MaplePlusBadge sizeClassName="h-10 w-10" />
@@ -166,10 +166,10 @@ export function MaplePlusModal() {
                   onClick={() => setSelectedPlanId(plan.id)}
                   className={`flex h-full flex-col justify-between gap-4 rounded-xl border p-4 text-left transition-all ${
                     isSelected
-                      ? 'border-amber-500 bg-amber-500/12 shadow-[0_0_0_1px_rgba(245,158,11,0.35)] dark:border-amber-400 dark:bg-amber-500/15'
+                      ? 'border-amber-500 bg-amber-500/14 shadow-[0_0_0_1px_rgba(245,158,11,0.35)] dark:border-amber-400 dark:bg-amber-500/18'
                       : plan.popular
-                        ? 'border-amber-500/45 bg-white/90 hover:border-amber-500 dark:border-amber-500/35 dark:bg-[#260E04] dark:hover:border-amber-400'
-                        : 'border-[#EAD4C6] bg-white/85 hover:border-[#D99B72] dark:border-[#4A1C08] dark:bg-[#260E04]/80 dark:hover:border-[#7B3516]'
+                        ? 'border-amber-500/45 bg-white/48 hover:border-amber-500 dark:border-amber-500/35 dark:bg-white/[0.06] dark:hover:border-amber-400'
+                        : 'border-slate-900/[0.08] bg-white/42 hover:border-[#E25303]/40 dark:border-white/[0.1] dark:bg-white/[0.04] dark:hover:border-white/25'
                   }`}
                 >
                   <div className="space-y-3">
@@ -237,7 +237,7 @@ export function MaplePlusModal() {
           </div>
 
           {/* Perks */}
-          <div className="rounded-xl border border-[#F0D9CB] bg-white/80 p-4 dark:border-[#4A1C08] dark:bg-[#260E04]/80">
+          <div className="rounded-xl border border-slate-900/[0.08] bg-white/45 p-4 dark:border-white/[0.1] dark:bg-white/[0.05]">
             <div className="mb-2.5 flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-[#E25303] uppercase dark:text-amber-300">
               <Sparkles className="h-3.5 w-3.5" />
               Maple+ Perks Included

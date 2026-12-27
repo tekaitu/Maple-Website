@@ -7,7 +7,7 @@ interface StoreFooterProps {
 
 export function StoreFooter({onSelectShards}: StoreFooterProps = {}) {
   return (
-    <footer className="border-t border-slate-900/10 bg-white/75 py-10 dark:border-white/10 dark:bg-[#111114]/90">
+    <footer className="relative z-10 border-t border-slate-900/[0.08] bg-[#FFF8F4]/75 py-10 backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#0D0D10]/82">
       <div className="w-full px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-center">
           <div className="flex items-center gap-3">

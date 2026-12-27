@@ -807,14 +807,14 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
 
           {isLoadingDetail && (
             <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_390px]">
-              <div className="h-[460px] w-full rounded-2xl border border-slate-900/10 bg-[#151419] dark:border-white/10" />
-              <div className="h-[420px] rounded-2xl border border-slate-900/10 bg-white dark:border-white/10 dark:bg-[#16161A]" />
+              <div className="h-[460px] w-full rounded-2xl border border-slate-900/[0.08] bg-[#151419] dark:border-white/[0.11]" />
+              <div className="maple-dash-surface maple-widget-snow-cap h-[420px] rounded-2xl border border-white/80 bg-white/[0.97] ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04]" />
             </div>
           )}
 
           {!isLoadingDetail && !detailItem && (
             <div className="flex flex-col items-center justify-center py-24 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-900/10 bg-white text-slate-400 dark:border-white/10 dark:bg-[#16161A] dark:text-[#8C8680]">
+              <div className="maple-dash-surface maple-widget-snow-cap flex h-12 w-12 items-center justify-center rounded-2xl border border-white/80 bg-white/[0.97] text-slate-400 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:text-[#8C8680]">
                 <ShoppingBag className="h-5 w-5" aria-hidden="true" />
               </div>
               <h1 className="mt-4 font-display text-lg font-bold text-slate-900 dark:text-white">
@@ -963,8 +963,8 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                     )}
                   </div>
 
-                  {/* RIGHT — Opaque Maple Product Information & Purchase Panel */}
-                  <aside className="rounded-2xl border border-slate-900/12 bg-white p-6 lg:sticky lg:top-24 dark:border-white/12 dark:bg-[#16161A]">
+                  {/* RIGHT — Dashboard/Partnerships-style Maple Product Information & Purchase Panel */}
+                  <aside className="maple-dash-surface maple-widget-snow-cap rounded-2xl border border-white/80 bg-white/[0.97] p-6 ring-1 ring-slate-900/[0.08] lg:sticky lg:top-24 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04]">
                     {/* Unboxed Metadata Kicker */}
                     <p className="text-xs font-medium text-[#E25303] dark:text-[#F09A5A]">
                       {categoryText}
@@ -976,7 +976,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                     </h1>
 
                     {/* Price Block */}
-                    <div className="mt-5 rounded-xl border border-slate-900/10 bg-[#FAF7F4] p-4 dark:border-white/10 dark:bg-[#111115]">
+                    <div className="mt-5 rounded-xl border border-slate-900/[0.08] bg-[#FFF8F4]/90 p-4 dark:border-white/[0.09] dark:bg-[#1B1B20]">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-medium text-slate-500 dark:text-[#9A948E]">
@@ -1100,7 +1100,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               type="button"
                               disabled={busyUnlockId !== null || busyCheckoutId !== null}
                               onClick={() => void handleBalanceUnlock('cosmetic', detailItem.id)}
-                              className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#E25303] px-4 py-3 text-sm font-bold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60"
+                              className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#E25303] px-4 py-3 text-sm font-bold text-white shadow-[0_6px_18px_rgba(226,83,3,0.32),inset_0_1px_0_rgba(255,255,255,0.26)] transition-colors hover:bg-[#C74602] disabled:opacity-60"
                             >
                               {isBusyUnlock ? (
                                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -1434,15 +1434,19 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
   }
 
   return (
-    <section className="min-h-[calc(100vh-8rem)] py-10 sm:py-14">
-      <div className="w-full px-4 sm:px-6 lg:px-8">
-        {/* Clean Minimal Header */}
-        <div className="border-b border-slate-900/10 pb-7 dark:border-white/10">
+    <section className="min-h-[calc(100vh-8rem)] pb-14">
+      {/* Warm Dashboard & Partnerships-aligned Hero Band */}
+      <div className="relative overflow-hidden border-b border-slate-900/[0.08] bg-gradient-to-br from-[#FFF3EC] via-[#FFF8F4] to-[#FFE6D8]/80 dark:border-white/[0.08] dark:bg-gradient-to-br dark:from-[#161210] dark:via-[#141416] dark:to-[#0D0D0F]">
+        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+          <div className="maple-plane-drift absolute -top-24 right-[12%] h-[160%] w-[240px] bg-gradient-to-b from-[#E25303]/10 via-[#F09A5A]/5 to-transparent dark:from-[#C65A24]/10 dark:via-white/[0.02] dark:to-transparent" />
+          <div className="maple-plane-drift absolute -bottom-16 left-[6%] h-[140%] w-[260px] bg-gradient-to-t from-[#E25303]/8 to-transparent [animation-delay:-4s] dark:from-white/[0.02] dark:to-transparent" />
+        </div>
+        <div className="relative z-10 w-full px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
           {!onDedicatedDomain && (
             <button
               type="button"
               onClick={() => navigate('home')}
-              className="mb-5 inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-600 transition-colors hover:text-[#E25303] dark:text-[#A5A09B] dark:hover:text-white"
+              className="mb-4 inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-600 transition-colors hover:text-[#E25303] dark:text-[#A5A09B] dark:hover:text-white"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Back to Home</span>
@@ -1495,6 +1499,9 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
             )}
           </div>
         </div>
+      </div>
+
+      <div className="w-full px-4 pt-2 sm:px-6 lg:px-8">
 
         {/* Checkout Return Verification Banner */}
         {returnBanner && (
@@ -1603,7 +1610,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
         {/* Empty Catalog State */}
         {!isLoadingCatalog && !catalogLoadError && totalLiveCount === 0 && (
           <div className="flex flex-col items-center justify-center py-24 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-900/10 bg-white text-slate-400 dark:border-white/10 dark:bg-[#16161A] dark:text-[#8C8680]">
+            <div className="maple-dash-surface maple-widget-snow-cap flex h-12 w-12 items-center justify-center rounded-2xl border border-white/80 bg-white/[0.97] text-slate-400 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:text-[#8C8680]">
               <ShoppingBag className="h-5 w-5" aria-hidden="true" />
             </div>
             <h2 className="mt-4 font-display text-lg font-bold text-slate-900 dark:text-white">
@@ -1618,7 +1625,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
         {/* Empty Category State */}
         {isCategoryEmpty && (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-900/10 bg-white text-slate-400 dark:border-white/10 dark:bg-[#16161A] dark:text-[#8C8680]">
+            <div className="maple-dash-surface maple-widget-snow-cap flex h-12 w-12 items-center justify-center rounded-2xl border border-white/80 bg-white/[0.97] text-slate-400 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:text-[#8C8680]">
               <ShoppingBag className="h-5 w-5" aria-hidden="true" />
             </div>
             <h2 className="mt-4 font-display text-lg font-bold text-slate-900 dark:text-white">
@@ -1855,7 +1862,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               type="button"
                               disabled={busyUnlockId !== null || busyCheckoutId !== null}
                               onClick={() => void handleBalanceUnlock('cosmetic', item.id)}
-                              className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#E25303] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60"
+                              className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#E25303] px-3 py-2 text-xs font-bold text-white shadow-[0_6px_18px_rgba(226,83,3,0.32),inset_0_1px_0_rgba(255,255,255,0.26)] transition-colors hover:bg-[#C74602] disabled:opacity-60"
                             >
                               {isBusyUnlock ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -2122,19 +2129,19 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
             aria-modal="true"
             aria-label={`${inspectedCape.name} preview`}
             onClick={() => setInspectedCape(null)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-5"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-3 backdrop-blur-xs sm:p-5 dark:bg-black/45"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#151419] text-white shadow-2xl"
+              className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/75 bg-white/58 text-slate-900 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_22px_54px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-white/[0.16] dark:bg-[#19191D]/62 dark:text-white dark:ring-white/[0.06] dark:shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]"
             >
-              <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-3.5">
+              <div className="flex items-center justify-between gap-3 border-b border-slate-900/[0.08] px-5 py-3.5 dark:border-white/[0.1]">
                 <div className="min-w-0">
-                  <p className="text-[11px] font-medium text-[#F09A5A]">
+                  <p className="text-[11px] font-medium text-[#E25303] dark:text-[#F09A5A]">
                     {categoryText}
                     {inspectedCape.isAnimated ? ' · Animated' : ''}
                   </p>
-                  <h2 className="truncate font-display text-base font-bold text-white">
+                  <h2 className="truncate font-display text-base font-bold text-slate-950 dark:text-white">
                     {inspectedCape.name}
                   </h2>
                 </div>
@@ -2142,7 +2149,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                   type="button"
                   onClick={() => setInspectedCape(null)}
                   aria-label="Close preview"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/12 text-[#B5AFA9] transition-colors hover:bg-white/10 hover:text-white"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-900/12 text-slate-600 transition-colors hover:bg-slate-900/[0.06] hover:text-slate-950 dark:border-white/12 dark:text-[#B5AFA9] dark:hover:bg-white/10 dark:hover:text-white"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -2172,10 +2179,10 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                   />
                 </div>
 
-                <aside className="flex flex-col justify-between gap-5 border-t border-white/10 bg-[#111015] p-5 lg:border-t-0 lg:border-l">
+                <aside className="flex flex-col justify-between gap-5 border-t border-slate-900/[0.08] bg-white/35 p-5 lg:border-t-0 lg:border-l dark:border-white/[0.1] dark:bg-white/[0.03]">
                   <div className="space-y-4">
                     <div>
-                      <p className="text-[11px] font-medium text-[#F09A5A]">
+                      <p className="text-[11px] font-medium text-[#E25303] dark:text-[#F09A5A]">
                         {owned
                           ? equipped
                             ? 'Equipped'
@@ -2188,24 +2195,24 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               ? 'Available'
                               : dist.statusBadge}
                       </p>
-                      <h3 className="mt-1 font-display text-xl font-bold text-white">
+                      <h3 className="mt-1 font-display text-xl font-bold text-slate-950 dark:text-white">
                         {inspectedCape.name}
                       </h3>
                       {cleanDesc && (
-                        <p className="mt-2 line-clamp-4 text-sm leading-relaxed text-[#C7C2BC]">
+                        <p className="mt-2 line-clamp-4 text-sm leading-relaxed text-slate-600 dark:text-[#C7C2BC]">
                           {cleanDesc}
                         </p>
                       )}
                     </div>
 
                     {priceLabel && (
-                      <div className="border-t border-white/10 pt-4">
-                        <p className="text-[11px] text-[#9A948E]">Price</p>
-                        <p className="mt-0.5 font-mono text-lg font-bold tabular-nums text-white">
+                      <div className="border-t border-slate-900/[0.08] pt-4 dark:border-white/[0.1]">
+                        <p className="text-[11px] text-slate-500 dark:text-[#9A948E]">Price</p>
+                        <p className="mt-0.5 font-mono text-lg font-bold tabular-nums text-slate-950 dark:text-white">
                           {priceLabel}
                         </p>
                         {inspectedCape.priceShards > 0 && inspectedCape.priceUsdCents && tebexReady ? (
-                          <p className="mt-0.5 text-xs tabular-nums text-[#9A948E]">
+                          <p className="mt-0.5 text-xs tabular-nums text-slate-500 dark:text-[#9A948E]">
                             or ${(inspectedCape.priceUsdCents / 100).toFixed(2)} USD
                           </p>
                         ) : null}
@@ -2300,7 +2307,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         setInspectedCape(null);
                         navigateStore(effectiveCategory, slug);
                       }}
-                      className="inline-flex w-full items-center justify-center rounded-xl border border-white/12 px-4 py-2 text-xs font-semibold text-[#D2CCC6] transition-colors hover:bg-white/10 hover:text-white"
+                      className="inline-flex w-full items-center justify-center rounded-xl border border-slate-900/12 bg-white/45 px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-white/75 hover:text-slate-950 dark:border-white/12 dark:bg-white/[0.05] dark:text-[#D2CCC6] dark:hover:bg-white/10 dark:hover:text-white"
                     >
                       Open Product Page
                     </button>

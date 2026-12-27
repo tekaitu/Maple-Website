@@ -2314,7 +2314,7 @@ export function AccountPage() {
 
       {deleteModalOpen && (
         <div
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-xs dark:bg-black/45"
           role="presentation"
           onClick={(e) => {
             if (e.target === e.currentTarget && !deleteBusy) {
@@ -2326,7 +2326,7 @@ export function AccountPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="delete-own-account-title"
-            className="w-full max-w-md rounded-2xl border border-red-500/35 bg-white p-6 shadow-2xl dark:border-red-400/35 dark:bg-[#19191D]"
+            className="w-full max-w-md rounded-2xl border border-red-500/40 bg-white/58 p-6 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_22px_54px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-red-400/40 dark:bg-[#19191D]/62 dark:ring-white/[0.06] dark:shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -2429,7 +2429,7 @@ export function AccountPage() {
 
       {connectionModal === 'minecraft' && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-xs dark:bg-black/45"
           role="presentation"
           onClick={(e) => {
             if (e.target === e.currentTarget) closeConnectionModal();
@@ -2439,9 +2439,9 @@ export function AccountPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="minecraft-connection-modal-title"
-            className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white shadow-2xl dark:border-white/[0.12] dark:bg-[#19191D]"
+            className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/75 bg-white/58 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_22px_54px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-white/[0.16] dark:bg-[#19191D]/62 dark:ring-white/[0.06] dark:shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]"
           >
-            <div className="flex items-start justify-between gap-3 border-b border-slate-900/10 px-6 py-4 dark:border-white/10">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-900/[0.08] px-6 py-4 dark:border-white/[0.1]">
               <div>
                 <h2
                   id="minecraft-connection-modal-title"
@@ -2551,7 +2551,7 @@ export function AccountPage() {
                   </div>
                 </div>
               ) : (
-                <div className="rounded-xl border border-slate-900/10 bg-[#FFF8F4] p-4 text-xs dark:border-white/10 dark:bg-[#141416]">
+                <div className="rounded-xl border border-slate-900/[0.08] bg-white/45 p-4 text-xs dark:border-white/[0.1] dark:bg-white/[0.05]">
                   <p className="font-bold text-slate-950 dark:text-white">
                     Status: Minecraft Java Not Verified
                   </p>
@@ -2561,7 +2561,7 @@ export function AccountPage() {
                 </div>
               )}
 
-              <div className="rounded-xl border border-slate-900/10 bg-[#FFF8F4] p-4 dark:border-white/10 dark:bg-[#141416]">
+              <div className="rounded-xl border border-slate-900/[0.08] bg-white/45 p-4 dark:border-white/[0.1] dark:bg-white/[0.05]">
                 <p className="text-xs font-bold text-slate-950 dark:text-white">
                   Public Mojang Profile Preview (Read-Only)
                 </p>
@@ -2610,7 +2610,7 @@ export function AccountPage() {
 
       {connectionModal === 'discord' && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-xs dark:bg-black/45"
           role="presentation"
           onClick={(e) => {
             if (e.target === e.currentTarget) closeConnectionModal();
@@ -2620,9 +2620,9 @@ export function AccountPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="discord-connection-modal-title"
-            className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white shadow-2xl dark:border-white/[0.12] dark:bg-[#19191D]"
+            className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/75 bg-white/58 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_22px_54px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-white/[0.16] dark:bg-[#19191D]/62 dark:ring-white/[0.06] dark:shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]"
           >
-            <div className="flex items-start justify-between gap-3 border-b border-slate-900/10 px-6 py-4 dark:border-white/10">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-900/[0.08] px-6 py-4 dark:border-white/[0.1]">
               <div>
                 <h2
                   id="discord-connection-modal-title"
@@ -2818,7 +2818,7 @@ export function AccountPage() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="rounded-xl border border-slate-900/10 bg-[#FFF8F4] p-4 text-xs text-slate-600 dark:border-white/10 dark:bg-[#141416] dark:text-[#A5A09B]">
+                  <div className="rounded-xl border border-slate-900/[0.08] bg-white/45 p-4 text-xs text-slate-600 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-[#A5A09B]">
                     <p className="font-bold text-slate-950 dark:text-white">
                       Linked Account Status: Not Connected
                     </p>
@@ -2832,7 +2832,7 @@ export function AccountPage() {
               )}
 
               {!account.linkedDiscord && (
-                <div className="rounded-xl border border-slate-900/10 bg-[#FFF8F4] p-4 dark:border-white/10 dark:bg-[#141416]">
+                <div className="rounded-xl border border-slate-900/[0.08] bg-white/45 p-4 dark:border-white/[0.1] dark:bg-white/[0.05]">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <p className="text-xs font-bold text-slate-950 dark:text-white">

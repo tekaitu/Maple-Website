@@ -277,7 +277,7 @@ export function ShardsPage() {
       className={
         isStoreSurface
           ? 'min-h-[75vh] px-4 py-10 sm:px-6 lg:px-8'
-          : 'relative isolate min-h-[75vh] overflow-x-clip bg-gradient-to-b from-[#DCE7F4] via-[#E9EFF6] to-[#F5EAE2] px-4 py-10 dark:bg-gradient-to-b dark:from-[#080C14] dark:via-[#0A0D13] dark:to-[#0B0B0F] sm:px-6 lg:px-8'
+          : 'relative isolate min-h-[75vh] overflow-x-clip bg-gradient-to-b from-[#FFF3EC] via-[#FFF8F4] to-[#FFE6D8]/60 px-4 py-10 dark:bg-gradient-to-b dark:from-[#0D0D0F] dark:via-[#111114] dark:to-[#0D0D0F] sm:px-6 lg:px-8'
       }
     >
       {!isStoreSurface && <DashboardSnowLayer />}
@@ -594,8 +594,8 @@ export function ShardsPage() {
                         onClick={() => void handleBundleCheckout(bundle)}
                         className={`inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
                           isFeatured
-                            ? 'bg-[#E25303] text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#E47735]'
-                            : 'bg-slate-900 text-white hover:bg-[#E25303] dark:bg-[#F5F3F1] dark:text-[#141416] dark:hover:bg-[#F09A5A]'
+                            ? 'bg-[#E25303] text-white shadow-[0_6px_18px_rgba(226,83,3,0.32),inset_0_1px_0_rgba(255,255,255,0.26)] hover:bg-[#C74602]'
+                            : 'bg-slate-900 text-white hover:bg-[#E25303] dark:bg-[#F5F3F1] dark:text-[#141416] dark:hover:bg-[#E25303] dark:hover:text-white'
                         }`}
                       >
                         {isBusy ? (

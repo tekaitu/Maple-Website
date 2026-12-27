@@ -298,7 +298,7 @@ export function SocialLinksModal({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-xs dark:bg-black/45"
       role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget && !saving) onClose();
@@ -308,9 +308,9 @@ export function SocialLinksModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="social-links-modal-title"
-        className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white shadow-2xl dark:border-white/[0.12] dark:bg-[#19191D]"
+        className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/75 bg-white/58 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_22px_54px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-white/[0.16] dark:bg-[#19191D]/62 dark:ring-white/[0.06] dark:shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-slate-900/10 px-6 py-4 dark:border-white/10">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-900/[0.08] px-6 py-4 dark:border-white/[0.1]">
           <div className="flex items-center gap-3">
             {editing && (
               <button
@@ -374,7 +374,7 @@ export function SocialLinksModal({
           {editing ? (
             <div className="space-y-4">
               <div className="flex items-center gap-3">
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 dark:bg-[#202024]">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/55 dark:bg-white/[0.08]">
                   <SocialBrandIcon platform={editing.id} className="h-6 w-6" />
                 </div>
                 <div>
@@ -430,7 +430,7 @@ export function SocialLinksModal({
                     onChange={(e) => setInputValue(e.target.value)}
                     placeholder={editing.placeholder}
                     autoFocus
-                    className="h-10 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 text-sm text-slate-950 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white dark:placeholder:text-[#A5A09B]/60"
+                    className="h-10 w-full rounded-xl border border-slate-900/12 bg-white/60 px-3 text-sm text-slate-950 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white/85 focus:outline-none dark:border-white/15 dark:bg-black/30 dark:text-white dark:placeholder:text-[#A5A09B]/60 dark:focus:bg-black/45"
                   />
                 </div>
 
@@ -513,8 +513,8 @@ export function SocialLinksModal({
                     onClick={() => openEditor(platform)}
                     className={`group relative flex min-h-[96px] flex-col items-center justify-center gap-1.5 rounded-xl border px-3 py-4 text-center transition-colors ${
                       connected
-                        ? 'border-[#E25303]/45 bg-[#FFF3EC] dark:border-[#C65A24]/55 dark:bg-[#201611]'
-                        : 'border-slate-900/10 bg-slate-50 hover:border-[#E25303]/40 dark:border-white/10 dark:bg-[#141416] dark:hover:border-[#E47735]/45'
+                        ? 'border-[#E25303]/45 bg-[#E25303]/[0.11] dark:border-[#C65A24]/55 dark:bg-[#E25303]/[0.16]'
+                        : 'border-slate-900/[0.08] bg-white/45 hover:border-[#E25303]/40 hover:bg-white/65 dark:border-white/[0.1] dark:bg-white/[0.05] dark:hover:border-[#E47735]/45 dark:hover:bg-white/[0.09]'
                     }`}
                   >
                     {connected && (

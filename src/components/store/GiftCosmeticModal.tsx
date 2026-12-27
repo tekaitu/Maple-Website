@@ -115,14 +115,14 @@ export function GiftCosmeticModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Gift ${cosmetic.name}`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-xs dark:bg-black/45"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-900/15 bg-white shadow-2xl dark:border-white/15 dark:bg-[#16161B]"
+        className="w-full max-w-md overflow-hidden rounded-2xl border border-white/75 bg-white/58 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_22px_54px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-white/[0.16] dark:bg-[#19191D]/62 dark:ring-white/[0.06] dark:shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]"
       >
-        <div className="flex items-center justify-between gap-3 border-b border-slate-900/10 px-5 py-4 dark:border-white/10">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-900/[0.08] px-5 py-4 dark:border-white/[0.1]">
           <div className="min-w-0">
             <p className="text-[11px] font-medium text-[#E25303] dark:text-[#F09A5A]">
               Gift Cosmetic
@@ -157,7 +157,7 @@ export function GiftCosmeticModal({
             </div>
           ) : (
             <>
-              <div className="flex items-center justify-between rounded-xl border border-slate-900/10 bg-[#FAF7F4] px-3.5 py-2.5 text-xs dark:border-white/10 dark:bg-[#111115]">
+              <div className="flex items-center justify-between rounded-xl border border-slate-900/[0.08] bg-white/45 px-3.5 py-2.5 text-xs dark:border-white/[0.1] dark:bg-white/[0.05]">
                 <span className="text-slate-500 dark:text-[#9A948E]">Gift cost</span>
                 <span className="inline-flex items-center gap-1.5 font-mono font-bold tabular-nums text-slate-950 dark:text-white">
                   <MapleShardIcon className="h-4 w-4" />
@@ -175,7 +175,7 @@ export function GiftCosmeticModal({
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Enter username or handle…"
-                    className="min-w-0 flex-1 rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#111115] dark:text-white"
+                    className="min-w-0 flex-1 rounded-xl border border-slate-900/12 bg-white/60 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-black/30 dark:text-white"
                   />
                   <button
                     type="submit"
@@ -193,7 +193,7 @@ export function GiftCosmeticModal({
               </form>
 
               {recipient && (
-                <div className="flex items-center gap-3 rounded-xl border border-slate-900/12 bg-slate-50 p-3 dark:border-white/12 dark:bg-[#111115]">
+                <div className="flex items-center gap-3 rounded-xl border border-slate-900/[0.08] bg-white/45 p-3 dark:border-white/[0.1] dark:bg-white/[0.05]">
                   <img
                     src={recipient.skinUrl}
                     alt={recipient.username}
@@ -229,7 +229,7 @@ export function GiftCosmeticModal({
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   placeholder="Enjoy your new cosmetic!"
-                  className="mt-1 w-full rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#111115] dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-white/60 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-black/30 dark:text-white"
                 />
               </div>
 

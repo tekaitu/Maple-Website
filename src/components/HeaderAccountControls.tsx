@@ -1,13 +1,8 @@
 import {
   Bell,
   BellOff,
-  ChevronDown,
-  LogOut,
-  LayoutGrid,
   Moon,
-  Settings,
   Sun,
-  User,
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
@@ -17,12 +12,13 @@ import {
 import {usePlatform} from '../context/PlatformContext';
 import {usePlayerPresence} from '../lib/presence';
 import {
-  getMainSiteAbsoluteUrl,
   getStoreAccountSignInUrl,
   getSupportAccountSignInUrl,
 } from '../lib/surface';
 import {AccountAvatar} from './AccountAvatar';
 import {AnnouncementsPopover} from './AnnouncementsPopover';
+import {MapleAccountIcon} from './MaplePlusBadge';
+import {ProfileMenuPopover} from './ProfileMenuPopover';
 
 const READ_ANNOUNCEMENTS_STORAGE_KEY = 'maple_read_announcement_ids_v1';
 
@@ -68,7 +64,7 @@ export function HeaderAccountControls({
   onOpenPopover,
   closeSignal = 0,
 }: HeaderAccountControlsProps) {
-  const {account, signOut} = usePlatform();
+  const {account} = usePlatform();
 
   const [profileOpen, setProfileOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
@@ -78,7 +74,7 @@ export function HeaderAccountControls({
     readStoredAnnouncementIds(),
   );
 
-  const profileRef = useRef<HTMLDivElement | null>(null);
+  const profileRef = useRef<HTMLButtonElement | null>(null);
   const bellRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -191,12 +187,11 @@ export function HeaderAccountControls({
     window.location.assign(signInUrl);
   };
 
-  const handleLogout = async () => {
-    setProfileOpen(false);
-    await signOut();
-  };
-
-  const displayName = account?.handle || account?.linkedMinecraft?.currentUsername || 'Account';
+  const displayName =
+    account?.linkedMinecraft?.currentUsername ??
+    account?.linkedDiscord?.globalName ??
+    account?.handle ??
+    'Account';
 
   return (
     <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
@@ -243,13 +238,14 @@ export function HeaderAccountControls({
         <button
           type="button"
           onClick={handleSignInClick}
-          className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#C74602] sm:text-sm"
+          className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white shadow-[0_6px_18px_rgba(226,83,3,0.28)] transition-colors hover:bg-[#C74602] sm:text-sm"
         >
           <span>Sign in</span>
         </button>
       ) : (
-        <div ref={profileRef} className="relative">
+        <div className="relative">
           <button
+            ref={profileRef}
             type="button"
             onClick={() => {
               setProfileOpen((prev) => {
@@ -263,67 +259,39 @@ export function HeaderAccountControls({
             }}
             aria-expanded={profileOpen}
             aria-haspopup="menu"
-            className="inline-flex shrink-0 items-center gap-2 rounded-full border border-slate-900/10 bg-white/80 py-1 pr-2.5 pl-1 text-xs font-semibold text-slate-900 transition-colors hover:bg-white sm:text-sm dark:border-white/12 dark:bg-[#1E1E22]/90 dark:text-[#F5F3F1] dark:hover:bg-[#27272C]"
+            className={`inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-transparent px-2.5 text-xs font-semibold transition-colors ${
+              profileOpen
+                ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-white/[0.12] dark:text-white'
+                : 'text-slate-900 hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-white dark:hover:bg-white/[0.09]'
+            }`}
           >
             <AccountAvatar
               account={account}
-              sizeClassName="h-7 w-7"
-              roundedClassName="rounded-full"
+              sizeClassName="h-6 w-6"
+              roundedClassName="rounded-md"
+              textSizeClassName="text-[10px]"
               showOnlineDot
               customStatusColorHex={account.customStatus?.colorHex}
               customStatusLabel={account.customStatus?.label}
               muteNotifications={account.customStatus?.muteNotifications}
             />
-            <span className="hidden max-w-[110px] truncate sm:inline">{displayName}</span>
-            <ChevronDown
-              className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform dark:text-[#A5A09B] ${
-                profileOpen ? 'rotate-180' : ''
-              }`}
-              aria-hidden="true"
+            <MapleAccountIcon
+              isMaplePlus={Boolean(account.maplePlus || account.maplePlusActive)}
+              primaryRoleId={account.primaryRole?.id}
+              iconColorHex={account.mapleIcon?.colorHex}
+              iconAssetPath={account.mapleIcon?.iconAssetPath}
+              source={account.mapleIcon?.source}
+              sizeClassName="h-[22px] w-[22px]"
             />
+            <span className="hidden max-w-[110px] truncate sm:inline">{displayName}</span>
           </button>
 
           {profileOpen && (
-            <div
-              role="menu"
-              data-maple-popover="true"
-              className="maple-popover-in absolute top-[calc(100%+0.5rem)] right-0 z-[70] w-52 overflow-hidden rounded-2xl border border-white/75 bg-white/80 p-1.5 text-slate-900 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_20px_50px_rgba(15,23,42,0.16)] dark:border-white/[0.16] dark:bg-[#19191D]/85 dark:text-[#F5F3F1] dark:ring-white/[0.06] dark:shadow-[0_24px_60px_rgba(0,0,0,0.72)]"
-            >
-              <a
-                role="menuitem"
-                href={getMainSiteAbsoluteUrl('/account')}
-                className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-900/[0.06] hover:text-slate-950 dark:text-[#DDD7D1] dark:hover:bg-white/[0.08] dark:hover:text-white"
-              >
-                <User className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>My Profile</span>
-              </a>
-              <a
-                role="menuitem"
-                href={getMainSiteAbsoluteUrl('/dashboard/overview')}
-                className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-900/[0.06] hover:text-slate-950 dark:text-[#DDD7D1] dark:hover:bg-white/[0.08] dark:hover:text-white"
-              >
-                <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Dashboard</span>
-              </a>
-              <a
-                role="menuitem"
-                href={getMainSiteAbsoluteUrl('/account/security')}
-                className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-900/[0.06] hover:text-slate-950 dark:text-[#DDD7D1] dark:hover:bg-white/[0.08] dark:hover:text-white"
-              >
-                <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Settings</span>
-              </a>
-              <div className="my-1 h-px bg-slate-900/[0.08] dark:bg-white/[0.1]" />
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => void handleLogout()}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-red-600 transition-colors hover:bg-red-500/10 dark:text-red-400 dark:hover:bg-red-500/15"
-              >
-                <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Logout</span>
-              </button>
-            </div>
+            <ProfileMenuPopover
+              anchorRef={profileRef}
+              placement="down"
+              onClose={() => setProfileOpen(false)}
+            />
           )}
         </div>
       )}

@@ -174,14 +174,14 @@ export function CustomStatusModal() {
       aria-modal="true"
       aria-labelledby="custom-status-modal-title"
       data-maple-popover="true"
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-xs dark:bg-black/45"
       onClick={(event) => {
         if (event.target === event.currentTarget && !saving && !clearing) {
           closeCustomStatusModal();
         }
       }}
     >
-      <div className="w-full max-w-md overflow-hidden rounded-3xl border border-white/70 bg-white/95 p-5 shadow-[0_28px_80px_rgba(15,23,42,0.28)] backdrop-blur-xl sm:p-6 dark:border-white/[0.14] dark:bg-[#19191D]/95 dark:shadow-[0_32px_90px_rgba(0,0,0,0.75)]">
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-white/75 bg-white/58 p-5 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_22px_54px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] sm:p-6 dark:border-white/[0.16] dark:bg-[#19191D]/62 dark:ring-white/[0.06] dark:shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -231,7 +231,7 @@ export function CustomStatusModal() {
         ) : (
           <form onSubmit={handleSave} className="mt-5 flex flex-col gap-4">
             {/* Live Preview */}
-            <div className="flex items-center gap-3 rounded-2xl border border-[#E25303]/14 bg-[#FFF8F4] px-3.5 py-3 dark:border-white/[0.08] dark:bg-[#141416]">
+            <div className="flex items-center gap-3 rounded-2xl border border-slate-900/[0.08] bg-white/45 px-3.5 py-3 dark:border-white/[0.1] dark:bg-white/[0.05]">
               <AccountAvatar
                 account={account}
                 sizeClassName="h-10 w-10"

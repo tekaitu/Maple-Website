@@ -139,7 +139,7 @@ export function ShardsModal() {
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-[#111114]/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-xs dark:bg-black/45"
       role="dialog"
       aria-modal="true"
       aria-labelledby="shards-modal-title"
@@ -149,9 +149,9 @@ export function ShardsModal() {
         }
       }}
     >
-      <div className="relative flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#E25303]/16 bg-[#FFF8F4] text-slate-900 shadow-2xl dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1]">
+      <div className="relative flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/75 bg-white/58 text-slate-900 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_22px_54px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-white/[0.16] dark:bg-[#19191D]/62 dark:text-[#F5F3F1] dark:ring-white/[0.06] dark:shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]">
         {/* Header */}
-        <div className="flex items-center justify-between gap-4 border-b border-[#E25303]/14 bg-gradient-to-r from-[#FFF3EC] via-[#FFF8F4] to-[#FFFFFF] px-6 py-4 dark:border-[#302A27] dark:from-[#202024] dark:via-[#19191D] dark:to-[#19191D]">
+        <div className="flex items-center justify-between gap-4 border-b border-slate-900/[0.08] px-6 py-4 dark:border-white/[0.1]">
           <div className="flex items-center gap-3.5">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#E25303]/22 bg-[#FFF3EC] shadow-xs dark:border-[#C65A24]/35 dark:bg-[#E25303]/16">
               <MapleShardIcon className="h-8 w-8" />
@@ -187,7 +187,7 @@ export function ShardsModal() {
         {/* Scrollable Body */}
         <div className="overflow-y-auto p-6">
           {/* Wallet Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E25303]/16 bg-white px-4 py-3 dark:border-[#302A27] dark:bg-[#141416]">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-900/[0.08] bg-white/45 px-4 py-3 dark:border-white/[0.1] dark:bg-white/[0.05]">
             <div className="flex items-center gap-2.5">
               <Wallet
                 className="h-4 w-4 shrink-0 text-[#E25303] dark:text-[#F09A5A]"
@@ -300,8 +300,8 @@ export function ShardsModal() {
                   data-product-id={bundle.id}
                   className={`group flex h-full flex-col justify-between rounded-xl border p-4 transition-all ${
                     bundle.isFeatured
-                      ? 'border-[#E25303]/45 bg-[#FFF3EC] shadow-xs dark:border-[#E47735]/45 dark:bg-[#202024]'
-                      : 'border-[#E25303]/14 bg-white hover:border-[#E25303]/35 dark:border-[#302A27] dark:bg-[#141416] dark:hover:border-[#C65A24]/50'
+                      ? 'border-[#E25303]/45 bg-[#E25303]/[0.1] shadow-xs dark:border-[#E47735]/50 dark:bg-[#E25303]/[0.14]'
+                      : 'border-slate-900/[0.08] bg-white/45 hover:border-[#E25303]/40 dark:border-white/[0.1] dark:bg-white/[0.05] dark:hover:border-[#C65A24]/50'
                   }`}
                 >
                   <div>
@@ -434,7 +434,7 @@ export function ShardsModal() {
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E25303]/14 bg-[#FFF3EC]/65 px-6 py-3.5 text-xs dark:border-[#302A27] dark:bg-[#141416]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-900/[0.08] bg-white/30 px-6 py-3.5 text-xs dark:border-white/[0.1] dark:bg-white/[0.03]">
           <button
             type="button"
             onClick={() => {

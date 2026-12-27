@@ -57,7 +57,7 @@ export function ProfileBadgesModal({open, onClose, onError}: ProfileBadgesModalP
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-xs dark:bg-black/45"
       role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget && !busyId) onClose();
@@ -67,9 +67,9 @@ export function ProfileBadgesModal({open, onClose, onError}: ProfileBadgesModalP
         role="dialog"
         aria-modal="true"
         aria-labelledby="profile-badges-modal-title"
-        className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white shadow-2xl dark:border-white/[0.12] dark:bg-[#19191D]"
+        className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-white/75 bg-white/58 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_22px_54px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-white/[0.16] dark:bg-[#19191D]/62 dark:ring-white/[0.06] dark:shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-slate-900/10 px-6 py-4 dark:border-white/10">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-900/[0.08] px-6 py-4 dark:border-white/[0.1]">
           <div>
             <h2
               id="profile-badges-modal-title"
@@ -131,12 +131,12 @@ export function ProfileBadgesModal({open, onClose, onError}: ProfileBadgesModalP
                     key={badge.id}
                     className={`flex items-center justify-between gap-3 rounded-xl border p-3 text-xs ${
                       badge.equipped
-                        ? 'border-[#E25303]/45 bg-[#FFF3EC] dark:border-[#C65A24]/55 dark:bg-[#201611]'
-                        : 'border-slate-900/10 bg-slate-50 dark:border-white/10 dark:bg-[#141416]'
+                        ? 'border-[#E25303]/45 bg-[#E25303]/[0.11] dark:border-[#C65A24]/55 dark:bg-[#E25303]/[0.16]'
+                        : 'border-slate-900/[0.08] bg-white/45 dark:border-white/[0.1] dark:bg-white/[0.05]'
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white dark:border-white/15 dark:bg-[#19191D]">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-900/[0.08] bg-white/60 dark:border-white/[0.12] dark:bg-white/[0.08]">
                         <EquippedBadgeEmblem badge={badge} sizeClassName="h-7 w-7" />
                       </div>
                       <div className="min-w-0">
