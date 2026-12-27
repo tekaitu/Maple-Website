@@ -1,11 +1,8 @@
 import {
   AlertTriangle,
   Loader2,
-  Pause,
-  Play,
   RefreshCw,
   RotateCcw,
-  Wind,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -33,7 +30,6 @@ import {
 import {
   BUILTIN_PREVIEW_SKINS,
   createMinecraftCharacterRig,
-  createPedestalStageGroup,
   createSteveFallbackSkinCanvas,
   fetchMinecraftSkinByProfile,
   loadOfficialDefaultSkin,
@@ -95,17 +91,50 @@ export interface Cape3DViewerProps {
   onError?: () => void;
 }
 
-const VIEW_TARGET = new THREE.Vector3(0, 0.98, -0.04);
+const VIEW_TARGET = new THREE.Vector3(0, 1.02, 0);
+const CAPE_PLAYER_TARGET = new THREE.Vector3(0, 1.09, -0.06);
+const CAPE_ONLY_TARGET = new THREE.Vector3(0, 1.1, 0);
 
 const CAMERA_PRESETS: Record<CapeViewAngle, {pos: [number, number, number]; label: string}> = {
-  back: {pos: [0, 1.32, -4.35], label: 'Back'},
-  'three-quarter': {pos: [-2.25, 1.4, -3.68], label: '3/4'},
-  left: {pos: [4.32, 1.28, -0.04], label: 'Left'},
-  right: {pos: [-4.32, 1.28, -0.04], label: 'Right'},
-  front: {pos: [0, 1.32, 4.35], label: 'Front'},
+  back: {pos: [0, 1.16, -2.55], label: 'Back'},
+  'three-quarter': {pos: [-1.45, 1.24, -2.25], label: '3/4'},
+  left: {pos: [2.55, 1.14, -0.06], label: 'Left'},
+  right: {pos: [-2.55, 1.14, -0.06], label: 'Right'},
+  front: {pos: [0, 1.24, 3.65], label: 'Front'},
 };
 
-const MIN_ZOOM_DISTANCE = 2.05;
+const MODEL_CAMERA_PRESETS: Record<CapeViewAngle, [number, number, number]> = {
+  back: [0, 1.22, -3.55],
+  'three-quarter': [-1.85, 1.32, -3.05],
+  left: [3.55, 1.2, -0.04],
+  right: [-3.55, 1.2, -0.04],
+  front: [0, 1.22, 3.55],
+};
+
+function getCameraFraming(
+  angle: CapeViewAngle,
+  mode: 'cape' | 'bbmodel',
+  showPlayer: boolean,
+): {pos: [number, number, number]; target: THREE.Vector3} {
+  if (mode === 'cape' && !showPlayer) {
+    return {
+      pos: [0, 1.12, -1.88],
+      target: CAPE_ONLY_TARGET,
+    };
+  }
+  if (mode === 'cape') {
+    return {
+      pos: CAMERA_PRESETS[angle].pos,
+      target: CAPE_PLAYER_TARGET,
+    };
+  }
+  return {
+    pos: MODEL_CAMERA_PRESETS[angle],
+    target: VIEW_TARGET,
+  };
+}
+
+const MIN_ZOOM_DISTANCE = 1.15;
 const MAX_ZOOM_DISTANCE = 7.0;
 const RECENT_SKINS_STORAGE_KEY = 'maple.store.recentPreviewSkins';
 const MAX_RECENT_SKINS = 4;
@@ -232,8 +261,6 @@ export function Cape3DViewer({
   const [rigMountVersion, setRigMountVersion] = useState(0);
   const [viewMode, setViewMode] = useState<'3d' | 'sheet'>('3d');
   const [showPlayer, setShowPlayer] = useState<boolean>(true);
-  const [playing, setPlaying] = useState<boolean>(autoPlay);
-  const [swayEnabled, setSwayEnabled] = useState<boolean>(true);
   const [textureStatus, setTextureStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>(
     effectiveMode === 'cape' ? 'loading' : 'idle',
   );
@@ -264,8 +291,11 @@ export function Cape3DViewer({
   // Never keep sheet view mounted if the flat toggle isn't enabled or non-cape mode is active.
   const effectiveViewMode = showFlatSheetToggle && effectiveMode === 'cape' ? viewMode : '3d';
 
-  const swayEnabledRef = useRef(swayEnabled);
-  swayEnabledRef.current = swayEnabled;
+  // Keep refs synced for camera framing & animation loop
+  const effectiveModeRef = useRef<'cape' | 'bbmodel'>(effectiveMode);
+  effectiveModeRef.current = effectiveMode;
+  const showPlayerRef = useRef<boolean>(showPlayer);
+  showPlayerRef.current = showPlayer;
 
   useEffect(() => {
     setFallbackImgFailed(false);
@@ -305,8 +335,8 @@ export function Cape3DViewer({
     setSkinSelection({kind: 'username', username});
   }, []);
 
-  const playingRef = useRef(playing);
-  playingRef.current = playing;
+  const playingRef = useRef(true);
+  playingRef.current = true;
 
   const onFrameChangeRef = useRef(onFrameChange);
   onFrameChangeRef.current = onFrameChange;
@@ -390,33 +420,43 @@ export function Cape3DViewer({
     return true;
   }, []);
 
-  const syncAnglePreset = useCallback((angle: CapeViewAngle, instant = false) => {
-    const target = CAMERA_PRESETS[angle].pos;
-    if ((instant || isSoftwareGlRef.current) && cameraRef.current && controlsRef.current) {
-      desiredCamPosRef.current = null;
-      desiredTargetRef.current = null;
-      cameraRef.current.position.set(target[0], target[1], target[2]);
-      controlsRef.current.target.copy(VIEW_TARGET);
-      controlsRef.current.update();
-      requestRenderRef.current();
-      return;
-    }
-    desiredCamPosRef.current = new THREE.Vector3(target[0], target[1], target[2]);
-    desiredTargetRef.current = VIEW_TARGET.clone();
-    startLoopRef.current();
-  }, []);
+  const syncAnglePreset = useCallback(
+    (angle: CapeViewAngle, instant = false, playerVisibleOverride?: boolean) => {
+      const framing = getCameraFraming(
+        angle,
+        effectiveModeRef.current,
+        playerVisibleOverride ?? showPlayerRef.current,
+      );
+      if ((instant || isSoftwareGlRef.current) && cameraRef.current && controlsRef.current) {
+        desiredCamPosRef.current = null;
+        desiredTargetRef.current = null;
+        cameraRef.current.position.set(framing.pos[0], framing.pos[1], framing.pos[2]);
+        controlsRef.current.target.copy(framing.target);
+        controlsRef.current.update();
+        requestRenderRef.current();
+        return;
+      }
+      desiredCamPosRef.current = new THREE.Vector3(
+        framing.pos[0],
+        framing.pos[1],
+        framing.pos[2],
+      );
+      desiredTargetRef.current = framing.target.clone();
+      startLoopRef.current();
+    },
+    [],
+  );
 
-  // Smoothly reposition camera & reset play state when switching between products without tearing down WebGL.
+  // Smoothly reposition camera & reset frame state when switching between products without tearing down WebGL.
   const productIdentityKey = `${effectiveMode}|${cosmeticCategory}|${title}|${candidateUrlsKey}`;
   useEffect(() => {
     if (!didMountSwitchRef.current) {
       didMountSwitchRef.current = true;
       return;
     }
-    setPlaying(autoPlay);
     setFrameInfo({index: 0, count: 1});
     syncAnglePreset(initialAngle);
-  }, [productIdentityKey, initialAngle, autoPlay, syncAnglePreset]);
+  }, [productIdentityKey, initialAngle, syncAnglePreset]);
 
   const handleZoomStep = useCallback((direction: 'in' | 'out') => {
     const camera = cameraRef.current;
@@ -434,36 +474,6 @@ export function Cape3DViewer({
     camera.position.copy(controls.target).add(offset);
     controls.update();
     requestRenderRef.current();
-  }, []);
-
-  const handleTogglePlay = useCallback(() => {
-    const anim = animStateRef.current;
-    if (anim && anim.ended && !playingRef.current) {
-      anim.elapsedMs = 0;
-      anim.ended = false;
-      anim.currentIdx = 0;
-      drawCapeFrame(0);
-      setFrameInfo({index: 0, count: anim.config.frameCount});
-      onFrameChangeRef.current?.(0, anim.config.frameCount);
-    }
-    setPlaying((prev) => {
-      const next = !prev;
-      if (next) startLoopRef.current();
-      return next;
-    });
-  }, [drawCapeFrame]);
-
-  const handleToggleSway = useCallback(() => {
-    setSwayEnabled((prev) => {
-      const next = !prev;
-      swayEnabledRef.current = next;
-      if (next) startLoopRef.current();
-      else {
-        if (rigRef.current) rigRef.current.capePivot.rotation.x = 0.14;
-        requestRenderRef.current();
-      }
-      return next;
-    });
   }, []);
 
   const handleRetryCape = useCallback(() => {
@@ -505,8 +515,12 @@ export function Cape3DViewer({
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 40);
-    const initialPos = CAMERA_PRESETS[initialAngleRef.current].pos;
-    camera.position.set(initialPos[0], initialPos[1], initialPos[2]);
+    const initialFraming = getCameraFraming(
+      initialAngleRef.current,
+      effectiveModeRef.current,
+      showPlayerRef.current,
+    );
+    camera.position.set(initialFraming.pos[0], initialFraming.pos[1], initialFraming.pos[2]);
     cameraRef.current = camera;
 
     renderer.setClearColor(0x000000, 0);
@@ -573,8 +587,6 @@ export function Cape3DViewer({
 
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
     maxAnisotropyRef.current = maxAnisotropy;
-    const stage = createPedestalStageGroup(maxAnisotropy, envTexture);
-    scene.add(stage.group);
     scene.add(rig.root);
     rigRef.current = rig;
     setRigMountVersion((v) => v + 1);
@@ -584,7 +596,7 @@ export function Cape3DViewer({
     }
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.copy(VIEW_TARGET);
+    controls.target.copy(initialFraming.target);
     controls.enablePan = false;
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.08;
@@ -617,7 +629,6 @@ export function Cape3DViewer({
       if (
         !prefersReducedMotion &&
         !isSoftwareGl &&
-        swayEnabledRef.current &&
         capeImageRef.current
       ) {
         return true;
@@ -690,11 +701,10 @@ export function Cape3DViewer({
         }
       }
 
-      // Subtle living cape sway on hardware GPUs when enabled
+      // Subtle living cape sway on hardware GPUs
       if (
         !prefersReducedMotion &&
         !isSoftwareGl &&
-        swayEnabledRef.current &&
         capeImageRef.current
       ) {
         swayPhase += dt * 0.0017;
@@ -706,7 +716,7 @@ export function Cape3DViewer({
 
       // Advance animated cape frames respecting exact per-frame timing
       const anim = animStateRef.current;
-      if (anim && anim.config.frameCount >= 2 && playingRef.current && !anim.ended) {
+      if (anim && anim.config.frameCount >= 2 && !anim.ended) {
         anim.elapsedMs += dt;
         const {idx, ended} = computeCapeFrameAtTime(anim.config, anim.elapsedMs);
         if (idx !== anim.currentIdx) {
@@ -717,8 +727,10 @@ export function Cape3DViewer({
           onFrameChangeRef.current?.(idx, anim.config.frameCount);
         }
         if (ended) {
-          anim.ended = true;
-          setPlaying(false);
+          anim.elapsedMs = 0;
+          anim.currentIdx = 0;
+          drawCapeFrame(0);
+          dirty = true;
         }
       }
 
@@ -815,7 +827,6 @@ export function Cape3DViewer({
       controls.dispose();
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
-      stage.dispose();
       if (activeAttachmentRef.current) {
         rig.setAttachedCosmetic(null, 'none');
         activeAttachmentRef.current.dispose();
@@ -1060,7 +1071,6 @@ export function Cape3DViewer({
         }
 
         setFrameInfo({index: 0, count: config.frameCount});
-        setPlaying(autoPlay);
         setCapeErrorDiag(null);
         setTextureStatus('ready');
         onLoadInfoRef.current?.({
@@ -1197,18 +1207,22 @@ export function Cape3DViewer({
     bbmodelRetryCount,
   ]);
 
-  // Re-kick animation loop when play state flips to true
+  // Re-kick animation loop when cape texture is ready
   useEffect(() => {
-    if (playing && effectiveMode === 'cape' && textureStatus === 'ready') {
+    if (autoPlay && effectiveMode === 'cape' && textureStatus === 'ready') {
       startLoopRef.current();
     }
-  }, [playing, effectiveMode, textureStatus]);
+  }, [autoPlay, effectiveMode, textureStatus]);
 
-  // Keep player character visibility synced for Cape Only vs On Player preview
+  // Keep player character visibility synced & smoothly re-frame camera for Cape Only vs On Player preview
   useEffect(() => {
     rigRef.current?.setCharacterVisible(effectiveMode === 'cape' ? showPlayer : true);
-    requestRenderRef.current();
-  }, [showPlayer, effectiveMode, rigMountVersion]);
+    if (effectiveMode === 'cape') {
+      syncAnglePreset(initialAngleRef.current, false, showPlayer);
+    } else {
+      requestRenderRef.current();
+    }
+  }, [showPlayer, effectiveMode, rigMountVersion, syncAnglePreset]);
 
   const stageHeightClass = useMemo(() => {
     if (variant === 'showcase') return 'h-[420px] sm:h-[510px] lg:h-[580px]';
@@ -1248,7 +1262,7 @@ export function Cape3DViewer({
               alt={`${title} cape preview`}
               animationMetadata={animationMetadata}
               face={effectiveViewMode === 'sheet' ? 'sheet' : 'back'}
-              playing={playing}
+              playing={true}
               showDiagnostics={showDiagnostics}
               showTransparencyGrid={showDiagnostics}
               className="h-full w-full rounded-lg border border-white/10"
@@ -1507,44 +1521,10 @@ export function Cape3DViewer({
                 <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
 
-              {effectiveMode === 'cape' && (
-                <button
-                  type="button"
-                  onClick={handleToggleSway}
-                  aria-pressed={swayEnabled}
-                  title={swayEnabled ? 'Disable cape motion' : 'Enable cape motion'}
-                  aria-label={swayEnabled ? 'Disable cape motion' : 'Enable cape motion'}
-                  className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
-                    swayEnabled
-                      ? 'bg-[#E25303]/20 text-[#F09A5A]'
-                      : 'text-[#A5A09B] hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  <Wind className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              )}
-
-              {showAnimControls && (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleTogglePlay}
-                    className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-[#222129] px-2.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#2C2B35]"
-                    title={playing ? 'Pause animation' : 'Play animation'}
-                  >
-                    {playing ? (
-                      <Pause className="h-3 w-3" aria-hidden="true" />
-                    ) : (
-                      <Play className="h-3 w-3" aria-hidden="true" />
-                    )}
-                    <span>{playing ? 'Pause' : 'Play'}</span>
-                  </button>
-                  {showDiagnostics && (
-                    <span className="shrink-0 whitespace-nowrap px-1 font-mono text-[10px] tabular-nums text-[#A8A4A0]">
-                      {frameInfo.index + 1}/{frameInfo.count}
-                    </span>
-                  )}
-                </>
+              {showAnimControls && showDiagnostics && (
+                <span className="shrink-0 whitespace-nowrap px-1 font-mono text-[10px] tabular-nums text-[#A8A4A0]">
+                  {frameInfo.index + 1}/{frameInfo.count}
+                </span>
               )}
 
               {effectiveMode === 'cape' && (

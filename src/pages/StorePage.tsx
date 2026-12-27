@@ -1193,12 +1193,14 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         title="Saved to your wishlist on this device"
                         className={`inline-flex min-h-[40px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border px-4 py-2 text-xs font-semibold transition-colors ${
                           saved
-                            ? 'border-slate-900/20 bg-slate-100 text-slate-950 dark:border-white/22 dark:bg-[#2A2A32] dark:text-white'
+                            ? 'border-yellow-500/40 bg-yellow-500/10 text-yellow-700 dark:border-yellow-400/35 dark:bg-yellow-400/10 dark:text-yellow-300'
                             : 'border-slate-900/12 bg-white text-slate-700 hover:bg-slate-50 dark:border-white/12 dark:bg-[#1C1C22] dark:text-[#D2CCC6] dark:hover:bg-[#24242C]'
                         }`}
                       >
                         <Bookmark
-                          className="h-3.5 w-3.5 shrink-0"
+                          className={`h-3.5 w-3.5 shrink-0 transition-colors ${
+                            saved ? 'text-yellow-500 dark:text-yellow-400' : ''
+                          }`}
                           fill={saved ? 'currentColor' : 'none'}
                           aria-hidden="true"
                         />

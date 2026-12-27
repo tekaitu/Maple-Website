@@ -427,6 +427,7 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
   registerOgRoutes(app, {
     config,
     db,
+    r2Client,
   });
   registerPartnershipsRoutes(app, {
     config,

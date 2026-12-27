@@ -437,20 +437,22 @@ export function renderCosmeticOgCardPng(options: {
   imagePngBuffer: Buffer | null;
 }): Buffer {
   const accent: Rgba = {r: 226, g: 83, b: 3, a: 255};
-  const buf = createObsidianBackdrop(accent, 310, 315);
-
-  const frameX = 88;
-  const frameY = 92;
-  const frameW = 420;
-  const frameH = 446;
-
-  fillRoundedRect(buf, frameX, frameY, frameW, frameH, 32, {r: 20, g: 19, b: 25, a: 255}, 0.96);
-  strokeRoundedRect(buf, frameX, frameY, frameW, frameH, 32, 3, accent, 0.65);
+  const buf = createObsidianBackdrop(accent, CARD_W / 2, CARD_H / 2);
 
   const decoded = options.imagePngBuffer ? decodePngToRgba(options.imagePngBuffer) : null;
   if (decoded) {
-    if (options.isCape && decoded.width >= 22 && decoded.height >= 17 && (decoded.width === 64 || decoded.width === 128 || decoded.width === 256 || decoded.height % (decoded.width / 2) === 0)) {
-      // Crop the cape's front/back visible face cleanly from the first frame of a standard Minecraft cape sheet
+    const isStandardCapeSheet =
+      options.isCape &&
+      decoded.width >= 22 &&
+      decoded.height >= 17 &&
+      (decoded.width === 64 ||
+        decoded.width === 128 ||
+        decoded.width === 256 ||
+        decoded.width % 64 === 0 ||
+        decoded.height % Math.max(1, Math.floor(decoded.width / 2)) === 0);
+
+    if (isStandardCapeSheet) {
+      // Crop the visible cape design (1, 1, 10, 16) from the first frame and showcase it crisp and centered.
       const frameHpx =
         options.isAnimated && decoded.height >= decoded.width
           ? Math.max(17, Math.floor(decoded.width / 2))
@@ -460,49 +462,49 @@ export function renderCosmeticOgCardPng(options: {
       const sy = Math.max(0, Math.floor(1 * scale));
       const sw = Math.min(decoded.width - sx, Math.max(10, Math.round(10 * scale)));
       const sh = Math.min(frameHpx - sy, Math.max(16, Math.round(16 * scale)));
-      const drawH = 368;
+      const drawH = 528;
       const drawW = Math.round(drawH * (10 / 16));
-      const dx = frameX + Math.round((frameW - drawW) / 2);
-      const dy = frameY + Math.round((frameH - drawH) / 2);
-      blitImageNearest(buf, decoded, sx, sy, sw, sh, dx, dy, drawW, drawH, 8);
+      const dx = Math.round((CARD_W - drawW) / 2);
+      const dy = Math.round((CARD_H - drawH) / 2);
+
+      // Subtle dark backing pad + soft border frame around the cape showcase
+      fillRoundedRect(
+        buf,
+        dx - 24,
+        dy - 24,
+        drawW + 48,
+        drawH + 48,
+        28,
+        {r: 18, g: 17, b: 22, a: 255},
+        0.92,
+      );
+      strokeRoundedRect(buf, dx - 24, dy - 24, drawW + 48, drawH + 48, 28, 3, accent, 0.45);
+      blitImageNearest(buf, decoded, sx, sy, sw, sh, dx, dy, drawW, drawH, 10);
     } else {
-      // Aspect-fit uploaded cosmetic preview or thumbnail inside the card frame
-      const maxW = frameW - 56;
-      const maxH = frameH - 56;
+      // Aspect-fit uploaded cosmetic preview or texture large across nearly the full embed image.
+      const maxW = CARD_W - 112;
+      const maxH = CARD_H - 96;
       const ratio = Math.min(maxW / decoded.width, maxH / decoded.height);
       const drawW = Math.max(1, Math.round(decoded.width * ratio));
       const drawH = Math.max(1, Math.round(decoded.height * ratio));
-      const dx = frameX + Math.round((frameW - drawW) / 2);
-      const dy = frameY + Math.round((frameH - drawH) / 2);
-      blitImageNearest(buf, decoded, 0, 0, decoded.width, decoded.height, dx, dy, drawW, drawH, 16);
+      const dx = Math.round((CARD_W - drawW) / 2);
+      const dy = Math.round((CARD_H - drawH) / 2);
+      blitImageNearest(buf, decoded, 0, 0, decoded.width, decoded.height, dx, dy, drawW, drawH, 18);
     }
   } else {
-    drawBitmapText(buf, 'MAPLE', frameX + 120, frameY + 205, 6, {r: 255, g: 255, b: 255, a: 255}, 0.28);
+    const fallbackLabel = truncateText(options.name || 'MAPLE', 14);
+    const scale = fallbackLabel.length <= 8 ? 10 : 7;
+    const tw = measureBitmapText(fallbackLabel, scale);
+    drawBitmapText(
+      buf,
+      fallbackLabel,
+      Math.round((CARD_W - tw) / 2),
+      Math.round((CARD_H - 7 * scale) / 2),
+      scale,
+      {r: 255, g: 255, b: 255, a: 255},
+      0.85,
+    );
   }
-
-  // Right product info column
-  const textX = 564;
-  const kicker = options.isCape && options.isAnimated
-    ? `${options.categoryLabel} - ANIMATED`
-    : options.categoryLabel;
-  drawBitmapText(buf, truncateText(kicker, 26), textX, 152, 3, accent, 0.95);
-
-  const nameText = truncateText(options.name, 16);
-  const nameScale = nameText.length <= 10 ? 8 : nameText.length <= 13 ? 6 : 5;
-  drawBitmapText(buf, nameText, textX, 206, nameScale, {r: 255, g: 255, b: 255, a: 255});
-
-  // Price badge pill
-  if (options.priceText) {
-    const cleanPrice = truncateText(options.priceText, 18);
-    const pillW = Math.max(140, measureBitmapText(cleanPrice, 4) + 52);
-    const pillY = 308;
-    fillRoundedRect(buf, textX, pillY, pillW, 60, 30, accent, 0.22);
-    strokeRoundedRect(buf, textX, pillY, pillW, 60, 30, 2, accent, 0.9);
-    drawBitmapText(buf, cleanPrice, textX + 26, pillY + 17, 4, {r: 255, g: 255, b: 255, a: 255});
-  }
-
-  drawBitmapText(buf, 'MAPLE STORE - INTERACTIVE 3D PREVIEW', textX, 420, 2, {r: 185, g: 179, b: 173, a: 255});
-  drawBitmapText(buf, 'MAPLECLIENT.NET', textX, 514, 3, {r: 130, g: 125, b: 120, a: 255});
 
   return Buffer.from(encodePng({width: CARD_W, height: CARD_H, data: buf, channels: 4}));
 }

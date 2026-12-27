@@ -218,21 +218,26 @@ function safeDecodeSegment(raw: string): string {
   }
 }
 
-function matchCosmeticSlugFromPath(pathname: string): string | null {
-  const clean = pathname.replace(/\/+$/, '');
+function matchCosmeticSlugFromRequest(req: Request): string | null {
+  const clean = req.path.replace(/\/+$/, '');
   const segments = clean.split('/').filter(Boolean);
-  if (segments.length < 2) return null;
-  const s0 = segments[0].toLowerCase();
-  const s1 = segments[1].toLowerCase();
-  if (s0 === 'item' || s0 === 'items' || s0 === 'product' || s0 === 'capes') {
-    return safeDecodeSegment(segments[1]) || null;
+  if (segments.length >= 2) {
+    const s0 = segments[0].toLowerCase();
+    const s1 = segments[1].toLowerCase();
+    if (s0 === 'item' || s0 === 'items' || s0 === 'product' || s0 === 'capes') {
+      return safeDecodeSegment(segments[1]) || null;
+    }
+    if (
+      s0 === 'store' &&
+      segments.length >= 3 &&
+      (s1 === 'item' || s1 === 'items' || s1 === 'product' || s1 === 'capes')
+    ) {
+      return safeDecodeSegment(segments[2]) || null;
+    }
   }
-  if (
-    s0 === 'store' &&
-    segments.length >= 3 &&
-    (s1 === 'item' || s1 === 'items' || s1 === 'product' || s1 === 'capes')
-  ) {
-    return safeDecodeSegment(segments[2]) || null;
+  const qItem = req.query?.item ?? req.query?.cosmetic;
+  if (typeof qItem === 'string' && qItem.trim()) {
+    return safeDecodeSegment(qItem) || null;
   }
   return null;
 }
@@ -328,7 +333,7 @@ export async function injectLinkPreviewIntoHtmlAsync(
           ? 'Maple Support'
           : LINK_PREVIEW_TEMPLATE.siteName;
 
-  const cosmeticSlug = matchCosmeticSlugFromPath(req.path);
+  const cosmeticSlug = matchCosmeticSlugFromRequest(req);
   if (cosmeticSlug) {
     try {
       const cosmetic = await getStoreCosmeticSummaryByIdOrSlug(db, cosmeticSlug);
