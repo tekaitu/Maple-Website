@@ -60,9 +60,9 @@ export function StorePreviewSection() {
                 <Reveal key={item.id} delay={0.05 * (idx + 1)}>
                   <a
                     href={getStoreAbsoluteUrl(`/item/${encodeURIComponent(item.slug)}`)}
-                    className="group flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white text-left transition-colors hover:border-[#E25303]/50 dark:border-white/10 dark:bg-[#16161A] dark:hover:border-[#E25303]/55"
+                    className="maple-dash-surface maple-widget-snow-cap group flex h-full w-full flex-col rounded-2xl border border-white/80 bg-white/[0.97] text-left ring-1 ring-slate-900/[0.08] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#E25303]/45 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:hover:border-[#E25303]/55"
                   >
-                    <div className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-b border-slate-900/10 bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] p-6 dark:border-white/10">
+                    <div className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-t-2xl border-b border-slate-900/[0.08] bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] p-6 dark:border-white/[0.08]">
                       <StoreProductImage
                         src={thumb}
                         alt={item.name}
@@ -73,7 +73,7 @@ export function StorePreviewSection() {
                       />
                     </div>
                     <div className="p-5">
-                      <p className="text-[11px] font-medium text-[#E25303] dark:text-[#F09A5A]">
+                      <p className="font-mono text-[10.5px] font-bold tracking-wider text-[#E25303] uppercase dark:text-[#FF9E66]">
                         {COSMETIC_CATEGORY_LABELS[item.category] ?? item.category}
                       </p>
                       <h3 className="mt-1 truncate font-display text-base font-bold text-slate-950 dark:text-white">

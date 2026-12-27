@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useState} from 'react';
 
-export type PresencePreference = 'auto' | 'online' | 'away' | 'offline';
-export type ResolvedPresenceStatus = 'online' | 'away' | 'offline';
+export type PresencePreference = 'auto' | 'online' | 'away' | 'dnd' | 'offline';
+export type ResolvedPresenceStatus = 'online' | 'away' | 'dnd' | 'offline';
 
 export const PRESENCE_STORAGE_KEY = 'maple_player_presence_v1';
 export const PRESENCE_CHANGE_EVENT = 'maple:presence-change';
@@ -10,30 +10,42 @@ export const AUTO_IDLE_TIMEOUT_MS = 3 * 60 * 1000;
 export const PRESENCE_OPTIONS: ReadonlyArray<{
   value: PresencePreference;
   label: string;
+  shortLabel: string;
   description: string;
   dotClass: string;
 }> = [
   {
     value: 'auto',
     label: 'Auto',
+    shortLabel: 'Auto',
     description: 'Online when active, Away when idle',
     dotClass: 'bg-gradient-to-br from-emerald-400 to-amber-400',
   },
   {
     value: 'online',
     label: 'Online',
+    shortLabel: 'Online',
     description: 'Show green dot',
     dotClass: 'bg-emerald-500',
   },
   {
     value: 'away',
     label: 'Away',
+    shortLabel: 'Away',
     description: 'Show amber dot',
     dotClass: 'bg-amber-400',
   },
   {
+    value: 'dnd',
+    label: 'Do not disturb',
+    shortLabel: 'DND',
+    description: 'Mute notifications and show red DND badge',
+    dotClass: 'bg-red-500',
+  },
+  {
     value: 'offline',
     label: 'Offline',
+    shortLabel: 'Offline',
     description: 'Appear offline',
     dotClass: 'bg-slate-400 dark:bg-slate-500',
   },
@@ -45,10 +57,15 @@ export const RESOLVED_PRESENCE_META: Record<
 > = {
   online: {label: 'Online', dotClass: 'bg-emerald-500'},
   away: {label: 'Away', dotClass: 'bg-amber-400'},
+  dnd: {label: 'Do not disturb', dotClass: 'bg-red-500'},
   offline: {label: 'Offline', dotClass: 'bg-slate-400 dark:bg-slate-500'},
 };
 
-const VALID_PREFS = new Set<PresencePreference>(['auto', 'online', 'away', 'offline']);
+const VALID_PREFS = new Set<PresencePreference>(['auto', 'online', 'away', 'dnd', 'offline']);
+
+export function isDndPresence(status: string | null | undefined): boolean {
+  return (status ?? '').trim().toLowerCase() === 'dnd';
+}
 
 export function normalizePresencePreference(raw: unknown): PresencePreference {
   if (typeof raw !== 'string') return 'auto';

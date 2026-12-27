@@ -34,7 +34,8 @@ interface FriendsTabProps {
 function presenceDotClass(status: string | undefined): string {
   const s = (status ?? '').toLowerCase();
   if (s === 'online' || s === 'in_game') return 'bg-emerald-500';
-  if (s === 'idle') return 'bg-amber-400';
+  if (s === 'idle' || s === 'away') return 'bg-amber-400';
+  if (s === 'dnd') return 'bg-red-500';
   return 'bg-slate-400 dark:bg-slate-600';
 }
 
@@ -42,7 +43,8 @@ function presenceLabel(status: string | undefined, serverAddress?: string | null
   const s = (status ?? '').toLowerCase();
   if (s === 'in_game') return serverAddress ? `Playing on ${serverAddress}` : 'In-game';
   if (s === 'online') return 'Online';
-  if (s === 'idle') return 'Idle';
+  if (s === 'idle' || s === 'away') return 'Away';
+  if (s === 'dnd') return 'Do not disturb';
   return 'Offline';
 }
 
@@ -680,7 +682,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                         <span
                           aria-hidden="true"
                           style={
-                            friendCustomStatus
+                            friendCustomStatus && friend.presence?.status?.toLowerCase() !== 'dnd'
                               ? {
                                   backgroundColor: resolveSafeStatusColor(
                                     friendCustomStatus.colorHex,
@@ -688,10 +690,19 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                                 }
                               : undefined
                           }
-                          className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full ring-2 ring-white dark:ring-[#19191D] ${
-                            friendCustomStatus ? '' : presenceDotClass(friend.presence?.status)
+                          className={`absolute -right-0.5 -bottom-0.5 flex h-3 w-3 items-center justify-center rounded-full ring-2 ring-white dark:ring-[#141418] ${
+                            friend.presence?.status?.toLowerCase() === 'dnd'
+                              ? 'bg-red-500'
+                              : friendCustomStatus
+                                ? ''
+                                : presenceDotClass(friend.presence?.status)
                           }`}
-                        />
+                        >
+                          {(friend.presence?.status?.toLowerCase() === 'dnd' ||
+                            Boolean(friendCustomStatus?.muteNotifications)) && (
+                            <span className="h-[1.5px] w-[6px] rounded-full bg-white" />
+                          )}
+                        </span>
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
@@ -763,7 +774,8 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                       <span
                         aria-hidden="true"
                         style={
-                          selectedCustomStatus
+                          selectedCustomStatus &&
+                          selectedFriend.presence?.status?.toLowerCase() !== 'dnd'
                             ? {
                                 backgroundColor: resolveSafeStatusColor(
                                   selectedCustomStatus.colorHex,
@@ -771,12 +783,19 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                               }
                             : undefined
                         }
-                        className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full ring-2 ring-white dark:ring-[#19191D] ${
-                          selectedCustomStatus
-                            ? ''
-                            : presenceDotClass(selectedFriend.presence?.status)
+                        className={`absolute -right-0.5 -bottom-0.5 flex h-3 w-3 items-center justify-center rounded-full ring-2 ring-white dark:ring-[#141418] ${
+                          selectedFriend.presence?.status?.toLowerCase() === 'dnd'
+                            ? 'bg-red-500'
+                            : selectedCustomStatus
+                              ? ''
+                              : presenceDotClass(selectedFriend.presence?.status)
                         }`}
-                      />
+                      >
+                        {(selectedFriend.presence?.status?.toLowerCase() === 'dnd' ||
+                          Boolean(selectedCustomStatus?.muteNotifications)) && (
+                          <span className="h-[1.5px] w-[6px] rounded-full bg-white" />
+                        )}
+                      </span>
                     </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">

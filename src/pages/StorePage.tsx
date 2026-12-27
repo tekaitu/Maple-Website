@@ -1188,9 +1188,9 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               e.preventDefault();
                               navigateStore(rel.category, rel.slug);
                             }}
-                            className="group flex flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white transition-colors hover:border-[#E25303]/50 dark:border-white/10 dark:bg-[#16161A] dark:hover:border-[#E25303]/55"
+                            className="maple-dash-surface maple-widget-snow-cap group flex flex-col rounded-2xl border border-white/80 bg-white/[0.97] ring-1 ring-slate-900/[0.08] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#E25303]/45 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:hover:border-[#E25303]/55"
                           >
-                            <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-b border-slate-900/10 bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] p-4 dark:border-white/10">
+                            <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-t-2xl border-b border-slate-900/[0.08] bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] p-4 dark:border-white/[0.08]">
                               {rel.discountPercent ? (
                                 <span className="absolute left-3 top-3 z-10 rounded bg-[#E25303] px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-white">
                                   -{rel.discountPercent}%
@@ -1359,7 +1359,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
               <div
                 role="tablist"
                 aria-label="Store categories"
-                className="flex flex-wrap items-center gap-1 overflow-x-auto"
+                className="maple-dash-surface maple-widget-snow-cap flex flex-wrap items-center gap-1 rounded-2xl border border-white/80 bg-white/[0.95] p-1.5 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141419]/[0.98] dark:ring-white/[0.04]"
               >
                 {categoryTabs.map((tab) => {
                   const active = effectiveCategory === tab.id;
@@ -1370,10 +1370,10 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                       type="button"
                       aria-selected={active}
                       onClick={() => navigateStore(tab.id)}
-                      className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      className={`shrink-0 whitespace-nowrap rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all ${
                         active
-                          ? 'bg-[#E25303] text-white'
-                          : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-950 dark:text-[#A5A09B] dark:hover:bg-white/10 dark:hover:text-white'
+                          ? 'bg-[#E25303] text-white shadow-[0_6px_18px_rgba(226,83,3,0.32),inset_0_1px_0_rgba(255,255,255,0.26)]'
+                          : 'text-slate-700 hover:bg-[#E25303]/[0.09] hover:text-[#C74602] dark:text-zinc-300 dark:hover:bg-white/[0.07] dark:hover:text-white'
                       }`}
                     >
                       {tab.label}
@@ -1453,9 +1453,9 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
             {[0, 1, 2].map((idx) => (
               <div
                 key={idx}
-                className="overflow-hidden rounded-2xl border border-slate-900/10 bg-white dark:border-white/10 dark:bg-[#16161A]"
+                className="maple-dash-surface maple-widget-snow-cap rounded-2xl border border-white/80 bg-white/[0.97] ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04]"
               >
-                <div className="aspect-[4/3] w-full bg-[#1C1B21]" />
+                <div className="aspect-[4/3] w-full rounded-t-2xl bg-[#1C1B21]" />
                 <div className="p-5">
                   <div className="h-3.5 w-1/3 rounded bg-slate-900/10 dark:bg-white/10" />
                   <div className="mt-2 h-5 w-2/3 rounded bg-slate-900/10 dark:bg-white/10" />
@@ -1561,7 +1561,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
               return (
                 <article
                   key={item.id}
-                  className="group flex flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white transition-colors hover:border-[#E25303]/55 dark:border-white/10 dark:bg-[#16161A] dark:hover:border-[#E25303]/60"
+                  className="maple-dash-surface maple-widget-snow-cap group flex flex-col rounded-2xl border border-white/80 bg-white/[0.97] ring-1 ring-slate-900/[0.08] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#E25303]/45 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:hover:border-[#E25303]/55"
                 >
                   {/* Dominant Uniform Opaque Visual Stage (Animated CSS-3D cape preview directly on card) */}
                   <a
@@ -1571,7 +1571,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                       navigateStore(effectiveCategory, item.slug);
                     }}
                     aria-label={`View ${item.name}`}
-                    className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-b border-slate-900/10 bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] p-4 dark:border-white/10"
+                    className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-t-2xl border-b border-slate-900/[0.08] bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] p-4 dark:border-white/[0.08]"
                   >
                     {item.discountPercent ? (
                       <span className="absolute left-3 top-3 z-10 rounded bg-[#E25303] px-2 py-0.5 font-mono text-[11px] font-bold leading-tight text-white shadow-sm">
@@ -1804,10 +1804,10 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                 return (
                   <article
                     key={bundle.id}
-                    className="flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white p-5 dark:border-white/10 dark:bg-[#16161A]"
+                    className="maple-dash-surface maple-widget-snow-cap flex flex-col justify-between rounded-2xl border border-white/80 bg-white/[0.97] p-5 ring-1 ring-slate-900/[0.08] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#E25303]/45 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:hover:border-[#E25303]/55"
                   >
                     <div>
-                      <p className="text-[11px] font-medium text-[#E25303] dark:text-[#F09A5A]">
+                      <p className="font-mono text-[10.5px] font-bold tracking-wider text-[#E25303] uppercase dark:text-[#FF9E66]">
                         Bundle · {bundle.cosmeticIds.length} items
                       </p>
                       <h3 className="mt-1 font-display text-base font-bold text-slate-950 dark:text-white">
@@ -1890,7 +1890,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                 return (
                   <article
                     key={badge.id}
-                    className="flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white p-5 dark:border-white/10 dark:bg-[#16161A]"
+                    className="maple-dash-surface maple-widget-snow-cap flex flex-col justify-between rounded-2xl border border-white/80 bg-white/[0.97] p-5 ring-1 ring-slate-900/[0.08] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#E25303]/45 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:hover:border-[#E25303]/55"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">

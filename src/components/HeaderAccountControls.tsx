@@ -15,6 +15,7 @@ import {
   getUnreadAnnouncementIds,
 } from '../../shared/announcements';
 import {usePlatform} from '../context/PlatformContext';
+import {usePlayerPresence} from '../lib/presence';
 import {
   getMainSiteAbsoluteUrl,
   getStoreAccountSignInUrl,
@@ -110,11 +111,14 @@ export function HeaderAccountControls({
     return () => window.clearInterval(timer);
   }, [fetchAnnouncements]);
 
+  const {status: presenceStatus} = usePlayerPresence(Boolean(account));
   const unreadAnnouncementIds = useMemo(
     () => getUnreadAnnouncementIds(announcements, readAnnouncementIds),
     [announcements, readAnnouncementIds],
   );
-  const notificationsMuted = Boolean(account?.customStatus?.muteNotifications);
+  const notificationsMuted = Boolean(
+    account?.customStatus?.muteNotifications || presenceStatus === 'dnd',
+  );
   const showUnreadDot = !notificationsMuted && unreadAnnouncementIds.length > 0;
 
   const markAnnouncementsRead = useCallback((items: ReadonlyArray<CommunityAnnouncementDto>) => {

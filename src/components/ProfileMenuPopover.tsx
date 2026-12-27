@@ -47,7 +47,7 @@ interface ProfileMenuPopoverProps {
   className?: string;
 }
 
-const POPOVER_WIDTH = 256;
+const POPOVER_WIDTH = 282;
 const VIEWPORT_MARGIN = 12;
 
 export function ProfileMenuPopover({
@@ -211,7 +211,7 @@ export function ProfileMenuPopover({
           : undefined
       }
       className={`${
-        anchorRef ? 'z-[90]' : `absolute z-[65] w-[256px] ${positionClass}`
+        anchorRef ? 'z-[90]' : `absolute z-[65] w-[282px] ${positionClass}`
       } ${isUp ? 'p-1.5' : 'p-2'} ${glassSurfaceClass} ${className}`}
     >
       {account ? (
@@ -256,17 +256,21 @@ export function ProfileMenuPopover({
             </div>
           </div>
 
-          {/* Adjustable Presence Status Selector (Auto / Online / Away / Offline) */}
+          {/* Adjustable Presence Status Selector (Auto / Online / Away / DND / Offline) */}
           <div className="mb-1.5 rounded-xl bg-white/40 p-1.5 dark:bg-white/[0.04]">
             <div className="mb-1 flex items-center justify-between px-1">
               <span className="text-[10px] font-bold tracking-wider text-slate-500 uppercase dark:text-[#A5A09B]">
                 Status
               </span>
-              <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-slate-700 dark:text-[#DCD6D0]">
+              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-700 dark:text-[#DCD6D0]">
                 <span
                   aria-hidden="true"
-                  className={`h-1.5 w-1.5 rounded-full ${RESOLVED_PRESENCE_META[presenceStatus].dotClass}`}
-                />
+                  className={`flex h-2 w-2 items-center justify-center rounded-full ${RESOLVED_PRESENCE_META[presenceStatus].dotClass}`}
+                >
+                  {presenceStatus === 'dnd' && (
+                    <span className="h-[1.5px] w-[5px] rounded-full bg-white" />
+                  )}
+                </span>
                 <span>
                   {presencePref === 'auto'
                     ? `Auto · ${RESOLVED_PRESENCE_META[presenceStatus].label}`
@@ -277,28 +281,36 @@ export function ProfileMenuPopover({
             <div
               role="group"
               aria-label="Set online status"
-              className="grid grid-cols-4 gap-1"
+              className="grid grid-cols-5 gap-1"
             >
               {PRESENCE_OPTIONS.map((opt) => {
                 const selected = presencePref === opt.value;
+                const isDndOpt = opt.value === 'dnd';
                 return (
                   <button
                     key={opt.value}
                     type="button"
                     aria-pressed={selected}
+                    aria-label={opt.label}
                     title={opt.description}
                     onClick={() => setPresencePref(opt.value)}
-                    className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10.5px] font-semibold transition-colors ${
+                    className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-semibold transition-colors whitespace-nowrap ${
                       selected
-                        ? 'bg-[#E25303]/16 text-[#C74602] ring-1 ring-[#E25303]/30 dark:bg-[#E25303]/28 dark:text-[#F09A5A] dark:ring-[#F09A5A]/35'
+                        ? isDndOpt
+                          ? 'bg-red-500/15 text-red-700 ring-1 ring-red-500/35 dark:bg-red-500/22 dark:text-red-300 dark:ring-red-400/40'
+                          : 'bg-[#E25303]/16 text-[#C74602] ring-1 ring-[#E25303]/30 dark:bg-[#E25303]/28 dark:text-[#F09A5A] dark:ring-[#F09A5A]/35'
                         : 'text-slate-600 hover:bg-white/70 hover:text-slate-900 dark:text-[#B5AEA8] dark:hover:bg-white/[0.08] dark:hover:text-white'
                     }`}
                   >
                     <span
                       aria-hidden="true"
-                      className={`h-2 w-2 rounded-full ${opt.dotClass}`}
-                    />
-                    <span>{opt.label}</span>
+                      className={`flex h-2.5 w-2.5 items-center justify-center rounded-full ${opt.dotClass}`}
+                    >
+                      {isDndOpt && (
+                        <span className="h-[1.5px] w-[5.5px] rounded-full bg-white" />
+                      )}
+                    </span>
+                    <span>{opt.shortLabel}</span>
                   </button>
                 );
               })}

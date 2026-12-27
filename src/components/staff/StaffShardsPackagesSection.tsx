@@ -234,7 +234,7 @@ export function StaffShardsPackagesSection({onFeedback}: StaffShardsPackagesSect
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#19191D]/90">
+      <div className="maple-dash-surface flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/80 bg-white/[0.97] p-4 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04]">
         <div>
           <h2 className="flex items-center gap-2 font-display text-sm font-extrabold text-slate-950 dark:text-white">
             <Coins className="h-4 w-4 text-[#E25303] dark:text-[#F09A5A]" />
@@ -266,7 +266,7 @@ export function StaffShardsPackagesSection({onFeedback}: StaffShardsPackagesSect
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center rounded-xl border border-slate-900/10 bg-white/95 py-12 text-xs text-slate-500 dark:border-white/12 dark:bg-[#19191D]/90 dark:text-[#A5A09B]">
+        <div className="maple-dash-surface flex items-center justify-center rounded-2xl border border-white/80 bg-white/[0.97] py-12 text-xs text-slate-500 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:text-[#A5A09B] dark:ring-white/[0.04]">
           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
           Loading shard packages…
         </div>
@@ -277,10 +277,10 @@ export function StaffShardsPackagesSection({onFeedback}: StaffShardsPackagesSect
             return (
               <div
                 key={pkg.id}
-                className={`flex flex-col justify-between rounded-xl border p-4 transition-colors ${
+                className={`maple-dash-surface flex flex-col justify-between rounded-2xl border p-4 ring-1 transition-all ${
                   pkg.isPublished
-                    ? 'border-slate-900/12 bg-white/95 dark:border-white/12 dark:bg-[#19191D]/90'
-                    : 'border-dashed border-amber-500/40 bg-amber-50/40 dark:border-amber-500/35 dark:bg-amber-950/15'
+                    ? 'border-white/80 bg-white/[0.97] ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04]'
+                    : 'border-dashed border-amber-500/40 bg-amber-50/55 ring-amber-500/10 dark:border-amber-400/35 dark:bg-amber-950/20 dark:ring-amber-400/10'
                 }`}
               >
                 <div>

@@ -1,7 +1,6 @@
-import {AlertTriangle, Check, Menu, Moon, Sun, X} from 'lucide-react';
+import {AlertTriangle, Check, Menu, X} from 'lucide-react';
 import {useEffect, useState, type ReactNode} from 'react';
 import {MapleLogo} from '../CirrusLogo';
-import {DashboardSnowLayer} from '../dashboard/DashboardSnowLayer';
 
 export interface PartnershipsNavItem {
   id: string;
@@ -38,25 +37,23 @@ export const mpBtnGhost =
   'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-slate-600 transition-colors duration-150 hover:bg-[#E25303]/[0.08] hover:text-[#C74602] whitespace-nowrap dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-white';
 
 export const mpSurface =
-  'maple-dash-surface maple-widget-snow-cap rounded-2xl border border-white/80 bg-white/[0.97] ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04]';
+  'maple-dash-surface rounded-2xl border border-white/[0.11] bg-[#141418]/[0.98] ring-1 ring-white/[0.04]';
 
 export const mpSurfaceSubtle =
-  'rounded-2xl border border-slate-900/[0.08] bg-slate-50/90 dark:border-white/[0.08] dark:bg-[#101015]/90';
+  'rounded-2xl border border-white/[0.08] bg-[#101015]/90';
 
-/* Signature glowing square LED dot-matrix backdrop + Dashboard parallax snowfall */
+/* Signature glowing square LED dot-matrix backdrop (dark obsidian only, no snow) */
 export function PartnershipsMatrixBackdrop() {
   return (
-    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-      {/* Base canvas matching Dashboard light winter sky & attached Staff Hub obsidian */}
-      <div className="absolute inset-0 bg-gradient-to-b from-[#DCE7F4] via-[#E9EFF6] to-[#F5EAE2] dark:bg-[#080605] dark:bg-none" />
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#080605]">
+      {/* Base obsidian canvas matching Staff Hub reference */}
+      <div className="absolute inset-0 bg-[#080605]" />
       {/* Glowing terracotta/amber radial light field */}
       <div className="maple-matrix-glow absolute inset-0" />
       {/* Crisp repeating square LED matrix mask cutting the glow into glowing pixels */}
-      <div className="maple-matrix-mask absolute inset-0 opacity-55 dark:opacity-95" />
-      {/* Soft edge vignette fading dots smoothly to dark obsidian / cool sky at edges */}
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_40%,rgba(220,231,244,0.78)_100%)] dark:bg-[radial-gradient(ellipse_at_center,transparent_36%,rgba(8,6,5,0.52)_80%,rgba(8,6,5,0.88)_100%)]" />
-      {/* Maple Dashboard parallax snow canvas drifting gently over the matrix */}
-      <DashboardSnowLayer />
+      <div className="maple-matrix-mask absolute inset-0 opacity-95" />
+      {/* Soft edge vignette fading dots smoothly to dark obsidian at edges */}
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_36%,rgba(8,6,5,0.52)_80%,rgba(8,6,5,0.88)_100%)]" />
     </div>
   );
 }
@@ -68,8 +65,6 @@ export function MapleGateCard({
   footnote,
   icon,
   action,
-  isDark,
-  onToggleTheme,
 }: {
   title: string;
   description: string;
@@ -80,37 +75,27 @@ export function MapleGateCard({
   onToggleTheme?: () => void;
 }) {
   return (
-    <div className="relative isolate flex min-h-screen items-center justify-center overflow-x-clip px-4 py-12">
+    <div className="dark relative isolate flex min-h-screen items-center justify-center overflow-x-clip bg-[#080605] px-4 py-12 text-[#F5F5F7] [color-scheme:dark]">
       <PartnershipsMatrixBackdrop />
-      {onToggleTheme && typeof isDark === 'boolean' && (
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-          className="fixed right-5 top-5 z-20 inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-900/[0.10] bg-white/85 text-slate-700 shadow-sm backdrop-blur-md transition-colors hover:bg-white dark:border-white/[0.12] dark:bg-[#141418]/90 dark:text-zinc-200 dark:hover:bg-[#1D1D24]"
-        >
-          {isDark ? <Sun className="h-4 w-4" aria-hidden="true" /> : <Moon className="h-4 w-4" aria-hidden="true" />}
-        </button>
-      )}
-      <div className="maple-hub-enter maple-dash-surface maple-widget-snow-cap relative z-10 w-full max-w-[420px] rounded-2xl border border-white/85 bg-white/[0.95] p-8 text-center ring-1 ring-slate-900/[0.08] backdrop-blur-xl sm:p-10 dark:border-white/[0.12] dark:bg-[#0E0E10]/[0.96] dark:ring-white/[0.04]">
+      <div className="maple-hub-enter maple-dash-surface relative z-10 w-full max-w-[420px] rounded-2xl border border-white/[0.12] bg-[#0E0E10]/[0.96] p-8 text-center ring-1 ring-white/[0.04] backdrop-blur-xl sm:p-10">
         {/* Circular ringed dot emblem mirroring the attached Staff Hub card */}
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border-2 border-slate-900/[0.14] bg-white shadow-sm dark:border-white/[0.78] dark:bg-[#101013]">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border-2 border-white/[0.78] bg-[#101013] shadow-sm">
           {icon ?? (
             <span
               aria-hidden="true"
-              className="maple-dot-emblem-core h-3.5 w-3.5 rounded-full bg-[#E25303] dark:bg-[#F26612]"
+              className="maple-dot-emblem-core h-3.5 w-3.5 rounded-full bg-[#F26612]"
             />
           )}
         </div>
-        <h1 className="mt-6 font-display text-2xl font-bold tracking-tight text-slate-950 dark:text-white">
+        <h1 className="mt-6 font-display text-2xl font-bold tracking-tight text-white">
           {title}
         </h1>
-        <p className="mx-auto mt-2.5 max-w-[34ch] text-sm leading-relaxed text-slate-600 dark:text-zinc-400">
+        <p className="mx-auto mt-2.5 max-w-[34ch] text-sm leading-relaxed text-zinc-400">
           {description}
         </p>
         {action && <div className="mt-7 flex justify-center">{action}</div>}
         {footnote && (
-          <p className="mt-5 text-xs text-slate-500 dark:text-zinc-500">
+          <p className="mt-5 text-xs text-zinc-500">
             {footnote}
           </p>
         )}
@@ -302,8 +287,8 @@ interface PartnershipsAdminShellProps {
   navItems: PartnershipsNavItem[];
   activeNavId: string;
   onSelectNav: (id: string) => void;
-  isDark: boolean;
-  onToggleTheme: () => void;
+  isDark?: boolean;
+  onToggleTheme?: () => void;
   headerAction?: ReactNode;
   children: ReactNode;
 }
@@ -316,8 +301,6 @@ export function PartnershipsShell({
   navItems,
   activeNavId,
   onSelectNav,
-  isDark,
-  onToggleTheme,
   headerAction,
   children,
 }: PartnershipsAdminShellProps) {
@@ -396,7 +379,7 @@ export function PartnershipsShell({
   return (
     <div
       id="maple-partnerships-shell"
-      className="relative isolate min-h-screen overflow-x-clip text-slate-900 transition-colors duration-150 dark:text-[#F5F5F7]"
+      className="dark relative isolate min-h-screen overflow-x-clip bg-[#080605] text-[#F5F5F7] [color-scheme:dark]"
     >
       <PartnershipsMatrixBackdrop />
 
@@ -437,17 +420,11 @@ export function PartnershipsShell({
             </nav>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            {headerAction}
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-transparent text-slate-600 transition-colors hover:border-slate-900/[0.08] hover:bg-white/80 hover:text-slate-950 dark:text-zinc-400 dark:hover:border-white/[0.10] dark:hover:bg-white/[0.08] dark:hover:text-white"
-            >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-          </div>
+          {headerAction && (
+            <div className="flex shrink-0 items-center gap-2">
+              {headerAction}
+            </div>
+          )}
         </div>
       </header>
 
@@ -535,8 +512,8 @@ interface PartnerDossierShellProps {
   chapters: DossierChapterItem[];
   activeChapterId: string;
   onSelectChapter: (id: string) => void;
-  isDark: boolean;
-  onToggleTheme: () => void;
+  isDark?: boolean;
+  onToggleTheme?: () => void;
   headerAction?: ReactNode;
   children: ReactNode;
 }
@@ -549,15 +526,13 @@ export function PartnerDossierShell({
   chapters,
   activeChapterId,
   onSelectChapter,
-  isDark,
-  onToggleTheme,
   headerAction,
   children,
 }: PartnerDossierShellProps) {
   return (
     <div
       id="maple-partnerships-dossier"
-      className="relative isolate flex min-h-screen flex-col overflow-x-clip text-slate-900 transition-colors duration-150 dark:text-[#F5F5F7]"
+      className="dark relative isolate flex min-h-screen flex-col overflow-x-clip bg-[#080605] text-[#F5F5F7] [color-scheme:dark]"
     >
       <PartnershipsMatrixBackdrop />
 
@@ -607,21 +582,13 @@ export function PartnerDossierShell({
               />
             )}
             {headerAction}
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] text-slate-600 transition-colors hover:bg-slate-900/[0.05] hover:text-slate-950 dark:text-[#A5A09B] dark:hover:bg-white/[0.06] dark:hover:text-white"
-            >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
           </div>
         </div>
 
-        {/* Dashboard-matched Pill Chapter Navigation Strip */}
+        {/* Dark Obsidian Pill Chapter Navigation Strip */}
         <nav aria-label="Invitation Dossier Sections" className="pb-3 pt-0.5">
           <div className="mx-auto w-full max-w-[1160px] px-4 sm:px-8">
-            <div className="maple-dash-surface maple-widget-snow-cap flex items-center gap-1 overflow-x-auto rounded-2xl border border-white/80 bg-white/[0.95] p-1.5 ring-1 ring-slate-900/[0.08] [scrollbar-width:none] dark:border-white/[0.11] dark:bg-[#141419]/[0.98] dark:ring-white/[0.04] [&::-webkit-scrollbar]:hidden">
+            <div className="maple-dash-surface flex items-center gap-1 overflow-x-auto rounded-2xl border border-white/[0.11] bg-[#141419]/[0.98] p-1.5 ring-1 ring-white/[0.04] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {chapters.map((ch) => {
                 const active = ch.id === activeChapterId;
                 return (
@@ -697,8 +664,8 @@ interface PartnerWorkspaceShellProps {
   navItems: PartnershipsNavItem[];
   activeNavId: string;
   onSelectNav: (id: string) => void;
-  isDark: boolean;
-  onToggleTheme: () => void;
+  isDark?: boolean;
+  onToggleTheme?: () => void;
   children: ReactNode;
 }
 
@@ -712,14 +679,12 @@ export function PartnerWorkspaceShell({
   navItems,
   activeNavId,
   onSelectNav,
-  isDark,
-  onToggleTheme,
   children,
 }: PartnerWorkspaceShellProps) {
   return (
     <div
       id="maple-partnerships-workspace"
-      className="relative isolate flex min-h-screen flex-col overflow-x-clip text-slate-900 transition-colors duration-150 dark:text-[#F5F5F7]"
+      className="dark relative isolate flex min-h-screen flex-col overflow-x-clip bg-[#080605] text-[#F5F5F7] [color-scheme:dark]"
     >
       <PartnershipsMatrixBackdrop />
 
@@ -746,17 +711,11 @@ export function PartnerWorkspaceShell({
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-3">
-            {status && <StatusLabel status={status} className="hidden sm:inline-flex" />}
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] text-slate-600 transition-colors hover:bg-slate-900/[0.05] hover:text-slate-950 dark:text-[#A5A09B] dark:hover:bg-white/[0.06] dark:hover:text-white"
-            >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-          </div>
+          {status && (
+            <div className="flex shrink-0 items-center gap-3">
+              <StatusLabel status={status} className="hidden sm:inline-flex" />
+            </div>
+          )}
         </div>
 
         {/* Relationship Context Strip */}
@@ -799,7 +758,7 @@ export function PartnerWorkspaceShell({
         {/* Dashboard-matched Pill Section Tabs */}
         <nav aria-label="Workspace Sections" className="pb-3 pt-2">
           <div className="mx-auto w-full max-w-[1240px] px-4 sm:px-8">
-            <div className="maple-dash-surface maple-widget-snow-cap flex items-center gap-1 overflow-x-auto rounded-2xl border border-white/80 bg-white/[0.95] p-1.5 ring-1 ring-slate-900/[0.08] [scrollbar-width:none] dark:border-white/[0.11] dark:bg-[#141419]/[0.98] dark:ring-white/[0.04] [&::-webkit-scrollbar]:hidden">
+            <div className="maple-dash-surface flex items-center gap-1 overflow-x-auto rounded-2xl border border-white/[0.11] bg-[#141419]/[0.98] p-1.5 ring-1 ring-white/[0.04] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {navItems.map((item) => {
                 const active = item.id === activeNavId;
                 return (

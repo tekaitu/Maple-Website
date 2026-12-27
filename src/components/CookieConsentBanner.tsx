@@ -202,6 +202,8 @@ function CoolCookieIcon() {
 }
 
 export function CookieConsentBanner() {
+  const forceDark =
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/partnerships');
   const [visible, setVisible] = useState<boolean>(() => !readSavedConsent());
   const [mounted, setMounted] = useState(false);
 
@@ -247,8 +249,8 @@ export function CookieConsentBanner() {
       aria-live="polite"
       aria-label="Cookie preferences"
       className={`fixed bottom-4 left-1/2 z-[85] w-[calc(100%-1.5rem)] max-w-[740px] -translate-x-1/2 transition-all duration-300 sm:bottom-6 ${
-        mounted ? 'translate-y-0 opacity-100' : 'translate-y-3 opacity-0'
-      }`}
+        forceDark ? 'dark' : ''
+      } ${mounted ? 'translate-y-0 opacity-100' : 'translate-y-3 opacity-0'}`}
     >
       <div className="relative overflow-hidden rounded-[24px] border border-white/65 bg-white/55 px-4 py-3.5 shadow-[0_12px_36px_rgba(15,23,42,0.14),inset_0_1px_0_rgba(255,255,255,0.85)] ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 md:rounded-full md:py-2.5 md:pr-3 md:pl-3 dark:border-white/[0.16] dark:bg-[#141416]/80 dark:shadow-[0_16px_44px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.16)] dark:ring-white/[0.06]">
         {/* Specular liquid-glass reflection aligned with the scrolled navbar dock */}

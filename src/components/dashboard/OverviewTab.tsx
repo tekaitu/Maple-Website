@@ -359,13 +359,23 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
             <p className="truncate font-display text-lg font-extrabold tracking-tight text-slate-950 dark:text-white">
               Welcome back, {displayName}!
             </p>
-            <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-slate-900/[0.08] bg-slate-100/95 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:border-white/[0.08] dark:bg-white/[0.06] dark:text-zinc-300">
+            <div
+              className={`mt-1.5 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                livePresence === 'dnd'
+                  ? 'border-red-500/30 bg-red-500/[0.1] text-red-700 dark:border-red-400/30 dark:bg-red-500/[0.14] dark:text-red-300'
+                  : 'border-slate-900/[0.08] bg-slate-100/95 text-slate-700 dark:border-white/[0.08] dark:bg-white/[0.06] dark:text-zinc-300'
+              }`}
+            >
               <span
                 aria-hidden="true"
-                className={`h-2 w-2 rounded-full ${presenceMeta.dotClass} ${
+                className={`flex h-2.5 w-2.5 items-center justify-center rounded-full ${presenceMeta.dotClass} ${
                   livePresence === 'online' ? 'animate-pulse' : ''
                 }`}
-              />
+              >
+                {livePresence === 'dnd' && (
+                  <span className="h-[1.5px] w-[5.5px] rounded-full bg-white" />
+                )}
+              </span>
               <span>{presenceMeta.label}</span>
             </div>
           </div>

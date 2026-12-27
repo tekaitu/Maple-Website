@@ -9,6 +9,7 @@ import {CustomStatusModal} from '../CustomStatusModal';
 import {MapleContextMenu} from '../MapleContextMenu';
 import {MaplePlusModal} from '../MaplePlusModal';
 import {ScrollProgressBar} from '../ScrollProgressBar';
+import {DashboardSnowLayer} from '../dashboard/DashboardSnowLayer';
 import {StoreFooter} from './StoreFooter';
 import {StoreHeader, type StoreHeaderNavItem} from './StoreHeader';
 
@@ -41,8 +42,9 @@ export function StoreShell({
   return (
     <div
       id="maple-store-shell"
-      className="flex min-h-screen flex-col bg-[radial-gradient(ellipse_at_top,#FFFFFF_0%,#FFF8F4_52%,#FDEEE4_100%)] text-slate-900 transition-colors duration-200 dark:bg-[radial-gradient(ellipse_at_top,#1B1412_0%,#111114_45%,#0D0D0F_100%)] dark:text-[#F5F3F1]"
+      className="relative isolate flex min-h-screen flex-col overflow-x-clip bg-gradient-to-b from-[#DCE7F4] via-[#E9EFF6] to-[#F5EAE2] text-slate-900 transition-colors duration-200 dark:bg-gradient-to-b dark:from-[#080C14] dark:via-[#0A0D13] dark:to-[#0B0B0F] dark:text-[#F5F3F1]"
     >
+      <DashboardSnowLayer />
       <ScrollProgressBar />
       <StoreHeader
         activePage={activePage}
@@ -53,8 +55,8 @@ export function StoreShell({
         isDark={isDark}
         onToggleTheme={onToggleTheme}
       />
-      <main className="flex-1">{children}</main>
-      <div className="border-t border-slate-900/[0.06] px-4 py-5 text-center dark:border-white/10">
+      <main className="relative z-10 flex-1">{children}</main>
+      <div className="relative z-10 border-t border-slate-900/[0.06] px-4 py-5 text-center dark:border-white/10">
         <p className="text-xs text-slate-600 sm:text-sm dark:text-[#A5A09B]">
           Need assistance? Visit our{' '}
           <a

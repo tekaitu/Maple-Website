@@ -31,6 +31,7 @@ import {
 } from '../../shared/announcements';
 import {ExternalLinkType, siteConfig} from '../config/site';
 import {usePlatform} from '../context/PlatformContext';
+import {usePlayerPresence} from '../lib/presence';
 import {
   getMainSiteAbsoluteUrl,
   getStoreAbsoluteUrl,
@@ -230,7 +231,8 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
   const isSupportActive = isSupportSurface || route.page === 'support';
   const isMaplePlusSubscriber = Boolean(account?.maplePlus || account?.maplePlusActive);
   const activeCustomStatus = isMaplePlusSubscriber ? account?.customStatus ?? null : null;
-  const isDndMuted = Boolean(activeCustomStatus?.muteNotifications);
+  const {status: presenceStatus} = usePlayerPresence(Boolean(account));
+  const isDndMuted = Boolean(activeCustomStatus?.muteNotifications || presenceStatus === 'dnd');
   const roleBadge = useMemo(() => resolveNavbarRoleBadge(account), [account]);
   const rolePillAppearance = useMemo(
     () => (roleBadge ? buildRolePillAppearance(roleBadge.colorHex) : null),

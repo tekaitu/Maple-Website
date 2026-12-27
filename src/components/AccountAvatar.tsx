@@ -63,12 +63,13 @@ export function AccountAvatar({
   const isPixelated = stage === 'primary' && resolved.kind === 'minecraft';
   const effectiveStatus = statusOverride ?? liveStatus;
   const statusMeta = RESOLVED_PRESENCE_META[effectiveStatus];
+  const isDnd = effectiveStatus === 'dnd' || Boolean(muteNotifications);
   const validCustomColor =
     customStatusColorHex && VALID_HEX_COLOR_RE.test(customStatusColorHex.trim())
       ? customStatusColorHex.trim().toUpperCase()
       : null;
   const dotTitle = customStatusLabel?.trim()
-    ? `${customStatusLabel.trim()}${muteNotifications ? ' · Do not disturb' : ''}`
+    ? `${customStatusLabel.trim()}${isDnd ? ' · Do not disturb' : ''}`
     : `Status: ${statusMeta.label}`;
 
   const statusDot = showOnlineDot ? (
@@ -76,11 +77,22 @@ export function AccountAvatar({
       title={dotTitle}
       aria-label={dotTitle}
       data-presence-status={effectiveStatus}
-      style={validCustomColor ? {backgroundColor: validCustomColor} : undefined}
-      className={`pointer-events-none absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#FFF8F4] transition-colors dark:ring-[#141416] ${
-        validCustomColor ? '' : statusMeta.dotClass
+      style={validCustomColor && effectiveStatus !== 'dnd' ? {backgroundColor: validCustomColor} : undefined}
+      className={`pointer-events-none absolute -right-0.5 -bottom-0.5 flex h-3 w-3 items-center justify-center rounded-full ring-2 ring-[#FFF8F4] transition-colors dark:ring-[#141416] ${
+        effectiveStatus === 'dnd'
+          ? 'bg-red-500'
+          : validCustomColor
+            ? ''
+            : statusMeta.dotClass
       }`}
-    />
+    >
+      {isDnd && (
+        <span
+          aria-hidden="true"
+          className="h-[2px] w-[6px] rounded-full bg-white"
+        />
+      )}
+    </span>
   ) : null;
 
   if (activeSrc) {
