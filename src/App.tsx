@@ -24,6 +24,7 @@ import {resolveLinkPreviewForPath} from './config/linkPreview';
 import {ExternalLinkType} from './config/site';
 import {AccessibilityProvider, useAccessibility} from './context/AccessibilityContext';
 import {PlatformProvider, usePlatform} from './context/PlatformContext';
+import {StoreCurrencyProvider} from './context/StoreCurrencyContext';
 import {initSmoothWheelScrolling} from './lib/smoothScroll';
 import {
   getConfiguredPanelBaseUrl,
@@ -498,8 +499,10 @@ export function App() {
   return (
     <PlatformProvider>
       <AccessibilityProvider>
-        <PlatformShell />
-        <CookieConsentBanner />
+        <StoreCurrencyProvider>
+          <PlatformShell />
+          <CookieConsentBanner />
+        </StoreCurrencyProvider>
       </AccessibilityProvider>
     </PlatformProvider>
   );

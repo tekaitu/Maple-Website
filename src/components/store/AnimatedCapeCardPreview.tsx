@@ -273,38 +273,49 @@ export function AnimatedCapeCardPreview({
   return (
     <div
       ref={containerRef}
-      className="relative flex h-full w-full items-center justify-center [perspective:700px]"
+      className="relative flex h-full w-full items-center justify-center [perspective:680px]"
     >
+      {/* Subtle angled floor shadow beneath the floating isometric cape */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-[12%] left-[54%] h-3.5 w-[56%] -translate-x-1/2 rotate-[-14deg] rounded-full bg-black/28 blur-[10px] transition-all duration-300 group-hover:w-[62%] group-hover:bg-black/38 dark:bg-black/55 dark:group-hover:bg-black/70"
+      />
+
       {/* Immediate static thumbnail when available (leaves clean card background if absent or failed) */}
       {!canvasReady && !loadFailed && staticFallback && (
         <StoreProductImage
           src={staticFallback}
           alt={name}
           pixelated={true}
-          className="h-[82%] max-h-52 w-auto object-contain drop-shadow-[0_14px_26px_rgba(0,0,0,0.55)] transition-transform duration-300 group-hover:scale-105"
+          className="relative z-[2] h-[78%] max-h-40 w-auto object-contain [transform:rotateY(-24deg)_rotateX(8deg)_rotateZ(1deg)] drop-shadow-[10px_14px_20px_rgba(0,0,0,0.45)] transition-transform duration-300 group-hover:scale-105 group-hover:[transform:rotateY(-12deg)_rotateX(4deg)]"
         />
       )}
 
-      {/* Lightweight CSS-3D tilted pixelated animated cape canvas */}
+      {/* Lightweight CSS-3D isometric tilted pixelated animated cape slab */}
       <div
-        className={`relative aspect-[10/16] h-[84%] max-h-56 w-auto transition-all duration-200 [transform-style:preserve-3d] [transform:rotateY(-16deg)_rotateX(5deg)] group-hover:[transform:rotateY(-6deg)_rotateX(2deg)_scale(1.06)] ${
+        className={`relative z-[2] aspect-[10/16] h-[80%] max-h-44 w-auto transition-all duration-250 ease-out [transform-style:preserve-3d] [transform:rotateY(-28deg)_rotateX(10deg)_rotateZ(1.5deg)] group-hover:[transform:rotateY(-14deg)_rotateX(4deg)_scale(1.06)] ${
           canvasReady && !loadFailed ? 'opacity-100' : 'pointer-events-none absolute opacity-0'
         }`}
       >
-        {/* Subtle side-edge depth illusion for 3D cape thickness */}
+        {/* Crisp 3D side-edge thickness (left edge for right-facing isometric angle) */}
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 -right-[5px] w-[5px] origin-left bg-[#0C0C10] [transform:rotateY(90deg)]"
+          className="pointer-events-none absolute inset-y-0 -left-[5px] w-[5px] origin-right bg-[#1C1B21] [transform:rotateY(-90deg)]"
+        />
+        {/* Subtle top thickness lip */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 -top-[5px] h-[5px] origin-bottom bg-[#2B2932] [transform:rotateX(90deg)]"
         />
         <canvas
           ref={canvasRef}
           aria-label={`${name}${isAnimated ? ' animated cape preview' : ' cape preview'}`}
-          className="block h-full w-full rounded-[2px] border border-white/15 bg-[#121216] shadow-[14px_18px_32px_rgba(0,0,0,0.62)] [image-rendering:pixelated]"
+          className="block h-full w-full rounded-[2px] border border-black/15 bg-[#121216] shadow-[14px_18px_28px_rgba(0,0,0,0.34)] [image-rendering:pixelated] dark:border-white/15 dark:shadow-[14px_18px_32px_rgba(0,0,0,0.68)]"
         />
         {/* Soft fabric sheen */}
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 rounded-[2px] bg-gradient-to-tr from-black/25 via-transparent to-white/10"
+          className="pointer-events-none absolute inset-0 rounded-[2px] bg-gradient-to-tr from-black/22 via-transparent to-white/14"
         />
       </div>
     </div>

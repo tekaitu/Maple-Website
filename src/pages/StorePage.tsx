@@ -31,6 +31,7 @@ import type {StoreHeaderNavItem} from '../components/store/StoreHeader';
 import {StoreProductImage} from '../components/store/StoreProductImage';
 import {ExternalLinkType} from '../config/site';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
+import {useStoreCurrency} from '../context/StoreCurrencyContext';
 import {
   resolveStoreCapePreviewSources,
   sanitizeCustomerCosmeticDescription,
@@ -123,9 +124,13 @@ function getCapeAssetCandidates(item: StoreCosmeticItem): {
   };
 }
 
-function formatPriceLabel(priceShards: number, priceUsdCents: number | null): string | null {
+function formatPriceLabel(
+  priceShards: number,
+  priceUsdCents: number | null,
+  formatUsd: (cents: number) => string,
+): string | null {
   if (priceShards > 0) return `${priceShards.toLocaleString()} Shards`;
-  if (priceUsdCents && priceUsdCents > 0) return `$${(priceUsdCents / 100).toFixed(2)}`;
+  if (priceUsdCents && priceUsdCents > 0) return formatUsd(priceUsdCents);
   return null;
 }
 
@@ -158,6 +163,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
   const activeCategory: StoreCategorySlug = route.storeCategory ?? 'all';
   const activeItemSlug = route.storeItemSlug ?? null;
 
+  const {formatUsdCents} = useStoreCurrency();
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
   const [catalogLoadError, setCatalogLoadError] = useState<string | null>(null);
   const [detailItem, setDetailItem] = useState<StoreCosmeticItem | null>(null);
@@ -869,7 +875,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
             const dist = getDistributionState(detailItem, owned);
             const priceLabel = dist.isFreeDisplay
               ? 'Free'
-              : formatPriceLabel(detailItem.priceShards, detailItem.priceUsdCents);
+              : formatPriceLabel(detailItem.priceShards, detailItem.priceUsdCents, formatUsdCents);
             const releaseDate = formatReleaseDate(detailItem.createdAtIso);
             const isBusyEquip = busyEquipId === detailItem.id;
             const isBusyUnlock = busyUnlockId === detailItem.id;
@@ -947,7 +953,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         onRetryCosmetic={() => setModelRetryCount((n) => n + 1)}
                         topRightSlot={modeToggleSlot}
                         linkedMinecraft={
-                          account?.linkedMinecraft?.ownershipVerifiedViaMicrosoft
+                          account?.linkedMinecraft
                             ? {
                                 uuid: account.linkedMinecraft.minecraftUuid,
                                 username: account.linkedMinecraft.currentUsername,
@@ -1002,11 +1008,11 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               {detailItem.originalPriceUsdCents &&
                               detailItem.originalPriceUsdCents > detailItem.priceUsdCents ? (
                                 <span className="text-sm text-slate-400 line-through dark:text-[#7D7771]">
-                                  ${(detailItem.originalPriceUsdCents / 100).toFixed(2)}
+                                  {formatUsdCents(detailItem.originalPriceUsdCents)}
                                 </span>
                               ) : null}
                               <span className="text-xl font-bold text-slate-950 dark:text-white">
-                                ${(detailItem.priceUsdCents / 100).toFixed(2)}
+                                {formatUsdCents(detailItem.priceUsdCents)}
                               </span>
                             </div>
                           ) : null}
@@ -1076,14 +1082,14 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                           onClick={() => void handleToggleEquip(detailItem, !equipped)}
                           className={`inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors disabled:opacity-60 ${
                             equipped
-                              ? 'border-slate-900/15 bg-slate-100 text-slate-900 hover:bg-slate-200 dark:border-white/15 dark:bg-[#232329] dark:text-white dark:hover:bg-[#2C2C33]'
+                              ? 'border-emerald-600 bg-emerald-600 text-white shadow-[0_6px_18px_rgba(5,150,105,0.28)] hover:border-emerald-700 hover:bg-emerald-700 dark:border-emerald-500 dark:bg-emerald-600 dark:text-white dark:hover:border-emerald-400 dark:hover:bg-emerald-500'
                               : 'border-transparent bg-[#E25303] text-white hover:bg-[#C74602]'
                           }`}
                         >
                           {isBusyEquip ? (
-                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                            <Loader2 className="h-4 w-4 animate-spin text-white" aria-hidden="true" />
                           ) : equipped ? (
-                            <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                            <CheckCircle2 className="h-4 w-4 text-white" aria-hidden="true" />
                           ) : null}
                           <span>
                             {isBusyEquip
@@ -1138,7 +1144,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                                 {isBusyCheckout
                                   ? 'Opening checkout…'
                                   : detailItem.priceUsdCents
-                                    ? `Buy for $${(detailItem.priceUsdCents / 100).toFixed(2)}`
+                                    ? `Buy for ${formatUsdCents(detailItem.priceUsdCents)}`
                                     : 'Buy Now'}
                               </span>
                             </button>
@@ -1187,9 +1193,9 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         <button
                           type="button"
                           onClick={() => setGiftTarget(detailItem)}
-                          className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-900/24 hover:bg-slate-50 hover:text-slate-950 dark:border-white/12 dark:bg-[#1C1C22] dark:text-[#D2CCC6] dark:hover:border-white/25 dark:hover:bg-[#25252C] dark:hover:text-white"
+                          className="group/gift inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-all duration-150 hover:border-amber-500/55 hover:bg-amber-500/14 hover:text-amber-600 dark:border-white/12 dark:bg-[#1C1C22] dark:text-[#D2CCC6] dark:hover:border-amber-400/55 dark:hover:bg-amber-400/18 dark:hover:text-amber-300"
                         >
-                          <Gift className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Gift className="h-3.5 w-3.5 transition-transform duration-150 group-hover/gift:scale-110" aria-hidden="true" />
                           <span>Gift</span>
                         </button>
                       )}
@@ -1333,15 +1339,15 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               <div className="shrink-0 text-right font-mono tabular-nums">
                                 {rel.priceUsdCents && rel.priceUsdCents > 0 ? (
                                   <div className="flex items-baseline justify-end gap-1.5 text-xs">
-                                    {rel.originalPriceUsdCents &&
-                                    rel.originalPriceUsdCents > rel.priceUsdCents ? (
-                                      <span className="text-[10px] text-slate-400 line-through dark:text-[#7D7771]">
-                                        ${(rel.originalPriceUsdCents / 100).toFixed(2)}
+                                      {rel.originalPriceUsdCents &&
+                                      rel.originalPriceUsdCents > rel.priceUsdCents ? (
+                                        <span className="text-[10px] text-slate-400 line-through dark:text-[#7D7771]">
+                                          {formatUsdCents(rel.originalPriceUsdCents)}
+                                        </span>
+                                      ) : null}
+                                      <span className="font-bold text-slate-900 dark:text-white">
+                                        {formatUsdCents(rel.priceUsdCents)}
                                       </span>
-                                    ) : null}
-                                    <span className="font-bold text-slate-900 dark:text-white">
-                                      ${(rel.priceUsdCents / 100).toFixed(2)}
-                                    </span>
                                   </div>
                                 ) : null}
                                 {rel.priceShards > 0 ? (
@@ -1383,7 +1389,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         onClick={() => void handleToggleEquip(detailItem, !equipped)}
                         className={`shrink-0 whitespace-nowrap rounded-xl border px-4 py-2.5 text-xs font-semibold transition-colors disabled:opacity-60 ${
                           equipped
-                            ? 'border-slate-900/15 bg-slate-100 text-slate-900 hover:bg-slate-200 dark:border-white/15 dark:bg-[#232329] dark:text-white dark:hover:bg-[#2C2C33]'
+                            ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700 dark:border-emerald-500 dark:bg-emerald-600 dark:text-white dark:hover:bg-emerald-500'
                             : 'border-transparent bg-[#E25303] text-white'
                         }`}
                       >
@@ -1421,7 +1427,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         {isBusyCheckout
                           ? 'Opening…'
                           : detailItem.priceUsdCents
-                            ? `Buy $${(detailItem.priceUsdCents / 100).toFixed(2)}`
+                            ? `Buy ${formatUsdCents(detailItem.priceUsdCents)}`
                             : 'Buy'}
                       </button>
                     ) : null}
@@ -1648,7 +1654,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
 
         {/* Published Cosmetics Grid */}
         {!isLoadingCatalog && filteredCosmetics.length > 0 && (
-          <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+          <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {filteredCosmetics.map((item) => {
               const isCape = item.category === 'cloaks';
               const ownedRecord = getOwnedRecord(item);
@@ -1662,7 +1668,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
               const dist = getDistributionState(item, owned);
               const priceLabel = dist.isFreeDisplay
                 ? 'Free'
-                : formatPriceLabel(item.priceShards, item.priceUsdCents);
+                : formatPriceLabel(item.priceShards, item.priceUsdCents, formatUsdCents);
               const hasUsd = Boolean(!dist.isFreeDisplay && item.priceUsdCents && item.priceUsdCents > 0);
               const hasUsdDiscount = Boolean(
                 hasUsd &&
@@ -1702,7 +1708,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                       navigateStore(effectiveCategory, item.slug);
                     }}
                     aria-label={`View ${item.name}`}
-                    className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-t-2xl border-b border-slate-900/[0.08] bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] p-4 dark:border-white/[0.08]"
+                    className="relative flex aspect-[5/4] w-full items-center justify-center overflow-hidden rounded-t-2xl border-b border-slate-900/[0.08] bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] p-3 dark:border-white/[0.08]"
                   >
                     {item.discountPercent ? (
                       <span className="absolute left-3 top-3 z-10 rounded bg-[#E25303] px-2 py-0.5 font-mono text-[11px] font-bold leading-tight text-white shadow-sm">
@@ -1747,7 +1753,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                   </a>
 
                   {/* Compact, Scan-Friendly Product Info */}
-                  <div className="flex flex-1 flex-col justify-between p-4">
+                  <div className="flex flex-1 flex-col justify-between p-3.5">
                     <div>
                       <div className="flex items-center justify-between gap-2">
                         <p className="truncate text-[11px] font-medium text-[#E25303] dark:text-[#F09A5A]">
@@ -1800,11 +1806,11 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                             <div className="flex items-baseline justify-end gap-1.5">
                               {hasUsdDiscount ? (
                                 <span className="text-[11px] text-slate-400 line-through dark:text-[#7D7771]">
-                                  ${((item.originalPriceUsdCents ?? 0) / 100).toFixed(2)}
+                                  {formatUsdCents(item.originalPriceUsdCents ?? 0)}
                                 </span>
                               ) : null}
                               <span className="text-sm font-bold text-slate-950 dark:text-white">
-                                ${((item.priceUsdCents ?? 0) / 100).toFixed(2)}
+                                {formatUsdCents(item.priceUsdCents ?? 0)}
                               </span>
                             </div>
                           ) : null}
@@ -1842,14 +1848,14 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                           onClick={() => void handleToggleEquip(item, !equipped)}
                           className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors disabled:opacity-60 ${
                             equipped
-                              ? 'border-slate-900/15 bg-slate-100 text-slate-900 hover:bg-slate-200 dark:border-white/15 dark:bg-[#232329] dark:text-white dark:hover:bg-[#2C2C33]'
+                              ? 'border-emerald-600 bg-emerald-600 text-white hover:border-emerald-700 hover:bg-emerald-700 dark:border-emerald-500 dark:bg-emerald-600 dark:text-white dark:hover:border-emerald-400 dark:hover:bg-emerald-500'
                               : 'border-[#E25303]/35 bg-[#E25303] text-white hover:bg-[#C74602]'
                           }`}
                         >
                           {isBusyEquip ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-white" aria-hidden="true" />
                           ) : equipped ? (
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                            <CheckCircle2 className="h-3.5 w-3.5 text-white" aria-hidden="true" />
                           ) : null}
                           <span>
                             {isBusyEquip ? 'Updating…' : equipped ? 'Equipped' : 'Equip'}
@@ -1906,7 +1912,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                                 {isBusyCheckout
                                   ? 'Opening…'
                                   : hasUsd
-                                    ? `Buy $${((item.priceUsdCents ?? 0) / 100).toFixed(2)}`
+                                    ? `Buy ${formatUsdCents(item.priceUsdCents ?? 0)}`
                                     : 'Buy'}
                               </span>
                             </button>
@@ -1931,9 +1937,9 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                           onClick={() => setGiftTarget(item)}
                           aria-label={`Gift ${item.name}`}
                           title={`Gift ${item.name}`}
-                          className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl border border-slate-900/12 bg-white text-slate-600 transition-colors hover:border-slate-900/24 hover:bg-slate-100 hover:text-slate-950 dark:border-white/12 dark:bg-[#202026] dark:text-[#C7C2BC] dark:hover:border-white/25 dark:hover:bg-[#2A2A32] dark:hover:text-white"
+                          className="group/gift inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl border border-slate-900/12 bg-white text-slate-600 transition-all duration-150 hover:border-amber-500/55 hover:bg-amber-500/14 hover:text-amber-600 dark:border-white/12 dark:bg-[#202026] dark:text-[#C7C2BC] dark:hover:border-amber-400/55 dark:hover:bg-amber-400/18 dark:hover:text-amber-300"
                         >
-                          <Gift className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Gift className="h-3.5 w-3.5 transition-transform duration-150 group-hover/gift:scale-110" aria-hidden="true" />
                         </button>
                       )}
                     </div>
@@ -2018,7 +2024,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                                 {isBusyCheckout
                                   ? 'Opening…'
                                   : bundle.priceUsdCents
-                                    ? `Buy $${(bundle.priceUsdCents / 100).toFixed(2)}`
+                                    ? `Buy ${formatUsdCents(bundle.priceUsdCents)}`
                                     : 'Buy'}
                               </span>
                             </button>
@@ -2069,7 +2075,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         </span>
                         {badge.priceUsdCents > 0 && (
                           <span className="font-mono text-xs font-bold tabular-nums text-slate-900 dark:text-white">
-                            ${(badge.priceUsdCents / 100).toFixed(2)}
+                            {formatUsdCents(badge.priceUsdCents)}
                           </span>
                         )}
                       </div>
@@ -2133,7 +2139,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
         const dist = getDistributionState(inspectedCape, owned);
         const priceLabel = dist.isFreeDisplay
           ? 'Free'
-          : formatPriceLabel(inspectedCape.priceShards, inspectedCape.priceUsdCents);
+          : formatPriceLabel(inspectedCape.priceShards, inspectedCape.priceUsdCents, formatUsdCents);
         const categoryText =
           COSMETIC_CATEGORY_LABELS[inspectedCape.category] ?? inspectedCape.category;
 
@@ -2178,7 +2184,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                     title={inspectedCape.name}
                     animationMetadata={inspectedCape.animationMetadata ?? null}
                     linkedMinecraft={
-                      account?.linkedMinecraft?.ownershipVerifiedViaMicrosoft
+                      account?.linkedMinecraft
                         ? {
                             uuid: account.linkedMinecraft.minecraftUuid,
                             username: account.linkedMinecraft.currentUsername,
@@ -2227,7 +2233,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         </p>
                         {inspectedCape.priceShards > 0 && inspectedCape.priceUsdCents && tebexReady ? (
                           <p className="mt-0.5 text-xs tabular-nums text-slate-500 dark:text-[#9A948E]">
-                            or ${(inspectedCape.priceUsdCents / 100).toFixed(2)} USD
+                            or {formatUsdCents(inspectedCape.priceUsdCents)}
                           </p>
                         ) : null}
                       </div>
@@ -2244,14 +2250,14 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         onClick={() => void handleToggleEquip(inspectedCape, !equipped)}
                         className={`inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition-colors disabled:opacity-60 ${
                           equipped
-                            ? 'border-white/18 bg-[#232329] text-white hover:bg-[#2C2C33]'
+                            ? 'border-emerald-600 bg-emerald-600 text-white hover:border-emerald-700 hover:bg-emerald-700 dark:border-emerald-500 dark:bg-emerald-600 dark:text-white dark:hover:border-emerald-400 dark:hover:bg-emerald-500'
                             : 'border-transparent bg-[#E25303] text-white hover:bg-[#C74602]'
                         }`}
                       >
                         {isBusyEquip ? (
-                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                          <Loader2 className="h-4 w-4 animate-spin text-white" aria-hidden="true" />
                         ) : equipped ? (
-                          <CheckCircle2 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+                          <CheckCircle2 className="h-4 w-4 text-white" aria-hidden="true" />
                         ) : null}
                         <span>
                           {isBusyEquip ? 'Updating…' : equipped ? 'Equipped' : 'Equip Cape'}
@@ -2306,7 +2312,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               {isBusyCheckout
                                 ? 'Opening…'
                                 : inspectedCape.priceUsdCents
-                                  ? `Buy $${(inspectedCape.priceUsdCents / 100).toFixed(2)}`
+                                  ? `Buy ${formatUsdCents(inspectedCape.priceUsdCents)}`
                                   : 'Buy Now'}
                             </span>
                           </button>

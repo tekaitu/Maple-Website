@@ -16,6 +16,7 @@ import {MapleLogo} from '../CirrusLogo';
 import {HeaderAccountControls} from '../HeaderAccountControls';
 import {MaplePlusBadge} from '../MaplePlusBadge';
 import {MapleShardIcon} from '../MapleShardIcon';
+import {CurrencySwitcherPopover} from './CurrencySwitcherPopover';
 
 export interface StoreHeaderNavItem {
   id: StoreCategorySlug;
@@ -46,6 +47,7 @@ export function StoreHeader({
 
   const [cosmeticsOpen, setCosmeticsOpen] = useState(false);
   const [accountCloseSignal, setAccountCloseSignal] = useState(0);
+  const [currencyCloseSignal, setCurrencyCloseSignal] = useState(0);
 
   const cosmeticsRef = useRef<HTMLDivElement | null>(null);
 
@@ -87,6 +89,7 @@ export function StoreHeader({
     event.preventDefault();
     setCosmeticsOpen(false);
     setAccountCloseSignal((n) => n + 1);
+    setCurrencyCloseSignal((n) => n + 1);
     onSelectShards();
   };
 
@@ -133,11 +136,12 @@ export function StoreHeader({
               <button
                 type="button"
                 onClick={() => {
-                  setCosmeticsOpen((prev) => {
-                    const next = !prev;
-                    if (next) setAccountCloseSignal((n) => n + 1);
-                    return next;
-                  });
+                  const next = !cosmeticsOpen;
+                  setCosmeticsOpen(next);
+                  if (next) {
+                    setAccountCloseSignal((n) => n + 1);
+                    setCurrencyCloseSignal((n) => n + 1);
+                  }
                 }}
                 aria-expanded={cosmeticsOpen}
                 aria-haspopup="menu"
@@ -195,6 +199,7 @@ export function StoreHeader({
               onClick={() => {
                 setCosmeticsOpen(false);
                 setAccountCloseSignal((n) => n + 1);
+                setCurrencyCloseSignal((n) => n + 1);
                 openMaplePlusModal();
               }}
               className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-amber-500/10 hover:text-amber-700 sm:px-3.5 sm:text-sm dark:text-[#E5DFD9] dark:hover:bg-amber-400/15 dark:hover:text-amber-300"
@@ -219,11 +224,22 @@ export function StoreHeader({
             </a>
           </nav>
 
+          <CurrencySwitcherPopover
+            closeSignal={currencyCloseSignal}
+            onOpenPopover={() => {
+              setCosmeticsOpen(false);
+              setAccountCloseSignal((n) => n + 1);
+            }}
+          />
+
           <HeaderAccountControls
             surface="store"
             isDark={isDark}
             onToggleTheme={onToggleTheme}
-            onOpenPopover={() => setCosmeticsOpen(false)}
+            onOpenPopover={() => {
+              setCosmeticsOpen(false);
+              setCurrencyCloseSignal((n) => n + 1);
+            }}
             closeSignal={accountCloseSignal}
           />
         </div>

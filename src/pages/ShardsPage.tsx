@@ -18,6 +18,7 @@ import {MapleShardIcon} from '../components/MapleShardIcon';
 import {ShardsBundleArtwork} from '../components/store/ShardsBundleArtwork';
 import {DashboardSnowLayer} from '../components/dashboard/DashboardSnowLayer';
 import {usePlatform} from '../context/PlatformContext';
+import {useStoreCurrency} from '../context/StoreCurrencyContext';
 import {fetchPublicStoreCatalog} from '../lib/publicStoreCatalog';
 import {
   getMainSiteAbsoluteUrl,
@@ -64,11 +65,8 @@ const BUNDLE_PRESENTATION: Record<string, {description: string; featured?: boole
   },
 };
 
-function formatUsdFromCents(cents: number): string {
-  return `$${(Math.max(0, cents) / 100).toFixed(2)}`;
-}
-
 export function ShardsPage() {
+  const {currency, formatUsdCents} = useStoreCurrency();
   const {
     account,
     isLoadingAuth,
@@ -580,10 +578,10 @@ export function ShardsPage() {
                     <div className="mt-6 border-t border-[#E25303]/12 pt-4 dark:border-[#302A27]">
                       <div className="mb-3.5 flex items-baseline justify-between gap-2 font-mono tabular-nums">
                         <span className="text-xl font-extrabold text-[#E25303] dark:text-[#F09A5A]">
-                          {formatUsdFromCents(bundle.priceCents)}
+                          {formatUsdCents(bundle.priceCents)}
                         </span>
                         <span className="font-sans text-[11px] text-slate-500 dark:text-[#8E8882]">
-                          USD
+                          {currency}
                         </span>
                       </div>
 
