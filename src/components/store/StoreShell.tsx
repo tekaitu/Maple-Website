@@ -55,20 +55,21 @@ export function StoreShell({
         isDark={isDark}
         onToggleTheme={onToggleTheme}
       />
-      <main className="relative z-10 flex-1">{children}</main>
-      <div className="relative z-10 border-t border-slate-900/[0.06] px-4 py-5 text-center dark:border-white/10">
-        <p className="text-xs text-slate-600 sm:text-sm dark:text-[#A5A09B]">
-          Need assistance? Visit our{' '}
-          <a
-            href={getSupportAbsoluteUrl('/')}
-            className="font-semibold text-[#E25303] transition-colors hover:underline dark:text-[#F09A5A]"
-          >
-            Help Center
-          </a>
-          .
-        </p>
-      </div>
+      <main className="relative z-10 flex-1 pb-6">{children}</main>
       <StoreFooter onSelectShards={onSelectShards} />
+      <a
+        href={getSupportAbsoluteUrl('/')}
+        aria-label="Need help? Visit Maple Support"
+        className="group fixed right-4 bottom-4 z-40 inline-flex items-center gap-2 rounded-full border border-slate-900/10 bg-white/95 py-2 pr-3.5 pl-2.5 text-[13px] font-medium text-slate-700 shadow-[0_8px_24px_rgba(15,23,42,0.14)] backdrop-blur-md transition-all duration-150 hover:-translate-y-0.5 hover:bg-white hover:text-slate-950 hover:shadow-[0_12px_28px_rgba(15,23,42,0.2)] sm:right-5 sm:bottom-5 dark:border-white/10 dark:bg-[#222227]/95 dark:text-[#C5C3CB] dark:shadow-[0_10px_28px_rgba(0,0,0,0.52)] dark:hover:border-white/20 dark:hover:bg-[#2B2B32] dark:hover:text-white"
+      >
+        <span
+          aria-hidden="true"
+          className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-slate-500 text-[11px] font-extrabold leading-none text-white transition-colors group-hover:bg-[#E25303] dark:bg-[#B4B2BC] dark:text-[#222227] dark:group-hover:bg-white dark:group-hover:text-[#18181B]"
+        >
+          ?
+        </span>
+        <span>Need help?</span>
+      </a>
       <MaplePlusModal />
       <CustomStatusModal />
       <BackendActionModal />

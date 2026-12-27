@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Share2,
   ShoppingBag,
+  Tag,
   X,
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useState} from 'react';
@@ -1193,9 +1194,9 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         <button
                           type="button"
                           onClick={() => setGiftTarget(detailItem)}
-                          className="group/gift inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-all duration-150 hover:border-amber-500/55 hover:bg-amber-500/14 hover:text-amber-600 dark:border-white/12 dark:bg-[#1C1C22] dark:text-[#D2CCC6] dark:hover:border-amber-400/55 dark:hover:bg-amber-400/18 dark:hover:text-amber-300"
+                          className="group/gift inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.03] hover:border-rose-500/70 hover:bg-gradient-to-br hover:from-amber-400 hover:via-amber-500 hover:to-rose-500 hover:text-white hover:shadow-[0_8px_22px_rgba(245,158,11,0.45),0_2px_10px_rgba(244,63,94,0.38)] dark:border-white/12 dark:bg-[#1C1C22] dark:text-[#D2CCC6] dark:hover:border-amber-300/70 dark:hover:text-white"
                         >
-                          <Gift className="h-3.5 w-3.5 transition-transform duration-150 group-hover/gift:scale-110" aria-hidden="true" />
+                          <Gift className="h-3.5 w-3.5 transition-transform duration-200 group-hover/gift:scale-115 group-hover/gift:-rotate-6" aria-hidden="true" />
                           <span>Gift</span>
                         </button>
                       )}
@@ -1297,33 +1298,49 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                             }}
                             className="maple-dash-surface maple-widget-snow-cap group flex flex-col rounded-2xl border border-white/80 bg-white/[0.97] ring-1 ring-slate-900/[0.08] transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-900/20 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:hover:border-white/[0.22]"
                           >
-                            <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-t-2xl border-b border-slate-900/[0.08] bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] p-4 dark:border-white/[0.08]">
-                              {rel.discountPercent ? (
-                                <span className="absolute left-3 top-3 z-10 rounded bg-[#E25303] px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-white">
-                                  -{rel.discountPercent}%
-                                </span>
-                              ) : null}
+                            <div
+                              className={`relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden p-3 ${
+                                relIsCape
+                                  ? 'rounded-t-2xl bg-transparent'
+                                  : 'rounded-t-2xl border-b border-slate-900/[0.08] bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] dark:border-white/[0.08]'
+                              }`}
+                            >
                               {relIsCape ? (
-                                <AnimatedCapeCardPreview
-                                  id={rel.id}
-                                  slug={rel.slug}
-                                  name={rel.name}
-                                  isAnimated={rel.isAnimated}
-                                  textureUrl={rel.textureUrl}
-                                  animationSpriteUrl={rel.animationSpriteUrl}
-                                  thumbnailUrl={rel.thumbnailUrl}
-                                  previewImageUrl={rel.previewImageUrl}
-                                  animationMetadata={rel.animationMetadata}
-                                />
+                                <div className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-[#F4F4F5] via-[#E8E8EB] to-[#DCDCE0]">
+                                  {rel.discountPercent ? (
+                                    <span className="absolute right-2.5 top-2.5 z-10 inline-flex items-center gap-1 rounded-full bg-[#EF4444] px-2 py-0.5 text-[10px] font-bold leading-none text-white shadow-sm">
+                                      <Tag className="h-2.5 w-2.5" aria-hidden="true" />
+                                      <span>{rel.discountPercent}% off</span>
+                                    </span>
+                                  ) : null}
+                                  <AnimatedCapeCardPreview
+                                    id={rel.id}
+                                    slug={rel.slug}
+                                    name={rel.name}
+                                    isAnimated={rel.isAnimated}
+                                    textureUrl={rel.textureUrl}
+                                    animationSpriteUrl={rel.animationSpriteUrl}
+                                    thumbnailUrl={rel.thumbnailUrl}
+                                    previewImageUrl={rel.previewImageUrl}
+                                    animationMetadata={rel.animationMetadata}
+                                  />
+                                </div>
                               ) : (
-                                <StoreProductImage
-                                  src={relImg}
-                                  alt={rel.name}
-                                  pixelated={false}
-                                  fallbackIcon="sparkles"
-                                  fallbackLabel={rel.name}
-                                  className="h-full max-h-48 w-auto object-contain transition-transform duration-200 group-hover:scale-105"
-                                />
+                                <>
+                                  {rel.discountPercent ? (
+                                    <span className="absolute left-3 top-3 z-10 rounded bg-[#E25303] px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-white">
+                                      -{rel.discountPercent}%
+                                    </span>
+                                  ) : null}
+                                  <StoreProductImage
+                                    src={relImg}
+                                    alt={rel.name}
+                                    pixelated={false}
+                                    fallbackIcon="sparkles"
+                                    fallbackLabel={rel.name}
+                                    className="h-full max-h-48 w-auto object-contain transition-transform duration-200 group-hover:scale-105"
+                                  />
+                                </>
                               )}
                             </div>
                             <div className="flex flex-1 items-center justify-between gap-3 p-4">
@@ -1690,9 +1707,13 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
               return (
                 <article
                   key={item.id}
-                  onMouseEnter={() => setHoveredCardId(item.id)}
+                  onMouseEnter={() => {
+                    if (!isCape) setHoveredCardId(item.id);
+                  }}
                   onMouseLeave={() => setHoveredCardId((cur) => (cur === item.id ? null : cur))}
-                  onFocus={() => setHoveredCardId(item.id)}
+                  onFocus={() => {
+                    if (!isCape) setHoveredCardId(item.id);
+                  }}
                   onBlur={(e) => {
                     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
                       setHoveredCardId((cur) => (cur === item.id ? null : cur));
@@ -1700,7 +1721,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                   }}
                   className="maple-dash-surface maple-widget-snow-cap group flex flex-col rounded-2xl border border-white/80 bg-white/[0.97] ring-1 ring-slate-900/[0.08] transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-900/20 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:hover:border-white/[0.22]"
                 >
-                  {/* Dominant Uniform Opaque Visual Stage (switches to user's skin wearing item on hover) */}
+                  {/* Visual Stage — clean light-gray studio frame for capes (no hover skin swap) */}
                   <a
                     href={detailHref}
                     onClick={(e) => {
@@ -1708,47 +1729,61 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                       navigateStore(effectiveCategory, item.slug);
                     }}
                     aria-label={`View ${item.name}`}
-                    className="relative flex aspect-[5/4] w-full items-center justify-center overflow-hidden rounded-t-2xl border-b border-slate-900/[0.08] bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] p-3 dark:border-white/[0.08]"
+                    className={`relative flex aspect-[5/4] w-full items-center justify-center overflow-hidden rounded-t-2xl ${
+                      isCape
+                        ? 'p-2.5 pb-0'
+                        : 'border-b border-slate-900/[0.08] bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] p-3 dark:border-white/[0.08]'
+                    }`}
                   >
-                    {item.discountPercent ? (
-                      <span className="absolute left-3 top-3 z-10 rounded bg-[#E25303] px-2 py-0.5 font-mono text-[11px] font-bold leading-tight text-white shadow-sm">
-                        -{item.discountPercent}%
-                      </span>
-                    ) : null}
                     {isCape ? (
-                      <AnimatedCapeCardPreview
-                        id={item.id}
-                        slug={item.slug}
-                        name={item.name}
-                        isAnimated={item.isAnimated}
-                        textureUrl={item.textureUrl}
-                        animationSpriteUrl={item.animationSpriteUrl}
-                        thumbnailUrl={item.thumbnailUrl}
-                        previewImageUrl={item.previewImageUrl}
-                        animationMetadata={item.animationMetadata}
-                      />
+                      <div className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-[#F4F4F5] via-[#E8E8EB] to-[#DCDCE0]">
+                        {item.discountPercent ? (
+                          <span className="absolute right-2.5 top-2.5 z-10 inline-flex items-center gap-1 rounded-full bg-[#EF4444] px-2.5 py-1 text-[11px] font-bold leading-none text-white shadow-sm">
+                            <Tag className="h-3 w-3" aria-hidden="true" />
+                            <span>{item.discountPercent}% off</span>
+                          </span>
+                        ) : null}
+                        <AnimatedCapeCardPreview
+                          id={item.id}
+                          slug={item.slug}
+                          name={item.name}
+                          isAnimated={item.isAnimated}
+                          textureUrl={item.textureUrl}
+                          animationSpriteUrl={item.animationSpriteUrl}
+                          thumbnailUrl={item.thumbnailUrl}
+                          previewImageUrl={item.previewImageUrl}
+                          animationMetadata={item.animationMetadata}
+                        />
+                      </div>
                     ) : (
-                      <StoreProductImage
-                        src={staticImg}
-                        alt={item.name}
-                        pixelated={false}
-                        fallbackIcon="sparkles"
-                        fallbackLabel={item.name}
-                        className="h-[84%] max-h-52 w-auto object-contain drop-shadow-[0_14px_26px_rgba(0,0,0,0.45)] transition-transform duration-300 group-hover:scale-105"
-                      />
-                    )}
-                    {hoveredCardId === item.id && (
-                      <CosmeticHoverSkinPreview
-                        item={item}
-                        linkedMinecraft={
-                          account?.linkedMinecraft
-                            ? {
-                                uuid: account.linkedMinecraft.minecraftUuid,
-                                username: account.linkedMinecraft.currentUsername,
-                              }
-                            : null
-                        }
-                      />
+                      <>
+                        {item.discountPercent ? (
+                          <span className="absolute left-3 top-3 z-10 rounded bg-[#E25303] px-2 py-0.5 font-mono text-[11px] font-bold leading-tight text-white shadow-sm">
+                            -{item.discountPercent}%
+                          </span>
+                        ) : null}
+                        <StoreProductImage
+                          src={staticImg}
+                          alt={item.name}
+                          pixelated={false}
+                          fallbackIcon="sparkles"
+                          fallbackLabel={item.name}
+                          className="h-[84%] max-h-52 w-auto object-contain drop-shadow-[0_14px_26px_rgba(0,0,0,0.45)] transition-transform duration-300 group-hover:scale-105"
+                        />
+                        {hoveredCardId === item.id && (
+                          <CosmeticHoverSkinPreview
+                            item={item}
+                            linkedMinecraft={
+                              account?.linkedMinecraft
+                                ? {
+                                    uuid: account.linkedMinecraft.minecraftUuid,
+                                    username: account.linkedMinecraft.currentUsername,
+                                  }
+                                : null
+                            }
+                          />
+                        )}
+                      </>
                     )}
                   </a>
 
@@ -1937,9 +1972,9 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                           onClick={() => setGiftTarget(item)}
                           aria-label={`Gift ${item.name}`}
                           title={`Gift ${item.name}`}
-                          className="group/gift inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl border border-slate-900/12 bg-white text-slate-600 transition-all duration-150 hover:border-amber-500/55 hover:bg-amber-500/14 hover:text-amber-600 dark:border-white/12 dark:bg-[#202026] dark:text-[#C7C2BC] dark:hover:border-amber-400/55 dark:hover:bg-amber-400/18 dark:hover:text-amber-300"
+                          className="group/gift inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl border border-slate-900/12 bg-white text-slate-600 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.08] hover:border-rose-500/70 hover:bg-gradient-to-br hover:from-amber-400 hover:via-amber-500 hover:to-rose-500 hover:text-white hover:shadow-[0_8px_22px_rgba(245,158,11,0.48),0_2px_10px_rgba(244,63,94,0.38)] dark:border-white/12 dark:bg-[#202026] dark:text-[#C7C2BC] dark:hover:border-amber-300/70 dark:hover:text-white"
                         >
-                          <Gift className="h-3.5 w-3.5 transition-transform duration-150 group-hover/gift:scale-110" aria-hidden="true" />
+                          <Gift className="h-4 w-4 transition-transform duration-200 group-hover/gift:scale-115 group-hover/gift:-rotate-6" aria-hidden="true" />
                         </button>
                       )}
                     </div>
