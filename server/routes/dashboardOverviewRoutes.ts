@@ -48,7 +48,13 @@ export function registerDashboardOverviewRoutes(
       try {
         const result = await claimDailyStreakReward(db, req.mapleSession!.account);
         if (!result.ok) {
-          res.status(result.status).json({error: result.error});
+          res.status(result.status).json({
+            error: result.error,
+            ...(result.nextClaimAtIso ? {nextClaimAtIso: result.nextClaimAtIso} : {}),
+            ...(typeof result.cooldownRemainingMs === 'number'
+              ? {cooldownRemainingMs: result.cooldownRemainingMs}
+              : {}),
+          });
           return;
         }
         const overview = await getDashboardOverview(db, {
@@ -60,6 +66,7 @@ export function registerDashboardOverviewRoutes(
           awardedShards: result.awardedShards,
           newStreak: result.newStreak,
           newBalance: result.newBalance,
+          nextClaimAtIso: result.nextClaimAtIso,
           overview,
         });
       } catch (err) {

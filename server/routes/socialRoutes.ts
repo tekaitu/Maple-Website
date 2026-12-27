@@ -4,6 +4,7 @@ import type {MapleDatabase} from '../db/client.ts';
 import {isStaffRole, resolveSession} from '../services/accountRepo.ts';
 import {resolveAssetBaseUrl} from '../services/cosmeticAssets.ts';
 import {resolveLauncherAccessToken} from '../services/launcherRepo.ts';
+import {recordLauncherStreakOpen} from '../services/dashboardOverviewRepo.ts';
 import {normalizeMinecraftUuid} from '../services/minecraftOAuth.ts';
 import {
   blockPlayer,
@@ -544,6 +545,15 @@ export function registerSocialRoutes(
         if (!result.ok) {
           res.status(result.status).json({error: result.error, code: result.code, status: result.status});
           return;
+        }
+        if (
+          req.socialAuth!.authSource === 'launcher' &&
+          result.presence.clientSurface === 'launcher'
+        ) {
+          await recordLauncherStreakOpen(db, {
+            minecraftUuid: req.socialAuth!.minecraftUuid,
+            userId: req.socialAuth!.linkedUserId,
+          }).catch(() => null);
         }
         res.json({ok: true, presence: result.presence});
       } catch (error) {

@@ -1235,6 +1235,18 @@ MIGRATION_REGISTRY.push(
       )`,
     ],
   },
+  {
+    version: '0042',
+    name: 'launcher_only_streaks',
+    transactional: false,
+    run: async (tx) => {
+      await ensureTableColumns(tx, 'maple_daily_streaks', [
+        {name: 'last_launcher_open_date', ddl: `last_launcher_open_date TEXT`},
+        {name: 'last_launcher_open_at', ddl: `last_launcher_open_at TEXT`},
+        {name: 'total_launcher_opens', ddl: `total_launcher_opens INTEGER NOT NULL DEFAULT 0`},
+      ]);
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -5266,6 +5278,7 @@ async function isDatabaseAlreadyMigratedAndSeeded(
     }
     if (
       !appliedSet.has('0041') ||
+      !appliedSet.has('0042') ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_daily_streaks')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_dashboard_notification_reads'))
     ) {

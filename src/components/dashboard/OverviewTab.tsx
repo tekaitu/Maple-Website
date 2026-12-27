@@ -23,6 +23,7 @@ import {RESOLVED_PRESENCE_META, usePlayerPresence} from '../../lib/presence';
 import type {DashboardTab} from '../../lib/router';
 import {getSupportAbsoluteUrl} from '../../lib/surface';
 import {filterAndSortTransactions, getTransactionTypeLabel} from '../../lib/transactions';
+import {formatCooldownRemaining} from '../../../shared/streakRules';
 import {AccountAvatar} from '../AccountAvatar';
 import {MaplePlusBadge} from '../MaplePlusBadge';
 import {MapleShardIcon} from '../MapleShardIcon';
@@ -48,6 +49,10 @@ interface OverviewSummaryResponse {
       currentStreak?: number;
       canClaimToday?: boolean;
       todayRewardShards?: number;
+      nextClaimAtIso?: string | null;
+      cooldownRemainingMs?: number;
+      launcherOpenedToday?: boolean;
+      streakSource?: 'launcher';
     };
     playtime?: {
       totalHours?: number;
@@ -80,6 +85,9 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
   const [streakDays, setStreakDays] = useState<number>(0);
   const [canClaimStreak, setCanClaimStreak] = useState<boolean>(false);
   const [todayRewardShards, setTodayRewardShards] = useState<number>(0);
+  const [nextClaimAtIso, setNextClaimAtIso] = useState<string | null>(null);
+  const [launcherOpenedToday, setLauncherOpenedToday] = useState<boolean>(false);
+  const [cooldownNowMs, setCooldownNowMs] = useState<number>(() => Date.now());
   const [favoriteServer, setFavoriteServer] = useState<string | null>(null);
   const [favoriteServerAddress, setFavoriteServerAddress] = useState<string | null>(null);
   const [favoriteServerLogoUrl, setFavoriteServerLogoUrl] = useState<string | null>(null);
@@ -109,6 +117,9 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
       setStreakDays(ov.streak?.currentStreak ?? 0);
       setCanClaimStreak(Boolean(ov.streak?.canClaimToday));
       setTodayRewardShards(ov.streak?.todayRewardShards ?? 0);
+      setNextClaimAtIso(ov.streak?.nextClaimAtIso ?? null);
+      setLauncherOpenedToday(Boolean(ov.streak?.launcherOpenedToday));
+      setCooldownNowMs(Date.now());
       setFavoriteServer(ov.profile?.favoriteServer ?? null);
       setFavoriteServerAddress(ov.profile?.favoriteServerAddress ?? null);
       setFavoriteServerLogoUrl(ov.profile?.favoriteServerLogoUrl ?? null);
@@ -125,6 +136,30 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (!nextClaimAtIso || canClaimStreak) return;
+    const targetMs = Date.parse(nextClaimAtIso);
+    if (!Number.isFinite(targetMs)) return;
+    const tick = () => {
+      const now = Date.now();
+      setCooldownNowMs(now);
+      if (now >= targetMs) {
+        setCanClaimStreak(true);
+        setNextClaimAtIso(null);
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 30_000);
+    return () => window.clearInterval(timer);
+  }, [nextClaimAtIso, canClaimStreak]);
+
+  const cooldownRemainingMs = useMemo(() => {
+    if (canClaimStreak || !nextClaimAtIso) return 0;
+    const targetMs = Date.parse(nextClaimAtIso);
+    if (!Number.isFinite(targetMs)) return 0;
+    return Math.max(0, targetMs - cooldownNowMs);
+  }, [canClaimStreak, nextClaimAtIso, cooldownNowMs]);
 
   const {
     outfits,
@@ -200,6 +235,7 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
     const res = await dashboardApiFetch<{
       awardedShards?: number;
       newStreak?: number;
+      nextClaimAtIso?: string | null;
       overview?: OverviewSummaryResponse['overview'];
     }>('/api/v1/dashboard/streak/claim', {
       method: 'POST',
@@ -207,14 +243,25 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
     });
     setClaimingStreak(false);
     if (!res.ok) {
-      setFeedback({kind: 'err', text: res.data.error ?? 'Could not claim streak reward.'});
+      if (res.data.nextClaimAtIso) {
+        setCanClaimStreak(false);
+        setNextClaimAtIso(res.data.nextClaimAtIso);
+        setCooldownNowMs(Date.now());
+      }
+      setFeedback({kind: 'err', text: res.data.error ?? 'Could not claim Maple Shards.'});
       return;
     }
-    setStreakDays(res.data.overview?.streak?.currentStreak ?? res.data.newStreak ?? streakDays + 1);
+    setStreakDays(res.data.overview?.streak?.currentStreak ?? res.data.newStreak ?? streakDays);
+    setLauncherOpenedToday(Boolean(res.data.overview?.streak?.launcherOpenedToday));
+    setTodayRewardShards(res.data.overview?.streak?.todayRewardShards ?? todayRewardShards);
+    setNextClaimAtIso(
+      res.data.overview?.streak?.nextClaimAtIso ?? res.data.nextClaimAtIso ?? null,
+    );
+    setCooldownNowMs(Date.now());
     setCanClaimStreak(false);
     setFeedback({
       kind: 'ok',
-      text: `Claimed Day ${res.data.newStreak ?? streakDays + 1} (+${(res.data.awardedShards ?? 0).toLocaleString()} Shards).`,
+      text: `Claimed +${(res.data.awardedShards ?? 0).toLocaleString()} Maple Shards. Next claim in 24h.`,
     });
     onDataMutated();
   };
@@ -655,7 +702,7 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
             </div>
           </div>
 
-          {/* Login Streak — Authentic animated pixelated Minecraft fire background */}
+          {/* Launcher Streak & 24h Shards Claim — Authentic animated pixelated Minecraft fire background */}
           <div className="maple-dash-surface maple-widget-snow-cap relative flex min-h-[168px] flex-col justify-between rounded-2xl border border-orange-500/30 bg-[#1B0E09] p-5 ring-1 ring-orange-500/20 dark:border-orange-400/25 dark:bg-[#140B08] dark:ring-white/[0.04]">
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
               <div className="absolute inset-0 bg-gradient-to-b from-[#130906] via-[#210D06] to-[#361205]" />
@@ -665,30 +712,41 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
 
             <div className="relative z-10 flex items-center justify-between gap-2">
               <span className="font-mono text-[10.5px] font-bold tracking-wider text-orange-200/95 uppercase drop-shadow-xs">
-                Login Streak
+                Launcher Streak
               </span>
               <Flame className="maple-flame-flicker h-4 w-4 text-amber-400 drop-shadow-[0_0_6px_rgba(251,191,36,0.65)]" aria-hidden="true" />
             </div>
 
-            <div className="relative z-10 mt-6 flex items-end justify-between gap-2">
-              <div className="flex items-baseline gap-2">
-                <span className="font-display text-5xl leading-none font-extrabold tabular-nums text-amber-300 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
-                  {streakDays}
-                </span>
-                <span className="text-xs font-bold text-orange-100 drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
-                  {streakDays === 1 ? 'Day Streak' : 'Days Streak'}
-                </span>
+            <div className="relative z-10 mt-5 flex flex-col gap-2">
+              <div className="flex items-end justify-between gap-2">
+                <div className="flex items-baseline gap-2">
+                  <span className="font-display text-5xl leading-none font-extrabold tabular-nums text-amber-300 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
+                    {streakDays}
+                  </span>
+                  <span className="text-xs font-bold text-orange-100 drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
+                    {streakDays === 1 ? 'Day Streak' : 'Days Streak'}
+                  </span>
+                </div>
+                {canClaimStreak ? (
+                  <button
+                    type="button"
+                    disabled={claimingStreak}
+                    onClick={() => void handleClaimStreak()}
+                    className="rounded-lg bg-amber-400 px-3 py-1.5 text-[11px] font-bold text-slate-950 shadow-[0_4px_14px_rgba(245,158,11,0.45)] transition-colors hover:bg-amber-300 disabled:opacity-60"
+                  >
+                    {claimingStreak ? '...' : `Claim +${todayRewardShards}`}
+                  </button>
+                ) : cooldownRemainingMs > 0 ? (
+                  <span className="rounded-lg border border-orange-300/25 bg-black/45 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-orange-100/95 backdrop-blur-xs">
+                    Next in {formatCooldownRemaining(cooldownRemainingMs)}
+                  </span>
+                ) : null}
               </div>
-              {canClaimStreak && (
-                <button
-                  type="button"
-                  disabled={claimingStreak}
-                  onClick={() => void handleClaimStreak()}
-                  className="rounded-lg bg-amber-400 px-3 py-1.5 text-[11px] font-bold text-slate-950 shadow-[0_4px_14px_rgba(245,158,11,0.45)] transition-colors hover:bg-amber-300 disabled:opacity-60"
-                >
-                  {claimingStreak ? '...' : `Claim +${todayRewardShards}`}
-                </button>
-              )}
+              <p className="text-[11px] font-medium text-orange-100/80 drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]">
+                {launcherOpenedToday
+                  ? 'Streak counted today via Maple Launcher. Shards reset every 24h.'
+                  : 'Open the Maple Launcher daily to grow your streak. Shards reset every 24h.'}
+              </p>
             </div>
           </div>
 

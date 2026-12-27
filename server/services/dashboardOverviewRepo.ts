@@ -4,6 +4,15 @@ import type {AccountView} from './accountRepo.ts';
 import {listActiveAnnouncements} from './announcementsRepo.ts';
 import {listStoreCosmeticSummaries} from './cosmeticsRepo.ts';
 import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
+import {
+  SHARDS_CLAIM_COOLDOWN_MS,
+  computeDailyRewardShards,
+  computeNextLauncherStreak,
+  evaluateLauncherStreakState,
+  evaluateShardsClaimState,
+  formatCooldownRemaining,
+  getUtcDateString,
+} from '../../shared/streakRules.ts';
 
 export type CosmeticRarity = 'common' | 'rare' | 'epic' | 'legendary';
 
@@ -108,6 +117,13 @@ export interface DashboardOverviewDto {
     lastClaimDate: string | null;
     lastClaimAtIso: string | null;
     nextResetAtIso: string;
+    nextClaimAtIso: string | null;
+    claimCooldownMs: number;
+    cooldownRemainingMs: number;
+    lastLauncherOpenDate: string | null;
+    lastLauncherOpenAtIso: string | null;
+    launcherOpenedToday: boolean;
+    streakSource: 'launcher';
     todayRewardShards: number;
     nextMilestone: {
       day: number;
@@ -143,25 +159,6 @@ const DEFAULT_PRESET_SKINS: {id: string; name: string; variant: 'classic' | 'sli
 
 function makeId(prefix: string): string {
   return `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 18)}`;
-}
-
-function getUtcDateString(date = new Date()): string {
-  return date.toISOString().slice(0, 10);
-}
-
-function getYesterdayUtcDateString(now = new Date()): string {
-  const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
-  return prev.toISOString().slice(0, 10);
-}
-
-function getNextUtcMidnightIso(now = new Date()): string {
-  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0, 0));
-  return next.toISOString();
-}
-
-function computeDailyRewardShards(nextStreakDay: number): number {
-  const safeDay = Math.max(1, Math.floor(nextStreakDay));
-  return 25 + Math.min(50, (safeDay - 1) * 5);
 }
 
 function parseClaimedMilestones(raw: unknown): number[] {
@@ -225,30 +222,61 @@ interface StreakRow extends Record<string, unknown> {
   last_claim_at: string | null;
   total_claims: number;
   claimed_milestones_json: string;
+  last_launcher_open_date?: string | null;
+  last_launcher_open_at?: string | null;
+  total_launcher_opens?: number | null;
   updated_at: string;
 }
 
-function buildStreakState(row: StreakRow | null, now = new Date()): DashboardOverviewDto['streak'] {
-  const todayUtc = getUtcDateString(now);
-  const yesterdayUtc = getYesterdayUtcDateString(now);
-  const lastClaimDate = row?.last_claim_date ?? null;
-  const rawStreak = Math.max(0, Number(row?.current_streak ?? 0));
-  const longestStreak = Math.max(0, Number(row?.longest_streak ?? 0));
-  const totalClaims = Math.max(0, Number(row?.total_claims ?? 0));
+const STREAK_SELECT_COLS = `user_id, minecraft_uuid, current_streak, longest_streak, last_claim_date,
+  last_claim_at, total_claims, claimed_milestones_json,
+  last_launcher_open_date, last_launcher_open_at, total_launcher_opens, updated_at`;
 
-  const streakStillActive = lastClaimDate === todayUtc || lastClaimDate === yesterdayUtc;
-  const effectiveStreak = streakStillActive ? rawStreak : 0;
-  const canClaimToday = lastClaimDate !== todayUtc;
-  const nextClaimDay = canClaimToday
-    ? lastClaimDate === yesterdayUtc
-      ? rawStreak + 1
-      : 1
-    : effectiveStreak;
-  const todayRewardShards = computeDailyRewardShards(nextClaimDay);
+function pickStreakRowForAccount(
+  primaryRow: StreakRow | null,
+  mcFallbackRow: StreakRow | null,
+): StreakRow | null {
+  if (!primaryRow) return mcFallbackRow;
+  if (!mcFallbackRow || mcFallbackRow.user_id === primaryRow.user_id) return primaryRow;
+
+  const primaryOpen = primaryRow.last_launcher_open_date ?? '';
+  const fallbackOpen = mcFallbackRow.last_launcher_open_date ?? '';
+  if (fallbackOpen > primaryOpen) {
+    return {
+      ...primaryRow,
+      current_streak: mcFallbackRow.current_streak,
+      longest_streak: Math.max(
+        Number(primaryRow.longest_streak ?? 0),
+        Number(mcFallbackRow.longest_streak ?? 0),
+      ),
+      last_launcher_open_date: mcFallbackRow.last_launcher_open_date ?? null,
+      last_launcher_open_at: mcFallbackRow.last_launcher_open_at ?? null,
+      total_launcher_opens:
+        Number(primaryRow.total_launcher_opens ?? 0) +
+        Number(mcFallbackRow.total_launcher_opens ?? 0),
+    };
+  }
+  return primaryRow;
+}
+
+function buildStreakState(row: StreakRow | null, now = new Date()): DashboardOverviewDto['streak'] {
+  const nowMs = now.getTime();
+  const totalClaims = Math.max(0, Number(row?.total_claims ?? 0));
+  const claimState = evaluateShardsClaimState(row?.last_claim_at ?? null, nowMs);
+  const launcherState = evaluateLauncherStreakState(
+    {
+      currentStreak: row?.current_streak ?? 0,
+      longestStreak: row?.longest_streak ?? 0,
+      lastLauncherOpenDate: row?.last_launcher_open_date ?? null,
+      lastLauncherOpenAtIso: row?.last_launcher_open_at ?? null,
+    },
+    now,
+  );
+  const todayRewardShards = computeDailyRewardShards(launcherState.effectiveStreak);
 
   const claimedSet = new Set(parseClaimedMilestones(row?.claimed_milestones_json));
   const milestones: StreakMilestoneDto[] = STREAK_MILESTONES.map((m) => {
-    const unlocked = Math.max(effectiveStreak, longestStreak) >= m.day;
+    const unlocked = Math.max(launcherState.effectiveStreak, launcherState.longestStreak) >= m.day;
     const claimed = claimedSet.has(m.day);
     return {
       ...m,
@@ -273,23 +301,134 @@ function buildStreakState(row: StreakRow | null, now = new Date()): DashboardOve
           day: upcomingMilestone.day,
           label: upcomingMilestone.label,
           bonusShards: upcomingMilestone.bonusShards,
-          daysRemaining: Math.max(1, upcomingMilestone.day - effectiveStreak),
+          daysRemaining: Math.max(1, upcomingMilestone.day - launcherState.effectiveStreak),
           claimable: false,
         }
       : null;
 
   return {
-    currentStreak: effectiveStreak,
-    longestStreak,
+    currentStreak: launcherState.effectiveStreak,
+    longestStreak: launcherState.longestStreak,
     totalClaims,
-    canClaimToday,
-    lastClaimDate,
+    canClaimToday: claimState.canClaim,
+    lastClaimDate: row?.last_claim_date ?? null,
     lastClaimAtIso: row?.last_claim_at ?? null,
-    nextResetAtIso: getNextUtcMidnightIso(now),
+    nextResetAtIso: claimState.nextClaimAtIso ?? now.toISOString(),
+    nextClaimAtIso: claimState.nextClaimAtIso,
+    claimCooldownMs: SHARDS_CLAIM_COOLDOWN_MS,
+    cooldownRemainingMs: claimState.cooldownRemainingMs,
+    lastLauncherOpenDate: launcherState.lastLauncherOpenDate,
+    lastLauncherOpenAtIso: launcherState.lastLauncherOpenAtIso,
+    launcherOpenedToday: launcherState.openedToday,
+    streakSource: 'launcher',
     todayRewardShards,
     nextMilestone,
     milestones,
   };
+}
+
+/**
+ * Records an authentic Maple Launcher open for streak counting.
+ * Must ONLY be called from verified Launcher session flows (token_scope = 'launcher'),
+ * never from website visits, cookie sessions, shard claims, or mod tokens.
+ */
+export async function recordLauncherStreakOpen(
+  db: MapleDatabase,
+  params: {
+    minecraftUuid: string;
+    userId?: string | null;
+    now?: Date;
+  },
+): Promise<{
+  incremented: boolean;
+  currentStreak: number;
+  longestStreak: number;
+  lastLauncherOpenDate: string;
+} | null> {
+  const normUuid = normalizeMinecraftUuid(params.minecraftUuid);
+  if (!/^[0-9a-f]{32}$/.test(normUuid)) {
+    return null;
+  }
+
+  const now = params.now ?? new Date();
+  const nowIso = now.toISOString();
+  const syntheticUserId = `mc:${normUuid}`;
+  const linkedUserId =
+    typeof params.userId === 'string' && params.userId.trim() ? params.userId.trim() : null;
+  const targetUserId = linkedUserId ?? syntheticUserId;
+
+  return db.transaction(async (tx) => {
+    const lockClause = tx.dialect === 'postgres' ? ' FOR UPDATE' : '';
+    const primaryRow = await tx.queryOne<StreakRow>(
+      `SELECT ${STREAK_SELECT_COLS}
+       FROM maple_daily_streaks
+       WHERE user_id = $1${lockClause}`,
+      [targetUserId],
+    );
+    const syntheticRow =
+      linkedUserId && linkedUserId !== syntheticUserId
+        ? await tx.queryOne<StreakRow>(
+            `SELECT ${STREAK_SELECT_COLS}
+             FROM maple_daily_streaks
+             WHERE user_id = $1${lockClause}`,
+            [syntheticUserId],
+          )
+        : null;
+
+    const mergedBase = pickStreakRowForAccount(primaryRow, syntheticRow);
+    const next = computeNextLauncherStreak(
+      {
+        prevStreak: mergedBase?.current_streak ?? 0,
+        longestStreak: mergedBase?.longest_streak ?? 0,
+        lastLauncherOpenDate: mergedBase?.last_launcher_open_date ?? null,
+      },
+      now,
+    );
+
+    const prevOpens = Math.max(
+      0,
+      Number(primaryRow?.total_launcher_opens ?? 0) +
+        Number(syntheticRow?.total_launcher_opens ?? 0),
+    );
+    const nextOpens = next.incremented ? prevOpens + 1 : Math.max(1, prevOpens);
+
+    await tx.execute(
+      `INSERT INTO maple_daily_streaks (
+         user_id, minecraft_uuid, current_streak, longest_streak,
+         last_claim_date, last_claim_at, total_claims, claimed_milestones_json,
+         last_launcher_open_date, last_launcher_open_at, total_launcher_opens, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       ON CONFLICT (user_id) DO UPDATE SET
+         minecraft_uuid = EXCLUDED.minecraft_uuid,
+         current_streak = EXCLUDED.current_streak,
+         longest_streak = EXCLUDED.longest_streak,
+         last_launcher_open_date = EXCLUDED.last_launcher_open_date,
+         last_launcher_open_at = EXCLUDED.last_launcher_open_at,
+         total_launcher_opens = EXCLUDED.total_launcher_opens,
+         updated_at = EXCLUDED.updated_at`,
+      [
+        targetUserId,
+        normUuid,
+        next.currentStreak,
+        next.longestStreak,
+        primaryRow?.last_claim_date ?? null,
+        primaryRow?.last_claim_at ?? null,
+        Math.max(0, Number(primaryRow?.total_claims ?? 0)),
+        primaryRow?.claimed_milestones_json ?? '[]',
+        next.lastLauncherOpenDate,
+        nowIso,
+        nextOpens,
+        nowIso,
+      ],
+    );
+
+    // Clean up merged synthetic row after folding it into the linked Maple account row
+    if (syntheticRow) {
+      await tx.execute(`DELETE FROM maple_daily_streaks WHERE user_id = $1`, [syntheticUserId]);
+    }
+
+    return next;
+  });
 }
 
 async function creditShardsForUser(
@@ -368,7 +507,8 @@ export async function getDashboardOverview(
   const sevenDaysAgoIso = new Date(now.getTime() - 7 * 86_400_000).toISOString();
 
   const [
-    streakRow,
+    primaryStreakRow,
+    syntheticStreakRow,
     readRows,
     activeAnnouncements,
     catalogCosmetics,
@@ -383,14 +523,24 @@ export async function getDashboardOverview(
   ] = await Promise.all([
     db
       .queryOne<StreakRow>(
-        `SELECT user_id, minecraft_uuid, current_streak, longest_streak, last_claim_date,
-                last_claim_at, total_claims, claimed_milestones_json, updated_at
+        `SELECT ${STREAK_SELECT_COLS}
          FROM maple_daily_streaks
          WHERE user_id = $1
          LIMIT 1`,
         [account.id],
       )
       .catch(() => null),
+    mcUuid
+      ? db
+          .queryOne<StreakRow>(
+            `SELECT ${STREAK_SELECT_COLS}
+             FROM maple_daily_streaks
+             WHERE user_id = $1
+             LIMIT 1`,
+            [`mc:${mcUuid}`],
+          )
+          .catch(() => null)
+      : Promise.resolve(null),
     db
       .queryAll<{notification_id: string}>(
         `SELECT notification_id FROM maple_dashboard_notification_reads WHERE user_id = $1`,
@@ -528,6 +678,7 @@ export async function getDashboardOverview(
   ]);
 
   const readSet = new Set(readRows.map((r) => r.notification_id));
+  const streakRow = pickStreakRowForAccount(primaryStreakRow, syntheticStreakRow);
   const streak = buildStreakState(streakRow, now);
 
   // Weekly shard deltas
@@ -639,15 +790,18 @@ export async function getDashboardOverview(
   const activities: DashboardActivityItem[] = [];
   for (const row of ledgerRows.slice(0, 8)) {
     const delta = Number(row.delta_shards ?? 0);
-    const isStreak = row.entry_type.includes('streak');
+    const isStreak = row.entry_type.includes('streak') || row.entry_type === 'daily_shards_claim';
     activities.push({
       id: `act_led_${row.id}`,
       type: isStreak ? 'streak' : delta >= 0 ? 'shard_claim' : 'shard_spend',
-      title: isStreak
-        ? 'Daily streak reward'
-        : delta >= 0
-          ? 'Shards credited'
-          : 'Shards spent',
+      title:
+        row.entry_type === 'daily_streak_milestone'
+          ? 'Streak milestone reward'
+          : isStreak
+            ? '24h Shards reward'
+            : delta >= 0
+              ? 'Shards credited'
+              : 'Shards spent',
       detail: row.description,
       deltaShards: delta,
       createdAtIso: row.created_at,
@@ -702,8 +856,11 @@ export async function getDashboardOverview(
     activities.push({
       id: `act_streak_${streakRow.last_claim_date ?? 'latest'}`,
       type: 'streak',
-      title: `Day ${streak.currentStreak} streak claimed`,
-      detail: 'Daily check-in completed',
+      title: '24h Shards claimed',
+      detail:
+        streak.currentStreak > 0
+          ? `Active ${streak.currentStreak}-day launcher streak`
+          : 'Open the Maple Launcher daily to grow your streak',
       createdAtIso: streakRow.last_claim_at,
     });
   }
@@ -716,8 +873,8 @@ export async function getDashboardOverview(
     notifications.push({
       id,
       category: 'streak',
-      title: `Day ${streak.currentStreak + 1} reward is ready`,
-      body: `Claim ${streak.todayRewardShards.toLocaleString()} Maple Shards before UTC midnight to keep your streak alive.`,
+      title: '24h Maple Shards reward is ready',
+      body: `Claim ${streak.todayRewardShards.toLocaleString()} Maple Shards now. Open the Maple Launcher daily to grow your streak.`,
       actionLabel: 'Claim now',
       actionTarget: 'overview',
       createdAtIso: now.toISOString(),
@@ -848,14 +1005,27 @@ export async function getDashboardOverview(
 export async function claimDailyStreakReward(
   db: MapleDatabase,
   account: AccountView,
+  nowOverride?: Date,
 ): Promise<
-  | {ok: true; awardedShards: number; newStreak: number; newBalance: number}
-  | {ok: false; status: number; error: string}
+  | {
+      ok: true;
+      awardedShards: number;
+      newStreak: number;
+      newBalance: number;
+      nextClaimAtIso: string;
+    }
+  | {
+      ok: false;
+      status: number;
+      error: string;
+      nextClaimAtIso?: string | null;
+      cooldownRemainingMs?: number;
+    }
 > {
-  const now = new Date();
+  const now = nowOverride ?? new Date();
+  const nowMs = now.getTime();
   const nowIso = now.toISOString();
   const todayUtc = getUtcDateString(now);
-  const yesterdayUtc = getYesterdayUtcDateString(now);
   const mcUuid = account.linkedMinecraft?.minecraftUuid
     ? normalizeMinecraftUuid(account.linkedMinecraft.minecraftUuid)
     : null;
@@ -863,36 +1033,54 @@ export async function claimDailyStreakReward(
   return db.transaction(async (tx) => {
     const lockClause = tx.dialect === 'postgres' ? ' FOR UPDATE' : '';
     const existing = await tx.queryOne<StreakRow>(
-      `SELECT user_id, minecraft_uuid, current_streak, longest_streak, last_claim_date,
-              last_claim_at, total_claims, claimed_milestones_json, updated_at
+      `SELECT ${STREAK_SELECT_COLS}
        FROM maple_daily_streaks
        WHERE user_id = $1${lockClause}`,
       [account.id],
     );
+    const syntheticRow = mcUuid
+      ? await tx.queryOne<StreakRow>(
+          `SELECT ${STREAK_SELECT_COLS}
+           FROM maple_daily_streaks
+           WHERE user_id = $1${lockClause}`,
+          [`mc:${mcUuid}`],
+        )
+      : null;
 
-    if (existing?.last_claim_date === todayUtc) {
+    const claimState = evaluateShardsClaimState(existing?.last_claim_at ?? null, nowMs);
+    if (!claimState.canClaim) {
       return {
         ok: false as const,
         status: 409,
-        error: 'You already claimed your daily streak reward today.',
+        nextClaimAtIso: claimState.nextClaimAtIso,
+        cooldownRemainingMs: claimState.cooldownRemainingMs,
+        error: `You already claimed your Maple Shards recently. Next claim available in ${formatCooldownRemaining(claimState.cooldownRemainingMs)}.`,
       };
     }
 
-    const prevStreak = Math.max(0, Number(existing?.current_streak ?? 0));
-    const nextStreak = existing?.last_claim_date === yesterdayUtc ? prevStreak + 1 : 1;
-    const nextLongest = Math.max(Number(existing?.longest_streak ?? 0), nextStreak);
+    const effectiveRow = pickStreakRowForAccount(existing, syntheticRow);
+    const launcherState = evaluateLauncherStreakState(
+      {
+        currentStreak: effectiveRow?.current_streak ?? 0,
+        longestStreak: effectiveRow?.longest_streak ?? 0,
+        lastLauncherOpenDate: effectiveRow?.last_launcher_open_date ?? null,
+        lastLauncherOpenAtIso: effectiveRow?.last_launcher_open_at ?? null,
+      },
+      now,
+    );
+
     const nextTotalClaims = Math.max(0, Number(existing?.total_claims ?? 0)) + 1;
-    const awardedShards = computeDailyRewardShards(nextStreak);
+    const awardedShards = computeDailyRewardShards(launcherState.effectiveStreak);
+    const nextClaimAtIso = new Date(nowMs + SHARDS_CLAIM_COOLDOWN_MS).toISOString();
 
     await tx.execute(
       `INSERT INTO maple_daily_streaks (
-         user_id, minecraft_uuid, current_streak, longest_streak, last_claim_date,
-         last_claim_at, total_claims, claimed_milestones_json, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         user_id, minecraft_uuid, current_streak, longest_streak,
+         last_claim_date, last_claim_at, total_claims, claimed_milestones_json,
+         last_launcher_open_date, last_launcher_open_at, total_launcher_opens, updated_at
+       ) VALUES ($1, $2, 0, 0, $3, $4, $5, $6, NULL, NULL, 0, $7)
        ON CONFLICT (user_id) DO UPDATE SET
          minecraft_uuid = EXCLUDED.minecraft_uuid,
-         current_streak = EXCLUDED.current_streak,
-         longest_streak = EXCLUDED.longest_streak,
          last_claim_date = EXCLUDED.last_claim_date,
          last_claim_at = EXCLUDED.last_claim_at,
          total_claims = EXCLUDED.total_claims,
@@ -900,8 +1088,6 @@ export async function claimDailyStreakReward(
       [
         account.id,
         mcUuid,
-        nextStreak,
-        nextLongest,
         todayUtc,
         nowIso,
         nextTotalClaims,
@@ -914,17 +1100,21 @@ export async function claimDailyStreakReward(
       userId: account.id,
       minecraftUuid: mcUuid,
       deltaShards: awardedShards,
-      entryType: 'daily_streak_claim',
-      referenceId: `streak_${todayUtc}_${account.id}`,
-      description: `Day ${nextStreak} daily login streak reward (+${awardedShards} Shards)`,
+      entryType: 'daily_shards_claim',
+      referenceId: `shards_24h_${Math.floor(nowMs / 1000)}_${account.id}`,
+      description:
+        launcherState.effectiveStreak > 0
+          ? `24h Maple Shards claim (Day ${launcherState.effectiveStreak} launcher streak, +${awardedShards} Shards)`
+          : `24h Maple Shards claim (+${awardedShards} Shards)`,
       nowIso,
     });
 
     return {
       ok: true as const,
       awardedShards,
-      newStreak: nextStreak,
+      newStreak: launcherState.effectiveStreak,
       newBalance,
+      nextClaimAtIso,
     };
   });
 }
@@ -950,26 +1140,40 @@ export async function claimStreakMilestoneReward(
   return db.transaction(async (tx) => {
     const lockClause = tx.dialect === 'postgres' ? ' FOR UPDATE' : '';
     const existing = await tx.queryOne<StreakRow>(
-      `SELECT user_id, minecraft_uuid, current_streak, longest_streak, last_claim_date,
-              last_claim_at, total_claims, claimed_milestones_json, updated_at
+      `SELECT ${STREAK_SELECT_COLS}
        FROM maple_daily_streaks
        WHERE user_id = $1${lockClause}`,
       [account.id],
     );
-
-    const maxReached = Math.max(
-      Number(existing?.current_streak ?? 0),
-      Number(existing?.longest_streak ?? 0),
+    const syntheticRow = mcUuid
+      ? await tx.queryOne<StreakRow>(
+          `SELECT ${STREAK_SELECT_COLS}
+           FROM maple_daily_streaks
+           WHERE user_id = $1${lockClause}`,
+          [`mc:${mcUuid}`],
+        )
+      : null;
+    const effective = pickStreakRowForAccount(existing, syntheticRow);
+    const launcherState = evaluateLauncherStreakState(
+      {
+        currentStreak: effective?.current_streak ?? 0,
+        longestStreak: effective?.longest_streak ?? 0,
+        lastLauncherOpenDate: effective?.last_launcher_open_date ?? null,
+        lastLauncherOpenAtIso: effective?.last_launcher_open_at ?? null,
+      },
+      new Date(),
     );
-    if (!existing || maxReached < milestone.day) {
+
+    const maxReached = Math.max(launcherState.effectiveStreak, launcherState.longestStreak);
+    if (!effective || maxReached < milestone.day) {
       return {
         ok: false as const,
         status: 400,
-        error: `Reach a ${milestone.day}-day streak to unlock ${milestone.label}.`,
+        error: `Reach a ${milestone.day}-day launcher streak to unlock ${milestone.label}.`,
       };
     }
 
-    const claimed = new Set(parseClaimedMilestones(existing.claimed_milestones_json));
+    const claimed = new Set(parseClaimedMilestones(existing?.claimed_milestones_json));
     if (claimed.has(milestone.day)) {
       return {
         ok: false as const,
@@ -979,11 +1183,27 @@ export async function claimStreakMilestoneReward(
     }
 
     claimed.add(milestone.day);
+    const claimedJson = JSON.stringify(Array.from(claimed).sort((a, b) => a - b));
     await tx.execute(
-      `UPDATE maple_daily_streaks
-       SET claimed_milestones_json = $1, updated_at = $2
-       WHERE user_id = $3`,
-      [JSON.stringify(Array.from(claimed).sort((a, b) => a - b)), nowIso, account.id],
+      `INSERT INTO maple_daily_streaks (
+         user_id, minecraft_uuid, current_streak, longest_streak,
+         last_claim_date, last_claim_at, total_claims, claimed_milestones_json,
+         last_launcher_open_date, last_launcher_open_at, total_launcher_opens, updated_at
+       ) VALUES ($1, $2, $3, $4, NULL, NULL, 0, $5, $6, $7, $8, $9)
+       ON CONFLICT (user_id) DO UPDATE SET
+         claimed_milestones_json = EXCLUDED.claimed_milestones_json,
+         updated_at = EXCLUDED.updated_at`,
+      [
+        account.id,
+        mcUuid,
+        Number(effective.current_streak ?? 0),
+        Number(effective.longest_streak ?? 0),
+        claimedJson,
+        effective.last_launcher_open_date ?? null,
+        effective.last_launcher_open_at ?? null,
+        Math.max(0, Number(effective.total_launcher_opens ?? 0)),
+        nowIso,
+      ],
     );
 
     const newBalance = await creditShardsForUser(tx, {

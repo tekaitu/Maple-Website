@@ -18,6 +18,7 @@ import {
   type LauncherAuthContext,
 } from '../services/launcherRepo.ts';
 import {resolveAssetBaseUrl} from '../services/cosmeticAssets.ts';
+import {recordLauncherStreakOpen} from '../services/dashboardOverviewRepo.ts';
 import {SESSION_COOKIE_NAME} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
 
@@ -269,6 +270,12 @@ export function registerLauncherRoutes(
     requireLauncherAuth,
     async (req: LauncherAuthedRequest, res: Response) => {
       try {
+        if (req.launcherAuth!.tokenScope === 'launcher') {
+          await recordLauncherStreakOpen(db, {
+            minecraftUuid: req.launcherAuth!.minecraftUuid,
+            userId: req.launcherAuth!.linkedUserId,
+          }).catch(() => null);
+        }
         const snapshot = await getLauncherSnapshot(
           db,
           req.launcherAuth!.minecraftUuid,

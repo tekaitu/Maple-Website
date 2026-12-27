@@ -24,6 +24,7 @@ import {
   resolveOwnedCosmeticTextureUrl,
 } from './cosmeticAssets.ts';
 import type {StaffPaymentRecord} from './staffRepo.ts';
+import {recordLauncherStreakOpen} from './dashboardOverviewRepo.ts';
 import {generateRandomToken, sha256Hex} from '../utils/crypto.ts';
 
 export const LAUNCHER_ACCESS_TOKEN_TTL_MS = 15 * 60 * 1000;
@@ -631,6 +632,12 @@ export async function exchangeMinecraftSession(
     });
   });
 
+  await recordLauncherStreakOpen(db, {
+    minecraftUuid: profile.minecraftUuid,
+    userId: linkedCheck.userId,
+    now: new Date(nowMs),
+  }).catch(() => null);
+
   const snapshot = await getLauncherSnapshot(
     db,
     profile.minecraftUuid,
@@ -812,6 +819,12 @@ export async function refreshLauncherSession(
       error: 'Launcher refresh token reuse detected. Session family has been revoked.',
     };
   }
+
+  await recordLauncherStreakOpen(db, {
+    minecraftUuid: existing.minecraft_uuid,
+    userId: linkedCheck.userId,
+    now: new Date(nowMs),
+  }).catch(() => null);
 
   const snapshot = await getLauncherSnapshot(
     db,
@@ -1337,6 +1350,12 @@ export async function exchangePkceAuthorizationCode(
   if (raceLost) {
     return {ok: false, status: 401, code: 'PKCE_CODE_ALREADY_USED', error: 'Authorization code has already been used.'};
   }
+
+  await recordLauncherStreakOpen(db, {
+    minecraftUuid: mcUuid,
+    userId: linkedCheck.userId,
+    now: new Date(nowMs),
+  }).catch(() => null);
 
   const snapshot = await getLauncherSnapshot(
     db,
