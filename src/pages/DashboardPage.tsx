@@ -52,12 +52,12 @@ export function DashboardPage() {
   const containerClass = 'relative mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8';
 
   return (
-    <section className="relative isolate min-h-[calc(100vh-4rem)] overflow-x-clip bg-[#FFF3EC] pb-14 dark:bg-[#0B0B0F]">
+    <section className="relative isolate min-h-[calc(100vh-4rem)] overflow-x-clip bg-gradient-to-b from-[#DCE7F4] via-[#E9EFF6] to-[#F5EAE2] pb-14 dark:bg-gradient-to-b dark:from-[#080C14] dark:via-[#0A0D13] dark:to-[#0B0B0F]">
       {/* Ambient falling snow drifts strictly behind z-10 opaque widgets, never inside them */}
       <DashboardSnowLayer />
 
-      {/* Sleek Maple header band — crisp neutral obsidian in dark mode, warm peach in light mode */}
-      <div className="relative z-10 border-b border-slate-900/[0.08] bg-gradient-to-br from-[#FFF1E6] via-[#FFE4D1] to-[#FFD8BE] dark:border-white/[0.08] dark:bg-gradient-to-br dark:from-[#16161C] dark:via-[#111116] dark:to-[#0B0B0F]">
+      {/* Sleek Maple header band — crisp frosted obsidian in dark mode, cool frosted sky-peach in light mode */}
+      <div className="relative z-10 border-b border-slate-900/[0.08] bg-gradient-to-br from-[#D8E5F5] via-[#E9EFF8] to-[#F8E7DA] dark:border-white/[0.09] dark:bg-gradient-to-br dark:from-[#121926] dark:via-[#11141B] dark:to-[#0B0D13]">
         {/* Architectural diagonal sheen slices */}
         <div
           aria-hidden="true"

@@ -1,4 +1,4 @@
-import {RotateCcw, RotateCw} from 'lucide-react';
+import {RotateCw} from 'lucide-react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import * as THREE from 'three';
 import {resolveCapeUvLayout, type CapeTextureUvLayout} from '../../../shared/cape';
@@ -64,7 +64,6 @@ const PITCH_MIN = -0.35;
 const PITCH_MAX = 0.45;
 const YAW_SENSITIVITY = 0.0085;
 const PITCH_SENSITIVITY = 0.006;
-const ROTATED_THRESHOLD_RAD = 0.12;
 
 function normalizeAngleDelta(delta: number): number {
   let d = delta;
@@ -213,7 +212,6 @@ export function DashboardSkinHero({
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [isRotated, setIsRotated] = useState(false);
 
   const capeCandidateKey = useMemo(() => {
     if (!equippedCape?.cosmeticId) return '';
@@ -235,14 +233,6 @@ export function DashboardSkinHero({
     rig.setCapeTexture(skin?.capeCanvas ?? null);
   }, []);
 
-  const syncRotatedState = useCallback(() => {
-    const o = orbitRef.current;
-    const yawDiff = Math.abs(normalizeAngleDelta(o.yaw - DEFAULT_YAW));
-    const pitchDiff = Math.abs(o.pitch - DEFAULT_PITCH);
-    const rotated = yawDiff > ROTATED_THRESHOLD_RAD || pitchDiff > ROTATED_THRESHOLD_RAD;
-    setIsRotated((prev) => (prev === rotated ? prev : rotated));
-  }, []);
-
   const resetOrbit = useCallback(() => {
     const o = orbitRef.current;
     o.velYaw = 0;
@@ -251,7 +241,6 @@ export function DashboardSkinHero({
       o.yaw = DEFAULT_YAW;
       o.pitch = DEFAULT_PITCH;
       o.returning = false;
-      setIsRotated(false);
       requestRenderRef.current?.();
     } else {
       o.returning = true;
@@ -582,7 +571,6 @@ export function DashboardSkinHero({
                 o.yaw = DEFAULT_YAW;
                 o.pitch = DEFAULT_PITCH;
                 o.returning = false;
-                syncRotatedState();
               }
             } else if (Math.abs(o.velYaw) > 0.0005 || Math.abs(o.velPitch) > 0.0005) {
               o.yaw += o.velYaw * dt;
@@ -593,7 +581,6 @@ export function DashboardSkinHero({
               if (o.pitch === PITCH_MIN || o.pitch === PITCH_MAX) {
                 o.velPitch = 0;
               }
-              syncRotatedState();
             }
           }
 
@@ -655,7 +642,7 @@ export function DashboardSkinHero({
       shadowTex?.dispose();
       renderer?.dispose();
     };
-  }, [skinData, applyEquippedOrMojangCape, syncRotatedState]);
+  }, [skinData, applyEquippedOrMojangCape]);
 
   const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
@@ -697,7 +684,6 @@ export function DashboardSkinHero({
     o.velYaw = Math.max(-10, Math.min(10, o.velYaw * 0.35 + instVelYaw * 0.65));
     o.velPitch = Math.max(-6, Math.min(6, o.velPitch * 0.35 + instVelPitch * 0.65));
 
-    syncRotatedState();
     if (prefersReducedMotion()) {
       requestRenderRef.current?.();
     }
@@ -751,7 +737,7 @@ export function DashboardSkinHero({
         />
       )}
 
-      {ready && !fallbackUrl && !isDragging && !isRotated && (
+      {ready && !fallbackUrl && !isDragging && (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-md border border-slate-900/[0.08] bg-white/80 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-600 opacity-0 transition-opacity duration-200 group-hover/hero:opacity-100 dark:border-white/[0.1] dark:bg-[#0F0F14]/85 dark:text-zinc-300"
@@ -759,18 +745,6 @@ export function DashboardSkinHero({
           <RotateCw className="h-2.5 w-2.5" aria-hidden="true" />
           <span>Drag</span>
         </span>
-      )}
-
-      {ready && !fallbackUrl && isRotated && (
-        <button
-          type="button"
-          onClick={resetOrbit}
-          aria-label="Reset character view"
-          className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-md border border-slate-900/[0.1] bg-white/90 px-2 py-1 font-mono text-[10px] font-semibold text-slate-700 shadow-xs transition-colors hover:bg-white dark:border-white/[0.14] dark:bg-[#0F0F14]/90 dark:text-zinc-200 dark:hover:bg-[#1B1B22]"
-        >
-          <RotateCcw className="h-2.5 w-2.5" aria-hidden="true" />
-          <span>Reset</span>
-        </button>
       )}
     </div>
   );
