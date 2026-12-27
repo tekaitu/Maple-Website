@@ -96,23 +96,23 @@ export function RewardsTab({onDataMutated}: {onDataMutated: () => void}) {
         </div>
       )}
 
-      <div className="relative overflow-hidden rounded-2xl border border-orange-500/30 bg-[#1B0E09] p-6 ring-1 ring-orange-500/20">
+      <div className="relative overflow-hidden rounded-2xl border border-[#E25303]/25 bg-[#19191D] p-6 ring-1 ring-white/[0.04] dark:border-[#C65A24]/30">
         <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-          <div className="absolute inset-0 bg-gradient-to-r from-[#180A05] via-[#2C1206] to-[#4A1C05]" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#111012] via-[#1B1412] to-[#2B170D]" />
           <MinecraftFireCanvas className="absolute right-0 bottom-0 h-[92%] w-1/2 opacity-80" />
         </div>
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-xs font-bold tracking-wider text-orange-200 uppercase">
-              <Flame className="h-4 w-4 text-amber-400" aria-hidden="true" />
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#F09A5A]">
+              <Flame className="h-4 w-4 text-[#E47735]" aria-hidden="true" />
               <span>Daily Login Streak</span>
             </div>
             <div className="mt-2 flex items-baseline gap-3">
-              <span className="font-display text-5xl font-extrabold tabular-nums text-amber-300">
+              <span className="font-display text-5xl font-extrabold tabular-nums text-[#FF8A45]">
                 {streakDays}
               </span>
-              <span className="text-sm font-bold text-orange-100">
-                {streakDays === 1 ? 'Day Streak' : 'Days Streak'} · Best: {longestStreak}
+              <span className="text-sm font-semibold text-[#F5F3F1]/90">
+                {streakDays === 1 ? 'Day' : 'Days'} · Best: {longestStreak}
               </span>
             </div>
           </div>
@@ -122,7 +122,7 @@ export function RewardsTab({onDataMutated}: {onDataMutated: () => void}) {
               type="button"
               disabled={claiming}
               onClick={() => void handleClaim()}
-              className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-5 py-3 text-sm font-extrabold text-slate-950 shadow-lg transition-colors hover:bg-amber-300 disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-5 py-3 text-sm font-bold text-white shadow-lg transition-colors hover:bg-[#C74602] disabled:opacity-60"
             >
               {claiming ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -132,9 +132,14 @@ export function RewardsTab({onDataMutated}: {onDataMutated: () => void}) {
               <span>Claim +{todayReward.toLocaleString()} Shards</span>
             </button>
           ) : (
-            <span className="rounded-xl border border-orange-300/25 bg-black/45 px-4 py-2.5 font-mono text-xs font-semibold text-orange-100">
-              {cooldownMs > 0 ? `Next reward in ${formatCooldownRemaining(cooldownMs)}` : 'Open Maple Launcher daily'}
-            </span>
+            <div className="text-right drop-shadow-[0_2px_10px_rgba(0,0,0,0.7)]">
+              <p className="text-xs font-medium text-[#F5F3F1]/75">
+                {cooldownMs > 0 ? 'Next reward in' : 'Daily streak'}
+              </p>
+              <p className="font-display text-2xl leading-tight font-extrabold tabular-nums text-white sm:text-3xl">
+                {cooldownMs > 0 ? formatCooldownRemaining(cooldownMs) : 'Open Maple Launcher'}
+              </p>
+            </div>
           )}
         </div>
       </div>
@@ -145,22 +150,22 @@ export function RewardsTab({onDataMutated}: {onDataMutated: () => void}) {
             key={m.day}
             className={`maple-dash-surface maple-widget-snow-cap rounded-2xl border p-4 ring-1 ${
               m.claimed
-                ? 'border-emerald-500/40 bg-emerald-50/40 ring-emerald-500/15 dark:bg-emerald-950/20'
+                ? 'border-emerald-500/35 bg-emerald-50/40 ring-emerald-500/10 dark:bg-emerald-950/20'
                 : m.unlocked
-                  ? 'border-[#E25303]/45 bg-[#FFF7F2] ring-[#E25303]/15 dark:bg-[#1E1612]'
-                  : 'border-white/80 bg-white/[0.97] ring-slate-900/[0.08] dark:border-white/[0.1] dark:bg-[#141418] dark:ring-white/[0.04]'
+                  ? 'border-[#E25303]/45 bg-[#FFF3EC] ring-[#E25303]/10 dark:border-[#C65A24]/45 dark:bg-[#201611]'
+                  : 'border-slate-900/[0.08] bg-white/[0.97] ring-slate-900/[0.04] dark:border-white/[0.1] dark:bg-[#19191D] dark:ring-white/[0.03]'
             }`}
           >
             <div className="flex items-center justify-between">
-              <span className="font-mono text-xs font-bold text-slate-500 uppercase dark:text-zinc-400">
+              <span className="text-xs font-semibold text-slate-500 dark:text-[#A5A09B]">
                 Day {m.day}
               </span>
               {m.claimed && <Check className="h-4 w-4 text-emerald-500" aria-hidden="true" />}
             </div>
-            <p className="mt-1.5 font-display text-base font-bold text-slate-950 dark:text-white">
+            <p className="mt-1.5 font-display text-base font-bold text-slate-950 dark:text-[#F5F3F1]">
               {m.label}
             </p>
-            <div className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[#E25303] dark:text-[#FF9E61]">
+            <div className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[#E25303] dark:text-[#F09A5A]">
               <MapleShardIcon className="h-3.5 w-3.5" />
               <span>+{m.bonusShards.toLocaleString()} Shards</span>
             </div>

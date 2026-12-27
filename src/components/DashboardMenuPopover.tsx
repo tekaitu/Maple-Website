@@ -3,8 +3,6 @@ import {
   Gift,
   LayoutGrid,
   LogIn,
-  Palette,
-  Share2,
   ShieldCheck,
   Smile,
   Sparkles,
@@ -32,12 +30,10 @@ export const DASHBOARD_NAV_ITEMS: DashboardNavItemConfig[] = [
   {id: 'overview', label: 'Overview', icon: LayoutGrid},
   {id: 'inventory', label: 'Cosmetics', icon: Sparkles},
   {id: 'emotes', label: 'Emotes', icon: Smile},
-  {id: 'profile', label: 'Profile', icon: User},
-  {id: 'textures', label: 'Textures', icon: Palette},
   {id: 'rewards', label: 'Rewards', icon: Gift},
   {id: 'shards', label: 'Maple Shards', icon: Coins},
   {id: 'friends', label: 'Friends', icon: Users},
-  {id: 'social', label: 'Social', icon: Share2},
+  {id: 'profile', label: 'Profile', icon: User},
 ];
 
 interface DashboardSubNavListProps {

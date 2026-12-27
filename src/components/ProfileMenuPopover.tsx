@@ -390,11 +390,11 @@ export function ProfileMenuPopover({
             <button
               type="button"
               role="menuitem"
-              onClick={() => goToAccountTab('minecraft')}
+              onClick={() => goToAccountTab('overview')}
               className={rowClass}
             >
               <Link2 className={iconClass} aria-hidden="true" />
-              <span>Linked Accounts</span>
+              <span>Connections</span>
             </button>
           </div>
 

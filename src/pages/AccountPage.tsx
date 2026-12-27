@@ -1,22 +1,21 @@
 import {FormEvent, useEffect, useState} from 'react';
 import {
   AlertTriangle,
+  Award,
   Bell,
   Check,
   CheckCircle2,
-  Coins,
+  ChevronRight,
   Copy,
-  Gamepad2,
   KeyRound,
   LayoutDashboard,
   Lock,
-  LogOut,
   Mail,
   RefreshCw,
   Search,
   Server,
+  Share2,
   Shield,
-  ShieldCheck,
   Trash2,
   Unlink,
   UserPlus,
@@ -27,19 +26,22 @@ import {DiscordIcon, MicrosoftIcon} from '../components/Icons';
 import {
   EquippedBadgeEmblem,
   MapleAccountIcon,
-  MaplePlusBadge,
   MaplePlusGoldTag,
 } from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {StaffCountryFlagCard} from '../components/StaffCountryFlagCard';
 import {DashboardSnowLayer} from '../components/dashboard/DashboardSnowLayer';
+import {ProfileBadgesModal} from '../components/dashboard/ProfileBadgesModal';
+import {SocialLinksModal} from '../components/dashboard/SocialLinksModal';
 import {AuthResult, mapleApiRequest, usePlatform} from '../context/PlatformContext';
+import {dashboardApiFetch} from '../lib/dashboardApi';
 import {announceOverlayOpen} from '../lib/overlayCoordination';
 import {AccountSubPage, normalizeSafeReturnTo} from '../lib/router';
 import {
   getPanelAbsoluteUrl,
   getSupportAbsoluteUrl,
 } from '../lib/surface';
+import type {UserSocialLinkDto} from '../../shared/socialLinks';
 import {
   DiscordBotLinkSessionInfo,
   PartnerOverviewResponse,
@@ -49,11 +51,8 @@ import {
 } from '../types/platform';
 
 const ACCOUNT_TABS: {id: AccountSubPage; label: string; icon: typeof LayoutDashboard}[] = [
-  {id: 'overview', label: 'Overview', icon: LayoutDashboard},
-  {id: 'wallet', label: "Maple Shards", icon: Coins},
-  {id: 'minecraft', label: 'Minecraft Connection', icon: Gamepad2},
-  {id: 'discord', label: 'Discord Connection', icon: ShieldCheck},
-  {id: 'security', label: 'Security & Settings', icon: Shield},
+  {id: 'overview', label: 'My Profile', icon: LayoutDashboard},
+  {id: 'security', label: 'Settings', icon: Shield},
 ];
 
 interface MojangLookupResult {
@@ -100,14 +99,13 @@ export function AccountPage() {
   const {
     route,
     navigate,
-    openShardsModal,
+    navigateDashboard,
     openMaplePlusModal,
     account,
     isLoadingAuth,
     capabilities,
     hasLegacyLocalAccounts,
     dismissLegacyNotice,
-    transactions,
     loginWithEmail,
     registerWithEmail,
     verifyEmail,
@@ -115,16 +113,12 @@ export function AccountPage() {
     requestPasswordReset,
     resetPassword,
     setOrChangePassword,
-    signOut,
     signOutOtherSessions,
     updateAccountHandle,
     changeAccountEmail,
     deleteOwnAccount,
     completeMapleAccount,
     claimLegacyEntitlements,
-    equipCosmetic,
-    equipBadge,
-    unequipBadge,
     startOAuthFlow,
     unlinkDiscord,
     unlinkMinecraft,
@@ -210,8 +204,10 @@ export function AccountPage() {
   const [completePasswordInput, setCompletePasswordInput] = useState('');
   const [completeBusy, setCompleteBusy] = useState(false);
   const [claimBusy, setClaimBusy] = useState(false);
-  const [cosmeticBusyId, setCosmeticBusyId] = useState<string | null>(null);
-  const [badgeBusyId, setBadgeBusyId] = useState<string | null>(null);
+  const [connectionModal, setConnectionModal] = useState<'minecraft' | 'discord' | null>(null);
+  const [socialModalOpen, setSocialModalOpen] = useState(false);
+  const [socialCount, setSocialCount] = useState<number | null>(null);
+  const [badgesModalOpen, setBadgesModalOpen] = useState(false);
   const [partnerOverview, setPartnerOverview] = useState<PartnerOverviewResponse | null>(null);
 
   const [accountPunishments, setAccountPunishments] = useState<PunishmentRecordDto[]>([]);
@@ -268,22 +264,60 @@ export function AccountPage() {
   }, [deleteModalOpen, deleteBusy]);
 
   useEffect(() => {
+    if (!connectionModal) return;
+    announceOverlayOpen('modal');
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setConnectionModal(null);
+        if (route.accountTab === 'minecraft' || route.accountTab === 'discord') {
+          navigate('account', 'overview');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [connectionModal, route.accountTab, navigate]);
+
+  useEffect(() => {
+    if (isLoadingAuth || !account) return;
+    if (route.accountTab === 'wallet') {
+      navigateDashboard('shards');
+    } else if (route.accountTab === 'minecraft') {
+      setConnectionModal('minecraft');
+    } else if (route.accountTab === 'discord') {
+      setConnectionModal('discord');
+    }
+  }, [isLoadingAuth, account, route.accountTab, navigateDashboard]);
+
+  useEffect(() => {
     if (!account) {
       setAccountPunishments([]);
       setPartnerOverview(null);
+      setSocialCount(null);
       return;
     }
     let cancelled = false;
     void Promise.all([
       mapleApiRequest<{punishments: PunishmentRecordDto[]}>('/api/v1/account/punishments'),
       mapleApiRequest<PartnerOverviewResponse>('/api/v1/account/partners'),
-    ]).then(([punRes, partRes]) => {
+      dashboardApiFetch<{
+        links?: UserSocialLinkDto[];
+        linkedDiscord?: {id: string} | null;
+      }>('/api/v1/account/socials'),
+    ]).then(([punRes, partRes, socialRes]) => {
       if (cancelled) return;
       if (punRes.ok) {
         setAccountPunishments(punRes.data.punishments ?? []);
       }
       if (partRes.ok && Array.isArray(partRes.data.servers)) {
         setPartnerOverview(partRes.data);
+      }
+      if (socialRes.ok) {
+        const nextLinks = socialRes.data.links ?? [];
+        const hasDiscord = Boolean(socialRes.data.linkedDiscord);
+        setSocialCount(
+          nextLinks.length + (hasDiscord && !nextLinks.some((l) => l.platform === 'discord') ? 1 : 0),
+        );
       }
     });
     return () => {
@@ -769,7 +803,7 @@ export function AccountPage() {
       };
     }
 
-    if (route.accountTab === 'discord' && !currentLinkedDiscordId) {
+    if ((route.accountTab === 'discord' || connectionModal === 'discord') && !currentLinkedDiscordId) {
       window.addEventListener('focus', onFocusOrVisible);
       document.addEventListener('visibilitychange', onFocusOrVisible);
       return () => {
@@ -778,7 +812,7 @@ export function AccountPage() {
         document.removeEventListener('visibilitychange', onFocusOrVisible);
       };
     }
-  }, [currentAccountId, currentLinkedDiscordId, route.accountTab, discordCode, refreshSession]);
+  }, [currentAccountId, currentLinkedDiscordId, route.accountTab, connectionModal, discordCode, refreshSession]);
 
   const handleMinecraftLookup = async (event: FormEvent) => {
     event.preventDefault();
@@ -816,7 +850,7 @@ export function AccountPage() {
 
   if (isLoadingAuth) {
     return (
-      <section className="relative isolate min-h-[calc(100vh-4rem)] overflow-x-clip bg-gradient-to-b from-[#DCE7F4] via-[#E9EFF6] to-[#F5EAE2] py-16 dark:bg-gradient-to-b dark:from-[#080C14] dark:via-[#0A0D13] dark:to-[#0B0B0F]">
+      <section className="relative isolate min-h-[calc(100vh-4rem)] overflow-x-clip bg-gradient-to-b from-[#FFF3EC] via-[#FFF8F4] to-[#FFE6D8]/60 py-16 dark:bg-gradient-to-b dark:from-[#0D0D0F] dark:via-[#111114] dark:to-[#0D0D0F]">
         <DashboardSnowLayer />
         <div className="relative z-10 mx-auto max-w-xl px-4 text-center text-sm text-slate-600 dark:text-[#A5A09B]">
           Checking your Maple Account session...
@@ -827,7 +861,7 @@ export function AccountPage() {
 
   if (!account) {
     return (
-      <section className="relative isolate min-h-[calc(100vh-4rem)] overflow-x-clip bg-gradient-to-b from-[#DCE7F4] via-[#E9EFF6] to-[#F5EAE2] py-12 sm:py-16 dark:bg-gradient-to-b dark:from-[#080C14] dark:via-[#0A0D13] dark:to-[#0B0B0F]">
+      <section className="relative isolate min-h-[calc(100vh-4rem)] overflow-x-clip bg-gradient-to-b from-[#FFF3EC] via-[#FFF8F4] to-[#FFE6D8]/60 py-12 sm:py-16 dark:bg-gradient-to-b dark:from-[#0D0D0F] dark:via-[#111114] dark:to-[#0D0D0F]">
         <DashboardSnowLayer />
         <div className="relative z-10 mx-auto max-w-xl px-4 sm:px-6 lg:px-8 maple-widget-enter">
           <div className="text-center">
@@ -1257,12 +1291,20 @@ export function AccountPage() {
   }
 
   const activeTab = route.accountTab;
+  const isSettingsTab = activeTab === 'security';
   const hasEmailAuth = account.authProviders.some((p) => p.provider === 'email');
   const isStaff =
     account.role === 'admin' || account.role === 'staff' || account.role === 'moderator';
 
+  const closeConnectionModal = () => {
+    setConnectionModal(null);
+    if (route.accountTab === 'minecraft' || route.accountTab === 'discord') {
+      navigate('account', 'overview');
+    }
+  };
+
   return (
-    <section className="relative isolate min-h-[calc(100vh-4rem)] overflow-x-clip bg-gradient-to-b from-[#DCE7F4] via-[#E9EFF6] to-[#F5EAE2] py-10 sm:py-14 dark:bg-gradient-to-b dark:from-[#080C14] dark:via-[#0A0D13] dark:to-[#0B0B0F]">
+    <section className="relative isolate min-h-[calc(100vh-4rem)] overflow-x-clip bg-gradient-to-b from-[#FFF3EC] via-[#FFF8F4] to-[#FFE6D8]/60 py-10 sm:py-14 dark:bg-gradient-to-b dark:from-[#0D0D0F] dark:via-[#111114] dark:to-[#0D0D0F]">
       <DashboardSnowLayer />
       <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 maple-widget-enter">
         {pendingBotLinkToken && (botLinkSession || botLinkError) && (
@@ -1492,7 +1534,7 @@ export function AccountPage() {
             ) : (
               <button
                 type="button"
-                onClick={() => navigate('account', 'minecraft')}
+                onClick={() => setConnectionModal('minecraft')}
                 className="rounded-xl bg-[#E25303] px-3.5 py-2 font-semibold text-white hover:bg-[#C74602]"
               >
                 Connect Minecraft to Claim
@@ -1544,7 +1586,7 @@ export function AccountPage() {
                 <span>·</span>
                 <button
                   type="button"
-                  onClick={openShardsModal}
+                  onClick={() => navigateDashboard('shards')}
                   className="inline-flex items-center gap-1 font-mono font-semibold tabular-nums text-slate-950 hover:text-[#E25303] dark:text-white dark:hover:text-[#F09A5A]"
                 >
                   <MapleShardIcon className="h-4 w-4" />
@@ -1554,38 +1596,18 @@ export function AccountPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={openMaplePlusModal}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
-                (account.maplePlus || account.maplePlusActive)
-                  ? 'border-amber-500/45 bg-[#FFF3EC] text-[#B44100] hover:bg-[#FFE6D8] dark:border-amber-400/45 dark:bg-[#202024] dark:text-amber-300 dark:hover:bg-[#491B03]'
-                  : 'border-[#E25303]/30 bg-[#FFF3EC] text-[#E25303] hover:bg-[#FFE6D8] dark:border-amber-400/30 dark:bg-[#202024] dark:text-amber-300 dark:hover:bg-[#491B03]'
-              }`}
-            >
-              <MaplePlusBadge sizeClassName="h-6 w-6" />
-              <span>{(account.maplePlus || account.maplePlusActive) ? 'Maple+' : 'Subscribe'}</span>
-            </button>
-            {isStaff && (
+          {isStaff && (
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => window.location.assign(getPanelAbsoluteUrl('/'))}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
               >
                 <Shield className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Panel</span>
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => void signOut()}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-900/12 bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6] dark:hover:bg-[#491B03]"
-            >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Sign Out</span>
-            </button>
-          </div>
+            </div>
+          )}
         </div>
 
         {/* Account Navigation + Subpages */}
@@ -1593,11 +1615,11 @@ export function AccountPage() {
           <aside className="lg:col-span-3">
             <nav
               aria-label="Account sections"
-              className="flex flex-row gap-1 overflow-x-auto rounded-2xl border border-slate-900/10 bg-white/90 p-2 lg:flex-col dark:border-white/[0.12] dark:bg-[#19191D]/90"
+              className="flex flex-row gap-1 overflow-x-auto rounded-2xl border border-slate-900/10 bg-white/95 p-2 lg:flex-col dark:border-white/[0.12] dark:bg-[#19191D]/95"
             >
               {ACCOUNT_TABS.map((tab) => {
                 const Icon = tab.icon;
-                const isActive = activeTab === tab.id;
+                const isActive = tab.id === 'overview' ? !isSettingsTab : isSettingsTab;
                 return (
                   <button
                     key={tab.id}
@@ -1605,13 +1627,14 @@ export function AccountPage() {
                     onClick={() => {
                       setLinkFeedback(null);
                       setOauthSetupAlert(null);
+                      setConnectionModal(null);
                       navigate('account', tab.id);
                     }}
                     aria-current={isActive ? 'page' : undefined}
                     className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition-colors ${
                       isActive
-                        ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
-                        : 'text-slate-600 hover:bg-slate-100 dark:text-[#D2CCC6] dark:hover:bg-[#202024]'
+                        ? 'bg-[#E25303] text-white dark:bg-[#C65A24] dark:text-white'
+                        : 'text-slate-600 hover:bg-[#FFF3EC] hover:text-slate-950 dark:text-[#D2CCC6] dark:hover:bg-[#202024] dark:hover:text-white'
                     }`}
                   >
                     <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -1623,78 +1646,156 @@ export function AccountPage() {
           </aside>
 
           <div className="lg:col-span-9">
-            {activeTab === 'overview' && (
+            {!isSettingsTab && (
               <div className="space-y-6">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <div className="rounded-2xl border border-[#E25303]/25 bg-white/95 p-5 dark:border-amber-400/25 dark:bg-gradient-to-br dark:from-[#2C1404]/95 dark:to-[#1D0D04]/95">
-                    <p className="text-xs font-medium text-slate-500 dark:text-amber-300/85">
-                      Maple Shards
-                    </p>
-                    <div className="mt-2 flex items-center gap-2.5 font-mono text-2xl font-extrabold tabular-nums text-[#E25303] dark:text-amber-300">
-                      <MapleShardIcon className="h-8 w-8" />
-                      <span>{account.shardsBalance.toLocaleString()}</span>
+                {/* Unified Connections & Profile Display (opens focused popups) */}
+                <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/95">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-display text-base font-bold text-slate-950 dark:text-white">
+                        Connections &amp; Profile
+                      </h2>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
+                        Manage your Minecraft, Discord, social links, and badges from one place.
+                      </p>
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-5 dark:border-emerald-400/25 dark:bg-gradient-to-br dark:from-[#0C241B]/90 dark:to-[#121614]/95">
-                    <p className="text-xs font-medium text-slate-500 dark:text-emerald-300/85">
-                      Minecraft Java
-                    </p>
-                    <div className="mt-2 flex items-center gap-2">
-                      {account.linkedMinecraft ? (
-                        <>
+                  <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLinkFeedback(null);
+                        setOauthSetupAlert(null);
+                        setConnectionModal('minecraft');
+                      }}
+                      className="group flex items-center justify-between gap-3 rounded-xl border border-slate-900/10 bg-[#FFF8F4] p-4 text-left transition-colors hover:border-[#E25303]/45 dark:border-white/10 dark:bg-[#141416] dark:hover:border-[#C65A24]/60"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        {account.linkedMinecraft ? (
                           <img
                             src={account.linkedMinecraft.skinPreviewUrl}
                             alt={account.linkedMinecraft.currentUsername}
-                            className="h-7 w-7 rounded [image-rendering:pixelated]"
+                            className="h-10 w-10 shrink-0 rounded-lg border border-slate-900/10 bg-white [image-rendering:pixelated] dark:border-white/15"
                           />
-                          <span className="text-sm font-bold text-slate-950 dark:text-white">
-                            {account.linkedMinecraft.currentUsername}
-                          </span>
-                          <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => navigate('account', 'minecraft')}
-                          className="text-xs font-semibold text-[#E25303] hover:underline dark:text-emerald-300"
-                        >
-                          Connect Minecraft via Microsoft
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-5 dark:border-[#5865F2]/35 dark:bg-gradient-to-br dark:from-[#171B36]/95 dark:to-[#131424]/95">
-                    <p className="text-xs font-medium text-slate-500 dark:text-indigo-300/90">
-                      Discord Account
-                    </p>
-                    <div className="mt-2 flex items-center justify-between gap-2">
-                      {account.linkedDiscord ? (
-                        <div className="flex items-center gap-2">
-                          {account.linkedDiscord.avatarUrl && (
-                            <img
-                              src={account.linkedDiscord.avatarUrl}
-                              alt={account.linkedDiscord.username}
-                              className="h-6 w-6 rounded-full"
-                            />
-                          )}
-                          <span className="text-sm font-bold text-slate-950 dark:text-white">
-                            {account.linkedDiscord.username}
-                          </span>
-                          <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white dark:border-white/10 dark:bg-[#202024]">
+                            <MicrosoftIcon className="h-5 w-5" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
+                            Minecraft Java
+                          </p>
+                          <p className="mt-0.5 flex items-center gap-1.5 truncate text-sm font-bold text-slate-950 dark:text-white">
+                            <span className="truncate">
+                              {account.linkedMinecraft
+                                ? account.linkedMinecraft.currentUsername
+                                : 'Not connected'}
+                            </span>
+                            {account.linkedMinecraft && (
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            )}
+                          </p>
                         </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => navigate('account', 'discord')}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#5865F2] px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-[#4752C4]"
-                        >
-                          <DiscordIcon className="h-3.5 w-3.5" />
-                          <span>Link Discord</span>
-                        </button>
-                      )}
-                    </div>
+                      </div>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#E25303] dark:text-[#A5A09B] dark:group-hover:text-[#F09A5A]" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLinkFeedback(null);
+                        setOauthSetupAlert(null);
+                        setConnectionModal('discord');
+                      }}
+                      className="group flex items-center justify-between gap-3 rounded-xl border border-slate-900/10 bg-[#FFF8F4] p-4 text-left transition-colors hover:border-[#E25303]/45 dark:border-white/10 dark:bg-[#141416] dark:hover:border-[#C65A24]/60"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        {account.linkedDiscord?.avatarUrl ? (
+                          <img
+                            src={account.linkedDiscord.avatarUrl}
+                            alt={account.linkedDiscord.username}
+                            className="h-10 w-10 shrink-0 rounded-full border border-slate-900/10 object-cover dark:border-white/15"
+                          />
+                        ) : (
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white text-[#5865F2] dark:border-white/10 dark:bg-[#202024] dark:text-[#8B9EFF]">
+                            <DiscordIcon className="h-5 w-5" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
+                            Discord
+                          </p>
+                          <p className="mt-0.5 flex items-center gap-1.5 truncate text-sm font-bold text-slate-950 dark:text-white">
+                            <span className="truncate">
+                              {account.linkedDiscord
+                                ? account.linkedDiscord.username
+                                : 'Not connected'}
+                            </span>
+                            {account.linkedDiscord && (
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#E25303] dark:text-[#A5A09B] dark:group-hover:text-[#F09A5A]" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setSocialModalOpen(true)}
+                      className="group flex items-center justify-between gap-3 rounded-xl border border-slate-900/10 bg-[#FFF8F4] p-4 text-left transition-colors hover:border-[#E25303]/45 dark:border-white/10 dark:bg-[#141416] dark:hover:border-[#C65A24]/60"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white text-[#E25303] dark:border-white/10 dark:bg-[#202024] dark:text-[#F09A5A]">
+                          <Share2 className="h-5 w-5" aria-hidden="true" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
+                            Social Links
+                          </p>
+                          <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-slate-950 dark:text-white">
+                            {socialCount === null
+                              ? 'Manage links'
+                              : socialCount === 0
+                                ? 'Add profiles'
+                                : `${socialCount} connected`}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#E25303] dark:text-[#A5A09B] dark:group-hover:text-[#F09A5A]" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setBadgesModalOpen(true)}
+                      className="group flex items-center justify-between gap-3 rounded-xl border border-slate-900/10 bg-[#FFF8F4] p-4 text-left transition-colors hover:border-[#E25303]/45 dark:border-white/10 dark:bg-[#141416] dark:hover:border-[#C65A24]/60"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white text-[#E25303] dark:border-white/10 dark:bg-[#202024] dark:text-[#F09A5A]">
+                          {account.equippedBadge ? (
+                            <EquippedBadgeEmblem
+                              badge={account.equippedBadge}
+                              sizeClassName="h-7 w-7"
+                            />
+                          ) : (
+                            <Award className="h-5 w-5" aria-hidden="true" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
+                            Player Badges
+                          </p>
+                          <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-slate-950 dark:text-white">
+                            {account.equippedBadge
+                              ? account.equippedBadge.name
+                              : `${account.badges?.length ?? 0} unlocked`}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#E25303] dark:text-[#A5A09B] dark:group-hover:text-[#F09A5A]" />
+                    </button>
                   </div>
                 </div>
 
@@ -1734,113 +1835,7 @@ export function AccountPage() {
                   </dl>
                 </div>
 
-                {/* Optional Player Badges (Partner / Event Only, Displayed After Username) */}
-                <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h2 className="font-display text-base font-bold text-slate-950 dark:text-white">
-                        Player Badges
-                      </h2>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
-                        Optional Partner Server or Event emblems displayed after your username when
-                        equipped (at most one active badge at a time).
-                      </p>
-                    </div>
-                    {account.equippedBadge && (
-                      <button
-                        type="button"
-                        disabled={badgeBusyId !== null}
-                        onClick={() => {
-                          setBadgeBusyId('__unequip__');
-                          void unequipBadge().then((res) => {
-                            setBadgeBusyId(null);
-                            if (!res.ok) {
-                              setStatusBanner({
-                                ok: false,
-                                text: res.error ?? 'Could not unequip badge.',
-                              });
-                            }
-                          });
-                        }}
-                        className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
-                      >
-                        {badgeBusyId === '__unequip__' ? 'Removing…' : 'Unequip Active Badge'}
-                      </button>
-                    )}
-                  </div>
 
-                  {!account.badges || account.badges.length === 0 ? (
-                    <p className="mt-4 text-xs text-slate-500 dark:text-[#A5A09B]">
-                      No player badges unlocked yet. Partner Server and Event badges you unlock
-                      will appear here for equipping after your username.
-                    </p>
-                  ) : (
-                    <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                      {account.badges.map((badge) => {
-                        const isBusy = badgeBusyId === badge.id;
-                        return (
-                          <div
-                            key={badge.id}
-                            className={`flex items-center justify-between gap-3 rounded-xl border p-3 text-xs ${
-                              badge.equipped
-                                ? 'border-emerald-500/45 bg-emerald-50/70 dark:border-emerald-400/35 dark:bg-emerald-950/30'
-                                : 'border-slate-900/10 bg-slate-50 dark:border-white/10 dark:bg-[#141416]'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5">
-                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white dark:border-white/15 dark:bg-[#19191D]">
-                                <EquippedBadgeEmblem
-                                  badge={badge}
-                                  sizeClassName="h-7 w-7"
-                                />
-                              </div>
-                              <div>
-                                <p className="font-bold text-slate-950 dark:text-white">
-                                  {badge.name}
-                                </p>
-                                <p className="font-mono text-[10px] uppercase text-slate-500 dark:text-[#A5A09B]">
-                                  {badge.associatedPartnerName ?? badge.eventName ?? badge.category}
-                                  {badge.expiresAtIso
-                                    ? ` · Exp ${new Date(badge.expiresAtIso).toLocaleDateString()}`
-                                    : ''}
-                                </p>
-                              </div>
-                            </div>
-
-                            {badge.equipped ? (
-                              <span className="rounded-lg bg-emerald-600 px-2.5 py-1 font-mono text-[10px] font-bold text-white">
-                                EQUIPPED
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={
-                                  badgeBusyId !== null ||
-                                  !account.linkedMinecraft?.ownershipVerifiedViaMicrosoft
-                                }
-                                onClick={() => {
-                                  setBadgeBusyId(badge.id);
-                                  void equipBadge(badge.id).then((res) => {
-                                    setBadgeBusyId(null);
-                                    if (!res.ok) {
-                                      setStatusBanner({
-                                        ok: false,
-                                        text: res.error ?? 'Could not equip badge.',
-                                      });
-                                    }
-                                  });
-                                }}
-                                className="rounded-lg border border-slate-900/15 bg-white px-2.5 py-1 font-mono text-[10px] font-bold text-slate-800 hover:border-[#E25303] disabled:opacity-50 dark:border-white/15 dark:bg-[#202024] dark:text-white"
-                              >
-                                {isBusy ? 'SAVING' : 'EQUIP'}
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
 
                 {/* Partner Servers & Time-Limited Campaigns */}
                 {partnerOverview && partnerOverview.servers.length > 0 && (
@@ -1993,606 +1988,8 @@ export function AccountPage() {
               </div>
             )}
 
-            {activeTab === 'wallet' && (
-              <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
-                <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
-                  Maple Shards Wallet
-                </h2>
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#E25303]/25 bg-[#FFF3EC] p-5 dark:border-[#E47735]/25 dark:bg-[#202024]">
-                  <div>
-                    <p className="text-xs font-semibold text-[#E25303] dark:text-[#F09A5A]">
-                      Available Balance
-                    </p>
-                    <div className="mt-1.5 flex items-center gap-3 font-mono text-3xl font-extrabold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
-                      <MapleShardIcon className="h-9 w-9" />
-                      <span>{account.shardsBalance.toLocaleString()}</span>
-                      <span className="text-base font-bold">Maple Shards</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={openShardsModal}
-                    className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
-                  >
-                    How to Get Maple Shards
-                  </button>
-                </div>
+            {isSettingsTab && (
 
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-[#FFF8F3] p-4 dark:border-amber-400/25 dark:bg-[#2A1404]">
-                  <div className="flex items-center gap-3">
-                    <MaplePlusBadge sizeClassName="h-10 w-10" />
-                    <div>
-                      <p className="text-xs font-bold text-slate-950 dark:text-white">
-                        {(account.maplePlus || account.maplePlusActive)
-                          ? `Maple+ Active (${account.maplePlusPlanId?.toUpperCase() ?? 'PLUS'})`
-                          : 'Maple+ Membership'}
-                      </p>
-                      <p className="text-[11px] text-slate-600 dark:text-[#A5A09B]">
-                        {(account.maplePlus || account.maplePlusActive) && account.maplePlusExpiresAtIso
-                          ? `Active until ${new Date(account.maplePlusExpiresAtIso).toLocaleDateString()}`
-                          : 'Unlock your Special Icon, Store Discount, Weekly Emotes, Discord Rank, Cosmetics & Early Access.'}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={openMaplePlusModal}
-                    className="rounded-lg bg-[#E25303] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-amber-400 dark:text-[#1D0B02] dark:hover:bg-amber-300"
-                  >
-                    {(account.maplePlus || account.maplePlusActive) ? 'Extend Maple+' : 'Subscribe to Maple+'}
-                  </button>
-                </div>
-
-                <div className="mt-6">
-                  <h3 className="text-sm font-bold text-slate-950 dark:text-white">
-                    Unlocked Cosmetics
-                  </h3>
-                  {!account.ownedCosmetics || account.ownedCosmetics.length === 0 ? (
-                    <p className="mt-2 text-xs text-slate-500 dark:text-[#A5A09B]">
-                      No cosmetics unlocked yet. Cosmetic purchases remain preview-only until store launch.
-                    </p>
-                  ) : (
-                    <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {account.ownedCosmetics.map((cosmetic) => {
-                        const isEquipped = Boolean(cosmetic.equipped);
-                        const isBusy = cosmeticBusyId === cosmetic.cosmeticId;
-                        return (
-                          <div
-                            key={cosmetic.cosmeticId}
-                            className="flex items-center justify-between gap-2 rounded-xl border border-slate-900/10 bg-slate-50 px-3.5 py-2.5 text-xs dark:border-white/10 dark:bg-[#141416]"
-                          >
-                            <div className="flex min-w-0 items-center gap-2.5">
-                              {(cosmetic.previewImageUrl ?? cosmetic.textureUrl) && (
-                                <img
-                                  src={cosmetic.previewImageUrl ?? cosmetic.textureUrl ?? ''}
-                                  alt={cosmetic.cosmeticName}
-                                  className="h-7 w-7 shrink-0 rounded-lg border border-slate-900/10 bg-white object-contain p-0.5 dark:border-white/15 dark:bg-[#19191D]"
-                                />
-                              )}
-                              <span className="truncate font-semibold text-slate-950 dark:text-white">
-                                {cosmetic.cosmeticName}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => {
-                                setCosmeticBusyId(cosmetic.cosmeticId);
-                                void equipCosmetic(cosmetic.cosmeticId, !isEquipped).then(() => {
-                                  setCosmeticBusyId(null);
-                                });
-                              }}
-                              className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-bold transition-colors disabled:opacity-60 ${
-                                isEquipped
-                                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                                  : 'border border-slate-900/15 bg-white text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]'
-                              }`}
-                            >
-                              {isBusy ? 'SAVING' : isEquipped ? 'EQUIPPED' : 'EQUIP'}
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                <div className="mt-6">
-                  <h3 className="text-sm font-bold text-slate-950 dark:text-white">
-                    Recent Transactions
-                  </h3>
-                  {transactions.length === 0 ? (
-                    <p className="mt-2 text-xs text-slate-500 dark:text-[#A5A09B]">
-                      No Maple Shards transactions recorded yet.
-                    </p>
-                  ) : (
-                    <div className="mt-3 divide-y divide-slate-900/10 rounded-xl border border-slate-900/10 dark:divide-white/10 dark:border-white/10">
-                      {transactions.map((tx) => {
-                        const isRevoked = tx.status === 'refunded' || tx.status === 'disputed';
-                        return (
-                          <div
-                            key={tx.id}
-                            className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
-                          >
-                            <div>
-                              <p className="font-semibold text-slate-950 dark:text-white">
-                                {tx.description}
-                              </p>
-                              <p className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                                {tx.referenceId} · {new Date(tx.createdAtIso).toLocaleDateString()} ·{' '}
-                                <span
-                                  className={
-                                    isRevoked
-                                      ? 'font-bold text-rose-700 dark:text-rose-300'
-                                      : undefined
-                                  }
-                                >
-                                  {tx.status.toUpperCase()}
-                                </span>
-                                {tx.verificationSource === 'tebex_webhook' ? ' · TEBEX VERIFIED' : ''}
-                              </p>
-                            </div>
-                            {tx.amountShards !== 0 ? (
-                              <span
-                                className={`font-mono font-bold tabular-nums ${
-                                  isRevoked
-                                    ? 'text-rose-700 line-through dark:text-rose-300'
-                                    : 'text-[#E25303] dark:text-[#F09A5A]'
-                                }`}
-                              >
-                                {tx.amountShards > 0 ? '+' : ''}
-                                {tx.amountShards.toLocaleString()} Maple Shards
-                              </span>
-                            ) : (
-                              <span className="font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300">
-                                {tx.amountCents && tx.amountCents > 0
-                                  ? `${tx.currency ?? 'USD'} ${(tx.amountCents / 100).toFixed(2)}`
-                                  : tx.type === 'maple_plus_subscription'
-                                    ? 'MAPLE+'
-                                    : 'ENTITLEMENT'}
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'minecraft' && (
-              <div className="space-y-5 rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
-                    <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
-                      Minecraft Java Connection
-                    </h2>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
-                      Verified automatically through Microsoft OAuth → Xbox Live → XSTS → Minecraft
-                      Services. Your Minecraft head takes top priority as your Maple profile avatar
-                      (over Discord &amp; your email initial).
-                    </p>
-                  </div>
-
-                  {!account.linkedMinecraft ? (
-                    <button
-                      type="button"
-                      disabled={isBusyOAuth !== null}
-                      onClick={() => void handleOAuthTrigger('microsoft', 'link')}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60 dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
-                    >
-                      <MicrosoftIcon className="h-4 w-4 shrink-0" />
-                      <span>
-                        {isBusyOAuth === 'microsoft'
-                          ? 'Verifying...'
-                          : 'Connect Microsoft / Minecraft'}
-                      </span>
-                    </button>
-                  ) : (
-                    hasEmailAuth && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void unlinkMinecraft().then((res) =>
-                            setLinkFeedback({
-                              ok: res.ok,
-                              text: res.ok
-                                ? (res.message ?? 'Minecraft disconnected.')
-                                : (res.error ?? 'Failed to disconnect Minecraft.'),
-                            }),
-                          )
-                        }
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300"
-                      >
-                        <Unlink className="h-3.5 w-3.5" />
-                        <span>Disconnect Microsoft</span>
-                      </button>
-                    )
-                  )}
-                </div>
-
-                {linkFeedback && (
-                  <div
-                    className={`rounded-xl border p-3.5 text-xs font-medium ${
-                      linkFeedback.ok
-                        ? 'border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-950/40 dark:text-emerald-200'
-                        : 'border-red-500/30 bg-red-50 text-red-700 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300'
-                    }`}
-                  >
-                    {linkFeedback.text}
-                  </div>
-                )}
-
-                {oauthSetupAlert?.provider === 'microsoft' && (
-                  <div className="rounded-xl border border-amber-500/30 bg-amber-50 p-4 text-xs text-amber-900 dark:border-amber-400/25 dark:bg-amber-950/40 dark:text-amber-100">
-                    <p className="font-bold">Microsoft / Minecraft OAuth setup checklist:</p>
-                    <ul className="mt-2 space-y-1 font-mono text-[11px]">
-                      <li>• Env vars: {oauthSetupAlert.requiredEnv.join(', ')}</li>
-                      <li>• Callback URI: {oauthSetupAlert.redirectUri}</li>
-                    </ul>
-                  </div>
-                )}
-
-                {account.linkedMinecraft ? (
-                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-500/25 bg-emerald-50/80 p-4 dark:border-emerald-500/25 dark:bg-emerald-950/30">
-                    <div className="flex items-center gap-3.5">
-                      <img
-                        src={account.linkedMinecraft.skinPreviewUrl}
-                        alt={account.linkedMinecraft.currentUsername}
-                        className="h-14 w-14 rounded-lg border border-emerald-500/30 bg-white [image-rendering:pixelated]"
-                      />
-                      <div>
-                        <p className="flex items-center gap-1.5 text-sm font-bold text-slate-950 dark:text-white">
-                          <span>{account.linkedMinecraft.currentUsername}</span>
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Minecraft Verified
-                          </span>
-                        </p>
-                        <p className="mt-0.5 font-mono text-[11px] text-slate-600 dark:text-[#A5A09B]">
-                          UUID: {account.linkedMinecraft.minecraftUuid} · Model:{' '}
-                          {account.linkedMinecraft.skinVariant}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-slate-900/10 bg-slate-50 p-4 text-xs dark:border-white/10 dark:bg-[#141416]">
-                    <p className="font-bold text-slate-950 dark:text-white">
-                      Status: Minecraft Java Not Verified
-                    </p>
-                    <p className="mt-1 text-slate-600 dark:text-[#A5A09B]">
-                      Click Connect Microsoft / Minecraft above to verify Java Edition ownership.
-                    </p>
-                  </div>
-                )}
-
-                <div className="rounded-xl border border-slate-900/10 bg-slate-50 p-4 dark:border-white/10 dark:bg-[#141416]">
-                  <p className="text-xs font-bold text-slate-950 dark:text-white">
-                    Public Mojang Profile Preview (Read-Only)
-                  </p>
-                  <form onSubmit={handleMinecraftLookup} className="mt-3 flex gap-2">
-                    <input
-                      type="text"
-                      value={mcLookupInput}
-                      onChange={(e) => setMcLookupInput(e.target.value)}
-                      placeholder="Enter Minecraft Java username..."
-                      className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
-                    />
-                    <button
-                      type="submit"
-                      disabled={mcLookupLoading || !mcLookupInput.trim()}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 dark:border-white/15 dark:bg-[#202024] dark:text-white"
-                    >
-                      <Search className="h-3.5 w-3.5" />
-                      <span>{mcLookupLoading ? 'Looking up...' : 'Lookup'}</span>
-                    </button>
-                  </form>
-                  {mcLookupError && (
-                    <p className="mt-2 text-xs text-red-600 dark:text-red-400">{mcLookupError}</p>
-                  )}
-                  {mcLookupResult && (
-                    <div className="mt-3 flex items-center gap-3 rounded-lg border border-slate-900/10 bg-white p-3 dark:border-white/10 dark:bg-[#0D0D0F]">
-                      <img
-                        src={mcLookupResult.skinUrl}
-                        alt={mcLookupResult.username}
-                        className="h-10 w-10 rounded [image-rendering:pixelated]"
-                      />
-                      <div>
-                        <p className="text-xs font-bold text-slate-950 dark:text-white">
-                          {mcLookupResult.username}
-                        </p>
-                        <p className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                          UUID: {mcLookupResult.uuid}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'discord' && (
-              <div className="space-y-5 rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-[#5865F2]/25 dark:bg-gradient-to-br dark:from-[#1B1325]/92 dark:via-[#221007]/95 dark:to-[#180A04]/95">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="max-w-xl">
-                    <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
-                      Discord Connection
-                    </h2>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
-                      Connect your Discord account to link your profile, sync your server roles, and
-                      join the official Maple Discord server.
-                    </p>
-                  </div>
-
-                  {!account.linkedDiscord ? (
-                    <button
-                      type="button"
-                      disabled={isBusyOAuth !== null}
-                      onClick={() => void handleOAuthTrigger('discord', 'link')}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#5865F2] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#4752C4] disabled:opacity-60"
-                    >
-                      <DiscordIcon className="h-4 w-4" />
-                      <span>
-                        {isBusyOAuth === 'discord'
-                          ? 'Connecting...'
-                          : 'Link Discord & Join Server'}
-                      </span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void unlinkDiscord().then((res) =>
-                          setLinkFeedback({
-                            ok: res.ok,
-                            text: res.ok
-                              ? (res.message ?? 'Discord disconnected.')
-                              : (res.error ?? 'Failed to disconnect Discord.'),
-                          }),
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300"
-                    >
-                      <Unlink className="h-3.5 w-3.5" />
-                      <span>Disconnect Discord</span>
-                    </button>
-                  )}
-                </div>
-
-                {linkFeedback && (
-                  <div
-                    className={`rounded-xl border p-3.5 text-xs font-medium ${
-                      linkFeedback.ok
-                        ? 'border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:border-emerald-500/35 dark:bg-emerald-950/45 dark:text-emerald-200'
-                        : 'border-red-500/30 bg-red-50 text-red-700 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300'
-                    }`}
-                  >
-                    {linkFeedback.text}
-                  </div>
-                )}
-
-                {oauthSetupAlert?.provider === 'discord' && (
-                  <div className="rounded-xl border border-amber-500/30 bg-amber-50 p-4 text-xs text-amber-900 dark:border-amber-400/30 dark:bg-amber-950/45 dark:text-amber-100">
-                    <p className="font-bold">Discord OAuth setup checklist:</p>
-                    <ul className="mt-2 space-y-1 font-mono text-[11px]">
-                      <li>• Env vars: {oauthSetupAlert.requiredEnv.join(', ')}</li>
-                      <li>• Callback URI: {oauthSetupAlert.redirectUri}</li>
-                    </ul>
-                  </div>
-                )}
-
-                {account.linkedDiscord ? (
-                  <div className="space-y-3">
-                    {/* Linked Account Status */}
-                    <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-500/25 bg-emerald-50/80 p-4 dark:border-emerald-400/30 dark:bg-emerald-950/35">
-                      <div className="flex items-center gap-3.5">
-                        {account.linkedDiscord.avatarUrl && (
-                          <img
-                            src={account.linkedDiscord.avatarUrl}
-                            alt={account.linkedDiscord.username}
-                            className="h-12 w-12 rounded-full border border-[#5865F2]/40 object-cover"
-                          />
-                        )}
-                        <div>
-                          <p className="text-[11px] font-semibold tracking-wide text-emerald-700 uppercase dark:text-emerald-300">
-                            Linked Account Status: Connected
-                          </p>
-                          <p className="mt-0.5 flex items-center gap-1.5 text-sm font-bold text-slate-950 dark:text-white">
-                            <span>{account.linkedDiscord.globalName}</span>
-                            <span className="text-xs font-normal text-slate-500 dark:text-[#A5A09B]">
-                              ({account.linkedDiscord.username})
-                            </span>
-                            <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                          </p>
-                          <p className="mt-0.5 font-mono text-[11px] text-slate-600 dark:text-[#A5A09B]">
-                            Discord ID: {account.linkedDiscord.discordUserId}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Separate Official Maple Discord Server Joining Status */}
-                    {(() => {
-                      const joinStatus = account.linkedDiscord.guildJoinStatus;
-                      if (joinStatus === 'joined') {
-                        return (
-                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-50/70 p-4 dark:border-emerald-400/30 dark:bg-[#0D271E]/85">
-                            <div>
-                              <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                                <CheckCircle2 className="h-4 w-4 shrink-0" />
-                                <span>Server Status: Joined successfully.</span>
-                              </p>
-                              <p className="mt-1 text-xs text-emerald-900/80 dark:text-emerald-100/80">
-                                Your Discord account was added to the official Maple Discord server.
-                                Complete Membership Screening rules inside Discord if prompted.
-                              </p>
-                            </div>
-                          </div>
-                        );
-                      }
-                      if (joinStatus === 'already_member') {
-                        return (
-                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#5865F2]/30 bg-[#5865F2]/[0.06] p-4 dark:border-[#5865F2]/35 dark:bg-[#171B36]/90">
-                            <div>
-                              <p className="flex items-center gap-1.5 text-xs font-bold text-[#4752C4] dark:text-indigo-200">
-                                <CheckCircle2 className="h-4 w-4 shrink-0" />
-                                <span>Server Status: Already a member.</span>
-                              </p>
-                              <p className="mt-1 text-xs text-slate-700 dark:text-indigo-100/80">
-                                Your linked Discord account is already inside the official Maple
-                                Discord server.
-                              </p>
-                            </div>
-                          </div>
-                        );
-                      }
-                      if (joinStatus === 'failed') {
-                        return (
-                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-50/80 p-4 dark:border-rose-400/35 dark:bg-[#2E1016]/90">
-                            <div className="max-w-lg">
-                              <p className="flex items-center gap-1.5 text-xs font-bold text-rose-800 dark:text-rose-300">
-                                <AlertTriangle className="h-4 w-4 shrink-0" />
-                                <span>Server Status: Join failed — retry available.</span>
-                              </p>
-                              <p className="mt-1 text-xs text-rose-900/85 dark:text-rose-100/85">
-                                {account.linkedDiscord.guildJoinError ||
-                                  'Your Discord profile is linked, but automatic server joining did not complete.'}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              disabled={isBusyOAuth !== null}
-                              onClick={() => void handleOAuthTrigger('discord', 'link')}
-                              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-rose-700 disabled:opacity-60 dark:bg-rose-500 dark:hover:bg-rose-400"
-                            >
-                              <RefreshCw className="h-3.5 w-3.5" />
-                              <span>{isBusyOAuth === 'discord' ? 'Retrying...' : 'Retry Join'}</span>
-                            </button>
-                          </div>
-                        );
-                      }
-                      return (
-                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-50/80 p-4 dark:border-amber-400/30 dark:bg-[#2A1A07]/90">
-                          <div className="max-w-lg">
-                            <p className="flex items-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-300">
-                              <UserPlus className="h-4 w-4 shrink-0" />
-                              <span>Server Status: Authorization required.</span>
-                            </p>
-                            <p className="mt-1 text-xs text-amber-900/85 dark:text-amber-100/85">
-                              Your Discord account is linked, but needs permission to automatically
-                              add you to the official Maple Discord server.
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={isBusyOAuth !== null}
-                            onClick={() => void handleOAuthTrigger('discord', 'link')}
-                            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#5865F2] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#4752C4] disabled:opacity-60"
-                          >
-                            <DiscordIcon className="h-3.5 w-3.5" />
-                            <span>
-                              {isBusyOAuth === 'discord'
-                                ? 'Authorizing...'
-                                : 'Authorize & Join Server'}
-                            </span>
-                          </button>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    <div className="rounded-xl border border-slate-900/10 bg-slate-50 p-4 text-xs text-slate-600 dark:border-[#5865F2]/25 dark:bg-[#14172B]/90 dark:text-[#A5A09B]">
-                      <p className="font-bold text-slate-950 dark:text-white">
-                        Linked Account Status: Not Connected
-                      </p>
-                      <p className="mt-1">
-                        {capabilities.discordOAuthConfigured
-                          ? 'Click Link Discord & Join Server above to connect your Discord account.'
-                          : 'Generate a one-time link code below to connect your Discord account.'}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-amber-500/25 bg-amber-50/70 p-4 text-xs text-amber-900 dark:border-amber-400/25 dark:bg-[#2A1A07]/80 dark:text-amber-200">
-                      <p className="font-bold">Server Status: Authorization required.</p>
-                      <p className="mt-1 opacity-90">
-                        You will be asked to consent to both profile identification and joining the
-                        official Maple Discord server on Discord&apos;s authorization screen.
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {/* One-time Discord Bot Verification Code Generator (hidden once linked) */}
-                {!account.linkedDiscord && (
-                  <div className="rounded-xl border border-[#5865F2]/25 bg-[#5865F2]/[0.05] p-4 dark:border-[#5865F2]/35 dark:bg-[#13172C]/90">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <p className="text-xs font-bold text-slate-950 dark:text-white">
-                          Link with a Discord Code
-                        </p>
-                        <p className="mt-0.5 text-xs text-slate-600 dark:text-[#A5A09B]">
-                          Generate a 10-minute code and run{' '}
-                          <code className="font-mono font-semibold">/link code:&lt;code&gt;</code>{' '}
-                          in Discord (or run{' '}
-                          <code className="font-mono font-semibold">/link</code> alone for a quick
-                          link) to connect your account and sync your roles.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={discordCodeBusy}
-                        onClick={() => void handleGenerateDiscordCode()}
-                        className="rounded-xl border border-[#5865F2]/40 bg-white px-3.5 py-2 text-xs font-semibold text-[#4752C4] hover:bg-[#5865F2] hover:text-white dark:bg-[#19191D] dark:text-white"
-                      >
-                        {discordCodeBusy ? 'Generating...' : 'Generate Link Code'}
-                      </button>
-                    </div>
-
-                    {discordCode && (
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-900/10 bg-white px-3.5 py-2.5 dark:border-white/15 dark:bg-[#0D0D0F]">
-                        <div>
-                          <p className="font-mono text-base font-extrabold tracking-wider text-[#E25303] dark:text-[#F09A5A]">
-                            {discordCode.code}
-                          </p>
-                          <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                            Expires at {new Date(discordCode.expiresAtIso).toLocaleTimeString()} · Waiting for{' '}
-                            <code className="font-mono">/link code:{discordCode.code}</code> in Discord (this page updates automatically)
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void navigator.clipboard?.writeText(discordCode.code);
-                              setDiscordCodeCopied('code');
-                            }}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-white"
-                          >
-                            <Copy className="h-3.5 w-3.5" />
-                            <span>{discordCodeCopied === 'code' ? 'Copied!' : 'Copy code'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void navigator.clipboard?.writeText(`/link code:${discordCode.code}`);
-                              setDiscordCodeCopied('command');
-                            }}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-white"
-                          >
-                            <Copy className="h-3.5 w-3.5" />
-                            <span>{discordCodeCopied === 'command' ? 'Copied!' : 'Copy /link command'}</span>
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {activeTab === 'security' && (
               <div className="space-y-6 rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
                 <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
                   Security &amp; Account Settings
@@ -3029,6 +2426,492 @@ export function AccountPage() {
           </div>
         </div>
       )}
+
+      {connectionModal === 'minecraft' && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeConnectionModal();
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="minecraft-connection-modal-title"
+            className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white shadow-2xl dark:border-white/[0.12] dark:bg-[#19191D]"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-900/10 px-6 py-4 dark:border-white/10">
+              <div>
+                <h2
+                  id="minecraft-connection-modal-title"
+                  className="font-display text-lg font-bold text-slate-950 dark:text-white"
+                >
+                  Minecraft Java Connection
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
+                  Verified through Microsoft OAuth → Xbox Live → Minecraft Services.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeConnectionModal}
+                aria-label="Close Minecraft connection popup"
+                className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-[#A5A09B] dark:hover:bg-white/10 dark:hover:text-white"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="max-w-md text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
+                  Your Minecraft head takes top priority as your Maple profile avatar.
+                </p>
+                {!account.linkedMinecraft ? (
+                  <button
+                    type="button"
+                    disabled={isBusyOAuth !== null}
+                    onClick={() => void handleOAuthTrigger('microsoft', 'link')}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60 dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+                  >
+                    <MicrosoftIcon className="h-4 w-4 shrink-0" />
+                    <span>
+                      {isBusyOAuth === 'microsoft'
+                        ? 'Verifying...'
+                        : 'Connect Microsoft / Minecraft'}
+                    </span>
+                  </button>
+                ) : (
+                  hasEmailAuth && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void unlinkMinecraft().then((res) =>
+                          setLinkFeedback({
+                            ok: res.ok,
+                            text: res.ok
+                              ? (res.message ?? 'Minecraft disconnected.')
+                              : (res.error ?? 'Failed to disconnect Minecraft.'),
+                          }),
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300"
+                    >
+                      <Unlink className="h-3.5 w-3.5" />
+                      <span>Disconnect Microsoft</span>
+                    </button>
+                  )
+                )}
+              </div>
+
+              {linkFeedback && (
+                <div
+                  className={`rounded-xl border p-3.5 text-xs font-medium ${
+                    linkFeedback.ok
+                      ? 'border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-950/40 dark:text-emerald-200'
+                      : 'border-red-500/30 bg-red-50 text-red-700 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300'
+                  }`}
+                >
+                  {linkFeedback.text}
+                </div>
+              )}
+
+              {oauthSetupAlert?.provider === 'microsoft' && (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-50 p-4 text-xs text-amber-900 dark:border-amber-400/25 dark:bg-amber-950/40 dark:text-amber-100">
+                  <p className="font-bold">Microsoft / Minecraft OAuth setup checklist:</p>
+                  <ul className="mt-2 space-y-1 font-mono text-[11px]">
+                    <li>• Env vars: {oauthSetupAlert.requiredEnv.join(', ')}</li>
+                    <li>• Callback URI: {oauthSetupAlert.redirectUri}</li>
+                  </ul>
+                </div>
+              )}
+
+              {account.linkedMinecraft ? (
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-500/25 bg-emerald-50/80 p-4 dark:border-emerald-500/25 dark:bg-emerald-950/30">
+                  <div className="flex items-center gap-3.5">
+                    <img
+                      src={account.linkedMinecraft.skinPreviewUrl}
+                      alt={account.linkedMinecraft.currentUsername}
+                      className="h-14 w-14 rounded-lg border border-emerald-500/30 bg-white [image-rendering:pixelated]"
+                    />
+                    <div>
+                      <p className="flex items-center gap-1.5 text-sm font-bold text-slate-950 dark:text-white">
+                        <span>{account.linkedMinecraft.currentUsername}</span>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Verified
+                        </span>
+                      </p>
+                      <p className="mt-0.5 font-mono text-[11px] text-slate-600 dark:text-[#A5A09B]">
+                        UUID: {account.linkedMinecraft.minecraftUuid} · Model:{' '}
+                        {account.linkedMinecraft.skinVariant}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-slate-900/10 bg-[#FFF8F4] p-4 text-xs dark:border-white/10 dark:bg-[#141416]">
+                  <p className="font-bold text-slate-950 dark:text-white">
+                    Status: Minecraft Java Not Verified
+                  </p>
+                  <p className="mt-1 text-slate-600 dark:text-[#A5A09B]">
+                    Click Connect Microsoft / Minecraft above to verify Java Edition ownership.
+                  </p>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-slate-900/10 bg-[#FFF8F4] p-4 dark:border-white/10 dark:bg-[#141416]">
+                <p className="text-xs font-bold text-slate-950 dark:text-white">
+                  Public Mojang Profile Preview (Read-Only)
+                </p>
+                <form onSubmit={handleMinecraftLookup} className="mt-3 flex gap-2">
+                  <input
+                    type="text"
+                    value={mcLookupInput}
+                    onChange={(e) => setMcLookupInput(e.target.value)}
+                    placeholder="Enter Minecraft Java username..."
+                    className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
+                  />
+                  <button
+                    type="submit"
+                    disabled={mcLookupLoading || !mcLookupInput.trim()}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 dark:border-white/15 dark:bg-[#202024] dark:text-white"
+                  >
+                    <Search className="h-3.5 w-3.5" />
+                    <span>{mcLookupLoading ? 'Looking up...' : 'Lookup'}</span>
+                  </button>
+                </form>
+                {mcLookupError && (
+                  <p className="mt-2 text-xs text-red-600 dark:text-red-400">{mcLookupError}</p>
+                )}
+                {mcLookupResult && (
+                  <div className="mt-3 flex items-center gap-3 rounded-lg border border-slate-900/10 bg-white p-3 dark:border-white/10 dark:bg-[#0D0D0F]">
+                    <img
+                      src={mcLookupResult.skinUrl}
+                      alt={mcLookupResult.username}
+                      className="h-10 w-10 rounded [image-rendering:pixelated]"
+                    />
+                    <div>
+                      <p className="text-xs font-bold text-slate-950 dark:text-white">
+                        {mcLookupResult.username}
+                      </p>
+                      <p className="font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                        UUID: {mcLookupResult.uuid}
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {connectionModal === 'discord' && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeConnectionModal();
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="discord-connection-modal-title"
+            className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-900/10 bg-white shadow-2xl dark:border-white/[0.12] dark:bg-[#19191D]"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-900/10 px-6 py-4 dark:border-white/10">
+              <div>
+                <h2
+                  id="discord-connection-modal-title"
+                  className="font-display text-lg font-bold text-slate-950 dark:text-white"
+                >
+                  Discord Connection
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
+                  Connect your Discord account to sync server roles and join the Maple Discord.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeConnectionModal}
+                aria-label="Close Discord connection popup"
+                className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-[#A5A09B] dark:hover:bg-white/10 dark:hover:text-white"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="max-w-md text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
+                  Link via OAuth or generate a 10-minute verification code for the Maple Bot.
+                </p>
+                {!account.linkedDiscord ? (
+                  <button
+                    type="button"
+                    disabled={isBusyOAuth !== null}
+                    onClick={() => void handleOAuthTrigger('discord', 'link')}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#5865F2] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#4752C4] disabled:opacity-60"
+                  >
+                    <DiscordIcon className="h-4 w-4" />
+                    <span>
+                      {isBusyOAuth === 'discord'
+                        ? 'Connecting...'
+                        : 'Link Discord & Join Server'}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void unlinkDiscord().then((res) =>
+                        setLinkFeedback({
+                          ok: res.ok,
+                          text: res.ok
+                            ? (res.message ?? 'Discord disconnected.')
+                            : (res.error ?? 'Failed to disconnect Discord.'),
+                        }),
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300"
+                  >
+                    <Unlink className="h-3.5 w-3.5" />
+                    <span>Disconnect Discord</span>
+                  </button>
+                )}
+              </div>
+
+              {linkFeedback && (
+                <div
+                  className={`rounded-xl border p-3.5 text-xs font-medium ${
+                    linkFeedback.ok
+                      ? 'border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:border-emerald-500/35 dark:bg-emerald-950/45 dark:text-emerald-200'
+                      : 'border-red-500/30 bg-red-50 text-red-700 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300'
+                  }`}
+                >
+                  {linkFeedback.text}
+                </div>
+              )}
+
+              {oauthSetupAlert?.provider === 'discord' && (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-50 p-4 text-xs text-amber-900 dark:border-amber-400/30 dark:bg-amber-950/45 dark:text-amber-100">
+                  <p className="font-bold">Discord OAuth setup checklist:</p>
+                  <ul className="mt-2 space-y-1 font-mono text-[11px]">
+                    <li>• Env vars: {oauthSetupAlert.requiredEnv.join(', ')}</li>
+                    <li>• Callback URI: {oauthSetupAlert.redirectUri}</li>
+                  </ul>
+                </div>
+              )}
+
+              {account.linkedDiscord ? (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-500/25 bg-emerald-50/80 p-4 dark:border-emerald-400/30 dark:bg-emerald-950/35">
+                    <div className="flex items-center gap-3.5">
+                      {account.linkedDiscord.avatarUrl && (
+                        <img
+                          src={account.linkedDiscord.avatarUrl}
+                          alt={account.linkedDiscord.username}
+                          className="h-12 w-12 rounded-full border border-[#5865F2]/40 object-cover"
+                        />
+                      )}
+                      <div>
+                        <p className="text-[11px] font-semibold tracking-wide text-emerald-700 uppercase dark:text-emerald-300">
+                          Linked Account Status: Connected
+                        </p>
+                        <p className="mt-0.5 flex items-center gap-1.5 text-sm font-bold text-slate-950 dark:text-white">
+                          <span>{account.linkedDiscord.globalName}</span>
+                          <span className="text-xs font-normal text-slate-500 dark:text-[#A5A09B]">
+                            ({account.linkedDiscord.username})
+                          </span>
+                          <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                        </p>
+                        <p className="mt-0.5 font-mono text-[11px] text-slate-600 dark:text-[#A5A09B]">
+                          Discord ID: {account.linkedDiscord.discordUserId}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const joinStatus = account.linkedDiscord.guildJoinStatus;
+                    if (joinStatus === 'joined') {
+                      return (
+                        <div className="rounded-xl border border-emerald-500/30 bg-emerald-50/70 p-4 dark:border-emerald-400/30 dark:bg-emerald-950/30">
+                          <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                            <CheckCircle2 className="h-4 w-4 shrink-0" />
+                            <span>Server Status: Joined successfully.</span>
+                          </p>
+                          <p className="mt-1 text-xs text-emerald-900/80 dark:text-emerald-100/80">
+                            Your Discord account was added to the official Maple Discord server.
+                          </p>
+                        </div>
+                      );
+                    }
+                    if (joinStatus === 'already_member') {
+                      return (
+                        <div className="rounded-xl border border-slate-900/10 bg-[#FFF8F4] p-4 dark:border-white/10 dark:bg-[#141416]">
+                          <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            <span>Server Status: Already a member.</span>
+                          </p>
+                          <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
+                            Your linked Discord account is already inside the official Maple Discord server.
+                          </p>
+                        </div>
+                      );
+                    }
+                    if (joinStatus === 'failed') {
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-50/80 p-4 dark:border-rose-400/35 dark:bg-rose-950/35">
+                          <div className="max-w-md">
+                            <p className="flex items-center gap-1.5 text-xs font-bold text-rose-800 dark:text-rose-300">
+                              <AlertTriangle className="h-4 w-4 shrink-0" />
+                              <span>Server Status: Join failed — retry available.</span>
+                            </p>
+                            <p className="mt-1 text-xs text-rose-900/85 dark:text-rose-100/85">
+                              {account.linkedDiscord.guildJoinError ||
+                                'Your Discord profile is linked, but automatic server joining did not complete.'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isBusyOAuth !== null}
+                            onClick={() => void handleOAuthTrigger('discord', 'link')}
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            <span>{isBusyOAuth === 'discord' ? 'Retrying...' : 'Retry Join'}</span>
+                          </button>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-50/80 p-4 dark:border-amber-400/30 dark:bg-[#24130A]">
+                        <div className="max-w-md">
+                          <p className="flex items-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-300">
+                            <UserPlus className="h-4 w-4 shrink-0" />
+                            <span>Server Status: Authorization required.</span>
+                          </p>
+                          <p className="mt-1 text-xs text-amber-900/85 dark:text-amber-100/85">
+                            Authorize permission to automatically add you to the official Maple Discord server.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isBusyOAuth !== null}
+                          onClick={() => void handleOAuthTrigger('discord', 'link')}
+                          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#5865F2] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#4752C4] disabled:opacity-60"
+                        >
+                          <DiscordIcon className="h-3.5 w-3.5" />
+                          <span>
+                            {isBusyOAuth === 'discord'
+                              ? 'Authorizing...'
+                              : 'Authorize & Join Server'}
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  })()}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-slate-900/10 bg-[#FFF8F4] p-4 text-xs text-slate-600 dark:border-white/10 dark:bg-[#141416] dark:text-[#A5A09B]">
+                    <p className="font-bold text-slate-950 dark:text-white">
+                      Linked Account Status: Not Connected
+                    </p>
+                    <p className="mt-1">
+                      {capabilities.discordOAuthConfigured
+                        ? 'Click Link Discord & Join Server above to connect your Discord account.'
+                        : 'Generate a one-time link code below to connect your Discord account.'}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {!account.linkedDiscord && (
+                <div className="rounded-xl border border-slate-900/10 bg-[#FFF8F4] p-4 dark:border-white/10 dark:bg-[#141416]">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-bold text-slate-950 dark:text-white">
+                        Link with a Discord Code
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-600 dark:text-[#A5A09B]">
+                        Generate a 10-minute code and run{' '}
+                        <code className="font-mono font-semibold">/link code:&lt;code&gt;</code> in Discord.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={discordCodeBusy}
+                      onClick={() => void handleGenerateDiscordCode()}
+                      className="rounded-xl border border-[#5865F2]/40 bg-white px-3.5 py-2 text-xs font-semibold text-[#4752C4] hover:bg-[#5865F2] hover:text-white dark:bg-[#19191D] dark:text-white"
+                    >
+                      {discordCodeBusy ? 'Generating...' : 'Generate Link Code'}
+                    </button>
+                  </div>
+
+                  {discordCode && (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-900/10 bg-white px-3.5 py-2.5 dark:border-white/15 dark:bg-[#0D0D0F]">
+                      <div>
+                        <p className="font-mono text-base font-extrabold tracking-wider text-[#E25303] dark:text-[#F09A5A]">
+                          {discordCode.code}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                          Expires at {new Date(discordCode.expiresAtIso).toLocaleTimeString()} · Waiting for{' '}
+                          <code className="font-mono">/link code:{discordCode.code}</code> in Discord
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(discordCode.code);
+                            setDiscordCodeCopied('code');
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-white"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>{discordCodeCopied === 'code' ? 'Copied!' : 'Copy code'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(`/link code:${discordCode.code}`);
+                            setDiscordCodeCopied('command');
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-white"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>{discordCodeCopied === 'command' ? 'Copied!' : 'Copy /link command'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <SocialLinksModal
+        open={socialModalOpen}
+        onClose={() => setSocialModalOpen(false)}
+        onOpenDiscordConnection={() => {
+          setSocialModalOpen(false);
+          setConnectionModal('discord');
+        }}
+        onLinksUpdated={setSocialCount}
+      />
+
+      <ProfileBadgesModal
+        open={badgesModalOpen}
+        onClose={() => setBadgesModalOpen(false)}
+        onError={(text) => setStatusBanner({ok: false, text})}
+      />
     </section>
   );
 }
