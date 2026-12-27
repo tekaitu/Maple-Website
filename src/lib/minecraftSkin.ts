@@ -35,6 +35,7 @@ export interface MinecraftCharacterRig {
   ) => void;
   setCapeTexture: (source: HTMLCanvasElement | null, layout?: CapeTextureUvLayout) => void;
   setAttachedCosmetic: (object: THREE.Object3D | null, slot: CosmeticAttachmentSlot) => void;
+  setCharacterVisible: (visible: boolean) => void;
   hasBackJacket: () => boolean;
   refreshCapeTexture: () => void;
   dispose: () => void;
@@ -906,14 +907,42 @@ export function createMinecraftCharacterRig(
   };
 
   let hasBackJacketOverlay = false;
+  let characterVisible = true;
 
   const updateCapePivotPosition = () => {
     const px = SKIN_PIXEL_SCALE;
+    if (!characterVisible) {
+      // Center the standalone cape vertically over the pedestal when the player model is hidden.
+      capePivot.position.set(0, 11.8 * px, 0);
+      return;
+    }
     // Seat the cape flush against the torso back (-2.0px) or just outside the
     // extruded jacket back layer (-2.38px) so there is neither a floating gap nor clipping.
     // Local Y is relative to upperBodyPivot at y = 12 * px (11.8 + 12 = 23.8 * px).
     const zOffset = hasBackJacketOverlay ? -2.42 * px : -2.06 * px;
     capePivot.position.set(0, 11.8 * px, zOffset);
+  };
+
+  const applyCharacterVisibility = () => {
+    headPivot.visible = characterVisible;
+    rightArmPivot.visible = characterVisible;
+    leftArmPivot.visible = characterVisible;
+    rightLegPivot.visible = characterVisible;
+    leftLegPivot.visible = characterVisible;
+    cosmeticPivot.visible = characterVisible;
+    for (const child of upperBodyPivot.children) {
+      if (child === capePivot) {
+        child.visible = true;
+      } else {
+        child.visible = characterVisible;
+      }
+    }
+    updateCapePivotPosition();
+  };
+
+  const setCharacterVisible = (visible: boolean) => {
+    characterVisible = visible;
+    applyCharacterVisibility();
   };
 
   const reattachCosmeticPivot = () => {
@@ -1375,6 +1404,8 @@ export function createMinecraftCharacterRig(
     } else if (options?.preserveCosmetic === false && attachedCosmeticObject) {
       setAttachedCosmetic(null, 'none');
     }
+
+    applyCharacterVisibility();
   };
 
   buildSkinGeometry(initialSkin);
@@ -1393,6 +1424,7 @@ export function createMinecraftCharacterRig(
     setSkin: buildSkinGeometry,
     setCapeTexture,
     setAttachedCosmetic,
+    setCharacterVisible,
     hasBackJacket: () => hasBackJacketOverlay,
     refreshCapeTexture: () => {
       if (capeTex) capeTex.needsUpdate = true;

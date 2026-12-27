@@ -105,7 +105,6 @@ const CAMERA_PRESETS: Record<CapeViewAngle, {pos: [number, number, number]; labe
   front: {pos: [0, 1.32, 4.35], label: 'Front'},
 };
 
-const ANGLE_ORDER: CapeViewAngle[] = ['back', 'three-quarter', 'left', 'right', 'front'];
 const MIN_ZOOM_DISTANCE = 2.05;
 const MAX_ZOOM_DISTANCE = 7.0;
 const RECENT_SKINS_STORAGE_KEY = 'maple.store.recentPreviewSkins';
@@ -232,7 +231,7 @@ export function Cape3DViewer({
 
   const [rigMountVersion, setRigMountVersion] = useState(0);
   const [viewMode, setViewMode] = useState<'3d' | 'sheet'>('3d');
-  const [activeAngle, setActiveAngle] = useState<CapeViewAngle>(initialAngle);
+  const [showPlayer, setShowPlayer] = useState<boolean>(true);
   const [playing, setPlaying] = useState<boolean>(autoPlay);
   const [swayEnabled, setSwayEnabled] = useState<boolean>(true);
   const [textureStatus, setTextureStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>(
@@ -392,7 +391,6 @@ export function Cape3DViewer({
   }, []);
 
   const syncAnglePreset = useCallback((angle: CapeViewAngle, instant = false) => {
-    setActiveAngle(angle);
     const target = CAMERA_PRESETS[angle].pos;
     if ((instant || isSoftwareGlRef.current) && cameraRef.current && controlsRef.current) {
       desiredCamPosRef.current = null;
@@ -1206,6 +1204,12 @@ export function Cape3DViewer({
     }
   }, [playing, effectiveMode, textureStatus]);
 
+  // Keep player character visibility synced for Cape Only vs On Player preview
+  useEffect(() => {
+    rigRef.current?.setCharacterVisible(effectiveMode === 'cape' ? showPlayer : true);
+    requestRenderRef.current();
+  }, [showPlayer, effectiveMode, rigMountVersion]);
+
   const stageHeightClass = useMemo(() => {
     if (variant === 'showcase') return 'h-[420px] sm:h-[510px] lg:h-[580px]';
     if (compact) return 'h-[310px] sm:h-[360px]';
@@ -1316,83 +1320,85 @@ export function Cape3DViewer({
           />
 
           {/* Floating top-left Skin Selector */}
-          <div className="absolute left-3 top-3 z-20 flex flex-col items-start gap-1.5">
-            {enableSkinSelector ? (
-              <PreviewSkinSelector
-                selection={skinSelection}
-                onSelect={handleSelectSkin}
-                linkedProfile={
-                  linkedMinecraft
-                    ? {uuid: linkedMinecraft.uuid, username: linkedMinecraft.username}
-                    : skinUsername
-                      ? {uuid: '', username: skinUsername}
-                      : null
-                }
-                activeVariant={activeVariant}
-                activeThumbUrl={activeThumbUrl}
-                loading={skinLoading}
-                error={skinError}
-                onClearError={() => setSkinError(null)}
-                onResetDefault={handleResetDefaultSkin}
-                recentUsernames={recentUsernames}
-                thumbnailByUsername={thumbnailByUsername}
-                onLookupUsername={handleLookupUsername}
-                compact={compact}
-              />
-            ) : (
-              <div
-                role="group"
-                aria-label="Character model"
-                className="flex min-w-0 items-center gap-0.5 rounded-lg border border-white/12 bg-[#141418] p-0.5 shadow-[0_8px_24px_rgba(0,0,0,0.42)]"
-              >
-                {hasLinkedProfile && (
+          {(effectiveMode !== 'cape' || showPlayer) && (
+            <div className="absolute left-3 top-3 z-20 flex flex-col items-start gap-1.5">
+              {enableSkinSelector ? (
+                <PreviewSkinSelector
+                  selection={skinSelection}
+                  onSelect={handleSelectSkin}
+                  linkedProfile={
+                    linkedMinecraft
+                      ? {uuid: linkedMinecraft.uuid, username: linkedMinecraft.username}
+                      : skinUsername
+                        ? {uuid: '', username: skinUsername}
+                        : null
+                  }
+                  activeVariant={activeVariant}
+                  activeThumbUrl={activeThumbUrl}
+                  loading={skinLoading}
+                  error={skinError}
+                  onClearError={() => setSkinError(null)}
+                  onResetDefault={handleResetDefaultSkin}
+                  recentUsernames={recentUsernames}
+                  thumbnailByUsername={thumbnailByUsername}
+                  onLookupUsername={handleLookupUsername}
+                  compact={compact}
+                />
+              ) : (
+                <div
+                  role="group"
+                  aria-label="Character model"
+                  className="flex min-w-0 items-center gap-0.5 rounded-lg border border-white/12 bg-[#141418] p-0.5 shadow-[0_8px_24px_rgba(0,0,0,0.42)]"
+                >
+                  {hasLinkedProfile && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectSkin({kind: 'linked'})}
+                      className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        skinSelection.kind === 'linked'
+                          ? 'bg-[#E25303] text-white'
+                          : 'text-[#B5AFA9] hover:text-white'
+                      }`}
+                    >
+                      My Skin
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => handleSelectSkin({kind: 'linked'})}
+                    onClick={() => handleSelectSkin({kind: 'builtin', id: 'steve'})}
                     className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                      skinSelection.kind === 'linked'
+                      skinSelection.kind === 'builtin' && skinSelection.id === 'steve'
                         ? 'bg-[#E25303] text-white'
                         : 'text-[#B5AFA9] hover:text-white'
                     }`}
                   >
-                    My Skin
+                    Steve
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleSelectSkin({kind: 'builtin', id: 'steve'})}
-                  className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                    skinSelection.kind === 'builtin' && skinSelection.id === 'steve'
-                      ? 'bg-[#E25303] text-white'
-                      : 'text-[#B5AFA9] hover:text-white'
-                  }`}
-                >
-                  Steve
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectSkin({kind: 'builtin', id: 'alex'})}
-                  className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                    skinSelection.kind === 'builtin' && skinSelection.id === 'alex'
-                      ? 'bg-[#E25303] text-white'
-                      : 'text-[#B5AFA9] hover:text-white'
-                  }`}
-                >
-                  Alex
-                </button>
-              </div>
-            )}
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSkin({kind: 'builtin', id: 'alex'})}
+                    className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      skinSelection.kind === 'builtin' && skinSelection.id === 'alex'
+                        ? 'bg-[#E25303] text-white'
+                        : 'text-[#B5AFA9] hover:text-white'
+                    }`}
+                  >
+                    Alex
+                  </button>
+                </div>
+              )}
 
-            {skinError && (
-              <div
-                role="status"
-                className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-amber-400/35 bg-[#1B1712] px-2.5 py-1 text-[11px] font-medium text-amber-200 shadow-lg"
-              >
-                <AlertTriangle className="h-3 w-3 shrink-0 text-amber-400" aria-hidden="true" />
-                <span className="truncate">{skinError}</span>
-              </div>
-            )}
-          </div>
+              {skinError && (
+                <div
+                  role="status"
+                  className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-amber-400/35 bg-[#1B1712] px-2.5 py-1 text-[11px] font-medium text-amber-200 shadow-lg"
+                >
+                  <AlertTriangle className="h-3 w-3 shrink-0 text-amber-400" aria-hidden="true" />
+                  <span className="truncate">{skinError}</span>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Floating top-right slot (e.g., PDP 3D/Image toggle or Staff Texture Sheet switcher) */}
           {(topRightSlot || (showFlatSheetToggle && effectiveMode === 'cape')) && (
@@ -1541,27 +1547,43 @@ export function Cape3DViewer({
                 </>
               )}
 
-              <span className="mx-0.5 hidden h-4 w-px bg-white/10 sm:inline-block" aria-hidden="true" />
-
-              <div className="flex items-center gap-0.5 overflow-x-auto">
-                {ANGLE_ORDER.map((angle) => {
-                  const active = activeAngle === angle;
-                  return (
+              {effectiveMode === 'cape' && (
+                <>
+                  <span className="mx-0.5 hidden h-4 w-px bg-white/10 sm:inline-block" aria-hidden="true" />
+                  <div
+                    role="group"
+                    aria-label="Cape preview mode"
+                    className="flex items-center gap-0.5"
+                  >
                     <button
-                      key={angle}
                       type="button"
-                      onClick={() => syncAnglePreset(angle)}
-                      className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
-                        active
+                      onClick={() => setShowPlayer(true)}
+                      aria-pressed={showPlayer}
+                      className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        showPlayer
                           ? 'bg-[#E25303] text-white'
                           : 'text-[#B5AFA9] hover:bg-white/10 hover:text-white'
                       }`}
                     >
-                      {CAMERA_PRESETS[angle].label}
+                      On Player
                     </button>
-                  );
-                })}
-              </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowPlayer(false)}
+                      aria-pressed={!showPlayer}
+                      className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        !showPlayer
+                          ? 'bg-[#E25303] text-white'
+                          : 'text-[#B5AFA9] hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      Cape Only
+                    </button>
+                  </div>
+                </>
+              )}
+
+              <span className="mx-0.5 hidden h-4 w-px bg-white/10 sm:inline-block" aria-hidden="true" />
 
               <button
                 type="button"

@@ -11,7 +11,7 @@ import {
   isStoreRequest,
   isSupportRequest,
 } from './server/utils/cookies.ts';
-import {injectLinkPreviewIntoHtml} from './server/utils/linkPreview.ts';
+import {injectLinkPreviewIntoHtmlAsync} from './server/utils/linkPreview.ts';
 import {
   DEFAULT_MAIN_SITE_HOSTS,
   resolveOldPanelRedirectUrl,
@@ -81,7 +81,7 @@ export async function createMapleApp(options: CreateMapleAppOptions = {}): Promi
         try {
           const template = await fs.readFile(indexPath, 'utf8');
           const transformed = await vite.transformIndexHtml(req.originalUrl, template);
-          const html = injectLinkPreviewIntoHtml(transformed, req, config.appUrl);
+          const html = await injectLinkPreviewIntoHtmlAsync(transformed, req, config.appUrl, db);
           res
             .status(200)
             .set({
@@ -123,7 +123,7 @@ export async function createMapleApp(options: CreateMapleAppOptions = {}): Promi
           if (!cachedDistHtml) {
             cachedDistHtml = await fs.readFile(path.join(distDir, 'index.html'), 'utf8');
           }
-          const html = injectLinkPreviewIntoHtml(cachedDistHtml, req, config.appUrl);
+          const html = await injectLinkPreviewIntoHtmlAsync(cachedDistHtml, req, config.appUrl, db);
           res
             .status(200)
             .set({

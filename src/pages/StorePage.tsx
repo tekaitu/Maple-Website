@@ -815,7 +815,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
           </div>
 
           {isLoadingDetail && (
-            <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_390px]">
+            <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_420px] xl:grid-cols-[minmax(0,1fr)_440px]">
               <div className="h-[460px] w-full rounded-2xl border border-slate-900/[0.08] bg-[#151419] dark:border-white/[0.11]" />
               <div className="maple-dash-surface maple-widget-snow-cap h-[420px] rounded-2xl border border-white/80 bg-white/[0.97] ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04]" />
             </div>
@@ -923,7 +923,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
 
             return (
               <>
-                <div className="mt-5 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_390px] lg:gap-8">
+                <div className="mt-5 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-8 xl:grid-cols-[minmax(0,1fr)_440px]">
                   {/* LEFT — Prominent Interactive 3D Character Preview Stage */}
                   <div className="overflow-hidden rounded-2xl border border-slate-900/12 bg-[#131217] dark:border-white/12">
                     {showStaticImageView ? (
@@ -1184,52 +1184,55 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                       )}
                     </div>
 
-                    {/* Secondary Real Actions: Gift, Save locally & Share */}
-                    <div
-                      className={`mt-3 grid gap-2.5 ${
-                        detailItem.priceShards > 0 ? 'grid-cols-3' : 'grid-cols-2'
-                      }`}
-                    >
-                      {detailItem.priceShards > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setGiftTarget(detailItem)}
-                          className="group/gift inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.03] hover:border-rose-500/70 hover:bg-gradient-to-br hover:from-amber-400 hover:via-amber-500 hover:to-rose-500 hover:text-white hover:shadow-[0_8px_22px_rgba(245,158,11,0.45),0_2px_10px_rgba(244,63,94,0.38)] dark:border-white/12 dark:bg-[#1C1C22] dark:text-[#D2CCC6] dark:hover:border-amber-300/70 dark:hover:text-white"
-                        >
-                          <Gift className="h-3.5 w-3.5 transition-transform duration-200 group-hover/gift:scale-115 group-hover/gift:-rotate-6" aria-hidden="true" />
-                          <span>Gift</span>
-                        </button>
-                      )}
+                    {/* Secondary Real Actions: Wishlist (full width), Gift & Share */}
+                    <div className="mt-3 space-y-2.5">
                       <button
                         type="button"
                         onClick={() => toggleSavedItem(detailItem.id)}
                         aria-pressed={saved}
                         title="Saved to your wishlist on this device"
-                        className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                        className={`inline-flex min-h-[40px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border px-4 py-2 text-xs font-semibold transition-colors ${
                           saved
                             ? 'border-slate-900/20 bg-slate-100 text-slate-950 dark:border-white/22 dark:bg-[#2A2A32] dark:text-white'
                             : 'border-slate-900/12 bg-white text-slate-700 hover:bg-slate-50 dark:border-white/12 dark:bg-[#1C1C22] dark:text-[#D2CCC6] dark:hover:bg-[#24242C]'
                         }`}
                       >
                         <Bookmark
-                          className="h-3.5 w-3.5"
+                          className="h-3.5 w-3.5 shrink-0"
                           fill={saved ? 'currentColor' : 'none'}
                           aria-hidden="true"
                         />
-                        <span className="truncate">{saved ? 'In Wishlist' : 'Add to Wishlist'}</span>
+                        <span>{saved ? 'In Wishlist' : 'Add to Wishlist'}</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyProductLink(detailItem.slug)}
-                        className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-white/12 dark:bg-[#1C1C22] dark:text-[#D2CCC6] dark:hover:bg-[#24242C]"
+
+                      <div
+                        className={`grid gap-2.5 ${
+                          detailItem.priceShards > 0 ? 'grid-cols-2' : 'grid-cols-1'
+                        }`}
                       >
-                        {copiedLink ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
-                        ) : (
-                          <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        {detailItem.priceShards > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setGiftTarget(detailItem)}
+                            className="group/gift inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] hover:border-rose-500/70 hover:bg-gradient-to-br hover:from-amber-400 hover:via-amber-500 hover:to-rose-500 hover:text-white hover:shadow-[0_8px_22px_rgba(245,158,11,0.45),0_2px_10px_rgba(244,63,94,0.38)] dark:border-white/12 dark:bg-[#1C1C22] dark:text-[#D2CCC6] dark:hover:border-amber-300/70 dark:hover:text-white"
+                          >
+                            <Gift className="h-3.5 w-3.5 transition-transform duration-200 group-hover/gift:scale-115 group-hover/gift:-rotate-6" aria-hidden="true" />
+                            <span>Gift</span>
+                          </button>
                         )}
-                        <span>{copiedLink ? 'Copied' : 'Share'}</span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyProductLink(detailItem.slug)}
+                          className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-white/12 dark:bg-[#1C1C22] dark:text-[#D2CCC6] dark:hover:bg-[#24242C]"
+                        >
+                          {copiedLink ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+                          ) : (
+                            <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>{copiedLink ? 'Copied' : 'Share'}</span>
+                        </button>
+                      </div>
                     </div>
 
                     {/* Details Table (Real Backend Fields Only) */}
@@ -1245,14 +1248,6 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                           <dt className="text-slate-500 dark:text-[#9A948E]">Released</dt>
                           <dd className="font-semibold tabular-nums text-slate-900 dark:text-white">
                             {releaseDate}
-                          </dd>
-                        </div>
-                      )}
-                      {detailItem.compatibility && (
-                        <div className="flex items-center justify-between gap-3 py-3">
-                          <dt className="text-slate-500 dark:text-[#9A948E]">Compatibility</dt>
-                          <dd className="font-semibold text-slate-900 dark:text-white">
-                            {detailItem.compatibility}
                           </dd>
                         </div>
                       )}

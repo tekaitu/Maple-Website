@@ -26,11 +26,11 @@ export interface LinkPreviewRouteTemplate {
   robots: string;
 }
 
-const EMBED_IMAGE_PATH = '/assets/aistudio/86a5e91d-9650-4226-97d3-b42be2e7fdf5_afe7b161.png';
-const EMBED_IMAGE_ALT = 'Maple Client white maple leaf emblem on a warm orange gradient background';
-const EMBED_IMAGE_WIDTH = 1254;
-const EMBED_IMAGE_HEIGHT = 1254;
-const EMBED_IMAGE_TYPE = 'image/png';
+const EMBED_IMAGE_PATH = '/assets/og-maple-official.jpg';
+const EMBED_IMAGE_ALT = 'Maple Client — Pure FPS Minecraft Client';
+const EMBED_IMAGE_WIDTH = 1376;
+const EMBED_IMAGE_HEIGHT = 768;
+const EMBED_IMAGE_TYPE = 'image/jpeg';
 
 /**
  * Editable template controlling how Maple Client links appear when pasted
