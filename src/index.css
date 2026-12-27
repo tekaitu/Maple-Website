@@ -1,53 +1,57 @@
 @import "tailwindcss";
+@import "./design/maple-design-tokens.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: var(--maple-web-font-sans);
+  --font-display: var(--maple-web-font-display);
+  --font-mono: var(--maple-web-font-mono);
+  --radius-xl: var(--maple-web-radius-control);
+  --radius-2xl: var(--maple-web-radius-panel);
+  --radius-3xl: 24px;
   --breakpoint-3xl: 112.5rem;
 }
 
 :root {
-  --maple-bg-primary: #fff3ec;
-  --maple-bg-secondary: #ffe6d8;
-  --maple-surface: #ffffff;
-  --maple-surface-elevated: #fff8f4;
-  --maple-accent: #e25303;
-  --maple-accent-deep: #c74602;
-  --maple-accent-bright: #ff7b33;
-  --maple-text-primary: #0f172a;
-  --maple-text-secondary: #475569;
-  --maple-border: rgba(226, 83, 3, 0.14);
+  --maple-bg-primary: var(--maple-web-light-background-primary);
+  --maple-bg-secondary: var(--maple-web-light-background-secondary);
+  --maple-surface: var(--maple-web-light-surface);
+  --maple-surface-elevated: var(--maple-web-light-surface-elevated);
+  --maple-accent: var(--maple-web-light-accent);
+  --maple-accent-deep: var(--maple-web-light-accent-deep);
+  --maple-accent-bright: var(--maple-web-light-accent-bright);
+  --maple-text-primary: var(--maple-web-light-text-primary);
+  --maple-text-secondary: var(--maple-web-light-text-secondary);
+  --maple-border: var(--maple-web-light-border);
 }
 
 html.dark {
-  --maple-bg-primary: #0d0d0f;
-  --maple-bg-secondary: #141416;
-  --maple-surface: #19191d;
-  --maple-surface-elevated: #202024;
-  --maple-accent: #c65a24;
-  --maple-accent-deep: #8f3518;
-  --maple-accent-bright: #e47735;
-  --maple-accent-soft: #f09a5a;
-  --maple-text-primary: #f5f3f1;
-  --maple-text-secondary: #a5a09b;
-  --maple-border: #302a27;
+  --maple-bg-primary: var(--maple-web-dark-background-primary);
+  --maple-bg-secondary: var(--maple-web-dark-background-secondary);
+  --maple-surface: var(--maple-web-dark-surface);
+  --maple-surface-elevated: var(--maple-web-dark-surface-elevated);
+  --maple-accent: var(--maple-web-dark-accent);
+  --maple-accent-deep: var(--maple-web-dark-accent-deep);
+  --maple-accent-bright: var(--maple-web-dark-accent-bright);
+  --maple-accent-soft: var(--maple-web-dark-accent-soft);
+  --maple-text-primary: var(--maple-web-dark-text-primary);
+  --maple-text-secondary: var(--maple-web-dark-text-secondary);
+  --maple-border: var(--maple-web-dark-border);
 }
 
 @layer base {
   html {
-    background-color: #fff3ec;
-    color: #0f172a;
+    background-color: var(--maple-bg-primary);
+    color: var(--maple-text-primary);
     color-scheme: light;
     scroll-behavior: smooth;
     scroll-padding-top: 4.5rem;
   }
 
   html.dark {
-    background-color: #0d0d0f;
-    color: #f5f3f1;
+    background-color: var(--maple-bg-primary);
+    color: var(--maple-text-primary);
     color-scheme: dark;
   }
 
@@ -56,22 +60,22 @@ html.dark {
   }
 
   ::selection {
-    background-color: rgba(226, 83, 3, 0.22);
+    background-color: var(--maple-web-light-focus);
     color: #7c2d12;
   }
 
   html.dark ::selection {
-    background-color: rgba(198, 90, 36, 0.34);
+    background-color: var(--maple-web-dark-focus);
     color: #f5f3f1;
   }
 
   :focus-visible {
-    outline: 2px solid #e25303;
-    outline-offset: 2px;
+    outline: var(--maple-web-control-focus-width) solid var(--maple-accent);
+    outline-offset: var(--maple-web-control-focus-offset);
   }
 
   html.dark :focus-visible {
-    outline-color: #e47735;
+    outline-color: var(--maple-accent-bright);
   }
 
   /* Prevent buttons, links, tabs, and dropdown items from acting like text-edit boxes on click */

@@ -1,0 +1,48 @@
+{
+  "name": "Maple Website Design Tokens",
+  "version": 1,
+  "source": "Maple-Website production styles and components",
+  "typography": {
+    "sans": "\"Plus Jakarta Sans\", \"Inter\", ui-sans-serif, system-ui, sans-serif",
+    "display": "\"Plus Jakarta Sans\", \"Inter\", ui-sans-serif, system-ui, sans-serif",
+    "mono": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, monospace"
+  },
+  "spacing": { "1": 4, "2": 8, "3": 12, "4": 16, "5": 24, "6": 32 },
+  "radius": { "control": 12, "card": 12, "panel": 16, "dialog": 16, "pill": 999 },
+  "control": { "height": 40, "iconExtent": 40, "buttonPaddingX": 16, "focusWidth": 2, "focusOffset": 2, "sliderTrack": 6, "sliderThumb": 16 },
+  "motion": { "fastMs": 150, "baseMs": 200, "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+  "themes": {
+    "light": {
+      "backgroundPrimary": "#FFF3EC",
+      "backgroundSecondary": "#FFE6D8",
+      "surface": "#FFFFFF",
+      "surfaceElevated": "#FFF8F4",
+      "accent": "#E25303",
+      "accentDeep": "#C74602",
+      "accentBright": "#FF7B33",
+      "accentSoft": "#F09A5A",
+      "textPrimary": "#0F172A",
+      "textSecondary": "#475569",
+      "border": "rgba(226, 83, 3, 0.14)",
+      "borderArgb": "#24E25303",
+      "focus": "rgba(226, 83, 3, 0.22)",
+      "shadow": "0 18px 42px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.94)"
+    },
+    "dark": {
+      "backgroundPrimary": "#0D0D0F",
+      "backgroundSecondary": "#141416",
+      "surface": "#19191D",
+      "surfaceElevated": "#202024",
+      "accent": "#C65A24",
+      "accentDeep": "#8F3518",
+      "accentBright": "#E47735",
+      "accentSoft": "#F09A5A",
+      "textPrimary": "#F5F3F1",
+      "textSecondary": "#A5A09B",
+      "border": "#302A27",
+      "borderArgb": "#FF302A27",
+      "focus": "rgba(228, 119, 53, 0.28)",
+      "shadow": "0 22px 54px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.14)"
+    }
+  }
+}
