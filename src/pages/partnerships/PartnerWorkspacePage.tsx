@@ -15,11 +15,12 @@ import {
   Upload,
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useState, type FormEvent} from 'react';
+import {MapleSelect} from '../../components/MapleSelect';
 import {
+  MapleGateCard,
   mpBtnPrimary,
   mpBtnSecondary,
   mpInputClass,
-  mpSelectClass,
   mpSurface,
   PageHeader,
   PartnerWorkspaceShell,
@@ -314,26 +315,13 @@ export function PartnerWorkspacePage({
 
   if (error || !data || !data.activePartnership) {
     return (
-      <PartnerWorkspaceShell
-        navItems={navItems}
-        activeNavId={tab}
-        onSelectNav={(id) => setTab(id as WorkspaceTab)}
+      <MapleGateCard
+        title="Workspace Unavailable"
+        description={error || 'No active partnership workspace is associated with this session.'}
+        footnote="Private Partner Workspace · Maple Partnerships"
         isDark={isDark}
         onToggleTheme={onToggleTheme}
-      >
-        <div className={`${mpSurface} px-6 py-16 text-center`}>
-          <AlertCircle
-            className="mx-auto h-8 w-8 text-[#E25303] dark:text-[#E47735]"
-            aria-hidden="true"
-          />
-          <h1 className="mt-4 font-display text-xl font-bold text-slate-950 dark:text-[#F5F3F1]">
-            Workspace Unavailable
-          </h1>
-          <p className="mx-auto mt-2 max-w-md text-sm text-slate-600 dark:text-[#A5A09B]">
-            {error || 'No active partnership workspace is associated with this session.'}
-          </p>
-        </div>
-      </PartnerWorkspaceShell>
+      />
     );
   }
 
@@ -578,8 +566,8 @@ export function PartnerWorkspacePage({
           />
 
           {currentAgreement ? (
-            <article className={`${mpSurface} overflow-hidden`}>
-              <dl className="grid gap-4 border-b border-slate-900/[0.08] bg-[#FAF8F5] px-6 py-5 sm:grid-cols-4 dark:border-white/[0.08] dark:bg-[#101013]">
+            <article className={mpSurface}>
+              <dl className="grid gap-4 rounded-t-2xl border-b border-slate-900/[0.08] bg-[#FAF8F5]/90 px-6 py-5 sm:grid-cols-4 dark:border-white/[0.08] dark:bg-[#101013]/90">
                 <div>
                   <dt className="text-[11px] text-slate-500 dark:text-[#78726E]">Reference</dt>
                   <dd className="mt-1 font-mono text-xs font-semibold tabular-nums">
@@ -638,8 +626,8 @@ export function PartnerWorkspacePage({
           ) : (
             <div className="space-y-6">
               {deliverableGroups.map((group) => (
-                <section key={group.key} className={`${mpSurface} overflow-hidden`}>
-                  <div className="flex items-center justify-between border-b border-slate-900/[0.08] bg-[#FAF8F5] px-5 py-3 dark:border-white/[0.08] dark:bg-[#101013]">
+                <section key={group.key} className={mpSurface}>
+                  <div className="flex items-center justify-between rounded-t-2xl border-b border-slate-900/[0.08] bg-[#FAF8F5]/90 px-5 py-3 dark:border-white/[0.08] dark:bg-[#101013]/90">
                     <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
                       {group.title}
                     </h2>
@@ -823,7 +811,7 @@ export function PartnerWorkspacePage({
             title="Messages"
             description="Private thread with your assigned Maple Partnerships representative."
           />
-          <div className={`${mpSurface} flex flex-col overflow-hidden`}>
+          <div className={`${mpSurface} flex flex-col`}>
             <div className="min-h-[340px] max-h-[500px] flex-1 space-y-4 overflow-y-auto p-6">
               {data.messages.length === 0 ? (
                 <p className="py-12 text-center text-sm text-slate-500 dark:text-[#8E8883]">
@@ -864,7 +852,7 @@ export function PartnerWorkspacePage({
             </div>
             <form
               onSubmit={handleSendMessage}
-              className="flex gap-2.5 border-t border-slate-900/[0.08] bg-[#FAF8F5] p-4 dark:border-white/[0.08] dark:bg-[#101013]"
+              className="flex gap-2.5 rounded-b-2xl border-t border-slate-900/[0.08] bg-[#FAF8F5]/90 p-4 dark:border-white/[0.08] dark:bg-[#101013]/90"
             >
               <input
                 type="text"
@@ -945,16 +933,17 @@ export function PartnerWorkspacePage({
                 <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-[#C8C2BC]">
                   Category
                 </label>
-                <select
+                <MapleSelect
+                  id="mp-ws-support-category"
                   value={supCategory}
-                  onChange={(e) => setSupCategory(e.target.value)}
-                  className={mpSelectClass}
-                >
-                  <option value="general">General Coordination</option>
-                  <option value="technical">Technical Integration</option>
-                  <option value="deliverable">Deliverables & Scheduling</option>
-                  <option value="agreement">Agreement Question</option>
-                </select>
+                  onChange={(val) => setSupCategory(val)}
+                  options={[
+                    {value: 'general', label: 'General Coordination'},
+                    {value: 'technical', label: 'Technical Integration'},
+                    {value: 'deliverable', label: 'Deliverables & Scheduling'},
+                    {value: 'agreement', label: 'Agreement Question'},
+                  ]}
+                />
               </div>
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-[#C8C2BC]">

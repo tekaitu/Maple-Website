@@ -1,6 +1,7 @@
 import {AlertTriangle, Check, Menu, Moon, Sun, X} from 'lucide-react';
 import {useEffect, useState, type ReactNode} from 'react';
 import {MapleLogo} from '../CirrusLogo';
+import {DashboardSnowLayer} from '../dashboard/DashboardSnowLayer';
 
 export interface PartnershipsNavItem {
   id: string;
@@ -20,27 +21,103 @@ export interface DossierChapterItem {
   disabled?: boolean;
 }
 
-/* Shared design-system utility classes for Partnerships Hub */
+/* Shared Dashboard-matched design-system utility classes for Partnerships Hub */
 export const mpInputClass =
-  'w-full rounded-[10px] border border-slate-900/[0.12] bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-[border-color,box-shadow] duration-150 focus:border-[#E25303] focus:outline-none focus:ring-2 focus:ring-[#E25303]/15 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/[0.10] dark:bg-[#141418] dark:text-[#F5F3F1] dark:placeholder:text-[#6B6561] dark:focus:border-[#E47735] dark:focus:ring-[#E47735]/20';
+  'w-full rounded-xl border border-slate-900/[0.12] bg-white/95 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-[border-color,box-shadow,background-color] duration-150 focus:border-[#E25303] focus:outline-none focus:ring-2 focus:ring-[#E25303]/15 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/[0.12] dark:bg-[#101015] dark:text-[#F5F5F7] dark:placeholder:text-[#78726E] dark:focus:border-[#FF8A45] dark:focus:ring-[#FF8A45]/20';
 
 export const mpSelectClass =
-  'w-full rounded-[10px] border border-slate-900/[0.12] bg-white px-3 py-2 text-sm text-slate-900 transition-[border-color,box-shadow] duration-150 focus:border-[#E25303] focus:outline-none focus:ring-2 focus:ring-[#E25303]/15 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/[0.10] dark:bg-[#141418] dark:text-[#F5F3F1] dark:focus:border-[#E47735] dark:focus:ring-[#E47735]/20';
+  'w-full rounded-xl border border-slate-900/[0.12] bg-white/95 px-3 py-2 text-sm text-slate-900 transition-[border-color,box-shadow,background-color] duration-150 focus:border-[#E25303] focus:outline-none focus:ring-2 focus:ring-[#E25303]/15 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/[0.12] dark:bg-[#101015] dark:text-[#F5F5F7] dark:focus:border-[#FF8A45] dark:focus:ring-[#FF8A45]/20';
 
 export const mpBtnPrimary =
-  'inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-[10px] bg-[#E25303] px-4 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#C74602] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303]/40 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap';
+  'inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#E25303] px-4 text-sm font-semibold text-white shadow-[0_6px_18px_rgba(226,83,3,0.32),inset_0_1px_0_rgba(255,255,255,0.26)] transition-all duration-150 hover:bg-[#C74602] hover:shadow-[0_8px_22px_rgba(226,83,3,0.40),inset_0_1px_0_rgba(255,255,255,0.30)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303]/45 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap';
 
 export const mpBtnSecondary =
-  'inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-[10px] border border-slate-900/[0.12] bg-white px-4 text-sm font-semibold text-slate-800 transition-colors duration-150 hover:bg-slate-50 hover:border-slate-900/[0.20] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303]/30 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap dark:border-white/[0.10] dark:bg-[#19191D] dark:text-[#F5F3F1] dark:hover:bg-[#222228] dark:hover:border-white/[0.18]';
+  'inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-900/[0.12] bg-white/95 px-4 text-sm font-semibold text-slate-800 shadow-[0_2px_8px_rgba(15,23,42,0.06)] transition-all duration-150 hover:bg-white hover:border-[#E25303]/35 hover:text-[#C74602] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303]/30 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap dark:border-white/[0.12] dark:bg-[#191920] dark:text-[#F5F5F7] dark:hover:bg-[#22222A] dark:hover:border-white/[0.20]';
 
 export const mpBtnGhost =
-  'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[10px] px-3 text-xs font-semibold text-slate-600 transition-colors duration-150 hover:bg-slate-900/[0.05] hover:text-slate-950 whitespace-nowrap dark:text-[#A5A09B] dark:hover:bg-white/[0.06] dark:hover:text-[#F5F3F1]';
+  'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-slate-600 transition-colors duration-150 hover:bg-[#E25303]/[0.08] hover:text-[#C74602] whitespace-nowrap dark:text-zinc-400 dark:hover:bg-white/[0.07] dark:hover:text-white';
 
 export const mpSurface =
-  'rounded-[14px] border border-slate-900/[0.08] bg-white dark:border-white/[0.08] dark:bg-[#141418]';
+  'maple-dash-surface maple-widget-snow-cap rounded-2xl border border-white/80 bg-white/[0.97] ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04]';
 
 export const mpSurfaceSubtle =
-  'rounded-[14px] border border-slate-900/[0.07] bg-[#F5F2EE] dark:border-white/[0.07] dark:bg-[#111114]';
+  'rounded-2xl border border-slate-900/[0.08] bg-slate-50/90 dark:border-white/[0.08] dark:bg-[#101015]/90';
+
+/* Signature glowing square LED dot-matrix backdrop + Dashboard parallax snowfall */
+export function PartnershipsMatrixBackdrop() {
+  return (
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+      {/* Base canvas matching Dashboard light winter sky & attached Staff Hub obsidian */}
+      <div className="absolute inset-0 bg-gradient-to-b from-[#DCE7F4] via-[#E9EFF6] to-[#F5EAE2] dark:bg-[#080605] dark:bg-none" />
+      {/* Glowing terracotta/amber radial light field */}
+      <div className="maple-matrix-glow absolute inset-0" />
+      {/* Crisp repeating square LED matrix mask cutting the glow into glowing pixels */}
+      <div className="maple-matrix-mask absolute inset-0 opacity-55 dark:opacity-95" />
+      {/* Soft edge vignette fading dots smoothly to dark obsidian / cool sky at edges */}
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_40%,rgba(220,231,244,0.78)_100%)] dark:bg-[radial-gradient(ellipse_at_center,transparent_36%,rgba(8,6,5,0.52)_80%,rgba(8,6,5,0.88)_100%)]" />
+      {/* Maple Dashboard parallax snow canvas drifting gently over the matrix */}
+      <DashboardSnowLayer />
+    </div>
+  );
+}
+
+/* Minimal centered floating gate card inspired by the attached Staff Hub login card */
+export function MapleGateCard({
+  title,
+  description,
+  footnote,
+  icon,
+  action,
+  isDark,
+  onToggleTheme,
+}: {
+  title: string;
+  description: string;
+  footnote?: string;
+  icon?: ReactNode;
+  action?: ReactNode;
+  isDark?: boolean;
+  onToggleTheme?: () => void;
+}) {
+  return (
+    <div className="relative isolate flex min-h-screen items-center justify-center overflow-x-clip px-4 py-12">
+      <PartnershipsMatrixBackdrop />
+      {onToggleTheme && typeof isDark === 'boolean' && (
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          className="fixed right-5 top-5 z-20 inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-900/[0.10] bg-white/85 text-slate-700 shadow-sm backdrop-blur-md transition-colors hover:bg-white dark:border-white/[0.12] dark:bg-[#141418]/90 dark:text-zinc-200 dark:hover:bg-[#1D1D24]"
+        >
+          {isDark ? <Sun className="h-4 w-4" aria-hidden="true" /> : <Moon className="h-4 w-4" aria-hidden="true" />}
+        </button>
+      )}
+      <div className="maple-hub-enter maple-dash-surface maple-widget-snow-cap relative z-10 w-full max-w-[420px] rounded-2xl border border-white/85 bg-white/[0.95] p-8 text-center ring-1 ring-slate-900/[0.08] backdrop-blur-xl sm:p-10 dark:border-white/[0.12] dark:bg-[#0E0E10]/[0.96] dark:ring-white/[0.04]">
+        {/* Circular ringed dot emblem mirroring the attached Staff Hub card */}
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border-2 border-slate-900/[0.14] bg-white shadow-sm dark:border-white/[0.78] dark:bg-[#101013]">
+          {icon ?? (
+            <span
+              aria-hidden="true"
+              className="maple-dot-emblem-core h-3.5 w-3.5 rounded-full bg-[#E25303] dark:bg-[#F26612]"
+            />
+          )}
+        </div>
+        <h1 className="mt-6 font-display text-2xl font-bold tracking-tight text-slate-950 dark:text-white">
+          {title}
+        </h1>
+        <p className="mx-auto mt-2.5 max-w-[34ch] text-sm leading-relaxed text-slate-600 dark:text-zinc-400">
+          {description}
+        </p>
+        {action && <div className="mt-7 flex justify-center">{action}</div>}
+        {footnote && (
+          <p className="mt-5 text-xs text-slate-500 dark:text-zinc-500">
+            {footnote}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /* Reusable accessible confirmation modal (replaces abrupt destructive clicks) */
 interface ConfirmDialogProps {
@@ -192,18 +269,19 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-900/[0.08] pb-5 dark:border-white/[0.08]">
+    <div className="maple-widget-enter flex flex-wrap items-end justify-between gap-4 border-b border-slate-900/[0.10] pb-5 dark:border-white/[0.10]">
       <div className="min-w-0 max-w-2xl">
         {eyebrow && (
-          <div className="mb-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-[#C74602] dark:text-[#F09A5A]">
-            {eyebrow}
+          <div className="mb-1.5 inline-flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-[#C74602] dark:text-[#FF9E66]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#E25303] dark:bg-[#FF8A45]" aria-hidden="true" />
+            <span>{eyebrow}</span>
           </div>
         )}
-        <h1 className="font-display text-2xl font-bold tracking-[-0.025em] text-slate-950 text-balance sm:text-[28px] sm:leading-[1.15] dark:text-[#F5F3F1]">
+        <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-950 text-balance sm:text-3xl dark:text-white dark:drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)]">
           {title}
         </h1>
         {description && (
-          <p className="mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-[#A5A09B]">
+          <p className="mt-1.5 text-sm leading-relaxed text-slate-700 dark:text-zinc-200/90 dark:drop-shadow-[0_1px_10px_rgba(0,0,0,0.95)]">
             {description}
           </p>
         )}
@@ -274,18 +352,18 @@ export function PartnershipsShell({
                       onPick?.();
                     }}
                     aria-current={active ? 'page' : undefined}
-                    className={`group flex w-full items-center justify-between gap-2 rounded-[9px] px-2.5 py-[7px] text-left text-[13px] font-medium transition-colors duration-150 whitespace-nowrap ${
+                    className={`group flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13px] font-semibold transition-all duration-150 whitespace-nowrap ${
                       active
-                        ? 'bg-[#E25303]/[0.09] text-[#B83E00] dark:bg-[#E47735]/[0.14] dark:text-[#F5A870]'
-                        : 'text-slate-700 hover:bg-slate-900/[0.04] hover:text-slate-950 dark:text-[#B8B2AC] dark:hover:bg-white/[0.05] dark:hover:text-[#F5F3F1]'
+                        ? 'bg-[#E25303] text-white shadow-[0_6px_18px_rgba(226,83,3,0.34),inset_0_1px_0_rgba(255,255,255,0.28)] dark:bg-[#E25303] dark:shadow-[0_6px_18px_rgba(226,83,3,0.28),inset_0_1px_0_rgba(255,255,255,0.22)]'
+                        : 'text-slate-700 hover:bg-[#E25303]/[0.09] hover:text-[#C74602] dark:text-zinc-300 dark:hover:bg-white/[0.07] dark:hover:text-white'
                     }`}
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
                       <span
-                        className={`shrink-0 transition-colors ${
+                        className={`shrink-0 transition-transform duration-200 group-hover:scale-110 ${
                           active
-                            ? 'text-[#E25303] dark:text-[#E47735]'
-                            : 'text-slate-400 group-hover:text-slate-700 dark:text-[#6E6864] dark:group-hover:text-[#C8C2BC]'
+                            ? 'text-white'
+                            : 'text-slate-400 group-hover:text-[#E25303] dark:text-zinc-500 dark:group-hover:text-[#FF9E66]'
                         }`}
                       >
                         {item.icon}
@@ -294,10 +372,12 @@ export function PartnershipsShell({
                     </span>
                     {typeof item.count === 'number' && item.count > 0 && (
                       <span
-                        className={`shrink-0 font-mono text-[11px] font-semibold tabular-nums ${
-                          item.attention
-                            ? 'text-[#C74602] dark:text-[#F09A5A]'
-                            : 'text-slate-400 dark:text-[#78726E]'
+                        className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none tabular-nums ${
+                          active
+                            ? 'bg-white/25 text-white'
+                            : item.attention
+                              ? 'bg-[#E25303]/12 text-[#C74602] dark:bg-[#E25303]/22 dark:text-[#FF9E66]'
+                              : 'text-slate-400 dark:text-zinc-500'
                         }`}
                       >
                         {item.count}
@@ -316,10 +396,12 @@ export function PartnershipsShell({
   return (
     <div
       id="maple-partnerships-shell"
-      className="min-h-screen bg-[#F9F7F4] text-slate-900 transition-colors duration-150 dark:bg-[#0C0C0E] dark:text-[#F5F3F1]"
+      className="relative isolate min-h-screen overflow-x-clip text-slate-900 transition-colors duration-150 dark:text-[#F5F5F7]"
     >
-      {/* Slim Top Command Bar */}
-      <header className="sticky top-0 z-40 h-14 border-b border-slate-900/[0.08] bg-white/95 backdrop-blur-md dark:border-white/[0.08] dark:bg-[#111114]/95">
+      <PartnershipsMatrixBackdrop />
+
+      {/* Frosted Top Command Bar */}
+      <header className="sticky top-0 z-40 h-14 border-b border-slate-900/[0.08] bg-white/80 backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#0D0D10]/82">
         <div className="flex h-full items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
@@ -327,13 +409,13 @@ export function PartnershipsShell({
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-label="Toggle navigation menu"
               aria-expanded={mobileMenuOpen}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] border border-slate-900/[0.10] text-slate-700 hover:bg-slate-100 lg:hidden dark:border-white/[0.10] dark:text-[#D2CCC6] dark:hover:bg-white/[0.06]"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-900/[0.10] bg-white/80 text-slate-700 hover:bg-white lg:hidden dark:border-white/[0.12] dark:bg-[#141418] dark:text-zinc-300 dark:hover:bg-[#1D1D24]"
             >
               {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
             <div className="flex shrink-0 items-center gap-2.5 whitespace-nowrap">
               <MapleLogo size="sm" />
-              <span className="font-display text-sm font-bold tracking-tight text-slate-950 dark:text-[#F5F3F1]">
+              <span className="font-display text-sm font-bold tracking-tight text-slate-950 dark:text-[#F5F5F7]">
                 Maple Partnerships
               </span>
             </div>
@@ -345,11 +427,11 @@ export function PartnershipsShell({
               aria-label="Breadcrumb"
               className="hidden min-w-0 items-center gap-1.5 text-xs sm:flex"
             >
-              <span className="truncate text-slate-500 dark:text-[#8E8883]">{portalLabel}</span>
-              <span className="text-slate-300 dark:text-[#4B4541]" aria-hidden="true">
+              <span className="truncate text-slate-500 dark:text-zinc-400">{portalLabel}</span>
+              <span className="text-slate-300 dark:text-zinc-600" aria-hidden="true">
                 /
               </span>
-              <span className="truncate font-semibold text-slate-900 dark:text-[#F5F3F1]">
+              <span className="truncate font-semibold text-slate-900 dark:text-white">
                 {activeSectionLabel}
               </span>
             </nav>
@@ -361,7 +443,7 @@ export function PartnershipsShell({
               type="button"
               onClick={onToggleTheme}
               aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] border border-transparent text-slate-600 transition-colors hover:border-slate-900/[0.08] hover:bg-slate-900/[0.04] hover:text-slate-950 dark:text-[#A5A09B] dark:hover:border-white/[0.08] dark:hover:bg-white/[0.06] dark:hover:text-white"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-transparent text-slate-600 transition-colors hover:border-slate-900/[0.08] hover:bg-white/80 hover:text-slate-950 dark:text-zinc-400 dark:hover:border-white/[0.10] dark:hover:bg-white/[0.08] dark:hover:text-white"
             >
               {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
@@ -369,11 +451,11 @@ export function PartnershipsShell({
         </div>
       </header>
 
-      <div className="flex min-h-[calc(100vh-3.5rem)]">
-        {/* Desktop Sidebar */}
-        <aside className="hidden w-[248px] shrink-0 flex-col border-r border-slate-900/[0.08] bg-[#FCFBF9] dark:border-white/[0.07] dark:bg-[#101013] lg:flex">
+      <div className="relative z-10 flex min-h-[calc(100vh-3.5rem)]">
+        {/* Desktop Floating Frosted Sidebar */}
+        <aside className="hidden w-[256px] shrink-0 flex-col border-r border-slate-900/[0.08] bg-white/75 backdrop-blur-xl dark:border-white/[0.08] dark:bg-[#0E0E12]/78 lg:flex">
           {(contextTitle || contextSubtitle) && (
-            <div className="border-b border-slate-900/[0.07] px-5 py-4 dark:border-white/[0.06]">
+            <div className="border-b border-slate-900/[0.07] px-5 py-4 dark:border-white/[0.07]">
               <div className="text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-400 dark:text-[#6E6864]">
                 Signed in
               </div>
@@ -430,8 +512,10 @@ export function PartnershipsShell({
         )}
 
         {/* Main Command Canvas */}
-        <main className="min-w-0 flex-1 overflow-x-clip px-4 py-6 sm:px-7 lg:px-10 lg:py-8">
-          <div className="mx-auto w-full max-w-[1320px]">{children}</div>
+        <main className="min-w-0 flex-1 overflow-x-clip px-4 py-7 sm:px-7 lg:px-10 lg:py-9">
+          <div key={activeNavId} className="maple-hub-enter mx-auto w-full max-w-[1320px]">
+            {children}
+          </div>
         </main>
       </div>
     </div>
@@ -473,10 +557,12 @@ export function PartnerDossierShell({
   return (
     <div
       id="maple-partnerships-dossier"
-      className="flex min-h-screen flex-col bg-[#F9F7F4] text-slate-900 transition-colors duration-150 dark:bg-[#0C0C0E] dark:text-[#F5F3F1]"
+      className="relative isolate flex min-h-screen flex-col overflow-x-clip text-slate-900 transition-colors duration-150 dark:text-[#F5F5F7]"
     >
+      <PartnershipsMatrixBackdrop />
+
       {/* Executive Dossier Masthead */}
-      <header className="sticky top-0 z-40 border-b border-slate-900/[0.08] bg-[#F9F7F4]/95 backdrop-blur-md dark:border-white/[0.08] dark:bg-[#0C0C0E]/95">
+      <header className="sticky top-0 z-40 border-b border-slate-900/[0.08] bg-white/80 backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#0D0D10]/82">
         <div className="mx-auto flex h-16 w-full max-w-[1160px] items-center justify-between gap-4 px-4 sm:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex shrink-0 items-center gap-2.5 whitespace-nowrap">
@@ -532,55 +618,60 @@ export function PartnerDossierShell({
           </div>
         </div>
 
-        {/* Horizontal Chapter Navigation Strip */}
-        <nav
-          aria-label="Invitation Dossier Sections"
-          className="border-t border-slate-900/[0.06] dark:border-white/[0.06]"
-        >
-          <div className="mx-auto flex w-full max-w-[1160px] items-center gap-1 overflow-x-auto px-4 sm:px-8">
-            {chapters.map((ch) => {
-              const active = ch.id === activeChapterId;
-              return (
-                <button
-                  key={ch.id}
-                  type="button"
-                  disabled={ch.disabled}
-                  onClick={() => onSelectChapter(ch.id)}
-                  aria-current={active ? 'page' : undefined}
-                  className={`relative flex shrink-0 items-center gap-2 border-b-2 px-3 py-3 text-[13px] transition-colors duration-150 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40 ${
-                    active
-                      ? 'border-[#E25303] font-semibold text-slate-950 dark:border-[#E47735] dark:text-[#F5F3F1]'
-                      : 'border-transparent font-medium text-slate-500 hover:text-slate-900 dark:text-[#8E8883] dark:hover:text-[#E5E0DB]'
-                  }`}
-                >
-                  <span
-                    className={`font-mono text-[10px] tabular-nums ${
-                      active ? 'text-[#C74602] dark:text-[#F09A5A]' : 'text-slate-400 dark:text-[#5F5955]'
+        {/* Dashboard-matched Pill Chapter Navigation Strip */}
+        <nav aria-label="Invitation Dossier Sections" className="pb-3 pt-0.5">
+          <div className="mx-auto w-full max-w-[1160px] px-4 sm:px-8">
+            <div className="maple-dash-surface maple-widget-snow-cap flex items-center gap-1 overflow-x-auto rounded-2xl border border-white/80 bg-white/[0.95] p-1.5 ring-1 ring-slate-900/[0.08] [scrollbar-width:none] dark:border-white/[0.11] dark:bg-[#141419]/[0.98] dark:ring-white/[0.04] [&::-webkit-scrollbar]:hidden">
+              {chapters.map((ch) => {
+                const active = ch.id === activeChapterId;
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    disabled={ch.disabled}
+                    onClick={() => onSelectChapter(ch.id)}
+                    aria-current={active ? 'page' : undefined}
+                    className={`flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-[13px] font-semibold transition-all duration-150 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40 ${
+                      active
+                        ? 'bg-[#E25303] text-white shadow-[0_6px_18px_rgba(226,83,3,0.34),inset_0_1px_0_rgba(255,255,255,0.28)]'
+                        : 'text-slate-700 hover:bg-[#E25303]/[0.09] hover:text-[#C74602] dark:text-zinc-300 dark:hover:bg-white/[0.07] dark:hover:text-white'
                     }`}
                   >
-                    {ch.completed ? (
-                      <Check className="inline h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                    ) : (
-                      ch.index
-                    )}
-                  </span>
-                  <span className="hidden sm:inline">{ch.label}</span>
-                  <span className="sm:hidden">{ch.shortLabel ?? ch.label}</span>
-                </button>
-              );
-            })}
+                    <span
+                      className={`font-mono text-[10px] tabular-nums ${
+                        active ? 'text-white/90' : 'text-slate-400 dark:text-zinc-500'
+                      }`}
+                    >
+                      {ch.completed ? (
+                        <Check
+                          className={`inline h-3 w-3 ${active ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'}`}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        ch.index
+                      )}
+                    </span>
+                    <span className="hidden sm:inline">{ch.label}</span>
+                    <span className="sm:hidden">{ch.shortLabel ?? ch.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </nav>
       </header>
 
       {/* Editorial Reading Canvas */}
-      <main className="mx-auto w-full max-w-[1160px] flex-1 px-4 py-8 sm:px-8 sm:py-12">
+      <main
+        key={activeChapterId}
+        className="maple-hub-enter relative z-10 mx-auto w-full max-w-[1160px] flex-1 px-4 py-8 sm:px-8 sm:py-11"
+      >
         {children}
       </main>
 
       {/* Quiet Confidential Colophon */}
-      <footer className="border-t border-slate-900/[0.07] dark:border-white/[0.06]">
-        <div className="mx-auto flex w-full max-w-[1160px] flex-wrap items-center justify-between gap-2 px-4 py-5 text-[11px] text-slate-500 sm:px-8 dark:text-[#78726E]">
+      <footer className="relative z-10 border-t border-slate-900/[0.07] bg-white/50 backdrop-blur-md dark:border-white/[0.07] dark:bg-[#0C0C10]/60">
+        <div className="mx-auto flex w-full max-w-[1160px] flex-wrap items-center justify-between gap-2 px-4 py-5 text-[11px] text-slate-600 sm:px-8 dark:text-zinc-500">
           <span>Maple Partnerships · Confidential Invitation Dossier</span>
           <span className="font-mono tabular-nums">
             {referenceCode ? `Ref ${referenceCode} · ` : ''}Private access link · Not for redistribution
@@ -628,10 +719,12 @@ export function PartnerWorkspaceShell({
   return (
     <div
       id="maple-partnerships-workspace"
-      className="flex min-h-screen flex-col bg-[#F9F7F4] text-slate-900 transition-colors duration-150 dark:bg-[#0C0C0E] dark:text-[#F5F3F1]"
+      className="relative isolate flex min-h-screen flex-col overflow-x-clip text-slate-900 transition-colors duration-150 dark:text-[#F5F5F7]"
     >
+      <PartnershipsMatrixBackdrop />
+
       {/* Top Product Chrome */}
-      <header className="sticky top-0 z-40 border-b border-slate-900/[0.08] bg-white/95 backdrop-blur-md dark:border-white/[0.08] dark:bg-[#111114]/95">
+      <header className="sticky top-0 z-40 border-b border-slate-900/[0.08] bg-white/80 backdrop-blur-xl dark:border-white/[0.09] dark:bg-[#0D0D10]/82">
         <div className="mx-auto flex h-14 w-full max-w-[1240px] items-center justify-between gap-4 px-4 sm:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex shrink-0 items-center gap-2.5 whitespace-nowrap">
@@ -703,54 +796,56 @@ export function PartnerWorkspaceShell({
           </div>
         )}
 
-        {/* Section Tabs */}
-        <nav
-          aria-label="Workspace Sections"
-          className="border-t border-slate-900/[0.06] dark:border-white/[0.06]"
-        >
-          <div className="mx-auto flex w-full max-w-[1240px] items-center gap-1 overflow-x-auto px-4 sm:px-8">
-            {navItems.map((item) => {
-              const active = item.id === activeNavId;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onSelectNav(item.id)}
-                  aria-current={active ? 'page' : undefined}
-                  className={`flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-[13px] transition-colors duration-150 whitespace-nowrap ${
-                    active
-                      ? 'border-[#E25303] font-semibold text-slate-950 dark:border-[#E47735] dark:text-[#F5F3F1]'
-                      : 'border-transparent font-medium text-slate-500 hover:text-slate-900 dark:text-[#8E8883] dark:hover:text-[#E5E0DB]'
-                  }`}
-                >
-                  <span
-                    className={
+        {/* Dashboard-matched Pill Section Tabs */}
+        <nav aria-label="Workspace Sections" className="pb-3 pt-2">
+          <div className="mx-auto w-full max-w-[1240px] px-4 sm:px-8">
+            <div className="maple-dash-surface maple-widget-snow-cap flex items-center gap-1 overflow-x-auto rounded-2xl border border-white/80 bg-white/[0.95] p-1.5 ring-1 ring-slate-900/[0.08] [scrollbar-width:none] dark:border-white/[0.11] dark:bg-[#141419]/[0.98] dark:ring-white/[0.04] [&::-webkit-scrollbar]:hidden">
+              {navItems.map((item) => {
+                const active = item.id === activeNavId;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onSelectNav(item.id)}
+                    aria-current={active ? 'page' : undefined}
+                    className={`flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-[13px] font-semibold transition-all duration-150 whitespace-nowrap ${
                       active
-                        ? 'text-[#E25303] dark:text-[#E47735]'
-                        : 'text-slate-400 dark:text-[#6E6864]'
-                    }
+                        ? 'bg-[#E25303] text-white shadow-[0_6px_18px_rgba(226,83,3,0.34),inset_0_1px_0_rgba(255,255,255,0.28)]'
+                        : 'text-slate-700 hover:bg-[#E25303]/[0.09] hover:text-[#C74602] dark:text-zinc-300 dark:hover:bg-white/[0.07] dark:hover:text-white'
+                    }`}
                   >
-                    {item.icon}
-                  </span>
-                  <span>{item.label}</span>
-                  {typeof item.count === 'number' && item.count > 0 && (
-                    <span className="font-mono text-[11px] font-semibold text-[#C74602] tabular-nums dark:text-[#F09A5A]">
-                      {item.count}
+                    <span className={active ? 'text-white' : 'text-slate-400 dark:text-zinc-500'}>
+                      {item.icon}
                     </span>
-                  )}
-                </button>
-              );
-            })}
+                    <span>{item.label}</span>
+                    {typeof item.count === 'number' && item.count > 0 && (
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none tabular-nums ${
+                          active
+                            ? 'bg-white/25 text-white'
+                            : 'bg-[#E25303]/12 text-[#C74602] dark:bg-[#E25303]/22 dark:text-[#FF9E66]'
+                        }`}
+                      >
+                        {item.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </nav>
       </header>
 
-      <main className="mx-auto w-full max-w-[1240px] flex-1 px-4 py-7 sm:px-8 sm:py-9">
+      <main
+        key={activeNavId}
+        className="maple-hub-enter relative z-10 mx-auto w-full max-w-[1240px] flex-1 px-4 py-7 sm:px-8 sm:py-9"
+      >
         {children}
       </main>
 
-      <footer className="border-t border-slate-900/[0.07] dark:border-white/[0.06]">
-        <div className="mx-auto flex w-full max-w-[1240px] flex-wrap items-center justify-between gap-2 px-4 py-4 text-[11px] text-slate-500 sm:px-8 dark:text-[#78726E]">
+      <footer className="relative z-10 border-t border-slate-900/[0.07] bg-white/50 backdrop-blur-md dark:border-white/[0.07] dark:bg-[#0C0C10]/60">
+        <div className="mx-auto flex w-full max-w-[1240px] flex-wrap items-center justify-between gap-2 px-4 py-4 text-[11px] text-slate-600 sm:px-8 dark:text-zinc-500">
           <span>Maple Partner Workspace · Confidential</span>
           <span>Direct collaboration channel</span>
         </div>

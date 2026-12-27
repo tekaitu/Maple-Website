@@ -26,11 +26,11 @@ import {
 } from '../../../shared/partnerships';
 import {formatShortDate} from '../../lib/partnershipsApi';
 import {DynamicFormRenderer} from './DynamicFormRenderer';
+import {MapleSelect} from '../MapleSelect';
 import {
   mpBtnPrimary,
   mpBtnSecondary,
   mpInputClass,
-  mpSelectClass,
   mpSurface,
 } from './PartnershipsShell';
 import {ProposalDocumentView} from './ProposalDocumentView';
@@ -309,34 +309,28 @@ export function FormTemplateEditor({
 
       {/* Preview Mode */}
       {mode === 'preview' && (
-        <div className={`${mpSurface} overflow-hidden`}>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/[0.08] bg-[#FAF8F5] px-6 py-3.5 dark:border-white/[0.08] dark:bg-[#101013]">
+        <div className={mpSurface}>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-t-2xl border-b border-slate-900/[0.08] bg-[#FAF8F5]/90 px-6 py-3.5 dark:border-white/[0.08] dark:bg-[#101013]/90">
             <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 dark:text-[#8E8883]">
               Interactive Context Preview
             </span>
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <MapleSelect
+                size="sm"
+                aria-label="Preview organization type"
+                className="min-w-[175px]"
                 value={previewOrgType}
-                onChange={(e) => setPreviewOrgType(e.target.value)}
-                className="rounded-[8px] border border-slate-900/[0.12] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-white/[0.12] dark:bg-[#19191D] dark:text-[#F5F3F1]"
-              >
-                {orgTypes.map((ot) => (
-                  <option key={ot.slug} value={ot.slug}>
-                    {ot.name}
-                  </option>
-                ))}
-              </select>
-              <select
+                onChange={(val) => setPreviewOrgType(val)}
+                options={orgTypes.map((ot) => ({value: ot.slug, label: ot.name}))}
+              />
+              <MapleSelect
+                size="sm"
+                aria-label="Preview organization size"
+                className="min-w-[140px]"
                 value={previewOrgSize}
-                onChange={(e) => setPreviewOrgSize(e.target.value as PartnershipOrgSize)}
-                className="rounded-[8px] border border-slate-900/[0.12] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-white/[0.12] dark:bg-[#19191D] dark:text-[#F5F3F1]"
-              >
-                {PARTNERSHIP_ORG_SIZES.map((sz) => (
-                  <option key={sz.id} value={sz.id}>
-                    {sz.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setPreviewOrgSize(val as PartnershipOrgSize)}
+                options={PARTNERSHIP_ORG_SIZES.map((sz) => ({value: sz.id, label: sz.label}))}
+              />
             </div>
           </div>
           <div className="mx-auto max-w-[740px] p-6 sm:p-8">
@@ -444,8 +438,8 @@ export function FormTemplateEditor({
       {mode === 'build' && (
         <div className="grid gap-5 lg:grid-cols-[290px_minmax(0,1fr)] lg:items-start">
           {/* Left Outline & Quick Adder */}
-          <aside className={`${mpSurface} overflow-hidden`}>
-            <div className="flex items-center justify-between border-b border-slate-900/[0.08] bg-[#FAF8F5] px-4 py-3 dark:border-white/[0.08] dark:bg-[#101013]">
+          <aside className={mpSurface}>
+            <div className="flex items-center justify-between rounded-t-2xl border-b border-slate-900/[0.08] bg-[#FAF8F5]/90 px-4 py-3 dark:border-white/[0.08] dark:bg-[#101013]/90">
               <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 dark:text-[#8E8883]">
                 Questions ({fields.length})
               </span>
@@ -504,7 +498,7 @@ export function FormTemplateEditor({
               })}
             </ul>
 
-            <div className="border-t border-slate-900/[0.08] bg-[#FAF8F5] p-3.5 dark:border-white/[0.08] dark:bg-[#101013]">
+            <div className="rounded-b-2xl border-t border-slate-900/[0.08] bg-[#FAF8F5]/90 p-3.5 dark:border-white/[0.08] dark:bg-[#101013]/90">
               <div className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-[#6E6864]">
                 Insert Field Type
               </div>
@@ -589,19 +583,14 @@ export function FormTemplateEditor({
                   <label className="mb-1.5 block text-xs font-semibold text-slate-800 dark:text-[#D5CFC9]">
                     Field Type
                   </label>
-                  <select
+                  <MapleSelect
+                    id="mp-builder-field-type"
                     value={activeField.type}
-                    onChange={(e) =>
-                      updateField(safeIdx, {type: e.target.value as PartnershipFormFieldType})
+                    onChange={(val) =>
+                      updateField(safeIdx, {type: val as PartnershipFormFieldType})
                     }
-                    className={mpSelectClass}
-                  >
-                    {FIELD_TYPES.map((ft) => (
-                      <option key={ft.value} value={ft.value}>
-                        {ft.label}
-                      </option>
-                    ))}
-                  </select>
+                    options={FIELD_TYPES.map((ft) => ({value: ft.value, label: ft.label}))}
+                  />
                 </div>
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-800 dark:text-[#D5CFC9]">
@@ -715,10 +704,10 @@ export function FormTemplateEditor({
                       <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
                         Show Only If Question
                       </label>
-                      <select
+                      <MapleSelect
+                        id="mp-builder-cond-field"
                         value={activeField.condition?.fieldKey ?? ''}
-                        onChange={(e) => {
-                          const fk = e.target.value;
+                        onChange={(fk) => {
                           const nextCond = {...(activeField.condition ?? {})};
                           if (!fk) {
                             delete nextCond.fieldKey;
@@ -731,15 +720,15 @@ export function FormTemplateEditor({
                             condition: Object.keys(nextCond).length > 0 ? nextCond : undefined,
                           });
                         }}
-                        className={mpSelectClass}
-                      >
-                        <option value="">Always visible</option>
-                        {otherFields.map((of) => (
-                          <option key={of.id} value={of.key}>
-                            {of.label} ({of.key})
-                          </option>
-                        ))}
-                      </select>
+                        placeholder="Always visible"
+                        options={[
+                          {value: '', label: 'Always visible'},
+                          ...otherFields.map((of) => ({
+                            value: of.key,
+                            label: `${of.label} (${of.key})`,
+                          })),
+                        ]}
+                      />
                     </div>
 
                     {activeField.condition?.fieldKey && (
@@ -749,25 +738,26 @@ export function FormTemplateEditor({
                         </label>
                         {selectedConditionField?.options &&
                         selectedConditionField.options.length > 0 ? (
-                          <select
+                          <MapleSelect
+                            id="mp-builder-cond-val"
                             value={String(activeField.condition.equals ?? '')}
-                            onChange={(e) =>
+                            onChange={(val) =>
                               updateField(safeIdx, {
                                 condition: {
                                   ...(activeField.condition ?? {}),
-                                  equals: e.target.value,
+                                  equals: val,
                                 },
                               })
                             }
-                            className={mpSelectClass}
-                          >
-                            <option value="">Select value…</option>
-                            {selectedConditionField.options.map((opt) => (
-                              <option key={opt} value={opt}>
-                                {opt}
-                              </option>
-                            ))}
-                          </select>
+                            placeholder="Select value…"
+                            options={[
+                              {value: '', label: 'Select value…'},
+                              ...selectedConditionField.options.map((opt) => ({
+                                value: opt,
+                                label: opt,
+                              })),
+                            ]}
+                          />
                         ) : (
                           <input
                             value={String(activeField.condition.equals ?? '')}
@@ -1102,8 +1092,8 @@ export function ProposalBuilderEditor({
             }`}
           >
             {/* Left Rail: Outline & Reusable Clause Library */}
-            <aside className={`${mpSurface} overflow-hidden`}>
-              <div className="flex items-center justify-between border-b border-slate-900/[0.08] bg-[#FAF8F5] px-4 py-3 dark:border-white/[0.08] dark:bg-[#101013]">
+            <aside className={mpSurface}>
+              <div className="flex items-center justify-between rounded-t-2xl border-b border-slate-900/[0.08] bg-[#FAF8F5]/90 px-4 py-3 dark:border-white/[0.08] dark:bg-[#101013]/90">
                 <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 dark:text-[#8E8883]">
                   Sections ({sections.length})
                 </span>
@@ -1170,7 +1160,7 @@ export function ProposalBuilderEditor({
                 })}
               </ul>
 
-              <div className="border-t border-slate-900/[0.08] bg-[#FAF8F5] p-3.5 dark:border-white/[0.08] dark:bg-[#101013]">
+              <div className="rounded-b-2xl border-t border-slate-900/[0.08] bg-[#FAF8F5]/90 p-3.5 dark:border-white/[0.08] dark:bg-[#101013]/90">
                 <div className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-[#6E6864]">
                   Reusable Clause Blocks
                 </div>
@@ -1255,21 +1245,19 @@ export function ProposalBuilderEditor({
                         <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
                           Category
                         </label>
-                        <select
+                        <MapleSelect
+                          id="mp-builder-sec-cat"
                           value={activeSec.category}
-                          onChange={(e) =>
+                          onChange={(val) =>
                             updateSection(safeIdx, {
-                              category: e.target.value as PartnershipProposalSection['category'],
+                              category: val as PartnershipProposalSection['category'],
                             })
                           }
-                          className={mpSelectClass}
-                        >
-                          {SECTION_CATEGORIES.map((cat) => (
-                            <option key={cat.value} value={cat.value}>
-                              {cat.label}
-                            </option>
-                          ))}
-                        </select>
+                          options={SECTION_CATEGORIES.map((cat) => ({
+                            value: cat.value,
+                            label: cat.label,
+                          }))}
+                        />
                       </div>
                     </div>
 

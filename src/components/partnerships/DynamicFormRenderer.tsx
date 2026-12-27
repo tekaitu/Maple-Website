@@ -6,7 +6,8 @@ import {
   type PartnershipOrgSize,
 } from '../../../shared/partnerships';
 import {fileToBase64, partnershipTokenRequest} from '../../lib/partnershipsApi';
-import {mpInputClass, mpSelectClass} from './PartnershipsShell';
+import {MapleSelect} from '../MapleSelect';
+import {mpInputClass} from './PartnershipsShell';
 
 interface DynamicFormRendererProps {
   fields: PartnershipFormField[];
@@ -226,20 +227,17 @@ export function DynamicFormRenderer({
               )}
 
               {(field.type === 'dropdown' || field.type === 'number_range') && (
-                <select
+                <MapleSelect
                   id={fieldId}
                   disabled={readOnly}
                   value={typeof val === 'string' ? val : ''}
-                  onChange={(e) => onChange(field.key, e.target.value)}
-                  className={mpSelectClass}
-                >
-                  <option value="">Select an option…</option>
-                  {(field.options ?? []).map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(nextVal) => onChange(field.key, nextVal)}
+                  placeholder="Select an option…"
+                  options={[
+                    {value: '', label: 'Select an option…'},
+                    ...(field.options ?? []).map((opt) => ({value: opt, label: opt})),
+                  ]}
+                />
               )}
 
               {field.type === 'multi_select' && (

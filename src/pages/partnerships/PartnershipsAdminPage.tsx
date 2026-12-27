@@ -23,7 +23,6 @@ import {
   Search,
   Send,
   Settings,
-  ShieldAlert,
   Upload,
   X,
 } from 'lucide-react';
@@ -50,12 +49,13 @@ import {
   type ProposalDraftPayload,
   type ProposalVersionRecord,
 } from '../../components/partnerships/AdminBuilders';
+import {MapleSelect} from '../../components/MapleSelect';
 import {
   ConfirmDialog,
+  MapleGateCard,
   mpBtnPrimary,
   mpBtnSecondary,
   mpInputClass,
-  mpSelectClass,
   mpSurface,
   PageHeader,
   PartnershipsShell,
@@ -1187,18 +1187,16 @@ export function PartnershipsAdminPage({
 
   if (authError || !me) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F9F7F4] px-4 dark:bg-[#0C0C0E]">
-        <div className={`${mpSurface} max-w-md p-8 text-center sm:p-10`}>
-          <ShieldAlert className="mx-auto h-8 w-8 text-[#E25303]" aria-hidden="true" />
-          <h1 className="mt-4 font-display text-xl font-bold text-slate-950 dark:text-[#F5F3F1]">
-            Restricted Control Center
-          </h1>
-          <p className="mt-2 text-sm text-slate-600 dark:text-[#A5A09B]">
-            {authError ||
-              'Sign in with an authorized Maple staff account to access Partnerships Hub.'}
-          </p>
-        </div>
-      </div>
+      <MapleGateCard
+        title="Restricted Control Center"
+        description={
+          authError ||
+          'Sign in with an authorized Maple staff account to access Partnerships Hub.'
+        }
+        footnote="Staff only · Access is governed by Maple Partnerships permissions."
+        isDark={isDark}
+        onToggleTheme={onToggleTheme}
+      />
     );
   }
 
@@ -1357,8 +1355,8 @@ export function PartnershipsAdminPage({
           </div>
 
           {/* Action Queue / Pending Decisions */}
-          <section className={`${mpSurface} overflow-hidden`}>
-            <div className="flex items-center justify-between border-b border-slate-900/[0.08] bg-[#FAF8F5] px-6 py-3.5 dark:border-white/[0.08] dark:bg-[#101013]">
+          <section className={mpSurface}>
+            <div className="flex items-center justify-between rounded-t-2xl border-b border-slate-900/[0.08] bg-[#FAF8F5]/90 px-6 py-3.5 dark:border-white/[0.08] dark:bg-[#101013]/90">
               <div className="flex items-center gap-2.5">
                 <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
                   Decisions Requiring Attention
@@ -1469,8 +1467,8 @@ export function PartnershipsAdminPage({
 
           {/* Lower Executive Band */}
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start">
-            <section className={`${mpSurface} overflow-hidden`}>
-              <div className="flex items-center justify-between border-b border-slate-900/[0.08] px-6 py-4 dark:border-white/[0.08]">
+            <section className={mpSurface}>
+              <div className="flex items-center justify-between rounded-t-2xl border-b border-slate-900/[0.08] px-6 py-4 dark:border-white/[0.08]">
                 <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
                   Recent Invitations
                 </h2>
@@ -1517,8 +1515,8 @@ export function PartnershipsAdminPage({
               )}
             </section>
 
-            <section className={`${mpSurface} overflow-hidden`}>
-              <div className="flex items-center justify-between border-b border-slate-900/[0.08] px-6 py-4 dark:border-white/[0.08]">
+            <section className={mpSurface}>
+              <div className="flex items-center justify-between rounded-t-2xl border-b border-slate-900/[0.08] px-6 py-4 dark:border-white/[0.08]">
                 <h2 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
                   Recent Activity
                 </h2>
@@ -1726,8 +1724,8 @@ export function PartnershipsAdminPage({
 
           {/* Deliberate 3-Step Creation Flow */}
           {showCreateInvite && (
-            <section className={`${mpSurface} overflow-hidden`}>
-              <div className="border-b border-slate-900/[0.08] bg-[#FAF8F5] px-6 py-4 dark:border-white/[0.08] dark:bg-[#101013]">
+            <section className={mpSurface}>
+              <div className="rounded-t-2xl border-b border-slate-900/[0.08] bg-[#FAF8F5]/90 px-6 py-4 dark:border-white/[0.08] dark:bg-[#101013]/90">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <h2 className="font-display text-base font-bold text-slate-950 dark:text-[#F5F3F1]">
                     New Tailored Partnership Invitation
@@ -1787,42 +1785,33 @@ export function PartnershipsAdminPage({
                       <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
                         Organization Type
                       </label>
-                      <select
+                      <MapleSelect
+                        id="mp-inv-org-type"
                         value={inviteDraft.orgTypeSlug}
-                        onChange={(e) =>
-                          setInviteDraft((d) => ({...d, orgTypeSlug: e.target.value}))
-                        }
-                        className={mpSelectClass}
-                      >
-                        {orgTypes
+                        onChange={(val) => setInviteDraft((d) => ({...d, orgTypeSlug: val}))}
+                        options={orgTypes
                           .filter((ot) => ot.isEnabled)
-                          .map((ot) => (
-                            <option key={ot.slug} value={ot.slug}>
-                              {ot.name}
-                            </option>
-                          ))}
-                      </select>
+                          .map((ot) => ({value: ot.slug, label: ot.name}))}
+                      />
                     </div>
                     <div>
                       <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
                         Organization Size
                       </label>
-                      <select
+                      <MapleSelect
+                        id="mp-inv-org-size"
                         value={inviteDraft.orgSize}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           setInviteDraft((d) => ({
                             ...d,
-                            orgSize: e.target.value as PartnershipOrgSize,
+                            orgSize: val as PartnershipOrgSize,
                           }))
                         }
-                        className={mpSelectClass}
-                      >
-                        {PARTNERSHIP_ORG_SIZES.map((sz) => (
-                          <option key={sz.id} value={sz.id}>
-                            {sz.label}
-                          </option>
-                        ))}
-                      </select>
+                        options={PARTNERSHIP_ORG_SIZES.map((sz) => ({
+                          value: sz.id,
+                          label: sz.label,
+                        }))}
+                      />
                     </div>
                     <div>
                       <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
@@ -1873,61 +1862,52 @@ export function PartnershipsAdminPage({
                         <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
                           Partnership Track (Internal)
                         </label>
-                        <select
+                        <MapleSelect
+                          id="mp-inv-level"
                           value={inviteDraft.partnershipLevel}
-                          onChange={(e) =>
+                          onChange={(val) =>
                             setInviteDraft((d) => ({
                               ...d,
-                              partnershipLevel: e.target.value as PartnershipLevel,
+                              partnershipLevel: val as PartnershipLevel,
                             }))
                           }
-                          className={mpSelectClass}
-                        >
-                          {PARTNERSHIP_LEVELS.map((lvl) => (
-                            <option key={lvl.id} value={lvl.id}>
-                              {lvl.label}
-                              {lvl.inviteOnly ? ' (Invite-Only)' : ''}
-                            </option>
-                          ))}
-                        </select>
+                          options={PARTNERSHIP_LEVELS.map((lvl) => ({
+                            value: lvl.id,
+                            label: `${lvl.label}${lvl.inviteOnly ? ' (Invite-Only)' : ''}`,
+                          }))}
+                        />
                       </div>
                       <div>
                         <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
                           Form Template
                         </label>
-                        <select
+                        <MapleSelect
+                          id="mp-inv-form-tpl"
                           value={inviteDraft.formTemplateId}
-                          onChange={(e) =>
-                            setInviteDraft((d) => ({...d, formTemplateId: e.target.value}))
-                          }
-                          className={mpSelectClass}
-                        >
-                          <option value="">Auto-match by type</option>
-                          {formTemplates.map((ft) => (
-                            <option key={ft.id} value={ft.id}>
-                              {ft.name}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(val) => setInviteDraft((d) => ({...d, formTemplateId: val}))}
+                          placeholder="Auto-match by type"
+                          options={[
+                            {value: '', label: 'Auto-match by type'},
+                            ...formTemplates.map((ft) => ({value: ft.id, label: ft.name})),
+                          ]}
+                        />
                       </div>
                       <div>
                         <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
                           Proposal Template
                         </label>
-                        <select
+                        <MapleSelect
+                          id="mp-inv-prop-tpl"
                           value={inviteDraft.proposalTemplateId}
-                          onChange={(e) =>
-                            setInviteDraft((d) => ({...d, proposalTemplateId: e.target.value}))
+                          onChange={(val) =>
+                            setInviteDraft((d) => ({...d, proposalTemplateId: val}))
                           }
-                          className={mpSelectClass}
-                        >
-                          <option value="">Auto-match by type</option>
-                          {proposalTemplates.map((pt) => (
-                            <option key={pt.id} value={pt.id}>
-                              {pt.name}
-                            </option>
-                          ))}
-                        </select>
+                          placeholder="Auto-match by type"
+                          options={[
+                            {value: '', label: 'Auto-match by type'},
+                            ...proposalTemplates.map((pt) => ({value: pt.id, label: pt.name})),
+                          ]}
+                        />
                       </div>
                       <div>
                         <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
@@ -2107,22 +2087,25 @@ export function PartnershipsAdminPage({
               />
             </div>
             <div className="w-full shrink-0 sm:w-48">
-              <select
+              <MapleSelect
+                size="sm"
+                aria-label="Filter invitations by status"
                 value={inviteStatusFilter}
-                onChange={(e) => setInviteStatusFilter(e.target.value)}
-                className={`${mpSelectClass} h-9 py-1 text-xs`}
-              >
-                <option value="all">All statuses</option>
-                <option value="pending">Pending</option>
-                <option value="viewed">Viewed</option>
-                <option value="form_submitted">Form Submitted</option>
-                <option value="negotiating">Negotiating</option>
-                <option value="pending_approval">Pending Approval</option>
-                <option value="accepted">Accepted</option>
-                <option value="rejected">Rejected</option>
-                <option value="expired">Expired</option>
-                <option value="revoked">Revoked</option>
-              </select>
+                onChange={(val) => setInviteStatusFilter(val)}
+                buttonClassName="h-9"
+                options={[
+                  {value: 'all', label: 'All statuses'},
+                  {value: 'pending', label: 'Pending'},
+                  {value: 'viewed', label: 'Viewed'},
+                  {value: 'form_submitted', label: 'Form Submitted'},
+                  {value: 'negotiating', label: 'Negotiating'},
+                  {value: 'pending_approval', label: 'Pending Approval'},
+                  {value: 'accepted', label: 'Accepted'},
+                  {value: 'rejected', label: 'Rejected'},
+                  {value: 'expired', label: 'Expired'},
+                  {value: 'revoked', label: 'Revoked'},
+                ]}
+              />
             </div>
           </div>
 
@@ -2275,18 +2258,17 @@ export function PartnershipsAdminPage({
                   />
                 </div>
                 <div className="w-36 shrink-0">
-                  <select
+                  <MapleSelect
+                    size="sm"
+                    aria-label="Filter organizations by size"
                     value={orgSizeFilter}
-                    onChange={(e) => setOrgSizeFilter(e.target.value)}
-                    className={`${mpSelectClass} h-9 py-1 text-xs`}
-                  >
-                    <option value="all">All sizes</option>
-                    {PARTNERSHIP_ORG_SIZES.map((sz) => (
-                      <option key={sz.id} value={sz.id}>
-                        {sz.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setOrgSizeFilter(val)}
+                    buttonClassName="h-9"
+                    options={[
+                      {value: 'all', label: 'All sizes'},
+                      ...PARTNERSHIP_ORG_SIZES.map((sz) => ({value: sz.id, label: sz.label})),
+                    ]}
+                  />
                 </div>
               </div>
             }
@@ -2302,56 +2284,41 @@ export function PartnershipsAdminPage({
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
                     Organization Type
                   </label>
-                  <select
+                  <MapleSelect
+                    id="mp-edit-org-type"
                     value={editingOrg.orgTypeSlug}
-                    onChange={(e) => setEditingOrg({...editingOrg, orgTypeSlug: e.target.value})}
-                    className={mpSelectClass}
-                  >
-                    {orgTypes.map((ot) => (
-                      <option key={ot.slug} value={ot.slug}>
-                        {ot.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setEditingOrg({...editingOrg, orgTypeSlug: val})}
+                    options={orgTypes.map((ot) => ({value: ot.slug, label: ot.name}))}
+                  />
                 </div>
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
                     Organization Size
                   </label>
-                  <select
+                  <MapleSelect
+                    id="mp-edit-org-size"
                     value={editingOrg.orgSize}
-                    onChange={(e) =>
-                      setEditingOrg({...editingOrg, orgSize: e.target.value as PartnershipOrgSize})
+                    onChange={(val) =>
+                      setEditingOrg({...editingOrg, orgSize: val as PartnershipOrgSize})
                     }
-                    className={mpSelectClass}
-                  >
-                    {PARTNERSHIP_ORG_SIZES.map((sz) => (
-                      <option key={sz.id} value={sz.id}>
-                        {sz.label}
-                      </option>
-                    ))}
-                  </select>
+                    options={PARTNERSHIP_ORG_SIZES.map((sz) => ({value: sz.id, label: sz.label}))}
+                  />
                 </div>
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
                     Partnership Level
                   </label>
-                  <select
+                  <MapleSelect
+                    id="mp-edit-org-level"
                     value={editingOrg.partnershipLevel}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setEditingOrg({
                         ...editingOrg,
-                        partnershipLevel: e.target.value as PartnershipLevel,
+                        partnershipLevel: val as PartnershipLevel,
                       })
                     }
-                    className={mpSelectClass}
-                  >
-                    {PARTNERSHIP_LEVELS.map((lvl) => (
-                      <option key={lvl.id} value={lvl.id}>
-                        {lvl.label}
-                      </option>
-                    ))}
-                  </select>
+                    options={PARTNERSHIP_LEVELS.map((lvl) => ({value: lvl.id, label: lvl.label}))}
+                  />
                 </div>
                 <div className="sm:col-span-3">
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
@@ -2806,8 +2773,8 @@ export function PartnershipsAdminPage({
                 const mapleAccepted = agr.acceptances.some((a) => a.partyRole === 'maple');
                 const partnerAccepted = agr.acceptances.some((a) => a.partyRole === 'partner');
                 return (
-                  <article key={agr.id} className={`${mpSurface} overflow-hidden`}>
-                    <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-900/[0.08] px-6 py-5 dark:border-white/[0.08]">
+                  <article key={agr.id} className={mpSurface}>
+                    <div className="flex flex-wrap items-start justify-between gap-4 rounded-t-2xl border-b border-slate-900/[0.08] px-6 py-5 dark:border-white/[0.08]">
                       <div>
                         <div className="font-mono text-xs text-slate-500 tabular-nums dark:text-[#8E8883]">
                           {agr.referenceCode} · Proposal v{agr.proposalVersion}.0
@@ -2896,48 +2863,50 @@ export function PartnershipsAdminPage({
             description="Track Maple, partner, and shared commitments across every active collaboration."
             actions={
               <div className="w-40 shrink-0">
-                <select
+                <MapleSelect
+                  size="sm"
+                  aria-label="Filter deliverables by owner"
                   value={delivOwnerFilter}
-                  onChange={(e) => setDelivOwnerFilter(e.target.value)}
-                  className={`${mpSelectClass} h-9 py-1 text-xs`}
-                >
-                  <option value="all">All owners</option>
-                  <option value="partner">Partner owns</option>
-                  <option value="maple">Maple owns</option>
-                  <option value="shared">Shared</option>
-                </select>
+                  onChange={(val) => setDelivOwnerFilter(val)}
+                  buttonClassName="h-9"
+                  options={[
+                    {value: 'all', label: 'All owners'},
+                    {value: 'partner', label: 'Partner owns'},
+                    {value: 'maple', label: 'Maple owns'},
+                    {value: 'shared', label: 'Shared'},
+                  ]}
+                />
               </div>
             }
           />
 
           {hasPerm('partnerships.active.manage') && organizations.length > 0 && (
             <div className={`${mpSurface} grid gap-3 p-5 sm:grid-cols-4`}>
-              <select
+              <MapleSelect
+                aria-label="Select organization for deliverable"
                 value={delivDraft.organizationId}
-                onChange={(e) => setDelivDraft((d) => ({...d, organizationId: e.target.value}))}
-                className={mpSelectClass}
-              >
-                <option value="">Select organization…</option>
-                {organizations.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </select>
-              <select
+                onChange={(val) => setDelivDraft((d) => ({...d, organizationId: val}))}
+                placeholder="Select organization…"
+                options={[
+                  {value: '', label: 'Select organization…'},
+                  ...organizations.map((o) => ({value: o.id, label: o.name})),
+                ]}
+              />
+              <MapleSelect
+                aria-label="Deliverable owner side"
                 value={delivDraft.ownerSide}
-                onChange={(e) =>
+                onChange={(val) =>
                   setDelivDraft((d) => ({
                     ...d,
-                    ownerSide: e.target.value as 'maple' | 'partner' | 'shared',
+                    ownerSide: val as 'maple' | 'partner' | 'shared',
                   }))
                 }
-                className={mpSelectClass}
-              >
-                <option value="partner">Partner owns</option>
-                <option value="maple">Maple owns</option>
-                <option value="shared">Shared</option>
-              </select>
+                options={[
+                  {value: 'partner', label: 'Partner owns'},
+                  {value: 'maple', label: 'Maple owns'},
+                  {value: 'shared', label: 'Shared'},
+                ]}
+              />
               <input
                 value={delivDraft.title}
                 onChange={(e) => setDelivDraft((d) => ({...d, title: e.target.value}))}
@@ -2999,20 +2968,21 @@ export function PartnershipsAdminPage({
                         {d.dueDate || '—'}
                       </td>
                       <td className="px-5 py-3.5">
-                        <select
+                        <MapleSelect
+                          size="sm"
+                          aria-label={`Status for ${d.title}`}
+                          className="min-w-[135px]"
                           value={d.status}
                           disabled={!hasPerm('partnerships.active.manage')}
-                          onChange={(e) =>
-                            void handleUpdateDeliverableStatus(d.id, e.target.value)
-                          }
-                          className="rounded-[8px] border border-slate-900/[0.12] bg-white px-2.5 py-1 text-xs dark:border-white/[0.12] dark:bg-[#19191D] dark:text-[#F5F3F1]"
-                        >
-                          <option value="pending">Pending</option>
-                          <option value="in_progress">In Progress</option>
-                          <option value="submitted">Submitted</option>
-                          <option value="completed">Completed</option>
-                          <option value="blocked">Blocked</option>
-                        </select>
+                          onChange={(val) => void handleUpdateDeliverableStatus(d.id, val)}
+                          options={[
+                            {value: 'pending', label: 'Pending'},
+                            {value: 'in_progress', label: 'In Progress'},
+                            {value: 'submitted', label: 'Submitted'},
+                            {value: 'completed', label: 'Completed'},
+                            {value: 'blocked', label: 'Blocked'},
+                          ]}
+                        />
                       </td>
                     </tr>
                   ))
@@ -3032,54 +3002,56 @@ export function PartnershipsAdminPage({
             description="Store shared partner briefs and confidential internal documents with strict permission gating."
             actions={
               <div className="w-40 shrink-0">
-                <select
+                <MapleSelect
+                  size="sm"
+                  aria-label="Filter documents by visibility"
                   value={docVisFilter}
-                  onChange={(e) => setDocVisFilter(e.target.value)}
-                  className={`${mpSelectClass} h-9 py-1 text-xs`}
-                >
-                  <option value="all">All visibility</option>
-                  <option value="shared">Shared</option>
-                  <option value="confidential">Confidential</option>
-                </select>
+                  onChange={(val) => setDocVisFilter(val)}
+                  buttonClassName="h-9"
+                  options={[
+                    {value: 'all', label: 'All visibility'},
+                    {value: 'shared', label: 'Shared'},
+                    {value: 'confidential', label: 'Confidential'},
+                  ]}
+                />
               </div>
             }
           />
 
           {hasPerm('partnerships.active.manage') && organizations.length > 0 && (
             <div className={`${mpSurface} grid gap-3 p-5 sm:grid-cols-4`}>
-              <select
+              <MapleSelect
+                aria-label="Select organization for document"
                 value={docDraft.organizationId}
-                onChange={(e) => setDocDraft((d) => ({...d, organizationId: e.target.value}))}
-                className={mpSelectClass}
-              >
-                <option value="">Select organization…</option>
-                {organizations.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setDocDraft((d) => ({...d, organizationId: val}))}
+                placeholder="Select organization…"
+                options={[
+                  {value: '', label: 'Select organization…'},
+                  ...organizations.map((o) => ({value: o.id, label: o.name})),
+                ]}
+              />
               <input
                 value={docDraft.title}
                 onChange={(e) => setDocDraft((d) => ({...d, title: e.target.value}))}
                 placeholder="Document title"
                 className={mpInputClass}
               />
-              <select
+              <MapleSelect
+                aria-label="Document visibility"
                 value={docDraft.visibility}
-                onChange={(e) =>
+                onChange={(val) =>
                   setDocDraft((d) => ({
                     ...d,
-                    visibility: e.target.value as 'shared' | 'confidential',
+                    visibility: val as 'shared' | 'confidential',
                   }))
                 }
-                className={mpSelectClass}
-              >
-                <option value="shared">Shared with partner</option>
-                {hasPerm('partnerships.documents.confidential') && (
-                  <option value="confidential">Confidential (Maple only)</option>
-                )}
-              </select>
+                options={[
+                  {value: 'shared', label: 'Shared with partner'},
+                  ...(hasPerm('partnerships.documents.confidential')
+                    ? [{value: 'confidential' as const, label: 'Confidential (Maple only)'}]
+                    : []),
+                ]}
+              />
               <div className="flex items-center gap-2">
                 <label className="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-slate-900/[0.12] px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-white/[0.12] dark:text-[#C8C2BC]">
                   <Upload className="h-3.5 w-3.5" aria-hidden="true" />
@@ -3172,9 +3144,9 @@ export function PartnershipsAdminPage({
             description="Organization-scoped communication threads separated from public support channels."
           />
 
-          <div className={`${mpSurface} grid min-h-[460px] overflow-hidden md:grid-cols-[260px_minmax(0,1fr)]`}>
+          <div className={`${mpSurface} grid min-h-[460px] md:grid-cols-[260px_minmax(0,1fr)]`}>
             {/* Left Thread List */}
-            <aside className="border-b border-slate-900/[0.08] bg-[#FAF8F5] md:border-b-0 md:border-r dark:border-white/[0.08] dark:bg-[#101013]">
+            <aside className="rounded-t-2xl border-b border-slate-900/[0.08] bg-[#FAF8F5]/90 md:rounded-l-2xl md:rounded-tr-none md:border-b-0 md:border-r dark:border-white/[0.08] dark:bg-[#101013]/90">
               <div className="border-b border-slate-900/[0.07] px-4 py-3 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-400 dark:border-white/[0.07] dark:text-[#6E6864]">
                 Organizations
               </div>
@@ -3438,21 +3410,20 @@ export function PartnershipsAdminPage({
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
                     Default Signing Mode
                   </label>
-                  <select
+                  <MapleSelect
+                    id="mp-settings-signing-mode"
                     value={hubSettings.defaultSigningMode}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setHubSettings({
                         ...hubSettings,
-                        defaultSigningMode: e.target.value as
-                          | 'formal_acceptance'
-                          | 'document_execution',
+                        defaultSigningMode: val as 'formal_acceptance' | 'document_execution',
                       })
                     }
-                    className={mpSelectClass}
-                  >
-                    <option value="formal_acceptance">Formal Digital Acceptance</option>
-                    <option value="document_execution">Executed Document Upload</option>
-                  </select>
+                    options={[
+                      {value: 'formal_acceptance', label: 'Formal Digital Acceptance'},
+                      {value: 'document_execution', label: 'Executed Document Upload'},
+                    ]}
+                  />
                 </div>
                 <div className="sm:col-span-2">
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">

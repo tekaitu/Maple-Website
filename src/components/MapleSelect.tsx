@@ -178,18 +178,18 @@ export function MapleSelect<T extends string = string>({
         aria-labelledby={ariaLabelledBy}
         onClick={() => !disabled && setOpen((prev) => !prev)}
         onKeyDown={handleTriggerKeyDown}
-        className={`flex w-full items-center justify-between gap-2 border text-left transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-55 ${sizeStyles} ${
+        className={`flex w-full items-center justify-between gap-2 border text-left transition-all duration-150 focus:outline-none disabled:cursor-not-allowed disabled:opacity-55 ${sizeStyles} ${
           open
-            ? 'border-[#E25303] bg-white text-slate-950 ring-2 ring-[#E25303]/15 dark:border-[#F09A5A] dark:bg-[#1B0902] dark:text-white dark:ring-[#F09A5A]/20'
-            : 'border-slate-900/12 bg-slate-50 text-slate-950 hover:border-[#E25303]/45 hover:bg-white dark:border-white/15 dark:bg-[#141416] dark:text-white dark:hover:border-white/30 dark:hover:bg-[#1F0A02]'
+            ? 'border-[#E25303] bg-white text-slate-950 ring-2 ring-[#E25303]/15 dark:border-[#FF8A45] dark:bg-[#191920] dark:text-white dark:ring-[#FF8A45]/20'
+            : 'border-slate-900/12 bg-white/95 text-slate-950 hover:border-[#E25303]/45 hover:bg-white dark:border-white/[0.12] dark:bg-[#141418] dark:text-[#F5F5F7] dark:hover:border-[#E25303]/55 dark:hover:bg-[#1B1B22]'
         } ${buttonClassName}`}
       >
-        <span className={`truncate ${selectedOption ? '' : 'text-slate-400 dark:text-[#A5A09B]'}`}>
+        <span className={`truncate ${selectedOption ? '' : 'text-slate-400 dark:text-[#8E8883]'}`}>
           {selectedOption ? selectedOption.label : placeholder}
         </span>
         <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-[#8C5A3E] transition-transform duration-150 dark:text-[#D9B8A6] ${
-            open ? 'rotate-180 text-[#E25303] dark:text-[#F09A5A]' : ''
+          className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform duration-150 dark:text-zinc-400 ${
+            open ? 'rotate-180 text-[#E25303] dark:text-[#FF8A45]' : ''
           }`}
           aria-hidden="true"
         />
@@ -200,7 +200,7 @@ export function MapleSelect<T extends string = string>({
           id={listboxId}
           ref={listRef}
           role="listbox"
-          className={`maple-scrollbar absolute right-0 left-0 z-[95] max-h-60 min-w-[11rem] overflow-y-auto rounded-xl border border-[#EAD4C6] bg-[#FFFDFB]/98 p-1 shadow-[0_18px_40px_rgba(42,14,1,0.16)] backdrop-blur-xl dark:border-[#4A1C08] dark:bg-[#1D0A02]/98 dark:shadow-[0_20px_48px_rgba(0,0,0,0.65)] ${
+          className={`maple-scrollbar absolute right-0 left-0 z-[95] max-h-60 min-w-[11rem] overflow-y-auto rounded-2xl border border-slate-900/[0.10] bg-white/[0.98] p-1.5 shadow-[0_18px_42px_rgba(15,23,42,0.16)] backdrop-blur-xl dark:border-white/[0.12] dark:bg-[#16161C]/[0.98] dark:shadow-[0_22px_54px_rgba(0,0,0,0.72)] ${
             openUpward ? 'maple-popover-in-up bottom-full mb-1.5' : 'maple-popover-in top-full mt-1.5'
           }`}
         >
@@ -217,20 +217,20 @@ export function MapleSelect<T extends string = string>({
                 data-option-index={index}
                 onMouseEnter={() => !option.disabled && setActiveIndex(index)}
                 onClick={() => commitIndex(index)}
-                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
                   size === 'sm' ? 'text-xs' : 'text-[13px]'
                 } ${
                   isSelected
-                    ? 'bg-[#FFF0E5] font-semibold text-[#C74602] dark:bg-[#19191D] dark:text-amber-300'
+                    ? 'bg-[#E25303]/[0.10] font-semibold text-[#C74602] dark:bg-[#E25303]/[0.18] dark:text-[#FF9E66]'
                     : isActive
-                      ? 'bg-[#FFF5EE] text-slate-950 dark:bg-[#2C1004] dark:text-white'
-                      : 'text-slate-700 hover:bg-[#FFF5EE] dark:text-[#D2CCC6] dark:hover:bg-[#2C1004]'
+                      ? 'bg-slate-900/[0.05] text-slate-950 dark:bg-white/[0.07] dark:text-white'
+                      : 'text-slate-700 hover:bg-slate-900/[0.04] dark:text-zinc-300 dark:hover:bg-white/[0.06]'
                 }`}
               >
                 <span className="truncate">{option.label}</span>
                 {isSelected && (
                   <Check
-                    className="h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-amber-300"
+                    className="h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-[#FF8A45]"
                     aria-hidden="true"
                   />
                 )}

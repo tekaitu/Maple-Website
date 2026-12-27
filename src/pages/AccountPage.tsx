@@ -32,6 +32,7 @@ import {
 } from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {StaffCountryFlagCard} from '../components/StaffCountryFlagCard';
+import {DashboardSnowLayer} from '../components/dashboard/DashboardSnowLayer';
 import {AuthResult, mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {announceOverlayOpen} from '../lib/overlayCoordination';
 import {AccountSubPage, normalizeSafeReturnTo} from '../lib/router';
@@ -815,8 +816,9 @@ export function AccountPage() {
 
   if (isLoadingAuth) {
     return (
-      <section className="py-16">
-        <div className="mx-auto max-w-xl px-4 text-center text-sm text-slate-600 dark:text-[#A5A09B]">
+      <section className="relative isolate min-h-[calc(100vh-4rem)] overflow-x-clip bg-gradient-to-b from-[#DCE7F4] via-[#E9EFF6] to-[#F5EAE2] py-16 dark:bg-gradient-to-b dark:from-[#080C14] dark:via-[#0A0D13] dark:to-[#0B0B0F]">
+        <DashboardSnowLayer />
+        <div className="relative z-10 mx-auto max-w-xl px-4 text-center text-sm text-slate-600 dark:text-[#A5A09B]">
           Checking your Maple Account session...
         </div>
       </section>
@@ -825,8 +827,9 @@ export function AccountPage() {
 
   if (!account) {
     return (
-      <section className="py-12 sm:py-16">
-        <div className="mx-auto max-w-xl px-4 sm:px-6 lg:px-8">
+      <section className="relative isolate min-h-[calc(100vh-4rem)] overflow-x-clip bg-gradient-to-b from-[#DCE7F4] via-[#E9EFF6] to-[#F5EAE2] py-12 sm:py-16 dark:bg-gradient-to-b dark:from-[#080C14] dark:via-[#0A0D13] dark:to-[#0B0B0F]">
+        <DashboardSnowLayer />
+        <div className="relative z-10 mx-auto max-w-xl px-4 sm:px-6 lg:px-8 maple-widget-enter">
           <div className="text-center">
             <p className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider text-[#E25303] uppercase dark:text-[#F09A5A]">
               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1259,8 +1262,9 @@ export function AccountPage() {
     account.role === 'admin' || account.role === 'staff' || account.role === 'moderator';
 
   return (
-    <section className="py-10 sm:py-14">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+    <section className="relative isolate min-h-[calc(100vh-4rem)] overflow-x-clip bg-gradient-to-b from-[#DCE7F4] via-[#E9EFF6] to-[#F5EAE2] py-10 sm:py-14 dark:bg-gradient-to-b dark:from-[#080C14] dark:via-[#0A0D13] dark:to-[#0B0B0F]">
+      <DashboardSnowLayer />
+      <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 maple-widget-enter">
         {pendingBotLinkToken && (botLinkSession || botLinkError) && (
           <div className="mb-5 rounded-2xl border border-[#5865F2]/35 bg-[#5865F2]/[0.07] p-5 dark:border-[#5865F2]/40 dark:bg-gradient-to-r dark:from-[#171B36]/95 dark:to-[#24132C]/90">
             {botLinkError && (

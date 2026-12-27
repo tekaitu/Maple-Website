@@ -13,6 +13,7 @@ import {CountryFlag} from '../components/CountryFlag';
 import {DiscordIcon} from '../components/Icons';
 import {MapleAccountIcon} from '../components/MaplePlusBadge';
 import {TeamSkinRender} from '../components/TeamSkinRender';
+import {DashboardSnowLayer} from '../components/dashboard/DashboardSnowLayer';
 
 function XSocialGlyph({className = 'h-3.5 w-3.5'}: {className?: string}) {
   return (
@@ -173,7 +174,9 @@ export function TeamPage() {
   };
 
   return (
-    <section className="mx-auto max-w-[1380px] px-4 pt-12 pb-24 sm:px-6 lg:px-8">
+    <section className="relative isolate min-h-[calc(100vh-4rem)] overflow-x-clip bg-gradient-to-b from-[#DCE7F4] via-[#E9EFF6] to-[#F5EAE2] pt-12 pb-24 dark:bg-gradient-to-b dark:from-[#080C14] dark:via-[#0A0D13] dark:to-[#0B0B0F]">
+      <DashboardSnowLayer />
+      <div className="relative z-10 mx-auto max-w-[1380px] px-4 sm:px-6 lg:px-8 maple-widget-enter">
       {/* Centered Page Header */}
       <header className="mx-auto max-w-2xl text-center">
         <h1 className="font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl dark:text-white">
@@ -306,6 +309,7 @@ export function TeamPage() {
             )}
           </aside>
         )}
+      </div>
       </div>
     </section>
   );

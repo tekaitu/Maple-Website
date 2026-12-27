@@ -24,11 +24,12 @@ import {
   computeFormCompletion,
   DynamicFormRenderer,
 } from '../../components/partnerships/DynamicFormRenderer';
+import {MapleSelect} from '../../components/MapleSelect';
 import {
+  MapleGateCard,
   mpBtnPrimary,
   mpBtnSecondary,
   mpInputClass,
-  mpSelectClass,
   mpSurface,
   PartnerDossierShell,
   StatusLabel,
@@ -36,7 +37,6 @@ import {
 } from '../../components/partnerships/PartnershipsShell';
 import {ProposalDocumentView} from '../../components/partnerships/ProposalDocumentView';
 import {formatShortDate, partnershipTokenRequest} from '../../lib/partnershipsApi';
-import {MapleLogo} from '../../components/CirrusLogo';
 
 type InviteTab = 'welcome' | 'overview' | 'proposal' | 'form' | 'negotiation' | 'agreement';
 
@@ -457,27 +457,19 @@ export function PartnershipInvitePage({
 
   if (error || !portal) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F9F7F4] px-4 text-slate-900 dark:bg-[#0C0C0E] dark:text-[#F5F3F1]">
-        <div className={`${mpSurface} w-full max-w-md p-8 sm:p-10`}>
-          <div className="mb-6 flex items-center gap-2.5">
-            <MapleLogo size="sm" />
-            <span className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
-              Maple Partnerships
-            </span>
-          </div>
-          <AlertCircle className="h-7 w-7 text-[#E25303] dark:text-[#E47735]" aria-hidden="true" />
-          <h1 className="mt-4 font-display text-xl font-bold tracking-tight text-slate-950 dark:text-[#F5F3F1]">
-            {error?.code === 'INVITE_EXPIRED'
-              ? 'Invitation Expired'
-              : error?.code === 'INVITE_REVOKED'
-                ? 'Invitation Revoked'
-                : 'Invitation Unavailable'}
-          </h1>
-          <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#A5A09B]">
-            {error?.message || 'This private partnership invitation cannot be accessed.'}
-          </p>
-        </div>
-      </div>
+      <MapleGateCard
+        title={
+          error?.code === 'INVITE_EXPIRED'
+            ? 'Invitation Expired'
+            : error?.code === 'INVITE_REVOKED'
+              ? 'Invitation Revoked'
+              : 'Invitation Unavailable'
+        }
+        description={error?.message || 'This private partnership invitation cannot be accessed.'}
+        footnote="Private Invitation · Maple Partnerships"
+        isDark={isDark}
+        onToggleTheme={onToggleTheme}
+      />
     );
   }
 
@@ -1107,19 +1099,19 @@ export function PartnershipInvitePage({
                     >
                       Related Proposal Section (Optional)
                     </label>
-                    <select
+                    <MapleSelect
                       id="mp-resp-section"
                       value={respSectionKey}
-                      onChange={(e) => setRespSectionKey(e.target.value)}
-                      className={mpSelectClass}
-                    >
-                      <option value="">General proposal</option>
-                      {portal.proposal.sections.map((sec) => (
-                        <option key={sec.id} value={sec.key}>
-                          {sec.title}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setRespSectionKey(val)}
+                      placeholder="General proposal"
+                      options={[
+                        {value: '', label: 'General proposal'},
+                        ...portal.proposal.sections.map((sec) => ({
+                          value: sec.key,
+                          label: sec.title,
+                        })),
+                      ]}
+                    />
                   </div>
                 )}
 
@@ -1224,8 +1216,8 @@ export function PartnershipInvitePage({
             </div>
           ) : (
             <div className="space-y-6">
-              <article className={`${mpSurface} overflow-hidden`}>
-                <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-900/[0.08] px-6 py-7 sm:px-9 dark:border-white/[0.08]">
+              <article className={mpSurface}>
+                <header className="flex flex-wrap items-start justify-between gap-4 rounded-t-2xl border-b border-slate-900/[0.08] px-6 py-7 sm:px-9 dark:border-white/[0.08]">
                   <div>
                     <div className="flex flex-wrap items-center gap-3">
                       <span className="font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-[#C74602] tabular-nums dark:text-[#F09A5A]">

@@ -7,6 +7,7 @@ import {CustomerTicketDetail} from '../components/support/CustomerTicketDetail';
 import {HelpCenterHome} from '../components/support/HelpCenterHome';
 import {KbArticleView} from '../components/support/KbArticleView';
 import {NewTicketWizard} from '../components/support/NewTicketWizard';
+import {DashboardSnowLayer} from '../components/dashboard/DashboardSnowLayer';
 import {SupportAdminPanel} from '../components/support/SupportAdminPanel';
 
 export function SupportPage() {
@@ -36,13 +37,18 @@ export function SupportPage() {
   const isFullWidthWorkspace = activeView === 'agent' || activeView === 'admin';
 
   return (
-    <section className={isFullWidthWorkspace ? 'py-5 sm:py-6' : 'py-8 sm:py-12'}>
+    <section
+      className={`relative isolate min-h-[calc(100vh-4rem)] overflow-x-clip bg-gradient-to-b from-[#DCE7F4] via-[#E9EFF6] to-[#F5EAE2] dark:bg-gradient-to-b dark:from-[#080C14] dark:via-[#0A0D13] dark:to-[#0B0B0F] ${
+        isFullWidthWorkspace ? 'py-5 sm:py-6' : 'py-8 sm:py-12'
+      }`}
+    >
+      <DashboardSnowLayer />
       <div
-        className={
+        className={`relative z-10 maple-widget-enter ${
           isFullWidthWorkspace
             ? 'w-full px-4 sm:px-6 lg:px-6 xl:px-8'
             : 'mx-auto max-w-[1400px] px-4 sm:px-6 lg:px-8'
-        }
+        }`}
       >
         {/* Active Support Route Module */}
         {activeView === 'home' && <HelpCenterHome config={config} />}
