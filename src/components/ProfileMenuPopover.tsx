@@ -3,7 +3,6 @@ import {
   BellOff,
   LayoutGrid,
   LifeBuoy,
-  Link2,
   LogIn,
   LogOut,
   Settings,
@@ -385,16 +384,6 @@ export function ProfileMenuPopover({
             >
               <Settings className={iconClass} aria-hidden="true" />
               <span>Settings</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => goToAccountTab('overview')}
-              className={rowClass}
-            >
-              <Link2 className={iconClass} aria-hidden="true" />
-              <span>Connections</span>
             </button>
           </div>
 

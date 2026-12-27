@@ -20,6 +20,7 @@ import {
   Shield,
   Trash2,
   Unlink,
+  User,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -214,6 +215,9 @@ export function AccountPage() {
   const [socialCount, setSocialCount] = useState<number | null>(null);
   const [badgesModalOpen, setBadgesModalOpen] = useState(false);
   const [partnerOverview, setPartnerOverview] = useState<PartnerOverviewResponse | null>(null);
+  const [settingsCategory, setSettingsCategory] = useState<
+    'all' | 'profile' | 'notifications' | 'email_login' | 'security' | 'danger'
+  >('all');
 
   const [accountPunishments, setAccountPunishments] = useState<PunishmentRecordDto[]>([]);
   const [notifyPref, setNotifyPref] = useState<PunishmentNotifyPreference>(
@@ -2063,323 +2067,513 @@ export function AccountPage() {
             )}
 
             {isSettingsTab && (
+              <div className="space-y-5">
+                <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-5 sm:p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                      <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
+                        Settings
+                      </h2>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
+                        Organized by category so you can find and update account options quickly.
+                      </p>
+                    </div>
+                  </div>
 
-              <div className="space-y-6 rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
-                <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white">
-                  Security &amp; Account Settings
-                </h2>
-
-                <form onSubmit={(e) => void handleUpdateHandle(e)} className="space-y-3">
-                  <label
-                    htmlFor="update-handle"
-                    className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
+                  <div
+                    role="tablist"
+                    aria-label="Settings categories"
+                    className="mt-4 flex flex-wrap gap-1.5 border-t border-slate-900/[0.08] pt-4 dark:border-white/[0.08]"
                   >
-                    Update Maple Username (currently {account.handle})
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    <input
-                      id="update-handle"
-                      type="text"
-                      value={editHandle}
-                      onChange={(e) => setEditHandle(e.target.value)}
-                      placeholder="New Maple username"
-                      className="w-full max-w-xs rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-slate-900/35 focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white dark:focus:border-white/35 dark:focus:bg-[#19191D]"
-                    />
-                    <button
-                      type="submit"
-                      disabled={!editHandle.trim()}
-                      className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-black"
-                    >
-                      Save Username
-                    </button>
-                  </div>
-                  {handleFeedback && (
-                    <p
-                      className={`text-xs ${
-                        handleFeedback.ok
-                          ? 'text-emerald-700 dark:text-emerald-300'
-                          : 'text-red-600 dark:text-red-400'
-                      }`}
-                    >
-                      {handleFeedback.text}
-                    </p>
-                  )}
-                </form>
-
-                <div className="space-y-3 border-t border-slate-900/10 pt-5 dark:border-white/10">
-                  <div>
-                    <p className="flex items-center gap-1.5 text-xs font-bold text-slate-950 dark:text-white">
-                      <Bell className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" />
-                      <span>Punishment Notification Preferences</span>
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                      Choose how you want to be notified if a moderation action is issued on your account.
-                      Discord DM requires a linked Discord account
-                      {account.linkedDiscord ? ' (connected)' : ' (not connected)'}; Email sends to{' '}
-                      {account.email ? account.email : 'your account email (not set)'}.
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {(
                       [
-                        {
-                          value: 'both',
-                          title: 'Both Discord DM & Email',
-                          desc: 'Receive notices via bot DM and Maple email.',
-                        },
-                        {
-                          value: 'discord',
-                          title: 'Discord DM Only',
-                          desc: 'Only receive bot DMs on your linked Discord.',
-                        },
-                        {
-                          value: 'email',
-                          title: 'Email Only',
-                          desc: 'Only receive moderation notices by email.',
-                        },
-                        {
-                          value: 'none',
-                          title: 'Off',
-                          desc: 'Do not send DM or email notifications.',
-                        },
+                        {id: 'all', label: 'All Settings', icon: LayoutDashboard},
+                        {id: 'profile', label: 'Profile & Identity', icon: User},
+                        {id: 'notifications', label: 'Notifications', icon: Bell},
+                        {id: 'email_login', label: 'Email & Login', icon: Mail},
+                        {id: 'security', label: 'Security & Sessions', icon: Shield},
+                        {id: 'danger', label: 'Danger Zone', icon: AlertTriangle},
                       ] as const
-                    ).map((option) => {
-                      const active = notifyPref === option.value;
+                    ).map((cat) => {
+                      const Icon = cat.icon;
+                      const active = settingsCategory === cat.id;
+                      const isDanger = cat.id === 'danger';
                       return (
                         <button
-                          key={option.value}
+                          key={cat.id}
                           type="button"
-                          disabled={notifySaving}
-                          onClick={() => void handleSaveNotifyPref(option.value)}
-                          className={`rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setSettingsCategory(cat.id)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
                             active
-                              ? 'border-[#E25303] bg-[#FFF3EC] text-slate-950 dark:border-[#F09A5A] dark:bg-[#2E1406] dark:text-white'
-                              : 'border-slate-900/12 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:bg-[#141416] dark:text-[#D2CCC6] dark:hover:bg-[#202024]'
+                              ? isDanger
+                                ? 'bg-red-600 text-white shadow-xs dark:bg-red-500'
+                                : 'bg-[#E25303] text-white shadow-xs dark:bg-white dark:text-black'
+                              : isDanger
+                                ? 'border border-red-500/20 bg-red-50/70 text-red-700 hover:bg-red-100/80 dark:border-red-500/25 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-950/50'
+                                : 'border border-slate-900/10 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:bg-[#141416] dark:text-[#D2CCC6] dark:hover:bg-[#202024]'
                           }`}
                         >
-                          <p className="text-xs font-bold">{option.title}</p>
-                          <p className="mt-0.5 text-[11px] opacity-80">{option.desc}</p>
+                          <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span>{cat.label}</span>
                         </button>
                       );
                     })}
                   </div>
-                  {notifyFeedback && (
-                    <p
-                      className={`text-xs ${
-                        notifyFeedback.ok
-                          ? 'text-emerald-700 dark:text-emerald-300'
-                          : 'text-red-600 dark:text-red-400'
-                      }`}
-                    >
-                      {notifyFeedback.text}
-                    </p>
-                  )}
                 </div>
 
-                {isStaff && <StaffCountryFlagCard />}
-
-                <form
-                  onSubmit={(e) => void handleEmailChangeSubmit(e)}
-                  className="space-y-3 border-t border-slate-900/10 pt-5 dark:border-white/10"
-                >
-                  <p className="flex items-center gap-1.5 text-xs font-bold text-slate-950 dark:text-white">
-                    <Mail className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" />
-                    <span>Change Account Email</span>
-                  </p>
-                  <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                    Current email:{' '}
-                    <span className="font-semibold text-slate-800 dark:text-white">
-                      {account.email ?? 'None attached'}
-                    </span>
-                    {account.email && (
-                      <span className="ml-1.5 opacity-80">
-                        ({account.emailVerified ? 'verified' : 'unverified'})
-                      </span>
-                    )}
-                    . Changing your email resets verification and sends a link to the new address.
-                  </p>
-                  <input
-                    type="email"
-                    required
-                    value={newEmailInput}
-                    onChange={(e) => setNewEmailInput(e.target.value)}
-                    placeholder="New email address"
-                    className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                  />
-                  {hasEmailAuth && (
-                    <input
-                      type="password"
-                      required
-                      value={emailCurPasswordInput}
-                      onChange={(e) => setEmailCurPasswordInput(e.target.value)}
-                      placeholder="Current password to confirm"
-                      className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                    />
-                  )}
-                  <button
-                    type="submit"
-                    disabled={emailBusy || !newEmailInput.trim()}
-                    className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-50 dark:bg-white dark:text-black"
+                {/* 1. Profile & Identity */}
+                {(settingsCategory === 'all' || settingsCategory === 'profile') && (
+                  <section
+                    aria-labelledby="settings-cat-profile"
+                    className="space-y-5 rounded-2xl border border-slate-900/10 bg-white/95 p-5 sm:p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90"
                   >
-                    {emailBusy ? 'Updating Email...' : 'Update Email'}
-                  </button>
-                  {emailFeedback && (
-                    <p
-                      className={`text-xs ${
-                        emailFeedback.ok
-                          ? 'text-emerald-700 dark:text-emerald-300'
-                          : 'text-red-600 dark:text-red-400'
-                      }`}
-                    >
-                      {emailFeedback.text}
-                    </p>
-                  )}
-                </form>
+                    <header className="flex items-start gap-3 border-b border-slate-900/[0.08] pb-4 dark:border-white/[0.08]">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E25303]/12 text-[#E25303] dark:bg-[#E25303]/20 dark:text-[#F09A5A]">
+                        <User className="h-4 w-4" aria-hidden="true" />
+                      </div>
+                      <div>
+                        <h3
+                          id="settings-cat-profile"
+                          className="font-display text-base font-bold text-slate-950 dark:text-white"
+                        >
+                          Profile &amp; Identity
+                        </h3>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
+                          Manage your Maple username{isStaff ? ' and staff directory display' : ''}.
+                        </p>
+                      </div>
+                    </header>
 
-                <form
-                  onSubmit={(e) => void handlePasswordChangeSubmit(e)}
-                  className="space-y-3 border-t border-slate-900/10 pt-5 dark:border-white/10"
-                >
-                  <p className="flex items-center gap-1.5 text-xs font-bold text-slate-950 dark:text-white">
-                    <Lock className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" />
-                    <span>{hasEmailAuth ? 'Change Account Password' : 'Add Email & Password Login'}</span>
-                  </p>
-
-                  {!hasEmailAuth && (
-                    <input
-                      type="email"
-                      required
-                      value={linkEmailInput}
-                      onChange={(e) => setLinkEmailInput(e.target.value)}
-                      placeholder="Email address to attach"
-                      className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                    />
-                  )}
-                  {hasEmailAuth && (
-                    <input
-                      type="password"
-                      required
-                      value={curPasswordInput}
-                      onChange={(e) => setCurPasswordInput(e.target.value)}
-                      placeholder="Current password"
-                      className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                    />
-                  )}
-                  <div>
-                    <input
-                      type="password"
-                      required
-                      value={newPasswordInput}
-                      onChange={(e) => setNewPasswordInput(e.target.value)}
-                      placeholder="New password (8+ chars + special character)"
-                      className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                    />
-                    <PasswordPolicyChecklist password={newPasswordInput} />
-                  </div>
-                  <button
-                    type="submit"
-                    className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-white dark:text-black"
-                  >
-                    {hasEmailAuth ? 'Update Password' : 'Save Email & Password'}
-                  </button>
-                  {passwordFeedback && (
-                    <p
-                      className={`text-xs ${
-                        passwordFeedback.ok
-                          ? 'text-emerald-700 dark:text-emerald-300'
-                          : 'text-red-600 dark:text-red-400'
-                      }`}
-                    >
-                      {passwordFeedback.text}
-                    </p>
-                  )}
-                </form>
-
-                <div className="border-t border-slate-900/10 pt-4 text-xs text-slate-600 dark:border-white/10 dark:text-[#A5A09B]">
-                  <p className="font-bold text-slate-950 dark:text-white">
-                    Active Sign-In Methods
-                  </p>
-                  <ul className="mt-2 space-y-1">
-                    {account.authProviders.map((p) => (
-                      <li key={p.provider}>
-                        • <span className="font-semibold capitalize">{p.provider}</span>:{' '}
-                        {p.providerSubjectLabel}{' '}
-                        <span className="text-[11px] opacity-75">
-                          ({p.verified ? 'verified' : 'unverified'})
+                    <form onSubmit={(e) => void handleUpdateHandle(e)} className="space-y-3">
+                      <label
+                        htmlFor="update-handle"
+                        className="block text-xs font-bold text-slate-800 dark:text-[#EFEAE4]"
+                      >
+                        Maple Username{' '}
+                        <span className="font-normal text-slate-500 dark:text-[#A5A09B]">
+                          (currently {account.handle})
                         </span>
-                      </li>
-                    ))}
-                  </ul>
-
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void signOutOtherSessions().then((res) =>
-                          setSecurityFeedback({
-                            ok: res.ok,
-                            text: res.ok
-                              ? (res.message ?? 'Other sessions revoked.')
-                              : (res.error ?? 'Failed to revoke sessions.'),
-                          }),
-                        )
-                      }
-                      className="rounded-xl border border-slate-900/12 bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-200 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
-                    >
-                      Sign Out All Other Sessions
-                    </button>
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        <input
+                          id="update-handle"
+                          type="text"
+                          value={editHandle}
+                          onChange={(e) => setEditHandle(e.target.value)}
+                          placeholder="New Maple username"
+                          className="w-full max-w-xs rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-slate-900/35 focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white dark:focus:border-white/35 dark:focus:bg-[#19191D]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!editHandle.trim()}
+                          className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-black"
+                        >
+                          Save Username
+                        </button>
+                      </div>
+                      {handleFeedback && (
+                        <p
+                          className={`text-xs ${
+                            handleFeedback.ok
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : 'text-red-600 dark:text-red-400'
+                          }`}
+                        >
+                          {handleFeedback.text}
+                        </p>
+                      )}
+                    </form>
 
                     {isStaff && (
+                      <div className="border-t border-slate-900/[0.08] pt-5 dark:border-white/[0.08]">
+                        <StaffCountryFlagCard />
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {/* 2. Notifications */}
+                {(settingsCategory === 'all' || settingsCategory === 'notifications') && (
+                  <section
+                    aria-labelledby="settings-cat-notifications"
+                    className="space-y-4 rounded-2xl border border-slate-900/10 bg-white/95 p-5 sm:p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90"
+                  >
+                    <header className="flex items-start gap-3 border-b border-slate-900/[0.08] pb-4 dark:border-white/[0.08]">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E25303]/12 text-[#E25303] dark:bg-[#E25303]/20 dark:text-[#F09A5A]">
+                        <Bell className="h-4 w-4" aria-hidden="true" />
+                      </div>
+                      <div>
+                        <h3
+                          id="settings-cat-notifications"
+                          className="font-display text-base font-bold text-slate-950 dark:text-white"
+                        >
+                          Notifications
+                        </h3>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
+                          Control how you receive moderation and account alerts.
+                        </p>
+                      </div>
+                    </header>
+
+                    <div className="space-y-3">
+                      <div>
+                        <p className="text-xs font-bold text-slate-800 dark:text-[#EFEAE4]">
+                          Punishment Notification Preferences
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                          Choose how you want to be notified if a moderation action is issued on your account.
+                          Discord DM requires a linked Discord account
+                          {account.linkedDiscord ? ' (connected)' : ' (not connected)'}; Email sends to{' '}
+                          {account.email ? account.email : 'your account email (not set)'}.
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {(
+                          [
+                            {
+                              value: 'both',
+                              title: 'Both Discord DM & Email',
+                              desc: 'Receive notices via bot DM and Maple email.',
+                            },
+                            {
+                              value: 'discord',
+                              title: 'Discord DM Only',
+                              desc: 'Only receive bot DMs on your linked Discord.',
+                            },
+                            {
+                              value: 'email',
+                              title: 'Email Only',
+                              desc: 'Only receive moderation notices by email.',
+                            },
+                            {
+                              value: 'none',
+                              title: 'Off',
+                              desc: 'Do not send DM or email notifications.',
+                            },
+                          ] as const
+                        ).map((option) => {
+                          const active = notifyPref === option.value;
+                          return (
+                            <button
+                              key={option.value}
+                              type="button"
+                              disabled={notifySaving}
+                              onClick={() => void handleSaveNotifyPref(option.value)}
+                              className={`rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+                                active
+                                  ? 'border-[#E25303] bg-[#FFF3EC] text-slate-950 dark:border-[#F09A5A] dark:bg-[#2E1406] dark:text-white'
+                                  : 'border-slate-900/12 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:bg-[#141416] dark:text-[#D2CCC6] dark:hover:bg-[#202024]'
+                              }`}
+                            >
+                              <p className="text-xs font-bold">{option.title}</p>
+                              <p className="mt-0.5 text-[11px] opacity-80">{option.desc}</p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {notifyFeedback && (
+                        <p
+                          className={`text-xs ${
+                            notifyFeedback.ok
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : 'text-red-600 dark:text-red-400'
+                          }`}
+                        >
+                          {notifyFeedback.text}
+                        </p>
+                      )}
+                    </div>
+                  </section>
+                )}
+
+                {/* 3. Email & Login */}
+                {(settingsCategory === 'all' || settingsCategory === 'email_login') && (
+                  <section
+                    aria-labelledby="settings-cat-email-login"
+                    className="space-y-5 rounded-2xl border border-slate-900/10 bg-white/95 p-5 sm:p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90"
+                  >
+                    <header className="flex items-start gap-3 border-b border-slate-900/[0.08] pb-4 dark:border-white/[0.08]">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E25303]/12 text-[#E25303] dark:bg-[#E25303]/20 dark:text-[#F09A5A]">
+                        <Mail className="h-4 w-4" aria-hidden="true" />
+                      </div>
+                      <div>
+                        <h3
+                          id="settings-cat-email-login"
+                          className="font-display text-base font-bold text-slate-950 dark:text-white"
+                        >
+                          Email &amp; Login
+                        </h3>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
+                          Update your email address and password credentials.
+                        </p>
+                      </div>
+                    </header>
+
+                    <form onSubmit={(e) => void handleEmailChangeSubmit(e)} className="space-y-3">
+                      <p className="flex items-center gap-1.5 text-xs font-bold text-slate-950 dark:text-white">
+                        <Mail className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+                        <span>Change Account Email</span>
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                        Current email:{' '}
+                        <span className="font-semibold text-slate-800 dark:text-white">
+                          {account.email ?? 'None attached'}
+                        </span>
+                        {account.email && (
+                          <span className="ml-1.5 opacity-80">
+                            ({account.emailVerified ? 'verified' : 'unverified'})
+                          </span>
+                        )}
+                        . Changing your email resets verification and sends a link to the new address.
+                      </p>
+                      <input
+                        type="email"
+                        required
+                        value={newEmailInput}
+                        onChange={(e) => setNewEmailInput(e.target.value)}
+                        placeholder="New email address"
+                        className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                      />
+                      {hasEmailAuth && (
+                        <input
+                          type="password"
+                          required
+                          value={emailCurPasswordInput}
+                          onChange={(e) => setEmailCurPasswordInput(e.target.value)}
+                          placeholder="Current password to confirm"
+                          className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                        />
+                      )}
+                      <button
+                        type="submit"
+                        disabled={emailBusy || !newEmailInput.trim()}
+                        className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-50 dark:bg-white dark:text-black"
+                      >
+                        {emailBusy ? 'Updating Email...' : 'Update Email'}
+                      </button>
+                      {emailFeedback && (
+                        <p
+                          className={`text-xs ${
+                            emailFeedback.ok
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : 'text-red-600 dark:text-red-400'
+                          }`}
+                        >
+                          {emailFeedback.text}
+                        </p>
+                      )}
+                    </form>
+
+                    <form
+                      onSubmit={(e) => void handlePasswordChangeSubmit(e)}
+                      className="space-y-3 border-t border-slate-900/[0.08] pt-5 dark:border-white/[0.08]"
+                    >
+                      <p className="flex items-center gap-1.5 text-xs font-bold text-slate-950 dark:text-white">
+                        <Lock className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+                        <span>{hasEmailAuth ? 'Change Account Password' : 'Add Email & Password Login'}</span>
+                      </p>
+
+                      {!hasEmailAuth && (
+                        <input
+                          type="email"
+                          required
+                          value={linkEmailInput}
+                          onChange={(e) => setLinkEmailInput(e.target.value)}
+                          placeholder="Email address to attach"
+                          className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                        />
+                      )}
+                      {hasEmailAuth && (
+                        <input
+                          type="password"
+                          required
+                          value={curPasswordInput}
+                          onChange={(e) => setCurPasswordInput(e.target.value)}
+                          placeholder="Current password"
+                          className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                        />
+                      )}
+                      <div>
+                        <input
+                          type="password"
+                          required
+                          value={newPasswordInput}
+                          onChange={(e) => setNewPasswordInput(e.target.value)}
+                          placeholder="New password (8+ chars + special character)"
+                          className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                        />
+                        <PasswordPolicyChecklist password={newPasswordInput} />
+                      </div>
+                      <button
+                        type="submit"
+                        className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-white dark:text-black"
+                      >
+                        {hasEmailAuth ? 'Update Password' : 'Save Email & Password'}
+                      </button>
+                      {passwordFeedback && (
+                        <p
+                          className={`text-xs ${
+                            passwordFeedback.ok
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : 'text-red-600 dark:text-red-400'
+                          }`}
+                        >
+                          {passwordFeedback.text}
+                        </p>
+                      )}
+                    </form>
+                  </section>
+                )}
+
+                {/* 4. Security & Sessions */}
+                {(settingsCategory === 'all' || settingsCategory === 'security') && (
+                  <section
+                    aria-labelledby="settings-cat-security"
+                    className="space-y-4 rounded-2xl border border-slate-900/10 bg-white/95 p-5 sm:p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90"
+                  >
+                    <header className="flex items-start gap-3 border-b border-slate-900/[0.08] pb-4 dark:border-white/[0.08]">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E25303]/12 text-[#E25303] dark:bg-[#E25303]/20 dark:text-[#F09A5A]">
+                        <Shield className="h-4 w-4" aria-hidden="true" />
+                      </div>
+                      <div>
+                        <h3
+                          id="settings-cat-security"
+                          className="font-display text-base font-bold text-slate-950 dark:text-white"
+                        >
+                          Security &amp; Sessions
+                        </h3>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
+                          Review your sign-in providers and manage active sessions across devices.
+                        </p>
+                      </div>
+                    </header>
+
+                    <div className="text-xs text-slate-600 dark:text-[#A5A09B]">
+                      <p className="font-bold text-slate-950 dark:text-white">
+                        Active Sign-In Methods
+                      </p>
+                      <ul className="mt-2.5 divide-y divide-slate-900/[0.06] rounded-xl border border-slate-900/[0.08] bg-slate-50/70 dark:divide-white/[0.08] dark:border-white/[0.08] dark:bg-[#141416]">
+                        {account.authProviders.map((p) => (
+                          <li
+                            key={p.provider}
+                            className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-semibold text-slate-900 capitalize dark:text-white">
+                                {p.provider}
+                              </span>
+                              <span className="ml-2 truncate text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                                {p.providerSubjectLabel}
+                              </span>
+                            </div>
+                            <span
+                              className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                p.verified
+                                  ? 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                  : 'bg-amber-500/12 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300'
+                              }`}
+                            >
+                              {p.verified ? 'Verified' : 'Unverified'}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void signOutOtherSessions().then((res) =>
+                              setSecurityFeedback({
+                                ok: res.ok,
+                                text: res.ok
+                                  ? (res.message ?? 'Other sessions revoked.')
+                                  : (res.error ?? 'Failed to revoke sessions.'),
+                              }),
+                            )
+                          }
+                          className="rounded-xl border border-slate-900/12 bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-200 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
+                        >
+                          Sign Out All Other Sessions
+                        </button>
+
+                        {isStaff && (
+                          <button
+                            type="button"
+                            onClick={() => window.location.assign(getPanelAbsoluteUrl('/'))}
+                            className="rounded-xl border border-slate-900/12 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
+                          >
+                            Open Panel
+                          </button>
+                        )}
+                      </div>
+
+                      {securityFeedback && (
+                        <p
+                          className={`mt-2 text-xs ${
+                            securityFeedback.ok
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : 'text-red-600 dark:text-red-400'
+                          }`}
+                        >
+                          {securityFeedback.text}
+                        </p>
+                      )}
+                    </div>
+                  </section>
+                )}
+
+                {/* 5. Danger Zone */}
+                {(settingsCategory === 'all' || settingsCategory === 'danger') && (
+                  <section
+                    aria-labelledby="settings-cat-danger"
+                    className="rounded-2xl border border-red-500/25 bg-red-50/75 p-5 sm:p-6 dark:border-red-500/30 dark:bg-red-950/25"
+                  >
+                    <header className="flex items-start gap-3 border-b border-red-500/20 pb-4 dark:border-red-500/20">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-500/15 text-red-700 dark:bg-red-500/20 dark:text-red-300">
+                        <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                      </div>
+                      <div>
+                        <h3
+                          id="settings-cat-danger"
+                          className="font-display text-base font-bold text-red-800 dark:text-red-200"
+                        >
+                          Danger Zone
+                        </h3>
+                        <p className="mt-0.5 text-xs text-red-900/75 dark:text-red-200/75">
+                          Irreversible account actions. Proceed with caution.
+                        </p>
+                      </div>
+                    </header>
+
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-bold text-red-700 dark:text-red-300">
+                          Delete Maple Account
+                        </p>
+                        <p className="mt-1 text-[11px] leading-relaxed text-red-900/80 dark:text-red-200/80">
+                          Permanently removes your Maple Account, active sessions, linked Discord and
+                          Minecraft identities, and Maple Shards balance. This cannot be undone.
+                        </p>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => window.location.assign(getPanelAbsoluteUrl('/'))}
-                        className="rounded-xl border border-slate-900/12 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
+                        onClick={() => {
+                          setDeleteConfirmInput('');
+                          setDeleteCurPasswordInput('');
+                          setDeleteError(null);
+                          setDeleteModalOpen(true);
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-400"
                       >
-                        Open Panel
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Delete Account</span>
                       </button>
-                    )}
-                  </div>
-
-                  {securityFeedback && (
-                    <p
-                      className={`mt-2 text-xs ${
-                        securityFeedback.ok
-                          ? 'text-emerald-700 dark:text-emerald-300'
-                          : 'text-red-600 dark:text-red-400'
-                      }`}
-                    >
-                      {securityFeedback.text}
-                    </p>
-                  )}
-                </div>
-
-                <div className="rounded-xl border border-red-500/25 bg-red-50/75 p-4 dark:border-red-500/30 dark:bg-red-950/30">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="flex items-center gap-1.5 text-xs font-bold text-red-700 dark:text-red-300">
-                        <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Delete Maple Account</span>
-                      </p>
-                      <p className="mt-1 text-[11px] leading-relaxed text-red-900/80 dark:text-red-200/80">
-                        Permanently removes your Maple Account, active sessions, linked Discord and
-                        Minecraft identities, and Maple Shards balance. This cannot be undone.
-                      </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDeleteConfirmInput('');
-                        setDeleteCurPasswordInput('');
-                        setDeleteError(null);
-                        setDeleteModalOpen(true);
-                      }}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Delete Account</span>
-                    </button>
-                  </div>
-                </div>
+                  </section>
+                )}
               </div>
             )}
           </div>
