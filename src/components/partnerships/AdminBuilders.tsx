@@ -1,14 +1,19 @@
 import {
   ArrowDown,
   ArrowUp,
+  Columns2,
   Eye,
   EyeOff,
+  FileText,
   History,
   Plus,
+  RotateCcw,
   Save,
+  ShieldCheck,
+  SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
-import {useState} from 'react';
+import {useMemo, useState} from 'react';
 import {
   DEFAULT_MAPLE_FIRST_TERMS,
   PARTNERSHIP_ORG_SIZES,
@@ -21,6 +26,13 @@ import {
 } from '../../../shared/partnerships';
 import {formatShortDate} from '../../lib/partnershipsApi';
 import {DynamicFormRenderer} from './DynamicFormRenderer';
+import {
+  mpBtnPrimary,
+  mpBtnSecondary,
+  mpInputClass,
+  mpSelectClass,
+  mpSurface,
+} from './PartnershipsShell';
 import {ProposalDocumentView} from './ProposalDocumentView';
 
 const FIELD_TYPES: ReadonlyArray<{value: PartnershipFormFieldType; label: string}> = [
@@ -32,7 +44,7 @@ const FIELD_TYPES: ReadonlyArray<{value: PartnershipFormFieldType; label: string
   {value: 'multi_select', label: 'Multi-Select'},
   {value: 'date', label: 'Date'},
   {value: 'file_upload', label: 'File Upload'},
-  {value: 'confirmation', label: 'Confirmation Checkbox'},
+  {value: 'confirmation', label: 'Confirmation'},
 ];
 
 const SECTION_CATEGORIES: ReadonlyArray<{
@@ -59,8 +71,61 @@ const SECTION_CATEGORIES: ReadonlyArray<{
   {value: 'custom', label: 'Custom Section'},
 ];
 
-const inputClass =
-  'w-full rounded-xl border border-slate-900/14 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:outline-none focus:ring-2 focus:ring-[#E25303]/20 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1] dark:placeholder:text-[#6E6864] dark:focus:border-[#E47735]';
+const REUSABLE_CLAUSE_BLOCKS: ReadonlyArray<{
+  label: string;
+  category: PartnershipProposalSection['category'];
+  title: string;
+  body: string;
+}> = [
+  {
+    label: 'Maple Offers',
+    category: 'maple_offers',
+    title: 'What Maple Offers',
+    body: '• Direct coordination channel with an assigned Maple representative.\n• Scoped ecosystem consideration explicitly itemized in this schedule.\n• Approved brand and communication assets following review.',
+  },
+  {
+    label: 'Partner Expectations',
+    category: 'maple_expects',
+    title: 'What Maple Expects in Return',
+    body: '• Accurate representation of Maple using approved guidelines only.\n• Timely delivery of agreed milestones inside the Partner Workspace.\n• Honest communication regarding technical or operational issues.',
+  },
+  {
+    label: 'Deliverables',
+    category: 'deliverables',
+    title: 'Deliverables & Milestones',
+    body: 'Specific milestones, review checkpoints, and completion criteria are confirmed in writing prior to activation. No benefit is implied unless explicitly enumerated here.',
+  },
+  {
+    label: 'Technical Scope',
+    category: 'technical',
+    title: 'Technical Collaboration Scope',
+    body: 'Any interoperability, API usage, or staging validation must be documented with explicit security boundaries, data minimization rules, and testing ownership before work begins.',
+  },
+  {
+    label: 'Commercial Terms',
+    category: 'commercial',
+    title: 'Commercial & Resource Terms',
+    body: 'Commercial consideration, billing schedules, and resource commitments are negotiated individually and attached to the executed agreement schedule.',
+  },
+  {
+    label: 'Confidentiality',
+    category: 'confidentiality',
+    title: 'Confidentiality & Data Protection',
+    body: 'Non-public information exchanged during review or active collaboration is restricted strictly to authorized representatives and protected against unauthorized disclosure.',
+  },
+  {
+    label: 'Brand & IP Rights',
+    category: 'intellectual_property',
+    title: 'Intellectual Property & Brand Usage',
+    body: 'Each party retains full ownership of its pre-existing intellectual property. Maple trademarks and assets require explicit prior written authorization before publication.',
+  },
+  {
+    label: 'Termination',
+    category: 'termination',
+    title: 'Term, Suspension & Termination',
+    body: 'Either party may suspend or terminate this collaboration in accordance with the executed agreement notice period. Maple retains authority to pause brand usage immediately upon breach.',
+  },
+];
 
 export interface FormTemplateDraft {
   id?: string;
@@ -80,6 +145,9 @@ interface FormTemplateEditorProps {
   onCancel: () => void;
 }
 
+/* =========================================================================
+   FORM TEMPLATE BUILDER (Split-Pane Outline + Structured Inspector)
+   ========================================================================= */
 export function FormTemplateEditor({
   initial,
   orgTypes,
@@ -95,7 +163,8 @@ export function FormTemplateEditor({
   const [fields, setFields] = useState<PartnershipFormField[]>(
     [...initial.fields].sort((a, b) => a.sortOrder - b.sortOrder),
   );
-  const [previewMode, setPreviewMode] = useState(false);
+  const [activeFieldIdx, setActiveFieldIdx] = useState(0);
+  const [mode, setMode] = useState<'build' | 'settings' | 'preview'>('build');
   const [previewOrgType, setPreviewOrgType] = useState(
     initial.orgTypes[0] ?? orgTypes[0]?.slug ?? 'minecraft_server',
   );
@@ -103,6 +172,9 @@ export function FormTemplateEditor({
     initial.orgSizes[0] ?? 'medium',
   );
   const [previewValues, setPreviewValues] = useState<Record<string, unknown>>({});
+
+  const safeIdx = Math.min(Math.max(activeFieldIdx, 0), Math.max(fields.length - 1, 0));
+  const activeField = fields[safeIdx] ?? null;
 
   const toggleOrgType = (slug: string) => {
     setSelectedOrgTypes((prev) =>
@@ -116,34 +188,37 @@ export function FormTemplateEditor({
     );
   };
 
-  const addField = () => {
+  const addField = (type: PartnershipFormFieldType = 'text') => {
     const idx = fields.length + 1;
-    setFields((prev) => [
-      ...prev,
-      {
-        id: `fld_${Date.now()}_${idx}`,
-        key: `custom_field_${idx}`,
-        label: `New Question ${idx}`,
-        type: 'text',
-        required: false,
-        placeholder: '',
-        helpText: '',
-        options: [],
-        sortOrder: idx * 10,
-      },
-    ]);
+    const typeLabel = FIELD_TYPES.find((ft) => ft.value === type)?.label ?? 'Field';
+    const nextField: PartnershipFormField = {
+      id: `fld_${Date.now()}_${idx}`,
+      key: `${type}_${idx}`,
+      label: `New ${typeLabel}`,
+      type,
+      required: false,
+      placeholder: '',
+      helpText: '',
+      options:
+        type === 'dropdown' || type === 'multi_select' || type === 'number_range'
+          ? ['Option 1', 'Option 2']
+          : [],
+      sortOrder: idx * 10,
+    };
+    setFields((prev) => [...prev, nextField]);
+    setActiveFieldIdx(fields.length);
+    setMode('build');
   };
 
   const updateField = (index: number, patch: Partial<PartnershipFormField>) => {
-    setFields((prev) =>
-      prev.map((f, i) => (i === index ? {...f, ...patch} : f)),
-    );
+    setFields((prev) => prev.map((f, i) => (i === index ? {...f, ...patch} : f)));
   };
 
   const removeField = (index: number) => {
     setFields((prev) =>
       prev.filter((_, i) => i !== index).map((f, i) => ({...f, sortOrder: (i + 1) * 10})),
     );
+    setActiveFieldIdx((prev) => Math.max(0, prev >= index ? prev - 1 : prev));
   };
 
   const moveField = (index: number, delta: -1 | 1) => {
@@ -156,6 +231,7 @@ export function FormTemplateEditor({
       copy[next] = tmp;
       return copy.map((f, i) => ({...f, sortOrder: (i + 1) * 10}));
     });
+    setActiveFieldIdx(next);
   };
 
   const handleSave = async () => {
@@ -170,364 +246,554 @@ export function FormTemplateEditor({
     });
   };
 
+  const otherFields = useMemo(
+    () => fields.filter((_, i) => i !== safeIdx),
+    [fields, safeIdx],
+  );
+
+  const selectedConditionField = activeField?.condition?.fieldKey
+    ? otherFields.find((f) => f.key === activeField.condition?.fieldKey)
+    : undefined;
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/10 pb-4 dark:border-[#302A27]">
-        <div>
-          <h2 className="font-display text-lg font-bold text-slate-950 dark:text-[#F5F3F1]">
-            {initial.id ? 'Edit Form Template' : 'New Form Template'}
+    <div className="space-y-5">
+      {/* Builder Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/[0.08] pb-4 dark:border-white/[0.08]">
+        <div className="min-w-0">
+          <div className="font-mono text-[11px] uppercase tracking-[0.08em] text-[#C74602] dark:text-[#F09A5A]">
+            Form Studio
+          </div>
+          <h2 className="mt-0.5 truncate font-display text-xl font-bold text-slate-950 dark:text-[#F5F3F1]">
+            {name || (initial.id ? 'Edit Form Template' : 'New Form Template')}
           </h2>
-          <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
-            Configure dynamic fields, conditional rules, and target organization profiles.
-          </p>
         </div>
+
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setPreviewMode((v) => !v)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1] dark:hover:bg-[#232329]"
-          >
-            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{previewMode ? 'Back to Builder' : 'Preview Form'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={onCancel}
-            className="inline-flex h-9 items-center rounded-xl border border-slate-900/12 bg-transparent px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-[#302A27] dark:text-[#C8C2BC] dark:hover:bg-white/[0.06]"
-          >
-            Cancel
+          <div className="inline-flex rounded-[10px] border border-slate-900/[0.10] bg-white p-0.5 dark:border-white/[0.10] dark:bg-[#141418]">
+            {(
+              [
+                {id: 'build', label: 'Fields', icon: <FileText className="h-3.5 w-3.5" />},
+                {id: 'settings', label: 'Targeting', icon: <SlidersHorizontal className="h-3.5 w-3.5" />},
+                {id: 'preview', label: 'Preview', icon: <Eye className="h-3.5 w-3.5" />},
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setMode(item.id)}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  mode === item.id
+                    ? 'bg-[#E25303] text-white'
+                    : 'text-slate-600 hover:text-slate-950 dark:text-[#A5A09B] dark:hover:text-white'
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={onCancel} className={mpBtnSecondary}>
+            Close
           </button>
           <button
             type="button"
             disabled={saving || !name.trim() || fields.length === 0}
             onClick={() => void handleSave()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#E25303] px-4 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-50"
+            className={mpBtnPrimary}
           >
-            <Save className="h-3.5 w-3.5" aria-hidden="true" />
+            <Save className="h-4 w-4" aria-hidden="true" />
             <span>{saving ? 'Saving…' : 'Save Template'}</span>
           </button>
         </div>
       </div>
 
-      {previewMode ? (
-        <div className="rounded-2xl border border-slate-900/10 bg-white p-6 dark:border-[#302A27] dark:bg-[#141418]">
-          <div className="mb-5 flex flex-wrap items-center gap-3 border-b border-slate-900/8 pb-4 dark:border-[#302A27]">
-            <span className="text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
-              Preview context:
+      {/* Preview Mode */}
+      {mode === 'preview' && (
+        <div className={`${mpSurface} overflow-hidden`}>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/[0.08] bg-[#FAF8F5] px-6 py-3.5 dark:border-white/[0.08] dark:bg-[#101013]">
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 dark:text-[#8E8883]">
+              Interactive Context Preview
             </span>
-            <select
-              value={previewOrgType}
-              onChange={(e) => setPreviewOrgType(e.target.value)}
-              className="rounded-lg border border-slate-900/14 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1]"
-            >
-              {orgTypes.map((ot) => (
-                <option key={ot.slug} value={ot.slug}>
-                  {ot.name}
-                </option>
-              ))}
-            </select>
-            <select
-              value={previewOrgSize}
-              onChange={(e) => setPreviewOrgSize(e.target.value as PartnershipOrgSize)}
-              className="rounded-lg border border-slate-900/14 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1]"
-            >
-              {PARTNERSHIP_ORG_SIZES.map((sz) => (
-                <option key={sz.id} value={sz.id}>
-                  {sz.label}
-                </option>
-              ))}
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={previewOrgType}
+                onChange={(e) => setPreviewOrgType(e.target.value)}
+                className="rounded-[8px] border border-slate-900/[0.12] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-white/[0.12] dark:bg-[#19191D] dark:text-[#F5F3F1]"
+              >
+                {orgTypes.map((ot) => (
+                  <option key={ot.slug} value={ot.slug}>
+                    {ot.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={previewOrgSize}
+                onChange={(e) => setPreviewOrgSize(e.target.value as PartnershipOrgSize)}
+                className="rounded-[8px] border border-slate-900/[0.12] bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-white/[0.12] dark:bg-[#19191D] dark:text-[#F5F3F1]"
+              >
+                {PARTNERSHIP_ORG_SIZES.map((sz) => (
+                  <option key={sz.id} value={sz.id}>
+                    {sz.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-          <DynamicFormRenderer
-            fields={fields}
-            orgTypeSlug={previewOrgType}
-            orgSize={previewOrgSize}
-            values={previewValues}
-            onChange={(key, value) => setPreviewValues((prev) => ({...prev, [key]: value}))}
-          />
+          <div className="mx-auto max-w-[740px] p-6 sm:p-8">
+            <DynamicFormRenderer
+              fields={fields}
+              orgTypeSlug={previewOrgType}
+              orgSize={previewOrgSize}
+              values={previewValues}
+              onChange={(key, value) => setPreviewValues((prev) => ({...prev, [key]: value}))}
+            />
+          </div>
         </div>
-      ) : (
-        <div className="space-y-6">
-          <div className="grid gap-4 rounded-2xl border border-slate-900/10 bg-white p-5 sm:grid-cols-2 dark:border-[#302A27] dark:bg-[#141418]">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-[#C8C2BC]">
-                Template Name
-              </label>
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Technology Organization Intake"
-                className={inputClass}
-              />
+      )}
+
+      {/* Template Settings & Targeting Mode */}
+      {mode === 'settings' && (
+        <div className={`${mpSurface} grid gap-6 p-6 sm:grid-cols-2 sm:p-8`}>
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-800 dark:text-[#D5CFC9]">
+              Template Name
+            </label>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Technology Organization Intake"
+              className={mpInputClass}
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-800 dark:text-[#D5CFC9]">
+              Description
+            </label>
+            <input
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Internal summary of when to use this template"
+              className={mpInputClass}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <div className="mb-2 text-xs font-semibold text-slate-800 dark:text-[#D5CFC9]">
+              Default Organization Types
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-[#C8C2BC]">
-                Description
-              </label>
-              <input
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Short internal description"
-                className={inputClass}
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <div className="mb-1.5 text-xs font-medium text-slate-700 dark:text-[#C8C2BC]">
-                Default Organization Types
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {orgTypes.map((ot) => {
-                  const active = selectedOrgTypes.includes(ot.slug);
-                  return (
-                    <button
-                      key={ot.slug}
-                      type="button"
-                      onClick={() => toggleOrgType(ot.slug)}
-                      className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
-                        active
-                          ? 'border-[#E25303] bg-[#E25303]/10 text-[#C74602] dark:border-[#E47735] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]'
-                          : 'border-slate-900/12 text-slate-600 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#A5A09B] dark:hover:bg-white/[0.04]'
-                      }`}
-                    >
-                      {ot.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <div>
-              <div className="mb-1.5 text-xs font-medium text-slate-700 dark:text-[#C8C2BC]">
-                Applicable Sizes
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {PARTNERSHIP_ORG_SIZES.map((sz) => {
-                  const active = selectedOrgSizes.includes(sz.id);
-                  return (
-                    <button
-                      key={sz.id}
-                      type="button"
-                      onClick={() => toggleOrgSize(sz.id)}
-                      className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
-                        active
-                          ? 'border-[#E25303] bg-[#E25303]/10 text-[#C74602] dark:border-[#E47735] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]'
-                          : 'border-slate-900/12 text-slate-600 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#A5A09B] dark:hover:bg-white/[0.04]'
-                      }`}
-                    >
-                      {sz.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <div className="flex items-end">
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-[#C8C2BC]">
-                <input
-                  type="checkbox"
-                  checked={isActive}
-                  onChange={(e) => setIsActive(e.target.checked)}
-                  className="h-4 w-4 accent-[#E25303]"
-                />
-                <span>Template active for new invitations</span>
-              </label>
+            <div className="flex flex-wrap gap-2">
+              {orgTypes.map((ot) => {
+                const active = selectedOrgTypes.includes(ot.slug);
+                return (
+                  <button
+                    key={ot.slug}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleOrgType(ot.slug)}
+                    className={`rounded-[9px] border px-3 py-1.5 text-xs font-medium transition-colors ${
+                      active
+                        ? 'border-[#E25303] bg-[#E25303]/[0.08] text-[#B83E00] dark:border-[#E47735] dark:bg-[#C65A24]/[0.18] dark:text-[#F5A870]'
+                        : 'border-slate-900/[0.11] text-slate-600 hover:bg-slate-50 dark:border-white/[0.10] dark:text-[#A5A09B] dark:hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    {ot.name}
+                  </button>
+                );
+              })}
             </div>
           </div>
+          <div>
+            <div className="mb-2 text-xs font-semibold text-slate-800 dark:text-[#D5CFC9]">
+              Applicable Sizes
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {PARTNERSHIP_ORG_SIZES.map((sz) => {
+                const active = selectedOrgSizes.includes(sz.id);
+                return (
+                  <button
+                    key={sz.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleOrgSize(sz.id)}
+                    className={`rounded-[9px] border px-3 py-1.5 text-xs font-medium transition-colors ${
+                      active
+                        ? 'border-[#E25303] bg-[#E25303]/[0.08] text-[#B83E00] dark:border-[#E47735] dark:bg-[#C65A24]/[0.18] dark:text-[#F5A870]'
+                        : 'border-slate-900/[0.11] text-slate-600 hover:bg-slate-50 dark:border-white/[0.10] dark:text-[#A5A09B] dark:hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    {sz.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="flex items-end">
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-800 dark:text-[#D5CFC9]">
+              <input
+                type="checkbox"
+                checked={isActive}
+                onChange={(e) => setIsActive(e.target.checked)}
+                className="h-4 w-4 accent-[#E25303]"
+              />
+              <span>Template active for new invitations</span>
+            </label>
+          </div>
+        </div>
+      )}
 
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-[#F5F3F1]">
-                Form Questions ({fields.length})
-              </h3>
+      {/* Split-Pane Field Studio */}
+      {mode === 'build' && (
+        <div className="grid gap-5 lg:grid-cols-[290px_minmax(0,1fr)] lg:items-start">
+          {/* Left Outline & Quick Adder */}
+          <aside className={`${mpSurface} overflow-hidden`}>
+            <div className="flex items-center justify-between border-b border-slate-900/[0.08] bg-[#FAF8F5] px-4 py-3 dark:border-white/[0.08] dark:bg-[#101013]">
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 dark:text-[#8E8883]">
+                Questions ({fields.length})
+              </span>
               <button
                 type="button"
-                onClick={addField}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1]"
+                onClick={() => addField('text')}
+                className="inline-flex h-7 items-center gap-1 rounded-[7px] bg-[#E25303] px-2.5 text-[11px] font-semibold text-white hover:bg-[#C74602]"
               >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Add Field</span>
+                <Plus className="h-3 w-3" aria-hidden="true" />
+                <span>Add</span>
               </button>
             </div>
 
-            {fields.map((field, idx) => (
-              <div
-                key={field.id}
-                className="rounded-2xl border border-slate-900/10 bg-white p-4 dark:border-[#302A27] dark:bg-[#141418]"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
-                  <span className="font-mono text-xs text-slate-500 tabular-nums dark:text-[#A5A09B]">
-                    #{String(idx + 1).padStart(2, '0')} · {field.key}
-                  </span>
-                  <div className="flex items-center gap-1">
+            <ul className="max-h-[420px] divide-y divide-slate-900/[0.06] overflow-y-auto dark:divide-white/[0.06]">
+              {fields.map((f, idx) => {
+                const selected = idx === safeIdx;
+                return (
+                  <li key={f.id}>
                     <button
                       type="button"
-                      onClick={() => moveField(idx, -1)}
-                      disabled={idx === 0}
-                      aria-label="Move field up"
-                      className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-white/[0.06]"
+                      onClick={() => setActiveFieldIdx(idx)}
+                      className={`flex w-full items-start justify-between gap-2 px-4 py-3 text-left transition-colors ${
+                        selected
+                          ? 'bg-[#E25303]/[0.07] dark:bg-[#C65A24]/[0.14]'
+                          : 'hover:bg-slate-900/[0.025] dark:hover:bg-white/[0.03]'
+                      }`}
                     >
-                      <ArrowUp className="h-3.5 w-3.5" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono text-[10px] text-slate-400 tabular-nums dark:text-[#6E6864]">
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <span
+                            className={`truncate text-xs font-semibold ${
+                              selected
+                                ? 'text-[#B83E00] dark:text-[#F5A870]'
+                                : 'text-slate-900 dark:text-[#E5E0DB]'
+                            }`}
+                          >
+                            {f.label || 'Untitled question'}
+                          </span>
+                          {f.required && (
+                            <span className="text-[10px] text-[#E25303]" aria-label="Required">
+                              *
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 font-mono text-[10px] text-slate-400 dark:text-[#78726E]">
+                          {FIELD_TYPES.find((ft) => ft.value === f.type)?.label ?? f.type}
+                          {f.condition?.orgSizes?.length || f.condition?.fieldKey ? ' · Conditional' : ''}
+                        </div>
+                      </div>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => moveField(idx, 1)}
-                      disabled={idx === fields.length - 1}
-                      aria-label="Move field down"
-                      className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-white/[0.06]"
-                    >
-                      <ArrowDown className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => removeField(idx)}
-                      aria-label="Delete field"
-                      className="rounded-lg p-1.5 text-red-600 hover:bg-red-500/10 dark:text-red-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="border-t border-slate-900/[0.08] bg-[#FAF8F5] p-3.5 dark:border-white/[0.08] dark:bg-[#101013]">
+              <div className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-[#6E6864]">
+                Insert Field Type
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {FIELD_TYPES.map((ft) => (
+                  <button
+                    key={ft.value}
+                    type="button"
+                    onClick={() => addField(ft.value)}
+                    className="rounded-[7px] border border-slate-900/[0.10] bg-white px-2 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:border-[#E25303]/40 hover:text-[#B83E00] dark:border-white/[0.10] dark:bg-[#18181C] dark:text-[#C8C2BC] dark:hover:border-[#E47735]/40 dark:hover:text-[#F5A870]"
+                  >
+                    + {ft.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </aside>
+
+          {/* Right Focused Inspector */}
+          {activeField ? (
+            <section className={`${mpSurface} p-6`}>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-900/[0.08] pb-4 dark:border-white/[0.08]">
+                <div className="font-mono text-xs text-slate-500 tabular-nums dark:text-[#8E8883]">
+                  Question {String(safeIdx + 1).padStart(2, '0')} · {activeField.key}
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => moveField(safeIdx, -1)}
+                    disabled={safeIdx === 0}
+                    aria-label="Move field up"
+                    className="rounded-[8px] p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-white/[0.06]"
+                  >
+                    <ArrowUp className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveField(safeIdx, 1)}
+                    disabled={safeIdx === fields.length - 1}
+                    aria-label="Move field down"
+                    className="rounded-[8px] p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-white/[0.06]"
+                  >
+                    <ArrowDown className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeField(safeIdx)}
+                    aria-label="Delete field"
+                    className="rounded-[8px] p-1.5 text-red-600 hover:bg-red-500/10 dark:text-red-400"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-800 dark:text-[#D5CFC9]">
+                    Question Label
+                  </label>
+                  <input
+                    value={activeField.label}
+                    onChange={(e) => updateField(safeIdx, {label: e.target.value})}
+                    className={mpInputClass}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-800 dark:text-[#D5CFC9]">
+                    Field Key
+                  </label>
+                  <input
+                    value={activeField.key}
+                    onChange={(e) =>
+                      updateField(safeIdx, {
+                        key: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'),
+                      })
+                    }
+                    className={`${mpInputClass} font-mono`}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-800 dark:text-[#D5CFC9]">
+                    Field Type
+                  </label>
+                  <select
+                    value={activeField.type}
+                    onChange={(e) =>
+                      updateField(safeIdx, {type: e.target.value as PartnershipFormFieldType})
+                    }
+                    className={mpSelectClass}
+                  >
+                    {FIELD_TYPES.map((ft) => (
+                      <option key={ft.value} value={ft.value}>
+                        {ft.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-800 dark:text-[#D5CFC9]">
+                    Placeholder (Optional)
+                  </label>
+                  <input
+                    value={activeField.placeholder ?? ''}
+                    onChange={(e) => updateField(safeIdx, {placeholder: e.target.value})}
+                    className={mpInputClass}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-800 dark:text-[#D5CFC9]">
+                    Helper Text (Optional)
+                  </label>
+                  <input
+                    value={activeField.helpText ?? ''}
+                    onChange={(e) => updateField(safeIdx, {helpText: e.target.value})}
+                    className={mpInputClass}
+                  />
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-4">
+                {(activeField.type === 'dropdown' ||
+                  activeField.type === 'multi_select' ||
+                  activeField.type === 'number_range') && (
                   <div className="sm:col-span-2">
-                    <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
-                      Label
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-800 dark:text-[#D5CFC9]">
+                      Options (comma-separated)
                     </label>
                     <input
-                      value={field.label}
-                      onChange={(e) => updateField(idx, {label: e.target.value})}
-                      className={inputClass}
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
-                      Field Key
-                    </label>
-                    <input
-                      value={field.key}
+                      value={(activeField.options ?? []).join(', ')}
                       onChange={(e) =>
-                        updateField(idx, {
-                          key: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'),
+                        updateField(safeIdx, {
+                          options: e.target.value
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean),
                         })
                       }
-                      className={`${inputClass} font-mono`}
+                      placeholder="Option A, Option B, Option C"
+                      className={mpInputClass}
                     />
                   </div>
+                )}
+
+                <div className="sm:col-span-2">
+                  <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-800 dark:text-[#D5CFC9]">
+                    <input
+                      type="checkbox"
+                      checked={activeField.required}
+                      onChange={(e) => updateField(safeIdx, {required: e.target.checked})}
+                      className="h-4 w-4 accent-[#E25303]"
+                    />
+                    <span>Required question before final submission</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Structured Conditional Visibility */}
+              <div className="mt-6 border-t border-slate-900/[0.08] pt-5 dark:border-white/[0.08]">
+                <h3 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                  Conditional Visibility Rules
+                </h3>
+                <p className="mt-1 text-xs text-slate-500 dark:text-[#8E8883]">
+                  Leave unselected to display this question for all organization sizes and answers.
+                </p>
+
+                <div className="mt-4 space-y-4">
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
-                      Type
-                    </label>
-                    <select
-                      value={field.type}
-                      onChange={(e) =>
-                        updateField(idx, {type: e.target.value as PartnershipFormFieldType})
-                      }
-                      className={inputClass}
-                    >
-                      {FIELD_TYPES.map((ft) => (
-                        <option key={ft.value} value={ft.value}>
-                          {ft.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {(field.type === 'dropdown' ||
-                    field.type === 'multi_select' ||
-                    field.type === 'number_range') && (
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
-                        Options (comma-separated)
-                      </label>
-                      <input
-                        value={(field.options ?? []).join(', ')}
-                        onChange={(e) =>
-                          updateField(idx, {
-                            options: e.target.value
-                              .split(',')
-                              .map((s) => s.trim())
-                              .filter(Boolean),
-                          })
-                        }
-                        placeholder="Option A, Option B, Option C"
-                        className={inputClass}
-                      />
+                    <div className="mb-2 text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
+                      Restrict to Organization Sizes
                     </div>
-                  )}
-
-                  <div className="sm:col-span-2">
-                    <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
-                      Conditional Sizes (optional, comma-separated: small, medium, large, enterprise)
-                    </label>
-                    <input
-                      value={(field.condition?.orgSizes ?? []).join(', ')}
-                      onChange={(e) => {
-                        const sizes = e.target.value
-                          .split(',')
-                          .map((s) => s.trim())
-                          .filter((s): s is PartnershipOrgSize =>
-                            ['individual', 'small', 'medium', 'large', 'enterprise'].includes(s),
-                          );
-                        updateField(idx, {
-                          condition:
-                            sizes.length > 0 || field.condition?.fieldKey
-                              ? {...(field.condition ?? {}), orgSizes: sizes.length > 0 ? sizes : undefined}
-                              : undefined,
-                        });
-                      }}
-                      placeholder="Show for all sizes"
-                      className={inputClass}
-                    />
+                    <div className="flex flex-wrap gap-2">
+                      {PARTNERSHIP_ORG_SIZES.map((sz) => {
+                        const selected = activeField.condition?.orgSizes?.includes(sz.id) ?? false;
+                        return (
+                          <button
+                            key={sz.id}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => {
+                              const prevSizes = activeField.condition?.orgSizes ?? [];
+                              const nextSizes = selected
+                                ? prevSizes.filter((s) => s !== sz.id)
+                                : [...prevSizes, sz.id];
+                              const nextCond = {
+                                ...(activeField.condition ?? {}),
+                                orgSizes: nextSizes.length > 0 ? nextSizes : undefined,
+                              };
+                              if (!nextCond.orgSizes && !nextCond.fieldKey) {
+                                updateField(safeIdx, {condition: undefined});
+                              } else {
+                                updateField(safeIdx, {condition: nextCond});
+                              }
+                            }}
+                            className={`rounded-[8px] border px-3 py-1.5 text-xs font-medium transition-colors ${
+                              selected
+                                ? 'border-[#E25303] bg-[#E25303]/[0.08] text-[#B83E00] dark:border-[#E47735] dark:bg-[#C65A24]/[0.18] dark:text-[#F5A870]'
+                                : 'border-slate-900/[0.11] text-slate-600 hover:bg-slate-50 dark:border-white/[0.10] dark:text-[#A5A09B]'
+                            }`}
+                          >
+                            {sz.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
-                  <div className="sm:col-span-2">
-                    <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
-                      Show Only If Answer Equals (fieldKey=value)
-                    </label>
-                    <input
-                      value={
-                        field.condition?.fieldKey
-                          ? `${field.condition.fieldKey}=${field.condition.equals ?? ''}`
-                          : ''
-                      }
-                      onChange={(e) => {
-                        const raw = e.target.value.trim();
-                        if (!raw || !raw.includes('=')) {
-                          const nextCond = {...(field.condition ?? {})};
-                          delete nextCond.fieldKey;
-                          delete nextCond.equals;
-                          updateField(idx, {
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
+                        Show Only If Question
+                      </label>
+                      <select
+                        value={activeField.condition?.fieldKey ?? ''}
+                        onChange={(e) => {
+                          const fk = e.target.value;
+                          const nextCond = {...(activeField.condition ?? {})};
+                          if (!fk) {
+                            delete nextCond.fieldKey;
+                            delete nextCond.equals;
+                          } else {
+                            nextCond.fieldKey = fk;
+                            nextCond.equals = '';
+                          }
+                          updateField(safeIdx, {
                             condition: Object.keys(nextCond).length > 0 ? nextCond : undefined,
                           });
-                          return;
-                        }
-                        const [fk, ...rest] = raw.split('=');
-                        updateField(idx, {
-                          condition: {
-                            ...(field.condition ?? {}),
-                            fieldKey: fk.trim(),
-                            equals: rest.join('=').trim(),
-                          },
-                        });
-                      }}
-                      placeholder="e.g. primary_platform=Discord"
-                      className={`${inputClass} font-mono`}
-                    />
-                  </div>
+                        }}
+                        className={mpSelectClass}
+                      >
+                        <option value="">Always visible</option>
+                        {otherFields.map((of) => (
+                          <option key={of.id} value={of.key}>
+                            {of.label} ({of.key})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
 
-                  <div className="flex items-end sm:col-span-2">
-                    <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-[#C8C2BC]">
-                      <input
-                        type="checkbox"
-                        checked={field.required}
-                        onChange={(e) => updateField(idx, {required: e.target.checked})}
-                        className="h-4 w-4 accent-[#E25303]"
-                      />
-                      <span>Required question</span>
-                    </label>
+                    {activeField.condition?.fieldKey && (
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
+                          Equals Value
+                        </label>
+                        {selectedConditionField?.options &&
+                        selectedConditionField.options.length > 0 ? (
+                          <select
+                            value={String(activeField.condition.equals ?? '')}
+                            onChange={(e) =>
+                              updateField(safeIdx, {
+                                condition: {
+                                  ...(activeField.condition ?? {}),
+                                  equals: e.target.value,
+                                },
+                              })
+                            }
+                            className={mpSelectClass}
+                          >
+                            <option value="">Select value…</option>
+                            {selectedConditionField.options.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            value={String(activeField.condition.equals ?? '')}
+                            onChange={(e) =>
+                              updateField(safeIdx, {
+                                condition: {
+                                  ...(activeField.condition ?? {}),
+                                  equals: e.target.value,
+                                },
+                              })
+                            }
+                            placeholder="Expected answer"
+                            className={mpInputClass}
+                          />
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
-            ))}
-          </div>
+            </section>
+          ) : (
+            <div className={`${mpSurface} flex items-center justify-center p-12 text-sm text-slate-500`}>
+              Add a question from the left panel to begin.
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -556,6 +822,7 @@ export interface ProposalDraftPayload {
 
 interface ProposalBuilderEditorProps {
   referenceCode?: string;
+  organizationName?: string;
   currentVersion: number;
   status: string;
   initialTitle: string;
@@ -568,8 +835,12 @@ interface ProposalBuilderEditorProps {
   onCancel: () => void;
 }
 
+/* =========================================================================
+   PROPOSAL BUILDER STUDIO (Outline + Clause Blocks + Editor + Live Preview)
+   ========================================================================= */
 export function ProposalBuilderEditor({
   referenceCode,
+  organizationName,
   currentVersion,
   status,
   initialTitle,
@@ -591,7 +862,11 @@ export function ProposalBuilderEditor({
     ...DEFAULT_MAPLE_FIRST_TERMS,
     ...initialTerms,
   });
-  const [mode, setMode] = useState<'edit' | 'preview' | 'history'>('edit');
+  const [activeSecIdx, setActiveSecIdx] = useState(0);
+  const [mode, setMode] = useState<'split' | 'edit' | 'preview' | 'history'>('split');
+
+  const safeIdx = Math.min(Math.max(activeSecIdx, 0), Math.max(sections.length - 1, 0));
+  const activeSec = sections[safeIdx] ?? null;
 
   const updateSection = (idx: number, patch: Partial<PartnershipProposalSection>) => {
     setSections((prev) => prev.map((s, i) => (i === idx ? {...s, ...patch} : s)));
@@ -607,28 +882,30 @@ export function ProposalBuilderEditor({
       copy[next] = tmp;
       return copy.map((s, i) => ({...s, sortOrder: (i + 1) * 10}));
     });
+    setActiveSecIdx(next);
   };
 
-  const addSection = () => {
+  const insertBlock = (block?: (typeof REUSABLE_CLAUSE_BLOCKS)[number]) => {
     const idx = sections.length + 1;
-    setSections((prev) => [
-      ...prev,
-      {
-        id: `sec_${Date.now()}_${idx}`,
-        key: `custom_${idx}`,
-        title: `Custom Section ${idx}`,
-        category: 'custom',
-        body: '',
-        enabled: true,
-        sortOrder: idx * 10,
-      },
-    ]);
+    const newSec: PartnershipProposalSection = {
+      id: `sec_${Date.now()}_${idx}`,
+      key: `${block?.category ?? 'custom'}_${idx}`,
+      title: block?.title ?? `Custom Section ${idx}`,
+      category: block?.category ?? 'custom',
+      body: block?.body ?? '',
+      enabled: true,
+      sortOrder: idx * 10,
+    };
+    setSections((prev) => [...prev, newSec]);
+    setActiveSecIdx(sections.length);
+    if (mode === 'preview' || mode === 'history') setMode('split');
   };
 
   const removeSection = (idx: number) => {
     setSections((prev) =>
       prev.filter((_, i) => i !== idx).map((s, i) => ({...s, sortOrder: (i + 1) * 10})),
     );
+    setActiveSecIdx((prev) => Math.max(0, prev >= idx ? prev - 1 : prev));
   };
 
   const handleSave = async () => {
@@ -647,61 +924,75 @@ export function ProposalBuilderEditor({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/10 pb-4 dark:border-[#302A27]">
-        <div>
-          <div className="flex items-center gap-2 text-xs text-slate-500 font-mono tabular-nums dark:text-[#A5A09B]">
-            {referenceCode && <span>{referenceCode}</span>}
-            {referenceCode && <span>·</span>}
-            <span>Current v{currentVersion}</span>
+    <div className="space-y-5">
+      {/* Studio Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-900/[0.08] pb-4 dark:border-white/[0.08]">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 font-mono text-[11px] text-slate-500 tabular-nums dark:text-[#8E8883]">
+            {referenceCode && (
+              <span className="font-medium text-[#C74602] dark:text-[#F09A5A]">{referenceCode}</span>
+            )}
+            {referenceCode && <span aria-hidden="true">·</span>}
+            <span>Version {currentVersion}.0</span>
+            {organizationName && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="truncate font-sans text-slate-600 dark:text-[#A5A09B]">
+                  {organizationName}
+                </span>
+              </>
+            )}
           </div>
-          <h2 className="mt-0.5 font-display text-lg font-bold text-slate-950 dark:text-[#F5F3F1]">
-            Proposal Builder
+          <h2 className="mt-0.5 font-display text-xl font-bold text-slate-950 dark:text-[#F5F3F1]">
+            Proposal Studio
           </h2>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-slate-900/12 bg-white p-0.5 dark:border-[#302A27] dark:bg-[#19191D]">
+          <div className="inline-flex rounded-[10px] border border-slate-900/[0.10] bg-white p-0.5 dark:border-white/[0.10] dark:bg-[#141418]">
             {(
               [
-                {id: 'edit', label: 'Builder'},
-                {id: 'preview', label: 'Preview'},
-                {id: 'history', label: `History (${versions.length})`},
+                {id: 'split', label: 'Split', icon: <Columns2 className="h-3.5 w-3.5" />},
+                {id: 'edit', label: 'Editor', icon: <FileText className="h-3.5 w-3.5" />},
+                {id: 'preview', label: 'Preview', icon: <Eye className="h-3.5 w-3.5" />},
+                {
+                  id: 'history',
+                  label: `History (${versions.length})`,
+                  icon: <History className="h-3.5 w-3.5" />,
+                },
               ] as const
             ).map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setMode(item.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex h-8 items-center gap-1.5 rounded-[8px] px-2.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                   mode === item.id
                     ? 'bg-[#E25303] text-white'
                     : 'text-slate-600 hover:text-slate-950 dark:text-[#A5A09B] dark:hover:text-white'
                 }`}
               >
-                {item.label}
+                {item.icon}
+                <span>{item.label}</span>
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            onClick={onCancel}
-            className="inline-flex h-9 items-center rounded-xl border border-slate-900/12 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-[#302A27] dark:text-[#C8C2BC] dark:hover:bg-white/[0.06]"
-          >
+          <button type="button" onClick={onCancel} className={mpBtnSecondary}>
             Close
           </button>
           <button
             type="button"
             disabled={saving || !title.trim()}
             onClick={() => void handleSave()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#E25303] px-4 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-50"
+            className={mpBtnPrimary}
           >
-            <Save className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{saving ? 'Saving…' : `Save v${currentVersion + 1}`}</span>
+            <Save className="h-4 w-4" aria-hidden="true" />
+            <span>{saving ? 'Saving…' : `Save v${currentVersion + 1}.0`}</span>
           </button>
         </div>
       </div>
 
+      {/* Full Document Preview */}
       {mode === 'preview' && (
         <ProposalDocumentView
           title={title}
@@ -709,40 +1000,46 @@ export function ProposalBuilderEditor({
           version={currentVersion}
           status={status}
           referenceCode={referenceCode}
+          organizationName={organizationName}
           sections={sections}
           mapleFirstTerms={terms}
         />
       )}
 
+      {/* Immutable Version History */}
       {mode === 'history' && (
-        <div className="space-y-3">
+        <div className={`${mpSurface} divide-y divide-slate-900/[0.07] dark:divide-white/[0.07]`}>
           {versions.length === 0 ? (
-            <div className="rounded-2xl border border-slate-900/10 bg-white p-6 text-sm text-slate-500 dark:border-[#302A27] dark:bg-[#141418] dark:text-[#A5A09B]">
+            <p className="p-8 text-center text-sm text-slate-500 dark:text-[#8E8883]">
               No version history recorded yet.
-            </div>
+            </p>
           ) : (
             versions.map((ver) => (
               <div
                 key={ver.id}
-                className="rounded-2xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#141418]"
+                className="flex flex-wrap items-start justify-between gap-4 p-5 sm:p-6"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <History className="h-4 w-4 text-[#E25303]" aria-hidden="true" />
-                    <span className="font-mono text-sm font-semibold text-slate-950 tabular-nums dark:text-[#F5F3F1]">
-                      Version {ver.versionNumber}
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="font-mono text-sm font-bold text-slate-950 tabular-nums dark:text-[#F5F3F1]">
+                      Version {ver.versionNumber}.0
                     </span>
-                    <span className="text-xs text-slate-500 dark:text-[#A5A09B]">
+                    <span className="text-xs text-slate-500 tabular-nums dark:text-[#8E8883]">
                       by {ver.authorName} · {formatShortDate(ver.createdAtIso)}
                     </span>
+                    <span className="font-mono text-[11px] text-slate-400 tabular-nums dark:text-[#6E6864]">
+                      {ver.sections.length} sections
+                    </span>
                   </div>
-                  <span className="text-xs text-slate-500 tabular-nums dark:text-[#A5A09B]">
-                    {ver.sections.length} sections
-                  </span>
+                  <div className="mt-1 text-sm font-medium text-slate-900 dark:text-[#E5E0DB]">
+                    {ver.title}
+                  </div>
+                  {ver.changeSummary && (
+                    <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
+                      {ver.changeSummary}
+                    </p>
+                  )}
                 </div>
-                {ver.changeSummary && (
-                  <p className="mt-2 text-sm text-slate-700 dark:text-[#D5CFC9]">{ver.changeSummary}</p>
-                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -750,11 +1047,12 @@ export function ProposalBuilderEditor({
                     setSections(ver.sections);
                     setTerms({...DEFAULT_MAPLE_FIRST_TERMS, ...ver.mapleFirstTerms});
                     setChangeSummary(`Restored draft from v${ver.versionNumber}`);
-                    setMode('edit');
+                    setMode('split');
                   }}
-                  className="mt-3 text-xs font-semibold text-[#C74602] hover:underline dark:text-[#F09A5A]"
+                  className={mpBtnSecondary}
                 >
-                  Load into builder as new draft
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Restore as Draft</span>
                 </button>
               </div>
             ))
@@ -762,187 +1060,319 @@ export function ProposalBuilderEditor({
         </div>
       )}
 
-      {mode === 'edit' && (
-        <div className="space-y-6">
-          <div className="grid gap-4 rounded-2xl border border-slate-900/10 bg-white p-5 sm:grid-cols-2 dark:border-[#302A27] dark:bg-[#141418]">
+      {/* Split / Edit Studio */}
+      {(mode === 'split' || mode === 'edit') && (
+        <div className="space-y-5">
+          {/* Document Header Strip */}
+          <div className={`${mpSurface} grid gap-4 p-5 sm:grid-cols-3`}>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-[#C8C2BC]">
+              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
                 Proposal Title
               </label>
-              <input value={title} onChange={(e) => setTitle(e.target.value)} className={inputClass} />
+              <input value={title} onChange={(e) => setTitle(e.target.value)} className={mpInputClass} />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-[#C8C2BC]">
+              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
                 Subtitle
               </label>
-              <input value={subtitle} onChange={(e) => setSubtitle(e.target.value)} className={inputClass} />
+              <input
+                value={subtitle}
+                onChange={(e) => setSubtitle(e.target.value)}
+                className={mpInputClass}
+              />
             </div>
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-[#C8C2BC]">
-                Revision Summary (saved in version history)
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
+                Revision Summary
               </label>
               <input
                 value={changeSummary}
                 onChange={(e) => setChangeSummary(e.target.value)}
-                placeholder="e.g. Updated deliverable timeline following partner feedback"
-                className={inputClass}
+                placeholder="Note for version history"
+                className={mpInputClass}
               />
             </div>
           </div>
 
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-[#F5F3F1]">
-                Proposal Sections ({sections.length})
-              </h3>
-              <button
-                type="button"
-                onClick={addSection}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#F5F3F1]"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Add Section</span>
-              </button>
-            </div>
+          <div
+            className={`grid gap-5 lg:items-start ${
+              mode === 'split'
+                ? 'lg:grid-cols-[260px_minmax(0,1fr)] xl:grid-cols-[250px_minmax(0,1fr)_minmax(0,1.02fr)]'
+                : 'lg:grid-cols-[280px_minmax(0,1fr)]'
+            }`}
+          >
+            {/* Left Rail: Outline & Reusable Clause Library */}
+            <aside className={`${mpSurface} overflow-hidden`}>
+              <div className="flex items-center justify-between border-b border-slate-900/[0.08] bg-[#FAF8F5] px-4 py-3 dark:border-white/[0.08] dark:bg-[#101013]">
+                <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 dark:text-[#8E8883]">
+                  Sections ({sections.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => insertBlock()}
+                  className="inline-flex h-7 items-center gap-1 rounded-[7px] bg-[#E25303] px-2.5 text-[11px] font-semibold text-white hover:bg-[#C74602]"
+                >
+                  <Plus className="h-3 w-3" aria-hidden="true" />
+                  <span>Add</span>
+                </button>
+              </div>
 
-            {sections.map((sec, idx) => (
-              <div
-                key={sec.id}
-                className={`rounded-2xl border bg-white p-4 transition-opacity dark:bg-[#141418] ${
-                  sec.enabled
-                    ? 'border-slate-900/10 dark:border-[#302A27]'
-                    : 'border-dashed border-slate-900/15 opacity-65 dark:border-[#302A27]'
-                }`}
-              >
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-xs text-slate-500 tabular-nums dark:text-[#A5A09B]">
-                    Section {String(idx + 1).padStart(2, '0')} · {sec.key}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => updateSection(idx, {enabled: !sec.enabled})}
-                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-[#A5A09B] dark:hover:bg-white/[0.06]"
-                    >
-                      {sec.enabled ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                      <span>{sec.enabled ? 'Enabled' : 'Hidden'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => moveSection(idx, -1)}
-                      disabled={idx === 0}
-                      aria-label="Move section up"
-                      className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-white/[0.06]"
-                    >
-                      <ArrowUp className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => moveSection(idx, 1)}
-                      disabled={idx === sections.length - 1}
-                      aria-label="Move section down"
-                      className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-white/[0.06]"
-                    >
-                      <ArrowDown className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => removeSection(idx)}
-                      aria-label="Delete section"
-                      className="rounded-lg p-1.5 text-red-600 hover:bg-red-500/10 dark:text-red-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
+              <ul className="max-h-[380px] divide-y divide-slate-900/[0.06] overflow-y-auto dark:divide-white/[0.06]">
+                {sections.map((sec, idx) => {
+                  const selected = idx === safeIdx;
+                  const isOffer = sec.category === 'maple_offers';
+                  const isExpect = sec.category === 'maple_expects';
+                  return (
+                    <li key={sec.id}>
+                      <button
+                        type="button"
+                        onClick={() => setActiveSecIdx(idx)}
+                        className={`flex w-full items-start justify-between gap-2 px-4 py-2.5 text-left transition-colors ${
+                          selected
+                            ? 'bg-[#E25303]/[0.07] dark:bg-[#C65A24]/[0.14]'
+                            : 'hover:bg-slate-900/[0.025] dark:hover:bg-white/[0.03]'
+                        } ${sec.enabled ? '' : 'opacity-50'}`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-[10px] text-slate-400 tabular-nums dark:text-[#6E6864]">
+                              {String(idx + 1).padStart(2, '0')}
+                            </span>
+                            <span
+                              className={`truncate text-xs font-semibold ${
+                                selected
+                                  ? 'text-[#B83E00] dark:text-[#F5A870]'
+                                  : 'text-slate-900 dark:text-[#E5E0DB]'
+                              }`}
+                            >
+                              {sec.title}
+                            </span>
+                          </div>
+                          <div
+                            className={`mt-0.5 pl-5 font-mono text-[10px] ${
+                              isOffer
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : isExpect
+                                  ? 'text-[#C74602] dark:text-[#F09A5A]'
+                                  : 'text-slate-400 dark:text-[#6E6864]'
+                            }`}
+                          >
+                            {SECTION_CATEGORIES.find((c) => c.value === sec.category)?.label ??
+                              sec.category}
+                          </div>
+                        </div>
+                        {!sec.enabled && (
+                          <EyeOff className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              <div className="border-t border-slate-900/[0.08] bg-[#FAF8F5] p-3.5 dark:border-white/[0.08] dark:bg-[#101013]">
+                <div className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-[#6E6864]">
+                  Reusable Clause Blocks
                 </div>
-
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <div className="sm:col-span-2">
-                    <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
-                      Section Title
-                    </label>
-                    <input
-                      value={sec.title}
-                      onChange={(e) => updateSection(idx, {title: e.target.value})}
-                      className={inputClass}
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
-                      Category
-                    </label>
-                    <select
-                      value={sec.category}
-                      onChange={(e) =>
-                        updateSection(idx, {
-                          category: e.target.value as PartnershipProposalSection['category'],
-                        })
-                      }
-                      className={inputClass}
+                <div className="flex flex-wrap gap-1.5">
+                  {REUSABLE_CLAUSE_BLOCKS.map((blk) => (
+                    <button
+                      key={blk.label}
+                      type="button"
+                      onClick={() => insertBlock(blk)}
+                      className="rounded-[7px] border border-slate-900/[0.10] bg-white px-2 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:border-[#E25303]/40 hover:text-[#B83E00] dark:border-white/[0.10] dark:bg-[#18181C] dark:text-[#C8C2BC] dark:hover:border-[#E47735]/40 dark:hover:text-[#F5A870]"
                     >
-                      {SECTION_CATEGORIES.map((cat) => (
-                        <option key={cat.value} value={cat.value}>
-                          {cat.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="sm:col-span-3">
-                    <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
-                      Content
-                    </label>
-                    <textarea
-                      rows={4}
-                      value={sec.body}
-                      onChange={(e) => updateSection(idx, {body: e.target.value})}
-                      className={inputClass}
-                    />
-                  </div>
+                      + {blk.label}
+                    </button>
+                  ))}
                 </div>
               </div>
-            ))}
-          </div>
+            </aside>
 
-          <div className="rounded-2xl border border-slate-900/10 bg-white p-5 dark:border-[#302A27] dark:bg-[#141418]">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-[#F5F3F1]">
-              Maple-First Governance Terms
-            </h3>
-            <p className="mt-1 text-xs text-slate-500 dark:text-[#A5A09B]">
-              Final approval authority and brand protection are enforced automatically on every proposal.
-            </p>
-            <div className="mt-4 flex flex-wrap gap-6 text-xs text-slate-800 dark:text-[#E5E0DB]">
-              <label className="flex cursor-pointer items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={terms.exclusivityEnabled}
-                  onChange={(e) => setTerms((t) => ({...t, exclusivityEnabled: e.target.checked}))}
-                  className="h-4 w-4 accent-[#E25303]"
-                />
-                <span>Enable exclusivity clause (off by default)</span>
-              </label>
-              <label className="flex cursor-pointer items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={terms.brandAuthorizationRequired}
-                  onChange={(e) =>
-                    setTerms((t) => ({...t, brandAuthorizationRequired: e.target.checked}))
-                  }
-                  className="h-4 w-4 accent-[#E25303]"
-                />
-                <span>Require prior written brand authorization</span>
-              </label>
+            {/* Center: Focused Section Editor + Governance */}
+            <div className="space-y-5">
+              {activeSec ? (
+                <section className={`${mpSurface} p-5 sm:p-6`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-900/[0.08] pb-3.5 dark:border-white/[0.08]">
+                    <span className="font-mono text-xs text-slate-500 tabular-nums dark:text-[#8E8883]">
+                      Section {String(safeIdx + 1).padStart(2, '0')} · {activeSec.key}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => updateSection(safeIdx, {enabled: !activeSec.enabled})}
+                        className="inline-flex h-8 items-center gap-1 rounded-[8px] px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-[#A5A09B] dark:hover:bg-white/[0.06]"
+                      >
+                        {activeSec.enabled ? (
+                          <Eye className="h-3.5 w-3.5" />
+                        ) : (
+                          <EyeOff className="h-3.5 w-3.5" />
+                        )}
+                        <span>{activeSec.enabled ? 'Visible' : 'Hidden'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveSection(safeIdx, -1)}
+                        disabled={safeIdx === 0}
+                        aria-label="Move section up"
+                        className="rounded-[8px] p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-white/[0.06]"
+                      >
+                        <ArrowUp className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveSection(safeIdx, 1)}
+                        disabled={safeIdx === sections.length - 1}
+                        aria-label="Move section down"
+                        className="rounded-[8px] p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-white/[0.06]"
+                      >
+                        <ArrowDown className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeSection(safeIdx)}
+                        aria-label="Delete section"
+                        className="rounded-[8px] p-1.5 text-red-600 hover:bg-red-500/10 dark:text-red-400"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 space-y-4">
+                    <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr]">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
+                          Section Title
+                        </label>
+                        <input
+                          value={activeSec.title}
+                          onChange={(e) => updateSection(safeIdx, {title: e.target.value})}
+                          className={mpInputClass}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
+                          Category
+                        </label>
+                        <select
+                          value={activeSec.category}
+                          onChange={(e) =>
+                            updateSection(safeIdx, {
+                              category: e.target.value as PartnershipProposalSection['category'],
+                            })
+                          }
+                          className={mpSelectClass}
+                        >
+                          {SECTION_CATEGORIES.map((cat) => (
+                            <option key={cat.value} value={cat.value}>
+                              {cat.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {(activeSec.category === 'maple_offers' ||
+                      activeSec.category === 'maple_expects') && (
+                      <div
+                        className={`rounded-[10px] border px-3.5 py-2.5 text-xs ${
+                          activeSec.category === 'maple_offers'
+                            ? 'border-emerald-600/20 bg-emerald-500/[0.04] text-emerald-800 dark:border-emerald-400/20 dark:bg-emerald-500/[0.08] dark:text-emerald-200'
+                            : 'border-[#E25303]/20 bg-[#E25303]/[0.04] text-[#9E3500] dark:border-[#E47735]/25 dark:bg-[#C65A24]/[0.10] dark:text-[#F5A870]'
+                        }`}
+                      >
+                        {activeSec.category === 'maple_offers'
+                          ? 'Rendered as Maple Commitments in the partner dossier. Use "• " at the start of lines for structured items.'
+                          : 'Rendered as Partner Expectations in the partner dossier. Use "• " at the start of lines for structured items.'}
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#C8C2BC]">
+                        Section Content
+                      </label>
+                      <textarea
+                        rows={10}
+                        value={activeSec.body}
+                        onChange={(e) => updateSection(safeIdx, {body: e.target.value})}
+                        className={`${mpInputClass} leading-[1.68]`}
+                      />
+                    </div>
+                  </div>
+                </section>
+              ) : (
+                <div className={`${mpSurface} p-10 text-center text-sm text-slate-500`}>
+                  Add a section or insert a clause block from the left rail.
+                </div>
+              )}
+
+              {/* Maple-First Governance Terms */}
+              <section className={`${mpSurface} p-5`}>
+                <div className="flex items-center gap-2">
+                  <ShieldCheck
+                    className="h-4 w-4 text-[#E25303] dark:text-[#E47735]"
+                    aria-hidden="true"
+                  />
+                  <h3 className="font-display text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                    Maple-First Governance Terms
+                  </h3>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-5 text-xs text-slate-700 dark:text-[#D5CFC9]">
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={terms.exclusivityEnabled}
+                      onChange={(e) =>
+                        setTerms((t) => ({...t, exclusivityEnabled: e.target.checked}))
+                      }
+                      className="h-4 w-4 accent-[#E25303]"
+                    />
+                    <span>Enable exclusivity clause (off by default)</span>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={terms.brandAuthorizationRequired}
+                      onChange={(e) =>
+                        setTerms((t) => ({...t, brandAuthorizationRequired: e.target.checked}))
+                      }
+                      className="h-4 w-4 accent-[#E25303]"
+                    />
+                    <span>Require written brand authorization</span>
+                  </label>
+                </div>
+                <div className="mt-3">
+                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-[#A5A09B]">
+                    Additional Governance Notes / Restrictions
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={terms.customRestrictions}
+                    onChange={(e) => setTerms((t) => ({...t, customRestrictions: e.target.value}))}
+                    className={mpInputClass}
+                  />
+                </div>
+              </section>
             </div>
-            <div className="mt-4">
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-[#C8C2BC]">
-                Additional Restrictions / Governance Notes
-              </label>
-              <textarea
-                rows={3}
-                value={terms.customRestrictions}
-                onChange={(e) => setTerms((t) => ({...t, customRestrictions: e.target.value}))}
-                className={inputClass}
-              />
-            </div>
+
+            {/* Right Live Preview Pane (Split Mode on xl+) */}
+            {mode === 'split' && (
+              <div className="hidden xl:sticky xl:top-20 xl:block xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto">
+                <ProposalDocumentView
+                  title={title}
+                  subtitle={subtitle}
+                  version={currentVersion}
+                  status={status}
+                  referenceCode={referenceCode}
+                  organizationName={organizationName}
+                  sections={sections}
+                  mapleFirstTerms={terms}
+                  showToc={false}
+                  compact
+                />
+              </div>
+            )}
           </div>
         </div>
       )}
