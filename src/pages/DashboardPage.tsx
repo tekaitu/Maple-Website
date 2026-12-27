@@ -52,7 +52,7 @@ export function DashboardPage() {
   const containerClass = 'relative mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8';
 
   return (
-    <section className="relative min-h-[calc(100vh-4rem)] overflow-x-clip bg-[#FFF3EC] pb-14 dark:bg-[#0B0B0F]">
+    <section className="relative isolate min-h-[calc(100vh-4rem)] overflow-x-clip bg-[#FFF3EC] pb-14 dark:bg-[#0B0B0F]">
       {/* Ambient falling snow drifts strictly behind z-10 opaque widgets, never inside them */}
       <DashboardSnowLayer />
 

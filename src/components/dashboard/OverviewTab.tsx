@@ -150,6 +150,11 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
     [inventory],
   );
 
+  const equippedCape = useMemo(
+    () => equippedItems.find((item) => /cape|cloak/i.test(item.kind)) ?? null,
+    [equippedItems],
+  );
+
   const recentTransactions = useMemo(
     () => filterAndSortTransactions(transactions, {}).slice(0, 4),
     [transactions],
@@ -271,6 +276,15 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
                   minecraftUsername={linkedMc.currentUsername}
                   minecraftUuid={linkedMc.minecraftUuid}
                   displayName={displayName}
+                  equippedCape={
+                    equippedCape
+                      ? {
+                          cosmeticId: equippedCape.cosmeticId,
+                          cosmeticName: equippedCape.cosmeticName,
+                          textureUrl: equippedCape.textureUrl,
+                        }
+                      : null
+                  }
                 />
               </div>
             ) : account ? (
