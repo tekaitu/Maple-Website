@@ -24,6 +24,30 @@ import {
   updateStoreCosmeticPreviewImage,
   updateStoreCosmeticTexture,
 } from '../services/cosmeticsRepo.ts';
+import {
+  createClaimCampaign,
+  getCosmeticsAnalytics,
+  listCosmeticChangeHistory,
+  listPublicClaimCampaignsByCosmetic,
+  listStaffCampaigns,
+  setCampaignPauseState,
+  updateClaimCampaign,
+} from '../services/cosmeticCampaignsRepo.ts';
+import {
+  bulkGrantCosmetic,
+  bulkRevokeCosmetic,
+  bulkUpdateStoreCosmetics,
+  claimFreeCosmetic,
+  duplicateStoreCosmetic,
+  getBulkGrantGroupSummaries,
+  makeCosmeticFreeForEveryone,
+  sanitizeCosmeticForPublicViewer,
+  syncAutoGrantedCosmeticsForPlayer,
+} from '../services/cosmeticDistributionRepo.ts';
+import {
+  evaluateCosmeticDistributionState,
+  type CosmeticManagementFields,
+} from '../../shared/cosmeticManagement.ts';
 import {listCosmeticBundles} from '../services/entitlementsRepo.ts';
 import {
   decodeDataUriTexture,
@@ -200,15 +224,59 @@ export function registerCosmeticsRoutes(
         res.json({cosmetics: [], bundles: [], enabled: false, betaEnabled: false});
         return;
       }
+      const rawToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+      const session = rawToken ? await resolveSession(db, rawToken).catch(() => null) : null;
+      const viewer = session?.account ?? null;
+      if (viewer) {
+        await syncAutoGrantedCosmeticsForPlayer(db, viewer).catch(() => []);
+      }
+
       const assetBaseUrl = resolveAssetBaseUrl(config);
       const summaryOnly = req.query.summary === 'true' || req.query.summary === '1' || req.query.light === 'true';
-      const [cosmetics, bundles] = await Promise.all([
+      const [rawCosmetics, bundles, campaignMap] = await Promise.all([
         summaryOnly
           ? listStoreCosmeticSummaries(db, {assetBaseUrl})
           : listStoreCosmetics(db, {includeUnpublished: false, assetBaseUrl}),
         listCosmeticBundles(db, {includeInactive: false}),
+        listPublicClaimCampaignsByCosmetic(db, viewer),
       ]);
-      res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+
+      const viewerMcUuid = viewer?.linkedMinecraft?.minecraftUuid ?? null;
+      const ownedRows = viewerMcUuid
+        ? await db.queryAll<{cosmetic_id: string}>(
+            `SELECT cosmetic_id FROM minecraft_owned_cosmetics
+             WHERE minecraft_uuid = $1 AND status = 'active' AND revoked_at IS NULL`,
+            [viewerMcUuid],
+          ).catch(() => [])
+        : [];
+      const ownedIds = new Set(ownedRows.map((r) => r.cosmetic_id));
+      const viewerState = {
+        authenticated: Boolean(viewer),
+        role: viewer?.role ?? null,
+        minecraftVerified: Boolean(viewer?.linkedMinecraft?.ownershipVerifiedViaMicrosoft),
+        minecraftUuid: viewerMcUuid,
+        maplePlusActive: Boolean(viewer?.maplePlusActive),
+      };
+
+      const cosmetics = rawCosmetics.map((item) => {
+        const activeClaimCampaign = campaignMap.get(item.id) ?? null;
+        const owned = ownedIds.has(item.id) || ownedIds.has(item.slug);
+        const distributionState = evaluateCosmeticDistributionState(
+          {...item, activeClaimCampaign},
+          {...viewerState, owned},
+        );
+        const safe = sanitizeCosmeticForPublicViewer(item);
+        return {
+          ...safe,
+          activeClaimCampaign,
+          distributionState,
+        };
+      });
+
+      res.setHeader(
+        'Cache-Control',
+        viewer ? 'private, max-age=15' : 'public, max-age=30, stale-while-revalidate=60',
+      );
       res.json({cosmetics, bundles, enabled: true, betaEnabled: true, summary: summaryOnly});
     } catch (error) {
       console.error('Public store cosmetics error:', error);
@@ -216,7 +284,59 @@ export function registerCosmeticsRoutes(
     }
   });
 
+  // Public list of active/upcoming/paused free claim campaigns (ZERO PII or allowlists)
+  // MUST be registered before /api/v1/store/cosmetics/:idOrSlug
+  app.get('/api/v1/store/cosmetics/campaigns', async (req: Request, res: Response) => {
+    try {
+      const rawToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+      const session = rawToken ? await resolveSession(db, rawToken).catch(() => null) : null;
+      const campaignMap = await listPublicClaimCampaignsByCosmetic(db, session?.account ?? null);
+      res.setHeader('Cache-Control', session ? 'private, max-age=10' : 'public, max-age=20');
+      res.json({campaigns: Array.from(campaignMap.values())});
+    } catch (error) {
+      console.error('Public cosmetic campaigns error:', error);
+      res.status(500).json({error: 'Unable to load free claim campaigns.'});
+    }
+  });
+
+  // Direct free cosmetic claim endpoint (supports BOTH campaigns AND direct cosmetic-level free claims)
+  app.post(
+    '/api/v1/store/cosmetics/:id/claim',
+    csrfMiddleware,
+    requireSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const campaignId = typeof body.campaignId === 'string' ? body.campaignId : null;
+        const result = await claimFreeCosmetic(db, paramStr(req.params.id), req.mapleSession!.account, {
+          campaignId,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({
+            error: result.error,
+            reason: result.reason,
+          });
+          return;
+        }
+        res.json({
+          ok: true,
+          cosmeticId: result.cosmeticId,
+          cosmeticName: result.cosmeticName,
+          campaignId: result.campaignId,
+          source: result.source,
+          entitlementGrantId: result.entitlementGrantId,
+          remainingClaims: result.remainingClaims,
+          message: result.message,
+        });
+      } catch (error) {
+        console.error('Store free cosmetic claim error:', error);
+        res.status(500).json({error: 'Unable to claim this cosmetic right now.'});
+      }
+    },
+  );
+
   // Public single-item cosmetic detail endpoint for direct product URLs
+  // Supports non-store-listed free claimable cosmetics so direct distribution links never return 404.
   app.get('/api/v1/store/cosmetics/:idOrSlug', async (req: Request, res: Response) => {
     try {
       const cosmeticsEnabled = await isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY);
@@ -230,9 +350,13 @@ export function registerCosmeticsRoutes(
         res.status(400).json({error: 'Invalid cosmetic identifier.'});
         return;
       }
+      const rawToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+      const session = rawToken ? await resolveSession(db, rawToken).catch(() => null) : null;
+      const viewer = session?.account ?? null;
+
       const includeModel = req.query.includeModel === 'true' || req.query.includeModel === '1';
       const assetBaseUrl = resolveAssetBaseUrl(config);
-      const item = includeModel
+      let rawItem = includeModel
         ? await getStoreCosmeticById(db, idOrSlug, {
             includeUnpublished: false,
             includeArchived: false,
@@ -241,12 +365,60 @@ export function registerCosmeticsRoutes(
         : await getStoreCosmeticSummaryByIdOrSlug(db, idOrSlug, {
             assetBaseUrl,
           });
-      if (!item) {
+
+      // Allow direct lookup for non-store-listed cosmetics that are enabled for free claim or active campaign.
+      const campaignMap = await listPublicClaimCampaignsByCosmetic(db, viewer);
+      if (!rawItem) {
+        const candidate = await getStoreCosmeticById(db, idOrSlug, {
+          includeUnpublished: true,
+          includeArchived: false,
+          assetBaseUrl,
+        });
+        if (
+          candidate &&
+          !candidate.isArchived &&
+          (candidate.publicClaimEnabled || candidate.isFree || campaignMap.has(candidate.id))
+        ) {
+          rawItem = includeModel
+            ? candidate
+            : (({bbmodel: _unused, ...rest}) => rest)(candidate);
+        }
+      }
+
+      if (!rawItem) {
         res.status(404).json({error: 'Cosmetic item not found.'});
         return;
       }
-      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
-      res.json({cosmetic: item, enabled: true});
+      const activeClaimCampaign = campaignMap.get(rawItem.id) ?? null;
+      const viewerMcUuid = viewer?.linkedMinecraft?.minecraftUuid ?? null;
+      const ownedRows = viewerMcUuid
+        ? await db.queryAll<{cosmetic_id: string}>(
+            `SELECT cosmetic_id FROM minecraft_owned_cosmetics
+             WHERE minecraft_uuid = $1 AND status = 'active' AND revoked_at IS NULL`,
+            [viewerMcUuid],
+          ).catch(() => [])
+        : [];
+      const ownedIds = new Set(ownedRows.map((r) => r.cosmetic_id));
+      const distributionState = evaluateCosmeticDistributionState(
+        {...rawItem, activeClaimCampaign},
+        {
+          authenticated: Boolean(viewer),
+          role: viewer?.role ?? null,
+          minecraftVerified: Boolean(viewer?.linkedMinecraft?.ownershipVerifiedViaMicrosoft),
+          minecraftUuid: viewerMcUuid,
+          maplePlusActive: Boolean(viewer?.maplePlusActive),
+          owned: ownedIds.has(rawItem.id) || ownedIds.has(rawItem.slug),
+        },
+      );
+      const safeItem = sanitizeCosmeticForPublicViewer(rawItem);
+      res.setHeader(
+        'Cache-Control',
+        viewer ? 'private, max-age=15' : 'public, max-age=60, stale-while-revalidate=300',
+      );
+      res.json({
+        cosmetic: {...safeItem, activeClaimCampaign, distributionState},
+        enabled: true,
+      });
     } catch (error) {
       console.error('Public store cosmetic detail error:', error);
       res.status(500).json({error: 'Unable to load cosmetic details.'});
@@ -1011,6 +1183,298 @@ export function registerCosmeticsRoutes(
     },
   );
 
+  // Staff cosmetic analytics summary (static route BEFORE :id)
+  app.get(
+    '/api/v1/staff/cosmetics/analytics',
+    requireSession,
+    requireStaff,
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        const analytics = await getCosmeticsAnalytics(db);
+        res.json({analytics});
+      } catch (error) {
+        console.error('Staff cosmetic analytics error:', error);
+        res.status(500).json({error: 'Unable to load cosmetic analytics.'});
+      }
+    },
+  );
+
+  // Staff cosmetic change history (static route BEFORE :id)
+  app.get(
+    '/api/v1/staff/cosmetics/history',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const cosmeticId = typeof req.query.cosmeticId === 'string' ? req.query.cosmeticId : undefined;
+        const campaignId = typeof req.query.campaignId === 'string' ? req.query.campaignId : undefined;
+        const limit = req.query.limit !== undefined ? Number(req.query.limit) : 100;
+        const history = await listCosmeticChangeHistory(db, {
+          cosmeticId,
+          campaignId,
+          limit: Number.isFinite(limit) ? limit : 100,
+        });
+        res.json({history});
+      } catch (error) {
+        console.error('Staff cosmetic history error:', error);
+        res.status(500).json({error: 'Unable to load cosmetic history.'});
+      }
+    },
+  );
+
+  // Staff bulk cosmetic status/distribution actions (static route BEFORE :id)
+  app.post(
+    '/api/v1/staff/cosmetics/bulk',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const ids = Array.isArray(body.ids) ? body.ids.map((v) => String(v ?? '')) : [];
+        const action = typeof body.action === 'string' ? body.action.trim() : '';
+        const allowedActions = new Set([
+          'publish',
+          'unpublish',
+          'archive',
+          'restore',
+          'disable',
+          'enable',
+          'list_in_store',
+          'unlist_from_store',
+          'make_free_public',
+          'enable_public_claim',
+          'disable_public_claim',
+        ]);
+        if (!allowedActions.has(action)) {
+          res.status(400).json({error: 'Unsupported bulk cosmetic action.'});
+          return;
+        }
+        const result = await bulkUpdateStoreCosmetics(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          {
+            ids,
+            action: action as Parameters<typeof bulkUpdateStoreCosmetics>[2]['action'],
+          },
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json(result);
+      } catch (error) {
+        console.error('Staff bulk cosmetic action error:', error);
+        res.status(500).json({error: 'Unable to run bulk cosmetic action.'});
+      }
+    },
+  );
+
+  // Staff claim campaigns CRUD (static routes BEFORE :id)
+  app.get(
+    '/api/v1/staff/cosmetics/campaigns',
+    requireSession,
+    requireStaff,
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        const campaigns = await listStaffCampaigns(db);
+        res.json({campaigns});
+      } catch (error) {
+        console.error('Staff list campaigns error:', error);
+        res.status(500).json({error: 'Unable to load claim campaigns.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/cosmetics/campaigns',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const result = await createClaimCampaign(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          body,
+        );
+        if (!result.ok) {
+          res.status(result.status).json({
+            error: result.error,
+            ...(result.fieldErrors ? {fieldErrors: result.fieldErrors} : {}),
+          });
+          return;
+        }
+        res.status(201).json({campaign: result.campaign});
+      } catch (error) {
+        console.error('Staff create campaign error:', error);
+        res.status(500).json({error: 'Unable to create claim campaign.'});
+      }
+    },
+  );
+
+  app.patch(
+    '/api/v1/staff/cosmetics/campaigns/:campaignId',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const result = await updateClaimCampaign(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          paramStr(req.params.campaignId),
+          body,
+        );
+        if (!result.ok) {
+          res.status(result.status).json({
+            error: result.error,
+            ...(result.fieldErrors ? {fieldErrors: result.fieldErrors} : {}),
+          });
+          return;
+        }
+        res.json({campaign: result.campaign});
+      } catch (error) {
+        console.error('Staff update campaign error:', error);
+        res.status(500).json({error: 'Unable to update claim campaign.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/cosmetics/campaigns/:campaignId/pause',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const result = await setCampaignPauseState(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          paramStr(req.params.campaignId),
+          {
+            paused: Boolean(body.paused),
+            emergency: Boolean(body.emergency),
+            reason: typeof body.reason === 'string' ? body.reason : undefined,
+          },
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({campaign: result.campaign});
+      } catch (error) {
+        console.error('Staff pause campaign error:', error);
+        res.status(500).json({error: 'Unable to update campaign pause state.'});
+      }
+    },
+  );
+
+  // Admin bulk-grant group preview & bulk grant/revoke tools
+  app.get(
+    '/api/v1/staff/cosmetics/grants/groups',
+    requireSession,
+    requireFeatureAdmin,
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        const summary = await getBulkGrantGroupSummaries(db);
+        res.json(summary);
+      } catch (error) {
+        console.error('Staff bulk grant groups error:', error);
+        res.status(500).json({error: 'Unable to load player group counts.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/cosmetics/grants/bulk',
+    csrfMiddleware,
+    requireSession,
+    requireFeatureAdmin,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const targetMode =
+          body.targetMode === 'all' || body.targetMode === 'users' || body.targetMode === 'groups'
+            ? body.targetMode
+            : null;
+        if (!targetMode) {
+          res.status(400).json({error: 'targetMode must be all, users, or groups.'});
+          return;
+        }
+        const cosmeticId = typeof body.cosmeticId === 'string' ? body.cosmeticId : '';
+        if (!cosmeticId.trim()) {
+          res.status(400).json({error: 'Select a cosmetic to grant.'});
+          return;
+        }
+        const result = await bulkGrantCosmetic(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          {
+            cosmeticId,
+            targetMode,
+            userQueries: Array.isArray(body.userQueries)
+              ? body.userQueries.map((q) => String(q ?? ''))
+              : undefined,
+            groups: Array.isArray(body.groups) ? body.groups.map((g) => String(g ?? '')) : undefined,
+            expiresAtIso: typeof body.expiresAtIso === 'string' ? body.expiresAtIso : null,
+            reason: typeof body.reason === 'string' ? body.reason : undefined,
+          },
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json(result);
+      } catch (error) {
+        console.error('Staff bulk grant error:', error);
+        res.status(500).json({error: 'Unable to complete bulk grant.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/cosmetics/grants/revoke-bulk',
+    csrfMiddleware,
+    requireSession,
+    requireFeatureAdmin,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const targetMode = body.targetMode === 'selected' ? 'selected' : 'all_grants';
+        const cosmeticId = typeof body.cosmeticId === 'string' ? body.cosmeticId : '';
+        if (!cosmeticId.trim()) {
+          res.status(400).json({error: 'Select a cosmetic to revoke.'});
+          return;
+        }
+        const result = await bulkRevokeCosmetic(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          {
+            cosmeticId,
+            targetMode,
+            minecraftUuids: Array.isArray(body.minecraftUuids)
+              ? body.minecraftUuids.map((u) => String(u ?? ''))
+              : undefined,
+            allowPaidRevoke: body.allowPaidRevoke === true,
+            reason: typeof body.reason === 'string' ? body.reason : undefined,
+          },
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json(result);
+      } catch (error) {
+        console.error('Staff bulk revoke error:', error);
+        res.status(500).json({error: 'Unable to revoke grants.'});
+      }
+    },
+  );
+
   app.post(
     '/api/v1/staff/cosmetics',
     csrfMiddleware,
@@ -1024,6 +1488,10 @@ export function registerCosmeticsRoutes(
           res.status(400).json({error: parsedAnim.error});
           return;
         }
+        const management =
+          body.management && typeof body.management === 'object' && !Array.isArray(body.management)
+            ? (body.management as CosmeticManagementFields)
+            : undefined;
         const result = await createStoreCosmetic(
           db,
           {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
@@ -1072,12 +1540,16 @@ export function registerCosmeticsRoutes(
             tebexPackageId: typeof body.tebexPackageId === 'string' ? body.tebexPackageId : null,
             isPublished: body.isPublished !== false,
             sortOrder: body.sortOrder !== undefined ? Number(body.sortOrder) : 50,
+            management,
             assetBaseUrl: resolveAssetBaseUrl(config),
             r2Client,
           },
         );
         if (!result.ok) {
-          res.status(result.status).json({error: result.error});
+          res.status(result.status).json({
+            error: result.error,
+            ...(result.fieldErrors ? {fieldErrors: result.fieldErrors} : {}),
+          });
           return;
         }
         res.status(201).json({
@@ -1087,6 +1559,66 @@ export function registerCosmeticsRoutes(
       } catch (error) {
         console.error('Staff create cosmetic error:', error);
         res.status(500).json({error: 'Unable to upload cosmetic model.'});
+      }
+    },
+  );
+
+  // One-click make cosmetic free and publicly claimable for everyone (clears restrictions)
+  app.post(
+    '/api/v1/staff/cosmetics/:id/make-free-public',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const result = await makeCosmeticFreeForEveryone(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          paramStr(req.params.id),
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        const cosmetic = await getStoreCosmeticById(db, result.cosmeticId, {
+          includeUnpublished: true,
+          includeArchived: true,
+          assetBaseUrl: resolveAssetBaseUrl(config),
+        });
+        res.json({ok: true, cosmetic, message: `"${result.name}" is now free and claimable by everyone.`});
+      } catch (error) {
+        console.error('Staff make-free-public error:', error);
+        res.status(500).json({error: 'Unable to update cosmetic availability.'});
+      }
+    },
+  );
+
+  // Duplicate cosmetic as draft (never copies Tebex package ID)
+  app.post(
+    '/api/v1/staff/cosmetics/:id/duplicate',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const result = await duplicateStoreCosmetic(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          paramStr(req.params.id),
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        const cosmetic = await getStoreCosmeticById(db, result.cosmeticId, {
+          includeUnpublished: true,
+          includeArchived: true,
+          assetBaseUrl: resolveAssetBaseUrl(config),
+        });
+        res.status(201).json({ok: true, cosmetic});
+      } catch (error) {
+        console.error('Staff duplicate cosmetic error:', error);
+        res.status(500).json({error: 'Unable to duplicate cosmetic.'});
       }
     },
   );
@@ -1102,6 +1634,28 @@ export function registerCosmeticsRoutes(
         const parsedAnim = parseAnimationMetaInput(body.animationMetadata);
         if (!parsedAnim.ok) {
           res.status(400).json({error: parsedAnim.error});
+          return;
+        }
+        const fieldErrors: Record<string, string> = {};
+        const checkNumField = (key: string, label: string, nullable: boolean) => {
+          const val = body[key];
+          if (val === undefined) return;
+          if (nullable && (val === null || val === '')) return;
+          const n = typeof val === 'number' ? val : Number(val);
+          if (typeof val === 'boolean' || val === '' || val === null || !Number.isFinite(n) || n < 0) {
+            fieldErrors[key] = `${label} must be a valid non-negative number.`;
+          }
+        };
+        checkNumField('priceShards', 'Price (Maple Shards)', false);
+        checkNumField('originalPriceShards', 'Original price (Maple Shards)', true);
+        checkNumField('priceUsdCents', 'Price (USD cents)', true);
+        checkNumField('originalPriceUsdCents', 'Original price (USD cents)', true);
+        checkNumField('sortOrder', 'Sort order', false);
+        if (Object.keys(fieldErrors).length > 0) {
+          res.status(400).json({
+            error: Object.values(fieldErrors)[0],
+            fieldErrors,
+          });
           return;
         }
         const result = await updateStoreCosmetic(
@@ -1180,12 +1734,18 @@ export function registerCosmeticsRoutes(
             ...(typeof body.isPublished === 'boolean' ? {isPublished: body.isPublished} : {}),
             ...(typeof body.isArchived === 'boolean' ? {isArchived: body.isArchived} : {}),
             ...(body.sortOrder !== undefined ? {sortOrder: Number(body.sortOrder)} : {}),
+            ...(body.management && typeof body.management === 'object' && !Array.isArray(body.management)
+              ? {management: body.management as CosmeticManagementFields}
+              : {}),
             assetBaseUrl: resolveAssetBaseUrl(config),
             r2Client,
           },
         );
         if (!result.ok) {
-          res.status(result.status).json({error: result.error});
+          res.status(result.status).json({
+            error: result.error,
+            ...(result.fieldErrors ? {fieldErrors: result.fieldErrors} : {}),
+          });
           return;
         }
         res.json({
@@ -1366,10 +1926,7 @@ export function registerCosmeticsRoutes(
           res.status(result.status).json({error: result.error});
           return;
         }
-        res.json({
-          ok: true,
-          ...(result.r2Cleanup ? {r2Cleanup: result.r2Cleanup} : {}),
-        });
+        res.json({ok: true});
       } catch (error) {
         console.error('Staff delete cosmetic error:', error);
         res.status(500).json({error: 'Unable to delete store cosmetic.'});

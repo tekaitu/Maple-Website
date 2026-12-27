@@ -1,6 +1,21 @@
 import crypto from 'node:crypto';
 import type {MapleDatabase, SqlExecutor} from '../db/client.ts';
-import type {CosmeticChangeDiffEntry} from '../../shared/cosmeticManagement.ts';
+import {
+  buildCosmeticChangeDiff,
+  computeEffectivePrice,
+  isCosmeticPurchaseAvailable,
+  parseIsoDateOrNull,
+  parseNonNegativeInt,
+  parsePositiveIntOrNull,
+  validateSchedulePair,
+  type CampaignVisibility,
+  type CosmeticAvailabilityMode,
+  type CosmeticChangeDiffEntry,
+  type CosmeticFieldErrorMap,
+  type CosmeticManagementFields,
+  type CosmeticOwnershipDurationType,
+  type CosmeticPriceCurrency,
+} from '../../shared/cosmeticManagement.ts';
 import {
   computeCosmeticDiscountPercent,
   inspectBbmodelCompatibilityWarnings,
@@ -114,6 +129,384 @@ function toBool(v: unknown): boolean {
   return v === true || v === 1 || v === '1';
 }
 
+function parseStringArrayJson(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return Array.from(new Set(raw.map((v) => String(v ?? '').trim()).filter(Boolean)));
+  }
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(new Set(parsed.map((v) => String(v ?? '').trim()).filter(Boolean)));
+  } catch {
+    return [];
+  }
+}
+
+function toNullableInt(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? Math.max(0, Math.round(n)) : null;
+}
+
+function mapManagementFieldsFromRow(row: Record<string, unknown>): CosmeticManagementFields {
+  const priceShards = Math.max(0, Math.round(Number(row.price_shards ?? 0)));
+  const priceUsdCents = toNullableInt(row.price_usd_cents);
+  const tebexId = typeof row.tebex_package_id === 'string' ? row.tebex_package_id.trim() : '';
+  const inferredFree = priceShards <= 0 && (priceUsdCents === null || priceUsdCents <= 0) && !tebexId;
+  const isFree = row.is_free === undefined || row.is_free === null ? inferredFree : toBool(row.is_free);
+  const rawCurr = typeof row.price_currency === 'string' ? row.price_currency.toUpperCase() : '';
+  const priceCurrency: CosmeticPriceCurrency =
+    rawCurr === 'FREE' || rawCurr === 'USD' || rawCurr === 'LEAF'
+      ? (rawCurr as CosmeticPriceCurrency)
+      : isFree
+        ? 'FREE'
+        : priceUsdCents !== null && priceUsdCents > 0 && priceShards <= 0
+          ? 'USD'
+          : 'LEAF';
+  const publicClaimEnabled =
+    row.public_claim_enabled === undefined || row.public_claim_enabled === null
+      ? isFree
+      : toBool(row.public_claim_enabled);
+
+  return {
+    isFree,
+    priceCurrency,
+    promoPriceShards: toNullableInt(row.promo_price_shards),
+    promoPriceUsdCents: toNullableInt(row.promo_price_usd_cents),
+    promoStartsAtIso: (row.promo_starts_at as string | null) ?? null,
+    promoEndsAtIso: (row.promo_ends_at as string | null) ?? null,
+    purchaseEnabled: row.purchase_enabled === undefined || row.purchase_enabled === null ? true : toBool(row.purchase_enabled),
+    giftable: row.giftable === undefined || row.giftable === null ? true : toBool(row.giftable),
+    availabilityMode: row.availability_mode === 'limited' ? 'limited' : 'unlimited',
+    maxTotalPurchases: toNullableInt(row.max_total_purchases),
+    purchasesCount: Math.max(0, Math.round(Number(row.purchases_count ?? 0))),
+    maxPurchasesPerAccount: Math.max(1, Math.round(Number(row.max_purchases_per_account ?? 1))),
+    maxTotalClaims: toNullableInt(row.max_total_claims),
+    claimsCount: Math.max(0, Math.round(Number(row.claims_count ?? 0))),
+    autoCloseAtLimit: row.auto_close_at_limit === undefined || row.auto_close_at_limit === null ? true : toBool(row.auto_close_at_limit),
+    manuallyDisabled: toBool(row.manually_disabled),
+    publishStartsAtIso: (row.publish_starts_at as string | null) ?? null,
+    publishEndsAtIso: (row.publish_ends_at as string | null) ?? null,
+    claimStartsAtIso: (row.claim_starts_at as string | null) ?? null,
+    claimEndsAtIso: (row.claim_ends_at as string | null) ?? null,
+    equippable: row.equippable === undefined || row.equippable === null ? true : toBool(row.equippable),
+    allowDuplicateOwnership: toBool(row.allow_duplicate_ownership),
+    ownershipDurationType: row.ownership_duration_type === 'time_limited' ? 'time_limited' : 'permanent',
+    ownershipDurationDays: toNullableInt(row.ownership_duration_days),
+    retainAfterCampaignEnd:
+      row.retain_after_campaign_end === undefined || row.retain_after_campaign_end === null
+        ? true
+        : toBool(row.retain_after_campaign_end),
+    staffNotes: typeof row.staff_notes === 'string' ? row.staff_notes : '',
+    publicClaimEnabled,
+    claimVisibility: row.claim_visibility === 'targeted' ? 'targeted' : 'public',
+    claimAllowedRoles: parseStringArrayJson(row.claim_allowed_roles_json).map((r) => r.toLowerCase()),
+    claimAllowedUuids: parseStringArrayJson(row.claim_allowed_uuids_json).map((u) => normalizeMinecraftUuid(u)),
+    claimRequireVerifiedMc:
+      row.claim_require_verified_mc === undefined || row.claim_require_verified_mc === null
+        ? true
+        : toBool(row.claim_require_verified_mc),
+    claimRequireMaplePlus: toBool(row.claim_require_maple_plus),
+    autoGrantOnEligible: toBool(row.auto_grant_on_eligible),
+    storeListed: row.store_listed === undefined || row.store_listed === null ? true : toBool(row.store_listed),
+  };
+}
+
+function normalizeManagementPatch(
+  raw: CosmeticManagementFields | undefined,
+  existing: CosmeticManagementFields,
+): {ok: true; value: CosmeticManagementFields} | {ok: false; error: string; fieldErrors: CosmeticFieldErrorMap} {
+  const input = raw ?? {};
+  const fieldErrors: CosmeticFieldErrorMap = {};
+
+  const isFree = input.isFree !== undefined ? Boolean(input.isFree) : Boolean(existing.isFree);
+  const rawCurrency = input.priceCurrency ?? existing.priceCurrency ?? (isFree ? 'FREE' : 'LEAF');
+  const priceCurrency: CosmeticPriceCurrency = isFree
+    ? 'FREE'
+    : rawCurrency === 'USD' || rawCurrency === 'LEAF'
+      ? rawCurrency
+      : 'LEAF';
+
+  const promoShards =
+    input.promoPriceShards !== undefined
+      ? parseNonNegativeInt(input.promoPriceShards, 'Promo Leaf price', {allowNull: true})
+      : {ok: true as const, value: existing.promoPriceShards ?? null};
+  if (!promoShards.ok) fieldErrors.promoPriceShards = promoShards.error;
+
+  const promoUsd =
+    input.promoPriceUsdCents !== undefined
+      ? parseNonNegativeInt(input.promoPriceUsdCents, 'Promo USD price', {allowNull: true})
+      : {ok: true as const, value: existing.promoPriceUsdCents ?? null};
+  if (!promoUsd.ok) fieldErrors.promoPriceUsdCents = promoUsd.error;
+
+  const promoStart =
+    input.promoStartsAtIso !== undefined
+      ? parseIsoDateOrNull(input.promoStartsAtIso)
+      : {ok: true as const, value: existing.promoStartsAtIso ?? null};
+  if (!promoStart.ok) fieldErrors.promoStartsAtIso = promoStart.error;
+  const promoEnd =
+    input.promoEndsAtIso !== undefined
+      ? parseIsoDateOrNull(input.promoEndsAtIso)
+      : {ok: true as const, value: existing.promoEndsAtIso ?? null};
+  if (!promoEnd.ok) fieldErrors.promoEndsAtIso = promoEnd.error;
+  if (promoStart.ok && promoEnd.ok) {
+    validateSchedulePair(promoStart.value, promoEnd.value, 'promoStartsAtIso', 'promoEndsAtIso', 'Promotion', fieldErrors);
+  }
+
+  const pubStart =
+    input.publishStartsAtIso !== undefined
+      ? parseIsoDateOrNull(input.publishStartsAtIso)
+      : {ok: true as const, value: existing.publishStartsAtIso ?? null};
+  if (!pubStart.ok) fieldErrors.publishStartsAtIso = pubStart.error;
+  const pubEnd =
+    input.publishEndsAtIso !== undefined
+      ? parseIsoDateOrNull(input.publishEndsAtIso)
+      : {ok: true as const, value: existing.publishEndsAtIso ?? null};
+  if (!pubEnd.ok) fieldErrors.publishEndsAtIso = pubEnd.error;
+  if (pubStart.ok && pubEnd.ok) {
+    validateSchedulePair(pubStart.value, pubEnd.value, 'publishStartsAtIso', 'publishEndsAtIso', 'Store window', fieldErrors);
+  }
+
+  const claimStart =
+    input.claimStartsAtIso !== undefined
+      ? parseIsoDateOrNull(input.claimStartsAtIso)
+      : {ok: true as const, value: existing.claimStartsAtIso ?? null};
+  if (!claimStart.ok) fieldErrors.claimStartsAtIso = claimStart.error;
+  const claimEnd =
+    input.claimEndsAtIso !== undefined
+      ? parseIsoDateOrNull(input.claimEndsAtIso)
+      : {ok: true as const, value: existing.claimEndsAtIso ?? null};
+  if (!claimEnd.ok) fieldErrors.claimEndsAtIso = claimEnd.error;
+  if (claimStart.ok && claimEnd.ok) {
+    validateSchedulePair(claimStart.value, claimEnd.value, 'claimStartsAtIso', 'claimEndsAtIso', 'Claim window', fieldErrors);
+  }
+
+  const maxPurchases =
+    input.maxTotalPurchases !== undefined
+      ? parsePositiveIntOrNull(input.maxTotalPurchases, 'Max total purchases')
+      : {ok: true as const, value: existing.maxTotalPurchases ?? null};
+  if (!maxPurchases.ok) fieldErrors.maxTotalPurchases = maxPurchases.error;
+
+  const maxPerAccount =
+    input.maxPurchasesPerAccount !== undefined
+      ? parsePositiveIntOrNull(input.maxPurchasesPerAccount, 'Max purchases per account', 100)
+      : {ok: true as const, value: existing.maxPurchasesPerAccount ?? 1};
+  if (!maxPerAccount.ok || !maxPerAccount.value) {
+    fieldErrors.maxPurchasesPerAccount = maxPerAccount.ok ? 'Must be at least 1.' : maxPerAccount.error;
+  }
+
+  const maxClaims =
+    input.maxTotalClaims !== undefined
+      ? parsePositiveIntOrNull(input.maxTotalClaims, 'Max total claims')
+      : {ok: true as const, value: existing.maxTotalClaims ?? null};
+  if (!maxClaims.ok) fieldErrors.maxTotalClaims = maxClaims.error;
+
+  const ownershipDurationType: CosmeticOwnershipDurationType =
+    (input.ownershipDurationType ?? existing.ownershipDurationType) === 'time_limited'
+      ? 'time_limited'
+      : 'permanent';
+  const durationDays =
+    input.ownershipDurationDays !== undefined
+      ? parsePositiveIntOrNull(input.ownershipDurationDays, 'Ownership duration (days)', 3650)
+      : {ok: true as const, value: existing.ownershipDurationDays ?? null};
+  if (!durationDays.ok) fieldErrors.ownershipDurationDays = durationDays.error;
+  if (ownershipDurationType === 'time_limited' && (!durationDays.ok || !durationDays.value)) {
+    fieldErrors.ownershipDurationDays = 'Enter a duration in days for time-limited ownership.';
+  }
+
+  if (Object.keys(fieldErrors).length > 0) {
+    return {
+      ok: false,
+      error: Object.values(fieldErrors)[0] ?? 'Please fix the highlighted fields.',
+      fieldErrors,
+    };
+  }
+
+  const claimVisibility: CampaignVisibility =
+    (input.claimVisibility ?? existing.claimVisibility) === 'targeted' ? 'targeted' : 'public';
+  const claimAllowedRoles = Array.from(
+    new Set(
+      (input.claimAllowedRoles ?? existing.claimAllowedRoles ?? [])
+        .map((r) => String(r ?? '').trim().toLowerCase())
+        .filter(Boolean)
+        .slice(0, 30),
+    ),
+  );
+  const claimAllowedUuids = Array.from(
+    new Set(
+      (input.claimAllowedUuids ?? existing.claimAllowedUuids ?? [])
+        .map((u) => normalizeMinecraftUuid(String(u ?? '')))
+        .filter((u) => /^[0-9a-f]{32}$/.test(u))
+        .slice(0, 500),
+    ),
+  );
+
+  const availabilityMode: CosmeticAvailabilityMode =
+    (input.availabilityMode ?? existing.availabilityMode) === 'limited' ? 'limited' : 'unlimited';
+
+  return {
+    ok: true,
+    value: {
+      isFree,
+      priceCurrency,
+      promoPriceShards: promoShards.ok ? promoShards.value : null,
+      promoPriceUsdCents: promoUsd.ok ? promoUsd.value : null,
+      promoStartsAtIso: promoStart.ok ? promoStart.value : null,
+      promoEndsAtIso: promoEnd.ok ? promoEnd.value : null,
+      purchaseEnabled: input.purchaseEnabled !== undefined ? Boolean(input.purchaseEnabled) : (existing.purchaseEnabled ?? true),
+      giftable: input.giftable !== undefined ? Boolean(input.giftable) : (existing.giftable ?? true),
+      availabilityMode,
+      maxTotalPurchases: maxPurchases.ok ? maxPurchases.value : null,
+      maxPurchasesPerAccount: maxPerAccount.ok && maxPerAccount.value ? maxPerAccount.value : 1,
+      maxTotalClaims: maxClaims.ok ? maxClaims.value : null,
+      autoCloseAtLimit: input.autoCloseAtLimit !== undefined ? Boolean(input.autoCloseAtLimit) : (existing.autoCloseAtLimit ?? true),
+      manuallyDisabled: input.manuallyDisabled !== undefined ? Boolean(input.manuallyDisabled) : Boolean(existing.manuallyDisabled),
+      publishStartsAtIso: pubStart.ok ? pubStart.value : null,
+      publishEndsAtIso: pubEnd.ok ? pubEnd.value : null,
+      claimStartsAtIso: claimStart.ok ? claimStart.value : null,
+      claimEndsAtIso: claimEnd.ok ? claimEnd.value : null,
+      equippable: input.equippable !== undefined ? Boolean(input.equippable) : (existing.equippable ?? true),
+      allowDuplicateOwnership:
+        input.allowDuplicateOwnership !== undefined
+          ? Boolean(input.allowDuplicateOwnership)
+          : Boolean(existing.allowDuplicateOwnership),
+      ownershipDurationType,
+      ownershipDurationDays: ownershipDurationType === 'time_limited' && durationDays.ok ? durationDays.value : null,
+      retainAfterCampaignEnd:
+        input.retainAfterCampaignEnd !== undefined
+          ? Boolean(input.retainAfterCampaignEnd)
+          : (existing.retainAfterCampaignEnd ?? true),
+      staffNotes: (input.staffNotes !== undefined ? String(input.staffNotes) : (existing.staffNotes ?? '')).slice(0, 1000),
+      publicClaimEnabled:
+        input.publicClaimEnabled !== undefined
+          ? Boolean(input.publicClaimEnabled)
+          : existing.publicClaimEnabled !== undefined
+            ? Boolean(existing.publicClaimEnabled)
+            : isFree,
+      claimVisibility,
+      claimAllowedRoles,
+      claimAllowedUuids,
+      claimRequireVerifiedMc:
+        input.claimRequireVerifiedMc !== undefined
+          ? Boolean(input.claimRequireVerifiedMc)
+          : (existing.claimRequireVerifiedMc ?? true),
+      claimRequireMaplePlus:
+        input.claimRequireMaplePlus !== undefined
+          ? Boolean(input.claimRequireMaplePlus)
+          : Boolean(existing.claimRequireMaplePlus),
+      autoGrantOnEligible:
+        input.autoGrantOnEligible !== undefined
+          ? Boolean(input.autoGrantOnEligible)
+          : Boolean(existing.autoGrantOnEligible),
+      storeListed:
+        input.storeListed !== undefined
+          ? Boolean(input.storeListed)
+          : (existing.storeListed ?? true),
+    },
+  };
+}
+
+async function persistManagementFields(
+  tx: SqlExecutor,
+  cosmeticId: string,
+  m: CosmeticManagementFields,
+): Promise<void> {
+  await tx.execute(
+    `UPDATE store_cosmetic_catalog
+     SET is_free = $1,
+         price_currency = $2,
+         promo_price_shards = $3,
+         promo_price_usd_cents = $4,
+         promo_starts_at = $5,
+         promo_ends_at = $6,
+         purchase_enabled = $7,
+         giftable = $8,
+         availability_mode = $9,
+         max_total_purchases = $10,
+         max_purchases_per_account = $11,
+         max_total_claims = $12,
+         auto_close_at_limit = $13,
+         manually_disabled = $14,
+         publish_starts_at = $15,
+         publish_ends_at = $16,
+         claim_starts_at = $17,
+         claim_ends_at = $18,
+         equippable = $19,
+         allow_duplicate_ownership = $20,
+         ownership_duration_type = $21,
+         ownership_duration_days = $22,
+         retain_after_campaign_end = $23,
+         staff_notes = $24,
+         public_claim_enabled = $25,
+         claim_visibility = $26,
+         claim_allowed_roles_json = $27,
+         claim_allowed_uuids_json = $28,
+         claim_require_verified_mc = $29,
+         claim_require_maple_plus = $30,
+         auto_grant_on_eligible = $31,
+         store_listed = $32
+     WHERE id = $33`,
+    [
+      m.isFree ? 1 : 0,
+      m.priceCurrency ?? (m.isFree ? 'FREE' : 'LEAF'),
+      m.promoPriceShards ?? null,
+      m.promoPriceUsdCents ?? null,
+      m.promoStartsAtIso ?? null,
+      m.promoEndsAtIso ?? null,
+      m.purchaseEnabled === false ? 0 : 1,
+      m.giftable === false ? 0 : 1,
+      m.availabilityMode ?? 'unlimited',
+      m.maxTotalPurchases ?? null,
+      m.maxPurchasesPerAccount ?? 1,
+      m.maxTotalClaims ?? null,
+      m.autoCloseAtLimit === false ? 0 : 1,
+      m.manuallyDisabled ? 1 : 0,
+      m.publishStartsAtIso ?? null,
+      m.publishEndsAtIso ?? null,
+      m.claimStartsAtIso ?? null,
+      m.claimEndsAtIso ?? null,
+      m.equippable === false ? 0 : 1,
+      m.allowDuplicateOwnership ? 1 : 0,
+      m.ownershipDurationType ?? 'permanent',
+      m.ownershipDurationDays ?? null,
+      m.retainAfterCampaignEnd === false ? 0 : 1,
+      m.staffNotes ?? '',
+      m.publicClaimEnabled ? 1 : 0,
+      m.claimVisibility ?? 'public',
+      JSON.stringify(m.claimAllowedRoles ?? []),
+      JSON.stringify(m.claimAllowedUuids ?? []),
+      m.claimRequireVerifiedMc === false ? 0 : 1,
+      m.claimRequireMaplePlus ? 1 : 0,
+      m.autoGrantOnEligible ? 1 : 0,
+      m.storeListed === false ? 0 : 1,
+      cosmeticId,
+    ],
+  );
+}
+
+const TRACKED_HISTORY_FIELDS = [
+  'name',
+  'category',
+  'priceShards',
+  'priceUsdCents',
+  'isPublished',
+  'isArchived',
+  'isFree',
+  'publicClaimEnabled',
+  'claimVisibility',
+  'claimRequireMaplePlus',
+  'claimRequireVerifiedMc',
+  'autoGrantOnEligible',
+  'storeListed',
+  'purchaseEnabled',
+  'manuallyDisabled',
+  'maxTotalPurchases',
+  'maxTotalClaims',
+  'ownershipDurationType',
+  'ownershipDurationDays',
+];
+
 function slugifyCosmeticName(raw: string): string {
   const base = raw
     .trim()
@@ -202,6 +595,7 @@ function mapCosmeticRow(row: StoreCosmeticRow, assetBaseUrl = ''): StoreCosmetic
       isArchived: toBool(row.is_archived),
       archivedAtIso: row.archived_at ?? null,
       sortOrder: Number(row.sort_order ?? 50),
+      ...mapManagementFieldsFromRow(row),
       ...assetMeta,
       createdAtIso: row.created_at,
       updatedAtIso: row.updated_at,
@@ -217,11 +611,16 @@ export async function listStoreCosmetics(
   options: {
     includeUnpublished?: boolean;
     includeArchived?: boolean;
+    includeUnlisted?: boolean;
     assetBaseUrl?: string;
     bypassCache?: boolean;
   } = {},
 ): Promise<StoreCosmeticDto[]> {
-  const isPublicCacheable = !options.includeUnpublished && !options.includeArchived && !options.bypassCache;
+  const isPublicCacheable =
+    !options.includeUnpublished &&
+    !options.includeArchived &&
+    !options.includeUnlisted &&
+    !options.bypassCache;
   const cacheKey = (options.assetBaseUrl ?? '').trim().replace(/\/+$/, '');
   const listCache = getDbListCache(db);
   if (isPublicCacheable) {
@@ -243,7 +642,12 @@ export async function listStoreCosmetics(
     if (archived && !options.includeArchived) {
       continue;
     }
-    if (!options.includeUnpublished && (!toBool(row.is_published) || archived)) {
+    const isPublished = toBool(row.is_published);
+    const storeListed = row.store_listed === undefined || row.store_listed === null ? true : toBool(row.store_listed);
+    if (!options.includeUnpublished && !isPublished) {
+      continue;
+    }
+    if (!options.includeUnlisted && !options.includeUnpublished && !storeListed) {
       continue;
     }
     const mapped = mapCosmeticRow(row, cacheKey);
@@ -312,9 +716,21 @@ export async function listStoreCosmeticSummaries(
               preview_url, preview_sha256, thumbnail_storage_key, thumbnail_url,
               thumbnail_sha256, is_animated, animation_sprite_storage_key,
               animation_sprite_url, animation_sprite_sha256, animation_metadata_json,
-              r2_synced_at
+              r2_synced_at,
+              is_free, price_currency, promo_price_shards, promo_price_usd_cents,
+              promo_starts_at, promo_ends_at, purchase_enabled, giftable,
+              availability_mode, max_total_purchases, purchases_count, max_purchases_per_account,
+              max_total_claims, claims_count, auto_close_at_limit, manually_disabled,
+              publish_starts_at, publish_ends_at, claim_starts_at, claim_ends_at,
+              equippable, allow_duplicate_ownership, ownership_duration_type,
+              ownership_duration_days, retain_after_campaign_end, staff_notes,
+              public_claim_enabled, claim_visibility, claim_allowed_roles_json,
+              claim_allowed_uuids_json, claim_require_verified_mc, claim_require_maple_plus,
+              auto_grant_on_eligible, store_listed
        FROM store_cosmetic_catalog
-       WHERE is_published = 1 AND (is_archived IS NULL OR is_archived = 0)
+       WHERE is_published = 1
+         AND (is_archived IS NULL OR is_archived = 0)
+         AND (store_listed IS NULL OR store_listed = 1)
        ORDER BY sort_order ASC, created_at DESC`,
     );
   } catch {
@@ -383,6 +799,7 @@ export async function listStoreCosmeticSummaries(
       isArchived: false,
       archivedAtIso: null,
       sortOrder: Number(row.sort_order ?? 50),
+      ...mapManagementFieldsFromRow(row),
       ...meta,
       createdAtIso: row.created_at,
       updatedAtIso: row.updated_at,
@@ -742,10 +1159,11 @@ export async function createStoreCosmetic(
     tebexPackageId?: string | null;
     isPublished?: boolean;
     sortOrder?: number;
+    management?: CosmeticManagementFields;
     assetBaseUrl?: string;
     r2Client?: R2StorageClient | null;
   },
-): Promise<{ok: true; cosmetic: StoreCosmeticDto; assetWarnings?: string[]} | {ok: false; status: number; error: string}> {
+): Promise<{ok: true; cosmetic: StoreCosmeticDto; assetWarnings?: string[]} | {ok: false; status: number; error: string; fieldErrors?: CosmeticFieldErrorMap}> {
   const name = input.name.trim();
   if (name.length < 2 || name.length > 80) {
     return {ok: false, status: 400, error: 'Cosmetic name must be between 2 and 80 characters.'};
@@ -913,6 +1331,30 @@ export async function createStoreCosmetic(
     uploadedAssets.warnings.push(...capeWarnings);
   }
 
+  const defaultFree = priceShards <= 0 && (priceUsdCents === null || priceUsdCents <= 0) && !tebexPackageId;
+  const mgmtCheck = normalizeManagementPatch(input.management, {
+    isFree: defaultFree,
+    priceCurrency: defaultFree ? 'FREE' : priceUsdCents && priceShards <= 0 ? 'USD' : 'LEAF',
+    purchaseEnabled: !defaultFree,
+    giftable: true,
+    availabilityMode: 'unlimited',
+    publicClaimEnabled: defaultFree,
+    claimVisibility: 'public',
+    claimRequireVerifiedMc: true,
+    claimRequireMaplePlus: false,
+    autoGrantOnEligible: false,
+    storeListed: true,
+    equippable: true,
+    ownershipDurationType: 'permanent',
+    retainAfterCampaignEnd: true,
+  });
+  if (!mgmtCheck.ok) {
+    return {ok: false, status: 400, error: mgmtCheck.error, fieldErrors: mgmtCheck.fieldErrors};
+  }
+  const normalizedMgmt = mgmtCheck.value;
+  const effectiveCreatePriceShards = normalizedMgmt.isFree ? 0 : priceShards;
+  const effectiveCreatePriceUsd = normalizedMgmt.isFree ? null : priceUsdCents;
+
   try {
     await db.transaction(async (tx) => {
       await tx.execute(
@@ -929,8 +1371,8 @@ export async function createStoreCosmetic(
           name,
           category,
           description,
-          priceShards,
-          priceUsdCents,
+          effectiveCreatePriceShards,
+          effectiveCreatePriceUsd,
           JSON.stringify(parsedModel.model),
           bbmodelFilename,
           parsedModel.summary.cubeCount,
@@ -956,6 +1398,22 @@ export async function createStoreCosmetic(
       }
 
       await persistR2MetadataColumns(tx, id, uploadedAssets);
+      await persistManagementFields(tx, id, normalizedMgmt);
+
+      await recordCosmeticChangeHistory(tx, {
+        cosmeticId: id,
+        actorUserId: actor.userId,
+        actorHandle: actor.handle,
+        actionType: 'create_cosmetic',
+        summary: `Created cosmetic "${name}" (${isPublished ? 'published' : 'draft'}, free=${normalizedMgmt.isFree ? 'yes' : 'no'}, publicClaim=${normalizedMgmt.publicClaimEnabled ? 'yes' : 'no'}, storeListed=${normalizedMgmt.storeListed ? 'yes' : 'no'}).`,
+        changes: [
+          {field: 'name', before: null, after: name},
+          {field: 'isFree', before: null, after: Boolean(normalizedMgmt.isFree)},
+          {field: 'publicClaimEnabled', before: null, after: Boolean(normalizedMgmt.publicClaimEnabled)},
+          {field: 'storeListed', before: null, after: Boolean(normalizedMgmt.storeListed)},
+        ],
+        nowIso,
+      });
 
       await tx.execute(
         `INSERT INTO admin_audit_logs (
@@ -969,7 +1427,7 @@ export async function createStoreCosmetic(
           id,
           name,
           'create_cosmetic',
-          priceShards,
+          effectiveCreatePriceShards,
           `Uploaded .bbmodel (${bbmodelFilename}, ${parsedModel.summary.cubeCount} cubes, storage=${uploadedAssets.storageBackend})`,
           nowIso,
         ],
@@ -1025,10 +1483,11 @@ export async function updateStoreCosmetic(
     isPublished?: boolean;
     isArchived?: boolean;
     sortOrder?: number;
+    management?: CosmeticManagementFields;
     assetBaseUrl?: string;
     r2Client?: R2StorageClient | null;
   },
-): Promise<{ok: true; cosmetic: StoreCosmeticDto; assetWarnings?: string[]} | {ok: false; status: number; error: string}> {
+): Promise<{ok: true; cosmetic: StoreCosmeticDto; assetWarnings?: string[]} | {ok: false; status: number; error: string; fieldErrors?: CosmeticFieldErrorMap}> {
   const existingRow = await db.queryOne<StoreCosmeticRow>(
     `SELECT * FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
     [idOrSlug.trim()],
@@ -1253,12 +1712,36 @@ export async function updateStoreCosmetic(
         isPublished: nextPublished,
         bbmodel: nextModel,
         previewImageData: nextPreviewData,
-        thumbnailImageData: cleanThumbnailData,
+        thumbnailImageData:
+          cleanThumbnailData !== null
+            ? cleanThumbnailData
+            : patch.thumbnailImageData === undefined
+              ? undefined
+              : null,
         animationMetadata: resolvedPatchAnimMeta,
+        disableAutoAnimation: patch.animationMetadata === null && !replacedCapeImage,
         assetBaseUrl: patch.assetBaseUrl ?? '',
         existingAssets: existingR2.assets,
+        preserveExistingThumbnail:
+          !cleanThumbnailData && patch.thumbnailImageData === undefined && existingRow.thumbnail_sha256
+            ? {
+                storageKey: existingRow.thumbnail_storage_key ?? null,
+                url: existingRow.thumbnail_url ?? null,
+                sha256: existingRow.thumbnail_sha256 ?? null,
+              }
+            : null,
       })
     : null;
+
+  const existingMgmt = mapManagementFieldsFromRow(existingRow);
+  const mgmtCheck = normalizeManagementPatch(patch.management, existingMgmt);
+  if (!mgmtCheck.ok) {
+    return {ok: false, status: 400, error: mgmtCheck.error, fieldErrors: mgmtCheck.fieldErrors};
+  }
+  const normalizedMgmt = mgmtCheck.value;
+  // If explicitly toggled free via management, zero out store price fields so they never contradict each other.
+  const effectiveNextPriceShards = normalizedMgmt.isFree ? 0 : nextPriceShards;
+  const effectiveNextPriceUsdCents = normalizedMgmt.isFree ? null : nextPriceUsdCents;
 
   try {
     await db.transaction(async (tx) => {
@@ -1287,8 +1770,8 @@ export async function updateStoreCosmetic(
           nextName,
           nextCategory,
           nextDescription,
-          nextPriceShards,
-          nextPriceUsdCents,
+          effectiveNextPriceShards,
+          effectiveNextPriceUsdCents,
           JSON.stringify(nextModel),
           nextFilename,
           nextCubeCount,
@@ -1319,6 +1802,41 @@ export async function updateStoreCosmetic(
         );
       }
 
+      await persistManagementFields(tx, existing.id, normalizedMgmt);
+
+      const diff = buildCosmeticChangeDiff(
+        {
+          name: existing.name,
+          category: existing.category,
+          priceShards: existing.priceShards,
+          priceUsdCents: existing.priceUsdCents,
+          isPublished: existing.isPublished,
+          isArchived: Boolean(existing.isArchived),
+          ...existingMgmt,
+        },
+        {
+          name: nextName,
+          category: nextCategory,
+          priceShards: effectiveNextPriceShards,
+          priceUsdCents: effectiveNextPriceUsdCents,
+          isPublished: nextPublished,
+          isArchived: nextArchived,
+          ...normalizedMgmt,
+        },
+        TRACKED_HISTORY_FIELDS,
+      );
+      if (diff.length > 0) {
+        await recordCosmeticChangeHistory(tx, {
+          cosmeticId: existing.id,
+          actorUserId: actor.userId,
+          actorHandle: actor.handle,
+          actionType: 'update_cosmetic',
+          summary: `Updated "${nextName}" (${diff.map((d) => d.field).join(', ')}).`,
+          changes: diff,
+          nowIso,
+        });
+      }
+
       await tx.execute(
         `INSERT INTO admin_audit_logs (
            id, actor_user_id, actor_handle, target_user_id, target_handle,
@@ -1332,8 +1850,8 @@ export async function updateStoreCosmetic(
           nextName,
           'update_cosmetic',
           existing.priceShards,
-          nextPriceShards,
-          `Updated cosmetic (published=${nextPublished ? 'true' : 'false'}, archived=${nextArchived ? 'true' : 'false'}${uploadedAssets ? `, storage=${uploadedAssets.storageBackend}` : ''})`,
+          effectiveNextPriceShards,
+          `Updated cosmetic (published=${nextPublished ? 'true' : 'false'}, free=${normalizedMgmt.isFree ? 'true' : 'false'}, publicClaim=${normalizedMgmt.publicClaimEnabled ? 'true' : 'false'}, storeListed=${normalizedMgmt.storeListed ? 'true' : 'false'})`,
           nowIso,
         ],
       );
@@ -1573,11 +2091,24 @@ export async function purchaseStoreCosmeticWithShards(
   if (!cosmetic) {
     return {ok: false, status: 404, error: 'Cosmetic not found or unavailable.'};
   }
-  if (!Number.isFinite(cosmetic.priceShards) || cosmetic.priceShards <= 0) {
+  if (cosmetic.isFree || cosmetic.priceCurrency === 'FREE') {
     return {
       ok: false,
       status: 400,
-      error: "This cosmetic is not available for Maple Shards purchase.",
+      error: 'This cosmetic is free — use Claim Free instead of purchasing.',
+    };
+  }
+  const availCheck = isCosmeticPurchaseAvailable(cosmetic);
+  if (!availCheck.ok) {
+    return {ok: false, status: 409, error: availCheck.reason};
+  }
+  const effectivePrice = computeEffectivePrice(cosmetic);
+  const chargeShards = effectivePrice.effectiveShards;
+  if (!Number.isFinite(chargeShards) || chargeShards <= 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'This cosmetic is not available for Maple Shards purchase.',
     };
   }
 
@@ -1607,21 +2138,37 @@ export async function purchaseStoreCosmeticWithShards(
       };
     }
 
+    const nowIso = new Date().toISOString();
+
+    // Atomic purchase limit check
+    const reserveSlot = await tx.execute(
+      `UPDATE store_cosmetic_catalog
+       SET purchases_count = COALESCE(purchases_count, 0) + 1,
+           updated_at = $2
+       WHERE id = $1
+         AND (manually_disabled IS NULL OR manually_disabled = 0)
+         AND (purchase_enabled IS NULL OR purchase_enabled = 1)
+         AND (max_total_purchases IS NULL OR COALESCE(purchases_count, 0) < max_total_purchases)`,
+      [cosmetic.id, nowIso],
+    );
+    if (reserveSlot.rowCount === 0) {
+      return {
+        ok: false as const,
+        status: 409,
+        error: 'This limited cosmetic is sold out or no longer available for purchase.',
+      };
+    }
+
     const ent = await tx.queryOne<{shards_balance: number}>(
       `SELECT shards_balance FROM minecraft_entitlements WHERE minecraft_uuid = $1${lockClause}`,
       [mcUuid],
     );
     const currentBalance = Math.max(0, Number(ent?.shards_balance ?? 0));
-    if (currentBalance < cosmetic.priceShards) {
-      return {
-        ok: false as const,
-        status: 400,
-        error: `You need ${cosmetic.priceShards.toLocaleString()} Maple Shards to unlock ${cosmetic.name} (current balance: ${currentBalance.toLocaleString()}).`,
-      };
+    if (currentBalance < chargeShards) {
+      throw new Error(`INSUFFICIENT_SHARDS:${currentBalance}:${chargeShards}`);
     }
 
-    const newBalance = currentBalance - cosmetic.priceShards;
-    const nowIso = new Date().toISOString();
+    const newBalance = currentBalance - chargeShards;
 
     await tx.execute(
       `UPDATE minecraft_entitlements
@@ -1647,7 +2194,7 @@ export async function purchaseStoreCosmeticWithShards(
         ledgerId,
         mcUuid,
         account.id,
-        -cosmetic.priceShards,
+        -chargeShards,
         newBalance,
         cosmetic.id,
         `Unlocked ${cosmetic.name} (Store cosmetic)`,
@@ -1711,8 +2258,21 @@ export async function purchaseStoreCosmeticWithShards(
       newBalance,
       message: `${cosmetic.name} unlocked and synced to ${account.linkedMinecraft?.currentUsername ?? 'your Minecraft UUID'}!`,
     };
+  }).catch((err) => {
+    if (err instanceof Error && err.message.startsWith('INSUFFICIENT_SHARDS:')) {
+      const [, balStr, reqStr] = err.message.split(':');
+      return {
+        ok: false as const,
+        status: 400,
+        error: `You need ${Number(reqStr).toLocaleString()} Maple Shards to unlock ${cosmetic.name} (current balance: ${Number(balStr).toLocaleString()}).`,
+      };
+    }
+    throw err;
   });
 
+  if (outcome.ok) {
+    invalidateStoreCosmeticCache(db);
+  }
   return outcome;
 }
 

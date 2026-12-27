@@ -63,6 +63,7 @@ interface RawCosmeticCheckRow extends Record<string, unknown> {
   is_published: number | boolean;
   is_archived?: number | boolean;
   manually_disabled?: number | boolean;
+  store_listed?: number | boolean;
   max_total_claims?: number | null;
   claims_count?: number;
   claim_starts_at?: string | null;
@@ -635,6 +636,7 @@ export async function listPublicClaimCampaignsByCosmetic(
               s.is_published AS cos_published,
               s.is_archived AS cos_archived,
               s.manually_disabled AS cos_disabled,
+              s.store_listed AS cos_store_listed,
               s.max_total_claims AS cos_max_claims,
               s.claims_count AS cos_claims_count,
               s.claim_starts_at AS cos_claim_starts_at,
@@ -642,8 +644,8 @@ export async function listPublicClaimCampaignsByCosmetic(
        FROM cosmetic_claim_campaigns c
        INNER JOIN store_cosmetic_catalog s ON s.id = c.cosmetic_id
        WHERE c.status IN ('active', 'paused', 'closed', 'ended')
-         AND s.is_published = 1
          AND (s.is_archived IS NULL OR s.is_archived = 0)
+         AND (s.is_published = 1 OR s.store_listed = 0)
        ORDER BY
          CASE c.status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 WHEN 'closed' THEN 2 ELSE 3 END ASC,
          c.updated_at DESC`,
@@ -710,6 +712,7 @@ export async function listPublicClaimCampaignsByCosmetic(
         isPublished: toBool(row.cos_published),
         isArchived: toBool(row.cos_archived),
         manuallyDisabled: toBool(row.cos_disabled),
+        storeListed: row.cos_store_listed === undefined || row.cos_store_listed === null ? true : toBool(row.cos_store_listed),
         maxTotalClaims:
           row.cos_max_claims === null || row.cos_max_claims === undefined
             ? null
@@ -852,7 +855,7 @@ export async function claimFreeCosmeticFromCampaign(
     );
     const lockedCosmetic = await tx.queryOne<RawCosmeticCheckRow>(
       `SELECT id, slug, name, category, is_published, is_archived, manually_disabled,
-              max_total_claims, claims_count, claim_starts_at, claim_ends_at,
+              store_listed, max_total_claims, claims_count, claim_starts_at, claim_ends_at,
               ownership_duration_type, ownership_duration_days, retain_after_campaign_end,
               primary_texture_url
        FROM store_cosmetic_catalog WHERE id = $1${lockClause}`,
@@ -905,6 +908,10 @@ export async function claimFreeCosmeticFromCampaign(
         isPublished: toBool(lockedCosmetic.is_published),
         isArchived: toBool(lockedCosmetic.is_archived),
         manuallyDisabled: toBool(lockedCosmetic.manually_disabled),
+        storeListed:
+          lockedCosmetic.store_listed === undefined || lockedCosmetic.store_listed === null
+            ? true
+            : toBool(lockedCosmetic.store_listed),
         maxTotalClaims:
           lockedCosmetic.max_total_claims === null || lockedCosmetic.max_total_claims === undefined
             ? null

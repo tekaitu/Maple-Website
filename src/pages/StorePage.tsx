@@ -16,6 +16,10 @@ import {
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {COSMETIC_CATEGORY_LABELS, type CosmeticCategory} from '../../shared/bbmodel';
+import {
+  evaluateCosmeticDistributionState,
+  type CosmeticDistributionStateDto,
+} from '../../shared/cosmeticManagement';
 import type {StoreCategorySlug} from '../../shared/storeSurface';
 import {Cape3DViewer} from '../components/Cape3DViewer';
 import {EquippedBadgeEmblem} from '../components/MaplePlusBadge';
@@ -532,6 +536,67 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
     await Promise.all([refreshSession(), loadStoreData({forceRefresh: true})]);
   };
 
+  const getDistributionState = useCallback(
+    (item: StoreCosmeticItem, owned: boolean): CosmeticDistributionStateDto => {
+      if (item.distributionState && item.distributionState.mode === 'owned' && owned) {
+        return item.distributionState as CosmeticDistributionStateDto;
+      }
+      return evaluateCosmeticDistributionState(
+        {
+          ...item,
+          createdAtIso: undefined,
+        } as Parameters<typeof evaluateCosmeticDistributionState>[0],
+        {
+          authenticated: Boolean(account),
+          role: account?.role ?? null,
+          minecraftVerified: Boolean(account?.linkedMinecraft?.ownershipVerifiedViaMicrosoft),
+          minecraftUuid: account?.linkedMinecraft?.minecraftUuid ?? null,
+          maplePlusActive: Boolean(account?.maplePlusActive),
+          owned,
+        },
+      );
+    },
+    [account],
+  );
+
+  const handleFreeClaim = async (item: StoreCosmeticItem) => {
+    setCheckoutError(null);
+    setCheckoutSuccess(null);
+    setUnlockNotice(null);
+
+    if (!account) {
+      redirectToSignIn();
+      return;
+    }
+    const requireMc = item.activeClaimCampaign
+      ? item.activeClaimCampaign.requireVerifiedMinecraft
+      : item.claimRequireVerifiedMc !== false;
+    if (requireMc && !account.linkedMinecraft?.ownershipVerifiedViaMicrosoft) {
+      setCheckoutError('Link and verify your Minecraft account via Microsoft first to claim this item.');
+      return;
+    }
+
+    setBusyUnlockId(item.id);
+    const res = await mapleApiRequest<{ok?: boolean; message?: string; error?: string}>(
+      `/api/v1/store/cosmetics/${encodeURIComponent(item.id)}/claim`,
+      {
+        method: 'POST',
+        body: JSON.stringify(
+          item.activeClaimCampaign?.id ? {campaignId: item.activeClaimCampaign.id} : {},
+        ),
+      },
+    );
+    setBusyUnlockId(null);
+
+    if (!res.ok) {
+      setCheckoutError(res.data.error ?? 'Unable to claim this cosmetic right now.');
+      return;
+    }
+
+    setUnlockNotice(res.data.message ?? `${item.name} claimed for free and ready to equip!`);
+    await Promise.all([refreshSession(), loadStoreData({forceRefresh: true})]);
+  };
+
   const handleToggleEquip = async (item: StoreCosmeticItem, nextEquipped: boolean) => {
     setCheckoutError(null);
     setUnlockNotice(null);
@@ -799,7 +864,10 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
             const equipped = Boolean(ownedRecord?.equipped);
             const saved = savedIds.includes(detailItem.id);
             const tebexReady = Boolean(tebexConfigured && effectiveAvailability?.[detailItem.id]);
-            const priceLabel = formatPriceLabel(detailItem.priceShards, detailItem.priceUsdCents);
+            const dist = getDistributionState(detailItem, owned);
+            const priceLabel = dist.isFreeDisplay
+              ? 'Free'
+              : formatPriceLabel(detailItem.priceShards, detailItem.priceUsdCents);
             const releaseDate = formatReleaseDate(detailItem.createdAtIso);
             const isBusyEquip = busyEquipId === detailItem.id;
             const isBusyUnlock = busyUnlockId === detailItem.id;
@@ -958,8 +1026,14 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               <span>{detailItem.priceShards.toLocaleString()} Shards</span>
                             </div>
                           ) : !detailItem.priceUsdCents ? (
-                            <span className="font-mono text-xl font-bold text-slate-950 dark:text-white">
-                              {owned ? 'Owned' : 'Unavailable'}
+                            <span
+                              className={`font-mono text-xl font-bold ${
+                                dist.isFreeDisplay
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-slate-950 dark:text-white'
+                              }`}
+                            >
+                              {owned ? 'Owned' : dist.isFreeDisplay ? 'Free' : dist.statusBadge}
                             </span>
                           ) : null}
                         </div>
@@ -1068,8 +1142,33 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                             </button>
                           )}
                           {detailItem.priceShards === 0 && !tebexReady && (
-                            <p className="rounded-xl border border-slate-900/10 bg-slate-50 px-3.5 py-3 text-center text-xs text-slate-600 dark:border-white/10 dark:bg-[#111115] dark:text-[#A5A09B]">
-                              This item is not available for purchase right now.
+                            dist.mode === 'free_claim' ? (
+                              <button
+                                type="button"
+                                disabled={busyUnlockId !== null || busyCheckoutId !== null}
+                                onClick={() => void handleFreeClaim(detailItem)}
+                                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
+                              >
+                                {isBusyUnlock ? (
+                                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                                ) : (
+                                  <Gift className="h-4 w-4" aria-hidden="true" />
+                                )}
+                                <span>
+                                  {isBusyUnlock ? 'Claiming…' : dist.actionLabel}
+                                </span>
+                              </button>
+                            ) : (
+                              <p className="rounded-xl border border-slate-900/10 bg-slate-50 px-3.5 py-3 text-center text-xs text-slate-600 dark:border-white/10 dark:bg-[#111115] dark:text-[#A5A09B]">
+                                {dist.message ?? 'This item is not available for purchase right now.'}
+                              </p>
+                            )
+                          )}
+                          {dist.source === 'campaign' && dist.remainingClaims !== null && !owned && (
+                            <p className="text-center text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                              {dist.remainingClaims > 0
+                                ? `${dist.remainingClaims.toLocaleString()} free claim${dist.remainingClaims === 1 ? '' : 's'} remaining`
+                                : 'All free claims have been claimed'}
                             </p>
                           )}
                         </>
@@ -1270,7 +1369,9 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                           ? equipped
                             ? 'Equipped'
                             : 'Owned'
-                          : priceLabel ?? 'Unavailable'}
+                          : dist.isFreeDisplay
+                            ? 'Free'
+                            : priceLabel ?? dist.statusBadge}
                       </p>
                     </div>
                     {owned ? (
@@ -1285,6 +1386,16 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         }`}
                       >
                         {isBusyEquip ? 'Updating…' : equipped ? 'Remove' : 'Equip'}
+                      </button>
+                    ) : dist.mode === 'free_claim' ? (
+                      <button
+                        type="button"
+                        disabled={busyUnlockId !== null || busyCheckoutId !== null}
+                        onClick={() => void handleFreeClaim(detailItem)}
+                        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-60"
+                      >
+                        <Gift className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{isBusyUnlock ? 'Claiming…' : dist.actionLabel}</span>
                       </button>
                     ) : detailItem.priceShards > 0 ? (
                       <button
@@ -1539,8 +1650,11 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
               const isBusyCheckout = busyCheckoutId === item.id;
               const isBusyEquip = busyEquipId === item.id;
               const staticImg = getStaticCardImage(item);
-              const priceLabel = formatPriceLabel(item.priceShards, item.priceUsdCents);
-              const hasUsd = Boolean(item.priceUsdCents && item.priceUsdCents > 0);
+              const dist = getDistributionState(item, owned);
+              const priceLabel = dist.isFreeDisplay
+                ? 'Free'
+                : formatPriceLabel(item.priceShards, item.priceUsdCents);
+              const hasUsd = Boolean(!dist.isFreeDisplay && item.priceUsdCents && item.priceUsdCents > 0);
               const hasUsdDiscount = Boolean(
                 hasUsd &&
                   item.originalPriceUsdCents &&
@@ -1640,18 +1754,24 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               ? equipped
                                 ? 'text-emerald-600 dark:text-emerald-400'
                                 : 'text-slate-700 dark:text-[#D9D3CD]'
-                              : priceLabel
-                                ? 'text-slate-500 dark:text-[#9A948E]'
-                                : 'text-slate-400 dark:text-[#7D7771]'
+                              : dist.isFreeDisplay && dist.mode === 'free_claim'
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : priceLabel
+                                  ? 'text-slate-500 dark:text-[#9A948E]'
+                                  : 'text-slate-400 dark:text-[#7D7771]'
                           }`}
                         >
                           {owned
                             ? equipped
                               ? 'Equipped'
                               : 'Owned'
-                            : priceLabel
-                              ? 'Available'
-                              : 'Unavailable'}
+                            : dist.isFreeDisplay
+                              ? dist.mode === 'free_claim'
+                                ? 'Free Claim'
+                                : dist.statusBadge
+                              : priceLabel
+                                ? 'Available'
+                                : dist.statusBadge}
                         </span>
 
                         <div className="shrink-0 text-right font-mono tabular-nums leading-tight">
@@ -1683,6 +1803,10 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               <MapleShardIcon className="h-3.5 w-3.5 shrink-0" />
                               <span>{item.priceShards.toLocaleString()}</span>
                             </div>
+                          ) : dist.isFreeDisplay ? (
+                            <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
+                              Free
+                            </span>
                           ) : null}
                         </div>
                       </div>
@@ -1709,6 +1833,20 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                           <span>
                             {isBusyEquip ? 'Updating…' : equipped ? 'Equipped' : 'Equip'}
                           </span>
+                        </button>
+                      ) : dist.mode === 'free_claim' ? (
+                        <button
+                          type="button"
+                          disabled={busyUnlockId !== null || busyCheckoutId !== null}
+                          onClick={() => void handleFreeClaim(item)}
+                          className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
+                        >
+                          {isBusyUnlock ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Gift className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>{isBusyUnlock ? 'Claiming…' : dist.actionLabel}</span>
                         </button>
                       ) : hasShards || tebexReady ? (
                         <>
@@ -1971,7 +2109,10 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
         const isBusyUnlock = busyUnlockId === inspectedCape.id;
         const isBusyCheckout = busyCheckoutId === inspectedCape.id;
         const tebexReady = Boolean(tebexConfigured && effectiveAvailability?.[inspectedCape.id]);
-        const priceLabel = formatPriceLabel(inspectedCape.priceShards, inspectedCape.priceUsdCents);
+        const dist = getDistributionState(inspectedCape, owned);
+        const priceLabel = dist.isFreeDisplay
+          ? 'Free'
+          : formatPriceLabel(inspectedCape.priceShards, inspectedCape.priceUsdCents);
         const categoryText =
           COSMETIC_CATEGORY_LABELS[inspectedCape.category] ?? inspectedCape.category;
 
@@ -2039,9 +2180,13 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                           ? equipped
                             ? 'Equipped'
                             : 'Owned'
-                          : priceLabel
-                            ? 'Available'
-                            : 'Unavailable'}
+                          : dist.isFreeDisplay
+                            ? dist.mode === 'free_claim'
+                              ? 'Free Claim'
+                              : dist.statusBadge
+                            : priceLabel
+                              ? 'Available'
+                              : dist.statusBadge}
                       </p>
                       <h3 className="mt-1 font-display text-xl font-bold text-white">
                         {inspectedCape.name}
@@ -2090,6 +2235,20 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         <span>
                           {isBusyEquip ? 'Updating…' : equipped ? 'Equipped' : 'Equip Cape'}
                         </span>
+                      </button>
+                    ) : dist.mode === 'free_claim' ? (
+                      <button
+                        type="button"
+                        disabled={busyUnlockId !== null || busyCheckoutId !== null}
+                        onClick={() => void handleFreeClaim(inspectedCape)}
+                        className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
+                      >
+                        {isBusyUnlock ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Gift className="h-4 w-4" aria-hidden="true" />
+                        )}
+                        <span>{isBusyUnlock ? 'Claiming…' : dist.actionLabel}</span>
                       </button>
                     ) : (
                       <>

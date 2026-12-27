@@ -1597,6 +1597,226 @@ MIGRATION_REGISTRY.push(
       `CREATE INDEX IF NOT EXISTS idx_mp_audit_created ON maple_partnership_audit_logs(created_at)`,
     ],
   },
+  {
+    version: '0044',
+    name: 'cosmetic_independent_distribution_and_campaigns',
+    transactional: false,
+    run: async (exec: SqlExecutor) => {
+      await ensureTableColumns(exec, 'store_cosmetic_catalog', [
+        {name: 'is_free', ddl: `is_free INTEGER NOT NULL DEFAULT 0`},
+        {name: 'price_currency', ddl: `price_currency TEXT NOT NULL DEFAULT 'LEAF'`},
+        {name: 'promo_price_shards', ddl: `promo_price_shards INTEGER`},
+        {name: 'promo_price_usd_cents', ddl: `promo_price_usd_cents INTEGER`},
+        {name: 'promo_starts_at', ddl: `promo_starts_at TEXT`},
+        {name: 'promo_ends_at', ddl: `promo_ends_at TEXT`},
+        {name: 'purchase_enabled', ddl: `purchase_enabled INTEGER NOT NULL DEFAULT 1`},
+        {name: 'giftable', ddl: `giftable INTEGER NOT NULL DEFAULT 1`},
+        {name: 'availability_mode', ddl: `availability_mode TEXT NOT NULL DEFAULT 'unlimited'`},
+        {name: 'max_total_purchases', ddl: `max_total_purchases INTEGER`},
+        {name: 'purchases_count', ddl: `purchases_count INTEGER NOT NULL DEFAULT 0`},
+        {name: 'max_purchases_per_account', ddl: `max_purchases_per_account INTEGER NOT NULL DEFAULT 1`},
+        {name: 'max_total_claims', ddl: `max_total_claims INTEGER`},
+        {name: 'claims_count', ddl: `claims_count INTEGER NOT NULL DEFAULT 0`},
+        {name: 'auto_close_at_limit', ddl: `auto_close_at_limit INTEGER NOT NULL DEFAULT 1`},
+        {name: 'manually_disabled', ddl: `manually_disabled INTEGER NOT NULL DEFAULT 0`},
+        {name: 'publish_starts_at', ddl: `publish_starts_at TEXT`},
+        {name: 'publish_ends_at', ddl: `publish_ends_at TEXT`},
+        {name: 'claim_starts_at', ddl: `claim_starts_at TEXT`},
+        {name: 'claim_ends_at', ddl: `claim_ends_at TEXT`},
+        {name: 'equippable', ddl: `equippable INTEGER NOT NULL DEFAULT 1`},
+        {name: 'allow_duplicate_ownership', ddl: `allow_duplicate_ownership INTEGER NOT NULL DEFAULT 0`},
+        {name: 'ownership_duration_type', ddl: `ownership_duration_type TEXT NOT NULL DEFAULT 'permanent'`},
+        {name: 'ownership_duration_days', ddl: `ownership_duration_days INTEGER`},
+        {name: 'retain_after_campaign_end', ddl: `retain_after_campaign_end INTEGER NOT NULL DEFAULT 1`},
+        {name: 'staff_notes', ddl: `staff_notes TEXT NOT NULL DEFAULT ''`},
+        // Independent distribution controls (decoupled from store listing & pricing)
+        {name: 'public_claim_enabled', ddl: `public_claim_enabled INTEGER NOT NULL DEFAULT 0`},
+        {name: 'claim_visibility', ddl: `claim_visibility TEXT NOT NULL DEFAULT 'public'`},
+        {name: 'claim_allowed_roles_json', ddl: `claim_allowed_roles_json TEXT NOT NULL DEFAULT '[]'`},
+        {name: 'claim_allowed_uuids_json', ddl: `claim_allowed_uuids_json TEXT NOT NULL DEFAULT '[]'`},
+        {name: 'claim_require_verified_mc', ddl: `claim_require_verified_mc INTEGER NOT NULL DEFAULT 1`},
+        {name: 'claim_require_maple_plus', ddl: `claim_require_maple_plus INTEGER NOT NULL DEFAULT 0`},
+        {name: 'auto_grant_on_eligible', ddl: `auto_grant_on_eligible INTEGER NOT NULL DEFAULT 0`},
+        {name: 'store_listed', ddl: `store_listed INTEGER NOT NULL DEFAULT 1`},
+      ]);
+
+      await exec.execute(
+        `CREATE TABLE IF NOT EXISTS cosmetic_claim_campaigns (
+          id TEXT PRIMARY KEY,
+          cosmetic_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'draft',
+          visibility TEXT NOT NULL DEFAULT 'public',
+          max_total_claims INTEGER,
+          claims_count INTEGER NOT NULL DEFAULT 0,
+          per_account_limit INTEGER NOT NULL DEFAULT 1,
+          starts_at TEXT,
+          ends_at TEXT,
+          auto_close_at_limit INTEGER NOT NULL DEFAULT 1,
+          required_role TEXT,
+          require_verified_minecraft INTEGER NOT NULL DEFAULT 1,
+          require_maple_plus INTEGER NOT NULL DEFAULT 0,
+          eligibility_rules_json TEXT NOT NULL DEFAULT '{}',
+          retain_after_end INTEGER NOT NULL DEFAULT 1,
+          emergency_paused INTEGER NOT NULL DEFAULT 0,
+          paused_reason TEXT,
+          created_by_user_id TEXT,
+          updated_by_user_id TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )`,
+      );
+      await exec.execute(
+        `CREATE INDEX IF NOT EXISTS idx_cosmetic_campaigns_cosmetic
+         ON cosmetic_claim_campaigns(cosmetic_id, status)`,
+      );
+      await exec.execute(
+        `CREATE INDEX IF NOT EXISTS idx_cosmetic_campaigns_status
+         ON cosmetic_claim_campaigns(status, starts_at, ends_at)`,
+      );
+
+      await exec.execute(
+        `CREATE TABLE IF NOT EXISTS cosmetic_claim_logs (
+          id TEXT PRIMARY KEY,
+          campaign_id TEXT,
+          cosmetic_id TEXT NOT NULL,
+          user_id TEXT,
+          minecraft_uuid TEXT,
+          outcome TEXT NOT NULL,
+          rejection_reason TEXT,
+          entitlement_grant_id TEXT,
+          created_at TEXT NOT NULL
+        )`,
+      );
+      await exec.execute(
+        `CREATE INDEX IF NOT EXISTS idx_cosmetic_claim_logs_cosmetic
+         ON cosmetic_claim_logs(cosmetic_id, created_at DESC)`,
+      );
+      await exec.execute(
+        `CREATE INDEX IF NOT EXISTS idx_cosmetic_claim_logs_campaign
+         ON cosmetic_claim_logs(campaign_id, outcome)`,
+      );
+      await exec.execute(
+        `CREATE INDEX IF NOT EXISTS idx_cosmetic_claim_logs_user
+         ON cosmetic_claim_logs(user_id, cosmetic_id)`,
+      );
+
+      await exec.execute(
+        `CREATE TABLE IF NOT EXISTS cosmetic_change_history (
+          id TEXT PRIMARY KEY,
+          cosmetic_id TEXT,
+          campaign_id TEXT,
+          actor_user_id TEXT,
+          actor_handle TEXT NOT NULL,
+          action_type TEXT NOT NULL,
+          summary TEXT NOT NULL,
+          changes_json TEXT NOT NULL DEFAULT '[]',
+          created_at TEXT NOT NULL
+        )`,
+      );
+      await exec.execute(
+        `CREATE INDEX IF NOT EXISTS idx_cosmetic_change_history_cosmetic
+         ON cosmetic_change_history(cosmetic_id, created_at DESC)`,
+      );
+      await exec.execute(
+        `CREATE INDEX IF NOT EXISTS idx_cosmetic_change_history_created
+         ON cosmetic_change_history(created_at DESC)`,
+      );
+
+      // Safe backfill: cosmetics explicitly priced at 0 with no USD price and no Tebex package
+      // should be marked free & publicly claimable so legacy free items never render "Unavailable".
+      await exec.execute(
+        `UPDATE store_cosmetic_catalog
+         SET is_free = 1,
+             price_currency = 'FREE',
+             public_claim_enabled = 1
+         WHERE is_free = 0
+           AND COALESCE(price_shards, 0) = 0
+           AND (price_usd_cents IS NULL OR price_usd_cents = 0)
+           AND (tebex_package_id IS NULL OR tebex_package_id = '')`,
+      );
+
+      // Ensure minecraft_entitlement_grants allows 'gift' and 'free_campaign_claim' sources
+      // on both PostgreSQL (Neon) and SQLite databases.
+      if (exec.dialect === 'postgres') {
+        if (await tableExists(exec, 'minecraft_entitlement_grants')) {
+          const constraints = await exec.queryAll<{conname: string}>(
+            `SELECT c.conname
+             FROM pg_constraint c
+             JOIN pg_class t ON c.conrelid = t.oid
+             JOIN pg_namespace n ON n.oid = t.relnamespace
+             WHERE n.nspname = current_schema()
+               AND t.relname = 'minecraft_entitlement_grants'
+               AND c.contype = 'c'
+               AND pg_get_constraintdef(c.oid) LIKE '%source%'`,
+          );
+          for (const row of constraints) {
+            const safeName = row.conname.replace(/"/g, '""');
+            await exec.execute(
+              `ALTER TABLE "minecraft_entitlement_grants" DROP CONSTRAINT IF EXISTS "${safeName}"`,
+            );
+          }
+          await exec.execute(
+            `ALTER TABLE "minecraft_entitlement_grants"
+             ADD CONSTRAINT "minecraft_entitlement_grants_source_check"
+             CHECK (source IN ('tebex', 'admin_grant', 'shards_purchase', 'gift', 'migration', 'partner_plugin', 'free_campaign_claim'))`,
+          );
+        }
+      } else {
+        const grantsSchema = await exec.queryOne<{sql: string}>(
+          `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'minecraft_entitlement_grants'`,
+        );
+        if (grantsSchema?.sql && !grantsSchema.sql.includes("'free_campaign_claim'")) {
+          const existingCols = await getExistingColumnSet(exec, 'minecraft_entitlement_grants');
+          const allCols = [
+            'id', 'minecraft_uuid', 'entitlement_type', 'item_key', 'source', 'status',
+            'tebex_transaction_id', 'tebex_package_id', 'payment_record_id', 'granted_by_user_id',
+            'granted_at', 'expires_at', 'revoked_at', 'revoked_by_user_id', 'revoked_reason',
+            'metadata_json', 'created_at', 'updated_at',
+          ];
+          const copyCols = allCols.filter((c) => existingCols.has(c));
+          await exec.execute(`DROP TABLE IF EXISTS minecraft_entitlement_grants_v0044`);
+          await exec.execute(
+            `CREATE TABLE minecraft_entitlement_grants_v0044 (
+              id TEXT PRIMARY KEY,
+              minecraft_uuid TEXT NOT NULL,
+              entitlement_type TEXT NOT NULL CHECK (entitlement_type IN ('maple_plus', 'cosmetic', 'cosmetic_bundle', 'badge', 'beta_access', 'creator_perk', 'partner_perk')),
+              item_key TEXT NOT NULL,
+              source TEXT NOT NULL CHECK (source IN ('tebex', 'admin_grant', 'shards_purchase', 'gift', 'migration', 'partner_plugin', 'free_campaign_claim')),
+              status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired', 'revoked')),
+              tebex_transaction_id TEXT,
+              tebex_package_id TEXT,
+              payment_record_id TEXT,
+              granted_by_user_id TEXT,
+              granted_at TEXT NOT NULL,
+              expires_at TEXT,
+              revoked_at TEXT,
+              revoked_by_user_id TEXT,
+              revoked_reason TEXT,
+              metadata_json TEXT NOT NULL DEFAULT '{}',
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL
+            )`,
+          );
+          if (copyCols.length > 0) {
+            const colList = copyCols.join(', ');
+            await exec.execute(
+              `INSERT INTO minecraft_entitlement_grants_v0044 (${colList}) SELECT ${colList} FROM minecraft_entitlement_grants`,
+            );
+          }
+          await exec.execute(`DROP TABLE minecraft_entitlement_grants`);
+          await exec.execute(`ALTER TABLE minecraft_entitlement_grants_v0044 RENAME TO minecraft_entitlement_grants`);
+          await exec.execute(
+            `CREATE INDEX IF NOT EXISTS idx_mc_grants_uuid_type ON minecraft_entitlement_grants(minecraft_uuid, entitlement_type, status)`,
+          );
+          await exec.execute(
+            `CREATE INDEX IF NOT EXISTS idx_mc_grants_tx ON minecraft_entitlement_grants(tebex_transaction_id)`,
+          );
+        }
+      }
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -4484,7 +4704,7 @@ async function widenBadgeAndEntitlementConstraints(exec: SqlExecutor): Promise<v
           table: 'minecraft_entitlement_grants',
           keyword: 'source',
           name: 'minecraft_entitlement_grants_source_check',
-          checkSql: `CHECK (source IN ('tebex', 'admin_grant', 'shards_purchase', 'migration', 'partner_plugin'))`,
+          checkSql: `CHECK (source IN ('tebex', 'admin_grant', 'shards_purchase', 'gift', 'migration', 'partner_plugin', 'free_campaign_claim'))`,
         },
       ];
       for (const s of specs) {
@@ -4631,7 +4851,7 @@ async function widenBadgeAndEntitlementConstraints(exec: SqlExecutor): Promise<v
           minecraft_uuid TEXT NOT NULL,
           entitlement_type TEXT NOT NULL CHECK (entitlement_type IN ('maple_plus', 'cosmetic', 'cosmetic_bundle', 'badge', 'beta_access', 'creator_perk', 'partner_perk')),
           item_key TEXT NOT NULL,
-          source TEXT NOT NULL CHECK (source IN ('tebex', 'admin_grant', 'shards_purchase', 'migration', 'partner_plugin')),
+          source TEXT NOT NULL CHECK (source IN ('tebex', 'admin_grant', 'shards_purchase', 'gift', 'migration', 'partner_plugin', 'free_campaign_claim')),
           status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired', 'revoked')),
           tebex_transaction_id TEXT,
           tebex_package_id TEXT,
@@ -5630,9 +5850,13 @@ async function isDatabaseAlreadyMigratedAndSeeded(
       !appliedSet.has('0041') ||
       !appliedSet.has('0042') ||
       !appliedSet.has('0043') ||
+      !appliedSet.has('0044') ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_daily_streaks')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_dashboard_notification_reads')) ||
-      !(await tableExistsOrMockedPostgresColumns(db, 'maple_partnership_invitations'))
+      !(await tableExistsOrMockedPostgresColumns(db, 'maple_partnership_invitations')) ||
+      !(await tableExistsOrMockedPostgresColumns(db, 'cosmetic_claim_campaigns')) ||
+      !(await tableExistsOrMockedPostgresColumns(db, 'cosmetic_claim_logs')) ||
+      !(await tableExistsOrMockedPostgresColumns(db, 'cosmetic_change_history'))
     ) {
       return false;
     }

@@ -3,18 +3,25 @@ import {
   AlertTriangle,
   Archive,
   ArchiveRestore,
+  BarChart3,
   Box,
   CheckCircle2,
+  Copy,
   Edit3,
   Eye,
   EyeOff,
+  Gift,
+  History,
   ImagePlus,
   Layers,
+  PackageCheck,
   Plus,
   Power,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -50,6 +57,19 @@ import {
 } from '../CapePreview';
 import {MapleShardIcon} from '../MapleShardIcon';
 import {StaffCosmeticGrantsPanel} from './StaffCosmeticGrantsPanel';
+import {CosmeticAnalyticsTab} from './cosmetics/CosmeticAnalyticsTab';
+import {CosmeticCampaignsTab} from './cosmetics/CosmeticCampaignsTab';
+import {CosmeticEditorModal} from './cosmetics/CosmeticEditorModal';
+import {CosmeticHistoryTab} from './cosmetics/CosmeticHistoryTab';
+import {CosmeticInventoryTab} from './cosmetics/CosmeticInventoryTab';
+
+type CosmeticsSubTab =
+  | 'catalog'
+  | 'inventory'
+  | 'campaigns'
+  | 'grants'
+  | 'analytics'
+  | 'history';
 
 interface StaffCosmeticsSectionProps {
   actorRole: MapleUserRole;
@@ -71,6 +91,11 @@ export function StaffCosmeticsSection({
     : null;
   const [cosmetics, setCosmetics] = useState<StoreCosmeticDto[]>([]);
   const [bundles, setBundles] = useState<StoreCosmeticBundleItem[]>([]);
+  const [activeSubTab, setActiveSubTab] = useState<CosmeticsSubTab>('catalog');
+  const [editorTarget, setEditorTarget] = useState<{
+    mode: 'create' | 'edit';
+    cosmetic: StoreCosmeticDto | null;
+  } | null>(null);
   const [archiveFilter, setArchiveFilter] = useState<'all' | 'active' | 'archived'>('all');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -716,6 +741,63 @@ export function StaffCosmeticsSection({
     }
   };
 
+  const handleMakeFreePublic = async (cosmetic: StoreCosmeticDto) => {
+    setBusy(true);
+    onFeedback(null);
+    try {
+      const res = await mapleApiRequest<{cosmetic?: StoreCosmeticDto}>(
+        `/api/v1/staff/cosmetics/${encodeURIComponent(cosmetic.id)}/make-free-public`,
+        {method: 'POST', body: JSON.stringify({})},
+      );
+      if (!res.ok) {
+        onFeedback({
+          ok: false,
+          text: res.data.error ?? 'Could not make cosmetic free for everyone.',
+        });
+        return;
+      }
+      onFeedback({
+        ok: true,
+        text: `"${cosmetic.name}" is now free and publicly claimable by everyone.`,
+      });
+      await loadCosmetics();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDuplicate = async (cosmetic: StoreCosmeticDto) => {
+    setBusy(true);
+    onFeedback(null);
+    try {
+      const res = await mapleApiRequest<{cosmetic?: StoreCosmeticDto}>(
+        `/api/v1/staff/cosmetics/${encodeURIComponent(cosmetic.id)}/duplicate`,
+        {method: 'POST', body: JSON.stringify({})},
+      );
+      if (!res.ok || !res.data.cosmetic) {
+        onFeedback({
+          ok: false,
+          text: res.data.error ?? 'Could not duplicate cosmetic.',
+        });
+        return;
+      }
+      onFeedback({
+        ok: true,
+        text: `Created draft copy "${res.data.cosmetic.name}".`,
+      });
+      await loadCosmetics();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTabNotice = useCallback(
+    (type: 'success' | 'error', text: string) => {
+      onFeedback({ok: type === 'success', text});
+    },
+    [onFeedback],
+  );
+
   const handleToggleBetaShowcase = async () => {
     if (!canToggleBeta) return;
     setTogglingBeta(true);
@@ -863,14 +945,79 @@ export function StaffCosmeticsSection({
         </div>
       </div>
 
+      {/* Sub-tab Navigation */}
+      <div
+        role="tablist"
+        aria-label="Cosmetics management sections"
+        className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-900/10 bg-white/95 p-1.5 dark:border-white/12 dark:bg-[#19191D]/90"
+      >
+        {(
+          [
+            {id: 'catalog', label: 'Catalog', icon: Sparkles},
+            {id: 'inventory', label: 'Inventory', icon: PackageCheck},
+            {id: 'campaigns', label: 'Campaigns', icon: Gift},
+            {id: 'grants', label: 'Grants & Bulk', icon: Users},
+            {id: 'analytics', label: 'Analytics', icon: BarChart3},
+            {id: 'history', label: 'History', icon: History},
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = activeSubTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              data-testid={`cosmetics-subtab-${tab.id}`}
+              onClick={() => setActiveSubTab(tab.id)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                active
+                  ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-[#A5A09B] dark:hover:bg-white/10 dark:hover:text-white'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {activeSubTab === 'inventory' && (
+        <CosmeticInventoryTab
+          cosmetics={cosmetics}
+          onRefresh={loadCosmetics}
+          onNotice={handleTabNotice}
+        />
+      )}
+
+      {activeSubTab === 'campaigns' && (
+        <CosmeticCampaignsTab cosmetics={cosmetics} onNotice={handleTabNotice} />
+      )}
+
+      {activeSubTab === 'grants' && (
+        <StaffCosmeticGrantsPanel
+          cosmetics={cosmetics}
+          isAdmin={isAdmin}
+          onFeedback={onFeedback}
+        />
+      )}
+
+      {activeSubTab === 'analytics' && <CosmeticAnalyticsTab />}
+
+      {activeSubTab === 'history' && <CosmeticHistoryTab />}
+
+      {activeSubTab === 'catalog' && (
+      <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-display text-base font-extrabold text-slate-950 dark:text-white">
             Store Cosmetics (.bbmodel Pipeline)
           </h2>
           <p className="text-xs text-slate-600 dark:text-[#A5A09B]">
-            Upload <code className="font-mono">.bbmodel</code> assets, replace textures or preview thumbnails,
-            archive items, and set Maple Shards or USD prices.
+            Upload <code className="font-mono">.bbmodel</code> or cape PNG/GIF assets, control independent
+            free claims &amp; store listing, and manage pricing.
           </p>
         </div>
 
@@ -885,6 +1032,15 @@ export function StaffCosmeticsSection({
             <option value="active">Active Only</option>
             <option value="archived">Archived Only</option>
           </select>
+
+          <button
+            type="button"
+            onClick={() => setEditorTarget({mode: 'create', cosmetic: null})}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-[#E25303] dark:border-white/15 dark:bg-[#19191D] dark:text-white"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>New with Full Settings</span>
+          </button>
 
           <button
             type="button"
@@ -1549,9 +1705,38 @@ export function StaffCosmeticsSection({
                       </h3>
                     </div>
                     <span className="font-mono text-[11px] font-bold text-[#E25303] dark:text-amber-300">
-                      <MapleShardIcon className="mr-1 inline h-3.5 w-3.5" />
-                      {cos.priceShards.toLocaleString()}
+                      {cos.isFree || (cos.priceShards === 0 && !cos.priceUsdCents && !cos.tebexPackageId) ? (
+                        <span className="text-emerald-600 dark:text-emerald-400">FREE</span>
+                      ) : (
+                        <>
+                          <MapleShardIcon className="mr-1 inline h-3.5 w-3.5" />
+                          {cos.priceShards.toLocaleString()}
+                        </>
+                      )}
                     </span>
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {cos.publicClaimEnabled && (
+                      <span className="rounded bg-emerald-600/12 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                        {cos.claimVisibility === 'targeted' ? 'Free · Targeted' : 'Free · Public'}
+                      </span>
+                    )}
+                    {cos.storeListed === false && (
+                      <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-white/10 dark:text-[#D2CCC6]">
+                        Unlisted
+                      </span>
+                    )}
+                    {cos.autoGrantOnEligible && (
+                      <span className="rounded bg-sky-600/12 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
+                        Auto-grant
+                      </span>
+                    )}
+                    {cos.manuallyDisabled && (
+                      <span className="rounded bg-rose-600/12 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">
+                        Paused
+                      </span>
+                    )}
                   </div>
 
                   <p className="mt-1.5 line-clamp-2 text-xs text-slate-600 dark:text-[#A5A09B]">
@@ -1600,8 +1785,38 @@ export function StaffCosmeticsSection({
                     <button
                       type="button"
                       disabled={busy}
+                      onClick={() => setEditorTarget({mode: 'edit', cosmetic: cos})}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#E25303]/35 bg-[#FFF3EC] px-2 py-1 text-[11px] font-semibold text-[#C74602] hover:bg-[#FFE5D6] dark:border-[#F09A5A]/35 dark:bg-[#231914] dark:text-[#F09A5A]"
+                      title="Open full distribution, inventory, schedule, and pricing settings"
+                    >
+                      <SlidersHorizontal className="h-3 w-3" />
+                      <span>Full Settings</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleMakeFreePublic(cos)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300"
+                      title="One-click: make free and publicly claimable by everyone"
+                    >
+                      <Gift className="h-3 w-3" />
+                      <span>Make Free</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleDuplicate(cos)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-900/12 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]"
+                      title="Duplicate as a new draft"
+                    >
+                      <Copy className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
                       onClick={() => startEdit(cos)}
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-900/12 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-[#E25303] dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                      title="Edit model files or quick details"
                     >
                       <Edit3 className="h-3 w-3" />
                       <span>Edit</span>
@@ -1898,11 +2113,27 @@ export function StaffCosmeticsSection({
         </div>
       )}
 
-      <StaffCosmeticGrantsPanel
-        cosmetics={cosmetics}
-        isAdmin={isAdmin}
-        onFeedback={onFeedback}
-      />
+      </>
+      )}
+
+      {editorTarget && (
+        <CosmeticEditorModal
+          mode={editorTarget.mode}
+          initialCosmetic={editorTarget.cosmetic}
+          onClose={() => setEditorTarget(null)}
+          onSaved={async (_cosmetic, message, warnings) => {
+            setEditorTarget(null);
+            onFeedback({
+              ok: true,
+              text:
+                warnings && warnings.length > 0
+                  ? `${message} (${warnings.length} notice${warnings.length === 1 ? '' : 's'})`
+                  : message,
+            });
+            await loadCosmetics();
+          }}
+        />
+      )}
     </div>
   );
 }

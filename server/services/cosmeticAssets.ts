@@ -990,6 +990,7 @@ export async function uploadCosmeticAssetsToR2(
     previewImageData?: string | null;
     thumbnailImageData?: string | null;
     animationMetadata?: CosmeticAnimationMetadataDto | null;
+    disableAutoAnimation?: boolean;
     assetBaseUrl?: string;
     existingAssets?: ReadonlyMap<string, ExistingR2AssetEntry>;
     preserveExistingThumbnail?: {
@@ -1065,11 +1066,13 @@ export async function uploadCosmeticAssetsToR2(
 
     const versionTag = decoded.sha256.slice(0, 12);
     const dims = readImageDimensions(decoded.buffer, decoded.contentType);
-    const anim = detectAnimatedTexture(
-      decoded,
-      params.category,
-      i === 0 ? params.animationMetadata : null,
-    );
+    const anim = params.disableAutoAnimation
+      ? {animated: false, metadata: null}
+      : detectAnimatedTexture(
+          decoded,
+          params.category,
+          i === 0 ? params.animationMetadata : null,
+        );
     if (anim.animated && !isAnimated) {
       isAnimated = true;
       animationMetadata = anim.metadata;

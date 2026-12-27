@@ -535,7 +535,6 @@ async function activateOwnedCosmeticRow(
           {
             id: resolvedId,
             isPublished: catalogIsPublic,
-            isArchived: Boolean(catalogRow.is_archived === true || catalogRow.is_archived === 1),
             bbmodel: parsed.model,
           },
           '',

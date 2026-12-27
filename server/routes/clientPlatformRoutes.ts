@@ -27,6 +27,14 @@ import {
   listStoreCosmetics,
   listStoreCosmeticSummaries,
 } from '../services/cosmeticsRepo.ts';
+import {listPublicClaimCampaignsByCosmetic} from '../services/cosmeticCampaignsRepo.ts';
+import {
+  claimFreeCosmetic,
+  sanitizeCosmeticForPublicViewer,
+  syncAutoGrantedCosmeticsForPlayer,
+} from '../services/cosmeticDistributionRepo.ts';
+import {evaluateCosmeticDistributionState} from '../../shared/cosmeticManagement.ts';
+import {getAccountViewByUserId} from '../services/accountRepo.ts';
 import {getSharedR2Client, isApprovedAssetUrl, type R2StorageClient} from '../services/r2Storage.ts';
 import {
   getPlayerEntitlementSummary,
@@ -731,13 +739,23 @@ export function registerClientPlatformRoutes(
       }));
 
       if (!auth) {
+        const campaignMap = await listPublicClaimCampaignsByCosmetic(db, null);
+        const publicCatalog = catalog.map((item) => {
+          const activeClaimCampaign = campaignMap.get(item.id) ?? null;
+          const distributionState = evaluateCosmeticDistributionState(
+            {...item, activeClaimCampaign},
+            {authenticated: false, minecraftVerified: false, maplePlusActive: false, owned: false},
+          );
+          const safe = sanitizeCosmeticForPublicViewer(item);
+          return {...safe, activeClaimCampaign, distributionState};
+        });
         sendJsonWithEtag(
           req,
           res,
           {
             authenticated: false,
             assetDelivery: assetDeliveryDescriptor,
-            catalog,
+            catalog: publicCatalog,
             bundles: enrichedBundles,
           },
           'public, max-age=60',
@@ -745,23 +763,65 @@ export function registerClientPlatformRoutes(
         return;
       }
 
-      const snapshot = await getLauncherSnapshot(
-        db,
-        auth.minecraftUuid,
-        config.appUrl,
-        null,
-        assetBaseUrl,
-      );
+      const viewerAccount = auth.linkedUserId
+        ? await getAccountViewByUserId(db, auth.linkedUserId).catch(() => null)
+        : null;
+      if (viewerAccount) {
+        await syncAutoGrantedCosmeticsForPlayer(db, viewerAccount).catch(() => []);
+      }
+
+      const [snapshot, campaignMap, allNonArchived] = await Promise.all([
+        getLauncherSnapshot(db, auth.minecraftUuid, config.appUrl, null, assetBaseUrl),
+        listPublicClaimCampaignsByCosmetic(db, viewerAccount),
+        listStoreCosmetics(db, {
+          includeUnpublished: true,
+          includeArchived: false,
+          includeUnlisted: true,
+          assetBaseUrl,
+        }),
+      ]);
       const ownedCosmetics = snapshot?.cosmetics ?? [];
       const equippedCosmetics = ownedCosmetics.filter((c) => c.equipped);
       const ownedIds = new Set(ownedCosmetics.map((c) => c.cosmeticId));
       const equippedIds = new Set(equippedCosmetics.map((c) => c.cosmeticId));
-      const playerCatalog = catalog.map((item) => ({
-        ...item,
-        previewUrl: item.previewUrl ?? item.previewImageUrl ?? null,
-        owned: ownedIds.has(item.id) || ownedIds.has(item.slug),
-        equipped: equippedIds.has(item.id) || equippedIds.has(item.slug),
-      }));
+
+      // Include already-owned AND claimable non-store-listed items so launcher never hides them.
+      const mergedById = new Map<string, (typeof catalog)[number]>();
+      for (const item of catalog) mergedById.set(item.id, item);
+      for (const item of allNonArchived) {
+        if (mergedById.has(item.id)) continue;
+        const isOwned = ownedIds.has(item.id) || ownedIds.has(item.slug);
+        const isClaimable = Boolean(item.publicClaimEnabled || item.isFree || campaignMap.has(item.id));
+        if (isOwned || isClaimable) {
+          mergedById.set(item.id, item);
+        }
+      }
+
+      const playerCatalog = Array.from(mergedById.values()).map((item) => {
+        const owned = ownedIds.has(item.id) || ownedIds.has(item.slug);
+        const equipped = equippedIds.has(item.id) || equippedIds.has(item.slug);
+        const activeClaimCampaign = campaignMap.get(item.id) ?? null;
+        const distributionState = evaluateCosmeticDistributionState(
+          {...item, activeClaimCampaign},
+          {
+            authenticated: true,
+            role: viewerAccount?.role ?? null,
+            minecraftVerified: true,
+            minecraftUuid: auth.minecraftUuid,
+            maplePlusActive: Boolean(viewerAccount?.maplePlusActive),
+            owned,
+          },
+        );
+        const safe = sanitizeCosmeticForPublicViewer(item);
+        return {
+          ...safe,
+          previewUrl: safe.previewUrl ?? safe.previewImageUrl ?? null,
+          activeClaimCampaign,
+          distributionState,
+          owned,
+          equipped,
+        };
+      });
 
       sendJsonWithEtag(
         req,
@@ -783,6 +843,59 @@ export function registerClientPlatformRoutes(
       res.status(500).json({error: 'Unable to load cosmetics.', code: 'INTERNAL_ERROR', status: 500});
     }
   });
+
+  // Launcher / in-game direct free cosmetic claim endpoint (works for campaign & direct free items)
+  app.post(
+    '/api/v1/client/cosmetics/:id/claim',
+    requireLauncherAuth,
+    requireFullLauncherScope,
+    async (req: LauncherAuthedRequest, res: Response) => {
+      try {
+        const launcher = req.launcherAuth!;
+        const account = launcher.linkedUserId
+          ? await getAccountViewByUserId(db, launcher.linkedUserId).catch(() => null)
+          : null;
+        if (!account) {
+          res.status(401).json({
+            error: 'Sign in with a linked Maple account to claim cosmetics.',
+            reason: 'not_authenticated',
+          });
+          return;
+        }
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const campaignId = typeof body.campaignId === 'string' ? body.campaignId : null;
+        const result = await claimFreeCosmetic(db, paramStr(req.params.id), account, {campaignId});
+        if (!result.ok) {
+          res.status(result.status).json({
+            error: result.error,
+            reason: result.reason,
+          });
+          return;
+        }
+        const snapshot = await getLauncherSnapshot(
+          db,
+          launcher.minecraftUuid,
+          config.appUrl,
+          null,
+          assetBaseUrl,
+        );
+        res.json({
+          ok: true,
+          cosmeticId: result.cosmeticId,
+          cosmeticName: result.cosmeticName,
+          campaignId: result.campaignId,
+          source: result.source,
+          entitlementGrantId: result.entitlementGrantId,
+          remainingClaims: result.remainingClaims,
+          message: result.message,
+          ownedCosmetics: snapshot?.cosmetics ?? [],
+        });
+      } catch (error) {
+        console.error('Client free cosmetic claim error:', error);
+        res.status(500).json({error: 'Unable to claim this cosmetic right now.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
 
   function wantsRedirect(req: Request): boolean {
     return req.query.redirect === '1' || req.query.redirect === 'true';

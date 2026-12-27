@@ -219,6 +219,34 @@ export interface StoreCosmeticDto {
   ownershipDurationDays?: number | null;
   retainAfterCampaignEnd?: boolean;
   staffNotes?: string;
+  // Independent distribution & free-claim fields (decoupled from store listing & pricing)
+  publicClaimEnabled?: boolean;
+  claimVisibility?: 'public' | 'targeted';
+  claimAllowedRoles?: string[];
+  claimAllowedUuids?: string[];
+  claimRequireVerifiedMc?: boolean;
+  claimRequireMaplePlus?: boolean;
+  autoGrantOnEligible?: boolean;
+  storeListed?: boolean;
+  distributionState?: {
+    mode: 'owned' | 'free_claim' | 'purchase' | 'unavailable';
+    source: 'owned' | 'direct_free' | 'campaign' | 'purchase' | 'unavailable';
+    isFreeDisplay: boolean;
+    canClaimFree: boolean;
+    canPurchase: boolean;
+    requiresCheckout: boolean;
+    requiresSignIn: boolean;
+    requiresMinecraftLink: boolean;
+    priceLabel: string;
+    actionLabel: string;
+    statusBadge: string;
+    reason: string | null;
+    message: string | null;
+    campaignId: string | null;
+    autoGrantOnEligible: boolean;
+    remainingClaims: number | null;
+    remainingPurchases: number | null;
+  } | null;
   activeClaimCampaign?: {
     id: string;
     cosmeticId: string;

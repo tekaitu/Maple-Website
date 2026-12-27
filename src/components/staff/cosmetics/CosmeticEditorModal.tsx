@@ -189,6 +189,32 @@ export function CosmeticEditorModal({
     initialCosmetic?.retainAfterCampaignEnd !== false,
   );
 
+  // Independent distribution & free claim controls (decoupled from store listing & checkout)
+  const [publicClaimEnabled, setPublicClaimEnabled] = useState(
+    initialCosmetic?.publicClaimEnabled !== undefined
+      ? Boolean(initialCosmetic.publicClaimEnabled)
+      : Boolean(initialCosmetic?.isFree),
+  );
+  const [storeListed, setStoreListed] = useState(initialCosmetic?.storeListed !== false);
+  const [autoGrantOnEligible, setAutoGrantOnEligible] = useState(
+    Boolean(initialCosmetic?.autoGrantOnEligible),
+  );
+  const [claimVisibility, setClaimVisibility] = useState<'public' | 'targeted'>(
+    initialCosmetic?.claimVisibility === 'targeted' ? 'targeted' : 'public',
+  );
+  const [claimAllowedRolesText, setClaimAllowedRolesText] = useState(
+    (initialCosmetic?.claimAllowedRoles ?? []).join(', '),
+  );
+  const [claimAllowedUuidsText, setClaimAllowedUuidsText] = useState(
+    (initialCosmetic?.claimAllowedUuids ?? []).join('\n'),
+  );
+  const [claimRequireVerifiedMc, setClaimRequireVerifiedMc] = useState(
+    initialCosmetic?.claimRequireVerifiedMc !== false,
+  );
+  const [claimRequireMaplePlus, setClaimRequireMaplePlus] = useState(
+    Boolean(initialCosmetic?.claimRequireMaplePlus),
+  );
+
   // Staff notes
   const [staffNotes, setStaffNotes] = useState(initialCosmetic?.staffNotes ?? '');
 
@@ -476,6 +502,20 @@ export function CosmeticEditorModal({
             : null,
         retainAfterCampaignEnd,
         staffNotes,
+        publicClaimEnabled,
+        storeListed,
+        autoGrantOnEligible,
+        claimVisibility,
+        claimAllowedRoles: claimAllowedRolesText
+          .split(',')
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean),
+        claimAllowedUuids: claimAllowedUuidsText
+          .split(/[\s,]+/)
+          .map((s) => s.trim())
+          .filter(Boolean),
+        claimRequireVerifiedMc,
+        claimRequireMaplePlus,
       },
     };
 
@@ -1262,6 +1302,125 @@ export function CosmeticEditorModal({
               <p className="text-[11px] text-slate-500 dark:text-[#9A948E]">
                 Purchase limits and free-claim limits are tracked separately so promotional drops never exhaust paid store stock.
               </p>
+
+              {/* Independent Distribution & Free Claim Controls */}
+              <div className="rounded-xl border border-emerald-500/25 bg-emerald-50/50 p-4 dark:border-emerald-400/25 dark:bg-[#111C18]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-emerald-950 dark:text-emerald-200">
+                      Independent Distribution &amp; Free Claims
+                    </h4>
+                    <p className="mt-0.5 text-[11px] text-emerald-800/80 dark:text-emerald-300/80">
+                      Free claiming works independently from store pricing, checkout, and store listing.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsFree(true);
+                      setPriceCurrency('FREE');
+                      setPriceShards('0');
+                      setPriceUsd('');
+                      setPublicClaimEnabled(true);
+                      setClaimVisibility('public');
+                      setClaimAllowedRolesText('');
+                      setClaimAllowedUuidsText('');
+                      setClaimRequireMaplePlus(false);
+                      setMaxTotalClaims('');
+                      setClaimStartsAt('');
+                      setClaimEndsAt('');
+                      setManuallyDisabled(false);
+                      setAvailabilityMode('unlimited');
+                      setOwnershipDurationType('permanent');
+                    }}
+                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
+                  >
+                    Make Free for Everyone
+                  </button>
+                </div>
+
+                <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-[#D2CCC6]">
+                    <input
+                      type="checkbox"
+                      checked={publicClaimEnabled}
+                      onChange={(e) => setPublicClaimEnabled(e.target.checked)}
+                    />
+                    <span>Enable direct free claiming</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-[#D2CCC6]">
+                    <input
+                      type="checkbox"
+                      checked={storeListed}
+                      onChange={(e) => setStoreListed(e.target.checked)}
+                    />
+                    <span>List in public store browse grid</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-[#D2CCC6]">
+                    <input
+                      type="checkbox"
+                      checked={autoGrantOnEligible}
+                      onChange={(e) => setAutoGrantOnEligible(e.target.checked)}
+                    />
+                    <span>Auto-grant when eligible player syncs</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-[#D2CCC6]">
+                    <input
+                      type="checkbox"
+                      checked={claimRequireVerifiedMc}
+                      onChange={(e) => setClaimRequireVerifiedMc(e.target.checked)}
+                    />
+                    <span>Require verified Minecraft account</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-[#D2CCC6]">
+                    <input
+                      type="checkbox"
+                      checked={claimRequireMaplePlus}
+                      onChange={(e) => setClaimRequireMaplePlus(e.target.checked)}
+                    />
+                    <span>Require active Maple+ membership</span>
+                  </label>
+                  <div>
+                    <select
+                      value={claimVisibility}
+                      onChange={(e) => setClaimVisibility(e.target.value as 'public' | 'targeted')}
+                      className={inputClass()}
+                    >
+                      <option value="public">Eligible: Everyone (Public)</option>
+                      <option value="targeted">Eligible: Selected Roles / UUIDs</option>
+                    </select>
+                  </div>
+                </div>
+
+                {claimVisibility === 'targeted' && (
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-[#C7C2BC]">
+                        Allowed Roles (comma-separated)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. admin, staff, partner"
+                        value={claimAllowedRolesText}
+                        onChange={(e) => setClaimAllowedRolesText(e.target.value)}
+                        className={inputClass()}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-[#C7C2BC]">
+                        Allowed Minecraft UUIDs (one per line)
+                      </label>
+                      <textarea
+                        rows={2}
+                        placeholder="UUIDs allowed to claim"
+                        value={claimAllowedUuidsText}
+                        onChange={(e) => setClaimAllowedUuidsText(e.target.value)}
+                        className={inputClass()}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

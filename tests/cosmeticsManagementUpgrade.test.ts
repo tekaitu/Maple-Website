@@ -23,8 +23,10 @@ import {
 } from '../server/services/cosmeticCampaignsRepo.ts';
 import {
   bulkUpdateStoreCosmetics,
-  createStoreCosmetic,
   duplicateStoreCosmetic,
+} from '../server/services/cosmeticDistributionRepo.ts';
+import {
+  createStoreCosmetic,
   getStoreCosmeticById,
   purchaseStoreCosmeticWithShards,
   updateStoreCosmetic,

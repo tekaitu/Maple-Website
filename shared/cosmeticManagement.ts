@@ -72,6 +72,35 @@ export interface CosmeticManagementFields {
   ownershipDurationDays?: number | null;
   retainAfterCampaignEnd?: boolean;
   staffNotes?: string;
+  // Independent distribution & free-claim settings (decoupled from store listing & pricing)
+  publicClaimEnabled?: boolean;
+  claimVisibility?: CampaignVisibility;
+  claimAllowedRoles?: string[];
+  claimAllowedUuids?: string[];
+  claimRequireVerifiedMc?: boolean;
+  claimRequireMaplePlus?: boolean;
+  autoGrantOnEligible?: boolean;
+  storeListed?: boolean;
+}
+
+export interface CosmeticDistributionStateDto {
+  mode: 'owned' | 'free_claim' | 'purchase' | 'unavailable';
+  source: 'owned' | 'direct_free' | 'campaign' | 'purchase' | 'unavailable';
+  isFreeDisplay: boolean;
+  canClaimFree: boolean;
+  canPurchase: boolean;
+  requiresCheckout: boolean;
+  requiresSignIn: boolean;
+  requiresMinecraftLink: boolean;
+  priceLabel: string;
+  actionLabel: string;
+  statusBadge: string;
+  reason: ClaimRejectionReason | string | null;
+  message: string | null;
+  campaignId: string | null;
+  autoGrantOnEligible: boolean;
+  remainingClaims: number | null;
+  remainingPurchases: number | null;
 }
 
 export interface CosmeticCampaignEligibilityRules {
@@ -372,6 +401,7 @@ export function evaluateClaimEligibility(
     isPublished: boolean;
     isArchived?: boolean;
     manuallyDisabled?: boolean;
+    storeListed?: boolean;
     maxTotalClaims?: number | null;
     claimsCount?: number;
     claimStartsAtIso?: string | null;
@@ -393,7 +423,9 @@ export function evaluateClaimEligibility(
     message: CLAIM_REJECTION_LABELS[reason],
   });
 
-  if (cosmetic.isArchived || !cosmetic.isPublished) return reject('cosmetic_unavailable');
+  // Note: storeListed intentionally NEVER blocks campaign free claims.
+  if (cosmetic.isArchived) return reject('cosmetic_unavailable');
+  if (!cosmetic.isPublished && cosmetic.storeListed !== false) return reject('cosmetic_unavailable');
   if (cosmetic.manuallyDisabled) return reject('cosmetic_disabled');
   if (cosmetic.claimStartsAtIso && Date.parse(cosmetic.claimStartsAtIso) > nowMs) {
     return reject('claim_window_closed');
@@ -465,6 +497,515 @@ export function evaluateClaimEligibility(
   }
 
   return {eligible: true};
+}
+
+export function evaluateDirectClaimEligibility(
+  cosmetic: {
+    isFree?: boolean;
+    publicClaimEnabled?: boolean;
+    isPublished: boolean;
+    isArchived?: boolean;
+    manuallyDisabled?: boolean;
+    storeListed?: boolean;
+    maxTotalClaims?: number | null;
+    claimsCount?: number;
+    claimStartsAtIso?: string | null;
+    claimEndsAtIso?: string | null;
+    claimVisibility?: CampaignVisibility;
+    claimAllowedRoles?: string[];
+    claimAllowedUuids?: string[];
+    claimRequireVerifiedMc?: boolean;
+    claimRequireMaplePlus?: boolean;
+  },
+  viewer: {
+    authenticated: boolean;
+    role?: string | null;
+    minecraftVerified: boolean;
+    minecraftUuid?: string | null;
+    maplePlusActive: boolean;
+    alreadyOwned?: boolean;
+  },
+  nowMs = Date.now(),
+): {eligible: true} | {eligible: false; reason: ClaimRejectionReason; message: string} {
+  const reject = (reason: ClaimRejectionReason) => ({
+    eligible: false as const,
+    reason,
+    message: CLAIM_REJECTION_LABELS[reason],
+  });
+
+  // Direct free claims are completely independent from storeListed, tebexPackageId, and purchaseEnabled.
+  if (cosmetic.isArchived) return reject('cosmetic_unavailable');
+  if (cosmetic.manuallyDisabled) return reject('cosmetic_disabled');
+  if (!cosmetic.publicClaimEnabled) return reject('cosmetic_disabled');
+  if (viewer.alreadyOwned) return reject('already_claimed');
+  if (cosmetic.claimStartsAtIso && Date.parse(cosmetic.claimStartsAtIso) > nowMs) {
+    return reject('claim_window_closed');
+  }
+  if (cosmetic.claimEndsAtIso && Date.parse(cosmetic.claimEndsAtIso) <= nowMs) {
+    return reject('claim_window_closed');
+  }
+  if (
+    cosmetic.maxTotalClaims !== null &&
+    cosmetic.maxTotalClaims !== undefined &&
+    (cosmetic.claimsCount ?? 0) >= cosmetic.maxTotalClaims
+  ) {
+    return reject('capacity_reached');
+  }
+  if (!viewer.authenticated) return reject('not_authenticated');
+  if (cosmetic.claimRequireVerifiedMc !== false && !viewer.minecraftVerified) {
+    return reject('minecraft_unverified');
+  }
+  if (cosmetic.claimRequireMaplePlus && !viewer.maplePlusActive) {
+    return reject('maple_plus_required');
+  }
+
+  if (cosmetic.claimVisibility === 'targeted') {
+    const viewerRole = viewer.role?.trim().toLowerCase() || '';
+    const allowedRoles = new Set(
+      (cosmetic.claimAllowedRoles ?? []).map((r) => r.trim().toLowerCase()).filter(Boolean),
+    );
+    const allowedUuids = new Set(
+      (cosmetic.claimAllowedUuids ?? []).map((u) => u.replace(/-/g, '').trim().toLowerCase()).filter(Boolean),
+    );
+    const normUuid = (viewer.minecraftUuid ?? '').replace(/-/g, '').trim().toLowerCase();
+    const matchesRole = viewerRole.length > 0 && allowedRoles.has(viewerRole);
+    const matchesUuid = normUuid.length > 0 && allowedUuids.has(normUuid);
+    if (!matchesRole && !matchesUuid) {
+      return reject('targeted_ineligible');
+    }
+  }
+
+  return {eligible: true};
+}
+
+export function formatUsdCents(cents: number): string {
+  return `$${(cents / 100).toFixed(2)}`;
+}
+
+export function evaluateCosmeticDistributionState(
+  item: CosmeticManagementFields & {
+    id?: string;
+    isPublished: boolean;
+    isArchived?: boolean;
+    priceShards: number;
+    priceUsdCents: number | null;
+    tebexPackageId?: string | null;
+    activeClaimCampaign?: {
+      id: string;
+      status: CampaignStatus;
+      effectiveStatus: PublicCampaignSummaryDto['effectiveStatus'];
+      visibility: CampaignVisibility;
+      maxTotalClaims: number | null;
+      claimedCount: number;
+      remainingCount: number | null;
+      perAccountLimit: number;
+      startsAtIso: string | null;
+      endsAtIso: string | null;
+      requiredRole: string | null;
+      requireVerifiedMinecraft: boolean;
+      requireMaplePlus: boolean;
+      emergencyPaused: boolean;
+      userEligible?: boolean;
+      userAlreadyClaimed?: boolean;
+      userRejectionReason?: string | null;
+      userRejectionMessage?: string | null;
+    } | null;
+  },
+  viewer: {
+    authenticated: boolean;
+    role?: string | null;
+    minecraftVerified: boolean;
+    minecraftUuid?: string | null;
+    maplePlusActive: boolean;
+    owned?: boolean;
+  },
+  nowMs = Date.now(),
+): CosmeticDistributionStateDto {
+  const owned = Boolean(viewer.owned);
+  const effectivePrice = computeEffectivePrice(item, nowMs);
+  const remainingPurchases =
+    item.maxTotalPurchases !== null && item.maxTotalPurchases !== undefined
+      ? Math.max(0, item.maxTotalPurchases - (item.purchasesCount ?? 0))
+      : null;
+  const remainingDirectClaims =
+    item.maxTotalClaims !== null && item.maxTotalClaims !== undefined
+      ? Math.max(0, item.maxTotalClaims - (item.claimsCount ?? 0))
+      : null;
+
+  const isFreeConfigured =
+    Boolean(item.isFree) ||
+    item.priceCurrency === 'FREE' ||
+    (effectivePrice.effectiveShards <= 0 &&
+      (effectivePrice.effectiveUsdCents === null || effectivePrice.effectiveUsdCents <= 0) &&
+      !item.tebexPackageId);
+
+  const hasActiveCampaign =
+    Boolean(item.activeClaimCampaign) &&
+    item.activeClaimCampaign!.status !== 'draft' &&
+    item.activeClaimCampaign!.effectiveStatus !== 'closed' &&
+    item.activeClaimCampaign!.effectiveStatus !== 'ended';
+
+  const campaign = item.activeClaimCampaign ?? null;
+
+  if (owned) {
+    return {
+      mode: 'owned',
+      source: 'owned',
+      isFreeDisplay: Boolean(isFreeConfigured || hasActiveCampaign),
+      canClaimFree: false,
+      canPurchase: false,
+      requiresCheckout: false,
+      requiresSignIn: false,
+      requiresMinecraftLink: false,
+      priceLabel: isFreeConfigured ? 'Free' : 'Owned',
+      actionLabel: 'Owned',
+      statusBadge: 'Owned',
+      reason: 'already_claimed',
+      message: null,
+      campaignId: campaign?.id ?? null,
+      autoGrantOnEligible: Boolean(item.autoGrantOnEligible),
+      remainingClaims: campaign?.remainingCount ?? remainingDirectClaims,
+      remainingPurchases,
+    };
+  }
+
+  // 1) Active free claim campaign takes priority when active/upcoming/paused/sold_out
+  if (campaign && campaign.status !== 'draft') {
+    const campEffective = campaign.effectiveStatus;
+    const isClaimableStatus = campEffective === 'active';
+    const userRejection = (campaign.userRejectionReason as ClaimRejectionReason | null) ?? null;
+    const userEligible =
+      campaign.userEligible !== undefined
+        ? campaign.userEligible
+        : isClaimableStatus && viewer.authenticated && (!campaign.requireVerifiedMinecraft || viewer.minecraftVerified);
+
+    const requiresSignIn = userRejection === 'not_authenticated' || (!viewer.authenticated && isClaimableStatus);
+    const requiresMinecraftLink =
+      userRejection === 'minecraft_unverified' ||
+      (viewer.authenticated && campaign.requireVerifiedMinecraft && !viewer.minecraftVerified && isClaimableStatus);
+
+    if (campEffective === 'active') {
+      const canClaim = Boolean(userEligible || requiresSignIn || requiresMinecraftLink);
+      return {
+        mode: canClaim ? 'free_claim' : 'unavailable',
+        source: 'campaign',
+        isFreeDisplay: true,
+        canClaimFree: Boolean(userEligible),
+        canPurchase: false,
+        requiresCheckout: false,
+        requiresSignIn,
+        requiresMinecraftLink,
+        priceLabel: 'Free',
+        actionLabel: requiresSignIn
+          ? 'Sign in to Claim'
+          : requiresMinecraftLink
+            ? 'Link Minecraft to Claim'
+            : userEligible
+              ? 'Claim Free'
+              : 'Not Eligible',
+        statusBadge: 'Free',
+        reason: userEligible ? null : userRejection,
+        message: userEligible
+          ? 'Claim permanently for free — no checkout required.'
+          : campaign.userRejectionMessage ?? (userRejection ? CLAIM_REJECTION_LABELS[userRejection] : null),
+        campaignId: campaign.id,
+        autoGrantOnEligible: Boolean(item.autoGrantOnEligible),
+        remainingClaims: campaign.remainingCount,
+        remainingPurchases,
+      };
+    }
+
+    if (campEffective === 'upcoming') {
+      return {
+        mode: 'unavailable',
+        source: 'campaign',
+        isFreeDisplay: true,
+        canClaimFree: false,
+        canPurchase: false,
+        requiresCheckout: false,
+        requiresSignIn: false,
+        requiresMinecraftLink: false,
+        priceLabel: 'Free',
+        actionLabel: 'Starts Soon',
+        statusBadge: 'Starts Soon',
+        reason: 'campaign_not_started',
+        message: CLAIM_REJECTION_LABELS.campaign_not_started,
+        campaignId: campaign.id,
+        autoGrantOnEligible: Boolean(item.autoGrantOnEligible),
+        remainingClaims: campaign.remainingCount,
+        remainingPurchases,
+      };
+    }
+
+    if (campEffective === 'sold_out' && isFreeConfigured && !item.publicClaimEnabled) {
+      return {
+        mode: 'unavailable',
+        source: 'campaign',
+        isFreeDisplay: true,
+        canClaimFree: false,
+        canPurchase: false,
+        requiresCheckout: false,
+        requiresSignIn: false,
+        requiresMinecraftLink: false,
+        priceLabel: 'Free',
+        actionLabel: 'All Claimed',
+        statusBadge: 'All Claimed',
+        reason: 'capacity_reached',
+        message: CLAIM_REJECTION_LABELS.capacity_reached,
+        campaignId: campaign.id,
+        autoGrantOnEligible: Boolean(item.autoGrantOnEligible),
+        remainingClaims: 0,
+        remainingPurchases,
+      };
+    }
+    if (campEffective === 'paused' && isFreeConfigured && !item.publicClaimEnabled) {
+      return {
+        mode: 'unavailable',
+        source: 'campaign',
+        isFreeDisplay: true,
+        canClaimFree: false,
+        canPurchase: false,
+        requiresCheckout: false,
+        requiresSignIn: false,
+        requiresMinecraftLink: false,
+        priceLabel: 'Free',
+        actionLabel: 'Paused',
+        statusBadge: 'Paused',
+        reason: 'campaign_paused',
+        message: CLAIM_REJECTION_LABELS.campaign_paused,
+        campaignId: campaign.id,
+        autoGrantOnEligible: Boolean(item.autoGrantOnEligible),
+        remainingClaims: campaign.remainingCount,
+        remainingPurchases,
+      };
+    }
+  }
+
+  // 2) Direct cosmetic-level free claim (independent of store listing, checkout, or campaigns)
+  const directClaimActive =
+    Boolean(item.publicClaimEnabled) || (isFreeConfigured && item.publicClaimEnabled !== false);
+  if (directClaimActive && !item.isArchived) {
+    const elig = evaluateDirectClaimEligibility(
+      {
+        ...item,
+        publicClaimEnabled: true,
+      },
+      {...viewer, alreadyOwned: owned},
+      nowMs,
+    );
+
+    if (elig.eligible) {
+      return {
+        mode: 'free_claim',
+        source: 'direct_free',
+        isFreeDisplay: true,
+        canClaimFree: true,
+        canPurchase: false,
+        requiresCheckout: false,
+        requiresSignIn: false,
+        requiresMinecraftLink: false,
+        priceLabel: 'Free',
+        actionLabel: 'Claim Free',
+        statusBadge: 'Free',
+        reason: null,
+        message: 'Available free for your account — no checkout required.',
+        campaignId: null,
+        autoGrantOnEligible: Boolean(item.autoGrantOnEligible),
+        remainingClaims: remainingDirectClaims,
+        remainingPurchases,
+      };
+    }
+
+    if (elig.reason === 'not_authenticated') {
+      return {
+        mode: 'free_claim',
+        source: 'direct_free',
+        isFreeDisplay: true,
+        canClaimFree: false,
+        canPurchase: false,
+        requiresCheckout: false,
+        requiresSignIn: true,
+        requiresMinecraftLink: false,
+        priceLabel: 'Free',
+        actionLabel: 'Sign in to Claim',
+        statusBadge: 'Free',
+        reason: elig.reason,
+        message: elig.message,
+        campaignId: null,
+        autoGrantOnEligible: Boolean(item.autoGrantOnEligible),
+        remainingClaims: remainingDirectClaims,
+        remainingPurchases,
+      };
+    }
+
+    if (elig.reason === 'minecraft_unverified') {
+      return {
+        mode: 'free_claim',
+        source: 'direct_free',
+        isFreeDisplay: true,
+        canClaimFree: false,
+        canPurchase: false,
+        requiresCheckout: false,
+        requiresSignIn: false,
+        requiresMinecraftLink: true,
+        priceLabel: 'Free',
+        actionLabel: 'Link Minecraft to Claim',
+        statusBadge: 'Free',
+        reason: elig.reason,
+        message: elig.message,
+        campaignId: null,
+        autoGrantOnEligible: Boolean(item.autoGrantOnEligible),
+        remainingClaims: remainingDirectClaims,
+        remainingPurchases,
+      };
+    }
+
+    if (isFreeConfigured) {
+      const badgeMap: Partial<Record<ClaimRejectionReason, string>> = {
+        capacity_reached: 'All Claimed',
+        claim_window_closed:
+          item.claimStartsAtIso && Date.parse(item.claimStartsAtIso) > nowMs ? 'Starts Soon' : 'Ended',
+        maple_plus_required: 'Maple+ Required',
+        role_required: 'Restricted',
+        targeted_ineligible: 'Restricted',
+        cosmetic_disabled: 'Paused',
+      };
+      const badge = badgeMap[elig.reason] ?? 'Unavailable';
+      return {
+        mode: 'unavailable',
+        source: 'direct_free',
+        isFreeDisplay: true,
+        canClaimFree: false,
+        canPurchase: false,
+        requiresCheckout: false,
+        requiresSignIn: false,
+        requiresMinecraftLink: false,
+        priceLabel: 'Free',
+        actionLabel: badge,
+        statusBadge: badge,
+        reason: elig.reason,
+        message: elig.message,
+        campaignId: null,
+        autoGrantOnEligible: Boolean(item.autoGrantOnEligible),
+        remainingClaims: remainingDirectClaims,
+        remainingPurchases,
+      };
+    }
+  }
+
+  // 3) Paid purchase flow (Maple Shards or USD / Tebex)
+  const hasPaidPrice =
+    !item.isFree &&
+    (effectivePrice.effectiveShards > 0 ||
+      (effectivePrice.effectiveUsdCents !== null && effectivePrice.effectiveUsdCents > 0));
+  if (hasPaidPrice) {
+    const purchaseCheck = isCosmeticPurchaseAvailable(item, nowMs);
+    const priceLabel =
+      effectivePrice.effectiveUsdCents !== null && effectivePrice.effectiveUsdCents > 0
+        ? formatUsdCents(effectivePrice.effectiveUsdCents)
+        : `${effectivePrice.effectiveShards.toLocaleString()} Leaves`;
+    if (purchaseCheck.ok) {
+      return {
+        mode: 'purchase',
+        source: 'purchase',
+        isFreeDisplay: false,
+        canClaimFree: false,
+        canPurchase: true,
+        requiresCheckout:
+          effectivePrice.effectiveUsdCents !== null &&
+          effectivePrice.effectiveUsdCents > 0 &&
+          effectivePrice.effectiveShards <= 0,
+        requiresSignIn: !viewer.authenticated,
+        requiresMinecraftLink: viewer.authenticated && !viewer.minecraftVerified,
+        priceLabel,
+        actionLabel:
+          effectivePrice.effectiveUsdCents !== null &&
+          effectivePrice.effectiveUsdCents > 0 &&
+          effectivePrice.effectiveShards <= 0
+            ? `Buy · ${priceLabel}`
+            : `Unlock · ${priceLabel}`,
+        statusBadge: 'Available',
+        reason: null,
+        message: null,
+        campaignId: null,
+        autoGrantOnEligible: false,
+        remainingClaims: remainingDirectClaims,
+        remainingPurchases,
+      };
+    }
+    return {
+      mode: 'unavailable',
+      source: 'purchase',
+      isFreeDisplay: false,
+      canClaimFree: false,
+      canPurchase: false,
+      requiresCheckout: false,
+      requiresSignIn: false,
+      requiresMinecraftLink: false,
+      priceLabel,
+      actionLabel:
+        item.maxTotalPurchases !== null &&
+        item.maxTotalPurchases !== undefined &&
+        (item.purchasesCount ?? 0) >= item.maxTotalPurchases
+          ? 'Sold Out'
+          : 'Unavailable',
+      statusBadge:
+        item.maxTotalPurchases !== null &&
+        item.maxTotalPurchases !== undefined &&
+        (item.purchasesCount ?? 0) >= item.maxTotalPurchases
+          ? 'Sold Out'
+          : 'Unavailable',
+      reason: purchaseCheck.reason,
+      message: purchaseCheck.reason,
+      campaignId: null,
+      autoGrantOnEligible: false,
+      remainingClaims: remainingDirectClaims,
+      remainingPurchases,
+    };
+  }
+
+  // 4) Free cosmetic with no active restriction flag explicitly set to disabled
+  if (isFreeConfigured) {
+    return {
+      mode: 'unavailable',
+      source: 'unavailable',
+      isFreeDisplay: true,
+      canClaimFree: false,
+      canPurchase: false,
+      requiresCheckout: false,
+      requiresSignIn: false,
+      requiresMinecraftLink: false,
+      priceLabel: 'Free',
+      actionLabel: item.manuallyDisabled ? 'Paused' : 'Claims Disabled',
+      statusBadge: item.manuallyDisabled ? 'Paused' : 'Not Claimable',
+      reason: 'cosmetic_disabled',
+      message: CLAIM_REJECTION_LABELS.cosmetic_disabled,
+      campaignId: null,
+      autoGrantOnEligible: Boolean(item.autoGrantOnEligible),
+      remainingClaims: remainingDirectClaims,
+      remainingPurchases,
+    };
+  }
+
+  return {
+    mode: 'unavailable',
+    source: 'unavailable',
+    isFreeDisplay: false,
+    canClaimFree: false,
+    canPurchase: false,
+    requiresCheckout: false,
+    requiresSignIn: false,
+    requiresMinecraftLink: false,
+    priceLabel: 'Unavailable',
+    actionLabel: 'Unavailable',
+    statusBadge: 'Unavailable',
+    reason: 'cosmetic_unavailable',
+    message: CLAIM_REJECTION_LABELS.cosmetic_unavailable,
+    campaignId: null,
+    autoGrantOnEligible: false,
+    remainingClaims: remainingDirectClaims,
+    remainingPurchases,
+  };
 }
 
 export function buildCosmeticChangeDiff(
