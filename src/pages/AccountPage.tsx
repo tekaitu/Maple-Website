@@ -216,8 +216,8 @@ export function AccountPage() {
   const [badgesModalOpen, setBadgesModalOpen] = useState(false);
   const [partnerOverview, setPartnerOverview] = useState<PartnerOverviewResponse | null>(null);
   const [settingsCategory, setSettingsCategory] = useState<
-    'all' | 'profile' | 'notifications' | 'email_login' | 'security' | 'danger'
-  >('all');
+    'profile' | 'notifications' | 'email_login' | 'security' | 'danger'
+  >('profile');
 
   const [accountPunishments, setAccountPunishments] = useState<PunishmentRecordDto[]>([]);
   const [notifyPref, setNotifyPref] = useState<PunishmentNotifyPreference>(
@@ -2087,7 +2087,6 @@ export function AccountPage() {
                   >
                     {(
                       [
-                        {id: 'all', label: 'All Settings', icon: LayoutDashboard},
                         {id: 'profile', label: 'Profile & Identity', icon: User},
                         {id: 'notifications', label: 'Notifications', icon: Bell},
                         {id: 'email_login', label: 'Email & Login', icon: Mail},
@@ -2124,7 +2123,7 @@ export function AccountPage() {
                 </div>
 
                 {/* 1. Profile & Identity */}
-                {(settingsCategory === 'all' || settingsCategory === 'profile') && (
+                {settingsCategory === 'profile' && (
                   <section
                     aria-labelledby="settings-cat-profile"
                     className="space-y-5 rounded-2xl border border-slate-900/10 bg-white/95 p-5 sm:p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90"
@@ -2195,7 +2194,7 @@ export function AccountPage() {
                 )}
 
                 {/* 2. Notifications */}
-                {(settingsCategory === 'all' || settingsCategory === 'notifications') && (
+                {settingsCategory === 'notifications' && (
                   <section
                     aria-labelledby="settings-cat-notifications"
                     className="space-y-4 rounded-2xl border border-slate-900/10 bg-white/95 p-5 sm:p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90"
@@ -2289,7 +2288,7 @@ export function AccountPage() {
                 )}
 
                 {/* 3. Email & Login */}
-                {(settingsCategory === 'all' || settingsCategory === 'email_login') && (
+                {settingsCategory === 'email_login' && (
                   <section
                     aria-labelledby="settings-cat-email-login"
                     className="space-y-5 rounded-2xl border border-slate-900/10 bg-white/95 p-5 sm:p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90"
@@ -2428,7 +2427,7 @@ export function AccountPage() {
                 )}
 
                 {/* 4. Security & Sessions */}
-                {(settingsCategory === 'all' || settingsCategory === 'security') && (
+                {settingsCategory === 'security' && (
                   <section
                     aria-labelledby="settings-cat-security"
                     className="space-y-4 rounded-2xl border border-slate-900/10 bg-white/95 p-5 sm:p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90"
@@ -2526,7 +2525,7 @@ export function AccountPage() {
                 )}
 
                 {/* 5. Danger Zone */}
-                {(settingsCategory === 'all' || settingsCategory === 'danger') && (
+                {settingsCategory === 'danger' && (
                   <section
                     aria-labelledby="settings-cat-danger"
                     className="rounded-2xl border border-red-500/25 bg-red-50/75 p-5 sm:p-6 dark:border-red-500/30 dark:bg-red-950/25"
