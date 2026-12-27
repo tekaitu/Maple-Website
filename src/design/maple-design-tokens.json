@@ -1,15 +1,12 @@
 {
-  "name": "Maple Website Design Tokens",
-  "version": 1,
-  "source": "Maple-Website production styles and components",
+  "name": "Maple Ecosystem Design Tokens",
+  "version": 2,
+  "source": "Maple-Website visual identity and theme; platform-specific geometry",
   "typography": {
     "sans": "\"Plus Jakarta Sans\", \"Inter\", ui-sans-serif, system-ui, sans-serif",
     "display": "\"Plus Jakarta Sans\", \"Inter\", ui-sans-serif, system-ui, sans-serif",
     "mono": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, monospace"
   },
-  "spacing": { "1": 4, "2": 8, "3": 12, "4": 16, "5": 24, "6": 32 },
-  "radius": { "control": 12, "card": 12, "panel": 16, "dialog": 16, "pill": 999 },
-  "control": { "height": 40, "iconExtent": 40, "buttonPaddingX": 16, "focusWidth": 2, "focusOffset": 2, "sliderTrack": 6, "sliderThumb": 16 },
   "motion": { "fastMs": 150, "baseMs": 200, "easing": "cubic-bezier(0.2, 0.8, 0.2, 1)" },
   "themes": {
     "light": {
@@ -25,8 +22,7 @@
       "textSecondary": "#475569",
       "border": "rgba(226, 83, 3, 0.14)",
       "borderArgb": "#24E25303",
-      "focus": "rgba(226, 83, 3, 0.22)",
-      "shadow": "0 18px 42px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.94)"
+      "focus": "rgba(226, 83, 3, 0.22)"
     },
     "dark": {
       "backgroundPrimary": "#0D0D0F",
@@ -41,8 +37,113 @@
       "textSecondary": "#A5A09B",
       "border": "#302A27",
       "borderArgb": "#FF302A27",
-      "focus": "rgba(228, 119, 53, 0.28)",
-      "shadow": "0 22px 54px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.14)"
+      "focus": "rgba(228, 119, 53, 0.28)"
+    }
+  },
+  "platforms": {
+    "website": {
+      "spacing": { "1": 4, "2": 8, "3": 12, "4": 16, "5": 24, "6": 32 },
+      "radius": { "small": 8, "control": 12, "card": 12, "panel": 16, "dialog": 16, "pill": 999 },
+      "controls": {
+        "heights": [32, 40, 48],
+        "iconExtents": [32, 40, 48],
+        "buttonPaddingX": [12, 16, 20],
+        "buttonMinWidths": [72, 88, 112],
+        "rowHeights": [36, 40, 48],
+        "optionHeights": [32, 36, 40],
+        "focusWidth": 2,
+        "focusOffset": 2,
+        "sliderTrack": 6,
+        "sliderThumb": 16
+      },
+      "typeScale": { "small": 12, "body": 16, "heading": 24, "display": 40, "lineHeight": 20 },
+      "layout": { "pageGutter": 24, "contentMaxWidth": 1280, "navigationHeight": 64 },
+      "surface": {
+        "borderWidth": 1,
+        "shadowLight": "0 18px 42px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.94)",
+        "shadowDark": "0 22px 54px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.14)"
+      }
+    },
+    "launcher": {
+      "spacing": { "1": 4, "2": 8, "3": 12, "4": 16, "5": 24, "6": 32 },
+      "radius": { "small": 8, "control": 12, "card": 12, "panel": 16, "dialog": 16, "window": 20, "pill": 999 },
+      "controls": {
+        "heights": [32, 40, 48],
+        "iconExtents": [32, 40, 48],
+        "buttonPaddingX": [12, 16, 20],
+        "buttonMinWidths": [72, 88, 112],
+        "rowHeights": [36, 40, 48],
+        "optionHeights": [32, 36, 40],
+        "focusWidth": 2,
+        "focusOffset": 2,
+        "sliderTrack": 6,
+        "sliderThumb": 16
+      },
+      "typeScale": { "small": 11, "body": 14, "heading": 20, "display": 32, "lineHeight": 18 },
+      "layout": { "pageGutter": 24, "contentMaxWidth": 1440, "navigationWidth": 232, "titleBarHeight": 36 },
+      "surface": {
+        "borderWidth": 1,
+        "shadowLight": "0 12px 30px -14px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.82)",
+        "shadowDark": "0 14px 36px -16px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.05)"
+      }
+    },
+    "minecraft": {
+      "spacing": { "1": 2, "2": 4, "3": 6, "4": 8, "5": 12, "6": 16 },
+      "radius": { "small": 6, "control": 9, "card": 9, "panel": 12, "dialog": 12, "pill": 999 },
+      "controls": {
+        "heights": [24, 28, 36],
+        "iconExtents": [24, 32, 40],
+        "buttonPaddingX": [8, 12, 16],
+        "buttonMinWidths": [56, 68, 84],
+        "rowHeights": [24, 28, 36],
+        "optionHeights": [20, 22, 28],
+        "focusWidth": 1,
+        "focusOffset": 1,
+        "sliderTrack": 4,
+        "sliderThumb": 10
+      },
+      "typeScale": { "small": 7, "body": 9, "heading": 12, "display": 14, "lineHeight": 9 },
+      "layout": {
+        "pageGutter": 12,
+        "contentMaxWidth": 780,
+        "pageMarginCompact": 6,
+        "headerHeightCompact": 22,
+        "headerHeight": 32,
+        "menuWidth": 736,
+        "menuHeight": 408,
+        "menuPadding": 10
+      },
+      "dashboard": {
+        "gap": 8,
+        "cardGap": 6,
+        "featureGap": 8,
+        "heroTall": 64,
+        "heroCompact": 52,
+        "heroAccentX": 1,
+        "heroAccentInsetY": 10,
+        "heroAccentWidth": 3,
+        "splitMinWidth": 440,
+        "splitMinHeight": 155,
+        "sideMinWidth": 138,
+        "sideMaxWidth": 190,
+        "twoColumnMinWidth": 240,
+        "cardMinHeight": 26,
+        "cardMaxHeight": 52,
+        "heroTextX": 13,
+        "heroButtonRight": 12,
+        "heroButtonHeight": 28,
+        "heroDescriptionOffset": 13,
+        "quickLabelOffset": 5,
+        "quickCardsOffset": 19,
+        "sessionInset": 12,
+        "sessionTitleY": 12,
+        "sessionDividerY": 27,
+        "sessionRowFirstY": 36,
+        "sessionRowStep": 34,
+        "sessionRowHeight": 30,
+        "sessionPanelMaxHeight": 178
+      },
+      "surface": { "borderWidth": 1, "shadowSpread": 2, "shadowOffsetY": 1, "shadowAlpha": 0.24 }
     }
   }
 }

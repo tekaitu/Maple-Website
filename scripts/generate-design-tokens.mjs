@@ -12,18 +12,44 @@ const check = args.includes("--check");
 const tokens = JSON.parse(await readFile(join(websiteRoot, "src/design/maple-design-tokens.json"), "utf8"));
 
 const cssName = (name) => name.replace(/[A-Z]/g, (match) => `-${match.toLowerCase()}`);
-const colors = Object.entries(tokens.themes).flatMap(([theme, values]) =>
-  Object.entries(values).map(([key, value]) => [`--maple-web-${theme}-${cssName(key)}`, value]),
-);
-const css = `/* Generated from maple-design-tokens.json. Run npm run tokens:generate. */\n:root {\n` +
-  `  --maple-web-font-sans: ${tokens.typography.sans};\n` +
-  `  --maple-web-font-display: ${tokens.typography.display};\n` +
-  `  --maple-web-font-mono: ${tokens.typography.mono};\n` +
-  Object.entries(tokens.spacing).map(([key, value]) => `  --maple-web-space-${key}: ${value}px;`).join("\n") + "\n" +
-  Object.entries(tokens.radius).map(([key, value]) => `  --maple-web-radius-${cssName(key)}: ${value}px;`).join("\n") + "\n" +
-  Object.entries(tokens.control).map(([key, value]) => `  --maple-web-control-${cssName(key)}: ${value}px;`).join("\n") + "\n" +
-  `  --maple-web-motion-fast: ${tokens.motion.fastMs}ms;\n  --maple-web-motion-base: ${tokens.motion.baseMs}ms;\n  --maple-web-motion-ease: ${tokens.motion.easing};\n` +
-  colors.map(([name, value]) => `  ${name}: ${value};`).join("\n") + "\n}\n";
+const constantName = (name) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[^A-Za-z0-9]+/g, "_").toUpperCase();
+const slotNames = ["compact", "standard", "large"];
+
+function flatten(value, path = []) {
+  if (Array.isArray(value)) {
+    return value.flatMap((entry, index) => flatten(entry, [...path, slotNames[index] ?? String(index + 1)]));
+  }
+  if (value && typeof value === "object") {
+    return Object.entries(value).flatMap(([key, entry]) => flatten(entry, [...path, key]));
+  }
+  return [[path, value]];
+}
+
+const cssLines = [
+  "/* Generated from maple-design-tokens.json. Run the token generator. */",
+  ":root {",
+  `  --maple-web-font-sans: ${tokens.typography.sans};`,
+  `  --maple-web-font-display: ${tokens.typography.display};`,
+  `  --maple-web-font-mono: ${tokens.typography.mono};`,
+  `  --maple-web-motion-fast: ${tokens.motion.fastMs}ms;`,
+  `  --maple-web-motion-base: ${tokens.motion.baseMs}ms;`,
+  `  --maple-web-motion-ease: ${tokens.motion.easing};`,
+];
+for (const [theme, values] of Object.entries(tokens.themes)) {
+  for (const [key, value] of Object.entries(values)) {
+    if (key === "borderArgb") continue;
+    cssLines.push(`  --maple-web-${theme}-${cssName(key)}: ${value};`);
+  }
+}
+for (const [platform, values] of Object.entries(tokens.platforms)) {
+  for (const [path, value] of flatten(values)) {
+    if (typeof value === "string" || typeof value === "number") {
+      const unit = typeof value === "number" && path.at(-1) !== "shadowAlpha" ? "px" : "";
+      cssLines.push(`  --maple-web-${platform}-${path.map(cssName).join("-")}: ${value}${unit};`);
+    }
+  }
+}
+const css = `${cssLines.join("\n")}\n}\n`;
 
 function hexArgb(hex) {
   const clean = hex.slice(1);
@@ -31,13 +57,20 @@ function hexArgb(hex) {
 }
 
 const javaFields = Object.entries(tokens.themes).flatMap(([theme, values]) => Object.entries(values)
-  .filter(([key, value]) => key !== "border" && key !== "focus" && key !== "shadow" && value.startsWith("#"))
-  .map(([key, value]) => `    public static final int ${theme.toUpperCase()}_${key.replace(/[A-Z]/g, (m) => `_${m}`).toUpperCase()} = ${hexArgb(value)};`));
-const java = `package dev.mapleclient.core.theme;\n\n/** Generated from Maple-Website/src/design/maple-design-tokens.json. Do not edit by hand. */\npublic final class MapleWebsiteTokens {\n    private MapleWebsiteTokens() { }\n${javaFields.join("\n")}\n    public static final int SPACE_1 = ${tokens.spacing["1"]};\n    public static final int SPACE_2 = ${tokens.spacing["2"]};\n    public static final int SPACE_3 = ${tokens.spacing["3"]};\n    public static final int SPACE_4 = ${tokens.spacing["4"]};\n    public static final int SPACE_5 = ${tokens.spacing["5"]};\n    public static final int CONTROL_RADIUS = ${tokens.radius.control};\n    public static final int CARD_RADIUS = ${tokens.radius.card};\n    public static final int PANEL_RADIUS = ${tokens.radius.panel};\n    public static final int CONTROL_HEIGHT = ${tokens.control.height};\n    public static final int FOCUS_WIDTH = ${tokens.control.focusWidth};\n    public static final int FOCUS_OFFSET = ${tokens.control.focusOffset};\n}\n`;
+  .filter(([key, value]) => key !== "border" && key !== "focus" && typeof value === "string" && value.startsWith("#"))
+  .map(([key, value]) => `    public static final int ${constantName(`${theme}_${key}`)} = ${hexArgb(value)};`));
+const javaPlatformFields = Object.entries(tokens.platforms).flatMap(([platform, values]) => flatten(values)
+  .filter(([, value]) => typeof value === "number")
+  .map(([path, value]) => `    public static final ${Number.isInteger(value) ? "int" : "float"} ${constantName(`${platform}_${path.join("_")}`)} = ${value}${Number.isInteger(value) ? "" : "f"};`));
+const java = `package dev.mapleclient.core.theme;\n\n/** Generated from Maple-Website/src/design/maple-design-tokens.json. Do not edit by hand. */\npublic final class MapleWebsiteTokens {\n    private MapleWebsiteTokens() { }\n${[...javaFields, ...javaPlatformFields].join("\n")}\n}\n`;
+
 const rustFields = Object.entries(tokens.themes).flatMap(([theme, values]) => Object.entries(values)
-  .filter(([key, value]) => key !== "border" && key !== "focus" && key !== "shadow" && value.startsWith("#"))
-  .map(([key, value]) => `pub const ${theme.toUpperCase()}_${key.replace(/[A-Z]/g, (m) => `_${m}`).toUpperCase()}: Color = Color(${hexArgb(value)});`));
-const rust = `//! Generated from Maple-Website/src/design/maple-design-tokens.json. Do not edit by hand.\nuse crate::Color;\n\n${rustFields.join("\n")}\npub const SPACE: [f32; 6] = [${Object.values(tokens.spacing).map((value) => `${value}.0`).join(", ")}];\npub const CONTROL_RADIUS: f32 = ${tokens.radius.control}.0;\npub const CARD_RADIUS: f32 = ${tokens.radius.card}.0;\npub const PANEL_RADIUS: f32 = ${tokens.radius.panel}.0;\npub const CONTROL_HEIGHT: f32 = ${tokens.control.height}.0;\n`;
+  .filter(([key, value]) => key !== "border" && key !== "focus" && typeof value === "string" && value.startsWith("#"))
+  .map(([key, value]) => `pub const ${constantName(`${theme}_${key}`)}: Color = Color(${hexArgb(value)});`));
+const rustPlatformFields = Object.entries(tokens.platforms).flatMap(([platform, values]) => flatten(values)
+  .filter(([, value]) => typeof value === "number")
+  .map(([path, value]) => `pub const ${constantName(`${platform}_${path.join("_")}`)}: f32 = ${Number.isInteger(value) ? `${value}.0` : value};`));
+const rust = `//! Generated from Maple-Website/src/design/maple-design-tokens.json. Do not edit by hand.\nuse crate::Color;\n\n${[...rustFields, ...rustPlatformFields].join("\n")}\n`;
 
 const outputs = [[join(websiteRoot, "src/design/maple-design-tokens.css"), css]];
 const clientRoot = argValue("--client-dir");
