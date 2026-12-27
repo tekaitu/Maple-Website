@@ -346,7 +346,9 @@ export function isBlockedStoreApiPath(pathname: string): boolean {
     p === '/api/v1/launcher' ||
     p.startsWith('/api/v1/launcher/') ||
     p === '/api/webhooks/tebex' ||
-    p.startsWith('/api/webhooks/tebex/')
+    p.startsWith('/api/webhooks/tebex/') ||
+    p === '/api/v1/partnerships' ||
+    p.startsWith('/api/v1/partnerships/')
   );
 }
 
@@ -386,7 +388,9 @@ export function isBlockedSupportApiPath(pathname: string): boolean {
     p === '/api/v1/launcher' ||
     p.startsWith('/api/v1/launcher/') ||
     p === '/api/webhooks/tebex' ||
-    p.startsWith('/api/webhooks/tebex/')
+    p.startsWith('/api/webhooks/tebex/') ||
+    p === '/api/v1/partnerships' ||
+    p.startsWith('/api/v1/partnerships/')
   );
 }
 
@@ -420,7 +424,7 @@ export function classifyPanelDomainPagePath(
   const clean = (pathname.replace(/\/+$/, '') || '/').toLowerCase();
   const root = clean.split('/').filter(Boolean)[0] ?? '';
 
-  if (!root || root === 'staff' || root === 'panel' || root === 'admin' || root === 'account') {
+  if (!root || root === 'staff' || root === 'panel' || root === 'admin' || root === 'account' || root === 'partnerships') {
     return 'allow';
   }
   if (root === 'store' || root === 'shop' || root === 'shards' || root === 'canopy') {

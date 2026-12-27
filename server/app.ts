@@ -22,6 +22,7 @@ import {registerMarketRoutes} from './routes/marketRoutes.ts';
 import {registerOAuthRoutes} from './routes/oauthRoutes.ts';
 import type {OAuthProviderOverrides} from './routes/oauthRoutes.ts';
 import {registerPartnerRoutes} from './routes/partnerRoutes.ts';
+import {registerPartnershipsRoutes} from './routes/partnershipsRoutes.ts';
 import {registerRolesRoutes} from './routes/rolesRoutes.ts';
 import {registerSocialRoutes} from './routes/socialRoutes.ts';
 import {registerStaffAndSupportRoutes} from './routes/staffAndSupportRoutes.ts';
@@ -197,6 +198,13 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     if (req.path === '/api/v1/staff/badges/catalog') return true;
     if (req.path === '/api/v1/staff/shards-packages') return true;
     if (/^\/api\/v1\/staff\/shards-packages\/[^/]+$/.test(req.path)) return true;
+    if (
+      req.path === '/api/v1/partnerships/invite/upload' ||
+      req.path === '/api/v1/partnerships/workspace/documents' ||
+      req.path === '/api/v1/partnerships/admin/documents'
+    ) {
+      return true;
+    }
     return false;
   };
   app.use((req, res, next) => {
@@ -408,6 +416,12 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     config,
     db,
     csrfMiddleware,
+  });
+  registerPartnershipsRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
+    r2Client,
   });
 
   app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {

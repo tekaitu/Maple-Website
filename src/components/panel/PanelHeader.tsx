@@ -102,6 +102,17 @@ export function PanelHeader({isDark, onToggleTheme}: PanelHeaderProps) {
               Support Queue
             </a>
           )}
+          <a
+            href="/partnerships/admin"
+            onClick={(e) => {
+              e.preventDefault();
+              window.history.pushState({}, '', '/partnerships/admin');
+              window.dispatchEvent(new PopStateEvent('popstate'));
+            }}
+            className="shrink-0 whitespace-nowrap text-sm font-medium text-slate-600 transition-colors hover:text-slate-950 dark:text-[#A5A09B] dark:hover:text-white"
+          >
+            Partnerships
+          </a>
           <span className="h-4 w-px bg-slate-900/12 dark:bg-white/15" aria-hidden="true" />
           <a
             href={getStoreAbsoluteUrl('/')}
@@ -227,6 +238,18 @@ export function PanelHeader({isDark, onToggleTheme}: PanelHeaderProps) {
                 Support Queue
               </a>
             )}
+            <a
+              href="/partnerships/admin"
+              onClick={(e) => {
+                e.preventDefault();
+                setMobileOpen(false);
+                window.history.pushState({}, '', '/partnerships/admin');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }}
+              className="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-900/5 dark:text-[#D2CCC6] dark:hover:bg-white/10"
+            >
+              Partnerships
+            </a>
             <a
               href={getStoreAbsoluteUrl('/')}
               className="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-900/5 dark:text-[#D2CCC6] dark:hover:bg-white/10"

@@ -19,7 +19,10 @@ export type PageRoute =
   | 'staff'
   | 'launcher_handoff'
   | 'team'
-  | 'uninstall_feedback';
+  | 'uninstall_feedback'
+  | 'partnership_invite'
+  | 'partnership_workspace'
+  | 'partnership_admin';
 
 export type AccountSubPage = 'overview' | 'wallet' | 'minecraft' | 'discord' | 'security';
 
@@ -47,6 +50,8 @@ export interface ParsedRoute {
   storeBlocked?: 'not_found' | 'redirect_main';
   panelBlocked?: 'not_found' | 'redirect_main' | 'redirect_store' | 'redirect_support';
   supportBlocked?: 'not_found' | 'redirect_main' | 'redirect_store' | 'redirect_panel';
+  partnershipToken?: string;
+  partnershipAdminSection?: string;
   hash: string;
 }
 
@@ -280,6 +285,22 @@ export function parseLocation(
       const accountTab = sub && VALID_ACCOUNT_TABS.includes(sub) ? sub : 'overview';
       return {page: 'account', accountTab, supportView: 'home', hash};
     }
+    if (root === 'partnerships') {
+      const sub = (segments[1] ?? 'admin').toLowerCase();
+      if (sub === 'invite' && segments[2]) {
+        return {page: 'partnership_invite', accountTab: 'overview', supportView: 'home', partnershipToken: decodeURIComponent(segments[2]), hash};
+      }
+      if (sub === 'workspace') {
+        return {page: 'partnership_workspace', accountTab: 'overview', supportView: 'home', hash};
+      }
+      return {
+        page: 'partnership_admin',
+        accountTab: 'overview',
+        supportView: 'home',
+        partnershipAdminSection: segments[2]?.toLowerCase() || 'overview',
+        hash,
+      };
+    }
     const classification = classifyPanelDomainPagePath(cleanPath);
     if (classification !== 'allow') {
       return {
@@ -433,6 +454,38 @@ export function parseLocation(
 
   if (root === 'feedback' && segments[1]?.toLowerCase() === 'uninstall') {
     return {page: 'uninstall_feedback', accountTab: 'overview', supportView: 'home', hash};
+  }
+
+  if (root === 'partnerships') {
+    const sub = (segments[1] ?? '').toLowerCase();
+    if (sub === 'invite' && segments[2]) {
+      return {
+        page: 'partnership_invite',
+        accountTab: 'overview',
+        supportView: 'home',
+        partnershipToken: decodeURIComponent(segments[2]),
+        hash,
+      };
+    }
+    if (sub === 'workspace') {
+      return {
+        page: 'partnership_workspace',
+        accountTab: 'overview',
+        supportView: 'home',
+        hash,
+      };
+    }
+    if (sub === 'admin') {
+      return {
+        page: 'partnership_admin',
+        accountTab: 'overview',
+        supportView: 'home',
+        partnershipAdminSection: segments[2]?.toLowerCase() || 'overview',
+        hash,
+      };
+    }
+    // Non-specific /partnerships path never reveals private portal publicly; treat as neutral home/not-found.
+    return {page: 'home', accountTab: 'overview', supportView: 'home', hash};
   }
 
   return {page: 'home', accountTab: 'overview', supportView: 'home', hash};

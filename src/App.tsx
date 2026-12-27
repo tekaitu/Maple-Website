@@ -44,6 +44,9 @@ import {StorePage} from './pages/StorePage';
 import {SupportPage} from './pages/SupportPage';
 import {TeamPage} from './pages/TeamPage';
 import {UninstallFeedbackPage} from './pages/UninstallFeedbackPage';
+import {PartnershipInvitePage} from './pages/partnerships/PartnershipInvitePage';
+import {PartnerWorkspacePage} from './pages/partnerships/PartnerWorkspacePage';
+import {PartnershipsAdminPage} from './pages/partnerships/PartnershipsAdminPage';
 
 import {
   persistThemePreference,
@@ -72,6 +75,12 @@ function PlatformShell() {
   const [isDark, setIsDark] = useState<boolean>(loadInitialTheme);
   const [storeNavItems, setStoreNavItems] = useState<StoreHeaderNavItem[]>(DEFAULT_STORE_NAV);
   const [storeActiveCategory, setStoreActiveCategory] = useState<StoreCategorySlug>('all');
+  const [activePartnerToken, setActivePartnerToken] = useState<string>('');
+
+  const isPartnershipRoute =
+    route.page === 'partnership_invite' ||
+    route.page === 'partnership_workspace' ||
+    route.page === 'partnership_admin';
 
   const isStaff =
     account !== null &&
@@ -101,9 +110,9 @@ function PlatformShell() {
   }, []);
 
   useEffect(() => {
-    if (isStoreSurface || isPanelSurface || isSupportSurface) return;
+    if (isStoreSurface || isPanelSurface || isSupportSurface || isPartnershipRoute) return;
     return initSmoothWheelScrolling();
-  }, [isStoreSurface, isPanelSurface, isSupportSurface]);
+  }, [isStoreSurface, isPanelSurface, isSupportSurface, isPartnershipRoute]);
 
   // Redirect non-Store platform paths (e.g., /support, /feedback, /auth) off the Store domain.
   useEffect(() => {
@@ -186,20 +195,26 @@ function PlatformShell() {
       (isPanelSurface && route.panelBlocked === 'not_found');
     const isBlockedStoreRoute = isStoreSurface && route.storeBlocked === 'not_found';
     const isBlockedSupportRoute = isSupportSurface && route.supportBlocked === 'not_found';
-    const title = isDeniedStaffRoute
-      ? `Page Not Found — ${isPanelSurface ? 'Maple Panel' : 'Maple Client'}`
-      : isBlockedStoreRoute
-        ? 'Page Not Found — Maple Store'
-        : isBlockedSupportRoute
-          ? 'Page Not Found — Maple Support'
-          : preview.title;
+    const title = isPartnershipRoute
+      ? route.page === 'partnership_admin'
+        ? 'Maple Partnerships — Admin Control Center'
+        : route.page === 'partnership_workspace'
+          ? 'Maple Partnerships — Partner Workspace'
+          : 'Maple Partnerships — Private Invitation'
+      : isDeniedStaffRoute
+        ? `Page Not Found — ${isPanelSurface ? 'Maple Panel' : 'Maple Client'}`
+        : isBlockedStoreRoute
+          ? 'Page Not Found — Maple Store'
+          : isBlockedSupportRoute
+            ? 'Page Not Found — Maple Support'
+            : preview.title;
     const robots =
-      isDeniedStaffRoute || isBlockedStoreRoute || isBlockedSupportRoute
+      isPartnershipRoute || isDeniedStaffRoute || isBlockedStoreRoute || isBlockedSupportRoute
         ? 'noindex, nofollow'
         : preview.robots;
     const origin = window.location.origin;
     const canonicalUrl = `${origin}${
-      isDeniedStaffRoute || isBlockedStoreRoute || isBlockedSupportRoute ? '/' : preview.canonicalPath
+      isPartnershipRoute || isDeniedStaffRoute || isBlockedStoreRoute || isBlockedSupportRoute ? '/' : preview.canonicalPath
     }`;
     const imageUrl = `${origin}${preview.imagePath}`;
 
@@ -210,10 +225,21 @@ function PlatformShell() {
       if (el) el.content = content;
     };
 
+    const ensureMeta = (name: string, content: string) => {
+      let el = document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`);
+      if (!el) {
+        el = document.createElement('meta');
+        el.name = name;
+        document.head.appendChild(el);
+      }
+      el.content = content;
+    };
+
     const canonicalEl = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (canonicalEl) canonicalEl.href = canonicalUrl;
 
     setMetaContent('meta[name="robots"]', robots);
+    ensureMeta('referrer', isPartnershipRoute ? 'no-referrer' : 'strict-origin-when-cross-origin');
     setMetaContent('meta[name="description"]', preview.description);
     setMetaContent('meta[property="og:url"]', canonicalUrl);
     setMetaContent('meta[property="og:title"]', title);
@@ -228,6 +254,7 @@ function PlatformShell() {
     isStoreSurface,
     isPanelSurface,
     isSupportSurface,
+    isPartnershipRoute,
     route.page,
     route.supportView,
     route.accountTab,
@@ -238,6 +265,44 @@ function PlatformShell() {
     route.supportBlocked,
     isStaff,
   ]);
+
+  // Render Maple Partnerships Hub as a strictly standalone, invitation-only portal (no public Navbar/Footer).
+  if (isPartnershipRoute) {
+    return (
+      <MotionConfig reducedMotion={settings.reducedMotion ? 'always' : 'user'}>
+        {route.page === 'partnership_invite' && route.partnershipToken ? (
+          <PartnershipInvitePage
+            token={route.partnershipToken}
+            isDark={isDark}
+            onToggleTheme={handleToggleTheme}
+            onOpenWorkspace={() => {
+              setActivePartnerToken(route.partnershipToken ?? '');
+              window.history.pushState({}, '', '/partnerships/workspace');
+              window.dispatchEvent(new PopStateEvent('popstate'));
+            }}
+          />
+        ) : route.page === 'partnership_workspace' ? (
+          <PartnerWorkspacePage
+            token={activePartnerToken}
+            isDark={isDark}
+            onToggleTheme={handleToggleTheme}
+          />
+        ) : (
+          <PartnershipsAdminPage
+            initialSection={route.partnershipAdminSection}
+            isDark={isDark}
+            onToggleTheme={handleToggleTheme}
+            onNavigateSection={(sec) => {
+              const target = sec === 'overview' ? '/partnerships/admin' : `/partnerships/admin/${encodeURIComponent(sec)}`;
+              if (window.location.pathname !== target) {
+                window.history.pushState({}, '', target);
+              }
+            }}
+          />
+        )}
+      </MotionConfig>
+    );
+  }
 
   if (isStoreSurface) {
     const activeStorePage = route.page === 'shards' ? 'shards' : 'store';
