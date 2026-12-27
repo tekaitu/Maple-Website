@@ -23,6 +23,7 @@ import {
 import type {SavedOutfit} from '../../lib/savedOutfits';
 import {getStoreAbsoluteUrl} from '../../lib/surface';
 import {MapleShardIcon} from '../MapleShardIcon';
+import {DashboardCosmeticThumb} from './DashboardCosmeticThumb';
 
 interface InventoryTabProps {
   onListingCreated: () => void;
@@ -472,15 +473,19 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
                           title={t.cosmeticName}
                           className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl border border-[#E25303]/12 bg-[#FFF6F0] dark:border-white/10 dark:bg-[#1E1E24]"
                         >
-                          {t.textureUrl ? (
-                            <img
-                              src={t.textureUrl}
-                              alt={t.cosmeticName}
-                              className="h-full w-full object-contain p-1"
-                            />
-                          ) : (
-                            <Sparkles className="h-4 w-4 text-[#E25303]/60" aria-hidden="true" />
-                          )}
+                          <DashboardCosmeticThumb
+                            cosmeticId={t.cosmeticId}
+                            slug={t.slug}
+                            name={t.cosmeticName}
+                            kind={t.kind}
+                            textureUrl={t.textureUrl}
+                            isAnimated={t.isAnimated}
+                            animationSpriteUrl={t.animationSpriteUrl}
+                            animationMetadata={t.animationMetadata}
+                            thumbnailUrl={t.thumbnailUrl}
+                            previewImageUrl={t.previewImageUrl}
+                            variant="mini"
+                          />
                         </div>
                       ))}
                       {thumbs.length > 4 && (
@@ -717,20 +722,19 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
                 }`}
               >
                 <div className="relative flex aspect-[4/3] items-center justify-center bg-gradient-to-br from-[#FFF6F0] to-[#FFE8D9] p-3.5 dark:from-[#202024] dark:to-[#141416]">
-                  {item.textureUrl ? (
-                    <img
-                      src={item.textureUrl}
-                      alt={item.cosmeticName}
-                      loading="lazy"
-                      decoding="async"
-                      className="max-h-full max-w-full object-contain drop-shadow-sm transition-transform duration-200 group-hover:scale-105"
-                    />
-                  ) : (
-                    <Archive
-                      className="h-10 w-10 text-[#E25303]/40 dark:text-[#F09A5A]/40"
-                      aria-hidden="true"
-                    />
-                  )}
+                  <DashboardCosmeticThumb
+                    cosmeticId={item.cosmeticId}
+                    slug={item.slug}
+                    name={item.cosmeticName}
+                    kind={item.kind}
+                    textureUrl={item.textureUrl}
+                    isAnimated={item.isAnimated}
+                    animationSpriteUrl={item.animationSpriteUrl}
+                    animationMetadata={item.animationMetadata}
+                    thumbnailUrl={item.thumbnailUrl}
+                    previewImageUrl={item.previewImageUrl}
+                    variant="card"
+                  />
                   {item.equipped && (
                     <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
                       <Check className="h-2.5 w-2.5" aria-hidden="true" />
@@ -885,15 +889,19 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
                           }`}
                         >
                           <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#FFF6F0] dark:bg-[#232026]">
-                            {item.textureUrl ? (
-                              <img
-                                src={item.textureUrl}
-                                alt=""
-                                className="h-full w-full object-contain p-0.5"
-                              />
-                            ) : (
-                              <Sparkles className="h-3.5 w-3.5 text-[#E25303]/60" aria-hidden="true" />
-                            )}
+                            <DashboardCosmeticThumb
+                              cosmeticId={item.cosmeticId}
+                              slug={item.slug}
+                              name={item.cosmeticName}
+                              kind={item.kind}
+                              textureUrl={item.textureUrl}
+                              isAnimated={item.isAnimated}
+                              animationSpriteUrl={item.animationSpriteUrl}
+                              animationMetadata={item.animationMetadata}
+                              thumbnailUrl={item.thumbnailUrl}
+                              previewImageUrl={item.previewImageUrl}
+                              variant="mini"
+                            />
                           </div>
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-xs font-bold text-slate-900 dark:text-white">

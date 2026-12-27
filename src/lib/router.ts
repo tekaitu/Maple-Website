@@ -26,7 +26,19 @@ export type PageRoute =
 
 export type AccountSubPage = 'overview' | 'wallet' | 'minecraft' | 'discord' | 'security';
 
-export type DashboardTab = 'overview' | 'friends' | 'inventory' | 'trade' | 'listings' | 'transactions';
+export type DashboardTab =
+  | 'overview'
+  | 'inventory'
+  | 'emotes'
+  | 'profile'
+  | 'textures'
+  | 'rewards'
+  | 'shards'
+  | 'friends'
+  | 'social'
+  | 'trade'
+  | 'listings'
+  | 'transactions';
 
 export type SupportSubView =
   | 'home'
@@ -65,8 +77,14 @@ const VALID_ACCOUNT_TABS: AccountSubPage[] = [
 
 const VALID_DASHBOARD_TABS: DashboardTab[] = [
   'overview',
-  'friends',
   'inventory',
+  'emotes',
+  'profile',
+  'textures',
+  'rewards',
+  'shards',
+  'friends',
+  'social',
   'trade',
   'listings',
   'transactions',
@@ -438,9 +456,13 @@ export function parseLocation(
           ? 'trade'
           : subRaw === 'cosmetics' || subRaw === 'wardrobe' || subRaw === 'outfits'
             ? 'inventory'
-            : subRaw === 'history' || subRaw === 'billing' || subRaw === 'payments'
-              ? 'transactions'
-              : subRaw;
+            : subRaw === 'maple-shards' || subRaw === 'mapleshards' || subRaw === 'coins'
+              ? 'shards'
+              : subRaw === 'socials' || subRaw === 'connect' || subRaw === 'services'
+                ? 'social'
+                : subRaw === 'history' || subRaw === 'billing' || subRaw === 'payments'
+                  ? 'transactions'
+                  : subRaw;
     const dashboardTab: DashboardTab =
       mapped && VALID_DASHBOARD_TABS.includes(mapped as DashboardTab)
         ? (mapped as DashboardTab)

@@ -1,7 +1,7 @@
 import {Loader2, RefreshCw} from 'lucide-react';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import type {CosmeticAnimationMetadataDto} from '../../shared/bbmodel.ts';
-import {computeCapeUvRect} from '../../shared/cape.ts';
+import {computeCapeUvRect, resolveSafeCapePreviewFace} from '../../shared/cape.ts';
 import {
   buildCapeCandidateUrls,
   buildStableAnimationKey,
@@ -20,6 +20,8 @@ interface CapePreviewProps {
   alt: string;
   animationMetadata?: CosmeticAnimationMetadataDto | null;
   face?: CapePreviewFace;
+  /** Capes are never shown as flat sprite sheets to users/viewers unless explicitly opted in. */
+  allowSheet?: boolean;
   playing?: boolean;
   showTransparencyGrid?: boolean;
   showDiagnostics?: boolean;
@@ -36,6 +38,7 @@ export function CapePreview({
   alt,
   animationMetadata = null,
   face = 'back',
+  allowSheet = false,
   playing = true,
   showTransparencyGrid = true,
   showDiagnostics = true,
@@ -45,6 +48,7 @@ export function CapePreview({
   onLoadInfo,
   onError,
 }: CapePreviewProps) {
+  const effectiveFace = resolveSafeCapePreviewFace(face, allowSheet);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -143,9 +147,9 @@ export function CapePreview({
     if (texW <= 0 || texH <= 0) return;
 
     const config = resolveCapeFrameConfig(texW, texH, animMetaRef.current);
-    const uv = computeCapeUvRect(config.frameWidth, config.frameHeight, face);
+    const uv = computeCapeUvRect(config.frameWidth, config.frameHeight, effectiveFace);
 
-    const targetLongSide = face === 'sheet' ? 320 : 256;
+    const targetLongSide = effectiveFace === 'sheet' ? 320 : 256;
     const aspect = uv.sw > 0 && uv.sh > 0 ? uv.sw / uv.sh : 10 / 16;
     if (aspect >= 1) {
       canvas.width = targetLongSide;
@@ -195,7 +199,7 @@ export function CapePreview({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [status, animationKey, face, playing]);
+  }, [status, animationKey, effectiveFace, playing]);
 
   return (
     <div

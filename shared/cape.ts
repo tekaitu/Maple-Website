@@ -607,3 +607,58 @@ export function buildCanonicalCapeBbmodel(params: {
     ],
   };
 }
+
+/**
+ * Returns true for any cosmetic category/kind representing a Minecraft cape/cloak.
+ */
+export function isCapeCategory(categoryOrKind: string | null | undefined): boolean {
+  const normalized = (categoryOrKind ?? '').trim().toLowerCase();
+  if (!normalized) return false;
+  return (
+    normalized === 'cloaks' ||
+    normalized === 'cloak' ||
+    normalized === 'capes' ||
+    normalized === 'cape' ||
+    normalized.includes('cape') ||
+    normalized.includes('cloak')
+  );
+}
+
+/**
+ * Resolves the 3D viewer mode. Capes ALWAYS render in 'cape' mode and can NEVER
+ * be switched into 'bbmodel' mode, even if a legacy bbmodel object is present.
+ */
+export function resolveViewerCosmeticMode(params: {
+  mode?: 'cape' | 'bbmodel';
+  cosmeticCategory?: string | null;
+  hasBbmodel?: boolean;
+  src?: string | null;
+}): 'cape' | 'bbmodel' {
+  if (isCapeCategory(params.cosmeticCategory)) {
+    return 'cape';
+  }
+  if (params.mode) {
+    return params.mode;
+  }
+  if (params.cosmeticCategory && params.cosmeticCategory !== 'cloaks') {
+    return 'bbmodel';
+  }
+  if (params.hasBbmodel && !(params.src ?? '').trim()) {
+    return 'bbmodel';
+  }
+  return 'cape';
+}
+
+/**
+ * Never renders a cape sprite sheet to users/viewers; maps 'sheet' to 'back'
+ * unless explicitly opted in.
+ */
+export function resolveSafeCapePreviewFace(
+  face: 'back' | 'front' | 'sheet' | null | undefined,
+  allowSheet = false,
+): 'back' | 'front' | 'sheet' {
+  if (face === 'front') return 'front';
+  if (face === 'sheet' && allowSheet) return 'sheet';
+  return 'back';
+}
+

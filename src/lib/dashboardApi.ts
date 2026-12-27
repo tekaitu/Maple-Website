@@ -104,10 +104,16 @@ export interface DashboardDmMessage {
 
 export interface InventoryCosmeticItem {
   cosmeticId: string;
+  slug?: string | null;
   cosmeticName: string;
   kind: string;
   equipped: boolean;
   textureUrl: string | null;
+  isAnimated?: boolean;
+  animationSpriteUrl?: string | null;
+  animationMetadata?: import('../../shared/bbmodel').CosmeticAnimationMetadataDto | null;
+  thumbnailUrl?: string | null;
+  previewImageUrl?: string | null;
   grantedAtIso: string;
   activeListing: {
     id: string;
@@ -122,9 +128,15 @@ export interface MarketListingItem {
   sellerUuid: string;
   seller: DashboardPlayerCard | null;
   cosmeticId: string;
+  slug?: string | null;
   cosmeticName: string;
   kind: string;
   textureUrl: string | null;
+  isAnimated?: boolean;
+  animationSpriteUrl?: string | null;
+  animationMetadata?: import('../../shared/bbmodel').CosmeticAnimationMetadataDto | null;
+  thumbnailUrl?: string | null;
+  previewImageUrl?: string | null;
   priceShards: number;
   status: 'active' | 'sold' | 'cancelled';
   buyerUuid: string | null;
@@ -136,9 +148,15 @@ export interface MarketListingItem {
 
 export interface TradeCosmeticSummary {
   cosmeticId: string;
+  slug?: string | null;
   cosmeticName: string;
   kind: string;
   textureUrl: string | null;
+  isAnimated?: boolean;
+  animationSpriteUrl?: string | null;
+  animationMetadata?: import('../../shared/bbmodel').CosmeticAnimationMetadataDto | null;
+  thumbnailUrl?: string | null;
+  previewImageUrl?: string | null;
 }
 
 export interface TradeOfferItem {

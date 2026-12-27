@@ -6,6 +6,7 @@ import {
   type MarketListingItem,
 } from '../../lib/dashboardApi';
 import {MapleShardIcon} from '../MapleShardIcon';
+import {DashboardCosmeticThumb} from './DashboardCosmeticThumb';
 
 interface ListingsTabProps {
   onGoToInventory: () => void;
@@ -100,16 +101,20 @@ export function ListingsTab({onGoToInventory}: ListingsTabProps) {
               className="maple-dash-surface maple-widget-snow-cap flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/80 bg-white/[0.97] p-4 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04]"
             >
               <div className="flex min-w-0 items-center gap-3.5">
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#FFF5EE] to-[#FFE7D8] p-2 dark:from-[#202024] dark:to-[#141416]">
-                  {listing.textureUrl ? (
-                    <img
-                      src={listing.textureUrl}
-                      alt={listing.cosmeticName}
-                      className="max-h-full max-w-full object-contain"
-                    />
-                  ) : (
-                    <Tag className="h-6 w-6 text-[#E25303]/45" aria-hidden="true" />
-                  )}
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-[#FFF5EE] to-[#FFE7D8] p-1.5 dark:from-[#202024] dark:to-[#141416]">
+                  <DashboardCosmeticThumb
+                    cosmeticId={listing.cosmeticId}
+                    slug={listing.slug}
+                    name={listing.cosmeticName}
+                    kind={listing.kind}
+                    textureUrl={listing.textureUrl}
+                    isAnimated={listing.isAnimated}
+                    animationSpriteUrl={listing.animationSpriteUrl}
+                    animationMetadata={listing.animationMetadata}
+                    thumbnailUrl={listing.thumbnailUrl}
+                    previewImageUrl={listing.previewImageUrl}
+                    variant="mini"
+                  />
                 </div>
                 <div className="min-w-0">
                   <h3 className="truncate font-display text-sm font-bold text-slate-900 dark:text-white">

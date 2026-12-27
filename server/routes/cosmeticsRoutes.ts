@@ -56,6 +56,7 @@ import {
 } from '../services/cosmeticAssets.ts';
 import {getSharedR2Client, type R2StorageClient} from '../services/r2Storage.ts';
 import type {CosmeticAnimationMetadataDto} from '../../shared/bbmodel.ts';
+import {isCapeCategory} from '../../shared/cape.ts';
 import {
   CAPE_MAX_DIMENSION_PX,
   CAPE_MAX_FRAMES,
@@ -665,6 +666,18 @@ export function registerCosmeticsRoutes(
       const idOrSlug = paramStr(req.params.idOrSlug).trim();
       const gate = await ensurePublishedStoreAssetPointers(idOrSlug, res);
       if (!gate.ok) return;
+      const categoryRow = await db.queryOne<{category: string}>(
+        `SELECT category FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
+        [gate.pointers?.id ?? idOrSlug],
+      );
+      if (isCapeCategory(categoryRow?.category)) {
+        res.status(404).json({
+          error: 'Cape items do not expose model files.',
+          code: 'CAPE_MODEL_NOT_EXPOSED',
+          status: 404,
+        });
+        return;
+      }
       if (gate.pointers?.modelStorageKey) {
         const served = await tryServePublicStoreAssetFromR2(req, res, {
           storageKey: gate.pointers.modelStorageKey,

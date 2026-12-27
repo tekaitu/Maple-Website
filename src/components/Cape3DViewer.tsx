@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import type {CosmeticAnimationMetadataDto, NormalizedBbmodel} from '../../shared/bbmodel';
-import {resolveCapeUvLayout} from '../../shared/cape';
+import {resolveCapeUvLayout, resolveViewerCosmeticMode} from '../../shared/cape';
 import {
   buildBbmodelCharacterAttachment,
   type BbmodelAttachmentCategory,
@@ -200,9 +200,12 @@ export function Cape3DViewer({
   onLoadInfo,
   onError,
 }: Cape3DViewerProps) {
-  const effectiveMode: 'cape' | 'bbmodel' =
-    mode ??
-    (cosmeticCategory !== 'cloaks' || (Boolean(bbmodel) && !src.trim()) ? 'bbmodel' : 'cape');
+  const effectiveMode: 'cape' | 'bbmodel' = resolveViewerCosmeticMode({
+    mode,
+    cosmeticCategory,
+    hasBbmodel: Boolean(bbmodel),
+    src,
+  });
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const rigRef = useRef<MinecraftCharacterRig | null>(null);

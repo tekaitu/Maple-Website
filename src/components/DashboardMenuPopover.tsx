@@ -1,11 +1,14 @@
 import {
-  ArrowLeftRight,
+  Coins,
+  Gift,
   LayoutGrid,
   LogIn,
-  ReceiptText,
+  Palette,
+  Share2,
   ShieldCheck,
+  Smile,
   Sparkles,
-  Tag,
+  User,
   Users,
 } from 'lucide-react';
 import {
@@ -28,10 +31,13 @@ export interface DashboardNavItemConfig {
 export const DASHBOARD_NAV_ITEMS: DashboardNavItemConfig[] = [
   {id: 'overview', label: 'Overview', icon: LayoutGrid},
   {id: 'inventory', label: 'Cosmetics', icon: Sparkles},
+  {id: 'emotes', label: 'Emotes', icon: Smile},
+  {id: 'profile', label: 'Profile', icon: User},
+  {id: 'textures', label: 'Textures', icon: Palette},
+  {id: 'rewards', label: 'Rewards', icon: Gift},
+  {id: 'shards', label: 'Maple Shards', icon: Coins},
   {id: 'friends', label: 'Friends', icon: Users},
-  {id: 'trade', label: 'Trade', icon: ArrowLeftRight},
-  {id: 'listings', label: 'My Listings', icon: Tag},
-  {id: 'transactions', label: 'Transactions', icon: ReceiptText},
+  {id: 'social', label: 'Social', icon: Share2},
 ];
 
 interface DashboardSubNavListProps {

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import type {CosmeticAnimationMetadataDto} from '../../shared/bbmodel.ts';
 import type {MapleDatabase, SqlExecutor} from '../db/client.ts';
 import {
   resolveCatalogCosmeticAssetMap,
@@ -26,6 +27,11 @@ export interface InventoryCosmeticItemDto {
   kind: string;
   equipped: boolean;
   textureUrl: string | null;
+  isAnimated?: boolean;
+  animationSpriteUrl?: string | null;
+  animationMetadata?: CosmeticAnimationMetadataDto | null;
+  thumbnailUrl?: string | null;
+  previewImageUrl?: string | null;
   grantedAtIso: string;
   activeListing: {
     id: string;
@@ -43,6 +49,11 @@ export interface MarketListingDto {
   cosmeticName: string;
   kind: string;
   textureUrl: string | null;
+  isAnimated?: boolean;
+  animationSpriteUrl?: string | null;
+  animationMetadata?: CosmeticAnimationMetadataDto | null;
+  thumbnailUrl?: string | null;
+  previewImageUrl?: string | null;
   priceShards: number;
   status: MarketListingStatus;
   buyerUuid: string | null;
@@ -57,6 +68,11 @@ export interface TradeCosmeticSummaryDto {
   cosmeticName: string;
   kind: string;
   textureUrl: string | null;
+  isAnimated?: boolean;
+  animationSpriteUrl?: string | null;
+  animationMetadata?: CosmeticAnimationMetadataDto | null;
+  thumbnailUrl?: string | null;
+  previewImageUrl?: string | null;
 }
 
 export interface TradeOfferDto {
@@ -426,11 +442,17 @@ async function resolveCosmeticSummaryMap(
   );
   for (const row of ownedRows) {
     if (map.has(row.cosmetic_id)) continue;
+    const asset = assetMap.get(row.cosmetic_id);
     map.set(row.cosmetic_id, {
       cosmeticId: row.cosmetic_id,
       cosmeticName: row.cosmetic_name,
       kind: row.kind || 'cosmetic',
-      textureUrl: resolveOwnedCosmeticTextureUrl(row.texture_url, assetMap.get(row.cosmetic_id)),
+      textureUrl: resolveOwnedCosmeticTextureUrl(row.texture_url, asset),
+      isAnimated: Boolean(asset?.isAnimated),
+      animationSpriteUrl: asset?.animationSpriteUrl ?? null,
+      animationMetadata: asset?.animationMetadata ?? null,
+      thumbnailUrl: asset?.thumbnailUrl ?? null,
+      previewImageUrl: asset?.previewImageUrl ?? asset?.previewUrl ?? null,
     });
   }
 
@@ -442,6 +464,11 @@ async function resolveCosmeticSummaryMap(
       cosmeticName: cid,
       kind: 'cosmetic',
       textureUrl: asset?.textureUrl ?? null,
+      isAnimated: Boolean(asset?.isAnimated),
+      animationSpriteUrl: asset?.animationSpriteUrl ?? null,
+      animationMetadata: asset?.animationMetadata ?? null,
+      thumbnailUrl: asset?.thumbnailUrl ?? null,
+      previewImageUrl: asset?.previewImageUrl ?? asset?.previewUrl ?? null,
     });
   }
   return map;
@@ -504,16 +531,24 @@ export async function getPlayerInventory(
     }
   }
 
-  return rows.map((row) => ({
-    cosmeticId: row.cosmetic_id,
-    cosmeticName: row.cosmetic_name,
-    kind: row.kind || 'cosmetic',
-    equipped: toBool(row.equipped),
-    textureUrl: resolveOwnedCosmeticTextureUrl(row.texture_url, assetMap.get(row.cosmetic_id)),
-    grantedAtIso: row.granted_at,
-    activeListing: listingByCosmetic.get(row.cosmetic_id) ?? null,
-    pendingTradeIds: tradesByCosmetic.get(row.cosmetic_id) ?? [],
-  }));
+  return rows.map((row) => {
+    const asset = assetMap.get(row.cosmetic_id);
+    return {
+      cosmeticId: row.cosmetic_id,
+      cosmeticName: row.cosmetic_name,
+      kind: row.kind || 'cosmetic',
+      equipped: toBool(row.equipped),
+      textureUrl: resolveOwnedCosmeticTextureUrl(row.texture_url, asset),
+      isAnimated: Boolean(asset?.isAnimated),
+      animationSpriteUrl: asset?.animationSpriteUrl ?? null,
+      animationMetadata: asset?.animationMetadata ?? null,
+      thumbnailUrl: asset?.thumbnailUrl ?? null,
+      previewImageUrl: asset?.previewImageUrl ?? asset?.previewUrl ?? null,
+      grantedAtIso: row.granted_at,
+      activeListing: listingByCosmetic.get(row.cosmetic_id) ?? null,
+      pendingTradeIds: tradesByCosmetic.get(row.cosmetic_id) ?? [],
+    };
+  });
 }
 
 export async function togglePlayerCosmeticEquip(
@@ -675,22 +710,30 @@ async function hydrateMarketListings(
     resolveSocialPlayerCardsBatch(db, Array.from(uuids), assetBaseUrl),
     resolveCatalogCosmeticAssetMap(db, assetBaseUrl),
   ]);
-  return rows.map((r) => ({
-    id: r.id,
-    sellerUuid: r.seller_uuid,
-    seller: cards.get(r.seller_uuid) ?? null,
-    cosmeticId: r.cosmetic_id,
-    cosmeticName: r.cosmetic_name,
-    kind: r.kind || 'cosmetic',
-    textureUrl: resolveOwnedCosmeticTextureUrl(r.texture_url, assetMap.get(r.cosmetic_id)),
-    priceShards: Number(r.price_shards),
-    status: r.status,
-    buyerUuid: r.buyer_uuid,
-    buyer: r.buyer_uuid ? cards.get(r.buyer_uuid) ?? null : null,
-    createdAtIso: r.created_at,
-    updatedAtIso: r.updated_at,
-    soldAtIso: r.sold_at,
-  }));
+  return rows.map((r) => {
+    const asset = assetMap.get(r.cosmetic_id);
+    return {
+      id: r.id,
+      sellerUuid: r.seller_uuid,
+      seller: cards.get(r.seller_uuid) ?? null,
+      cosmeticId: r.cosmetic_id,
+      cosmeticName: r.cosmetic_name,
+      kind: r.kind || 'cosmetic',
+      textureUrl: resolveOwnedCosmeticTextureUrl(r.texture_url, asset),
+      isAnimated: Boolean(asset?.isAnimated),
+      animationSpriteUrl: asset?.animationSpriteUrl ?? null,
+      animationMetadata: asset?.animationMetadata ?? null,
+      thumbnailUrl: asset?.thumbnailUrl ?? null,
+      previewImageUrl: asset?.previewImageUrl ?? asset?.previewUrl ?? null,
+      priceShards: Number(r.price_shards),
+      status: r.status,
+      buyerUuid: r.buyer_uuid,
+      buyer: r.buyer_uuid ? cards.get(r.buyer_uuid) ?? null : null,
+      createdAtIso: r.created_at,
+      updatedAtIso: r.updated_at,
+      soldAtIso: r.sold_at,
+    };
+  });
 }
 
 export async function listMyMarketListings(
@@ -958,12 +1001,20 @@ export async function listPlayerTradableInventory(
   const listedIds = new Set(activeListings.map((l) => l.cosmetic_id));
   const items = rows
     .filter((r) => !listedIds.has(r.cosmetic_id))
-    .map((r) => ({
-      cosmeticId: r.cosmetic_id,
-      cosmeticName: r.cosmetic_name,
-      kind: r.kind || 'cosmetic',
-      textureUrl: resolveOwnedCosmeticTextureUrl(r.texture_url, assetMap.get(r.cosmetic_id)),
-    }));
+    .map((r) => {
+      const asset = assetMap.get(r.cosmetic_id);
+      return {
+        cosmeticId: r.cosmetic_id,
+        cosmeticName: r.cosmetic_name,
+        kind: r.kind || 'cosmetic',
+        textureUrl: resolveOwnedCosmeticTextureUrl(r.texture_url, asset),
+        isAnimated: Boolean(asset?.isAnimated),
+        animationSpriteUrl: asset?.animationSpriteUrl ?? null,
+        animationMetadata: asset?.animationMetadata ?? null,
+        thumbnailUrl: asset?.thumbnailUrl ?? null,
+        previewImageUrl: asset?.previewImageUrl ?? asset?.previewUrl ?? null,
+      };
+    });
 
   return {ok: true, items};
 }

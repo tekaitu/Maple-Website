@@ -247,11 +247,17 @@ export function StaffCosmeticsSection({
     setCapeDataUri(null);
     setCapeFilename('');
     setCapeValidation(null);
-    setUploadMode('bbmodel');
-    const recheck = parseAndValidateBbmodel(cosmetic.bbmodel);
-    if (recheck.ok) {
-      setParsedModel(recheck.model);
-      setModelSummary(recheck.summary);
+    setUploadMode(cosmetic.category === 'cloaks' ? 'cape_png' : 'bbmodel');
+    if (cosmetic.category !== 'cloaks') {
+      const recheck = parseAndValidateBbmodel(cosmetic.bbmodel);
+      if (recheck.ok) {
+        setParsedModel(recheck.model);
+        setModelSummary(recheck.summary);
+        setModelError(null);
+      }
+    } else {
+      setParsedModel(null);
+      setModelSummary(null);
       setModelError(null);
     }
     setShowForm(true);
@@ -431,7 +437,8 @@ export function StaffCosmeticsSection({
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     const isDirectCapeUpload = categoryInput === 'cloaks' && uploadMode === 'cape_png' && Boolean(capeDataUri);
-    if (!isDirectCapeUpload && !parsedModel) {
+    const isEditingExistingCapeMetadata = Boolean(editingId) && categoryInput === 'cloaks';
+    if (!isDirectCapeUpload && !isEditingExistingCapeMetadata && !parsedModel) {
       setModelError(
         categoryInput === 'cloaks' && uploadMode === 'cape_png'
           ? 'Upload a valid static PNG cape or animated vertical PNG sprite sheet before saving.'
@@ -1076,28 +1083,9 @@ export function StaffCosmeticsSection({
               </span>
               {categoryInput === 'cloaks' && (
                 <div className="inline-flex rounded-lg border border-slate-900/12 bg-slate-100 p-0.5 text-[10px] font-bold dark:border-white/15 dark:bg-[#141416]">
-                  <button
-                    type="button"
-                    onClick={() => setUploadMode('cape_png')}
-                    className={`rounded-md px-2 py-0.5 transition-colors ${
-                      uploadMode === 'cape_png'
-                        ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
-                        : 'text-slate-600 dark:text-[#A5A09B]'
-                    }`}
-                  >
+                  <span className="rounded-md bg-[#E25303] px-2 py-0.5 text-white dark:bg-white dark:text-black">
                     Cape PNG / GIF
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setUploadMode('bbmodel')}
-                    className={`rounded-md px-2 py-0.5 transition-colors ${
-                      uploadMode === 'bbmodel'
-                        ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
-                        : 'text-slate-600 dark:text-[#A5A09B]'
-                    }`}
-                  >
-                    .bbmodel
-                  </button>
+                  </span>
                 </div>
               )}
             </div>
@@ -1130,7 +1118,7 @@ export function StaffCosmeticsSection({
                       compact={true}
                       initialAngle="back"
                       autoPlay={true}
-                      showFlatSheetToggle={true}
+                      showFlatSheetToggle={false}
                       showDiagnostics={true}
                       className="rounded-none border-0"
                       animationMetadata={
@@ -2103,7 +2091,7 @@ export function StaffCosmeticsSection({
                     animationMetadata={inspectedStaffCape.animationMetadata ?? null}
                     initialAngle="back"
                     autoPlay={true}
-                    showFlatSheetToggle={true}
+                    showFlatSheetToggle={false}
                     showDiagnostics={true}
                   />
                 );

@@ -1,6 +1,7 @@
 import {RotateCw} from 'lucide-react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import * as THREE from 'three';
+import type {CosmeticAnimationMetadataDto} from '../../../shared/bbmodel';
 import {resolveCapeUvLayout, type CapeTextureUvLayout} from '../../../shared/cape';
 import {
   computeCapeFrameAtTime,
@@ -27,6 +28,9 @@ export interface EquippedCapeInfo {
   cosmeticId: string;
   cosmeticName: string;
   textureUrl: string | null;
+  isAnimated?: boolean;
+  animationSpriteUrl?: string | null;
+  animationMetadata?: CosmeticAnimationMetadataDto | null;
 }
 
 interface DashboardSkinHeroProps {
@@ -218,10 +222,20 @@ export function DashboardSkinHero({
     const resolved = resolveStoreCapePreviewSources({
       id: equippedCape.cosmeticId,
       textureUrl: equippedCape.textureUrl,
-      isAnimated: false,
+      animationSpriteUrl: equippedCape.animationSpriteUrl ?? null,
+      isAnimated: Boolean(
+        equippedCape.isAnimated ||
+          (equippedCape.animationMetadata && equippedCape.animationMetadata.frameCount > 1),
+      ),
     });
     return [resolved.src, ...resolved.fallbackSrcs].filter(Boolean).join('\n');
-  }, [equippedCape?.cosmeticId, equippedCape?.textureUrl]);
+  }, [
+    equippedCape?.cosmeticId,
+    equippedCape?.textureUrl,
+    equippedCape?.animationSpriteUrl,
+    equippedCape?.isAnimated,
+    equippedCape?.animationMetadata,
+  ]);
 
   const applyEquippedOrMojangCape = useCallback((rig: MinecraftCharacterRig, skin: MinecraftSkinData | null) => {
     const anim = animCapeRef.current;
@@ -306,7 +320,11 @@ export function DashboardSkinHero({
         }
         disposeImage = result.dispose;
 
-        const config = resolveCapeFrameConfig(result.naturalWidth, result.naturalHeight);
+        const config = resolveCapeFrameConfig(
+          result.naturalWidth,
+          result.naturalHeight,
+          equippedCape?.animationMetadata ?? null,
+        );
         const frameCanvas = document.createElement('canvas');
         frameCanvas.width = config.frameWidth;
         frameCanvas.height = config.frameHeight;
