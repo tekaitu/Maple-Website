@@ -7,6 +7,11 @@ import {
   getDashboardOverview,
   markDashboardNotificationsRead,
 } from '../services/dashboardOverviewRepo.ts';
+import {
+  isEcosystemFeatureEnabled,
+  isUserBlacklistedFromDailyRewards,
+} from '../services/featureFlagsRepo.ts';
+import {ECOSYSTEM_FEATURE_KEYS} from '../../shared/ecosystemFeatures.ts';
 import {createRequireSessionMiddleware, type AuthedRequest} from './authRoutes.ts';
 
 function paramStr(value: string | string[] | undefined): string {
@@ -46,6 +51,25 @@ export function registerDashboardOverviewRoutes(
     requireSession,
     async (req: AuthedRequest, res: Response) => {
       try {
+        const rewardsEnabled = await isEcosystemFeatureEnabled(
+          db,
+          ECOSYSTEM_FEATURE_KEYS.DAILY_REWARDS,
+        );
+        if (!rewardsEnabled) {
+          res.status(403).json({
+            error: 'Daily rewards are currently disabled by Maple administrators.',
+          });
+          return;
+        }
+        const bl = await isUserBlacklistedFromDailyRewards(db, req.mapleSession!.userId);
+        if (bl.blacklisted) {
+          res.status(403).json({
+            error: bl.reason
+              ? `Your account is restricted from daily rewards: ${bl.reason}`
+              : 'Your account is currently restricted from claiming daily rewards.',
+          });
+          return;
+        }
         const result = await claimDailyStreakReward(db, req.mapleSession!.account);
         if (!result.ok) {
           res.status(result.status).json({
@@ -87,6 +111,25 @@ export function registerDashboardOverviewRoutes(
         return;
       }
       try {
+        const rewardsEnabled = await isEcosystemFeatureEnabled(
+          db,
+          ECOSYSTEM_FEATURE_KEYS.DAILY_REWARDS,
+        );
+        if (!rewardsEnabled) {
+          res.status(403).json({
+            error: 'Daily rewards are currently disabled by Maple administrators.',
+          });
+          return;
+        }
+        const bl = await isUserBlacklistedFromDailyRewards(db, req.mapleSession!.userId);
+        if (bl.blacklisted) {
+          res.status(403).json({
+            error: bl.reason
+              ? `Your account is restricted from daily rewards: ${bl.reason}`
+              : 'Your account is currently restricted from claiming daily rewards.',
+          });
+          return;
+        }
         const result = await claimStreakMilestoneReward(db, req.mapleSession!.account, day);
         if (!result.ok) {
           res.status(result.status).json({error: result.error});

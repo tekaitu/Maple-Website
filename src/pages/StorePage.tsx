@@ -25,6 +25,7 @@ import {Cape3DViewer} from '../components/Cape3DViewer';
 import {EquippedBadgeEmblem} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {AnimatedCapeCardPreview} from '../components/store/AnimatedCapeCardPreview';
+import {CosmeticHoverSkinPreview} from '../components/store/CosmeticHoverSkinPreview';
 import {GiftCosmeticModal} from '../components/store/GiftCosmeticModal';
 import type {StoreHeaderNavItem} from '../components/store/StoreHeader';
 import {StoreProductImage} from '../components/store/StoreProductImage';
@@ -196,6 +197,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
     error: string | null;
   } | null>(null);
   const [inspectedCape, setInspectedCape] = useState<StoreCosmeticItem | null>(null);
+  const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
   const [giftTarget, setGiftTarget] = useState<StoreCosmeticItem | null>(null);
 
   const toggleSavedItem = useCallback((id: string) => {
@@ -814,7 +816,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
 
           {!isLoadingDetail && !detailItem && (
             <div className="flex flex-col items-center justify-center py-24 text-center">
-              <div className="maple-dash-surface maple-widget-snow-cap flex h-12 w-12 items-center justify-center rounded-2xl border border-white/80 bg-white/[0.97] text-slate-400 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:text-[#8C8680]">
+              <div className="maple-dash-surface flex h-12 w-12 items-center justify-center rounded-2xl border border-white/80 bg-white/[0.97] text-slate-400 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:text-[#8C8680]">
                 <ShoppingBag className="h-5 w-5" aria-hidden="true" />
               </div>
               <h1 className="mt-4 font-display text-lg font-bold text-slate-900 dark:text-white">
@@ -1072,22 +1074,22 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                           type="button"
                           disabled={isBusyEquip}
                           onClick={() => void handleToggleEquip(detailItem, !equipped)}
-                          className={`inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-colors disabled:opacity-60 ${
+                          className={`inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors disabled:opacity-60 ${
                             equipped
-                              ? 'border border-emerald-500/40 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-400/35 dark:bg-[#13221C] dark:text-emerald-200 dark:hover:bg-[#182B23]'
-                              : 'bg-[#E25303] text-white hover:bg-[#C74602]'
+                              ? 'border-slate-900/15 bg-slate-100 text-slate-900 hover:bg-slate-200 dark:border-white/15 dark:bg-[#232329] dark:text-white dark:hover:bg-[#2C2C33]'
+                              : 'border-transparent bg-[#E25303] text-white hover:bg-[#C74602]'
                           }`}
                         >
                           {isBusyEquip ? (
                             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                           ) : equipped ? (
-                            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                           ) : null}
                           <span>
                             {isBusyEquip
                               ? 'Updating…'
                               : equipped
-                                ? 'Equipped — Remove'
+                                ? 'Equipped · Unequip'
                                 : isCape
                                   ? 'Equip Cape'
                                   : 'Equip Item'}
@@ -1185,7 +1187,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         <button
                           type="button"
                           onClick={() => setGiftTarget(detailItem)}
-                          className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-[#E25303]/45 hover:bg-[#FFF6F0] hover:text-[#C74602] dark:border-white/12 dark:bg-[#1C1C22] dark:text-[#D2CCC6] dark:hover:border-[#F09A5A]/45 dark:hover:bg-[#241B16] dark:hover:text-[#F09A5A]"
+                          className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-900/24 hover:bg-slate-50 hover:text-slate-950 dark:border-white/12 dark:bg-[#1C1C22] dark:text-[#D2CCC6] dark:hover:border-white/25 dark:hover:bg-[#25252C] dark:hover:text-white"
                         >
                           <Gift className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Gift</span>
@@ -1195,10 +1197,10 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         type="button"
                         onClick={() => toggleSavedItem(detailItem.id)}
                         aria-pressed={saved}
-                        title="Saved on this device"
+                        title="Saved to your wishlist on this device"
                         className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
                           saved
-                            ? 'border-[#E25303]/45 bg-[#FFF1E8] text-[#C74602] dark:border-[#F09A5A]/45 dark:bg-[#2B1B14] dark:text-[#F09A5A]'
+                            ? 'border-slate-900/20 bg-slate-100 text-slate-950 dark:border-white/22 dark:bg-[#2A2A32] dark:text-white'
                             : 'border-slate-900/12 bg-white text-slate-700 hover:bg-slate-50 dark:border-white/12 dark:bg-[#1C1C22] dark:text-[#D2CCC6] dark:hover:bg-[#24242C]'
                         }`}
                       >
@@ -1207,7 +1209,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                           fill={saved ? 'currentColor' : 'none'}
                           aria-hidden="true"
                         />
-                        <span>{saved ? 'Saved' : 'Save'}</span>
+                        <span className="truncate">{saved ? 'In Wishlist' : 'Add to Wishlist'}</span>
                       </button>
                       <button
                         type="button"
@@ -1287,7 +1289,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               e.preventDefault();
                               navigateStore(rel.category, rel.slug);
                             }}
-                            className="maple-dash-surface maple-widget-snow-cap group flex flex-col rounded-2xl border border-white/80 bg-white/[0.97] ring-1 ring-slate-900/[0.08] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#E25303]/45 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:hover:border-[#E25303]/55"
+                            className="maple-dash-surface maple-widget-snow-cap group flex flex-col rounded-2xl border border-white/80 bg-white/[0.97] ring-1 ring-slate-900/[0.08] transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-900/20 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:hover:border-white/[0.22]"
                           >
                             <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-t-2xl border-b border-slate-900/[0.08] bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] p-4 dark:border-white/[0.08]">
                               {rel.discountPercent ? (
@@ -1379,13 +1381,13 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         type="button"
                         disabled={isBusyEquip}
                         onClick={() => void handleToggleEquip(detailItem, !equipped)}
-                        className={`shrink-0 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-bold transition-colors disabled:opacity-60 ${
+                        className={`shrink-0 whitespace-nowrap rounded-xl border px-4 py-2.5 text-xs font-semibold transition-colors disabled:opacity-60 ${
                           equipped
-                            ? 'border border-emerald-500/35 bg-emerald-50 text-emerald-700 dark:border-emerald-400/35 dark:bg-[#13221C] dark:text-emerald-200'
-                            : 'bg-[#E25303] text-white'
+                            ? 'border-slate-900/15 bg-slate-100 text-slate-900 hover:bg-slate-200 dark:border-white/15 dark:bg-[#232329] dark:text-white dark:hover:bg-[#2C2C33]'
+                            : 'border-transparent bg-[#E25303] text-white'
                         }`}
                       >
-                        {isBusyEquip ? 'Updating…' : equipped ? 'Remove' : 'Equip'}
+                        {isBusyEquip ? 'Updating…' : equipped ? 'Unequip' : 'Equip'}
                       </button>
                     ) : dist.mode === 'free_claim' ? (
                       <button
@@ -1610,7 +1612,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
         {/* Empty Catalog State */}
         {!isLoadingCatalog && !catalogLoadError && totalLiveCount === 0 && (
           <div className="flex flex-col items-center justify-center py-24 text-center">
-            <div className="maple-dash-surface maple-widget-snow-cap flex h-12 w-12 items-center justify-center rounded-2xl border border-white/80 bg-white/[0.97] text-slate-400 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:text-[#8C8680]">
+            <div className="maple-dash-surface flex h-12 w-12 items-center justify-center rounded-2xl border border-white/80 bg-white/[0.97] text-slate-400 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:text-[#8C8680]">
               <ShoppingBag className="h-5 w-5" aria-hidden="true" />
             </div>
             <h2 className="mt-4 font-display text-lg font-bold text-slate-900 dark:text-white">
@@ -1625,7 +1627,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
         {/* Empty Category State */}
         {isCategoryEmpty && (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-            <div className="maple-dash-surface maple-widget-snow-cap flex h-12 w-12 items-center justify-center rounded-2xl border border-white/80 bg-white/[0.97] text-slate-400 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:text-[#8C8680]">
+            <div className="maple-dash-surface flex h-12 w-12 items-center justify-center rounded-2xl border border-white/80 bg-white/[0.97] text-slate-400 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:text-[#8C8680]">
               <ShoppingBag className="h-5 w-5" aria-hidden="true" />
             </div>
             <h2 className="mt-4 font-display text-lg font-bold text-slate-900 dark:text-white">
@@ -1682,9 +1684,17 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
               return (
                 <article
                   key={item.id}
-                  className="maple-dash-surface maple-widget-snow-cap group flex flex-col rounded-2xl border border-white/80 bg-white/[0.97] ring-1 ring-slate-900/[0.08] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#E25303]/45 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:hover:border-[#E25303]/55"
+                  onMouseEnter={() => setHoveredCardId(item.id)}
+                  onMouseLeave={() => setHoveredCardId((cur) => (cur === item.id ? null : cur))}
+                  onFocus={() => setHoveredCardId(item.id)}
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                      setHoveredCardId((cur) => (cur === item.id ? null : cur));
+                    }
+                  }}
+                  className="maple-dash-surface maple-widget-snow-cap group flex flex-col rounded-2xl border border-white/80 bg-white/[0.97] ring-1 ring-slate-900/[0.08] transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-900/20 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:hover:border-white/[0.22]"
                 >
-                  {/* Dominant Uniform Opaque Visual Stage (Animated CSS-3D cape preview directly on card) */}
+                  {/* Dominant Uniform Opaque Visual Stage (switches to user's skin wearing item on hover) */}
                   <a
                     href={detailHref}
                     onClick={(e) => {
@@ -1721,6 +1731,19 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         className="h-[84%] max-h-52 w-auto object-contain drop-shadow-[0_14px_26px_rgba(0,0,0,0.45)] transition-transform duration-300 group-hover:scale-105"
                       />
                     )}
+                    {hoveredCardId === item.id && (
+                      <CosmeticHoverSkinPreview
+                        item={item}
+                        linkedMinecraft={
+                          account?.linkedMinecraft
+                            ? {
+                                uuid: account.linkedMinecraft.minecraftUuid,
+                                username: account.linkedMinecraft.currentUsername,
+                              }
+                            : null
+                        }
+                      />
+                    )}
                   </a>
 
                   {/* Compact, Scan-Friendly Product Info */}
@@ -1730,15 +1753,6 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         <p className="truncate text-[11px] font-medium text-[#E25303] dark:text-[#F09A5A]">
                           {metaParts.join(' · ')}
                         </p>
-                        {isCape && (
-                          <button
-                            type="button"
-                            onClick={() => setInspectedCape(item)}
-                            className="shrink-0 text-[11px] font-semibold text-slate-500 transition-colors hover:text-[#E25303] dark:text-[#9A948E] dark:hover:text-white"
-                          >
-                            Quick 3D
-                          </button>
-                        )}
                       </div>
                       <h2 className="mt-0.5 truncate font-display text-base font-bold leading-snug text-slate-950 dark:text-white">
                         <a
@@ -1826,16 +1840,16 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                           type="button"
                           disabled={isBusyEquip}
                           onClick={() => void handleToggleEquip(item, !equipped)}
-                          className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors disabled:opacity-60 ${
+                          className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors disabled:opacity-60 ${
                             equipped
-                              ? 'border-emerald-500/35 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-400/35 dark:bg-[#13221C] dark:text-emerald-300 dark:hover:bg-[#182B23]'
+                              ? 'border-slate-900/15 bg-slate-100 text-slate-900 hover:bg-slate-200 dark:border-white/15 dark:bg-[#232329] dark:text-white dark:hover:bg-[#2C2C33]'
                               : 'border-[#E25303]/35 bg-[#E25303] text-white hover:bg-[#C74602]'
                           }`}
                         >
                           {isBusyEquip ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                           ) : equipped ? (
-                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                           ) : null}
                           <span>
                             {isBusyEquip ? 'Updating…' : equipped ? 'Equipped' : 'Equip'}
@@ -1917,7 +1931,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                           onClick={() => setGiftTarget(item)}
                           aria-label={`Gift ${item.name}`}
                           title={`Gift ${item.name}`}
-                          className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl border border-slate-900/12 bg-white text-slate-600 transition-colors hover:border-[#E25303]/45 hover:bg-[#FFF6F0] hover:text-[#C74602] dark:border-white/12 dark:bg-[#202026] dark:text-[#C7C2BC] dark:hover:border-[#F09A5A]/45 dark:hover:bg-[#241B16] dark:hover:text-[#F09A5A]"
+                          className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl border border-slate-900/12 bg-white text-slate-600 transition-colors hover:border-slate-900/24 hover:bg-slate-100 hover:text-slate-950 dark:border-white/12 dark:bg-[#202026] dark:text-[#C7C2BC] dark:hover:border-white/25 dark:hover:bg-[#2A2A32] dark:hover:text-white"
                         >
                           <Gift className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -1949,7 +1963,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                 return (
                   <article
                     key={bundle.id}
-                    className="maple-dash-surface maple-widget-snow-cap flex flex-col justify-between rounded-2xl border border-white/80 bg-white/[0.97] p-5 ring-1 ring-slate-900/[0.08] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#E25303]/45 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:hover:border-[#E25303]/55"
+                    className="maple-dash-surface maple-widget-snow-cap flex flex-col justify-between rounded-2xl border border-white/80 bg-white/[0.97] p-5 ring-1 ring-slate-900/[0.08] transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-900/20 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:hover:border-white/[0.22]"
                   >
                     <div>
                       <p className="font-mono text-[10.5px] font-bold tracking-wider text-[#E25303] uppercase dark:text-[#FF9E66]">
@@ -2035,7 +2049,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                 return (
                   <article
                     key={badge.id}
-                    className="maple-dash-surface maple-widget-snow-cap flex flex-col justify-between rounded-2xl border border-white/80 bg-white/[0.97] p-5 ring-1 ring-slate-900/[0.08] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#E25303]/45 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:hover:border-[#E25303]/55"
+                    className="maple-dash-surface maple-widget-snow-cap flex flex-col justify-between rounded-2xl border border-white/80 bg-white/[0.97] p-5 ring-1 ring-slate-900/[0.08] transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-900/20 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:hover:border-white/[0.22]"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
@@ -2228,16 +2242,16 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         type="button"
                         disabled={isBusyEquip}
                         onClick={() => void handleToggleEquip(inspectedCape, !equipped)}
-                        className={`inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition-colors disabled:opacity-60 ${
+                        className={`inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition-colors disabled:opacity-60 ${
                           equipped
-                            ? 'border border-emerald-400/35 bg-[#13221C] text-emerald-200 hover:bg-[#182B23]'
-                            : 'bg-[#E25303] text-white hover:bg-[#C74602]'
+                            ? 'border-white/18 bg-[#232329] text-white hover:bg-[#2C2C33]'
+                            : 'border-transparent bg-[#E25303] text-white hover:bg-[#C74602]'
                         }`}
                       >
                         {isBusyEquip ? (
                           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                         ) : equipped ? (
-                          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                          <CheckCircle2 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
                         ) : null}
                         <span>
                           {isBusyEquip ? 'Updating…' : equipped ? 'Equipped' : 'Equip Cape'}

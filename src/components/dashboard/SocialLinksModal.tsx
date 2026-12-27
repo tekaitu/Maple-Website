@@ -489,52 +489,85 @@ export function SocialLinksModal({
               </form>
             </div>
           ) : loading ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-              {Array.from({length: 8}).map((_, idx) => (
+            <div className="grid grid-cols-4 gap-3 sm:grid-cols-6">
+              {Array.from({length: 12}).map((_, idx) => (
                 <div
                   key={idx}
-                  className="h-24 animate-pulse rounded-xl bg-slate-100 dark:bg-[#202024]"
+                  className="aspect-square animate-pulse rounded-xl bg-slate-100/70 dark:bg-[#202024]/70"
                 />
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-              {SOCIAL_PLATFORMS.map((platform) => {
+            <div className="grid grid-cols-4 gap-3 sm:grid-cols-6">
+              {SOCIAL_PLATFORMS.map((platform, idx) => {
                 const linked = linkMap.get(platform.id);
                 const isOAuthDiscord = platform.id === 'discord' && Boolean(linkedDiscord);
                 const connected = Boolean(linked) || isOAuthDiscord;
                 const handleText =
                   linked?.handle ?? (isOAuthDiscord ? linkedDiscord!.username : null);
+                const safeHref =
+                  linked?.profileUrl && /^https:\/\//i.test(linked.profileUrl)
+                    ? linked.profileUrl
+                    : null;
+                const tooltipPositionClass =
+                  idx < 6
+                    ? 'top-full mt-2'
+                    : '-top-2 -translate-y-full';
 
                 return (
-                  <button
-                    key={platform.id}
-                    type="button"
-                    onClick={() => openEditor(platform)}
-                    className={`group relative flex min-h-[96px] flex-col items-center justify-center gap-1.5 rounded-xl border px-3 py-4 text-center transition-colors ${
-                      connected
-                        ? 'border-[#E25303]/45 bg-[#E25303]/[0.11] dark:border-[#C65A24]/55 dark:bg-[#E25303]/[0.16]'
-                        : 'border-slate-900/[0.08] bg-white/45 hover:border-[#E25303]/40 hover:bg-white/65 dark:border-white/[0.1] dark:bg-white/[0.05] dark:hover:border-[#E47735]/45 dark:hover:bg-white/[0.09]'
-                    }`}
-                  >
-                    {connected && (
-                      <span
-                        className="absolute top-2 right-2 inline-flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
-                        aria-label={`${platform.label} connected`}
+                  <div key={platform.id} className="group relative flex flex-col items-center">
+                    <button
+                      type="button"
+                      onClick={() => openEditor(platform)}
+                      aria-label={
+                        connected && handleText
+                          ? `${platform.label} (${handleText}) — manage link`
+                          : `Link ${platform.label}`
+                      }
+                      className={`relative flex aspect-square w-full items-center justify-center rounded-xl border transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
+                        connected
+                          ? 'border-slate-900/20 bg-white/75 text-slate-950 shadow-xs hover:bg-white/95 dark:border-white/25 dark:bg-white/[0.12] dark:text-white dark:hover:bg-white/[0.18]'
+                          : 'border-slate-900/[0.08] bg-white/40 hover:border-slate-900/20 hover:bg-white/70 dark:border-white/[0.1] dark:bg-white/[0.04] dark:hover:border-white/22 dark:hover:bg-white/[0.1]'
+                      }`}
+                    >
+                      {connected && (
+                        <span
+                          className="absolute top-1.5 right-1.5 inline-flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                          aria-hidden="true"
+                        >
+                          <Check className="h-2.5 w-2.5" />
+                        </span>
+                      )}
+                      <SocialBrandIcon platform={platform.id} className="h-6 w-6 transition-transform duration-150 group-hover:scale-110" />
+                    </button>
+
+                    {/* Custom Maple frosted-glass hover tooltip */}
+                    <div
+                      role="tooltip"
+                      className={`pointer-events-none invisible absolute left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/75 bg-white/88 px-2.5 py-1.5 text-center opacity-0 ring-1 ring-slate-900/[0.08] backdrop-blur-xl shadow-[0_10px_28px_rgba(15,23,42,0.18)] transition-all duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 dark:border-white/[0.16] dark:bg-[#19191D]/92 dark:ring-white/[0.06] dark:shadow-[0_12px_32px_rgba(0,0,0,0.72)] ${tooltipPositionClass}`}
+                    >
+                      <p className="text-[11px] font-bold leading-tight text-slate-950 dark:text-white">
+                        {platform.label}
+                      </p>
+                      {handleText && (
+                        <p className="mt-0.5 max-w-[140px] truncate font-mono text-[10px] leading-tight text-slate-600 dark:text-[#A5A09B]">
+                          {handleText}
+                        </p>
+                      )}
+                    </div>
+
+                    {safeHref && (
+                      <a
+                        href={safeHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Open ${platform.label} profile`}
+                        className="absolute right-1.5 bottom-1.5 inline-flex h-5 w-5 items-center justify-center rounded-md border border-slate-900/10 bg-white/85 text-slate-600 opacity-0 transition-opacity hover:text-slate-950 group-hover:opacity-100 focus:opacity-100 dark:border-white/15 dark:bg-[#19191D]/90 dark:text-[#D2CCC6] dark:hover:text-white"
                       >
-                        <Check className="h-2.5 w-2.5" aria-hidden="true" />
-                      </span>
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
                     )}
-                    <SocialBrandIcon platform={platform.id} className="h-6 w-6" />
-                    <span className="text-xs font-bold text-slate-900 dark:text-white">
-                      {platform.label}
-                    </span>
-                    {handleText && (
-                      <span className="max-w-full truncate font-mono text-[10.5px] font-medium text-[#C74602] dark:text-[#F09A5A]">
-                        {handleText}
-                      </span>
-                    )}
-                  </button>
+                  </div>
                 );
               })}
             </div>

@@ -6,6 +6,8 @@ import {resolveAssetBaseUrl} from '../services/cosmeticAssets.ts';
 import {resolveLauncherAccessToken} from '../services/launcherRepo.ts';
 import {recordLauncherStreakOpen} from '../services/dashboardOverviewRepo.ts';
 import {normalizeMinecraftUuid} from '../services/minecraftOAuth.ts';
+import {isEcosystemFeatureEnabled} from '../services/featureFlagsRepo.ts';
+import {ECOSYSTEM_FEATURE_KEYS} from '../../shared/ecosystemFeatures.ts';
 import {
   blockPlayer,
   cancelFriendRequest,
@@ -318,6 +320,18 @@ export function registerSocialRoutes(
     socialWriteLimit,
     async (req: SocialAuthedRequest, res: Response) => {
       try {
+        const friendsEnabled = await isEcosystemFeatureEnabled(
+          db,
+          ECOSYSTEM_FEATURE_KEYS.FRIEND_REQUESTS,
+        );
+        if (!friendsEnabled) {
+          res.status(403).json({
+            error: 'Friend requests are currently disabled by Maple administrators.',
+            code: 'FEATURE_DISABLED',
+            status: 403,
+          });
+          return;
+        }
         const body = (req.body ?? {}) as {
           targetUuid?: unknown;
           targetUsername?: unknown;

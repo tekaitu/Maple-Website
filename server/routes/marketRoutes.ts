@@ -20,6 +20,8 @@ import {
   togglePlayerCosmeticEquip,
 } from '../services/marketRepo.ts';
 import {normalizeMinecraftUuid} from '../services/minecraftOAuth.ts';
+import {isEcosystemFeatureEnabled} from '../services/featureFlagsRepo.ts';
+import {ECOSYSTEM_FEATURE_KEYS} from '../../shared/ecosystemFeatures.ts';
 import {SESSION_COOKIE_NAME} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
 
@@ -210,6 +212,15 @@ export function registerMarketRoutes(
     writeLimit,
     async (req: MarketAuthedRequest, res: Response) => {
       try {
+        const sellingEnabled = await isEcosystemFeatureEnabled(db, ECOSYSTEM_FEATURE_KEYS.SELLING);
+        if (!sellingEnabled) {
+          res.status(403).json({
+            error: 'Listing items for sale is currently disabled by Maple administrators.',
+            code: 'FEATURE_DISABLED',
+            status: 403,
+          });
+          return;
+        }
         const body = (req.body ?? {}) as {cosmeticId?: unknown; priceShards?: unknown};
         const result = await createMarketListing(
           db,
@@ -258,6 +269,15 @@ export function registerMarketRoutes(
     writeLimit,
     async (req: MarketAuthedRequest, res: Response) => {
       try {
+        const marketEnabled = await isEcosystemFeatureEnabled(db, ECOSYSTEM_FEATURE_KEYS.MARKETPLACE);
+        if (!marketEnabled) {
+          res.status(403).json({
+            error: 'Marketplace purchases are currently disabled by Maple administrators.',
+            code: 'FEATURE_DISABLED',
+            status: 403,
+          });
+          return;
+        }
         const result = await buyMarketListing(
           db,
           req.marketAuth!.minecraftUuid,
@@ -333,6 +353,15 @@ export function registerMarketRoutes(
     writeLimit,
     async (req: MarketAuthedRequest, res: Response) => {
       try {
+        const tradingEnabled = await isEcosystemFeatureEnabled(db, ECOSYSTEM_FEATURE_KEYS.TRADING);
+        if (!tradingEnabled) {
+          res.status(403).json({
+            error: 'Player trading is currently disabled by Maple administrators.',
+            code: 'FEATURE_DISABLED',
+            status: 403,
+          });
+          return;
+        }
         const body = (req.body ?? {}) as {
           recipientUuid?: unknown;
           offeredCosmeticIds?: unknown;
@@ -372,6 +401,15 @@ export function registerMarketRoutes(
     writeLimit,
     async (req: MarketAuthedRequest, res: Response) => {
       try {
+        const tradingEnabled = await isEcosystemFeatureEnabled(db, ECOSYSTEM_FEATURE_KEYS.TRADING);
+        if (!tradingEnabled) {
+          res.status(403).json({
+            error: 'Player trading is currently disabled by Maple administrators.',
+            code: 'FEATURE_DISABLED',
+            status: 403,
+          });
+          return;
+        }
         const result = await acceptTradeOffer(
           db,
           req.marketAuth!.minecraftUuid,

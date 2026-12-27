@@ -1,243 +1,136 @@
 import {Check, ChevronDown} from 'lucide-react';
-import {
-  KeyboardEvent as ReactKeyboardEvent,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
-import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
+import {useEffect, useId, useRef, useState} from 'react';
 
 export interface MapleSelectOption<T extends string = string> {
   value: T;
   label: string;
-  disabled?: boolean;
+  description?: string;
 }
 
 interface MapleSelectProps<T extends string = string> {
   id?: string;
   value: T;
+  options: readonly MapleSelectOption<T>[];
   onChange: (value: T) => void;
-  options: MapleSelectOption<T>[];
   placeholder?: string;
   disabled?: boolean;
   size?: 'sm' | 'md';
   className?: string;
   buttonClassName?: string;
+  ariaLabel?: string;
   'aria-label'?: string;
-  'aria-labelledby'?: string;
 }
 
+/**
+ * Custom Maple frosted-glass dropdown select (replaces native OS <select>).
+ */
 export function MapleSelect<T extends string = string>({
   id,
   value,
-  onChange,
   options,
-  placeholder = 'Select an option…',
+  onChange,
+  placeholder = 'Select an option',
   disabled = false,
   size = 'md',
   className = '',
   buttonClassName = '',
-  'aria-label': ariaLabel,
-  'aria-labelledby': ariaLabelledBy,
+  ariaLabel,
+  'aria-label': ariaLabelAttr,
 }: MapleSelectProps<T>) {
   const [open, setOpen] = useState(false);
-  const [openUpward, setOpenUpward] = useState(false);
-  const [activeIndex, setActiveIndex] = useState<number>(-1);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const listRef = useRef<HTMLDivElement | null>(null);
-  const generatedId = useId();
-  const overlaySourceId = `select-${generatedId}`;
-  const listboxId = `${id ?? generatedId}-listbox`;
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const listboxId = useId();
 
-  const selectedOption = options.find((opt) => opt.value === value);
-
-  useLayoutEffect(() => {
-    if (!open || !containerRef.current) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const spaceAbove = rect.top;
-    setOpenUpward(spaceBelow < 230 && spaceAbove > spaceBelow);
-  }, [open]);
+  const selected = options.find((opt) => opt.value === value) ?? null;
+  const computedAriaLabel = ariaLabelAttr ?? ariaLabel;
+  const sizeClass = size === 'sm' ? 'px-2.5 py-1.5 text-[11.5px]' : 'px-3 py-2 text-xs';
 
   useEffect(() => {
     if (!open) return;
-
-    announceOverlayOpen(overlaySourceId);
-    const unsubOverlay = subscribeOverlayClose(overlaySourceId, () => {
-      setOpen(false);
-    });
-
-    const currentIdx = options.findIndex((opt) => opt.value === value && !opt.disabled);
-    setActiveIndex(currentIdx >= 0 ? currentIdx : options.findIndex((opt) => !opt.disabled));
-
-    const handlePointerDown = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+    const onPointerDown = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
         setOpen(false);
       }
     };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
+    const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setOpen(false);
-        triggerRef.current?.focus();
       }
     };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
     return () => {
-      unsubOverlay();
-      document.removeEventListener('mousedown', handlePointerDown);
-      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, options, value, overlaySourceId]);
-
-  useEffect(() => {
-    if (!open || activeIndex < 0 || !listRef.current) return;
-    const itemEl = listRef.current.querySelector<HTMLElement>(
-      `[data-option-index="${activeIndex}"]`,
-    );
-    itemEl?.scrollIntoView({block: 'nearest'});
-  }, [open, activeIndex]);
-
-  const moveFocus = (delta: 1 | -1) => {
-    if (options.length === 0) return;
-    let next = activeIndex;
-    for (let step = 0; step < options.length; step += 1) {
-      next = (next + delta + options.length) % options.length;
-      if (!options[next]?.disabled) {
-        setActiveIndex(next);
-        return;
-      }
-    }
-  };
-
-  const commitIndex = (idx: number) => {
-    const opt = options[idx];
-    if (!opt || opt.disabled) return;
-    onChange(opt.value);
-    setOpen(false);
-    triggerRef.current?.focus();
-  };
-
-  const handleTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (disabled) return;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      if (!open) {
-        setOpen(true);
-      } else {
-        moveFocus(event.key === 'ArrowDown' ? 1 : -1);
-      }
-      return;
-    }
-    if (event.key === 'Home' && open) {
-      event.preventDefault();
-      const first = options.findIndex((o) => !o.disabled);
-      if (first >= 0) setActiveIndex(first);
-      return;
-    }
-    if (event.key === 'End' && open) {
-      event.preventDefault();
-      for (let i = options.length - 1; i >= 0; i -= 1) {
-        if (!options[i]?.disabled) {
-          setActiveIndex(i);
-          break;
-        }
-      }
-      return;
-    }
-    if ((event.key === 'Enter' || event.key === ' ') && open) {
-      event.preventDefault();
-      if (activeIndex >= 0) {
-        commitIndex(activeIndex);
-      }
-    }
-  };
-
-  const sizeStyles =
-    size === 'sm'
-      ? 'rounded-lg px-2.5 py-1.5 text-xs'
-      : 'rounded-xl px-3 py-2 text-sm';
+  }, [open]);
 
   return (
-    <div ref={containerRef} className={`relative ${className}`}>
+    <div ref={rootRef} className={`relative ${className}`}>
       <button
         id={id}
-        ref={triggerRef}
         type="button"
         disabled={disabled}
-        role="combobox"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-controls={listboxId}
-        aria-label={ariaLabel}
-        aria-labelledby={ariaLabelledBy}
-        onClick={() => !disabled && setOpen((prev) => !prev)}
-        onKeyDown={handleTriggerKeyDown}
-        className={`flex w-full items-center justify-between gap-2 border text-left transition-all duration-150 focus:outline-none disabled:cursor-not-allowed disabled:opacity-55 ${sizeStyles} ${
-          open
-            ? 'border-[#E25303] bg-white text-slate-950 ring-2 ring-[#E25303]/15 dark:border-[#FF8A45] dark:bg-[#191920] dark:text-white dark:ring-[#FF8A45]/20'
-            : 'border-slate-900/12 bg-white/95 text-slate-950 hover:border-[#E25303]/45 hover:bg-white dark:border-white/[0.12] dark:bg-[#141418] dark:text-[#F5F5F7] dark:hover:border-[#E25303]/55 dark:hover:bg-[#1B1B22]'
-        } ${buttonClassName}`}
+        aria-controls={open ? listboxId : undefined}
+        aria-label={computedAriaLabel}
+        onClick={() => setOpen((prev) => !prev)}
+        className={`flex w-full items-center justify-between gap-2 rounded-lg border border-slate-900/12 bg-white text-left font-medium text-slate-900 transition-colors hover:border-slate-900/22 focus:border-slate-900/35 focus:outline-none disabled:cursor-not-allowed disabled:opacity-55 dark:border-white/12 dark:bg-[#141416] dark:text-white dark:hover:border-white/25 dark:focus:border-white/35 ${sizeClass} ${buttonClassName}`}
       >
-        <span className={`truncate ${selectedOption ? '' : 'text-slate-400 dark:text-[#8E8883]'}`}>
-          {selectedOption ? selectedOption.label : placeholder}
+        <span className={selected ? 'truncate' : 'truncate text-slate-400 dark:text-[#7D7771]'}>
+          {selected ? selected.label : placeholder}
         </span>
         <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform duration-150 dark:text-zinc-400 ${
-            open ? 'rotate-180 text-[#E25303] dark:text-[#FF8A45]' : ''
+          className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform duration-150 dark:text-[#A5A09B] ${
+            open ? 'rotate-180' : ''
           }`}
           aria-hidden="true"
         />
       </button>
 
       {open && (
-        <div
+        <ul
           id={listboxId}
-          ref={listRef}
           role="listbox"
-          className={`maple-scrollbar absolute right-0 left-0 z-[95] max-h-60 min-w-[11rem] overflow-y-auto rounded-2xl border border-slate-900/[0.10] bg-white/[0.98] p-1.5 shadow-[0_18px_42px_rgba(15,23,42,0.16)] backdrop-blur-xl dark:border-white/[0.12] dark:bg-[#16161C]/[0.98] dark:shadow-[0_22px_54px_rgba(0,0,0,0.72)] ${
-            openUpward ? 'maple-popover-in-up bottom-full mb-1.5' : 'maple-popover-in top-full mt-1.5'
-          }`}
+          aria-labelledby={id}
+          className="absolute left-0 right-0 z-[90] mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-white/75 bg-white/72 p-1.5 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_18px_44px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-white/[0.16] dark:bg-[#19191D]/78 dark:ring-white/[0.06] dark:shadow-[0_22px_52px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]"
         >
-          {options.map((option, index) => {
-            const isSelected = option.value === value;
-            const isActive = index === activeIndex;
+          {options.map((opt) => {
+            const isSelected = opt.value === value;
             return (
-              <button
-                key={option.value}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                disabled={option.disabled}
-                data-option-index={index}
-                onMouseEnter={() => !option.disabled && setActiveIndex(index)}
-                onClick={() => commitIndex(index)}
-                className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-                  size === 'sm' ? 'text-xs' : 'text-[13px]'
-                } ${
-                  isSelected
-                    ? 'bg-[#E25303]/[0.10] font-semibold text-[#C74602] dark:bg-[#E25303]/[0.18] dark:text-[#FF9E66]'
-                    : isActive
-                      ? 'bg-slate-900/[0.05] text-slate-950 dark:bg-white/[0.07] dark:text-white'
-                      : 'text-slate-700 hover:bg-slate-900/[0.04] dark:text-zinc-300 dark:hover:bg-white/[0.06]'
-                }`}
-              >
-                <span className="truncate">{option.label}</span>
-                {isSelected && (
-                  <Check
-                    className="h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-[#FF8A45]"
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
+              <li key={opt.value} role="option" aria-selected={isSelected}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
+                    isSelected
+                      ? 'bg-slate-900/[0.07] font-semibold text-slate-950 dark:bg-white/[0.12] dark:text-white'
+                      : 'text-slate-700 hover:bg-slate-900/[0.05] hover:text-slate-950 dark:text-[#D2CCC6] dark:hover:bg-white/[0.08] dark:hover:text-white'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="truncate">{opt.label}</p>
+                    {opt.description && (
+                      <p className="truncate text-[10.5px] font-normal text-slate-500 dark:text-[#9A948E]">
+                        {opt.description}
+                      </p>
+                    )}
+                  </div>
+                  {isSelected && (
+                    <Check
+                      className="h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-[#F09A5A]"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
     </div>
   );

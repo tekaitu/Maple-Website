@@ -244,6 +244,7 @@ export interface CustomStatusDto {
 
 export interface MapleAccount {
   id: string;
+  mapleId?: string | null;
   handle: string;
   email: string | null;
   emailVerified: boolean;

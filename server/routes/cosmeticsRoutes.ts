@@ -64,15 +64,20 @@ import {
   CAPE_MIN_FRAME_TIME_MS,
 } from '../../shared/cape.ts';
 import {
+  blacklistUserFromDailyRewards,
   bulkUpdateFeatureFlags,
   COSMETICS_SHOWCASE_FLAG_KEY,
   createFeatureFlag,
   deleteFeatureFlag,
   getPublicFeatureState,
+  isEcosystemFeatureEnabled,
   isFeatureEnabled,
+  listDailyRewardBlacklist,
   listFeatureFlags,
+  unblacklistUserFromDailyRewards,
   updateFeatureFlag,
 } from '../services/featureFlagsRepo.ts';
+import {ECOSYSTEM_FEATURE_KEYS} from '../../shared/ecosystemFeatures.ts';
 import type {AuthedRequest} from './authRoutes.ts';
 
 function paramStr(value: string | string[] | undefined): string {
@@ -842,10 +847,19 @@ export function registerCosmeticsRoutes(
     requireSession,
     async (req: AuthedRequest, res: Response) => {
       try {
-        const cosmeticsEnabled = await isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY);
+        const [cosmeticsEnabled, checkoutEnabled] = await Promise.all([
+          isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY),
+          isEcosystemFeatureEnabled(db, ECOSYSTEM_FEATURE_KEYS.STORE_CHECKOUT),
+        ]);
         if (!cosmeticsEnabled) {
           res.status(403).json({
             error: 'Store Cosmetics are currently turned off by Maple administrators.',
+          });
+          return;
+        }
+        if (!checkoutEnabled) {
+          res.status(403).json({
+            error: 'Store purchases are currently disabled by Maple administrators.',
           });
           return;
         }
@@ -879,10 +893,19 @@ export function registerCosmeticsRoutes(
     requireSession,
     async (req: AuthedRequest, res: Response) => {
       try {
-        const cosmeticsEnabled = await isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY);
+        const [cosmeticsEnabled, checkoutEnabled] = await Promise.all([
+          isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY),
+          isEcosystemFeatureEnabled(db, ECOSYSTEM_FEATURE_KEYS.STORE_CHECKOUT),
+        ]);
         if (!cosmeticsEnabled) {
           res.status(403).json({
             error: 'Store Cosmetics are currently turned off by Maple administrators.',
+          });
+          return;
+        }
+        if (!checkoutEnabled) {
+          res.status(403).json({
+            error: 'Store purchases are currently disabled by Maple administrators.',
           });
           return;
         }
@@ -942,10 +965,19 @@ export function registerCosmeticsRoutes(
     requireSession,
     async (req: AuthedRequest, res: Response) => {
       try {
-        const cosmeticsEnabled = await isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY);
+        const [cosmeticsEnabled, giftingEnabled] = await Promise.all([
+          isFeatureEnabled(db, COSMETICS_SHOWCASE_FLAG_KEY),
+          isEcosystemFeatureEnabled(db, ECOSYSTEM_FEATURE_KEYS.GIFTING),
+        ]);
         if (!cosmeticsEnabled) {
           res.status(403).json({
             error: 'Store Cosmetics are currently turned off by Maple administrators.',
+          });
+          return;
+        }
+        if (!giftingEnabled) {
+          res.status(403).json({
+            error: 'Cosmetic gifting is currently disabled by Maple administrators.',
           });
           return;
         }
@@ -956,7 +988,7 @@ export function registerCosmeticsRoutes(
         };
         const recipientQuery = typeof body.recipient === 'string' ? body.recipient : '';
         if (!recipientQuery.trim()) {
-          res.status(400).json({error: 'Recipient username, UUID, or handle is required.'});
+          res.status(400).json({error: 'Recipient username, UUID, or Maple ID is required.'});
           return;
         }
         const result = await giftStoreCosmeticWithShards(db, req.mapleSession!.account, {
@@ -1143,6 +1175,69 @@ export function registerCosmeticsRoutes(
       } catch (error) {
         console.error('Staff delete feature flag error:', error);
         res.status(500).json({error: 'Unable to delete entry.'});
+      }
+    },
+  );
+
+  // Staff Panel daily rewards blacklist management
+  app.get(
+    '/api/v1/staff/rewards/blacklist',
+    requireSession,
+    requireStaff,
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        const entries = await listDailyRewardBlacklist(db);
+        res.json({entries});
+      } catch (error) {
+        console.error('Staff daily rewards blacklist list error:', error);
+        res.status(500).json({error: 'Unable to load daily rewards blacklist.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/rewards/blacklist',
+    csrfMiddleware,
+    requireSession,
+    requireFeatureAdmin,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const query = typeof body.query === 'string' ? body.query : '';
+        const reason = typeof body.reason === 'string' ? body.reason : '';
+        const result = await blacklistUserFromDailyRewards(
+          db,
+          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          {query, reason},
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.status(201).json({entry: result.entry});
+      } catch (error) {
+        console.error('Staff daily rewards blacklist add error:', error);
+        res.status(500).json({error: 'Unable to blacklist player from daily rewards.'});
+      }
+    },
+  );
+
+  app.delete(
+    '/api/v1/staff/rewards/blacklist/:userId',
+    csrfMiddleware,
+    requireSession,
+    requireFeatureAdmin,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const result = await unblacklistUserFromDailyRewards(db, paramStr(req.params.userId));
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        res.json({ok: true});
+      } catch (error) {
+        console.error('Staff daily rewards blacklist remove error:', error);
+        res.status(500).json({error: 'Unable to remove player from daily rewards blacklist.'});
       }
     },
   );

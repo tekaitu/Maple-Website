@@ -3,6 +3,8 @@ import {
   LEGACY_SYNTHETIC_ROLE_BADGE_IDS,
   OFFICIAL_MAPLE_ICON_ASSETS,
 } from '../../shared/mapleIcons.ts';
+import {ECOSYSTEM_FEATURE_SEEDS} from '../../shared/ecosystemFeatures.ts';
+import {deriveFallbackMapleShortId} from '../../shared/mapleShortId.ts';
 
 export interface MigrationDefinition {
   version: string;
@@ -1837,6 +1839,81 @@ MIGRATION_REGISTRY.push(
       await exec.execute(
         `CREATE INDEX IF NOT EXISTS idx_user_social_links_user ON user_social_links(user_id)`,
       );
+    },
+  },
+  {
+    version: '0046',
+    name: 'short_maple_id_blacklist_and_ecosystem_flags',
+    transactional: false,
+    async run(exec) {
+      await ensureTableColumns(exec, 'maple_users', [
+        {name: 'maple_short_id', ddl: `maple_short_id TEXT`},
+      ]);
+      await exec.execute(
+        `CREATE UNIQUE INDEX IF NOT EXISTS idx_maple_users_short_id ON maple_users(maple_short_id)`,
+      );
+
+      // Backfill short M-XXXXXX Maple IDs for all existing users without changing relational IDs.
+      const existingIds = await exec.queryAll<{id: string; maple_short_id: string | null}>(
+        `SELECT id, maple_short_id FROM maple_users`,
+      );
+      const usedShortIds = new Set<string>();
+      for (const row of existingIds) {
+        if (row.maple_short_id && row.maple_short_id.trim()) {
+          usedShortIds.add(row.maple_short_id.trim().toUpperCase());
+        }
+      }
+      for (const row of existingIds) {
+        if (row.maple_short_id && row.maple_short_id.trim()) continue;
+        let candidate = '';
+        for (let attempt = 0; attempt < 32; attempt += 1) {
+          const next = deriveFallbackMapleShortId(row.id, attempt);
+          if (!usedShortIds.has(next)) {
+            candidate = next;
+            break;
+          }
+        }
+        if (candidate) {
+          usedShortIds.add(candidate);
+          await exec.execute(
+            `UPDATE maple_users SET maple_short_id = $1 WHERE id = $2`,
+            [candidate, row.id],
+          );
+        }
+      }
+
+      // Daily rewards blacklist table.
+      await exec.execute(
+        `CREATE TABLE IF NOT EXISTS daily_reward_blacklist (
+          user_id TEXT PRIMARY KEY,
+          reason TEXT NOT NULL DEFAULT '',
+          created_by_user_id TEXT,
+          created_by_handle TEXT,
+          created_at TEXT NOT NULL
+        )`,
+      );
+
+      // Seed default-enabled ecosystem feature controls in platform_feature_flags.
+      const nowIso = new Date().toISOString();
+      for (const seed of ECOSYSTEM_FEATURE_SEEDS) {
+        await exec.execute(
+          `INSERT INTO platform_feature_flags (
+             key, label, description, button_label, target_path, kind, sort_order,
+             is_beta, is_enabled, is_system, updated_by_user_id, updated_by_handle,
+             created_at, updated_at
+           ) VALUES ($1, $2, $3, $4, $5, 'feature', $6, 0, 1, 1, NULL, 'system', $7, $7)
+           ON CONFLICT (key) DO NOTHING`,
+          [
+            seed.key,
+            seed.label,
+            seed.description,
+            seed.buttonLabel,
+            seed.targetPath,
+            seed.sortOrder,
+            nowIso,
+          ],
+        );
+      }
     },
   },
 );

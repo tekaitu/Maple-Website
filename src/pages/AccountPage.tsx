@@ -1,14 +1,16 @@
-import {FormEvent, useEffect, useState} from 'react';
+import {FormEvent, useEffect, useRef, useState} from 'react';
 import {
   AlertTriangle,
   Award,
   Bell,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Copy,
   KeyRound,
   LayoutDashboard,
+  Link2,
   Lock,
   Mail,
   RefreshCw,
@@ -205,6 +207,9 @@ export function AccountPage() {
   const [completeBusy, setCompleteBusy] = useState(false);
   const [claimBusy, setClaimBusy] = useState(false);
   const [connectionModal, setConnectionModal] = useState<'minecraft' | 'discord' | null>(null);
+  const [connectionsMenuOpen, setConnectionsMenuOpen] = useState(false);
+  const connectionsMenuRef = useRef<HTMLDivElement | null>(null);
+  const [copiedMapleId, setCopiedMapleId] = useState(false);
   const [socialModalOpen, setSocialModalOpen] = useState(false);
   const [socialCount, setSocialCount] = useState<number | null>(null);
   const [badgesModalOpen, setBadgesModalOpen] = useState(false);
@@ -277,6 +282,29 @@ export function AccountPage() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [connectionModal, route.accountTab, navigate]);
+
+  useEffect(() => {
+    if (!connectionsMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (
+        connectionsMenuRef.current &&
+        !connectionsMenuRef.current.contains(event.target as Node)
+      ) {
+        setConnectionsMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setConnectionsMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [connectionsMenuOpen]);
 
   useEffect(() => {
     if (isLoadingAuth || !account) return;
@@ -631,9 +659,9 @@ export function AccountPage() {
     setHandleFeedback(null);
     const res = await updateAccountHandle(editHandle);
     if (!res.ok) {
-      setHandleFeedback({ok: false, text: res.error ?? 'Could not update handle.'});
+      setHandleFeedback({ok: false, text: res.error ?? 'Could not update username.'});
     } else {
-      setHandleFeedback({ok: true, text: 'Maple handle updated.'});
+      setHandleFeedback({ok: true, text: 'Maple username updated.'});
       setEditHandle('');
     }
   };
@@ -1136,7 +1164,7 @@ export function AccountPage() {
                     htmlFor="register-handle"
                     className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
                   >
-                    Maple Handle <span className="font-normal opacity-75">(optional)</span>
+                    Maple Username <span className="font-normal opacity-75">(optional)</span>
                   </label>
                   <input
                     id="register-handle"
@@ -1429,7 +1457,7 @@ export function AccountPage() {
               Complete Your Maple Account
             </p>
             <p className="mt-1 text-slate-600 dark:text-[#D2CCC6]">
-              You signed in with Microsoft. Finish configuring your Maple Account handle, email, and
+              You signed in with Microsoft. Finish configuring your Maple Account username, email, and
               password to unlock opening new Support Tickets. Your Minecraft purchases stay safely
               anchored to your verified Minecraft UUID.
             </p>
@@ -1458,7 +1486,7 @@ export function AccountPage() {
             >
               <input
                 type="text"
-                placeholder={`Handle (${account.handle.replace(/^@+/, '')})`}
+                placeholder={`Username (${account.handle.replace(/^@+/, '')})`}
                 value={completeHandleInput}
                 onChange={(e) => setCompleteHandleInput(e.target.value)}
                 className="rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
@@ -1596,8 +1624,182 @@ export function AccountPage() {
             </div>
           </div>
 
-          {isStaff && (
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div ref={connectionsMenuRef} className="relative">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={connectionsMenuOpen}
+                onClick={() => setConnectionsMenuOpen((prev) => !prev)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors hover:border-slate-900/24 hover:bg-slate-50 dark:border-white/15 dark:bg-[#202024] dark:text-[#F5F3F1] dark:hover:border-white/28 dark:hover:bg-[#2A2A30]"
+              >
+                <Link2 className="h-3.5 w-3.5 text-slate-500 dark:text-[#A5A09B]" aria-hidden="true" />
+                <span>Connections</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-150 dark:text-[#A5A09B] ${
+                    connectionsMenuOpen ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {connectionsMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Profile connections"
+                  className="absolute right-0 z-[80] mt-2 w-72 overflow-hidden rounded-2xl border border-white/75 bg-white/72 p-1.5 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_22px_54px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-white/[0.16] dark:bg-[#19191D]/76 dark:ring-white/[0.06] dark:shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setConnectionsMenuOpen(false);
+                      setLinkFeedback(null);
+                      setOauthSetupAlert(null);
+                      setConnectionModal('minecraft');
+                    }}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.09]"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {account.linkedMinecraft ? (
+                        <img
+                          src={account.linkedMinecraft.skinPreviewUrl}
+                          alt={account.linkedMinecraft.currentUsername}
+                          className="h-8 w-8 shrink-0 rounded-lg border border-slate-900/10 bg-white [image-rendering:pixelated] dark:border-white/15"
+                        />
+                      ) : (
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white/80 dark:border-white/10 dark:bg-[#202024]">
+                          <MicrosoftIcon className="h-4 w-4" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-[10.5px] font-medium text-slate-500 dark:text-[#A5A09B]">
+                          Minecraft Java
+                        </p>
+                        <p className="truncate text-xs font-bold text-slate-950 dark:text-white">
+                          {account.linkedMinecraft
+                            ? account.linkedMinecraft.currentUsername
+                            : 'Not connected'}
+                        </p>
+                      </div>
+                    </div>
+                    {account.linkedMinecraft ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-[#A5A09B]" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setConnectionsMenuOpen(false);
+                      setLinkFeedback(null);
+                      setOauthSetupAlert(null);
+                      setConnectionModal('discord');
+                    }}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.09]"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {account.linkedDiscord?.avatarUrl ? (
+                        <img
+                          src={account.linkedDiscord.avatarUrl}
+                          alt={account.linkedDiscord.username}
+                          className="h-8 w-8 shrink-0 rounded-full border border-slate-900/10 object-cover dark:border-white/15"
+                        />
+                      ) : (
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white/80 text-[#5865F2] dark:border-white/10 dark:bg-[#202024] dark:text-[#8B9EFF]">
+                          <DiscordIcon className="h-4 w-4" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-[10.5px] font-medium text-slate-500 dark:text-[#A5A09B]">
+                          Discord
+                        </p>
+                        <p className="truncate text-xs font-bold text-slate-950 dark:text-white">
+                          {account.linkedDiscord
+                            ? account.linkedDiscord.username
+                            : 'Not connected'}
+                        </p>
+                      </div>
+                    </div>
+                    {account.linkedDiscord ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-[#A5A09B]" />
+                    )}
+                  </button>
+
+                  <div className="my-1 border-t border-slate-900/[0.08] dark:border-white/[0.08]" />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setConnectionsMenuOpen(false);
+                      setSocialModalOpen(true);
+                    }}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.09]"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white/80 text-slate-700 dark:border-white/10 dark:bg-[#202024] dark:text-[#D2CCC6]">
+                        <Share2 className="h-4 w-4" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[10.5px] font-medium text-slate-500 dark:text-[#A5A09B]">
+                          Social Links
+                        </p>
+                        <p className="truncate text-xs font-bold tabular-nums text-slate-950 dark:text-white">
+                          {socialCount === null
+                            ? 'Manage links'
+                            : socialCount === 0
+                              ? 'Add profiles'
+                              : `${socialCount} connected`}
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-[#A5A09B]" />
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setConnectionsMenuOpen(false);
+                      setBadgesModalOpen(true);
+                    }}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.09]"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white/80 text-slate-700 dark:border-white/10 dark:bg-[#202024] dark:text-[#D2CCC6]">
+                        {account.equippedBadge ? (
+                          <EquippedBadgeEmblem
+                            badge={account.equippedBadge}
+                            sizeClassName="h-5 w-5"
+                          />
+                        ) : (
+                          <Award className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[10.5px] font-medium text-slate-500 dark:text-[#A5A09B]">
+                          Player Badges
+                        </p>
+                        <p className="truncate text-xs font-bold tabular-nums text-slate-950 dark:text-white">
+                          {account.equippedBadge
+                            ? account.equippedBadge.name
+                            : `${account.badges?.length ?? 0} unlocked`}
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-[#A5A09B]" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {isStaff && (
               <button
                 type="button"
                 onClick={() => window.location.assign(getPanelAbsoluteUrl('/'))}
@@ -1606,8 +1808,8 @@ export function AccountPage() {
                 <Shield className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Panel</span>
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {/* Account Navigation + Subpages */}
@@ -1648,166 +1850,38 @@ export function AccountPage() {
           <div className="lg:col-span-9">
             {!isSettingsTab && (
               <div className="space-y-6">
-                {/* Unified Connections & Profile Display (opens focused popups) */}
-                <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/95">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h2 className="font-display text-base font-bold text-slate-950 dark:text-white">
-                        Connections &amp; Profile
-                      </h2>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
-                        Manage your Minecraft, Discord, social links, and badges from one place.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLinkFeedback(null);
-                        setOauthSetupAlert(null);
-                        setConnectionModal('minecraft');
-                      }}
-                      className="group flex items-center justify-between gap-3 rounded-xl border border-slate-900/10 bg-[#FFF8F4] p-4 text-left transition-colors hover:border-[#E25303]/45 dark:border-white/10 dark:bg-[#141416] dark:hover:border-[#C65A24]/60"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        {account.linkedMinecraft ? (
-                          <img
-                            src={account.linkedMinecraft.skinPreviewUrl}
-                            alt={account.linkedMinecraft.currentUsername}
-                            className="h-10 w-10 shrink-0 rounded-lg border border-slate-900/10 bg-white [image-rendering:pixelated] dark:border-white/15"
-                          />
-                        ) : (
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white dark:border-white/10 dark:bg-[#202024]">
-                            <MicrosoftIcon className="h-5 w-5" />
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
-                            Minecraft Java
-                          </p>
-                          <p className="mt-0.5 flex items-center gap-1.5 truncate text-sm font-bold text-slate-950 dark:text-white">
-                            <span className="truncate">
-                              {account.linkedMinecraft
-                                ? account.linkedMinecraft.currentUsername
-                                : 'Not connected'}
-                            </span>
-                            {account.linkedMinecraft && (
-                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                            )}
-                          </p>
-                        </div>
-                      </div>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#E25303] dark:text-[#A5A09B] dark:group-hover:text-[#F09A5A]" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLinkFeedback(null);
-                        setOauthSetupAlert(null);
-                        setConnectionModal('discord');
-                      }}
-                      className="group flex items-center justify-between gap-3 rounded-xl border border-slate-900/10 bg-[#FFF8F4] p-4 text-left transition-colors hover:border-[#E25303]/45 dark:border-white/10 dark:bg-[#141416] dark:hover:border-[#C65A24]/60"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        {account.linkedDiscord?.avatarUrl ? (
-                          <img
-                            src={account.linkedDiscord.avatarUrl}
-                            alt={account.linkedDiscord.username}
-                            className="h-10 w-10 shrink-0 rounded-full border border-slate-900/10 object-cover dark:border-white/15"
-                          />
-                        ) : (
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white text-[#5865F2] dark:border-white/10 dark:bg-[#202024] dark:text-[#8B9EFF]">
-                            <DiscordIcon className="h-5 w-5" />
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
-                            Discord
-                          </p>
-                          <p className="mt-0.5 flex items-center gap-1.5 truncate text-sm font-bold text-slate-950 dark:text-white">
-                            <span className="truncate">
-                              {account.linkedDiscord
-                                ? account.linkedDiscord.username
-                                : 'Not connected'}
-                            </span>
-                            {account.linkedDiscord && (
-                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                            )}
-                          </p>
-                        </div>
-                      </div>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#E25303] dark:text-[#A5A09B] dark:group-hover:text-[#F09A5A]" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setSocialModalOpen(true)}
-                      className="group flex items-center justify-between gap-3 rounded-xl border border-slate-900/10 bg-[#FFF8F4] p-4 text-left transition-colors hover:border-[#E25303]/45 dark:border-white/10 dark:bg-[#141416] dark:hover:border-[#C65A24]/60"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white text-[#E25303] dark:border-white/10 dark:bg-[#202024] dark:text-[#F09A5A]">
-                          <Share2 className="h-5 w-5" aria-hidden="true" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
-                            Social Links
-                          </p>
-                          <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-slate-950 dark:text-white">
-                            {socialCount === null
-                              ? 'Manage links'
-                              : socialCount === 0
-                                ? 'Add profiles'
-                                : `${socialCount} connected`}
-                          </p>
-                        </div>
-                      </div>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#E25303] dark:text-[#A5A09B] dark:group-hover:text-[#F09A5A]" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setBadgesModalOpen(true)}
-                      className="group flex items-center justify-between gap-3 rounded-xl border border-slate-900/10 bg-[#FFF8F4] p-4 text-left transition-colors hover:border-[#E25303]/45 dark:border-white/10 dark:bg-[#141416] dark:hover:border-[#C65A24]/60"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-white text-[#E25303] dark:border-white/10 dark:bg-[#202024] dark:text-[#F09A5A]">
-                          {account.equippedBadge ? (
-                            <EquippedBadgeEmblem
-                              badge={account.equippedBadge}
-                              sizeClassName="h-7 w-7"
-                            />
-                          ) : (
-                            <Award className="h-5 w-5" aria-hidden="true" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
-                            Player Badges
-                          </p>
-                          <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-slate-950 dark:text-white">
-                            {account.equippedBadge
-                              ? account.equippedBadge.name
-                              : `${account.badges?.length ?? 0} unlocked`}
-                          </p>
-                        </div>
-                      </div>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#E25303] dark:text-[#A5A09B] dark:group-hover:text-[#F09A5A]" />
-                    </button>
-                  </div>
-                </div>
-
                 <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
                   <h2 className="font-display text-base font-bold text-slate-950 dark:text-white">
                     Profile Details
                   </h2>
                   <dl className="mt-4 grid grid-cols-1 gap-4 text-xs sm:grid-cols-2">
                     <div>
-                      <dt className="text-slate-500 dark:text-[#A5A09B]">Maple Account ID</dt>
-                      <dd className="mt-1 font-mono text-slate-950 dark:text-white">
-                        {account.id}
+                      <dt className="text-slate-500 dark:text-[#A5A09B]">Maple ID</dt>
+                      <dd className="mt-1 flex items-center gap-2 font-mono font-semibold text-slate-950 dark:text-white">
+                        <span>{account.mapleId ?? account.id}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const idVal = account.mapleId ?? account.id;
+                            void navigator.clipboard?.writeText(idVal);
+                            setCopiedMapleId(true);
+                            window.setTimeout(() => setCopiedMapleId(false), 1800);
+                          }}
+                          aria-label="Copy Maple ID"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-slate-900/10 bg-slate-50 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:bg-[#202024] dark:text-[#A5A09B] dark:hover:bg-[#2A2A30] dark:hover:text-white"
+                        >
+                          {copiedMapleId ? (
+                            <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                          ) : (
+                            <Copy className="h-3 w-3" aria-hidden="true" />
+                          )}
+                        </button>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500 dark:text-[#A5A09B]">Username</dt>
+                      <dd className="mt-1 font-mono font-semibold text-slate-950 dark:text-white">
+                        {account.handle}
                       </dd>
                     </div>
                     <div>
@@ -2000,7 +2074,7 @@ export function AccountPage() {
                     htmlFor="update-handle"
                     className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
                   >
-                    Update Maple Handle (currently {account.handle})
+                    Update Maple Username (currently {account.handle})
                   </label>
                   <div className="flex flex-wrap gap-2">
                     <input
@@ -2008,15 +2082,15 @@ export function AccountPage() {
                       type="text"
                       value={editHandle}
                       onChange={(e) => setEditHandle(e.target.value)}
-                      placeholder="New Maple handle"
-                      className="w-full max-w-xs rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                      placeholder="New Maple username"
+                      className="w-full max-w-xs rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-slate-900/35 focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white dark:focus:border-white/35 dark:focus:bg-[#19191D]"
                     />
                     <button
                       type="submit"
                       disabled={!editHandle.trim()}
                       className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-black"
                     >
-                      Save Handle
+                      Save Username
                     </button>
                   </div>
                   {handleFeedback && (

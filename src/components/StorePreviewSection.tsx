@@ -60,7 +60,7 @@ export function StorePreviewSection() {
                 <Reveal key={item.id} delay={0.05 * (idx + 1)}>
                   <a
                     href={getStoreAbsoluteUrl(`/item/${encodeURIComponent(item.slug)}`)}
-                    className="maple-dash-surface maple-widget-snow-cap group flex h-full w-full flex-col rounded-2xl border border-white/80 bg-white/[0.97] text-left ring-1 ring-slate-900/[0.08] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#E25303]/45 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:hover:border-[#E25303]/55"
+                    className="maple-dash-surface maple-widget-snow-cap group flex h-full w-full flex-col rounded-2xl border border-white/80 bg-white/[0.97] text-left ring-1 ring-slate-900/[0.08] transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-900/20 dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:hover:border-white/[0.22]"
                   >
                     <div className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-t-2xl border-b border-slate-900/[0.08] bg-[radial-gradient(ellipse_at_center,#2B211D_0%,#151519_72%,#101014_100%)] p-6 dark:border-white/[0.08]">
                       <StoreProductImage

@@ -8,6 +8,8 @@ import {
 } from '../services/discordOAuth.ts';
 import {listCosmeticBundles} from '../services/entitlementsRepo.ts';
 import {isStaffRole} from '../services/accountRepo.ts';
+import {isEcosystemFeatureEnabled} from '../services/featureFlagsRepo.ts';
+import {ECOSYSTEM_FEATURE_KEYS} from '../../shared/ecosystemFeatures.ts';
 import {
   deleteShardPackage,
   listShardPackages,
@@ -277,6 +279,16 @@ export function registerTebexRoutes(
     requireSession,
     async (req: AuthedRequest, res: Response) => {
       try {
+        const checkoutEnabled = await isEcosystemFeatureEnabled(
+          db,
+          ECOSYSTEM_FEATURE_KEYS.STORE_CHECKOUT,
+        );
+        if (!checkoutEnabled) {
+          res.status(403).json({
+            error: 'Store checkout is currently disabled by Maple administrators.',
+          });
+          return;
+        }
         const session = req.mapleSession!;
         const body = (req.body ?? {}) as {
           productId?: unknown;

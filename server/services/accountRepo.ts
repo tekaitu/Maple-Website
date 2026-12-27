@@ -12,6 +12,10 @@ import {
 
 import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
 import {
+  deriveFallbackMapleShortId,
+  generateMapleShortId,
+} from '../../shared/mapleShortId.ts';
+import {
   resolveCatalogCosmeticAssetMap,
   resolveOwnedCosmeticTextureUrl,
 } from './cosmeticAssets.ts';
@@ -78,6 +82,7 @@ export type DiscordGuildJoinStatus =
 
 export interface AccountView {
   id: string;
+  mapleId: string;
   handle: string;
   email: string | null;
   emailVerified: boolean;
@@ -152,6 +157,7 @@ export interface AccountView {
 
 interface UserRow extends Record<string, unknown> {
   id: string;
+  maple_short_id?: string | null;
   handle: string;
   handle_lower: string;
   primary_email: string | null;
@@ -417,7 +423,7 @@ export async function getAccountViewByUserId(
 ): Promise<AccountView | null> {
   const [user, authIdentities, discordLink, minecraftLink, pendingClaimRows] = await Promise.all([
     exec.queryOne<UserRow>(
-      `SELECT id, handle, handle_lower, primary_email, primary_email_lower, email_verified,
+      `SELECT id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower, email_verified,
               maple_account_completed, maple_account_completed_at,
               role, account_status, punishment_notify_preference, beta_access, maple_plus, maple_plus_plan_id, maple_plus_expires_at,
               shards_balance, pending_shards_balance, created_at, updated_at
@@ -571,6 +577,10 @@ export async function getAccountViewByUserId(
 
   return {
     id: user.id,
+    mapleId:
+      user.maple_short_id && user.maple_short_id.trim()
+        ? user.maple_short_id.trim().toUpperCase()
+        : deriveFallbackMapleShortId(user.id),
     handle: user.handle,
     email: user.primary_email,
     emailVerified: toBool(user.email_verified),
@@ -785,7 +795,7 @@ export async function registerWithEmail(
       [handle.toLowerCase()],
     );
     if (existingHandle) {
-      return {ok: false, status: 409, error: 'That Maple handle is already taken.'};
+      return {ok: false, status: 409, error: 'That Maple username is already taken.'};
     }
   } else {
     handle = await generateUniqueHandleFromSeed(db, emailLower.split('@')[0] || 'MaplePlayer');
@@ -809,11 +819,12 @@ export async function registerWithEmail(
   const initialRole: MapleUserRole = grantedRole ?? 'player';
 
   const userId = generateUserId();
+  const shortId = generateMapleShortId();
   await db.transaction(async (tx) => {
     await tx.execute(
-      `INSERT INTO maple_users (id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, maple_account_completed_at, role, account_status, beta_access, shards_balance, pending_shards_balance, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, 0, 1, $7, $6, 'active', 0, 0, 0, $7, $8)`,
-      [userId, handle, handle.toLowerCase(), email, emailLower, initialRole, nowIso, nowIso],
+      `INSERT INTO maple_users (id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, maple_account_completed_at, role, account_status, beta_access, shards_balance, pending_shards_balance, created_at, updated_at)
+       VALUES ($1, $9, $2, $3, $4, $5, 0, 1, $7, $6, 'active', 0, 0, 0, $7, $8)`,
+      [userId, handle, handle.toLowerCase(), email, emailLower, initialRole, nowIso, nowIso, shortId],
     );
 
     await tx.execute(
@@ -1216,7 +1227,7 @@ export async function updateHandle(
     [cleaned.toLowerCase(), userId],
   );
   if (conflict) {
-    return {ok: false, status: 409, error: 'That Maple handle is already in use.'};
+    return {ok: false, status: 409, error: 'That Maple username is already in use.'};
   }
 
   await db.execute(`UPDATE maple_users SET handle = $1, handle_lower = $2, updated_at = $3 WHERE id = $4`, [
@@ -1726,11 +1737,12 @@ export async function linkOrSignInWithMicrosoftAndMinecraft(
   await db.transaction(async (tx) => {
     if (!targetUserId) {
       targetUserId = generateUserId();
+      const shortId = generateMapleShortId();
       const handle = await generateUniqueHandleFromSeed(tx, params.username);
       await tx.execute(
-        `INSERT INTO maple_users (id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, maple_account_completed_at, shards_balance, pending_shards_balance, created_at, updated_at)
-         VALUES ($1, $2, $3, NULL, NULL, 0, 0, NULL, 0, 0, $4, $5)`,
-        [targetUserId, handle, handle.toLowerCase(), nowIso, nowIso],
+        `INSERT INTO maple_users (id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, maple_account_completed_at, shards_balance, pending_shards_balance, created_at, updated_at)
+         VALUES ($1, $6, $2, $3, NULL, NULL, 0, 0, NULL, 0, 0, $4, $5)`,
+        [targetUserId, handle, handle.toLowerCase(), nowIso, nowIso, shortId],
       );
     }
 
@@ -1929,7 +1941,7 @@ export async function completeMapleAccount(
           [candidate.toLowerCase(), user.id],
         );
         if (dupHandle) {
-          return {ok: false as const, status: 409, error: 'That Maple handle is already taken.'};
+          return {ok: false as const, status: 409, error: 'That Maple username is already taken.'};
         }
       }
       nextHandle = candidate;
@@ -2327,12 +2339,13 @@ export async function signInWithMicrosoftIdentityOnly(
   await db.transaction(async (tx) => {
     if (!targetUserId) {
       targetUserId = generateUserId();
+      const shortId = generateMapleShortId();
       const seed = params.microsoftLabel.split('@')[0] || 'MaplePlayer';
       const handle = await generateUniqueHandleFromSeed(tx, seed);
       await tx.execute(
-        `INSERT INTO maple_users (id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, shards_balance, pending_shards_balance, created_at, updated_at)
-         VALUES ($1, $2, $3, NULL, NULL, 0, 0, 0, 0, $4, $5)`,
-        [targetUserId, handle, handle.toLowerCase(), nowIso, nowIso],
+        `INSERT INTO maple_users (id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, shards_balance, pending_shards_balance, created_at, updated_at)
+         VALUES ($1, $6, $2, $3, NULL, NULL, 0, 0, 0, 0, $4, $5)`,
+        [targetUserId, handle, handle.toLowerCase(), nowIso, nowIso, shortId],
       );
     }
 

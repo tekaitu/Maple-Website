@@ -724,8 +724,8 @@ html.dark .maple-snowflake {
 }
 
 /* High-resolution sculpted multi-layer snow drifts resting flush along the top widget edge
-   (0px inside the card). Back mound + main pillow + specular crest + subtle ice sparkle glints
-   with soft contact grounding shadow and natural per-card offset variation. */
+   (0px inside the card). Matched in softness, crisp specular highlights, and luminous ice rim
+   to DashboardSnowLayer's Retina canvas crystals with zero horizontal stretching. */
 .maple-widget-snow-cap {
   position: relative;
 }
@@ -734,35 +734,27 @@ html.dark .maple-snowflake {
   content: '';
   position: absolute;
   bottom: calc(100% - 2px);
-  left: 14px;
-  right: 14px;
-  height: 16px;
+  left: 10px;
+  right: 10px;
+  height: 18px;
   pointer-events: none;
   z-index: 25;
-  background-repeat: repeat-x;
-  background-size: 360px 16px;
-  background-position: 0px bottom;
-  filter: drop-shadow(0 2px 3px rgba(15, 23, 42, 0.14));
-  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 38px, black calc(100% - 38px), transparent 100%);
-  mask-image: linear-gradient(to right, transparent 0%, black 38px, black calc(100% - 38px), transparent 100%);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 16' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='sLb' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23edf5ff'/%3E%3Cstop offset='100%25' stop-color='%23c4d6ea'/%3E%3C/linearGradient%3E%3ClinearGradient id='sLf' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ffffff'/%3E%3Cstop offset='60%25' stop-color='%23f7fbff'/%3E%3Cstop offset='100%25' stop-color='%23dae6f4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 16 L0 13.8 C24 13.8 40 7.8 68 8.0 C96 8.2 114 13.2 146 12.6 C178 12.0 198 4.4 228 4.6 C258 4.8 278 11.4 304 12.2 C328 12.9 342 13.8 360 13.8 L360 16 Z' fill='url(%23sLb)' fill-opacity='0.9'/%3E%3Cpath d='M0 16 L0 14.2 C20 14.2 32 10.6 54 10.6 C76 10.6 90 14.0 112 13.6 C134 13.2 148 5.4 176 5.2 C204 5.0 220 12.8 248 13.4 C274 13.9 292 7.8 318 8.0 C338 8.2 346 14.2 360 14.2 L360 16 Z' fill='url(%23sLf)'/%3E%3Cpath d='M0 14.2 C20 14.2 32 10.6 54 10.6 C76 10.6 90 14.0 112 13.6 C134 13.2 148 5.4 176 5.2 C204 5.0 220 12.8 248 13.4 C274 13.9 292 7.8 318 8.0 C338 8.2 346 14.2 360 14.2' fill='none' stroke='%238aa4c2' stroke-width='0.55' stroke-opacity='0.48'/%3E%3Cpath d='M150 7.6 C158 5.8 167 5.3 176 5.3 C186 5.3 195 6.0 203 7.8 C193 6.8 185 6.3 176 6.3 C166 6.3 158 6.8 150 7.6 Z' fill='%23ffffff'/%3E%3Cpath d='M298 9.6 C305 8.4 311 8.1 318 8.1 C325 8.1 331 8.5 337 9.7 C330 8.9 324 8.7 318 8.7 C311 8.7 305 9.0 298 9.6 Z' fill='%23ffffff' fill-opacity='0.94'/%3E%3Ccircle cx='174' cy='6.4' r='0.9' fill='%23ffffff'/%3E%3Ccircle cx='316' cy='8.9' r='0.8' fill='%23ffffff'/%3E%3Ccircle cx='228' cy='5.8' r='0.75' fill='%23ffffff'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  background-position: center bottom;
+  filter: drop-shadow(0 2px 4px rgba(130, 160, 200, 0.22));
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 10%, black 90%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, black 10%, black 90%, transparent 100%);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 24' preserveAspectRatio='xMidYMax slice'%3E%3Cdefs%3E%3ClinearGradient id='sLb' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23f5f9ff' stop-opacity='0.94'/%3E%3Cstop offset='100%25' stop-color='%23d4e3f4' stop-opacity='0.88'/%3E%3C/linearGradient%3E%3ClinearGradient id='sLf' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ffffff'/%3E%3Cstop offset='56%25' stop-color='%23f8fbff'/%3E%3Cstop offset='100%25' stop-color='%23e2edf9'/%3E%3C/linearGradient%3E%3CradialGradient id='g1' cx='50%25' cy='40%25' r='50%25'%3E%3Cstop offset='0%25' stop-color='%23ffffff' stop-opacity='0.95'/%3E%3Cstop offset='100%25' stop-color='%23ffffff' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cpath d='M0 24 L0 21 C44 21 72 11 124 11.5 C176 12 204 20 256 19 C308 18 340 6 392 6.5 C444 7 476 17 526 18.5 C572 19.5 604 21 640 21 L640 24 Z' fill='url(%23sLb)'/%3E%3Cpath d='M0 24 L0 21.6 C34 21.6 58 15 96 15 C134 15 156 21 198 20.2 C238 19.4 264 7.5 316 7.4 C368 7.3 398 18.5 446 19.6 C492 20.6 520 11 564 11.4 C600 11.8 616 21.6 640 21.6 L640 24 Z' fill='url(%23sLf)'/%3E%3Cellipse cx='316' cy='10.2' rx='46' ry='3.2' fill='url(%23g1)'/%3E%3Cellipse cx='564' cy='13.6' rx='32' ry='2.5' fill='url(%23g1)'/%3E%3Cellipse cx='96' cy='16.8' rx='26' ry='2' fill='url(%23g1)'/%3E%3Ccircle cx='312' cy='9.8' r='1.1' fill='%23ffffff'/%3E%3Ccircle cx='392' cy='8.8' r='1' fill='%23ffffff'/%3E%3Ccircle cx='560' cy='13.1' r='0.95' fill='%23ffffff'/%3E%3C/svg%3E");
 }
 
 :is(html.dark, .dark) .maple-widget-snow-cap::before {
-  filter: drop-shadow(0 1px 5px rgba(148, 197, 255, 0.24)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 16' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='sDb' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23d4e8ff' stop-opacity='0.85'/%3E%3Cstop offset='100%25' stop-color='%235b79a0' stop-opacity='0.6'/%3E%3C/linearGradient%3E%3ClinearGradient id='sDf' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ffffff' stop-opacity='0.98'/%3E%3Cstop offset='48%25' stop-color='%23e2eeff' stop-opacity='0.95'/%3E%3Cstop offset='84%25' stop-color='%23a6c2e6' stop-opacity='0.86'/%3E%3Cstop offset='100%25' stop-color='%236c8db5' stop-opacity='0.72'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 16 L0 13.8 C24 13.8 40 7.8 68 8.0 C96 8.2 114 13.2 146 12.6 C178 12.0 198 4.4 228 4.6 C258 4.8 278 11.4 304 12.2 C328 12.9 342 13.8 360 13.8 L360 16 Z' fill='url(%23sDb)'/%3E%3Cpath d='M0 16 L0 14.2 C20 14.2 32 10.6 54 10.6 C76 10.6 90 14.0 112 13.6 C134 13.2 148 5.4 176 5.2 C204 5.0 220 12.8 248 13.4 C274 13.9 292 7.8 318 8.0 C338 8.2 346 14.2 360 14.2 L360 16 Z' fill='url(%23sDf)'/%3E%3Cpath d='M0 14.2 C20 14.2 32 10.6 54 10.6 C76 10.6 90 14.0 112 13.6 C134 13.2 148 5.4 176 5.2 C204 5.0 220 12.8 248 13.4 C274 13.9 292 7.8 318 8.0 C338 8.2 346 14.2 360 14.2' fill='none' stroke='%23edf5ff' stroke-width='0.6' stroke-opacity='0.6'/%3E%3Cpath d='M150 7.6 C158 5.8 167 5.3 176 5.3 C186 5.3 195 6.0 203 7.8 C193 6.8 185 6.3 176 6.3 C166 6.3 158 6.8 150 7.6 Z' fill='%23ffffff' fill-opacity='0.96'/%3E%3Cpath d='M298 9.6 C305 8.4 311 8.1 318 8.1 C325 8.1 331 8.5 337 9.7 C330 8.9 324 8.7 318 8.7 C311 8.7 305 9.0 298 9.6 Z' fill='%23ffffff' fill-opacity='0.92'/%3E%3Ccircle cx='174' cy='6.4' r='1.0' fill='%23ffffff'/%3E%3Ccircle cx='316' cy='8.9' r='0.9' fill='%23ffffff'/%3E%3Ccircle cx='228' cy='5.8' r='0.85' fill='%23e8f4ff'/%3E%3Ccircle cx='68' cy='9.2' r='0.75' fill='%23ffffff' fill-opacity='0.9'/%3E%3C/svg%3E");
+  filter: drop-shadow(0 0 6px rgba(190, 224, 255, 0.28)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.48));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 24' preserveAspectRatio='xMidYMax slice'%3E%3Cdefs%3E%3ClinearGradient id='sDb' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23e8f3ff' stop-opacity='0.88'/%3E%3Cstop offset='100%25' stop-color='%237e9ec4' stop-opacity='0.58'/%3E%3C/linearGradient%3E%3ClinearGradient id='sDf' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ffffff' stop-opacity='0.98'/%3E%3Cstop offset='50%25' stop-color='%23e9f3ff' stop-opacity='0.94'/%3E%3Cstop offset='100%25' stop-color='%239cb9dc' stop-opacity='0.78'/%3E%3C/linearGradient%3E%3CradialGradient id='gD1' cx='50%25' cy='40%25' r='50%25'%3E%3Cstop offset='0%25' stop-color='%23ffffff' stop-opacity='0.98'/%3E%3Cstop offset='100%25' stop-color='%23d8ecff' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cpath d='M0 24 L0 21 C44 21 72 11 124 11.5 C176 12 204 20 256 19 C308 18 340 6 392 6.5 C444 7 476 17 526 18.5 C572 19.5 604 21 640 21 L640 24 Z' fill='url(%23sDb)'/%3E%3Cpath d='M0 24 L0 21.6 C34 21.6 58 15 96 15 C134 15 156 21 198 20.2 C238 19.4 264 7.5 316 7.4 C368 7.3 398 18.5 446 19.6 C492 20.6 520 11 564 11.4 C600 11.8 616 21.6 640 21.6 L640 24 Z' fill='url(%23sDf)'/%3E%3Cellipse cx='316' cy='10.2' rx='46' ry='3.2' fill='url(%23gD1)'/%3E%3Cellipse cx='564' cy='13.6' rx='32' ry='2.5' fill='url(%23gD1)'/%3E%3Cellipse cx='96' cy='16.8' rx='26' ry='2' fill='url(%23gD1)'/%3E%3Ccircle cx='312' cy='9.8' r='1.15' fill='%23ffffff'/%3E%3Ccircle cx='392' cy='8.8' r='1.05' fill='%23edf5ff'/%3E%3Ccircle cx='560' cy='13.1' r='1' fill='%23ffffff'/%3E%3C/svg%3E");
 }
 
 .maple-widget-snow-cap:nth-child(2n)::before {
-  background-position-x: -112px;
-}
-
-.maple-widget-snow-cap:nth-child(3n)::before {
-  background-position-x: -228px;
-}
-
-.maple-widget-snow-cap:nth-child(5n)::before {
-  background-position-x: -168px;
+  transform: scaleX(-1);
 }
 
 /* Subtle diagonal sheen drift & ambient icon animations */

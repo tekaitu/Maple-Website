@@ -161,6 +161,176 @@ export async function isFeatureEnabled(db: MapleDatabase, key: string): Promise<
   return found ? found.isEnabled : false;
 }
 
+/**
+ * Checks an ecosystem operational toggle (defaults to enabled if row is missing so
+ * existing functionality never breaks during partial migrations).
+ */
+export async function isEcosystemFeatureEnabled(
+  db: MapleDatabase,
+  key: string,
+): Promise<boolean> {
+  const cleanKey = key.trim();
+  if (!cleanKey) return true;
+  const all = await listFeatureFlags(db);
+  const found = all.find((f) => f.key === cleanKey);
+  return found ? found.isEnabled : true;
+}
+
+export interface DailyRewardBlacklistEntryDto {
+  userId: string;
+  mapleId: string | null;
+  username: string;
+  email: string | null;
+  minecraftUsername: string | null;
+  reason: string;
+  createdByHandle: string | null;
+  createdAtIso: string;
+}
+
+interface DailyRewardBlacklistRow extends Record<string, unknown> {
+  user_id: string;
+  maple_short_id: string | null;
+  handle: string | null;
+  primary_email: string | null;
+  minecraft_username: string | null;
+  reason: string | null;
+  created_by_handle: string | null;
+  created_at: string;
+}
+
+export async function isUserBlacklistedFromDailyRewards(
+  db: MapleDatabase,
+  userId: string,
+): Promise<{blacklisted: true; reason: string} | {blacklisted: false}> {
+  if (!userId) return {blacklisted: false};
+  const row = await db.queryOne<{user_id: string; reason: string | null}>(
+    `SELECT user_id, reason FROM daily_reward_blacklist WHERE user_id = $1 LIMIT 1`,
+    [userId],
+  );
+  if (!row) return {blacklisted: false};
+  return {blacklisted: true, reason: (row.reason ?? '').trim()};
+}
+
+export async function listDailyRewardBlacklist(
+  db: MapleDatabase,
+): Promise<DailyRewardBlacklistEntryDto[]> {
+  const rows = await db.queryAll<DailyRewardBlacklistRow>(
+    `SELECT b.user_id,
+            u.maple_short_id,
+            u.handle,
+            u.primary_email,
+            mc.current_username AS minecraft_username,
+            b.reason,
+            b.created_by_handle,
+            b.created_at
+     FROM daily_reward_blacklist b
+     LEFT JOIN maple_users u ON u.id = b.user_id
+     LEFT JOIN linked_minecraft_identities mc ON mc.user_id = b.user_id
+     ORDER BY b.created_at DESC`,
+  );
+  return rows.map((row) => ({
+    userId: row.user_id,
+    mapleId: row.maple_short_id ?? null,
+    username: row.handle ?? row.user_id,
+    email: row.primary_email ?? null,
+    minecraftUsername: row.minecraft_username ?? null,
+    reason: (row.reason ?? '').trim(),
+    createdByHandle: row.created_by_handle ?? null,
+    createdAtIso: row.created_at,
+  }));
+}
+
+export async function blacklistUserFromDailyRewards(
+  db: MapleDatabase,
+  actor: {userId: string; handle: string},
+  input: {query: string; reason?: string},
+): Promise<
+  | {ok: true; entry: DailyRewardBlacklistEntryDto}
+  | {ok: false; status: number; error: string}
+> {
+  const rawQuery = input.query.trim();
+  if (rawQuery.length < 2 || rawQuery.length > 120) {
+    return {ok: false, status: 400, error: 'Enter a valid Maple ID, username, email, or Minecraft name.'};
+  }
+  const normalizedShortId = rawQuery.toUpperCase().replace(/\s+/g, '');
+  const withDashShortId =
+    !normalizedShortId.includes('-') && normalizedShortId.startsWith('M') && normalizedShortId.length === 7
+      ? `M-${normalizedShortId.slice(1)}`
+      : normalizedShortId.length === 6 && /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/.test(normalizedShortId)
+        ? `M-${normalizedShortId}`
+        : normalizedShortId;
+  const lower = rawQuery.toLowerCase();
+
+  const target = await db.queryOne<{
+    id: string;
+    maple_short_id: string | null;
+    handle: string;
+    primary_email: string | null;
+    minecraft_username: string | null;
+  }>(
+    `SELECT u.id, u.maple_short_id, u.handle, u.primary_email, mc.current_username AS minecraft_username
+     FROM maple_users u
+     LEFT JOIN linked_minecraft_identities mc ON mc.user_id = u.id
+     WHERE u.id = $1
+        OR UPPER(COALESCE(u.maple_short_id, '')) = $2
+        OR u.handle_lower = $3
+        OR LOWER(COALESCE(u.primary_email_lower, '')) = $3
+        OR LOWER(COALESCE(mc.current_username, '')) = $3
+     LIMIT 1`,
+    [rawQuery, withDashShortId, lower],
+  );
+
+  if (!target) {
+    return {ok: false, status: 404, error: `No Maple account matched "${rawQuery}".`};
+  }
+
+  const reason = (input.reason ?? '').trim().slice(0, 240);
+  const nowIso = new Date().toISOString();
+  await db.execute(
+    `INSERT INTO daily_reward_blacklist (user_id, reason, created_by_user_id, created_by_handle, created_at)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (user_id) DO UPDATE SET
+       reason = EXCLUDED.reason,
+       created_by_user_id = EXCLUDED.created_by_user_id,
+       created_by_handle = EXCLUDED.created_by_handle,
+       created_at = EXCLUDED.created_at`,
+    [target.id, reason, actor.userId, actor.handle, nowIso],
+  );
+
+  return {
+    ok: true,
+    entry: {
+      userId: target.id,
+      mapleId: target.maple_short_id ?? null,
+      username: target.handle,
+      email: target.primary_email ?? null,
+      minecraftUsername: target.minecraft_username ?? null,
+      reason,
+      createdByHandle: actor.handle,
+      createdAtIso: nowIso,
+    },
+  };
+}
+
+export async function unblacklistUserFromDailyRewards(
+  db: MapleDatabase,
+  userId: string,
+): Promise<{ok: true} | {ok: false; status: number; error: string}> {
+  const cleanId = userId.trim();
+  if (!cleanId) {
+    return {ok: false, status: 400, error: 'User ID is required.'};
+  }
+  const existing = await db.queryOne<{user_id: string}>(
+    `SELECT user_id FROM daily_reward_blacklist WHERE user_id = $1 LIMIT 1`,
+    [cleanId],
+  );
+  if (!existing) {
+    return {ok: false, status: 404, error: 'Player is not on the daily rewards blacklist.'};
+  }
+  await db.execute(`DELETE FROM daily_reward_blacklist WHERE user_id = $1`, [cleanId]);
+  return {ok: true};
+}
+
 export async function createFeatureFlag(
   db: MapleDatabase,
   actor: {userId: string; handle: string},

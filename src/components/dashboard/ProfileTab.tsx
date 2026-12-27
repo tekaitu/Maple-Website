@@ -131,7 +131,7 @@ export function ProfileTab({
               <button
                 type="button"
                 onClick={() => navigate('account', 'minecraft')}
-                className="flex flex-col justify-between rounded-xl border border-slate-900/[0.08] bg-slate-50 p-4 text-left transition-colors hover:border-[#E25303]/45 dark:border-white/[0.08] dark:bg-[#141416] dark:hover:border-[#E47735]/45"
+                className="flex flex-col justify-between rounded-xl border border-slate-900/[0.08] bg-slate-50 p-4 text-left transition-colors hover:border-slate-900/20 dark:border-white/[0.08] dark:bg-[#141416] dark:hover:border-white/22"
               >
                 <span className="text-[11px] font-semibold text-slate-500 dark:text-[#A5A09B]">
                   Minecraft
@@ -148,7 +148,7 @@ export function ProfileTab({
               <button
                 type="button"
                 onClick={() => navigate('account', 'discord')}
-                className="flex flex-col justify-between rounded-xl border border-slate-900/[0.08] bg-slate-50 p-4 text-left transition-colors hover:border-[#E25303]/45 dark:border-white/[0.08] dark:bg-[#141416] dark:hover:border-[#E47735]/45"
+                className="flex flex-col justify-between rounded-xl border border-slate-900/[0.08] bg-slate-50 p-4 text-left transition-colors hover:border-slate-900/20 dark:border-white/[0.08] dark:bg-[#141416] dark:hover:border-white/22"
               >
                 <span className="text-[11px] font-semibold text-slate-500 dark:text-[#A5A09B]">
                   Discord
@@ -165,7 +165,7 @@ export function ProfileTab({
               <button
                 type="button"
                 onClick={() => setSocialModalOpen(true)}
-                className="flex flex-col justify-between rounded-xl border border-slate-900/[0.08] bg-slate-50 p-4 text-left transition-colors hover:border-[#E25303]/45 dark:border-white/[0.08] dark:bg-[#141416] dark:hover:border-[#E47735]/45"
+                className="flex flex-col justify-between rounded-xl border border-slate-900/[0.08] bg-slate-50 p-4 text-left transition-colors hover:border-slate-900/20 dark:border-white/[0.08] dark:bg-[#141416] dark:hover:border-white/22"
               >
                 <span className="text-[11px] font-semibold text-slate-500 dark:text-[#A5A09B]">
                   Social Links
@@ -186,7 +186,7 @@ export function ProfileTab({
               <button
                 type="button"
                 onClick={() => setBadgesModalOpen(true)}
-                className="flex flex-col justify-between rounded-xl border border-slate-900/[0.08] bg-slate-50 p-4 text-left transition-colors hover:border-[#E25303]/45 dark:border-white/[0.08] dark:bg-[#141416] dark:hover:border-[#E47735]/45"
+                className="flex flex-col justify-between rounded-xl border border-slate-900/[0.08] bg-slate-50 p-4 text-left transition-colors hover:border-slate-900/20 dark:border-white/[0.08] dark:bg-[#141416] dark:hover:border-white/22"
               >
                 <span className="text-[11px] font-semibold text-slate-500 dark:text-[#A5A09B]">
                   Badges

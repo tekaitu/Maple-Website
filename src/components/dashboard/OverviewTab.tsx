@@ -417,7 +417,7 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
             <button
               type="button"
               onClick={() => onNavigateDashboardTab('shards')}
-              className={`${CARD_BASE} flex min-h-[126px] flex-col justify-between p-5 text-left transition-colors hover:border-[#E25303]/45 dark:hover:border-[#E47735]/45`}
+              className={`${CARD_BASE} flex min-h-[126px] flex-col justify-between p-5 text-left transition-colors hover:border-slate-900/20 dark:hover:border-white/22`}
             >
               <div className="flex w-full items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-600 dark:text-[#A5A09B]">
@@ -433,7 +433,7 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
             <button
               type="button"
               onClick={() => onNavigateDashboardTab('friends')}
-              className={`${CARD_BASE} flex min-h-[126px] flex-col justify-between p-5 text-left transition-colors hover:border-[#E25303]/45 dark:hover:border-[#E47735]/45`}
+              className={`${CARD_BASE} flex min-h-[126px] flex-col justify-between p-5 text-left transition-colors hover:border-slate-900/20 dark:hover:border-white/22`}
             >
               <div className="flex w-full items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-600 dark:text-[#A5A09B]">
@@ -609,7 +609,7 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
                   key={f.friendshipId}
                   type="button"
                   onClick={() => onNavigateDashboardTab('friends')}
-                  className="flex items-center gap-2.5 rounded-xl border border-slate-900/[0.06] bg-slate-50 p-2 text-left transition-colors hover:border-[#E25303]/35 dark:border-white/[0.08] dark:bg-[#141416] dark:hover:border-[#E47735]/40"
+                  className="flex items-center gap-2.5 rounded-xl border border-slate-900/[0.06] bg-slate-50 p-2 text-left transition-colors hover:border-slate-900/20 dark:border-white/[0.08] dark:bg-[#141416] dark:hover:border-white/22"
                 >
                   <img
                     src={getPlayerAvatarUrl(f.player)}
