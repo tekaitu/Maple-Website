@@ -1623,7 +1623,7 @@ export function SupportAdminPanel({
                 />
               </div>
               <div className="flex items-end gap-2 md:col-span-3">
-                <label className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-900/15 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#D2CCC6]">
+                <label className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-900/15 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#232329] dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#D2CCC6]">
                   {iconUploadPreview && (
                     <img
                       src={iconUploadPreview}
@@ -1679,7 +1679,7 @@ export function SupportAdminPanel({
                     <button
                       type="button"
                       onClick={() => void handleToggleAgentIcon(ic)}
-                      className="rounded border border-slate-900/12 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-white dark:border-[#302A27] dark:text-[#D2CCC6]"
+                      className="rounded border border-slate-900/12 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-white dark:hover:bg-white/[0.08] dark:border-[#302A27] dark:text-[#D2CCC6]"
                     >
                       {ic.isActive ? 'Disable' : 'Enable'}
                     </button>

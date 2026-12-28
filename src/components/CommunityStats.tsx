@@ -132,7 +132,7 @@ export function CommunityStats() {
                 type="button"
                 onClick={() => void loadStats(true)}
                 disabled={status === 'loading'}
-                className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-lg border border-slate-900/12 bg-white/90 px-3.5 py-2 text-xs font-semibold text-slate-700 transition-all duration-150 hover:bg-white hover:text-[#E25303] active:translate-y-px disabled:cursor-wait disabled:opacity-60 dark:border-amber-400/25 dark:bg-[#2E1306]/90 dark:text-[#FFD7BE] dark:hover:border-amber-400/45 dark:hover:text-white"
+                className="inline-flex whitespace-nowrap shrink-0 items-center gap-2 rounded-lg border border-slate-900/12 bg-white/90 px-3.5 py-2 text-xs font-semibold text-slate-700 transition-all duration-150 hover:bg-white dark:hover:bg-[#3B1909] hover:text-[#E25303] active:translate-y-px disabled:cursor-wait disabled:opacity-60 dark:border-amber-400/25 dark:bg-[#2E1306]/90 dark:text-[#FFD7BE] dark:hover:border-amber-400/45 dark:hover:text-white"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${status === 'loading' ? 'animate-spin' : ''}`}

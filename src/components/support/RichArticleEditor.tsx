@@ -532,7 +532,7 @@ export function RichArticleEditor({
             type="button"
             disabled={uploadingImage}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-900/15 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6]"
+            className="inline-flex items-center gap-1 rounded-md border border-slate-900/15 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#2A2A31] disabled:opacity-60 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6]"
           >
             <Upload className="h-3 w-3" />
             <span>{uploadingImage ? 'Uploading…' : 'Upload File'}</span>

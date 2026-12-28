@@ -51,7 +51,7 @@ export function BackendActionModal() {
             type="button"
             onClick={closeBackendNotice}
             aria-label="Close server notice"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-slate-100 text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6] dark:hover:text-white"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-900/10 bg-slate-100 text-slate-500 transition-colors hover:bg-slate-200 dark:hover:bg-[#2A2A31] hover:text-slate-900 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6] dark:hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>

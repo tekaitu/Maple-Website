@@ -337,7 +337,7 @@ export function StaffCosmeticGrantsPanel({
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               mode === tab.id
                 ? 'bg-[#E25303] text-white'
-                : 'border border-slate-900/10 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:bg-[#111114] dark:text-[#C7C2BC]'
+                : 'border border-slate-900/10 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:hover:bg-[#1F1F25] dark:border-white/10 dark:bg-[#111114] dark:text-[#C7C2BC]'
             }`}
           >
             {tab.label}

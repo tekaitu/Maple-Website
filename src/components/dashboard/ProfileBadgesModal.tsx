@@ -117,7 +117,7 @@ export function ProfileBadgesModal({open, onClose, onError}: ProfileBadgesModalP
                     type="button"
                     disabled={busyId !== null}
                     onClick={() => void handleUnequip()}
-                    className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
+                    className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:hover:bg-[#2A2A31] disabled:opacity-50 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
                   >
                     {busyId === '__unequip__' ? 'Removing...' : 'Unequip Active Badge'}
                   </button>

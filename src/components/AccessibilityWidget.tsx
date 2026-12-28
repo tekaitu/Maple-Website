@@ -164,7 +164,7 @@ export function AccessibilityWidget() {
               type="button"
               onClick={() => closePanel(true)}
               aria-label="Close accessibility settings"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-900/10 bg-white text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6] dark:hover:text-white"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-900/10 bg-white text-slate-700 transition-colors hover:bg-slate-100 dark:hover:bg-[#2A2A31] hover:text-slate-950 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6] dark:hover:text-white"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -190,7 +190,7 @@ export function AccessibilityWidget() {
                   onClick={() => handleScaleChange(settings.textScale - 10)}
                   disabled={settings.textScale <= 80}
                   aria-label="Decrease text size"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/12 bg-white text-slate-800 hover:bg-slate-100 disabled:opacity-40 dark:border-white/15 dark:bg-[#202024] dark:text-white"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/12 bg-white text-slate-800 hover:bg-slate-100 dark:hover:bg-[#2A2A31] disabled:opacity-40 dark:border-white/15 dark:bg-[#202024] dark:text-white"
                 >
                   <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -213,7 +213,7 @@ export function AccessibilityWidget() {
                   onClick={() => handleScaleChange(settings.textScale + 10)}
                   disabled={settings.textScale >= 200}
                   aria-label="Increase text size"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/12 bg-white text-slate-800 hover:bg-slate-100 disabled:opacity-40 dark:border-white/15 dark:bg-[#202024] dark:text-white"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-900/12 bg-white text-slate-800 hover:bg-slate-100 dark:hover:bg-[#2A2A31] disabled:opacity-40 dark:border-white/15 dark:bg-[#202024] dark:text-white"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>

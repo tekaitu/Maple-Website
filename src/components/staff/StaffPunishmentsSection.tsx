@@ -728,7 +728,7 @@ export function StaffPunishmentsSection({
           <button
             type="button"
             onClick={() => void loadPunishments()}
-            className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+            className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#3D1603] dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
           >
             Filter
           </button>
@@ -741,7 +741,7 @@ export function StaffPunishmentsSection({
             className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
               showBlacklistView
                 ? 'border-[#E25303] bg-[#FFF3EC] text-[#E25303] dark:border-[#FFB58A] dark:bg-[#3E1603] dark:text-[#FFB58A]'
-                : 'border-slate-900/12 bg-white text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-[#F4D9CA]'
+                : 'border-slate-900/12 bg-white text-slate-700 hover:bg-slate-50 dark:hover:bg-[#3D1603] dark:border-white/15 dark:bg-[#2E1001] dark:text-[#F4D9CA]'
             }`}
           >
             <Ban className="h-3.5 w-3.5" aria-hidden="true" />
@@ -752,7 +752,7 @@ export function StaffPunishmentsSection({
             <button
               type="button"
               onClick={() => setShowReasonsManager((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-[#F4D9CA]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#3D1603] dark:border-white/15 dark:bg-[#2E1001] dark:text-[#F4D9CA]"
             >
               <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Escalation Rules ({reasonsList.length})</span>
@@ -1551,7 +1551,7 @@ export function StaffPunishmentsSection({
                 type="button"
                 disabled={busy}
                 onClick={() => setShowConfirmModal(false)}
-                className="rounded-xl border border-slate-900/12 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+                className="rounded-xl border border-slate-900/12 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#3D1603] dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
               >
                 Cancel
               </button>

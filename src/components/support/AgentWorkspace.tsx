@@ -562,7 +562,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
           <button
             type="button"
             onClick={() => navigateSupport()}
-            className="rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6]"
+            className="rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#2A2A31] dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6]"
           >
             Help Center
           </button>
@@ -1349,7 +1349,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                               type="button"
                               disabled={sendingReply || !composerBody.trim()}
                               onClick={() => void handleSubmitAgentMessage('open')}
-                              className="rounded-xl border border-slate-900/15 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#F5F3F1]"
+                              className="rounded-xl border border-slate-900/15 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:hover:bg-[#2A2A31] disabled:opacity-50 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#F5F3F1]"
                             >
                               as Open
                             </button>

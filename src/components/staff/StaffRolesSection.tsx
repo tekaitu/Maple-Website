@@ -299,7 +299,7 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
             <button
               type="button"
               onClick={() => void searchPlayers(searchQuery)}
-              className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
+              className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#232329] dark:border-white/15 dark:bg-[#19191D] dark:text-white"
             >
               Search
             </button>

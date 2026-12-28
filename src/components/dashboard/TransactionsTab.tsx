@@ -269,7 +269,7 @@ export function TransactionsTab() {
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search description or ref..."
               aria-label="Search transactions"
-              className="h-9 w-full rounded-xl border border-slate-900/[0.1] bg-slate-50 pr-3 pl-9 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/[0.1] dark:bg-[#0E0E12] dark:text-white dark:placeholder:text-zinc-500 dark:focus:border-[#E25303]"
+              className="h-9 w-full rounded-xl border border-slate-900/[0.1] bg-slate-50 pr-3 pl-9 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/[0.1] dark:bg-[#0E0E12] dark:text-white dark:placeholder:text-zinc-500 dark:focus:border-[#E25303]"
             />
           </div>
 

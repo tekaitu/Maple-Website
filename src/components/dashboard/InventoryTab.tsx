@@ -572,7 +572,7 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search cosmetics..."
                 aria-label="Search cosmetics"
-                className="h-9 w-full rounded-xl border border-[#E25303]/14 bg-[#FFF8F4] pr-3 pl-8.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:placeholder:text-[#88827C] dark:focus:border-[#F09A5A]"
+                className="h-9 w-full rounded-xl border border-[#E25303]/14 bg-[#FFF8F4] pr-3 pl-8.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:placeholder:text-[#88827C] dark:focus:border-[#F09A5A]"
               />
             </div>
 
@@ -585,7 +585,7 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as SortKey)}
                 aria-label="Sort cosmetics"
-                className="h-9 rounded-xl border border-[#E25303]/14 bg-[#FFF8F4] pr-3 pl-8 text-xs font-semibold text-slate-700 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#D2CCC6] dark:focus:border-[#F09A5A]"
+                className="h-9 rounded-xl border border-[#E25303]/14 bg-[#FFF8F4] pr-3 pl-8 text-xs font-semibold text-slate-700 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#D2CCC6] dark:focus:border-[#F09A5A]"
               >
                 <option value="equipped">Equipped first</option>
                 <option value="name">Name (A–Z)</option>
@@ -860,7 +860,7 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
                   value={outfitName}
                   onChange={(e) => setOutfitName(e.target.value)}
                   placeholder="e.g. PvP Main, Cozy Ember..."
-                  className="h-11 w-full rounded-xl border border-[#E25303]/16 bg-[#FFF8F4] px-3.5 text-sm font-semibold text-slate-900 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:focus:border-[#F09A5A]"
+                  className="h-11 w-full rounded-xl border border-[#E25303]/16 bg-[#FFF8F4] px-3.5 text-sm font-semibold text-slate-900 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:focus:border-[#F09A5A]"
                 />
               </div>
 
@@ -1005,7 +1005,7 @@ export function InventoryTab({onListingCreated, onInventoryChanged}: InventoryTa
                     value={sellPrice}
                     onChange={(e) => setSellPrice(e.target.value)}
                     placeholder="e.g. 500"
-                    className="h-11 w-full rounded-xl border border-[#E25303]/16 bg-[#FFF8F4] pr-3.5 pl-9 text-sm font-semibold text-slate-900 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:focus:border-[#F09A5A]"
+                    className="h-11 w-full rounded-xl border border-[#E25303]/16 bg-[#FFF8F4] pr-3.5 pl-9 text-sm font-semibold text-slate-900 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:focus:border-[#F09A5A]"
                   />
                 </div>
               </div>

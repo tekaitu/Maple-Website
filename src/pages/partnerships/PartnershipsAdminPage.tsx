@@ -3053,7 +3053,7 @@ export function PartnershipsAdminPage({
                 ]}
               />
               <div className="flex items-center gap-2">
-                <label className="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-slate-900/[0.12] px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-white/[0.12] dark:text-[#C8C2BC]">
+                <label className="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-slate-900/[0.12] px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:hover:bg-white/[0.08] dark:border-white/[0.12] dark:text-[#C8C2BC]">
                   <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                   <span className="truncate">
                     {docDraft.file ? docDraft.file.name : 'Choose File'}

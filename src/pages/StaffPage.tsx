@@ -1430,7 +1430,7 @@ export function StaffPage() {
               <button
                 type="button"
                 onClick={() => window.location.assign(getSupportAbsoluteUrl('/admin'))}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-[#D2CCC6]"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#232329] dark:border-white/15 dark:bg-[#19191D] dark:text-[#D2CCC6]"
               >
                 <Settings2 className="h-3.5 w-3.5" />
                 <span>Support Admin</span>
@@ -1439,7 +1439,7 @@ export function StaffPage() {
             <button
               type="button"
               onClick={() => void loadAllStaffData()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-[#D2CCC6]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#232329] dark:border-white/15 dark:bg-[#19191D] dark:text-[#D2CCC6]"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               <span>Refresh Data</span>
@@ -1591,7 +1591,7 @@ export function StaffPage() {
                     <button
                       type="button"
                       onClick={() => void loadPayments()}
-                      className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
+                      className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#232329] dark:border-white/15 dark:bg-[#19191D] dark:text-white"
                     >
                       Filter
                     </button>
@@ -1976,7 +1976,7 @@ export function StaffPage() {
                                 className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold uppercase transition-colors ${
                                   selectedPayment.status === st
                                     ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
-                                    : 'border border-slate-900/12 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]'
+                                    : 'border border-slate-900/12 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:hover:bg-[#2A2A31] dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]'
                                 }`}
                               >
                                 {st}
@@ -2010,7 +2010,7 @@ export function StaffPage() {
                   <button
                     type="button"
                     onClick={() => void loadWebhookEvents()}
-                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
+                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#232329] dark:border-white/15 dark:bg-[#19191D] dark:text-white"
                   >
                     Filter Webhooks
                   </button>
@@ -2095,7 +2095,7 @@ export function StaffPage() {
                   <button
                     type="button"
                     onClick={() => void loadFinancialLogs()}
-                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
+                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#232329] dark:border-white/15 dark:bg-[#19191D] dark:text-white"
                   >
                     Filter Financial Logs
                   </button>
@@ -2191,7 +2191,7 @@ export function StaffPage() {
                   <button
                     type="button"
                     onClick={() => void loadPlayers()}
-                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
+                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#232329] dark:border-white/15 dark:bg-[#19191D] dark:text-white"
                   >
                     Filter
                   </button>
@@ -2708,7 +2708,7 @@ export function StaffPage() {
                   <button
                     type="button"
                     onClick={() => void loadPunishments()}
-                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
+                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#232329] dark:border-white/15 dark:bg-[#19191D] dark:text-white"
                   >
                     Filter
                   </button>
@@ -3122,7 +3122,7 @@ export function StaffPage() {
                             <button
                               type="submit"
                               disabled={busy}
-                              className="rounded-lg border border-slate-900/15 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-900 hover:bg-slate-100 disabled:opacity-50 dark:border-white/15 dark:bg-[#202024] dark:text-white"
+                              className="rounded-lg border border-slate-900/15 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-900 hover:bg-slate-100 dark:hover:bg-[#2A2A31] disabled:opacity-50 dark:border-white/15 dark:bg-[#202024] dark:text-white"
                             >
                               Save Evidence
                             </button>
@@ -3213,7 +3213,7 @@ export function StaffPage() {
                       <button
                         type="button"
                         onClick={() => window.location.assign(getSupportAbsoluteUrl('/admin'))}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#2A2A31] dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
                       >
                         <Settings2 className="h-3.5 w-3.5" />
                         <span>Open Support Admin</span>
@@ -3253,7 +3253,7 @@ export function StaffPage() {
                   <button
                     type="button"
                     onClick={() => void loadTickets()}
-                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
+                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#232329] dark:border-white/15 dark:bg-[#19191D] dark:text-white"
                   >
                     Filter
                   </button>
@@ -3430,7 +3430,7 @@ export function StaffPage() {
                   <button
                     type="button"
                     onClick={() => void loadAuditLogs()}
-                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
+                    className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#232329] dark:border-white/15 dark:bg-[#19191D] dark:text-white"
                   >
                     Filter Audit Logs
                   </button>
@@ -3758,7 +3758,7 @@ export function StaffPage() {
                     setClearModalOpen(false);
                     clearTriggerRef.current?.focus();
                   }}
-                  className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
+                  className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#2A2A31] dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
                 >
                   Cancel
                 </button>
@@ -3877,7 +3877,7 @@ export function StaffPage() {
                     setDeleteModalOpen(false);
                     deleteTriggerRef.current?.focus();
                   }}
-                  className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
+                  className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#2A2A31] dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
                 >
                   Cancel
                 </button>
@@ -3982,7 +3982,7 @@ export function StaffPage() {
                         className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
                           active
                             ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
-                            : 'border-slate-900/12 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-white/12 dark:bg-[#141416] dark:text-[#D2CCC6]'
+                            : 'border-slate-900/12 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:hover:bg-[#1F1F25] dark:border-white/12 dark:bg-[#141416] dark:text-[#D2CCC6]'
                         }`}
                       >
                         {PUNISHMENT_PLATFORM_LABELS[plat]}
@@ -4056,7 +4056,7 @@ export function StaffPage() {
                     <button
                       type="button"
                       onClick={() => setPunishSelectedCandidate(null)}
-                      className="rounded px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-white dark:text-[#D2CCC6]"
+                      className="rounded px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-white dark:hover:bg-white/[0.08] dark:text-[#D2CCC6]"
                     >
                       Clear
                     </button>
@@ -4151,7 +4151,7 @@ export function StaffPage() {
                     <button
                       type="button"
                       onClick={() => openReasonManagerModal(punishPlatform)}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-900/15 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 dark:border-white/15 dark:bg-[#202024] dark:text-white"
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-900/15 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 dark:hover:bg-[#2A2A31] dark:border-white/15 dark:bg-[#202024] dark:text-white"
                     >
                       <Settings2 className="h-3 w-3" />
                       <span>Edit Reasons (Admin)</span>
@@ -4193,7 +4193,7 @@ export function StaffPage() {
                             className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                               active
                                 ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
-                                : 'border-slate-900/12 bg-white text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-[#D2CCC6]'
+                                : 'border-slate-900/12 bg-white text-slate-700 hover:bg-slate-100 dark:hover:bg-[#1F1F25] dark:border-white/15 dark:bg-[#0D0D0F] dark:text-[#D2CCC6]'
                             }`}
                           >
                             {reason.label}
@@ -4383,7 +4383,7 @@ export function StaffPage() {
 
                 {(draftEvType === 'image' || draftEvType === 'file') && (
                   <div className="flex flex-wrap items-center gap-2">
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-900/15 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 dark:border-white/15 dark:bg-[#202024] dark:text-white">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-900/15 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 dark:hover:bg-[#2A2A31] dark:border-white/15 dark:bg-[#202024] dark:text-white">
                       <ImagePlus className="h-3.5 w-3.5" />
                       <span>{draftEvFileName || `Choose ${draftEvType} upload`}</span>
                       <input
@@ -4423,7 +4423,7 @@ export function StaffPage() {
                 {draftEvType === 'video' && (
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-900/15 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 dark:border-white/15 dark:bg-[#202024] dark:text-white">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-900/15 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 dark:hover:bg-[#2A2A31] dark:border-white/15 dark:bg-[#202024] dark:text-white">
                         <Video className="h-3.5 w-3.5" />
                         <span>{draftEvFileName || 'Upload MP4 / WebM / MOV (max 8 MB)'}</span>
                         <input
@@ -4526,7 +4526,7 @@ export function StaffPage() {
                     type="button"
                     disabled={busy}
                     onClick={() => setNewPunishModalOpen(false)}
-                    className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
+                    className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#2A2A31] dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
                   >
                     Cancel
                   </button>
@@ -4660,7 +4660,7 @@ export function StaffPage() {
                                   r.escalationSteps.map((st) => ({...st})),
                                 );
                               }}
-                              className="rounded border border-slate-900/15 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#202024] dark:text-white"
+                              className="rounded border border-slate-900/15 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100 dark:hover:bg-[#2A2A31] dark:border-white/15 dark:bg-[#202024] dark:text-white"
                             >
                               Edit
                             </button>

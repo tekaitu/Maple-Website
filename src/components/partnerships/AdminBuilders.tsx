@@ -689,7 +689,7 @@ export function FormTemplateEditor({
                             className={`rounded-[8px] border px-3 py-1.5 text-xs font-medium transition-colors ${
                               selected
                                 ? 'border-[#E25303] bg-[#E25303]/[0.08] text-[#B83E00] dark:border-[#E47735] dark:bg-[#C65A24]/[0.18] dark:text-[#F5A870]'
-                                : 'border-slate-900/[0.11] text-slate-600 hover:bg-slate-50 dark:border-white/[0.10] dark:text-[#A5A09B]'
+                                : 'border-slate-900/[0.11] text-slate-600 hover:bg-slate-50 dark:hover:bg-white/[0.08] dark:border-white/[0.10] dark:text-[#A5A09B]'
                             }`}
                           >
                             {sz.label}

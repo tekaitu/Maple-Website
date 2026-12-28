@@ -33,7 +33,7 @@ interface StaffAnnouncementsSectionProps {
 }
 
 const inputClass =
-  'w-full rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition-colors focus:border-[#E25303] focus:bg-white dark:border-white/12 dark:bg-[#141416] dark:text-[#F5F3F1] dark:focus:border-[#F09A5A]';
+  'w-full rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition-colors focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] dark:border-white/12 dark:bg-[#141416] dark:text-[#F5F3F1] dark:focus:border-[#F09A5A]';
 
 function severityVisuals(severity: AnnouncementSeverity) {
   switch (severity) {

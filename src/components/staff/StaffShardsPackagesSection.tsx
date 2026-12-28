@@ -249,7 +249,7 @@ export function StaffShardsPackagesSection({onFeedback}: StaffShardsPackagesSect
             type="button"
             onClick={() => void loadPackages()}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#1F1F25] dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh

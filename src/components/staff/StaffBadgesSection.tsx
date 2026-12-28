@@ -991,7 +991,7 @@ export function StaffBadgesSection({actorRole, onFeedback}: StaffBadgesSectionPr
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-bold text-slate-800 hover:bg-slate-100 disabled:opacity-50 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
+                className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-bold text-slate-800 hover:bg-slate-100 dark:hover:bg-[#232329] disabled:opacity-50 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
               >
                 {busy ? 'Saving…' : 'Save as Draft'}
               </button>
@@ -1223,7 +1223,7 @@ export function StaffBadgesSection({actorRole, onFeedback}: StaffBadgesSectionPr
                       type="button"
                       disabled={busy}
                       onClick={() => void handleToggleArchive(b)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-900/12 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:hover:bg-[#1F1F25] dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]"
                     >
                       {b.isArchived ? (
                         <>

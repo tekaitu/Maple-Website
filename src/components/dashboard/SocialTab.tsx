@@ -375,7 +375,7 @@ export function SocialTab() {
                   onChange={(e) => setInputValue(e.target.value)}
                   placeholder={editing.placeholder}
                   autoFocus
-                  className="h-10 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#0F1117] dark:text-white dark:placeholder:text-zinc-500"
+                  className="h-10 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#0F1117] dark:text-white dark:placeholder:text-zinc-500"
                 />
                 <p className="mt-1.5 text-[11px] text-slate-500 dark:text-zinc-400">
                   {editing.hint}

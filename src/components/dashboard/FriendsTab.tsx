@@ -458,7 +458,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Add friend by username..."
-                className="h-10 w-full rounded-xl border border-[#E25303]/16 bg-[#FFF8F4] pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:placeholder:text-[#88827C] dark:focus:border-[#F09A5A]"
+                className="h-10 w-full rounded-xl border border-[#E25303]/16 bg-[#FFF8F4] pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:placeholder:text-[#88827C] dark:focus:border-[#F09A5A]"
               />
             </div>
             <button
@@ -638,7 +638,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                     ? `Edit custom status: ${myCustomStatus.label}`
                     : 'Set custom status'
                 }
-                className="inline-flex max-w-[140px] items-center gap-1.5 rounded-full border border-[#E25303]/20 bg-[#FFF8F4] px-2.5 py-1 text-[11px] font-semibold text-slate-800 transition-colors hover:border-[#E25303]/50 hover:bg-[#FFF3EC] dark:border-[#302A27] dark:bg-[#141416] dark:text-[#EAE4DE] dark:hover:border-[#F09A5A]/50"
+                className="inline-flex max-w-[140px] items-center gap-1.5 rounded-full border border-[#E25303]/20 bg-[#FFF8F4] px-2.5 py-1 text-[11px] font-semibold text-slate-800 transition-colors hover:border-[#E25303]/50 hover:bg-[#FFF3EC] dark:hover:bg-[#E47735]/15 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#EAE4DE] dark:hover:border-[#F09A5A]/50"
               >
                 {myCustomStatus ? (
                   <>
@@ -770,7 +770,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                       }
                       title={`Trade with ${friend.player.username}`}
                       aria-label={`Quick trade with ${friend.player.username}`}
-                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E25303]/18 bg-white text-[#E25303] transition-colors hover:border-[#E25303]/50 hover:bg-[#FFF3EC] dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F09A5A] dark:hover:border-[#F09A5A]/50"
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E25303]/18 bg-white text-[#E25303] transition-colors hover:border-[#E25303]/50 hover:bg-[#FFF3EC] dark:hover:bg-[#E47735]/15 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F09A5A] dark:hover:border-[#F09A5A]/50"
                     >
                       <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -959,7 +959,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                     : 'Direct messages are disabled for this player'
                 }
                 maxLength={500}
-                className="h-10 flex-1 rounded-xl border border-[#E25303]/16 bg-[#FFF8F4] px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white focus:outline-none disabled:opacity-60 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:placeholder:text-[#88827C] dark:focus:border-[#F09A5A]"
+                className="h-10 flex-1 rounded-xl border border-[#E25303]/16 bg-[#FFF8F4] px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none disabled:opacity-60 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:placeholder:text-[#88827C] dark:focus:border-[#F09A5A]"
               />
               <button
                 type="submit"

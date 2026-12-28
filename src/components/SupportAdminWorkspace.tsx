@@ -568,7 +568,7 @@ export function SupportAdminWorkspace({
             <button
               type="button"
               onClick={() => void loadQueue()}
-              className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
+              className="rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#3D1603] dark:border-white/15 dark:bg-[#2E1001] dark:text-white"
             >
               Apply
             </button>

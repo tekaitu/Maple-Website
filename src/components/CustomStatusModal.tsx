@@ -295,7 +295,7 @@ export function CustomStatusModal() {
                 }}
                 placeholder="e.g. Grinding Bedwars, Recording, Busy"
                 autoFocus
-                className="h-11 w-full rounded-xl border border-[#E25303]/18 bg-[#FFF8F4] px-3.5 text-sm text-slate-950 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:placeholder:text-[#7E7872] dark:focus:border-[#F09A5A]"
+                className="h-11 w-full rounded-xl border border-[#E25303]/18 bg-[#FFF8F4] px-3.5 text-sm text-slate-950 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:placeholder:text-[#7E7872] dark:focus:border-[#F09A5A]"
               />
             </div>
 

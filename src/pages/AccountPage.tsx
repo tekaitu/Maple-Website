@@ -1408,7 +1408,7 @@ export function AccountPage() {
                       setBotLinkSession(null);
                       setBotLinkError(null);
                     }}
-                    className="rounded-xl border border-slate-900/15 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#19191D] dark:text-[#D2CCC6]"
+                    className="rounded-xl border border-slate-900/15 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#232329] dark:border-white/15 dark:bg-[#19191D] dark:text-[#D2CCC6]"
                   >
                     Dismiss
                   </button>
@@ -2007,7 +2007,7 @@ export function AccountPage() {
                       <button
                         type="button"
                         onClick={() => window.location.assign(getSupportAbsoluteUrl('/requests/new'))}
-                        className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
+                        className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:hover:bg-[#2A2A31] dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
                       >
                         Appeal via Support
                       </button>
@@ -2491,7 +2491,7 @@ export function AccountPage() {
                               }),
                             )
                           }
-                          className="rounded-xl border border-slate-900/12 bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-200 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
+                          className="rounded-xl border border-slate-900/12 bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-200 dark:hover:bg-[#2A2A31] dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
                         >
                           Sign Out All Other Sessions
                         </button>
@@ -2500,7 +2500,7 @@ export function AccountPage() {
                           <button
                             type="button"
                             onClick={() => window.location.assign(getPanelAbsoluteUrl('/'))}
-                            className="rounded-xl border border-slate-900/12 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
+                            className="rounded-xl border border-slate-900/12 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:hover:bg-[#1F1F25] dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
                           >
                             Open Panel
                           </button>
@@ -2674,7 +2674,7 @@ export function AccountPage() {
                   type="button"
                   disabled={deleteBusy}
                   onClick={() => setDeleteModalOpen(false)}
-                  className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
+                  className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#2A2A31] dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
                 >
                   Cancel
                 </button>
@@ -3136,7 +3136,7 @@ export function AccountPage() {
                             void navigator.clipboard?.writeText(discordCode.code);
                             setDiscordCodeCopied('code');
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-white"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:hover:bg-white/[0.08] dark:border-white/15 dark:text-white"
                         >
                           <Copy className="h-3.5 w-3.5" />
                           <span>{discordCodeCopied === 'code' ? 'Copied!' : 'Copy code'}</span>
@@ -3147,7 +3147,7 @@ export function AccountPage() {
                             void navigator.clipboard?.writeText(`/link code:${discordCode.code}`);
                             setDiscordCodeCopied('command');
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:text-white"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:hover:bg-white/[0.08] dark:border-white/15 dark:text-white"
                         >
                           <Copy className="h-3.5 w-3.5" />
                           <span>{discordCodeCopied === 'command' ? 'Copied!' : 'Copy /link command'}</span>

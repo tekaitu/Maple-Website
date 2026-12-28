@@ -452,7 +452,7 @@ export function TradeTab({
                   value={offeredShards}
                   onChange={(e) => setOfferedShards(e.target.value)}
                   placeholder="0"
-                  className="h-9 w-full rounded-lg border border-[#E25303]/16 bg-[#FFF8F4] px-3 text-xs font-semibold text-slate-900 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                  className="h-9 w-full rounded-lg border border-[#E25303]/16 bg-[#FFF8F4] px-3 text-xs font-semibold text-slate-900 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
                 />
               </div>
             </div>
@@ -501,7 +501,7 @@ export function TradeTab({
                   value={requestedShards}
                   onChange={(e) => setRequestedShards(e.target.value)}
                   placeholder="0"
-                  className="h-9 w-full rounded-lg border border-[#E25303]/16 bg-[#FFF8F4] px-3 text-xs font-semibold text-slate-900 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                  className="h-9 w-full rounded-lg border border-[#E25303]/16 bg-[#FFF8F4] px-3 text-xs font-semibold text-slate-900 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
                 />
               </div>
             </div>
@@ -514,7 +514,7 @@ export function TradeTab({
               onChange={(e) => setNote(e.target.value)}
               maxLength={200}
               placeholder="Optional note (e.g. Want to swap capes?)"
-              className="h-10 flex-1 rounded-xl border border-[#E25303]/16 bg-[#FFF8F4] px-3 text-xs text-slate-900 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              className="h-10 flex-1 rounded-xl border border-[#E25303]/16 bg-[#FFF8F4] px-3 text-xs text-slate-900 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
             />
             <button
               type="submit"

@@ -923,7 +923,7 @@ export function StaffCosmeticsSection({
             <button
               type="button"
               onClick={onOpenFeaturesTab}
-              className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]"
+              className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:hover:bg-[#1F1F25] dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]"
             >
               Sections &amp; Beta
             </button>
@@ -1174,7 +1174,7 @@ export function StaffCosmeticsSection({
                     />
                   </label>
 
-                  <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]">
+                  <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 dark:hover:bg-[#1F1F25] dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]">
                     <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{thumbnailDataInput ? 'Thumbnail Ready' : 'Custom Thumbnail'}</span>
                     <input
@@ -1273,7 +1273,7 @@ export function StaffCosmeticsSection({
                     />
                   </label>
 
-                  <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]">
+                  <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 dark:hover:bg-[#1F1F25] dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]">
                     <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{previewDataInput ? 'Preview Selected' : 'Preview Image'}</span>
                     <input
@@ -1290,7 +1290,7 @@ export function StaffCosmeticsSection({
                     />
                   </label>
 
-                  <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]">
+                  <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 dark:hover:bg-[#1F1F25] dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]">
                     <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{thumbnailDataInput ? 'Thumbnail Selected' : 'Store Thumbnail'}</span>
                     <input
@@ -1754,7 +1754,7 @@ export function StaffCosmeticsSection({
                     type="button"
                     disabled={busy}
                     onClick={() => void handleTogglePublished(cos)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-900/12 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-900/12 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:hover:bg-[#1F1F25] dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]"
                   >
                     {cos.isPublished ? (
                       <>
@@ -1794,7 +1794,7 @@ export function StaffCosmeticsSection({
                       type="button"
                       disabled={busy}
                       onClick={() => void handleDuplicate(cos)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-900/12 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-900/12 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:hover:bg-[#1F1F25] dark:border-white/15 dark:bg-[#141416] dark:text-[#D2CCC6]"
                       title="Duplicate as a new draft"
                     >
                       <Copy className="h-3 w-3" />
@@ -1893,7 +1893,7 @@ export function StaffCosmeticsSection({
             <button
               type="button"
               onClick={() => setShowBundleForm((p) => !p)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-white"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:hover:bg-[#1F1F25] dark:border-white/15 dark:bg-[#141416] dark:text-white"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>{showBundleForm ? 'Cancel' : 'New Bundle'}</span>
