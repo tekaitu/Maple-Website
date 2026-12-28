@@ -28,6 +28,12 @@ import {MapleShardIcon} from '../components/MapleShardIcon';
 import {AnimatedCapeCardPreview} from '../components/store/AnimatedCapeCardPreview';
 import {CosmeticHoverSkinPreview} from '../components/store/CosmeticHoverSkinPreview';
 import {GiftCosmeticModal} from '../components/store/GiftCosmeticModal';
+import {
+  DEFAULT_STORE_BAR_CATEGORIES,
+  STORE_CATEGORY_BAR_LABELS,
+  StoreCategoryBar,
+  type StoreCategoryBarItem,
+} from '../components/store/StoreCategoryBar';
 import type {StoreHeaderNavItem} from '../components/store/StoreHeader';
 import {StoreProductImage} from '../components/store/StoreProductImage';
 import {ExternalLinkType} from '../config/site';
@@ -154,6 +160,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
     capabilities,
     navigate,
     navigateStore,
+    openMaplePlusModal,
     startStoreCheckout,
     getCheckoutSessionStatus,
     refreshSession,
@@ -648,6 +655,21 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
     return tabs;
   }, [publishedCosmetics, cosmeticBundles.length, purchasableBadges.length]);
 
+  const storeBarCategories = useMemo<StoreCategoryBarItem[]>(() => {
+    const items = [...DEFAULT_STORE_BAR_CATEGORIES];
+    if (publishedCosmetics.some((item) => item.category === 'other')) {
+      const insertIdx = items.findIndex((i) => i.id === 'badges');
+      const customItem: StoreCategoryBarItem = {
+        id: 'other',
+        label: STORE_CATEGORY_BAR_LABELS.other,
+        title: COSMETIC_CATEGORY_LABELS.other,
+      };
+      if (insertIdx >= 0) items.splice(insertIdx, 0, customItem);
+      else items.push(customItem);
+    }
+    return items;
+  }, [publishedCosmetics]);
+
   useEffect(() => {
     onNavItemsChange?.(categoryTabs);
   }, [categoryTabs, onNavItemsChange]);
@@ -661,9 +683,8 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
   const isCategoryEmpty =
     !isLoadingCatalog &&
     !catalogLoadError &&
-    totalLiveCount > 0 &&
     effectiveCategory !== 'all' &&
-    !categoryTabs.some((t) => t.id === effectiveCategory);
+    (totalLiveCount === 0 || !categoryTabs.some((t) => t.id === effectiveCategory));
 
   const filteredCosmetics =
     effectiveCategory === 'bundles' || effectiveCategory === 'badges'
@@ -1475,50 +1496,30 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
             </button>
           )}
 
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-            <div>
-              <h1 className="font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl dark:text-white">
-                {effectiveCategory === 'all'
-                  ? 'Store'
-                  : categoryTabs.find((t) => t.id === effectiveCategory)?.label ??
-                    (effectiveCategory === 'bundles'
-                      ? 'Bundles'
-                      : effectiveCategory === 'badges'
-                        ? 'Badges'
-                        : COSMETIC_CATEGORY_LABELS[effectiveCategory] ?? 'Store')}
-              </h1>
-              <p className="mt-1.5 max-w-xl text-sm text-slate-600 dark:text-[#A5A09B]">
-                Capes, cosmetics, and bundles for your Maple Client character.
-              </p>
-            </div>
+          <div>
+            <h1 className="font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl dark:text-white">
+              {effectiveCategory === 'all'
+                ? 'Store'
+                : categoryTabs.find((t) => t.id === effectiveCategory)?.label ??
+                  (effectiveCategory === 'bundles'
+                    ? 'Bundles'
+                    : effectiveCategory === 'badges'
+                      ? 'Badges'
+                      : COSMETIC_CATEGORY_LABELS[effectiveCategory] ?? 'Store')}
+            </h1>
+            <p className="mt-1.5 max-w-xl text-sm text-slate-600 dark:text-[#A5A09B]">
+              Capes, cosmetics, and bundles for your Maple Client character.
+            </p>
+          </div>
 
-            {totalLiveCount > 0 && categoryTabs.length > 2 && (
-              <div
-                role="tablist"
-                aria-label="Store categories"
-                className="maple-dash-surface maple-widget-snow-cap flex flex-wrap items-center gap-1 rounded-2xl border border-white/80 bg-white/[0.95] p-1.5 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141419]/[0.98] dark:ring-white/[0.04]"
-              >
-                {categoryTabs.map((tab) => {
-                  const active = effectiveCategory === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      role="tab"
-                      type="button"
-                      aria-selected={active}
-                      onClick={() => navigateStore(tab.id)}
-                      className={`shrink-0 whitespace-nowrap rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all ${
-                        active
-                          ? 'bg-[#E25303] text-white shadow-[0_6px_18px_rgba(226,83,3,0.32),inset_0_1px_0_rgba(255,255,255,0.26)]'
-                          : 'text-slate-700 hover:bg-[#E25303]/[0.09] hover:text-[#C74602] dark:text-zinc-300 dark:hover:bg-white/[0.07] dark:hover:text-white'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+          <div className="mt-6">
+            <StoreCategoryBar
+              activeCategory={effectiveCategory}
+              categories={storeBarCategories}
+              onSelectCategory={(category) => navigateStore(category)}
+              onOpenMaplePlus={openMaplePlusModal}
+              onOpenShards={() => navigate('shards')}
+            />
           </div>
         </div>
       </div>
@@ -1630,7 +1631,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
         )}
 
         {/* Empty Catalog State */}
-        {!isLoadingCatalog && !catalogLoadError && totalLiveCount === 0 && (
+        {!isLoadingCatalog && !catalogLoadError && totalLiveCount === 0 && !isCategoryEmpty && (
           <div className="flex flex-col items-center justify-center py-24 text-center">
             <div className="maple-dash-surface flex h-12 w-12 items-center justify-center rounded-2xl border border-white/80 bg-white/[0.97] text-slate-400 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:text-[#8C8680]">
               <ShoppingBag className="h-5 w-5" aria-hidden="true" />

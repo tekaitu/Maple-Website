@@ -1,5 +1,5 @@
 import * as FlagIcons from 'country-flag-icons/react/3x2';
-import {Check} from 'lucide-react';
+import {Check, Globe} from 'lucide-react';
 import {
   type CSSProperties,
   type ComponentType,
@@ -196,11 +196,11 @@ export function LanguageSwitcherPopover({
           isScrolled ? 'h-8 w-8' : 'h-9 w-9'
         } ${
           open
-            ? 'bg-[#E25303]/12 dark:bg-white/[0.12]'
-            : 'hover:bg-[#E25303]/[0.09] dark:hover:bg-white/[0.09]'
+            ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-white/[0.12] dark:text-[#F09A5A]'
+            : 'text-slate-700 hover:bg-[#E25303]/[0.09] hover:text-[#E25303] dark:text-[#D2CCC6] dark:hover:bg-white/[0.09] dark:hover:text-white'
         }`}
       >
-        <LanguageFlag flagCode={activeLanguage.flagCode} label={activeLanguage.label} />
+        <Globe className="h-[18px] w-[18px]" aria-hidden="true" />
       </button>
 
       {menu}
