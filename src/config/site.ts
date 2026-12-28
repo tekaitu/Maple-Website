@@ -140,7 +140,7 @@ export const FAQS: FaqItem[] = [
     id: 'platform',
     question: 'Which operating systems are supported right now?',
     answer:
-      'Maple Client currently ships Windows 10 and Windows 11 (64-bit) builds via direct download on this page. Native Linux desktop support is actively in development and will be released once testing is complete.',
+      'Maple Client builds for Windows 10 and Windows 11 (64-bit), macOS (Apple Silicon & Intel), and Linux (x86_64) are currently open to approved Beta Testers. Apply in our Discord #support channel to unlock your download.',
   },
   {
     id: 'launcher-status',

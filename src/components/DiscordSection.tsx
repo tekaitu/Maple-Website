@@ -75,8 +75,8 @@ export function DiscordSection({onExternalAction}: DiscordSectionProps) {
             </h2>
 
             <p className="mt-4 max-w-lg text-base leading-relaxed text-slate-600 dark:text-[#D2CCC6]">
-              Get early-alpha launcher updates, share HUD configurations, report bugs, and
-              follow Linux development progress directly with the community.
+              Get early beta launcher updates, share HUD configurations, report bugs, and apply for
+              Windows, macOS, and Linux Beta Access directly with the community.
             </p>
 
             <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">

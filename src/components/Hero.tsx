@@ -105,8 +105,8 @@ export function Hero({onExternalAction}: HeroProps) {
             </div>
 
             <p className="mt-4 text-xs text-slate-500 dark:text-[#A5A09B]">
-              Supports all Minecraft versions (1.8.9 – 1.21.4+) · Direct Windows installer
-              download · macOS &amp; Linux coming soon.
+              Supports all Minecraft versions (1.8.9 – 1.21.4+) · Windows, macOS &amp; Linux in
+              Beta Access.
             </p>
           </div>
         </Reveal>

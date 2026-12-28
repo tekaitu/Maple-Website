@@ -6,7 +6,7 @@ import {
   getHeroDownloadButtonLabel,
 } from './downloadPlatforms';
 
-test('includes Windows (Beta Access), macOS (Coming Soon), and Linux (Coming Soon)', () => {
+test('includes Windows, macOS, and Linux in Beta Access', () => {
   assert.deepEqual(
     DOWNLOAD_PLATFORMS.map((platform) => ({
       id: platform.id,
@@ -16,8 +16,8 @@ test('includes Windows (Beta Access), macOS (Coming Soon), and Linux (Coming Soo
     })),
     [
       {id: 'windows', status: 'beta_access', statusLabel: 'Beta Access', available: false},
-      {id: 'macos', status: 'coming_soon', statusLabel: 'Coming Soon', available: false},
-      {id: 'linux', status: 'coming_soon', statusLabel: 'Coming Soon', available: false},
+      {id: 'macos', status: 'beta_access', statusLabel: 'Beta Access', available: false},
+      {id: 'linux', status: 'beta_access', statusLabel: 'Beta Access', available: false},
     ],
   );
 });
