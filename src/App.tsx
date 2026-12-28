@@ -23,6 +23,7 @@ import {SupportShell} from './components/support/SupportShell';
 import {resolveLinkPreviewForPath} from './config/linkPreview';
 import {ExternalLinkType} from './config/site';
 import {AccessibilityProvider, useAccessibility} from './context/AccessibilityContext';
+import {HomepageConfigProvider} from './context/HomepageConfigContext';
 import {PlatformProvider, usePlatform} from './context/PlatformContext';
 import {StoreCurrencyProvider} from './context/StoreCurrencyContext';
 import {initSmoothWheelScrolling} from './lib/smoothScroll';
@@ -499,10 +500,12 @@ export function App() {
   return (
     <PlatformProvider>
       <AccessibilityProvider>
-        <StoreCurrencyProvider>
-          <PlatformShell />
-          <CookieConsentBanner />
-        </StoreCurrencyProvider>
+        <HomepageConfigProvider>
+          <StoreCurrencyProvider>
+            <PlatformShell />
+            <CookieConsentBanner />
+          </StoreCurrencyProvider>
+        </HomepageConfigProvider>
       </AccessibilityProvider>
     </PlatformProvider>
   );

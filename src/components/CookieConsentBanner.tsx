@@ -1,4 +1,4 @@
-import {X} from 'lucide-react';
+import {Cookie, X} from 'lucide-react';
 import {useEffect, useState} from 'react';
 
 const COOKIE_CONSENT_STORAGE_KEY = 'maple_cookie_consent_v1';
@@ -132,72 +132,10 @@ function saveConsent(choice: CookieConsentChoice): void {
 
 function CoolCookieIcon() {
   return (
-    <svg
-      viewBox="0 0 64 64"
-      fill="none"
+    <Cookie
+      className="h-5 w-5 text-[#E25303] dark:text-[#F09A5A]"
       aria-hidden="true"
-      className="h-7 w-7 drop-shadow-[0_4px_8px_rgba(198,90,36,0.28)]"
-    >
-      <defs>
-        <radialGradient id="maple-cookie-dough" cx="34%" cy="28%" r="72%">
-          <stop offset="0%" stopColor="#FFD89E" />
-          <stop offset="52%" stopColor="#E68B3C" />
-          <stop offset="100%" stopColor="#A64B14" />
-        </radialGradient>
-        <radialGradient id="maple-cookie-rim" cx="50%" cy="50%" r="50%">
-          <stop offset="72%" stopColor="#000000" stopOpacity="0" />
-          <stop offset="100%" stopColor="#5C280B" stopOpacity="0.42" />
-        </radialGradient>
-        <linearGradient id="maple-cookie-gloss" x1="16" y1="10" x2="42" y2="38" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.6" />
-          <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-
-      {/* Main bitten cookie body */}
-      <path
-        d="M32 7C18.193 7 7 18.193 7 32C7 45.807 18.193 57 32 57C45.807 57 57 45.807 57 32C57 30.82 56.918 29.66 56.76 28.524C53.68 29.18 50.32 27.6 49.1 24.5C46.02 25.44 42.6 23.7 41.8 20.5C39.2 21.15 36.4 19.6 35.85 16.95C33.4 16.85 31.35 14.9 31.1 12.45C31.01 10.64 31.42 8.78 32 7Z"
-        fill="url(#maple-cookie-dough)"
-      />
-      <path
-        d="M32 7C18.193 7 7 18.193 7 32C7 45.807 18.193 57 32 57C45.807 57 57 45.807 57 32C57 30.82 56.918 29.66 56.76 28.524C53.68 29.18 50.32 27.6 49.1 24.5C46.02 25.44 42.6 23.7 41.8 20.5C39.2 21.15 36.4 19.6 35.85 16.95C33.4 16.85 31.35 14.9 31.1 12.45C31.01 10.64 31.42 8.78 32 7Z"
-        fill="url(#maple-cookie-rim)"
-      />
-      <path
-        d="M32 7C18.193 7 7 18.193 7 32C7 45.807 18.193 57 32 57C45.807 57 57 45.807 57 32C57 30.82 56.918 29.66 56.76 28.524C53.68 29.18 50.32 27.6 49.1 24.5C46.02 25.44 42.6 23.7 41.8 20.5C39.2 21.15 36.4 19.6 35.85 16.95C33.4 16.85 31.35 14.9 31.1 12.45C31.01 10.64 31.42 8.78 32 7Z"
-        stroke="#7A360E"
-        strokeOpacity="0.4"
-        strokeWidth="1.5"
-      />
-
-      {/* Glossy top-left sheen */}
-      <ellipse cx="22.5" cy="20.5" rx="11" ry="6.5" transform="rotate(-32 22.5 20.5)" fill="url(#maple-cookie-gloss)" />
-
-      {/* Rich chocolate chips */}
-      <circle cx="21" cy="24" r="4.2" fill="#4A2311" />
-      <circle cx="19.6" cy="22.6" r="1.1" fill="#8C5338" />
-
-      <circle cx="34" cy="31" r="4.8" fill="#3D1C0D" />
-      <circle cx="32.4" cy="29.4" r="1.3" fill="#7D4930" />
-
-      <circle cx="19" cy="40" r="3.6" fill="#4A2311" />
-      <circle cx="17.8" cy="38.8" r="0.95" fill="#8C5338" />
-
-      <circle cx="32" cy="47.5" r="3.9" fill="#3D1C0D" />
-      <circle cx="30.7" cy="46.2" r="1.05" fill="#7D4930" />
-
-      <circle cx="46.5" cy="39.5" r="4.1" fill="#4A2311" />
-      <circle cx="45.1" cy="38.2" r="1.1" fill="#8C5338" />
-
-      <circle cx="28" cy="18.5" r="2.2" fill="#542914" />
-      <circle cx="41.5" cy="32.5" r="2.1" fill="#542914" />
-      <circle cx="25.5" cy="36" r="2.0" fill="#542914" />
-
-      {/* Floating baked crumbs near the bite */}
-      <circle cx="47.5" cy="11.5" r="2.3" fill="#E68B3C" />
-      <circle cx="55.5" cy="16.5" r="1.7" fill="#C9742A" />
-      <circle cx="52" cy="7.5" r="1.2" fill="#FFD89E" />
-    </svg>
+    />
   );
 }
 

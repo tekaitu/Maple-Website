@@ -13,6 +13,7 @@ import {
   FolderKanban,
   Gavel,
   ImagePlus,
+  LayoutTemplate,
   Link2,
   Lock,
   Paperclip,
@@ -43,6 +44,7 @@ import {StaffAnnouncementsSection} from '../components/staff/StaffAnnouncementsS
 import {StaffBadgesSection} from '../components/staff/StaffBadgesSection';
 import {StaffCosmeticsSection} from '../components/staff/StaffCosmeticsSection';
 import {StaffFeaturesSection} from '../components/staff/StaffFeaturesSection';
+import {StaffHomepageSection} from '../components/staff/StaffHomepageSection';
 import {StaffPartnersSection} from '../components/staff/StaffPartnersSection';
 import {StaffRolesSection} from '../components/staff/StaffRolesSection';
 import {StaffShardsPackagesSection} from '../components/staff/StaffShardsPackagesSection';
@@ -86,6 +88,7 @@ type StaffSection =
   | 'badges'
   | 'partners'
   | 'cosmetics'
+  | 'homepage'
   | 'features'
   | 'punishments'
   | 'shards'
@@ -1525,6 +1528,7 @@ export function StaffPage() {
                 {id: 'badges' as const, label: 'Badges', icon: Tag},
                 {id: 'partners' as const, label: 'Partner Servers', icon: Server},
                 {id: 'cosmetics' as const, label: 'Cosmetics', icon: Sparkles},
+                {id: 'homepage' as const, label: 'Homepage', icon: LayoutTemplate},
                 {id: 'features' as const, label: 'Sections & Beta', icon: Sliders},
                 {id: 'punishments' as const, label: 'Punishments', icon: Gavel},
                 {id: 'shards' as const, label: 'Shard Packages', icon: Coins},
@@ -3646,6 +3650,10 @@ export function StaffPage() {
                 onFeedback={setActionFeedback}
                 onOpenFeaturesTab={() => setSection('features')}
               />
+            )}
+
+            {section === 'homepage' && (
+              <StaffHomepageSection actorRole={account.role} onFeedback={setActionFeedback} />
             )}
 
             {section === 'features' && (

@@ -1,6 +1,7 @@
 import {MouseEvent as ReactMouseEvent} from 'react';
 import {ExternalLinkType, siteConfig} from '../config/site';
 import {useAccessibility} from '../context/AccessibilityContext';
+import {useHomepageConfig} from '../context/HomepageConfigContext';
 import {usePlatform} from '../context/PlatformContext';
 import {
   getPanelAbsoluteUrl,
@@ -18,6 +19,7 @@ interface FooterProps {
 
 export function Footer({onExternalAction}: FooterProps) {
   const {account, navigate} = usePlatform();
+  const {config} = useHomepageConfig();
   const {canUseAccessibility, activeCount, isPanelOpen, togglePanel, triggerRef} =
     useAccessibility();
   const isStaff =
@@ -46,20 +48,24 @@ export function Footer({onExternalAction}: FooterProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-5 text-xs font-semibold text-slate-600 dark:text-[#A5A09B]">
-            <a
-              href="/#features"
-              onClick={(e) => handleAnchor(e, '#features')}
-              className="transition-colors hover:text-[#E25303] dark:hover:text-[#F5F3F1]"
-            >
-              Features
-            </a>
-            <a
-              href="/#download"
-              onClick={(e) => handleAnchor(e, '#download')}
-              className="transition-colors hover:text-[#E25303] dark:hover:text-[#F5F3F1]"
-            >
-              Download
-            </a>
+            {config.visibility.showCoreFeatures && (
+              <a
+                href="/#features"
+                onClick={(e) => handleAnchor(e, '#features')}
+                className="transition-colors hover:text-[#E25303] dark:hover:text-[#F5F3F1]"
+              >
+                Features
+              </a>
+            )}
+            {config.visibility.showDownload && (
+              <a
+                href="/#download"
+                onClick={(e) => handleAnchor(e, '#download')}
+                className="transition-colors hover:text-[#E25303] dark:hover:text-[#F5F3F1]"
+              >
+                Download
+              </a>
+            )}
             <a
               href={getStoreAbsoluteUrl('/shards')}
               className="transition-colors hover:text-[#E25303] dark:hover:text-[#F5F3F1]"

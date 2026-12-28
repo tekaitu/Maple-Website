@@ -17,6 +17,7 @@ import {registerDashboardOverviewRoutes} from './routes/dashboardOverviewRoutes.
 import {registerDiscordBotRoutes} from './routes/discordBotRoutes.ts';
 import type {RawBodyRequest} from './routes/discordBotRoutes.ts';
 import {registerFeedbackRoutes} from './routes/feedbackRoutes.ts';
+import {registerHomepageConfigRoutes} from './routes/homepageConfigRoutes.ts';
 import {registerLauncherRoutes} from './routes/launcherRoutes.ts';
 import {registerMarketRoutes} from './routes/marketRoutes.ts';
 import {registerOAuthRoutes} from './routes/oauthRoutes.ts';
@@ -200,6 +201,7 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     if (req.path === '/api/v1/staff/badges/catalog') return true;
     if (req.path === '/api/v1/staff/shards-packages') return true;
     if (/^\/api\/v1\/staff\/shards-packages\/[^/]+$/.test(req.path)) return true;
+    if (/^\/api\/v1\/staff\/homepage-config\/assets\/(hero|showcase|launcher)$/.test(req.path)) return true;
     if (
       req.path === '/api/v1/partnerships/invite/upload' ||
       req.path === '/api/v1/partnerships/workspace/documents' ||
@@ -434,6 +436,11 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     db,
     csrfMiddleware,
     r2Client,
+  });
+  registerHomepageConfigRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
   });
 
   app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {

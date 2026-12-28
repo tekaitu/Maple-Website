@@ -1,27 +1,10 @@
-import {Minus, Plus, RotateCcw, X} from 'lucide-react';
+import {Accessibility, Minus, Plus, RotateCcw, X} from 'lucide-react';
 import {useEffect, useId, useRef, useState} from 'react';
 import {useAccessibility} from '../context/AccessibilityContext';
 import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
 
 export function AccessibilityPersonIcon({className = 'h-3.5 w-3.5'}: {className?: string}) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="4.5" r="1.75" />
-      <path d="M5 8.5h14" />
-      <path d="M12 8.5v5.5" />
-      <path d="M12 14l-3.5 6" />
-      <path d="M12 14l3.5 6" />
-    </svg>
-  );
+  return <Accessibility className={className} aria-hidden="true" />;
 }
 
 export function AccessibilityWidget() {

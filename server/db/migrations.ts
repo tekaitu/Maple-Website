@@ -1916,6 +1916,32 @@ MIGRATION_REGISTRY.push(
       }
     },
   },
+  {
+    version: '0047',
+    name: 'site_homepage_config_and_assets',
+    transactional: true,
+    async run(exec) {
+      await exec.execute(
+        `CREATE TABLE IF NOT EXISTS site_homepage_config (
+          id TEXT PRIMARY KEY,
+          config_json TEXT NOT NULL,
+          updated_by_user_id TEXT,
+          updated_by_handle TEXT,
+          updated_at TEXT NOT NULL
+        )`,
+      );
+      await exec.execute(
+        `CREATE TABLE IF NOT EXISTS site_homepage_assets (
+          slot TEXT PRIMARY KEY,
+          mime_type TEXT NOT NULL,
+          data_base64 TEXT NOT NULL,
+          size_bytes INTEGER NOT NULL,
+          updated_by_handle TEXT,
+          updated_at TEXT NOT NULL
+        )`,
+      );
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -5952,13 +5978,15 @@ async function isDatabaseAlreadyMigratedAndSeeded(
       !appliedSet.has('0043') ||
       !appliedSet.has('0044') ||
       !appliedSet.has('0045') ||
+      !appliedSet.has('0047') ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_daily_streaks')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_dashboard_notification_reads')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_partnership_invitations')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'cosmetic_claim_campaigns')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'cosmetic_claim_logs')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'cosmetic_change_history')) ||
-      !(await tableExistsOrMockedPostgresColumns(db, 'user_social_links'))
+      !(await tableExistsOrMockedPostgresColumns(db, 'user_social_links')) ||
+      !(await tableExistsOrMockedPostgresColumns(db, 'site_homepage_config'))
     ) {
       return false;
     }

@@ -1,6 +1,7 @@
 import {ChevronDown} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 import {ExternalLinkType} from '../config/site';
+import {useHomepageConfig} from '../context/HomepageConfigContext';
 import {getHeroDownloadButtonLabel} from '../lib/downloadPlatforms';
 import {fetchCirrusGitHubData} from '../lib/github';
 import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
@@ -14,6 +15,7 @@ interface HeroProps {
 }
 
 export function Hero({onExternalAction}: HeroProps) {
+  const {config} = useHomepageConfig();
   const [latestTag, setLatestTag] = useState<string | null>(null);
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
   const downloadBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -52,18 +54,14 @@ export function Hero({onExternalAction}: HeroProps) {
         <Reveal>
           <div className="mx-auto max-w-3xl text-center">
             <h1 className="font-display text-4xl font-light tracking-tight text-slate-900 sm:text-5xl lg:text-[56px] lg:leading-[1.08] text-balance dark:text-white">
-              Maple —{' '}
+              {config.copy.heroTitlePrefix}{' '}
               <span className="font-extrabold text-slate-950 dark:text-white">
-                built for pure FPS.
+                {config.copy.heroTitleHighlight}
               </span>
             </h1>
 
             <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg dark:text-[#D2CCC6]">
-              Maple Client ships maximum FPS optimizations and clean HUD modules across{' '}
-              <span className="font-semibold text-slate-900 dark:text-white">
-                all Minecraft versions
-              </span>
-              , built open source and community driven.
+              {config.copy.heroSubtitle}
             </p>
 
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
@@ -105,21 +103,25 @@ export function Hero({onExternalAction}: HeroProps) {
             </div>
 
             <p className="mt-4 text-xs text-slate-500 dark:text-[#A5A09B]">
-              Supports all Minecraft versions (1.8.9 – 1.21.4+) · Windows, macOS &amp; Linux in
-              Beta Access.
+              {config.copy.heroNote}
             </p>
           </div>
         </Reveal>
 
-        <Reveal delay={0.12} className="relative mt-10 sm:mt-12 lg:mt-14">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-8 left-1/2 h-64 w-3/4 -translate-x-1/2 rounded-full bg-[#E25303]/12 blur-3xl dark:bg-[#E25303]/22"
-          />
-          <div className="relative">
-            <CirrusModMenu />
-          </div>
-        </Reveal>
+        {config.visibility.showHeroPreview && (
+          <Reveal delay={0.12} className="relative mt-10 sm:mt-12 lg:mt-14">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-8 left-1/2 h-64 w-3/4 -translate-x-1/2 rounded-full bg-[#E25303]/12 blur-3xl dark:bg-[#E25303]/22"
+            />
+            <div className="relative">
+              <CirrusModMenu
+                imageUrl={config.assets.heroImageUrl}
+                frameLabel={config.copy.heroFrameLabel}
+              />
+            </div>
+          </Reveal>
+        )}
       </div>
     </section>
   );

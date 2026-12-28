@@ -13,8 +13,10 @@ import {
   ComponentType,
   MouseEvent as ReactMouseEvent,
   useEffect,
+  useMemo,
   useState,
 } from 'react';
+import {useHomepageConfig} from '../context/HomepageConfigContext';
 import {usePlatform} from '../context/PlatformContext';
 import {DiscordIcon} from './Icons';
 
@@ -72,7 +74,10 @@ interface ScrollState {
   isPastHero: boolean;
 }
 
-function useHomepageScrollSpy(): ScrollState {
+function useHomepageScrollSpy(
+  visibleSections: HomepageSectionItem[],
+  trackedLabels: {id: string; label: string}[],
+): ScrollState {
   const [state, setState] = useState<ScrollState>({
     activeNavHash: '',
     activeNavIndex: -1,
@@ -81,6 +86,9 @@ function useHomepageScrollSpy(): ScrollState {
     scrollProgress: 0,
     isPastHero: false,
   });
+
+  const sectionsKey = visibleSections.map((s) => s.hash).join('|');
+  const trackedKey = trackedLabels.map((t) => t.id).join('|');
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -96,11 +104,11 @@ function useHomepageScrollSpy(): ScrollState {
       const focusLine = scrollY + viewportHeight * 0.34;
       const nearBottom = scrollY + viewportHeight >= docHeight - 64;
 
-      // Determine exact current section across the entire homepage.
-      const trackedElements = TRACKED_SECTION_LABELS.map((item) => {
-        const el = document.getElementById(item.id);
-        return el ? {id: item.id, label: item.label, top: el.getBoundingClientRect().top + scrollY} : null;
-      })
+      const trackedElements = trackedLabels
+        .map((item) => {
+          const el = document.getElementById(item.id);
+          return el ? {id: item.id, label: item.label, top: el.getBoundingClientRect().top + scrollY} : null;
+        })
         .filter((item): item is {id: string; label: string; top: number} => item !== null)
         .sort((a, b) => a.top - b.top);
 
@@ -115,13 +123,13 @@ function useHomepageScrollSpy(): ScrollState {
         }
       }
 
-      // Compute exact section-synced progress (0 at row 01 center .. 1 at last row center).
-      const navElements = HOMEPAGE_SECTIONS.map((item, idx) => {
-        const el = document.getElementById(item.hash.slice(1));
-        return el
-          ? {idx, hash: item.hash, top: el.getBoundingClientRect().top + scrollY}
-          : null;
-      })
+      const navElements = visibleSections
+        .map((item, idx) => {
+          const el = document.getElementById(item.hash.slice(1));
+          return el
+            ? {idx, hash: item.hash, top: el.getBoundingClientRect().top + scrollY}
+            : null;
+        })
         .filter((item): item is {idx: number; hash: `#${string}`; top: number} => item !== null)
         .sort((a, b) => a.top - b.top);
 
@@ -197,7 +205,7 @@ function useHomepageScrollSpy(): ScrollState {
       window.removeEventListener('resize', schedule);
       window.removeEventListener('hashchange', schedule);
     };
-  }, []);
+  }, [sectionsKey, trackedKey, visibleSections, trackedLabels]);
 
   return state;
 }
@@ -208,6 +216,39 @@ interface HomepageSectionsNavProps {
 
 export function HomepageSectionsNav({variant = 'floating'}: HomepageSectionsNavProps) {
   const {navigate} = usePlatform();
+  const {config} = useHomepageConfig();
+  const {visibility, reviews} = config;
+
+  const visibleSections = useMemo(
+    () =>
+      HOMEPAGE_SECTIONS.filter((item) => {
+        if (item.hash === '#mods') return visibility.showModsMarquee;
+        if (item.hash === '#launcher') return visibility.showLauncher;
+        if (item.hash === '#features') return visibility.showCoreFeatures;
+        if (item.hash === '#discord') return visibility.showDiscord;
+        if (item.hash === '#faq') return visibility.showFaq;
+        return true;
+      }),
+    [visibility],
+  );
+
+  const trackedLabels = useMemo(
+    () =>
+      TRACKED_SECTION_LABELS.filter((item) => {
+        if (item.id === 'mods') return visibility.showModsMarquee;
+        if (item.id === 'performance') return visibility.showFpsComparison;
+        if (item.id === 'reviews') return visibility.showReviews && reviews.length > 0;
+        if (item.id === 'launcher') return visibility.showLauncher;
+        if (item.id === 'features') return visibility.showCoreFeatures;
+        if (item.id === 'download') return visibility.showDownload;
+        if (item.id === 'store') return visibility.showStorePreview;
+        if (item.id === 'discord') return visibility.showDiscord;
+        if (item.id === 'faq') return visibility.showFaq;
+        return true;
+      }),
+    [visibility, reviews.length],
+  );
+
   const {
     activeNavHash,
     activeNavIndex,
@@ -215,7 +256,7 @@ export function HomepageSectionsNav({variant = 'floating'}: HomepageSectionsNavP
     currentSectionLabel,
     scrollProgress,
     isPastHero,
-  } = useHomepageScrollSpy();
+  } = useHomepageScrollSpy(visibleSections, trackedLabels);
   const [isCollapsed, setIsCollapsed] = useState<boolean>(loadInitialCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -265,12 +306,12 @@ export function HomepageSectionsNav({variant = 'floating'}: HomepageSectionsNavP
         </div>
 
         <ol className="grid grid-cols-1 border-t border-slate-900/[0.08] sm:grid-cols-2 dark:border-white/[0.08]">
-          {HOMEPAGE_SECTIONS.map((item, idx) => {
+          {visibleSections.map((item, idx) => {
             const Icon = item.icon;
             const indexLabel = String(idx + 1).padStart(2, '0');
             const isActive = activeNavHash === item.hash;
             const isOddLast =
-              HOMEPAGE_SECTIONS.length % 2 === 1 && idx === HOMEPAGE_SECTIONS.length - 1;
+              visibleSections.length % 2 === 1 && idx === visibleSections.length - 1;
 
             return (
               <li
@@ -391,7 +432,7 @@ export function HomepageSectionsNav({variant = 'floating'}: HomepageSectionsNavP
                 className="pointer-events-none absolute top-4 bottom-4 left-1/2 w-[2px] origin-top -translate-x-1/2 rounded-full bg-[#E25303] transition-transform duration-150 ease-out dark:bg-[#F09A5A]"
               />
 
-              {HOMEPAGE_SECTIONS.map((item, idx) => {
+              {visibleSections.map((item, idx) => {
                 const indexLabel = String(idx + 1).padStart(2, '0');
                 const isActive = activeNavHash === item.hash;
                 const isReached = activeNavIndex >= idx;
@@ -469,12 +510,12 @@ export function HomepageSectionsNav({variant = 'floating'}: HomepageSectionsNavP
                 className="pointer-events-none absolute top-[22px] bottom-[22px] left-[5px] w-[2px] origin-top -translate-x-1/2 rounded-full bg-gradient-to-b from-[#E25303]/80 via-[#E25303] to-[#F09A5A] transition-transform duration-150 ease-out"
               />
 
-              {HOMEPAGE_SECTIONS.map((item, idx) => {
+              {visibleSections.map((item, idx) => {
                 const Icon = item.icon;
                 const indexLabel = String(idx + 1).padStart(2, '0');
                 const isActive = activeNavHash === item.hash;
                 const isReached = activeNavIndex >= idx;
-                const isLast = idx === HOMEPAGE_SECTIONS.length - 1;
+                const isLast = idx === visibleSections.length - 1;
 
                 return (
                   <li key={item.hash} className="relative h-11">
@@ -586,7 +627,7 @@ export function HomepageSectionsNav({variant = 'floating'}: HomepageSectionsNavP
               </button>
             </div>
             <ol className="divide-y divide-slate-900/[0.06] dark:divide-white/[0.07]">
-              {HOMEPAGE_SECTIONS.map((item, idx) => {
+              {visibleSections.map((item, idx) => {
                 const Icon = item.icon;
                 const indexLabel = String(idx + 1).padStart(2, '0');
                 const isActive = activeNavHash === item.hash;

@@ -1,4 +1,5 @@
 import {ExternalLinkType} from '../config/site';
+import {useHomepageConfig} from '../context/HomepageConfigContext';
 import {CommunityStats} from '../components/CommunityStats';
 import {DiscordSection} from '../components/DiscordSection';
 import {DownloadSection} from '../components/DownloadSection';
@@ -17,20 +18,23 @@ interface HomePageProps {
 }
 
 export function HomePage({onExternalAction}: HomePageProps) {
+  const {config} = useHomepageConfig();
+  const {visibility} = config;
+
   return (
     <>
       <Hero onExternalAction={onExternalAction} />
-      <ModsMarqueeSection />
-      <PerformanceSection />
-      <ReviewsSection />
-      <LauncherSection />
-      <Features />
-      <Showcase />
-      <CommunityStats />
-      <DownloadSection onExternalAction={onExternalAction} />
-      <StorePreviewSection />
-      <DiscordSection onExternalAction={onExternalAction} />
-      <FaqSection />
+      {visibility.showModsMarquee && <ModsMarqueeSection />}
+      {visibility.showFpsComparison && <PerformanceSection />}
+      {visibility.showReviews && <ReviewsSection />}
+      {visibility.showLauncher && <LauncherSection />}
+      {visibility.showCoreFeatures && <Features />}
+      {visibility.showShowcase && <Showcase />}
+      {visibility.showCommunityStats && <CommunityStats />}
+      {visibility.showDownload && <DownloadSection onExternalAction={onExternalAction} />}
+      {visibility.showStorePreview && <StorePreviewSection />}
+      {visibility.showDiscord && <DiscordSection onExternalAction={onExternalAction} />}
+      {visibility.showFaq && <FaqSection />}
     </>
   );
 }

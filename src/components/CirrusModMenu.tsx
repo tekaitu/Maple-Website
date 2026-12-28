@@ -7,31 +7,38 @@ import {
   useSpring,
   useTransform,
 } from 'motion/react';
-import {PointerEvent, useRef} from 'react';
-import {siteConfig} from '../config/site';
+import {PointerEvent, useRef, useState} from 'react';
 import {MapleLogo} from './CirrusLogo';
 
 export const BUILT_IN_MODULE_COUNT = 18;
 
+interface CirrusModMenuProps {
+  imageUrl?: string | null;
+  frameLabel?: string;
+}
+
 /**
- * Clean non-interactive Maple Client in-game screen showcase that reacts in 3D
- * perspective to vertical scroll (up/down) and subtle mouse hover motion.
+ * Clean Maple Client hero preview frame that reacts subtly in 3D perspective
+ * to scroll and pointer motion. Renders an understated empty frame until an
+ * image asset is configured.
  */
-export function CirrusModMenu() {
+export function CirrusModMenu({
+  imageUrl = null,
+  frameLabel = 'v0.4.0 · All Minecraft Versions',
+}: CirrusModMenuProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const shouldReduceMotion = useReducedMotion();
+  const [imageFailed, setImageFailed] = useState(false);
 
   const {scrollYProgress} = useScroll({
     target: frameRef,
     offset: ['start end', 'end start'],
   });
 
-  // Reacts smoothly to scrolling down/up
   const scrollRotateX = useTransform(scrollYProgress, [0, 0.45, 1], [11, 2, -9]);
   const scrollTranslateY = useTransform(scrollYProgress, [0, 0.5, 1], [24, 0, -24]);
   const scrollScale = useTransform(scrollYProgress, [0, 0.45, 1], [0.95, 1, 0.97]);
 
-  // Subtle hover depth tilt
   const hoverRotateX = useMotionValue(0);
   const hoverRotateY = useMotionValue(0);
   const hoverSpringX = useSpring(hoverRotateX, {stiffness: 150, damping: 22});
@@ -58,6 +65,8 @@ export function CirrusModMenu() {
     sheenY.set(20);
   };
 
+  const showImage = Boolean(imageUrl && !imageFailed);
+
   return (
     <div
       ref={frameRef}
@@ -67,64 +76,73 @@ export function CirrusModMenu() {
     >
       <div className="cirrus-float [transform-style:preserve-3d]">
         <motion.div
-        style={
-          shouldReduceMotion
-            ? undefined
-            : {
-                rotateX: scrollRotateX,
-                y: scrollTranslateY,
-                scale: scrollScale,
-                transformStyle: 'preserve-3d',
-              }
-        }
-      >
-        <motion.div
           style={
             shouldReduceMotion
               ? undefined
               : {
-                  rotateX: hoverSpringX,
-                  rotateY: hoverSpringY,
+                  rotateX: scrollRotateX,
+                  y: scrollTranslateY,
+                  scale: scrollScale,
                   transformStyle: 'preserve-3d',
                 }
           }
-          whileHover={shouldReduceMotion ? undefined : {scale: 1.015}}
-          transition={{duration: 0.28, ease: [0.16, 1, 0.3, 1]}}
-          className="relative overflow-hidden rounded-2xl border border-slate-900/12 bg-[#0F131D] shadow-[0_38px_95px_rgba(15,23,42,0.28),0_12px_32px_rgba(226,83,3,0.14)] dark:border-white/[0.14] dark:shadow-[0_38px_95px_rgba(0,0,0,0.75)]"
         >
-          {/* Minimalist Maple Client Screen Chrome */}
-          <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#141926] px-4 py-2.5 text-white">
-            <div className="flex items-center gap-2.5">
-              <MapleLogo size="sm" className="h-5 w-5" />
-              <span className="font-display text-xs font-extrabold tracking-wider text-white uppercase">
-                MAPLE CLIENT
+          <motion.div
+            style={
+              shouldReduceMotion
+                ? undefined
+                : {
+                    rotateX: hoverSpringX,
+                    rotateY: hoverSpringY,
+                    transformStyle: 'preserve-3d',
+                  }
+            }
+            whileHover={shouldReduceMotion ? undefined : {scale: 1.015}}
+            transition={{duration: 0.28, ease: [0.16, 1, 0.3, 1]}}
+            className="relative overflow-hidden rounded-2xl border border-slate-900/12 bg-white/60 shadow-[0_28px_72px_rgba(15,23,42,0.12),0_10px_28px_rgba(226,83,3,0.08)] backdrop-blur-sm dark:border-white/[0.14] dark:bg-[#121216] dark:shadow-[0_38px_95px_rgba(0,0,0,0.65)]"
+          >
+            {/* Minimalist Maple Client Screen Chrome */}
+            <div className="flex items-center justify-between border-b border-slate-900/[0.08] bg-white/80 px-4 py-2.5 text-slate-900 dark:border-white/[0.08] dark:bg-[#16171C] dark:text-white">
+              <div className="flex items-center gap-2.5">
+                <MapleLogo size="sm" className="h-5 w-5" />
+                <span className="font-display text-xs font-extrabold tracking-wider uppercase">
+                  MAPLE CLIENT
+                </span>
+              </div>
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-300/85">
+                {frameLabel}
               </span>
             </div>
-            <span className="text-[11px] font-medium text-slate-300/85">
-              v0.4.0 · All Minecraft Versions
-            </span>
-          </div>
 
-          {/* Crisp Maple Client Interior Screen Image */}
-          <div className="relative aspect-[1439/850] w-full overflow-hidden bg-[#0D1017]">
-            <img
-              src={siteConfig.assets.heroClientScreenshot}
-              alt="Maple Client 0.4.0 interface showing 1.19 Fabric setup, Your world, your way., and recently played 1.21.11 Fabric"
-              className="block h-full w-full object-cover object-center select-none"
-              draggable={false}
+            {showImage ? (
+              <div className="relative aspect-[1439/850] w-full overflow-hidden bg-[#0D1017]">
+                <img
+                  src={imageUrl!}
+                  alt="Maple Client preview"
+                  onError={() => setImageFailed(true)}
+                  className="block h-full w-full object-cover object-center select-none"
+                  draggable={false}
+                />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0D1017]/20 via-transparent to-transparent" />
+              </div>
+            ) : (
+              <div
+                aria-label="Maple Client preview frame"
+                className="relative flex aspect-[16/9] w-full items-center justify-center border-t border-dashed border-slate-900/10 bg-white/30 dark:border-white/[0.08] dark:bg-white/[0.015]"
+              >
+                <div className="flex flex-col items-center gap-3 opacity-35">
+                  <MapleLogo size="lg" className="h-14 w-14 grayscale" />
+                </div>
+              </div>
+            )}
+
+            <motion.div
+              aria-hidden="true"
+              style={{background: sheenGradient}}
+              className="pointer-events-none absolute inset-0"
             />
-
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0D1017]/20 via-transparent to-transparent" />
-          </div>
-
-          {/* Cursor hover highlight sheen */}
-          <motion.div
-            aria-hidden="true"
-            style={{background: sheenGradient}}
-            className="pointer-events-none absolute inset-0"
-          />
+          </motion.div>
         </motion.div>
-      </motion.div>
       </div>
     </div>
   );
