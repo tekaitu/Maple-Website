@@ -47,6 +47,7 @@ import {
   type ResolvedSupportStaffContext,
   type SupportPermission,
 } from '../services/supportRbac.ts';
+import {resolveSupportAgentDisplayName} from '../../shared/supportAgentName.ts';
 import {
   buildStaffTicketScopeWhere,
   canStaffAccessTicket,
@@ -193,6 +194,7 @@ export function registerSupportPlatformRoutes(
           teamId: staff.teamId,
           teamName: staffTeamName,
           availability: staff.availability,
+          displayName: staff.displayName,
           avatarIconId: staff.avatarIconId,
           avatarIconUrl: staff.avatarIconUrl,
           permissions: Array.from(staff.permissions),
@@ -1402,11 +1404,20 @@ export function registerSupportPlatformRoutes(
           roleSlug?: unknown;
           teamId?: unknown;
           availability?: unknown;
+          displayName?: unknown;
           signatureText?: unknown;
           isActive?: unknown;
         };
         if (typeof body.userIdentifier !== 'string' || typeof body.roleSlug !== 'string') {
           res.status(400).json({error: 'userIdentifier and roleSlug are required.'});
+          return;
+        }
+        if (
+          body.displayName !== undefined &&
+          body.displayName !== null &&
+          typeof body.displayName !== 'string'
+        ) {
+          res.status(400).json({error: 'Displayed agent name must be a string.'});
           return;
         }
         const result = await upsertStaffAssignment(db, req.supportStaff!, {
@@ -1417,6 +1428,7 @@ export function registerSupportPlatformRoutes(
             body.availability === 'away' || body.availability === 'offline'
               ? body.availability
               : 'online',
+          displayName: body.displayName,
           signatureText: typeof body.signatureText === 'string' ? body.signatureText : null,
           isActive: body.isActive !== false,
         });
@@ -2060,6 +2072,10 @@ export function registerSupportPlatformRoutes(
               `SELECT name FROM support_teams WHERE is_active = 1 ORDER BY name ASC LIMIT 1`,
             );
         const cleanTestHandle = stripLeadingAt(req.supportStaff!.handle);
+        const testAgentDisplayName = resolveSupportAgentDisplayName(
+          req.supportStaff!.displayName,
+          cleanTestHandle,
+        );
         const rawHost = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
         const previewAppUrl =
           !config.isProduction && /^localhost:\d{1,5}$/i.test(rawHost)
@@ -2076,8 +2092,10 @@ export function registerSupportPlatformRoutes(
             customer_name: cleanTestHandle,
             ticket_subject: 'Test Maple Support Notification',
             ticket_status: 'open',
-            agent_name: cleanTestHandle,
-            agent_first_name: extractFirstName(cleanTestHandle),
+            agent_name: testAgentDisplayName,
+            agent_first_name: req.supportStaff!.displayName
+              ? testAgentDisplayName
+              : extractFirstName(cleanTestHandle),
             agent_icon_id: req.supportStaff!.avatarIconId ?? '',
             agent_icon_url: req.supportStaff!.avatarIconUrl ?? '',
             support_team: sampleTeamRow?.name?.trim() || 'Maple Support Team',

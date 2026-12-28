@@ -1921,6 +1921,7 @@ MIGRATION_REGISTRY.push(
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
   {name: 'avatar_icon_id', ddl: `avatar_icon_id TEXT`},
   {name: 'avatar_icon_url', ddl: `avatar_icon_url TEXT`},
+  {name: 'display_name', ddl: `display_name TEXT`},
 ];
 
 const SUPPORT_CUSTOM_FIELDS_EXTRA_COLUMNS = [

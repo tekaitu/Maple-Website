@@ -202,6 +202,7 @@ export interface SupportTicketSummaryDto {
   priority: TicketPriority;
   assignedAgentId: string | null;
   assignedAgentHandle: string | null;
+  assignedAgentDisplayName?: string | null;
   assignedAgentIconUrl?: string | null;
   assignedTeamId: string | null;
   assignedTeamName: string | null;
@@ -291,6 +292,7 @@ export interface SupportAgentWithStatsDto {
   teamName: string | null;
   availability: 'online' | 'offline' | 'away';
   isActive: boolean;
+  displayName?: string | null;
   signatureText: string | null;
   avatarIconId?: string | null;
   avatarIconUrl?: string | null;

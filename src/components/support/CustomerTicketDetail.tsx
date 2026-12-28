@@ -625,10 +625,12 @@ export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
                     <>
                       <AgentIconAvatar
                         iconUrl={ticket.assignedAgentIconUrl}
-                        name={ticket.assignedAgentHandle}
+                        name={(ticket.assignedAgentDisplayName || ticket.assignedAgentHandle).replace(/^@+/, '')}
                         size="sm"
                       />
-                      <span>{ticket.assignedAgentHandle.replace(/^@+/, '')}</span>
+                      <span>
+                        {(ticket.assignedAgentDisplayName || ticket.assignedAgentHandle).replace(/^@+/, '')}
+                      </span>
                     </>
                   ) : (
                     'Pending assignment'

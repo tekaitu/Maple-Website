@@ -15,6 +15,7 @@ import {
   stripLeadingAt,
 } from './mailer.ts';
 import type {EmailInlineAttachment} from './mailer.ts';
+import {resolveSupportAgentDisplayName} from '../../shared/supportAgentName.ts';
 
 export type SupportTemplateKey =
   | 'ticket_created'
@@ -143,6 +144,7 @@ async function resolveLatestPublicCommentForTicket(
       author_name: string;
       author_type: string;
       created_at: string;
+      display_name: string | null;
       avatar_icon_id: string | null;
       avatar_icon_url: string | null;
       team_name: string | null;
@@ -151,6 +153,7 @@ async function resolveLatestPublicCommentForTicket(
               msg.author_name,
               msg.author_type,
               msg.created_at,
+              sm.display_name,
               sm.avatar_icon_id,
               COALESCE(sm.avatar_icon_url, ic.image_url) AS avatar_icon_url,
               tm.name AS team_name
@@ -179,7 +182,10 @@ async function resolveLatestPublicCommentForTicket(
         : 'customer';
   return {
     body: row.body.replace(/\r\n/g, '\n').trim(),
-    authorName: stripLeadingAt(row.author_name || '') || (authorType === 'agent' ? 'Maple Support' : 'Customer'),
+    authorName:
+      authorType === 'agent'
+        ? resolveSupportAgentDisplayName(row.display_name, row.author_name)
+        : stripLeadingAt(row.author_name || '') || 'Customer',
     authorType,
     teamName: authorType === 'agent' ? row.team_name?.trim() || 'Maple Support' : null,
     replyTime: formatEmailReplyTimestamp(row.created_at),

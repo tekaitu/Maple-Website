@@ -21,6 +21,7 @@ import {
   Users,
 } from 'lucide-react';
 import {FormEvent, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {resolveSupportAgentDisplayName} from '../../../shared/supportAgentName';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
 import type {
   AgentTicketView,
@@ -336,7 +337,10 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
         (selectedTicket.customerMapleHandle ?? selectedTicket.senderName).replace(/^@+/, ''),
       )
       .replaceAll('{{ticket_id}}', selectedTicket.ticketCode)
-      .replaceAll('{{agent_name}}', account.handle.replace(/^@+/, ''))
+      .replaceAll(
+        '{{agent_name}}',
+        resolveSupportAgentDisplayName(supportAccess?.displayName, account.handle),
+      )
       .replaceAll('{{ticket_subject}}', selectedTicket.subject);
 
     setVisibility(macro.visibility);
@@ -1009,7 +1013,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                                     {value: '', label: 'Unassigned'},
                                     ...agents.map((a) => ({
                                       value: a.userId,
-                                      label: `${a.handle.replace(/^@+/, '')} (${a.availability})`,
+                                      label: `${resolveSupportAgentDisplayName(a.displayName, a.handle)} (${a.availability})`,
                                     })),
                                   ]}
                                 />
@@ -1278,7 +1282,8 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                         <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
                           Auto-signature appended automatically:{' '}
                           <span className="font-mono">
-                            Maple Support, {account.handle.replace(/^@+/, '')}
+                            Maple Support,{' '}
+                            {resolveSupportAgentDisplayName(supportAccess?.displayName, account.handle)}
                           </span>
                         </p>
                       )}
@@ -1668,14 +1673,19 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                     <div className="flex items-center gap-3">
                       <AgentIconAvatar
                         iconUrl={ag.avatarIconUrl}
-                        name={ag.handle}
+                        name={resolveSupportAgentDisplayName(ag.displayName, ag.handle)}
                         size="md"
                       />
                       <div>
                         <p className="text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
-                          {ag.handle.replace(/^@+/, '')}
+                          {resolveSupportAgentDisplayName(ag.displayName, ag.handle)}
                         </p>
                         <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                          {ag.displayName &&
+                          ag.displayName.trim().replace(/^@+/, '').toLowerCase() !==
+                            ag.handle.replace(/^@+/, '').toLowerCase()
+                            ? `@${ag.handle.replace(/^@+/, '')} · `
+                            : ''}
                           {ag.supportRoleName}
                           {ag.teamName ? ` · ${ag.teamName}` : ''}
                         </p>

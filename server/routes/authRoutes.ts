@@ -180,6 +180,7 @@ export function registerAuthAndAccountRoutes(
           teamId: supportStaff.teamId,
           teamName: staffTeamRow?.name ?? null,
           availability: supportStaff.availability,
+          displayName: supportStaff.displayName,
           avatarIconId: supportStaff.avatarIconId,
           avatarIconUrl: supportStaff.avatarIconUrl,
           permissions: Array.from(supportStaff.permissions),

@@ -6,6 +6,7 @@ import {
   type SupportPermission,
 } from './supportRbac.ts';
 import {getAllSupportSettings, logAdminAction} from './supportRepo.ts';
+import {normalizeSupportAgentDisplayName} from '../../shared/supportAgentName.ts';
 
 function parseJson<T>(raw: unknown, fallback: T): T {
   if (typeof raw !== 'string' || !raw.trim()) return fallback;
@@ -355,6 +356,7 @@ export async function upsertStaffAssignment(
     roleSlug: string;
     teamId: string | null;
     availability?: 'online' | 'offline' | 'away';
+    displayName?: string | null;
     signatureText?: string | null;
     isActive?: boolean;
   },
@@ -372,21 +374,34 @@ export async function upsertStaffAssignment(
   );
   if (!roleExists) return {ok: false as const, status: 400, error: 'Invalid support role.'};
 
+  const normalizedDisplayName =
+    input.displayName !== undefined
+      ? normalizeSupportAgentDisplayName(input.displayName)
+      : null;
+  if (normalizedDisplayName && !normalizedDisplayName.ok) {
+    return {ok: false as const, status: 400, error: normalizedDisplayName.error};
+  }
+
   const nowIso = new Date().toISOString();
-  const existing = await db.queryOne<{user_id: string}>(
-    `SELECT user_id FROM support_staff_members WHERE user_id = $1`,
+  const existing = await db.queryOne<{user_id: string; display_name?: string | null}>(
+    `SELECT user_id, display_name FROM support_staff_members WHERE user_id = $1`,
     [user.id],
   );
+
+  const nextDisplayName = normalizedDisplayName
+    ? normalizedDisplayName.displayName
+    : (existing?.display_name ?? null);
 
   if (existing) {
     await db.execute(
       `UPDATE support_staff_members
-       SET role_slug = $1, team_id = $2, availability = $3, signature_text = $4, is_active = $5, updated_at = $6
-       WHERE user_id = $7`,
+       SET role_slug = $1, team_id = $2, availability = $3, display_name = $4, signature_text = $5, is_active = $6, updated_at = $7
+       WHERE user_id = $8`,
       [
         input.roleSlug,
         input.teamId,
         input.availability ?? 'online',
+        nextDisplayName,
         input.signatureText ?? null,
         input.isActive === false ? 0 : 1,
         nowIso,
@@ -395,13 +410,14 @@ export async function upsertStaffAssignment(
     );
   } else {
     await db.execute(
-      `INSERT INTO support_staff_members (user_id, role_slug, team_id, availability, max_concurrent_tickets, signature_text, is_active, assigned_at, updated_at)
-       VALUES ($1, $2, $3, $4, 25, $5, $6, $7, $8)`,
+      `INSERT INTO support_staff_members (user_id, role_slug, team_id, availability, max_concurrent_tickets, display_name, signature_text, is_active, assigned_at, updated_at)
+       VALUES ($1, $2, $3, $4, 25, $5, $6, $7, $8, $9)`,
       [
         user.id,
         input.roleSlug,
         input.teamId,
         input.availability ?? 'online',
+        nextDisplayName,
         input.signatureText ?? null,
         input.isActive === false ? 0 : 1,
         nowIso,
@@ -412,6 +428,7 @@ export async function upsertStaffAssignment(
 
   await logAdminAction(db, actor, 'staff_member_updated', 'support_staff', user.id, {
     handle: user.handle,
+    displayName: nextDisplayName,
     roleSlug: input.roleSlug,
     teamId: input.teamId,
     isActive: input.isActive !== false,

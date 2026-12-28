@@ -308,6 +308,7 @@ export interface SupportAccessSummary {
   teamId: string | null;
   teamName?: string | null;
   availability: 'online' | 'offline' | 'away';
+  displayName?: string | null;
   avatarIconId?: string | null;
   avatarIconUrl?: string | null;
   permissions: string[];

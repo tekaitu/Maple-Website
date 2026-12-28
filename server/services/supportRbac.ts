@@ -153,6 +153,7 @@ export interface ResolvedSupportStaffContext {
   roleName: string | null;
   teamId: string | null;
   availability: 'online' | 'offline' | 'away';
+  displayName: string | null;
   signatureText: string | null;
   avatarIconId: string | null;
   avatarIconUrl: string | null;
@@ -173,6 +174,7 @@ export async function resolveSupportStaffContext(
       roleName: null,
       teamId: null,
       availability: 'offline',
+      displayName: null,
       signatureText: null,
       avatarIconId: null,
       avatarIconUrl: null,
@@ -186,12 +188,13 @@ export async function resolveSupportStaffContext(
       role_slug: string;
       team_id: string | null;
       availability: string;
+      display_name?: string | null;
       signature_text: string | null;
       avatar_icon_id?: string | null;
       avatar_icon_url?: string | null;
       is_active: number | boolean;
     }>(
-      `SELECT user_id, role_slug, team_id, availability, signature_text, avatar_icon_id, avatar_icon_url, is_active
+      `SELECT user_id, role_slug, team_id, availability, display_name, signature_text, avatar_icon_id, avatar_icon_url, is_active
        FROM support_staff_members
        WHERE user_id = $1`,
       [account.id],
@@ -203,6 +206,7 @@ export async function resolveSupportStaffContext(
           role_slug: string;
           team_id: string | null;
           availability: string;
+          display_name?: string | null;
           signature_text: string | null;
           avatar_icon_id?: string | null;
           avatar_icon_url?: string | null;
@@ -241,6 +245,7 @@ export async function resolveSupportStaffContext(
       roleName: null,
       teamId: null,
       availability: 'offline',
+      displayName: null,
       signatureText: null,
       avatarIconId: null,
       avatarIconUrl: null,
@@ -303,6 +308,7 @@ export async function resolveSupportStaffContext(
     roleName,
     teamId: memberRow?.team_id ?? null,
     availability,
+    displayName: memberRow?.display_name ?? null,
     signatureText: memberRow?.signature_text ?? null,
     avatarIconId: memberRow?.avatar_icon_id ?? null,
     avatarIconUrl: memberRow?.avatar_icon_url ?? null,

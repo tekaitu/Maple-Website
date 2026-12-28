@@ -18,6 +18,7 @@ import {
   type SupportTemplateHook,
   type SupportTemplateKey,
 } from './supportMailer.ts';
+import {resolveSupportAgentDisplayName} from '../../shared/supportAgentName.ts';
 
 export type TicketWorkflowStatus = 'new' | 'open' | 'pending' | 'on_hold' | 'solved' | 'closed';
 export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent';
@@ -1584,8 +1585,13 @@ export async function getTicketDetailForViewer(
 
   const [staffMemberRows, supportTeamRows] = await Promise.all([
     db
-      .queryAll<{user_id: string; team_id: string | null; avatar_icon_url?: string | null}>(
-        `SELECT m.user_id, m.team_id, COALESCE(m.avatar_icon_url, ic.image_url) AS avatar_icon_url
+      .queryAll<{
+        user_id: string;
+        team_id: string | null;
+        display_name?: string | null;
+        avatar_icon_url?: string | null;
+      }>(
+        `SELECT m.user_id, m.team_id, m.display_name, COALESCE(m.avatar_icon_url, ic.image_url) AS avatar_icon_url
          FROM support_staff_members m
          LEFT JOIN support_agent_icons ic ON ic.id = m.avatar_icon_id`,
       )
@@ -1598,6 +1604,7 @@ export async function getTicketDetailForViewer(
       m.user_id,
       {
         teamName: m.team_id ? teamNameById.get(m.team_id) ?? null : null,
+        displayName: m.display_name ? stripLeadingAt(m.display_name) : null,
         avatarIconUrl: m.avatar_icon_url ?? null,
       },
     ]),
@@ -1613,13 +1620,21 @@ export async function getTicketDetailForViewer(
             m.author_type === 'agent' && m.author_user_id
               ? staffMetaByUserId.get(m.author_user_id)
               : undefined;
+          const customDisplayName = staffMeta?.displayName ?? null;
+          const effectiveAgentName =
+            m.author_type === 'agent' && customDisplayName
+              ? resolveSupportAgentDisplayName(customDisplayName, cleanHandle || cleanName)
+              : cleanName;
           return {
             id: m.id,
             ticketId: m.ticket_id,
             authorUserId: m.author_user_id,
-            authorName: cleanName,
+            authorName: effectiveAgentName,
             authorHandle: cleanHandle,
-            authorFirstName: extractFirstName(cleanHandle || cleanName),
+            authorFirstName:
+              m.author_type === 'agent' && customDisplayName
+                ? effectiveAgentName
+                : extractFirstName(cleanHandle || cleanName),
             authorTeamName:
               m.author_type === 'agent' ? staffMeta?.teamName ?? 'Maple Support' : null,
             authorIconUrl: m.author_type === 'agent' ? staffMeta?.avatarIconUrl ?? null : null,
@@ -1786,6 +1801,9 @@ export async function getTicketDetailForViewer(
     assignedTeamName: teamRow?.name ?? null,
     assignedAgentId: row.assigned_agent_id,
     assignedAgentHandle: agentRow?.handle ?? null,
+    assignedAgentDisplayName: row.assigned_agent_id
+      ? staffMetaByUserId.get(row.assigned_agent_id)?.displayName ?? null
+      : null,
     assignedAgentIconUrl: row.assigned_agent_id
       ? staffMetaByUserId.get(row.assigned_agent_id)?.avatarIconUrl ?? null
       : null,
@@ -2278,12 +2296,20 @@ export async function listTicketsForAgentWorkspace(
       : `SELECT * FROM support_tickets ORDER BY updated_at DESC LIMIT 400`,
     scope.params,
   );
-  const [teams, users] = await Promise.all([
+  const [teams, users, staffMembers] = await Promise.all([
     db.queryAll<{id: string; name: string}>(`SELECT id, name FROM support_teams`),
     db.queryAll<{id: string; handle: string}>(`SELECT id, handle FROM maple_users`),
+    db
+      .queryAll<{user_id: string; display_name?: string | null}>(
+        `SELECT user_id, display_name FROM support_staff_members`,
+      )
+      .catch(() => []),
   ]);
   const teamMap = new Map(teams.map((t) => [t.id, t.name]));
   const userMap = new Map(users.map((u) => [u.id, u.handle]));
+  const staffDisplayNameMap = new Map(
+    staffMembers.map((m) => [m.user_id, m.display_name ? stripLeadingAt(m.display_name) : null]),
+  );
 
   const search = filters.search?.trim().toLowerCase() ?? '';
   const view = filters.view ?? 'all';
@@ -2324,6 +2350,9 @@ export async function listTicketsForAgentWorkspace(
         assignedTeamName: r.assigned_team_id ? teamMap.get(r.assigned_team_id) ?? null : null,
         assignedAgentId: r.assigned_agent_id,
         assignedAgentHandle: r.assigned_agent_id ? userMap.get(r.assigned_agent_id) ?? null : null,
+        assignedAgentDisplayName: r.assigned_agent_id
+          ? staffDisplayNameMap.get(r.assigned_agent_id) ?? null
+          : null,
         tags,
         escalated: toBool(r.escalated),
         createdAtIso: r.created_at,
@@ -2476,8 +2505,12 @@ export async function postAgentMessage(
   }
 
   const cleanAgentHandle = stripLeadingAt(input.staff.handle);
+  const effectiveAgentName = resolveSupportAgentDisplayName(
+    input.staff.displayName,
+    cleanAgentHandle,
+  );
   const rawTrimmedBody = input.body.trim().slice(0, 7900);
-  const autoSignature = `Maple Support,\n${cleanAgentHandle}`;
+  const autoSignature = `Maple Support,\n${effectiveAgentName}`;
   const finalBody =
     isPublic && !rawTrimmedBody.endsWith(autoSignature)
       ? `${rawTrimmedBody}\n\n${autoSignature}`.slice(0, 8000)
@@ -2494,7 +2527,7 @@ export async function postAgentMessage(
         msgId,
         row.id,
         input.staff.userId,
-        cleanAgentHandle,
+        effectiveAgentName,
         cleanAgentHandle,
         input.visibility,
         finalBody,
@@ -2564,12 +2597,12 @@ export async function postAgentMessage(
     await appendTicketActivity(tx, {
       ticketId: row.id,
       actorUserId: input.staff.userId,
-      actorName: cleanAgentHandle,
+      actorName: effectiveAgentName,
       activityType: isPublic ? 'agent_public_reply' : 'internal_note_added',
       visibility: isPublic ? 'public' : 'internal',
       summary: isPublic
-        ? `${cleanAgentHandle} replied (${nextStatus})`
-        : `${cleanAgentHandle} added an internal note`,
+        ? `${effectiveAgentName} replied (${nextStatus})`
+        : `${effectiveAgentName} added an internal note`,
       createdAtIso: nowIso,
     });
   });
@@ -2580,7 +2613,9 @@ export async function postAgentMessage(
     const tplKey: SupportTemplateKey =
       nextStatus === 'solved' ? 'ticket_solved' : 'agent_public_reply';
     const replyTeamName = await resolveSupportTeamLabel(db, input.staff.teamId, row.assigned_team_id);
-    const agentFirstName = extractFirstName(cleanAgentHandle);
+    const agentFirstName = input.staff.displayName
+      ? effectiveAgentName
+      : extractFirstName(effectiveAgentName);
     await sendSupportTemplateEmail(db, config, {
       templateKey: tplKey,
       ticketId: ticketCode,
@@ -2590,7 +2625,7 @@ export async function postAgentMessage(
         ticket_id: ticketCode,
         ticket_subject: row.subject,
         customer_name: stripLeadingAt(row.sender_name),
-        agent_name: cleanAgentHandle,
+        agent_name: effectiveAgentName,
         agent_first_name: agentFirstName,
         agent_icon_id: input.staff.avatarIconId ?? '',
         agent_icon_url: input.staff.avatarIconUrl ?? '',
@@ -3121,6 +3156,7 @@ export async function listAgentsWithStats(db: MapleDatabase) {
       team_id: string | null;
       availability: string;
       max_concurrent_tickets: number;
+      display_name?: string | null;
       signature_text: string | null;
       avatar_icon_id?: string | null;
       avatar_icon_url?: string | null;
@@ -3234,6 +3270,7 @@ export async function listAgentsWithStats(db: MapleDatabase) {
       csatCount: agentCsat.length,
       workload,
       workloadLevel: workload,
+      displayName: member?.display_name ?? null,
       signatureText: member?.signature_text ?? null,
       avatarIconId: member?.avatar_icon_id ?? null,
       avatarIconUrl: member?.avatar_icon_url ?? null,

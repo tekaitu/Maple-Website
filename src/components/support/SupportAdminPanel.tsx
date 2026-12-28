@@ -250,6 +250,7 @@ export function SupportAdminPanel({
   const [staffRoleSlug, setStaffRoleSlug] = useState('support_agent');
   const [staffTeamId, setStaffTeamId] = useState('');
   const [staffAvailability, setStaffAvailability] = useState<'online' | 'away' | 'offline'>('online');
+  const [staffDisplayName, setStaffDisplayName] = useState('');
   const [staffSignature, setStaffSignature] = useState('');
   const [staffActive, setStaffActive] = useState(true);
 
@@ -562,6 +563,7 @@ export function SupportAdminPanel({
         roleSlug: staffRoleSlug,
         teamId: staffTeamId || null,
         availability: staffAvailability,
+        displayName: staffDisplayName.trim() ? staffDisplayName.trim() : null,
         signatureText: staffSignature || null,
         isActive: staffActive,
       }),
@@ -571,6 +573,7 @@ export function SupportAdminPanel({
       return;
     }
     setStaffIdentifier('');
+    setStaffDisplayName('');
     setStaffSignature('');
     notify(true, 'Support staff permissions saved.');
     await loadBootstrap();
@@ -1437,6 +1440,25 @@ export function SupportAdminPanel({
                 </div>
               </div>
               <div>
+                <label
+                  htmlFor="admin-staff-display-name"
+                  className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
+                >
+                  Displayed Name (optional)
+                </label>
+                <input
+                  id="admin-staff-display-name"
+                  maxLength={48}
+                  value={staffDisplayName}
+                  onChange={(e) => setStaffDisplayName(e.target.value)}
+                  placeholder="e.g. Alex or Maple Support"
+                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#C65A24] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+                />
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                  Shown to customers in support requests and emails. Leave blank to use their handle.
+                </p>
+              </div>
+              <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
                   Reply Signature (optional)
                 </label>
@@ -1460,38 +1482,51 @@ export function SupportAdminPanel({
                 Current Support Roster ({data.agents.length})
               </h3>
               <div className="mt-3 divide-y divide-slate-900/8 dark:divide-[#302A27]">
-                {data.agents.map((ag) => (
-                  <div key={ag.userId} className="flex items-center justify-between py-2.5 text-xs">
-                    <div className="flex items-center gap-2.5">
-                      <AgentIconAvatar iconUrl={ag.avatarIconUrl} name={ag.handle} size="sm" />
-                      <div>
-                        <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
-                          {ag.handle.replace(/^@+/, '')}{' '}
-                          <span className="font-normal text-slate-500 dark:text-[#A5A09B]">
-                            · {ag.supportRoleName} · {ag.teamName ?? 'No Team'}
-                          </span>
-                        </p>
-                        <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                          {ag.availability} · {ag.activeTicketsCount} active · {ag.solvedCount} solved
-                        </p>
+                {data.agents.map((ag) => {
+                  const cleanHandle = ag.handle.replace(/^@+/, '');
+                  const shownName = (ag.displayName || '').trim().replace(/^@+/, '') || cleanHandle;
+                  const hasCustomName =
+                    Boolean(ag.displayName?.trim()) &&
+                    shownName.toLowerCase() !== cleanHandle.toLowerCase();
+                  return (
+                    <div key={ag.userId} className="flex items-center justify-between py-2.5 text-xs">
+                      <div className="flex items-center gap-2.5">
+                        <AgentIconAvatar iconUrl={ag.avatarIconUrl} name={shownName} size="sm" />
+                        <div>
+                          <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
+                            {shownName}{' '}
+                            {hasCustomName && (
+                              <span className="font-normal text-slate-500 dark:text-[#A5A09B]">
+                                (@{cleanHandle}){' '}
+                              </span>
+                            )}
+                            <span className="font-normal text-slate-500 dark:text-[#A5A09B]">
+                              · {ag.supportRoleName} · {ag.teamName ?? 'No Team'}
+                            </span>
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                            {ag.availability} · {ag.activeTicketsCount} active · {ag.solvedCount} solved
+                          </p>
+                        </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStaffIdentifier(ag.handle);
+                          setStaffRoleSlug(ag.supportRoleSlug);
+                          setStaffTeamId(ag.teamId ?? '');
+                          setStaffAvailability(ag.availability);
+                          setStaffDisplayName(ag.displayName ?? '');
+                          setStaffSignature(ag.signatureText ?? '');
+                          setStaffActive(ag.isActive);
+                        }}
+                        className="rounded-md border border-slate-900/12 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"
+                      >
+                        Edit
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStaffIdentifier(ag.handle);
-                        setStaffRoleSlug(ag.supportRoleSlug);
-                        setStaffTeamId(ag.teamId ?? '');
-                        setStaffAvailability(ag.availability);
-                        setStaffSignature(ag.signatureText ?? '');
-                        setStaffActive(ag.isActive);
-                      }}
-                      className="rounded-md border border-slate-900/12 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"
-                    >
-                      Edit
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>
