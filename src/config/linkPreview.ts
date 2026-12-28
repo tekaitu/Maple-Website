@@ -26,11 +26,11 @@ export interface LinkPreviewRouteTemplate {
   robots: string;
 }
 
-const EMBED_IMAGE_PATH = '/assets/og-maple-official.jpg';
+const EMBED_IMAGE_PATH = '/assets/og-maple-embed.png';
 const EMBED_IMAGE_ALT = 'Maple Client — Pure FPS Minecraft Client';
-const EMBED_IMAGE_WIDTH = 1376;
-const EMBED_IMAGE_HEIGHT = 768;
-const EMBED_IMAGE_TYPE = 'image/jpeg';
+const EMBED_IMAGE_WIDTH = 1200;
+const EMBED_IMAGE_HEIGHT = 630;
+const EMBED_IMAGE_TYPE = 'image/png';
 
 /**
  * Editable template controlling how Maple Client links appear when pasted

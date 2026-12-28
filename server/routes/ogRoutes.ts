@@ -158,7 +158,7 @@ export function registerOgRoutes(
       const cleanId = rawId.replace(/\.png$/i, '').trim();
       const player = await lookupPublicOgPlayer(db, cleanId);
       if (!player) {
-        res.redirect(302, '/assets/og-maple-official.jpg');
+        res.redirect(302, '/assets/og-maple-embed.png');
         return;
       }
 
@@ -185,7 +185,7 @@ export function registerOgRoutes(
         })
         .send(card);
     } catch {
-      res.redirect(302, '/assets/og-maple-official.jpg');
+      res.redirect(302, '/assets/og-maple-embed.png');
     }
   });
 
@@ -194,13 +194,13 @@ export function registerOgRoutes(
       const rawSlug = typeof req.params.idOrSlug === 'string' ? req.params.idOrSlug : '';
       const idOrSlug = rawSlug.replace(/\.(png|jpe?g|webp)$/i, '').trim();
       if (!idOrSlug) {
-        res.redirect(302, '/assets/og-maple-official.jpg');
+        res.redirect(302, '/assets/og-maple-embed.png');
         return;
       }
 
       const summary = await getStoreCosmeticSummaryByIdOrSlug(db, idOrSlug);
       if (!summary) {
-        res.redirect(302, '/assets/og-maple-official.jpg');
+        res.redirect(302, '/assets/og-maple-embed.png');
         return;
       }
 
@@ -328,7 +328,7 @@ export function registerOgRoutes(
         })
         .send(card);
     } catch {
-      res.redirect(302, '/assets/og-maple-official.jpg');
+      res.redirect(302, '/assets/og-maple-embed.png');
     }
   });
 }
