@@ -113,7 +113,7 @@ export function MaplePlusModal() {
         <div className="flex items-center justify-between border-b border-slate-900/[0.08] px-6 py-4 dark:border-white/[0.1]">
           <div className="flex items-center gap-3.5">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center bg-transparent">
-              <MaplePlusBadge sizeClassName="h-10 w-10" />
+              <MaplePlusBadge sizeClassName="h-8 w-8" />
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -292,7 +292,7 @@ export function MaplePlusModal() {
               disabled={submitting || (Boolean(account) && !planCheckoutAvailable)}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E25303] to-amber-500 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-[#E25303]/25 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <MaplePlusBadge sizeClassName="h-5 w-5" />
+              <MaplePlusBadge sizeClassName="h-4 w-4" />
               {submitting
                 ? 'Redirecting to Tebex…'
                 : !account

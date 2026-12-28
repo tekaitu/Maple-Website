@@ -143,7 +143,7 @@ export function TeamSection() {
                   <h3 className="flex items-center gap-2 truncate font-display text-base font-bold text-slate-950 dark:text-white">
                     <MapleAccountIcon
                       primaryRoleId={member.primaryRoleId}
-                      sizeClassName="h-5 w-5"
+                      sizeClassName="h-[18px] w-[18px] shrink-0"
                     />
                     <span className="truncate">{member.name}</span>
                   </h3>

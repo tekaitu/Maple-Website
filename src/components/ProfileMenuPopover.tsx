@@ -235,7 +235,7 @@ export function ProfileMenuPopover({
                   iconColorHex={account.mapleIcon?.colorHex}
                   iconAssetPath={account.mapleIcon?.iconAssetPath}
                   source={account.mapleIcon?.source}
-                  sizeClassName="h-5 w-5"
+                  sizeClassName="h-4 w-4"
                 />
                 <span className="truncate text-[13.5px] font-bold text-slate-950 dark:text-white">
                   {displayUsername}

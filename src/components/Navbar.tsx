@@ -44,6 +44,7 @@ import {AccountAvatar} from './AccountAvatar';
 import {AnnouncementsPopover} from './AnnouncementsPopover';
 import {MapleLogo} from './CirrusLogo';
 import {EquippedBadgeEmblem, MaplePlusBadge} from './MaplePlusBadge';
+import {LanguageSwitcherPopover} from './LanguageSwitcherPopover';
 import {MaplePlusMenuPopover} from './MaplePlusMenuPopover';
 import {MapleShardIcon} from './MapleShardIcon';
 import {ProfileMenuPopover} from './ProfileMenuPopover';
@@ -983,8 +984,20 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
           />
         )}
 
-        {/* Desktop Side Utilities: Borderless Bell, Theme, Maple+, and Profile Popover */}
+        {/* Desktop Side Utilities: Flag Language Switcher, Borderless Bell, Theme, Maple+, and Profile Popover */}
         <div className="hidden items-center gap-1 lg:flex">
+          <LanguageSwitcherPopover
+            isScrolled={isScrolled}
+            overlayId="navbar-language-desktop"
+            onOpenPopover={() => {
+              setAnnouncementOpen(false);
+              setDesktopProfileOpen(false);
+              setDesktopPlanOpen(false);
+              setDesktopHomeOpen(false);
+              setDesktopSupportOpen(false);
+            }}
+          />
+
           <button
             ref={desktopBellRef}
             type="button"
@@ -1101,7 +1114,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               >
                 <span className="relative z-[2] inline-flex items-center gap-1.5">
                   <MaplePlusBadge
-                    sizeClassName={isScrolled ? 'h-4 w-4' : 'h-[18px] w-[18px]'}
+                    sizeClassName={isScrolled ? 'h-3.5 w-3.5' : 'h-4 w-4'}
                   />
                   <span className="tracking-[-0.01em]">Maple+</span>
                   <ChevronDown
@@ -1132,7 +1145,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               >
                 <span className="relative z-[2] inline-flex items-center gap-1.5">
                   <MaplePlusBadge
-                    sizeClassName={isScrolled ? 'h-4 w-4' : 'h-[18px] w-[18px]'}
+                    sizeClassName={isScrolled ? 'h-3.5 w-3.5' : 'h-4 w-4'}
                   />
                   <span className="tracking-[-0.01em]">Subscribe</span>
                 </span>
@@ -1252,6 +1265,15 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
 
         {/* Mobile & Tablet Controls (< lg only) */}
         <div className="flex items-center gap-0.5 lg:hidden">
+          <LanguageSwitcherPopover
+            overlayId="navbar-language-mobile"
+            onOpenPopover={() => {
+              setMobileOpen(false);
+              setAnnouncementOpen(false);
+              setMobileTopProfileOpen(false);
+            }}
+          />
+
           <button
             ref={mobileBellRef}
             type="button"

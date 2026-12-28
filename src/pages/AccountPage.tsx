@@ -1593,7 +1593,7 @@ export function AccountPage() {
                   iconColorHex={account.mapleIcon?.colorHex}
                   iconAssetPath={account.mapleIcon?.iconAssetPath}
                   source={account.mapleIcon?.source}
-                  sizeClassName="h-7 w-7"
+                  sizeClassName="h-6 w-6"
                 />
                 <h1 className="font-display text-xl font-extrabold text-slate-950 dark:text-white">
                   {account.linkedMinecraft

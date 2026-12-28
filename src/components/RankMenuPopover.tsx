@@ -244,7 +244,7 @@ export function RankMenuPopover({
               onClick={handleOpenMaplePlus}
               className={rowClass}
             >
-              <MaplePlusBadge sizeClassName="h-[18px] w-[18px] shrink-0" />
+              <MaplePlusBadge sizeClassName="h-4 w-4 shrink-0" />
               <span className="flex-1">Maple+ perks</span>
               <Sparkles className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
             </button>

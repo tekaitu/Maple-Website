@@ -564,7 +564,7 @@ export function LauncherHandoffPage() {
                               iconColorHex={account.mapleIcon?.colorHex}
                               iconAssetPath={account.mapleIcon?.iconAssetPath}
                               source={account.mapleIcon?.source}
-                              sizeClassName="h-[22px] w-[22px]"
+                              sizeClassName="h-[18px] w-[18px]"
                             />
                             <p className="truncate text-sm font-bold text-slate-950 dark:text-white">
                               @{account.handle}
@@ -608,7 +608,7 @@ export function LauncherHandoffPage() {
                                 iconColorHex={account.mapleIcon?.colorHex}
                                 iconAssetPath={account.mapleIcon?.iconAssetPath}
                                 source={account.mapleIcon?.source}
-                                sizeClassName="h-[22px] w-[22px]"
+                                sizeClassName="h-[18px] w-[18px]"
                               />
                               <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
                                 {account.linkedMinecraft.currentUsername}

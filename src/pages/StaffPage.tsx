@@ -2229,7 +2229,7 @@ export function StaffPage() {
                                   iconColorHex={pl.mapleIcon?.colorHex}
                                   roleTitle={pl.primaryRole?.name}
                                   showRoleLabel
-                                  sizeClassName="h-[22px] w-[22px]"
+                                  sizeClassName="h-[18px] w-[18px]"
                                 />
                                 <span>{pl.minecraftUsername ?? pl.handle}</span>
                                 {(pl.maplePlus || pl.maplePlusActive) && <MaplePlusGoldTag />}
@@ -2284,7 +2284,7 @@ export function StaffPage() {
                                 iconColorHex={selectedPlayer.mapleIcon?.colorHex}
                                 roleTitle={selectedPlayer.primaryRole?.name}
                                 showRoleLabel
-                                sizeClassName="h-6 w-6"
+                                sizeClassName="h-5 w-5"
                               />
                               <span>
                                 {selectedPlayer.minecraftUsername ?? selectedPlayer.handle}

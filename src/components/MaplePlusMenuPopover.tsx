@@ -209,7 +209,7 @@ export function MaplePlusMenuPopover({
     >
       <div className="flex items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-2">
-          <MaplePlusBadge sizeClassName="h-5 w-5" />
+          <MaplePlusBadge sizeClassName="h-4 w-4" />
           <span className="font-display text-[17px] font-bold tracking-[-0.01em] text-slate-950 dark:text-[#F5F3F1]">
             Maple+
           </span>

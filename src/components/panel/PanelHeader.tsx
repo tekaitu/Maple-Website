@@ -171,7 +171,7 @@ export function PanelHeader({isDark, onToggleTheme}: PanelHeaderProps) {
                   iconColorHex={account.mapleIcon?.colorHex}
                   iconAssetPath={account.mapleIcon?.iconAssetPath}
                   source={account.mapleIcon?.source}
-                  sizeClassName="h-[22px] w-[22px]"
+                  sizeClassName="h-[18px] w-[18px]"
                 />
                 <span className="max-w-[110px] truncate">{displayName}</span>
               </button>

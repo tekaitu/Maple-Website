@@ -185,7 +185,7 @@ export function CustomStatusModal() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <MaplePlusBadge sizeClassName="h-5 w-5" />
+              <MaplePlusBadge sizeClassName="h-4 w-4" />
               <h2
                 id="custom-status-modal-title"
                 className="font-display text-lg font-extrabold tracking-[-0.01em] text-slate-950 dark:text-white"
@@ -224,7 +224,7 @@ export function CustomStatusModal() {
               }}
               className="mt-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#E25303] to-[#C74602] px-4 py-2 text-xs font-bold text-white shadow-sm transition-all hover:brightness-110"
             >
-              <MaplePlusBadge sizeClassName="h-4 w-4" />
+              <MaplePlusBadge sizeClassName="h-3.5 w-3.5" />
               <span>View Maple+ plans</span>
             </button>
           </div>

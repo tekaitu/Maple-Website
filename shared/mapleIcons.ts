@@ -44,16 +44,16 @@ export const LEGACY_SYNTHETIC_ROLE_BADGE_IDS = [
 ] as const;
 
 export const OFFICIAL_MAPLE_ICON_ASSETS = {
-  administration: '/assets/aistudio/Administration_2de08661.png',
-  development: '/assets/aistudio/Developement_640050af.png',
-  head: '/assets/aistudio/Head_e21a74e2.png',
-  moderation: '/assets/aistudio/Moderation_b18e433e.png',
-  production: '/assets/aistudio/Production_9da0fc9e.png',
-  creator: '/assets/aistudio/Creator_71e9543f.png',
-  partner: '/assets/aistudio/Partner_c781c951.png',
-  booster: '/assets/aistudio/Booster_5330eb9d.png',
-  maple_plus: '/assets/aistudio/Maple__56d156cb.png',
-  regular_user: '/assets/aistudio/Regular_User_541ec906.png',
+  administration: '/assets/aistudio/image_8_547653ac.png',
+  development: '/assets/aistudio/development_leaf_277.png',
+  head: '/assets/aistudio/image_19_3fe4df5e.png',
+  moderation: '/assets/aistudio/image_14_c532ebdf.png',
+  production: '/assets/aistudio/image_20_11624ea4.png',
+  creator: '/assets/aistudio/image_58_59d24a94.png',
+  partner: '/assets/aistudio/image_59_5fa281ef.png',
+  booster: '/assets/aistudio/image_61_af0f3e6c.png',
+  maple_plus: '/assets/aistudio/image_60_95b7d123.png',
+  regular_user: '/assets/aistudio/image_63_1b9dad53.png',
 } as const;
 
 export interface OfficialMapleIconSpec {
@@ -277,6 +277,20 @@ const OFFICIAL_ICON_FILENAME_FRAGMENTS = [
   'Maple__56d156cb.png',
   'Regular_User_541ec906.png',
   'image_7_592b277a.png',
+  'development_leaf_277.png',
+  'image_64_3ddd22b0.png',
+  'image_63_1b9dad53.png',
+  'image_62_b179fc5b.png',
+  'image_61_af0f3e6c.png',
+  'image_60_95b7d123.png',
+  'image_59_5fa281ef.png',
+  'image_58_59d24a94.png',
+  'image_57_ba59ae9d.png',
+  'image_21_58f67411.png',
+  'image_20_11624ea4.png',
+  'image_19_3fe4df5e.png',
+  'image_14_c532ebdf.png',
+  'image_8_547653ac.png',
 ];
 
 export function isLegacyForbiddenBadgeAssetUrl(rawUrl: string | null | undefined): boolean {

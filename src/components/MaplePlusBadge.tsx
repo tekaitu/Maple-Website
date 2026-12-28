@@ -16,17 +16,17 @@ interface MaplePlusBadgeProps {
  */
 export function MaplePlusBadge({
   className = '',
-  sizeClassName = 'h-6 w-6',
+  sizeClassName = 'h-5 w-5',
 }: MaplePlusBadgeProps) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center bg-transparent select-none ${sizeClassName} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center bg-transparent align-middle leading-none select-none ${sizeClassName} ${className}`}
     >
       <img
         src={OFFICIAL_MAPLE_ICON_ASSETS.maple_plus}
         alt="+Maple"
         title="+Maple Subscriber"
-        className="block h-full w-full scale-[1.52] bg-transparent object-contain object-center select-none"
+        className="block h-full w-full bg-transparent object-contain object-center select-none"
         draggable={false}
       />
     </span>
@@ -61,7 +61,7 @@ export function MapleAccountIcon({
   roleTitle,
   showRoleLabel = false,
   className = '',
-  sizeClassName = 'h-[22px] w-[22px]',
+  sizeClassName = 'h-[18px] w-[18px]',
 }: MapleAccountIconProps) {
   const resolved = resolveOfficialMapleIcon({
     primaryRoleId,
@@ -84,13 +84,13 @@ export function MapleAccountIcon({
     <span
       data-maple-icon-role={resolved.roleId}
       data-maple-icon-source={resolved.source}
-      className={`inline-flex shrink-0 items-center justify-center bg-transparent select-none ${sizeClassName} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center bg-transparent align-middle leading-none select-none ${sizeClassName} ${className}`}
       title={title}
     >
       <img
         src={resolved.assetPath}
         alt={title}
-        className="block h-full w-full scale-[1.52] bg-transparent object-contain object-center select-none"
+        className="block h-full w-full bg-transparent object-contain object-center select-none"
         draggable={false}
       />
     </span>
@@ -204,7 +204,7 @@ export function PlayerIdentityLockup({
   isMaplePlus = false,
   showMaplePlusTag = false,
   equippedBadge,
-  iconSizeClassName = 'h-[22px] w-[22px]',
+  iconSizeClassName = 'h-[18px] w-[18px]',
   badgeSizeClassName = 'h-5 w-5',
   usernameClassName = 'font-bold text-slate-950 dark:text-white',
   className = '',
