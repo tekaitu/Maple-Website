@@ -30,7 +30,6 @@ import {CountryFlag} from '../CountryFlag';
 import {CountrySelector} from '../CountrySelector';
 import {MapleAccountIcon} from '../MaplePlusBadge';
 import {MapleSelect} from '../MapleSelect';
-import {StaffCountryFlagCard} from '../StaffCountryFlagCard';
 import {TeamSkinHeadAvatar} from '../TeamSkinRender';
 
 interface StaffTeamSectionProps {
@@ -297,9 +296,6 @@ export function StaffTeamSection({actorRole, onFeedback}: StaffTeamSectionProps)
           </a>
         </div>
       </div>
-
-      {/* Personal Country Flag Preference (own account only) */}
-      <StaffCountryFlagCard compact onSaved={() => void loadMembers()} />
 
       {/* Add / Edit Member Form */}
       {canEdit ? (

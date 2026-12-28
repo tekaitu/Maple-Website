@@ -310,8 +310,10 @@ export interface SupportKbCategoryDto {
   slug: string;
   name: string;
   description: string;
-  sortOrder: number;
-  isActive: boolean;
+  iconName?: string;
+  articleCount?: number;
+  sortOrder?: number;
+  isActive?: boolean;
 }
 
 export interface SupportKbArticleSummaryDto {

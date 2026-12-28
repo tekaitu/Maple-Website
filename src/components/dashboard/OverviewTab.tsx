@@ -24,9 +24,14 @@ import {RESOLVED_PRESENCE_META, usePlayerPresence} from '../../lib/presence';
 import type {DashboardTab} from '../../lib/router';
 import {getMainSiteAbsoluteUrl} from '../../lib/surface';
 import {AccountAvatar} from '../AccountAvatar';
+import {CountryFlag} from '../CountryFlag';
 import {MaplePlusBadge} from '../MaplePlusBadge';
 import {MapleShardIcon} from '../MapleShardIcon';
 import {ServerLogoBadge} from '../ServerLogoBadge';
+import {
+  type AccountCountryFlagPreference,
+  StaffCountryFlagCard,
+} from '../StaffCountryFlagCard';
 import {DashboardSkinHero} from './DashboardSkinHero';
 import {MinecraftFireCanvas} from './MinecraftFireCanvas';
 
@@ -94,9 +99,14 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
   const [claimingStreak, setClaimingStreak] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [feedback, setFeedback] = useState<{kind: 'ok' | 'err'; text: string} | null>(null);
+  const [flagPref, setFlagPref] = useState<{
+    countryCode: string | null;
+    showCountryFlag: boolean;
+  }>({countryCode: null, showCountryFlag: false});
 
   const loadData = useCallback(async () => {
     const overviewPromise = dashboardApiFetch<OverviewSummaryResponse>('/api/v1/dashboard/overview');
+    const flagPromise = dashboardApiFetch<AccountCountryFlagPreference>('/api/v1/account/country-flag');
     const invPromise = isVerifiedMc
       ? dashboardApiFetch<{items?: InventoryCosmeticItem[]}>('/api/v1/account/inventory')
       : Promise.resolve(null);
@@ -104,11 +114,19 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
       ? dashboardApiFetch<{friends?: DashboardFriendEntry[]}>('/api/v1/client/social/friends')
       : Promise.resolve(null);
 
-    const [overviewRes, invRes, friendsRes] = await Promise.all([
+    const [overviewRes, flagRes, invRes, friendsRes] = await Promise.all([
       overviewPromise,
+      flagPromise,
       invPromise,
       friendsPromise,
     ]);
+
+    if (flagRes.ok) {
+      setFlagPref({
+        countryCode: flagRes.data.countryCode ?? null,
+        showCountryFlag: Boolean(flagRes.data.showCountryFlag),
+      });
+    }
 
     if (overviewRes.ok && overviewRes.data.overview) {
       const ov = overviewRes.data.overview;
@@ -344,8 +362,11 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
           </div>
 
           <div className="relative z-10 rounded-xl border border-slate-900/[0.08] bg-white/[0.95] px-4 py-3.5 shadow-sm dark:border-white/[0.1] dark:bg-[#141416]/[0.95]">
-            <p className="truncate font-display text-lg font-extrabold tracking-tight text-slate-950 dark:text-[#F5F3F1]">
-              Welcome back, {displayName}!
+            <p className="flex items-center gap-2 truncate font-display text-lg font-extrabold tracking-tight text-slate-950 dark:text-[#F5F3F1]">
+              <span className="truncate">Welcome back, {displayName}!</span>
+              {flagPref.showCountryFlag && flagPref.countryCode && (
+                <CountryFlag code={flagPref.countryCode} className="h-3.5 w-5 shrink-0" />
+              )}
             </p>
             <div className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-[#A5A09B]">
               <span
@@ -680,6 +701,17 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
           </div>
         </div>
       </div>
+
+      {/* Country Flag Preference (visible for everyone) */}
+      <StaffCountryFlagCard
+        variant="dashboard"
+        onSaved={(pref) =>
+          setFlagPref({
+            countryCode: pref.countryCode ?? null,
+            showCountryFlag: Boolean(pref.showCountryFlag),
+          })
+        }
+      />
     </div>
   );
 }

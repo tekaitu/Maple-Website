@@ -2185,11 +2185,9 @@ export function AccountPage() {
                       )}
                     </form>
 
-                    {isStaff && (
-                      <div className="border-t border-slate-900/[0.08] pt-5 dark:border-white/[0.08]">
-                        <StaffCountryFlagCard />
-                      </div>
-                    )}
+                    <div className="border-t border-slate-900/[0.08] pt-5 dark:border-white/[0.08]">
+                      <StaffCountryFlagCard />
+                    </div>
                   </section>
                 )}
 

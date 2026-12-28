@@ -47,6 +47,7 @@ import {EquippedBadgeEmblem, MaplePlusBadge} from './MaplePlusBadge';
 import {MaplePlusMenuPopover} from './MaplePlusMenuPopover';
 import {MapleShardIcon} from './MapleShardIcon';
 import {ProfileMenuPopover} from './ProfileMenuPopover';
+import {RankMenuPopover} from './RankMenuPopover';
 import {HomeMenuPopover, HomeSubNavList} from './HomeMenuPopover';
 import {SupportMenuPopover, SupportSubNavList} from './SupportMenuPopover';
 import {MAPLE_ICON_SPECS, type OfficialMapleRoleIconKey} from '../../shared/mapleIcons';
@@ -87,6 +88,47 @@ function writeStoredAnnouncementIds(ids: ReadonlySet<string>): void {
       READ_ANNOUNCEMENTS_STORAGE_KEY,
       JSON.stringify(Array.from(ids).slice(-100)),
     );
+  } catch {
+    // Ignore storage quota or private-mode failures.
+  }
+}
+
+const NAVBAR_RANK_CACHE_KEY = 'maple_navbar_rank_cache_v1';
+
+interface CachedNavbarRankState {
+  roleLabel: string | null;
+  roleColorHex: string | null;
+  isMaplePlus: boolean;
+}
+
+function readNavbarRankCache(): CachedNavbarRankState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(NAVBAR_RANK_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedNavbarRankState>;
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    return {
+      roleLabel: typeof parsed.roleLabel === 'string' && parsed.roleLabel.trim() ? parsed.roleLabel : null,
+      roleColorHex:
+        typeof parsed.roleColorHex === 'string' && parseHexRgb(parsed.roleColorHex)
+          ? parsed.roleColorHex
+          : null,
+      isMaplePlus: Boolean(parsed.isMaplePlus),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeNavbarRankCache(state: CachedNavbarRankState | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!state) {
+      window.localStorage.removeItem(NAVBAR_RANK_CACHE_KEY);
+    } else {
+      window.localStorage.setItem(NAVBAR_RANK_CACHE_KEY, JSON.stringify(state));
+    }
   } catch {
     // Ignore storage quota or private-mode failures.
   }
@@ -223,17 +265,47 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
     isSupportSurface,
     isPanelSurface,
     account,
+    isLoadingAuth,
     openMaplePlusModal,
   } = usePlatform();
   const isMainSite = !isStoreSurface && !isSupportSurface && !isPanelSurface;
   const isHomeActive = isMainSite && route.page === 'home';
   const isStoreActive = isStoreSurface || route.page === 'store' || route.page === 'shards';
   const isSupportActive = isSupportSurface || route.page === 'support';
-  const isMaplePlusSubscriber = Boolean(account?.maplePlus || account?.maplePlusActive);
-  const activeCustomStatus = isMaplePlusSubscriber ? account?.customStatus ?? null : null;
+  const [cachedRank, setCachedRank] = useState<CachedNavbarRankState | null>(() =>
+    readNavbarRankCache(),
+  );
+  const resolvedIsMaplePlus = Boolean(account?.maplePlus || account?.maplePlusActive);
+  const resolvedRoleBadge = useMemo(() => resolveNavbarRoleBadge(account), [account]);
+
+  useEffect(() => {
+    if (isLoadingAuth) return;
+    if (!account) {
+      setCachedRank(null);
+      writeNavbarRankCache(null);
+      return;
+    }
+    const nextCache: CachedNavbarRankState = {
+      roleLabel: resolvedRoleBadge?.label ?? null,
+      roleColorHex: resolvedRoleBadge?.colorHex ?? null,
+      isMaplePlus: resolvedIsMaplePlus,
+    };
+    setCachedRank(nextCache);
+    writeNavbarRankCache(nextCache);
+  }, [account, isLoadingAuth, resolvedRoleBadge, resolvedIsMaplePlus]);
+
+  const isMaplePlusSubscriber = isLoadingAuth
+    ? Boolean(cachedRank?.isMaplePlus)
+    : resolvedIsMaplePlus;
+  const activeCustomStatus = resolvedIsMaplePlus ? account?.customStatus ?? null : null;
   const {status: presenceStatus} = usePlayerPresence(Boolean(account));
   const isDndMuted = Boolean(activeCustomStatus?.muteNotifications || presenceStatus === 'dnd');
-  const roleBadge = useMemo(() => resolveNavbarRoleBadge(account), [account]);
+  const roleBadge = useMemo(() => {
+    if (isLoadingAuth && cachedRank?.roleLabel && cachedRank?.roleColorHex) {
+      return {label: cachedRank.roleLabel, colorHex: cachedRank.roleColorHex};
+    }
+    return resolvedRoleBadge;
+  }, [isLoadingAuth, cachedRank, resolvedRoleBadge]);
   const rolePillAppearance = useMemo(
     () => (roleBadge ? buildRolePillAppearance(roleBadge.colorHex) : null),
     [roleBadge],
@@ -960,28 +1032,32 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
           </button>
 
           <div ref={desktopPlanRef} className="relative ml-1 shrink-0">
-            {roleBadge && rolePillAppearance ? (
+            {isLoadingAuth && !roleBadge && !isMaplePlusSubscriber ? (
+              <div
+                aria-hidden="true"
+                className={`animate-pulse rounded-full border border-slate-900/10 bg-slate-900/[0.06] dark:border-white/10 dark:bg-white/[0.08] ${
+                  isScrolled ? 'h-8 w-[104px]' : 'h-9 w-[116px]'
+                }`}
+              />
+            ) : roleBadge && rolePillAppearance ? (
               <button
                 type="button"
+                disabled={isLoadingAuth}
                 onClick={() => {
                   setMobileOpen(false);
                   setAnnouncementOpen(false);
                   setDesktopHomeOpen(false);
                   setDesktopSupportOpen(false);
                   setDesktopProfileOpen(false);
-                  if (isMaplePlusSubscriber) {
-                    setDesktopPlanOpen((prev) => !prev);
-                  } else {
-                    openMaplePlusModal();
-                  }
+                  setDesktopPlanOpen((prev) => !prev);
                 }}
-                aria-expanded={isMaplePlusSubscriber ? desktopPlanOpen : undefined}
-                aria-haspopup={isMaplePlusSubscriber ? 'menu' : undefined}
-                aria-label={`${roleBadge.label}${isMaplePlusSubscriber ? ' — Maple+ subscription options' : ' — view Maple+ perks'}`}
-                title={`${roleBadge.label}${isMaplePlusSubscriber ? ' · Manage Maple+ plan' : ''}`}
+                aria-expanded={desktopPlanOpen}
+                aria-haspopup="menu"
+                aria-label={`${roleBadge.label} — open rank menu`}
+                title={`${roleBadge.label} · Open rank options`}
                 style={rolePillAppearance.style}
-                className={`maple-subscribe-btn inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border font-bold tracking-[-0.01em] transition-all duration-200 hover:-translate-y-px hover:brightness-110 active:translate-y-0 ${
-                  isScrolled ? 'h-8 px-3 text-xs' : 'h-9 px-4 text-[13px]'
+                className={`maple-subscribe-btn inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border font-bold tracking-[-0.01em] transition-all duration-200 hover:-translate-y-px hover:brightness-110 active:translate-y-0 disabled:cursor-default disabled:hover:translate-y-0 ${
+                  isScrolled ? 'h-8 px-3 text-xs' : 'h-9 px-3.5 text-[13px]'
                 }`}
               >
                 <span className="relative z-[2] inline-flex items-center gap-1.5">
@@ -995,11 +1071,18 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                     } ${rolePillAppearance.isLight ? 'brightness-0' : 'brightness-0 invert'}`}
                   />
                   <span>{roleBadge.label}</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 opacity-80 transition-transform duration-200 ${
+                      desktopPlanOpen ? 'rotate-180 opacity-100' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
                 </span>
               </button>
             ) : isMaplePlusSubscriber ? (
               <button
                 type="button"
+                disabled={isLoadingAuth}
                 onClick={() => {
                   setMobileOpen(false);
                   setAnnouncementOpen(false);
@@ -1056,7 +1139,16 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
               </button>
             )}
 
-            {desktopPlanOpen && isMaplePlusSubscriber && (
+            {desktopPlanOpen && !isLoadingAuth && roleBadge && (
+              <RankMenuPopover
+                roleLabel={roleBadge.label}
+                roleColorHex={roleBadge.colorHex}
+                anchorRef={desktopPlanRef}
+                onClose={() => setDesktopPlanOpen(false)}
+              />
+            )}
+
+            {desktopPlanOpen && !isLoadingAuth && !roleBadge && isMaplePlusSubscriber && (
               <MaplePlusMenuPopover
                 anchorRef={desktopPlanRef}
                 onClose={() => setDesktopPlanOpen(false)}

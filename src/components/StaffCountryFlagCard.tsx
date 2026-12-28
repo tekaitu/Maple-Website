@@ -5,7 +5,7 @@ import {mapleApiRequest} from '../context/PlatformContext';
 import {CountryFlag} from './CountryFlag';
 import {CountrySelector} from './CountrySelector';
 
-interface StaffCountryFlagResponse {
+export interface AccountCountryFlagPreference {
   countryCode: string | null;
   showCountryFlag: boolean;
   linkedTeamMember: {
@@ -16,28 +16,31 @@ interface StaffCountryFlagResponse {
 }
 
 interface StaffCountryFlagCardProps {
-  onSaved?: (pref: StaffCountryFlagResponse) => void;
+  onSaved?: (pref: AccountCountryFlagPreference) => void;
   compact?: boolean;
+  variant?: 'default' | 'dashboard';
 }
 
-export function StaffCountryFlagCard({onSaved, compact = false}: StaffCountryFlagCardProps) {
+export function StaffCountryFlagCard({
+  onSaved,
+  compact = false,
+  variant = 'default',
+}: StaffCountryFlagCardProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [countryCode, setCountryCode] = useState<string | null>(null);
   const [showCountryFlag, setShowCountryFlag] = useState(false);
-  const [linkedName, setLinkedName] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ok: boolean; text: string} | null>(null);
 
   const loadPreference = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await mapleApiRequest<StaffCountryFlagResponse>(
-        '/api/v1/staff/profile/country-flag',
+      const res = await mapleApiRequest<AccountCountryFlagPreference>(
+        '/api/v1/account/country-flag',
       );
       if (res.ok) {
         setCountryCode(res.data.countryCode ?? null);
         setShowCountryFlag(Boolean(res.data.showCountryFlag));
-        setLinkedName(res.data.linkedTeamMember?.displayName ?? null);
       } else {
         setFeedback({
           ok: false,
@@ -61,8 +64,8 @@ export function StaffCountryFlagCard({onSaved, compact = false}: StaffCountryFla
     setSaving(true);
     setFeedback(null);
     try {
-      const res = await mapleApiRequest<StaffCountryFlagResponse>(
-        '/api/v1/staff/profile/country-flag',
+      const res = await mapleApiRequest<AccountCountryFlagPreference>(
+        '/api/v1/account/country-flag',
         {
           method: 'PUT',
           body: JSON.stringify({
@@ -80,13 +83,12 @@ export function StaffCountryFlagCard({onSaved, compact = false}: StaffCountryFla
       }
       setCountryCode(res.data.countryCode ?? null);
       setShowCountryFlag(Boolean(res.data.showCountryFlag));
-      setLinkedName(res.data.linkedTeamMember?.displayName ?? null);
       setFeedback({
         ok: true,
         text:
           res.data.showCountryFlag && res.data.countryCode
-            ? `Saved. Your ${getIsoCountryName(res.data.countryCode) ?? res.data.countryCode} flag is visible on the Staff List.`
-            : 'Saved. Your country flag is hidden on the Staff List.',
+            ? `Saved. Your ${getIsoCountryName(res.data.countryCode) ?? res.data.countryCode} flag is now visible.`
+            : 'Saved. Your country flag is hidden.',
       });
       onSaved?.(res.data);
     } catch {
@@ -96,24 +98,30 @@ export function StaffCountryFlagCard({onSaved, compact = false}: StaffCountryFla
     }
   };
 
+  const containerClass =
+    variant === 'dashboard'
+      ? 'maple-dash-surface maple-widget-snow-cap rounded-2xl border border-slate-900/[0.08] bg-white/[0.97] p-5 ring-1 ring-slate-900/[0.04] dark:border-white/[0.1] dark:bg-[#19191D]/[0.96] dark:ring-white/[0.03]'
+      : compact
+        ? 'rounded-xl border border-slate-900/10 bg-white/95 p-5 dark:border-white/12 dark:bg-[#19191D]/90'
+        : 'space-y-4 border-t border-slate-900/10 pt-5 dark:border-white/10';
+
+  const inputId =
+    variant === 'dashboard'
+      ? 'dashboard-country-selector'
+      : compact
+        ? 'panel-country-selector'
+        : 'account-country-selector';
+
   return (
-    <form
-      onSubmit={(e) => void handleSave(e)}
-      className={
-        compact
-          ? 'rounded-xl border border-slate-900/10 bg-white/95 p-5 dark:border-white/12 dark:bg-[#19191D]/90'
-          : 'space-y-4 border-t border-slate-900/10 pt-5 dark:border-white/10'
-      }
-    >
+    <form onSubmit={(e) => void handleSave(e)} className={containerClass}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="flex items-center gap-1.5 text-xs font-bold text-slate-950 dark:text-white">
             <Flag className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
-            <span>Staff List Country Flag</span>
+            <span>Country Flag</span>
           </h3>
           <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
-            Optionally choose a country flag to display next to your name on the public Staff List.
-            {linkedName ? ` Linked roster profile: ${linkedName}.` : ''}
+            Choose a country flag to display next to your name on your profile.
           </p>
         </div>
 
@@ -123,7 +131,7 @@ export function StaffCountryFlagCard({onSaved, compact = false}: StaffCountryFla
             aria-label="Flag preview"
           >
             <CountryFlag code={countryCode} className="h-3 w-[18px]" />
-            <span>Shown</span>
+            <span>{getIsoCountryName(countryCode) ?? countryCode}</span>
           </span>
         )}
       </div>
@@ -131,13 +139,13 @@ export function StaffCountryFlagCard({onSaved, compact = false}: StaffCountryFla
       <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,320px)_1fr] sm:items-center">
         <div className="space-y-1.5">
           <label
-            htmlFor={compact ? 'staff-panel-country-selector' : 'account-country-selector'}
+            htmlFor={inputId}
             className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
           >
             Country
           </label>
           <CountrySelector
-            id={compact ? 'staff-panel-country-selector' : 'account-country-selector'}
+            id={inputId}
             value={countryCode}
             onChange={setCountryCode}
             disabled={loading || saving}
@@ -152,7 +160,7 @@ export function StaffCountryFlagCard({onSaved, compact = false}: StaffCountryFla
             onChange={(e) => setShowCountryFlag(e.target.checked)}
             className="h-4 w-4 rounded border-slate-900/20 accent-[#E25303] dark:border-white/25"
           />
-          <span>Show my country flag in the Staff List</span>
+          <span>Show my country flag next to my name</span>
         </label>
       </div>
 

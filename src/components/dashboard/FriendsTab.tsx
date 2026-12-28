@@ -31,6 +31,10 @@ interface FriendsTabProps {
   onQuickTrade: (player: {minecraftUuid: string; username: string}) => void;
 }
 
+function normalizeMcUuid(raw: string | null | undefined): string {
+  return (raw ?? '').trim().toLowerCase().replace(/-/g, '');
+}
+
 function presenceDotClass(status: string | undefined): string {
   const s = (status ?? '').toLowerCase();
   if (s === 'online' || s === 'in_game') return 'bg-emerald-500';
@@ -119,6 +123,8 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
   const [messages, setMessages] = useState<DashboardDmMessage[]>([]);
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [canSendDm, setCanSendDm] = useState(true);
+  const [dmDisabledReason, setDmDisabledReason] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
 
@@ -126,7 +132,10 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   const eventCursorRef = useRef<string | null>(null);
+  const activeChatReqRef = useRef(0);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const chatPanelRef = useRef<HTMLDivElement | null>(null);
+  const myNormalizedUuid = normalizeMcUuid(myMinecraftUuid);
 
   const loadFriendsAndRequests = useCallback(async () => {
     setError(null);
@@ -168,15 +177,19 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
   }, [loadFriendsAndRequests]);
 
   const openChatWithFriend = useCallback(async (friend: DashboardFriendEntry) => {
+    const reqId = ++activeChatReqRef.current;
     setSelectedFriend(friend);
     setChatLoading(true);
     setChatError(null);
+    setCanSendDm(true);
+    setDmDisabledReason(null);
     const convRes = await dashboardApiFetch<{
       conversation?: {id: string; canSendDirectMessage?: boolean; dmDisabledReason?: string | null};
     }>('/api/v1/client/social/conversations', {
       method: 'POST',
       body: JSON.stringify({peerUuid: friend.player.minecraftUuid}),
     });
+    if (reqId !== activeChatReqRef.current) return;
     if (!convRes.ok || !convRes.data.conversation?.id) {
       setConversationId(null);
       setMessages([]);
@@ -184,11 +197,14 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
       setChatLoading(false);
       return;
     }
-    const convId = convRes.data.conversation.id;
-    setConversationId(convId);
+    const conv = convRes.data.conversation;
+    setConversationId(conv.id);
+    setCanSendDm(conv.canSendDirectMessage !== false);
+    setDmDisabledReason(conv.dmDisabledReason ?? null);
     const msgRes = await dashboardApiFetch<{messages?: DashboardDmMessage[]}>(
-      `/api/v1/client/social/conversations/${encodeURIComponent(convId)}/messages?limit=50`,
+      `/api/v1/client/social/conversations/${encodeURIComponent(conv.id)}/messages?limit=50`,
     );
+    if (reqId !== activeChatReqRef.current) return;
     if (!msgRes.ok) {
       setChatError(msgRes.data.error ?? 'Unable to load messages.');
       setChatLoading(false);
@@ -200,7 +216,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
     if (loaded.length > 0) {
       const last = loaded[loaded.length - 1];
       void dashboardApiFetch(
-        `/api/v1/client/social/conversations/${encodeURIComponent(convId)}/read`,
+        `/api/v1/client/social/conversations/${encodeURIComponent(conv.id)}/read`,
         {
           method: 'POST',
           body: JSON.stringify({lastReadMessageId: last.id}),
@@ -211,15 +227,19 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
 
   useEffect(() => {
     if (!selectedFriend) {
+      activeChatReqRef.current += 1;
       setConversationId(null);
       setMessages([]);
+      setChatError(null);
+      setCanSendDm(true);
+      setDmDisabledReason(null);
       return;
     }
     void openChatWithFriend(selectedFriend);
   }, [selectedFriend?.player.minecraftUuid, openChatWithFriend]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({behavior: 'smooth', block: 'end'});
+    messagesEndRef.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
   }, [messages.length, conversationId]);
 
   // Real-time delta event polling using existing /api/v1/client/social/events
@@ -246,15 +266,19 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
 
       let shouldRefreshFriends = false;
       for (const evt of events) {
-        if (evt.type === 'dm_message' && evt.message && evt.message.conversationId === conversationId) {
+        if (
+          evt.type === 'dm_message' &&
+          evt.message &&
+          conversationId &&
+          evt.message.conversationId === conversationId
+        ) {
           setMessages((prev) =>
             prev.some((m) => m.id === evt.message!.id) ? prev : [...prev, evt.message!],
           );
         } else if (
           evt.type === 'friend_request' ||
-          evt.type === 'friend_added' ||
-          evt.type === 'friend_removed' ||
-          evt.type === 'presence'
+          evt.type === 'friendship_created' ||
+          evt.type === 'presence_update'
         ) {
           shouldRefreshFriends = true;
         }
@@ -458,7 +482,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
           {searchResults.length > 0 && (
             <div className="mt-3 flex flex-col gap-1.5 border-t border-[#E25303]/12 pt-3 dark:border-[#302A27]">
               {searchResults.map(({player, relationship}) => {
-                const isSelf = player.minecraftUuid === myMinecraftUuid;
+                const isSelf = normalizeMcUuid(player.minecraftUuid) === myNormalizedUuid;
                 const isFriend = relationship === 'friends';
                 const isPending = relationship === 'outgoing_request' || relationship === 'incoming_request';
                 return (
@@ -670,7 +694,12 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
                   >
                     <button
                       type="button"
-                      onClick={() => setSelectedFriend(friend)}
+                      onClick={() => {
+                        setSelectedFriend(friend);
+                        if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                          chatPanelRef.current?.scrollIntoView({behavior: 'smooth', block: 'start'});
+                        }
+                      }}
                       className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                     >
                       <div className="relative shrink-0">
@@ -753,11 +782,14 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
         </div>
       </div>
 
-      {/* Right column: Wide, compact 1-to-1 Chat & Quick Trade */}
-      <div className="maple-dash-surface maple-widget-snow-cap flex h-[360px] flex-col rounded-2xl border border-white/80 bg-white/[0.97] ring-1 ring-slate-900/[0.08] sm:h-[380px] lg:h-[400px] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04]">
+      {/* Right column: Wide, scrollable 1-to-1 Chat & Quick Trade */}
+      <div
+        ref={chatPanelRef}
+        className="maple-dash-surface maple-widget-snow-cap flex h-[460px] min-h-0 scroll-mt-24 flex-col rounded-2xl border border-white/80 bg-white/[0.97] ring-1 ring-slate-900/[0.08] sm:h-[500px] lg:h-[560px] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04]"
+      >
         {selectedFriend ? (
           <>
-            <div className="flex items-center justify-between gap-3 border-b border-[#E25303]/12 px-5 py-3.5 dark:border-[#302A27]">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#E25303]/12 px-5 py-3.5 dark:border-[#302A27]">
               {(() => {
                 const selectedCustomStatus = resolvePlayerCustomStatus(
                   selectedFriend.player,
@@ -853,10 +885,22 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-5 py-4">
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
               {chatError && (
-                <p className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/40 dark:text-red-300">
-                  {chatError}
+                <div className="mb-3 flex items-center justify-between gap-2 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/40 dark:text-red-300">
+                  <span>{chatError}</span>
+                  <button
+                    type="button"
+                    onClick={() => void openChatWithFriend(selectedFriend)}
+                    className="shrink-0 font-semibold underline hover:opacity-80"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+              {!canSendDm && dmDisabledReason && (
+                <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                  {dmDisabledReason}
                 </p>
               )}
               {chatLoading ? (
@@ -874,7 +918,7 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
               ) : (
                 <div className="flex flex-col gap-2.5">
                   {messages.map((msg) => {
-                    const isMine = msg.senderUuid === myMinecraftUuid;
+                    const isMine = normalizeMcUuid(msg.senderUuid) === myNormalizedUuid;
                     return (
                       <div
                         key={msg.id}
@@ -902,19 +946,24 @@ export function FriendsTab({myMinecraftUuid, onQuickTrade}: FriendsTabProps) {
 
             <form
               onSubmit={handleSendMessage}
-              className="flex items-center gap-2 border-t border-[#E25303]/12 px-4 py-3 dark:border-[#302A27]"
+              className="flex shrink-0 items-center gap-2 border-t border-[#E25303]/12 px-4 py-3 dark:border-[#302A27]"
             >
               <input
                 type="text"
                 value={draft}
+                disabled={!canSendDm}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder={`Message ${selectedFriend.player.username}...`}
+                placeholder={
+                  canSendDm
+                    ? `Message ${selectedFriend.player.username}...`
+                    : 'Direct messages are disabled for this player'
+                }
                 maxLength={500}
-                className="h-10 flex-1 rounded-xl border border-[#E25303]/16 bg-[#FFF8F4] px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:placeholder:text-[#88827C] dark:focus:border-[#F09A5A]"
+                className="h-10 flex-1 rounded-xl border border-[#E25303]/16 bg-[#FFF8F4] px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#E25303] focus:bg-white focus:outline-none disabled:opacity-60 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:placeholder:text-[#88827C] dark:focus:border-[#F09A5A]"
               />
               <button
                 type="submit"
-                disabled={!draft.trim() || sending || !conversationId}
+                disabled={!draft.trim() || sending || !conversationId || !canSendDm}
                 aria-label="Send message"
                 className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#E25303] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#C74602] disabled:opacity-50 dark:bg-[#C65A24] dark:hover:bg-[#E47735]"
               >

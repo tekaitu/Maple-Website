@@ -85,80 +85,91 @@ export function registerTeamRoutes(
     }
   });
 
-  // Authenticated staff member's own country flag preference
+  const handleGetOwnCountryFlag = async (req: AuthedRequest, res: Response) => {
+    try {
+      const actor = req.mapleSession!.account;
+      const preference = await getStaffCountryFlagPreference(db, actor.id);
+      if (!preference) {
+        res.status(404).json({error: 'Account not found.'});
+        return;
+      }
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json(preference);
+    } catch (error) {
+      console.error('[Maple Account] Load country flag preference error:', error);
+      res.status(500).json({error: 'Unable to load country flag preference.'});
+    }
+  };
+
+  const handleUpdateOwnCountryFlag = async (req: AuthedRequest, res: Response) => {
+    try {
+      const actor = req.mapleSession!.account;
+      const raw = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<
+        string,
+        unknown
+      >;
+
+      // Reject attempts to target another account or another team roster record.
+      if (typeof raw.userId === 'string' && raw.userId.trim() && raw.userId.trim() !== actor.id) {
+        res.status(403).json({error: 'You can only modify your own country flag preference.'});
+        return;
+      }
+      if (typeof raw.teamMemberId === 'string' && raw.teamMemberId.trim()) {
+        const linked = await findLinkedTeamMemberRowForUser(db, actor.id);
+        if (!linked || linked.id !== raw.teamMemberId.trim()) {
+          res.status(403).json({error: 'You can only modify your own country flag preference.'});
+          return;
+        }
+      }
+
+      const parsedCountry = normalizeIsoCountryCode(raw.countryCode);
+      if (!parsedCountry.ok) {
+        res.status(400).json({error: parsedCountry.error});
+        return;
+      }
+      if (typeof raw.showCountryFlag !== 'boolean') {
+        res.status(400).json({error: 'Visibility setting must be a boolean.'});
+        return;
+      }
+
+      const result = await updateStaffCountryFlagPreference(db, {
+        userId: actor.id,
+        actorHandle: actor.handle,
+        countryCode: parsedCountry.code,
+        showCountryFlag: raw.showCountryFlag,
+      });
+      res.json({
+        ...result.preference,
+        auditLogId: result.auditLogId,
+      });
+    } catch (error) {
+      console.error('[Maple Account] Save country flag preference error:', error);
+      res.status(500).json({error: 'Unable to save country flag preference.'});
+    }
+  };
+
+  // Universal authenticated user country flag preference (visible to everyone in Dashboard Overview)
+  app.get('/api/v1/account/country-flag', requireSession, handleGetOwnCountryFlag);
+  app.put(
+    '/api/v1/account/country-flag',
+    csrfMiddleware,
+    requireSession,
+    handleUpdateOwnCountryFlag,
+  );
+
+  // Legacy staff-scoped aliases kept for compatibility
   app.get(
     '/api/v1/staff/profile/country-flag',
     requireSession,
     requireStaff,
-    async (req: AuthedRequest, res: Response) => {
-      try {
-        const actor = req.mapleSession!.account;
-        const preference = await getStaffCountryFlagPreference(db, actor.id);
-        if (!preference) {
-          res.status(404).json({error: 'Account not found.'});
-          return;
-        }
-        res.setHeader('Cache-Control', 'private, no-store');
-        res.json(preference);
-      } catch (error) {
-        console.error('[Maple Team] Load country flag preference error:', error);
-        res.status(500).json({error: 'Unable to load country flag preference.'});
-      }
-    },
+    handleGetOwnCountryFlag,
   );
-
-  // Authenticated staff member updates ONLY their own country flag & visibility preference
   app.put(
     '/api/v1/staff/profile/country-flag',
     csrfMiddleware,
     requireSession,
     requireStaff,
-    async (req: AuthedRequest, res: Response) => {
-      try {
-        const actor = req.mapleSession!.account;
-        const raw = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<
-          string,
-          unknown
-        >;
-
-        // Reject attempts to target another account or another team roster record.
-        if (typeof raw.userId === 'string' && raw.userId.trim() && raw.userId.trim() !== actor.id) {
-          res.status(403).json({error: 'You can only modify your own country flag preference.'});
-          return;
-        }
-        if (typeof raw.teamMemberId === 'string' && raw.teamMemberId.trim()) {
-          const linked = await findLinkedTeamMemberRowForUser(db, actor.id);
-          if (!linked || linked.id !== raw.teamMemberId.trim()) {
-            res.status(403).json({error: 'You can only modify your own country flag preference.'});
-            return;
-          }
-        }
-
-        const parsedCountry = normalizeIsoCountryCode(raw.countryCode);
-        if (!parsedCountry.ok) {
-          res.status(400).json({error: parsedCountry.error});
-          return;
-        }
-        if (typeof raw.showCountryFlag !== 'boolean') {
-          res.status(400).json({error: 'Visibility setting must be a boolean.'});
-          return;
-        }
-
-        const result = await updateStaffCountryFlagPreference(db, {
-          userId: actor.id,
-          actorHandle: actor.handle,
-          countryCode: parsedCountry.code,
-          showCountryFlag: raw.showCountryFlag,
-        });
-        res.json({
-          ...result.preference,
-          auditLogId: result.auditLogId,
-        });
-      } catch (error) {
-        console.error('[Maple Team] Save country flag preference error:', error);
-        res.status(500).json({error: 'Unable to save country flag preference.'});
-      }
-    },
+    handleUpdateOwnCountryFlag,
   );
 
   // Staff list endpoint
