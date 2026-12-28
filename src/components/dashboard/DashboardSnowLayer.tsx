@@ -329,7 +329,11 @@ function createSpriteBank(darkMode: boolean): SpriteBank {
  * bokeh orbs, powder mist, and subtle star glints once per theme change for crisp Retina visuals
  * and smooth ~60fps delta-driven animation using fast drawImage blits.
  */
-export function DashboardSnowLayer() {
+export interface DashboardSnowLayerProps {
+  intensity?: 'light' | 'subtle';
+}
+
+export function DashboardSnowLayer({intensity = 'light'}: DashboardSnowLayerProps = {}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -348,61 +352,66 @@ export function DashboardSnowLayer() {
     let sprites = createSpriteBank(isDark);
 
     const buildFlakes = () => {
-      // Richer natural density while remaining serene and uncluttered
-      const count = Math.max(68, Math.min(132, Math.round((width * height) / 11800)));
+      // Calm, airy winter snowfall that stays unobtrusive behind page content
+      const isSubtle = intensity === 'subtle';
+      const count = isSubtle
+        ? Math.max(14, Math.min(26, Math.round((width * height) / 52000)))
+        : Math.max(22, Math.min(44, Math.round((width * height) / 32000)));
+      const opacityScale = isSubtle ? 0.62 : 0.78;
       const next: Flake[] = [];
       for (let i = 0; i < count; i += 1) {
         const roll = Math.random();
         const layer: 0 | 1 | 2 | 3 =
-          roll < 0.44 ? 0 : roll < 0.74 ? 1 : roll < 0.94 ? 2 : 3;
+          roll < 0.52 ? 0 : roll < 0.8 ? 1 : roll < 0.96 ? 2 : 3;
         const crystalVariant = (Math.floor(Math.random() * 3) % 3) as 0 | 1 | 2;
         const radius =
           layer === 0
-            ? 1.5 + Math.random() * 1.4
+            ? 1.4 + Math.random() * 1.2
             : layer === 1
-              ? 2.8 + Math.random() * 2.2
+              ? 2.5 + Math.random() * 1.9
               : layer === 2
-                ? 6.4 + Math.random() * 5.2
-                : 13 + Math.random() * 11;
+                ? 5.6 + Math.random() * 4.2
+                : 11 + Math.random() * 8;
+        const baseOpacity =
+          layer === 0
+            ? 0.28 + Math.random() * 0.24
+            : layer === 1
+              ? 0.42 + Math.random() * 0.28
+              : layer === 2
+                ? 0.58 + Math.random() * 0.24
+                : 0.24 + Math.random() * 0.18;
         next.push({
           x: Math.random() * width,
           y: Math.random() * height,
           radius,
           vy:
             layer === 0
-              ? 13 + Math.random() * 11
+              ? 12 + Math.random() * 9
               : layer === 1
-                ? 24 + Math.random() * 16
+                ? 21 + Math.random() * 14
                 : layer === 2
-                  ? 34 + Math.random() * 22
-                  : 48 + Math.random() * 26,
+                  ? 30 + Math.random() * 18
+                  : 40 + Math.random() * 20,
           swayAmp:
             layer === 0
-              ? 7 + Math.random() * 9
+              ? 6 + Math.random() * 8
               : layer === 1
-                ? 14 + Math.random() * 14
+                ? 12 + Math.random() * 12
                 : layer === 2
-                  ? 20 + Math.random() * 18
-                  : 26 + Math.random() * 20,
-          swayFreq: 0.28 + Math.random() * 0.56,
+                  ? 18 + Math.random() * 14
+                  : 22 + Math.random() * 16,
+          swayFreq: 0.26 + Math.random() * 0.5,
           phase: Math.random() * Math.PI * 2,
-          opacity:
-            layer === 0
-              ? 0.34 + Math.random() * 0.32
-              : layer === 1
-                ? 0.54 + Math.random() * 0.34
-                : layer === 2
-                  ? 0.72 + Math.random() * 0.26
-                  : 0.38 + Math.random() * 0.26,
+          opacity: baseOpacity * opacityScale,
           layer,
           crystalVariant,
           angle: Math.random() * Math.PI * 2,
-          spin: (Math.random() - 0.5) * (layer === 2 ? 0.56 : 0.22),
+          spin: (Math.random() - 0.5) * (layer === 2 ? 0.48 : 0.2),
           tumblePhase: Math.random() * Math.PI * 2,
-          tumbleSpeed: 0.45 + Math.random() * 0.75,
+          tumbleSpeed: 0.4 + Math.random() * 0.65,
           glintPhase: Math.random() * Math.PI * 2,
-          glintSpeed: 1.4 + Math.random() * 1.8,
-          hasGlint: layer === 2 && Math.random() < 0.38,
+          glintSpeed: 1.2 + Math.random() * 1.5,
+          hasGlint: layer === 2 && Math.random() < 0.28,
         });
       }
       // Draw far layers first for clean depth sorting
@@ -542,7 +551,7 @@ export function DashboardSnowLayer() {
       window.removeEventListener('resize', resize);
       themeObserver.disconnect();
     };
-  }, []);
+  }, [intensity]);
 
   return (
     <div

@@ -2,15 +2,20 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Bug,
   Cpu,
+  Download,
   Eye,
   FilePlus2,
+  Gauge,
   HelpCircle,
   Inbox,
   LifeBuoy,
+  Receipt,
   Rocket,
   Search,
   Shield,
+  ShieldCheck,
   ShoppingBag,
   Sparkles,
   ThumbsUp,
@@ -19,6 +24,10 @@ import {
   X,
 } from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
+import kbAccountLinkingIcon from '../../assets/images/kb-account-linking.png';
+import kbFpsTroubleshootingIcon from '../../assets/images/kb-fps-troubleshooting.png';
+import kbGettingStartedIcon from '../../assets/images/kb-getting-started.png';
+import kbStoreShardsIcon from '../../assets/images/kb-store-shards.png';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
 import {getSupportAccountSignInUrl} from '../../lib/surface';
 import type {
@@ -33,10 +42,10 @@ interface HelpCenterHomeProps {
 }
 
 interface CategoryVisualStyle {
+  imageSrc?: string;
   icon: typeof BookOpen;
   tileClass: string;
   iconClass: string;
-  ringClass: string;
 }
 
 function getCategoryVisualStyle(category: SupportKbCategoryDto): CategoryVisualStyle {
@@ -44,83 +53,126 @@ function getCategoryVisualStyle(category: SupportKbCategoryDto): CategoryVisualS
 
   if (key.includes('rocket') || key.includes('getting') || key.includes('launcher') || key.includes('start')) {
     return {
+      imageSrc: kbGettingStartedIcon,
       icon: Rocket,
-      tileClass:
-        'bg-gradient-to-br from-[#FF7B33] to-[#D94B02] shadow-[0_14px_30px_rgba(226,83,3,0.28)] dark:from-[#E26222] dark:to-[#9F3306]',
-      iconClass: 'text-white',
-      ringClass: 'ring-[#E25303]/20 dark:ring-[#F09A5A]/20',
+      tileClass: 'bg-[#FFF3EB] border border-[#E25303]/15 dark:bg-[#2A201B] dark:border-[#F09A5A]/20',
+      iconClass: 'text-[#E25303] dark:text-[#F09A5A]',
     };
   }
   if (key.includes('user') || key.includes('account') || key.includes('link')) {
     return {
+      imageSrc: kbAccountLinkingIcon,
       icon: UserCheck,
-      tileClass:
-        'bg-gradient-to-br from-[#4F8EF7] to-[#2563EB] shadow-[0_14px_30px_rgba(37,99,235,0.25)] dark:from-[#3B82F6] dark:to-[#1D4ED8]',
-      iconClass: 'text-white',
-      ringClass: 'ring-blue-500/20 dark:ring-blue-400/20',
+      tileClass: 'bg-[#EEF4FF] border border-blue-500/15 dark:bg-[#1B2230] dark:border-blue-400/20',
+      iconClass: 'text-blue-600 dark:text-blue-400',
     };
   }
   if (key.includes('cpu') || key.includes('fps') || key.includes('crash') || key.includes('troubleshoot')) {
     return {
+      imageSrc: kbFpsTroubleshootingIcon,
       icon: Cpu,
-      tileClass:
-        'bg-gradient-to-br from-[#10B981] to-[#047857] shadow-[0_14px_30px_rgba(16,185,129,0.25)] dark:from-[#10B981] dark:to-[#065F46]',
-      iconClass: 'text-white',
-      ringClass: 'ring-emerald-500/20 dark:ring-emerald-400/20',
+      tileClass: 'bg-[#ECFDF5] border border-emerald-500/15 dark:bg-[#172824] dark:border-emerald-400/20',
+      iconClass: 'text-emerald-600 dark:text-emerald-400',
     };
   }
   if (key.includes('shopping') || key.includes('store') || key.includes('shard') || key.includes('billing') || key.includes('maple')) {
     return {
+      imageSrc: kbStoreShardsIcon,
       icon: ShoppingBag,
-      tileClass:
-        'bg-gradient-to-br from-[#F59E0B] to-[#D97706] shadow-[0_14px_30px_rgba(245,158,11,0.28)] dark:from-[#F59E0B] dark:to-[#B45309]',
-      iconClass: 'text-white',
-      ringClass: 'ring-amber-500/25 dark:ring-amber-400/20',
+      tileClass: 'bg-[#FFF8EB] border border-amber-500/15 dark:bg-[#2A2317] dark:border-amber-400/20',
+      iconClass: 'text-amber-600 dark:text-amber-400',
     };
   }
   if (key.includes('shield') || key.includes('safety') || key.includes('privacy') || key.includes('security')) {
     return {
       icon: Shield,
-      tileClass:
-        'bg-gradient-to-br from-[#8B5CF6] to-[#6D28D9] shadow-[0_14px_30px_rgba(139,92,246,0.25)]',
-      iconClass: 'text-white',
-      ringClass: 'ring-violet-500/20',
+      tileClass: 'bg-violet-50 border border-violet-500/15 dark:bg-violet-500/10 dark:border-violet-400/20',
+      iconClass: 'text-violet-600 dark:text-violet-300',
     };
   }
   if (key.includes('wrench') || key.includes('mod') || key.includes('setting')) {
     return {
       icon: Wrench,
-      tileClass:
-        'bg-gradient-to-br from-[#06B6D4] to-[#0E7490] shadow-[0_14px_30px_rgba(6,182,212,0.25)]',
-      iconClass: 'text-white',
-      ringClass: 'ring-cyan-500/20',
+      tileClass: 'bg-cyan-50 border border-cyan-500/15 dark:bg-cyan-500/10 dark:border-cyan-400/20',
+      iconClass: 'text-cyan-600 dark:text-cyan-300',
     };
   }
   if (key.includes('sparkle') || key.includes('cosmetic') || key.includes('cape')) {
     return {
       icon: Sparkles,
-      tileClass:
-        'bg-gradient-to-br from-[#EC4899] to-[#BE185D] shadow-[0_14px_30px_rgba(236,72,153,0.25)]',
-      iconClass: 'text-white',
-      ringClass: 'ring-pink-500/20',
+      tileClass: 'bg-pink-50 border border-pink-500/15 dark:bg-pink-500/10 dark:border-pink-400/20',
+      iconClass: 'text-pink-600 dark:text-pink-300',
     };
   }
   if (key.includes('life') || key.includes('support')) {
     return {
       icon: LifeBuoy,
-      tileClass:
-        'bg-gradient-to-br from-[#F97316] to-[#C2410C] shadow-[0_14px_30px_rgba(249,115,22,0.25)]',
-      iconClass: 'text-white',
-      ringClass: 'ring-orange-500/20',
+      tileClass: 'bg-orange-50 border border-orange-500/15 dark:bg-orange-500/10 dark:border-orange-400/20',
+      iconClass: 'text-orange-600 dark:text-orange-300',
     };
   }
   return {
     icon: HelpCircle,
-    tileClass:
-      'bg-gradient-to-br from-[#E25303] to-[#B43F02] shadow-[0_14px_30px_rgba(226,83,3,0.24)]',
-    iconClass: 'text-white',
-    ringClass: 'ring-[#E25303]/20',
+    tileClass: 'bg-slate-100 border border-slate-900/10 dark:bg-white/[0.06] dark:border-white/10',
+    iconClass: 'text-slate-700 dark:text-slate-200',
   };
+}
+
+function getArticleSectionIcon(article: SupportKbArticleSummaryDto): {
+  icon: typeof BookOpen;
+  className: string;
+} {
+  const key = `${article.sectionName ?? ''} ${article.title}`.toLowerCase();
+  if (key.includes('install') || key.includes('download') || key.includes('beta') || key.includes('launch')) {
+    return {icon: Download, className: 'text-[#E25303] dark:text-[#F09A5A]'};
+  }
+  if (key.includes('verif') || key.includes('link') || key.includes('account') || key.includes('discord')) {
+    return {icon: ShieldCheck, className: 'text-blue-600 dark:text-blue-400'};
+  }
+  if (key.includes('fps') || key.includes('perform') || key.includes('setting') || key.includes('optim')) {
+    return {icon: Gauge, className: 'text-emerald-600 dark:text-emerald-400'};
+  }
+  if (key.includes('crash') || key.includes('log') || key.includes('diagnost') || key.includes('bug')) {
+    return {icon: Bug, className: 'text-rose-600 dark:text-rose-400'};
+  }
+  if (key.includes('bill') || key.includes('transact') || key.includes('tebex') || key.includes('shard') || key.includes('maple+')) {
+    return {icon: Receipt, className: 'text-amber-600 dark:text-amber-400'};
+  }
+  return {icon: BookOpen, className: 'text-slate-600 dark:text-[#A5A09B]'};
+}
+
+function CategoryIconArtwork({
+  category,
+  visual,
+}: {
+  category: SupportKbCategoryDto;
+  visual: CategoryVisualStyle;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const Icon = visual.icon;
+
+  if (visual.imageSrc && !imgFailed) {
+    return (
+      <div className="flex h-20 w-20 shrink-0 items-center justify-center transition-transform duration-200 group-hover:-translate-y-0.5">
+        <img
+          src={visual.imageSrc}
+          alt={`${category.name} icon`}
+          referrerPolicy="no-referrer"
+          onError={() => setImgFailed(true)}
+          className="h-20 w-20 object-contain select-none"
+          draggable={false}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl ${visual.tileClass}`}
+    >
+      <Icon className={`h-7 w-7 ${visual.iconClass}`} aria-hidden="true" />
+    </div>
+  );
 }
 
 export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
@@ -174,7 +226,7 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
   return (
     <div className="space-y-10">
       {/* Help Center Hero */}
-      <section className="relative overflow-hidden rounded-2xl border border-[#E25303]/15 bg-white/95 p-6 shadow-xs sm:p-10 dark:border-[#302A27] dark:bg-[#19191D]">
+      <section className="relative overflow-hidden rounded-2xl border border-slate-900/10 bg-white/95 p-6 sm:p-10 dark:border-[#302A27] dark:bg-[#19191D]">
         <div className="mx-auto max-w-3xl text-center">
           <div className="inline-flex items-center gap-2.5 text-sm font-bold tracking-wider text-[#E25303] uppercase dark:text-[#F09A5A]">
             <img
@@ -230,7 +282,7 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
             </button>
             <a
               href="#kb-solutions"
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition-colors hover:border-[#E25303]/45 hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#202024] dark:text-[#F5F3F1] dark:hover:border-[#E47735]/50 dark:hover:text-[#F09A5A]"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition-colors hover:border-slate-900/25 hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#202024] dark:text-[#F5F3F1] dark:hover:border-white/25 dark:hover:text-[#F09A5A]"
             >
               <BookOpen className="h-4 w-4" aria-hidden="true" />
               <span>Browse Categories</span>
@@ -242,7 +294,7 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
                   ? navigateSupport('requests')
                   : window.location.assign(getSupportAccountSignInUrl('/requests'))
               }
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition-colors hover:border-[#E25303]/45 hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#202024] dark:text-[#F5F3F1] dark:hover:border-[#E47735]/50 dark:hover:text-[#F09A5A]"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition-colors hover:border-slate-900/25 hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#202024] dark:text-[#F5F3F1] dark:hover:border-white/25 dark:hover:text-[#F09A5A]"
             >
               <Inbox className="h-4 w-4" aria-hidden="true" />
               <span>View My Requests</span>
@@ -319,7 +371,7 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
                     setSelectedKbCategory('');
                     setSearchQuery('');
                   }}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:border-[#E25303]/45 hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#202024] dark:text-[#F5F3F1]"
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2 text-xs font-semibold text-slate-800 transition-colors hover:border-slate-900/25 hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#202024] dark:text-[#F5F3F1]"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>All Categories</span>
@@ -327,7 +379,7 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
                 <button
                   type="button"
                   onClick={() => navigateSupport('requests/new')}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
                 >
                   <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Submit a Support Request</span>
@@ -336,45 +388,50 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
-              {articles.map((article) => (
-                <button
-                  key={article.id}
-                  type="button"
-                  onClick={() => navigateSupport(`articles/${encodeURIComponent(article.slug)}`)}
-                  className="group flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/95 p-5 text-left transition-all hover:-translate-y-0.5 hover:border-[#E25303]/45 hover:shadow-md dark:border-[#302A27] dark:bg-[#19191D] dark:hover:border-[#E47735]/50 dark:hover:bg-[#202024]"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold tracking-wider text-[#E25303] uppercase dark:text-[#F09A5A]">
-                        {article.sectionName || activeCategory?.name || 'Guide'}
-                      </span>
-                      <ArrowRight
-                        className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#E25303] dark:text-[#A5A09B] dark:group-hover:text-[#F09A5A]"
-                        aria-hidden="true"
-                      />
+              {articles.map((article) => {
+                const sectionMeta = getArticleSectionIcon(article);
+                const ArticleIcon = sectionMeta.icon;
+                return (
+                  <button
+                    key={article.id}
+                    type="button"
+                    onClick={() => navigateSupport(`articles/${encodeURIComponent(article.slug)}`)}
+                    className="group flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/95 p-5 text-left transition-colors hover:border-slate-900/25 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E25303] dark:border-[#302A27] dark:bg-[#19191D] dark:hover:border-white/25 dark:hover:bg-[#202025]"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-[#A5A09B]">
+                          <ArticleIcon className={`h-3.5 w-3.5 shrink-0 ${sectionMeta.className}`} aria-hidden="true" />
+                          <span>{article.sectionName || activeCategory?.name || 'Guide'}</span>
+                        </span>
+                        <ArrowRight
+                          className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-slate-700 dark:text-[#A5A09B] dark:group-hover:text-[#F5F3F1]"
+                          aria-hidden="true"
+                        />
+                      </div>
+                      <h3 className="mt-2 font-display text-base font-bold text-slate-950 transition-colors group-hover:text-[#C74602] dark:text-[#F5F3F1] dark:group-hover:text-[#F09A5A]">
+                        {article.title}
+                      </h3>
+                      <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
+                        {article.excerpt}
+                      </p>
                     </div>
-                    <h3 className="mt-1.5 font-display text-base font-bold text-slate-950 dark:text-[#F5F3F1]">
-                      {article.title}
-                    </h3>
-                    <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
-                      {article.excerpt}
-                    </p>
-                  </div>
-                  <div className="mt-4 flex items-center justify-between text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                    <span className="inline-flex items-center gap-3 tabular-nums">
-                      <span className="inline-flex items-center gap-1">
-                        <Eye className="h-3 w-3" aria-hidden="true" />
-                        {article.viewsCount}
+                    <div className="mt-4 flex items-center justify-between text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                      <span className="inline-flex items-center gap-3 tabular-nums">
+                        <span className="inline-flex items-center gap-1">
+                          <Eye className="h-3 w-3" aria-hidden="true" />
+                          {article.viewsCount}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <ThumbsUp className="h-3 w-3" aria-hidden="true" />
+                          {article.helpfulYes}
+                        </span>
                       </span>
-                      <span className="inline-flex items-center gap-1">
-                        <ThumbsUp className="h-3 w-3" aria-hidden="true" />
-                        {article.helpfulYes}
-                      </span>
-                    </span>
-                    <span>Updated {formatShortDate(article.updatedAtIso)}</span>
-                  </div>
-                </button>
-              ))}
+                      <span>Updated {formatShortDate(article.updatedAtIso)}</span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           )
         ) : kbCategories.length === 0 ? (
@@ -385,27 +442,22 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {kbCategories.map((category) => {
               const visual = getCategoryVisualStyle(category);
-              const Icon = visual.icon;
               const count = category.articleCount ?? 0;
               return (
                 <button
                   key={category.id}
                   type="button"
                   onClick={() => handleSelectCategory(category.slug)}
-                  className="group relative flex min-h-[228px] flex-col justify-between overflow-hidden rounded-3xl border border-slate-900/[0.08] bg-gradient-to-b from-white to-[#FFF4EC]/80 p-7 text-left shadow-[0_12px_32px_rgba(15,23,42,0.06)] transition-all duration-200 hover:-translate-y-1 hover:border-[#E25303]/40 hover:shadow-[0_20px_44px_rgba(226,83,3,0.14)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E25303] dark:border-white/[0.1] dark:bg-gradient-to-b dark:from-[#1D1D22] dark:to-[#151519] dark:shadow-[0_16px_38px_rgba(0,0,0,0.42)] dark:hover:border-[#F09A5A]/45 dark:hover:from-[#232127] dark:hover:to-[#18171C]"
+                  className="group relative flex min-h-[228px] flex-col justify-between rounded-3xl border border-slate-900/[0.08] bg-white/95 p-7 text-left transition-colors duration-150 hover:border-slate-900/20 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E25303] dark:border-white/[0.08] dark:bg-[#19191D] dark:hover:border-white/20 dark:hover:bg-[#202025]"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div
-                      className={`inline-flex h-16 w-16 items-center justify-center rounded-2xl ring-4 transition-transform duration-200 group-hover:scale-105 group-hover:-rotate-2 ${visual.tileClass} ${visual.ringClass}`}
-                    >
-                      <Icon className={`h-8 w-8 ${visual.iconClass}`} aria-hidden="true" />
-                    </div>
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-900/[0.05] text-slate-500 transition-all group-hover:translate-x-0.5 group-hover:bg-[#E25303]/12 group-hover:text-[#E25303] dark:bg-white/[0.06] dark:text-[#A5A09B] dark:group-hover:bg-[#E25303]/20 dark:group-hover:text-[#F09A5A]">
-                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    <CategoryIconArtwork category={category} visual={visual} />
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-900/[0.05] text-slate-500 transition-colors group-hover:bg-slate-900/[0.09] group-hover:text-slate-900 dark:bg-white/[0.06] dark:text-[#A5A09B] dark:group-hover:bg-white/[0.12] dark:group-hover:text-white">
+                      <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
                     </span>
                   </div>
 
-                  <div className="mt-7">
+                  <div className="mt-5">
                     <h3 className="font-display text-xl font-extrabold tracking-tight text-slate-950 transition-colors group-hover:text-[#C74602] dark:text-[#F5F3F1] dark:group-hover:text-[#F09A5A]">
                       {category.name}
                     </h3>
@@ -413,7 +465,7 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
                       {category.description}
                     </p>
                     {count > 0 && (
-                      <p className="mt-3 text-xs font-semibold text-[#E25303] dark:text-[#F09A5A]">
+                      <p className="mt-3 text-xs font-semibold text-slate-500 dark:text-[#A5A09B]">
                         {count} {count === 1 ? 'article' : 'articles'}
                       </p>
                     )}

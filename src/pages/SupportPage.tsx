@@ -42,7 +42,7 @@ export function SupportPage() {
         isFullWidthWorkspace ? 'py-5 sm:py-6' : 'py-8 sm:py-12'
       }`}
     >
-      <DashboardSnowLayer />
+      <DashboardSnowLayer intensity="subtle" />
       <div
         className={`relative z-10 maple-widget-enter ${
           isFullWidthWorkspace

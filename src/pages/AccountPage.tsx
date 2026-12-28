@@ -883,7 +883,7 @@ export function AccountPage() {
   if (isLoadingAuth) {
     return (
       <section className="relative isolate min-h-[calc(100vh-4rem)] overflow-x-clip bg-gradient-to-b from-[#FFF3EC] via-[#FFF8F4] to-[#FFE6D8]/60 py-16 dark:bg-gradient-to-b dark:from-[#0D0D0F] dark:via-[#111114] dark:to-[#0D0D0F]">
-        <DashboardSnowLayer />
+        <DashboardSnowLayer intensity="subtle" />
         <div className="relative z-10 mx-auto max-w-xl px-4 text-center text-sm text-slate-600 dark:text-[#A5A09B]">
           Checking your Maple Account session...
         </div>
@@ -894,7 +894,7 @@ export function AccountPage() {
   if (!account) {
     return (
       <section className="relative isolate min-h-[calc(100vh-4rem)] overflow-x-clip bg-gradient-to-b from-[#FFF3EC] via-[#FFF8F4] to-[#FFE6D8]/60 py-12 sm:py-16 dark:bg-gradient-to-b dark:from-[#0D0D0F] dark:via-[#111114] dark:to-[#0D0D0F]">
-        <DashboardSnowLayer />
+        <DashboardSnowLayer intensity="subtle" />
         <div className="relative z-10 mx-auto max-w-xl px-4 sm:px-6 lg:px-8 maple-widget-enter">
           <div className="text-center">
             <p className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider text-[#E25303] uppercase dark:text-[#F09A5A]">
@@ -1337,7 +1337,7 @@ export function AccountPage() {
 
   return (
     <section className="relative isolate min-h-[calc(100vh-4rem)] overflow-x-clip bg-gradient-to-b from-[#FFF3EC] via-[#FFF8F4] to-[#FFE6D8]/60 py-10 sm:py-14 dark:bg-gradient-to-b dark:from-[#0D0D0F] dark:via-[#111114] dark:to-[#0D0D0F]">
-      <DashboardSnowLayer />
+      <DashboardSnowLayer intensity="subtle" />
       <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 maple-widget-enter">
         {pendingBotLinkToken && (botLinkSession || botLinkError) && (
           <div className="mb-5 rounded-2xl border border-[#5865F2]/35 bg-[#5865F2]/[0.07] p-5 dark:border-[#5865F2]/40 dark:bg-gradient-to-r dark:from-[#171B36]/95 dark:to-[#24132C]/90">
