@@ -59,6 +59,13 @@ import {
   setEquippedCosmeticsBatch,
 } from '../services/launcherRepo.ts';
 import {SESSION_COOKIE_NAME} from '../utils/cookies.ts';
+import {
+  CLIENT_PRESENCE_HEARTBEAT_SECONDS,
+  endClientPresence,
+  listActiveClientUuids,
+  normalizePresenceSessionId,
+  reportClientPresence,
+} from '../services/clientPresenceRepo.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
 import {createRequireSessionMiddleware, type AuthedRequest} from './authRoutes.ts';
 import {
@@ -143,6 +150,12 @@ export function registerClientPlatformRoutes(
     windowMs: 60 * 1000,
     maxRequests: 90,
     keyPrefix: 'maple-client-mod-lookup',
+  });
+
+  const presenceRateLimit = createRateLimiter({
+    windowMs: 60 * 1000,
+    maxRequests: 60,
+    keyPrefix: 'maple-client-presence',
   });
 
   const publicProfileRateLimit = createRateLimiter({
@@ -1964,13 +1977,68 @@ export function registerClientPlatformRoutes(
           res.status(400).json({error: 'uuids array is required.', code: 'VALIDATION_ERROR', status: 400});
           return;
         }
-        const result = await lookupVerifiedPlayersForMod(db, body.uuids, assetBaseUrl);
-        res.json(result);
+        // `verifiedUuids` are players Maple knows. `activeUuids` are those who are in game with Maple now, and only the game may ask.
+        const [result, activeUuids] = await Promise.all([
+          lookupVerifiedPlayersForMod(db, body.uuids, assetBaseUrl),
+          launcherAuth ? listActiveClientUuids(db, body.uuids) : null,
+        ]);
+        res.json(activeUuids ? {...result, activeUuids} : result);
       } catch (error) {
         console.error('Client mod players lookup error:', error);
         res.status(500).json({error: 'Unable to look up verified players.', code: 'INTERNAL_ERROR', status: 500});
       }
     },
+  );
+
+  // Global presence. The player is the one the token was issued to after Mojang confirmed their Minecraft account; a UUID in the
+  // body is ignored. No Maple account is needed, and no server address is accepted or stored.
+  const withPresenceSession =
+    (answer: (minecraftUuid: string, sessionId: string) => Promise<Record<string, unknown>>) =>
+    async (req: LauncherAuthedRequest, res: Response) => {
+      try {
+        const auth = req.launcherAuth!;
+        if (auth.tokenScope !== 'mod') {
+          res.status(403).json({
+            error: 'Only a running game can report that it is in use.',
+            code: 'INSUFFICIENT_SCOPE',
+            status: 403,
+          });
+          return;
+        }
+        const sessionId = normalizePresenceSessionId((req.body as {sessionId?: unknown} | undefined)?.sessionId);
+        if (!sessionId) {
+          res.status(400).json({
+            error: 'sessionId must be 32 lowercase hexadecimal characters.',
+            code: 'VALIDATION_ERROR',
+            status: 400,
+          });
+          return;
+        }
+        res.json({ok: true, ...(await answer(auth.minecraftUuid, sessionId))});
+      } catch (error) {
+        console.error('Client presence error:', error);
+        res.status(500).json({error: 'Unable to update presence.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    };
+
+  app.post(
+    '/api/v1/client/mod/presence',
+    presenceRateLimit,
+    requireLauncherAuth,
+    withPresenceSession(async (minecraftUuid, sessionId) => ({
+      ...(await reportClientPresence(db, minecraftUuid, sessionId)),
+      heartbeatSeconds: CLIENT_PRESENCE_HEARTBEAT_SECONDS,
+    })),
+  );
+
+  app.post(
+    '/api/v1/client/mod/presence/end',
+    presenceRateLimit,
+    requireLauncherAuth,
+    withPresenceSession(async (minecraftUuid, sessionId) => {
+      await endClientPresence(db, minecraftUuid, sessionId);
+      return {};
+    }),
   );
 
   // 5. Public PII-Free Player Profile (with ETag & Cache-Control)

@@ -1965,6 +1965,24 @@ MIGRATION_REGISTRY.push(
       );
     },
   },
+  {
+    version: '0049',
+    name: 'client_presence',
+    transactional: true,
+    async run(exec) {
+      await exec.execute(
+        `CREATE TABLE IF NOT EXISTS maple_client_presence (
+          minecraft_uuid TEXT NOT NULL,
+          session_id TEXT NOT NULL,
+          expires_at TEXT NOT NULL,
+          PRIMARY KEY (minecraft_uuid, session_id)
+        )`,
+      );
+      await exec.execute(
+        `CREATE INDEX IF NOT EXISTS idx_client_presence_expires ON maple_client_presence(expires_at)`,
+      );
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [

@@ -4,6 +4,19 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
     content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}},
   });
 
+  const presenceSessionBody = {
+    required: true,
+    content: {
+      'application/json': {
+        schema: {
+          type: 'object',
+          required: ['sessionId'],
+          properties: {sessionId: {type: 'string', pattern: '^[0-9a-f]{32}$'}},
+        },
+      },
+    },
+  };
+
   const publicProfileOperation = {
     tags: ['Public Player Profiles'],
     summary: 'PII-free public Maple player profile (UUID or username) with ETag support',
@@ -1302,9 +1315,40 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             },
           },
           responses: {
-            '200': {description: 'Verified UUIDs and public mod rendering metadata'},
+            '200': {
+              description:
+                'Verified UUIDs and public mod rendering metadata. With a Bearer token also `activeUuids`: the players among them who are in game with Maple Client now. Only those may get the Maple leaf.',
+            },
             '400': errorResponse('uuids array is required'),
             '401': errorResponse('Valid Launcher or Mod Bearer token required'),
+          },
+        },
+      },
+      '/api/v1/client/mod/presence': {
+        post: {
+          tags: ['Client Launcher & Mod'],
+          summary: 'Report that the player of this Mod token is in game with Maple Client (repeat every 40 seconds, expires after 100)',
+          security: [{BearerAuth: []}],
+          requestBody: presenceSessionBody,
+          responses: {
+            '200': {description: '`{ok, expiresAtIso, heartbeatSeconds}`'},
+            '400': errorResponse('sessionId must be 32 lowercase hexadecimal characters'),
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('A Mod token is required'),
+          },
+        },
+      },
+      '/api/v1/client/mod/presence/end': {
+        post: {
+          tags: ['Client Launcher & Mod'],
+          summary: 'End the presence of one game session, when the game closes or the player hides it',
+          security: [{BearerAuth: []}],
+          requestBody: presenceSessionBody,
+          responses: {
+            '200': {description: '`{ok}`'},
+            '400': errorResponse('sessionId must be 32 lowercase hexadecimal characters'),
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('A Mod token is required'),
           },
         },
       },
