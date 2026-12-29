@@ -1,6 +1,7 @@
 import {ChevronDown} from 'lucide-react';
 import {motion, useReducedMotion} from 'motion/react';
 import {useEffect, useRef, useState} from 'react';
+import {ACTIVE_SEASONAL_THEME} from '../../shared/seasonalTheme';
 import {ExternalLinkType} from '../config/site';
 import {useHomepageConfig} from '../context/HomepageConfigContext';
 import {getHeroDownloadButtonLabel} from '../lib/downloadPlatforms';
@@ -11,6 +12,8 @@ import {DownloadMenuPopover} from './DownloadMenuPopover';
 import {WindowsIcon} from './Icons';
 import {MapleBrandReveal, shouldAnimateBrandRevealNow} from './MapleBrandReveal';
 import {Reveal} from './Reveal';
+import {ButtonSnowfall} from './seasonal/ButtonSnowfall';
+import {SeasonalParticles} from './seasonal/SeasonalParticles';
 
 interface HeroProps {
   onExternalAction: (type: ExternalLinkType) => void;
@@ -23,7 +26,14 @@ export function Hero({onExternalAction}: HeroProps) {
   const prefersReduced = useReducedMotion();
   const [latestTag, setLatestTag] = useState<string | null>(null);
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
+  const [backdropFailed, setBackdropFailed] = useState(false);
   const downloadBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const backdropUrl = config.assets.heroBackdropImageUrl;
+
+  useEffect(() => {
+    setBackdropFailed(false);
+  }, [backdropUrl]);
 
   // Capture once on mount so the CTA entrance stays synced with MapleBrandReveal without replaying.
   const animateEntranceRef = useRef<boolean | null>(null);
@@ -63,20 +73,43 @@ export function Hero({onExternalAction}: HeroProps) {
     });
   };
 
+  const showBackdropImage = Boolean(backdropUrl && !backdropFailed);
+
   return (
     <section
       id="home"
       className="relative overflow-hidden border-b border-white/[0.06] bg-[#0A0A0C] pt-20 pb-16 text-[#F5F3F1] sm:pt-28 sm:pb-24 lg:pt-32"
     >
-      {/* Restrained dark atmospheric depth — zero loud glow or particles */}
+      {/* Optional staff-uploaded atmospheric backdrop image behind Maple hero content */}
+      {showBackdropImage && (
+        <>
+          <img
+            src={backdropUrl!}
+            alt=""
+            aria-hidden="true"
+            onError={() => setBackdropFailed(true)}
+            className="pointer-events-none absolute inset-0 z-0 h-full w-full select-none object-cover object-center opacity-55"
+            draggable={false}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-b from-[#0A0A0C]/75 via-[#0A0A0C]/45 to-[#070709]"
+          />
+        </>
+      )}
+
+      {/* Restrained dark atmospheric depth */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_56%_44%_at_50%_26%,rgba(226,83,3,0.085),rgba(10,10,12,0)_72%)]"
+        className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(ellipse_56%_44%_at_50%_26%,rgba(226,83,3,0.085),rgba(10,10,12,0)_72%)]"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#070709] to-transparent"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-32 bg-gradient-to-t from-[#070709] to-transparent"
       />
+
+      {/* Ambient seasonal falling particles kept strictly behind interactive content */}
+      <SeasonalParticles season={ACTIVE_SEASONAL_THEME} density="light" surface="dark" />
 
       <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-4xl text-center">
@@ -108,29 +141,32 @@ export function Hero({onExternalAction}: HeroProps) {
             }
             className="mt-8 flex flex-wrap items-center justify-center gap-3.5"
           >
-            <button
-              ref={downloadBtnRef}
-              type="button"
-              onClick={handleToggleDownloadMenu}
-              aria-expanded={downloadMenuOpen}
-              aria-haspopup="menu"
-              aria-controls="hero-download-menu"
-              className="inline-flex min-w-[276px] shrink-0 cursor-pointer items-center justify-between gap-3 whitespace-nowrap rounded-xl bg-[#E25303] px-5 py-3.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#cf4b02] active:translate-y-px sm:min-w-[288px]"
-            >
-              <span className="inline-flex items-center gap-2.5">
-                <WindowsIcon className="h-4 w-4 shrink-0" />
-                <span>{getHeroDownloadButtonLabel(latestTag)}</span>
-              </span>
-              <span className="inline-flex items-center gap-2.5">
-                <span aria-hidden="true" className="h-4 w-px bg-white/30" />
-                <ChevronDown
-                  className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
-                    downloadMenuOpen ? 'rotate-180' : ''
-                  }`}
-                  aria-hidden="true"
-                />
-              </span>
-            </button>
+            <span className="relative inline-flex">
+              <button
+                ref={downloadBtnRef}
+                type="button"
+                onClick={handleToggleDownloadMenu}
+                aria-expanded={downloadMenuOpen}
+                aria-haspopup="menu"
+                aria-controls="hero-download-menu"
+                className="relative inline-flex min-w-[276px] shrink-0 cursor-pointer items-center justify-between gap-3 whitespace-nowrap rounded-xl border border-white/[0.14] bg-[#222224] px-5 py-3.5 text-sm font-semibold text-white shadow-[0_10px_28px_rgba(0,0,0,0.42)] transition-colors duration-150 hover:border-white/[0.24] hover:bg-[#2C2C30] active:translate-y-px sm:min-w-[288px]"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <WindowsIcon className="h-4 w-4 shrink-0" />
+                  <span>{getHeroDownloadButtonLabel(latestTag)}</span>
+                </span>
+                <span className="inline-flex items-center gap-2.5">
+                  <span aria-hidden="true" className="h-4 w-px bg-white/25" />
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
+                      downloadMenuOpen ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </span>
+              </button>
+              <ButtonSnowfall targetRef={downloadBtnRef} season={ACTIVE_SEASONAL_THEME} />
+            </span>
 
           </motion.div>
 

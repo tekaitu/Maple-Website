@@ -50,14 +50,21 @@ async function loadAssetUrls(db: MapleDatabase): Promise<HomepageAssetsDto> {
     `SELECT slot, updated_at FROM site_homepage_assets`,
   );
   const assets: HomepageAssetsDto = {
+    heroBackdropImageUrl: null,
     heroImageUrl: null,
     showcaseImageUrl: null,
     launcherImageUrl: null,
   };
   for (const row of rows) {
-    if (row.slot === 'hero') assets.heroImageUrl = buildAssetUrl('hero', row.updated_at);
-    else if (row.slot === 'showcase') assets.showcaseImageUrl = buildAssetUrl('showcase', row.updated_at);
-    else if (row.slot === 'launcher') assets.launcherImageUrl = buildAssetUrl('launcher', row.updated_at);
+    if (row.slot === 'heroBackdrop') {
+      assets.heroBackdropImageUrl = buildAssetUrl('heroBackdrop', row.updated_at);
+    } else if (row.slot === 'hero') {
+      assets.heroImageUrl = buildAssetUrl('hero', row.updated_at);
+    } else if (row.slot === 'showcase') {
+      assets.showcaseImageUrl = buildAssetUrl('showcase', row.updated_at);
+    } else if (row.slot === 'launcher') {
+      assets.launcherImageUrl = buildAssetUrl('launcher', row.updated_at);
+    }
   }
   return assets;
 }

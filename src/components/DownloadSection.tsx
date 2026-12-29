@@ -11,8 +11,10 @@ import {
   WindowsColorIcon,
   WindowsIcon,
 } from './Icons';
+import {ACTIVE_SEASONAL_THEME} from '../../shared/seasonalTheme';
 import {TiltCard} from './TiltCard';
 import {Reveal} from './Reveal';
+import {SeasonalTrim} from './seasonal/SeasonalTrim';
 
 function BetaTestersLabel() {
   return (
@@ -76,7 +78,8 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
           <Reveal delay={0.05}>
             <div className="cirrus-float-soft cirrus-float-delay-1 h-full">
               <TiltCard>
-              <div className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/18 bg-white/92 p-6 shadow-[0_14px_36px_rgba(15,23,42,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 sm:p-7 dark:border-white/80 dark:bg-white/76 dark:ring-1 dark:ring-white/30 dark:backdrop-blur-2xl dark:backdrop-saturate-150 dark:shadow-[0_20px_48px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.92)] dark:hover:border-white/95">
+              <div className="relative flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/18 bg-white/92 p-6 shadow-[0_14px_36px_rgba(15,23,42,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 sm:p-7 dark:border-white/80 dark:bg-white/76 dark:ring-1 dark:ring-white/30 dark:backdrop-blur-2xl dark:backdrop-saturate-150 dark:shadow-[0_20px_48px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.92)] dark:hover:border-white/95">
+                <SeasonalTrim season={ACTIVE_SEASONAL_THEME} size="card" surface="light" edge="cap" />
                 <div>
                   <div className="relative flex items-center justify-between gap-3">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-900/10 bg-white text-black shadow-xs dark:border-black/15 dark:bg-white/75 dark:text-black">
@@ -150,7 +153,8 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
           <Reveal delay={0.08}>
             <div className="cirrus-float-soft cirrus-float-delay-2 h-full">
               <TiltCard>
-              <div className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/18 bg-white/92 p-6 shadow-[0_14px_36px_rgba(15,23,42,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 sm:p-7 dark:border-white/80 dark:bg-white/76 dark:ring-1 dark:ring-white/30 dark:backdrop-blur-2xl dark:backdrop-saturate-150 dark:shadow-[0_20px_48px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.92)] dark:hover:border-white/95">
+              <div className="relative flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/18 bg-white/92 p-6 shadow-[0_14px_36px_rgba(15,23,42,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 sm:p-7 dark:border-white/80 dark:bg-white/76 dark:ring-1 dark:ring-white/30 dark:backdrop-blur-2xl dark:backdrop-saturate-150 dark:shadow-[0_20px_48px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.92)] dark:hover:border-white/95">
+                <SeasonalTrim season={ACTIVE_SEASONAL_THEME} size="card" surface="light" edge="cap" />
                 <div>
                   <div className="relative flex items-center justify-between gap-3">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-900/10 bg-white text-[#1D1D1F] shadow-xs dark:border-black/15 dark:bg-white/75 dark:text-black">
@@ -217,7 +221,8 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
           <Reveal delay={0.11} className="md:col-span-2 lg:col-span-1">
             <div className="cirrus-float-soft cirrus-float-delay-3 h-full">
               <TiltCard>
-              <div className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/18 bg-white/92 p-6 shadow-[0_14px_36px_rgba(15,23,42,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 sm:p-7 dark:border-white/80 dark:bg-white/76 dark:ring-1 dark:ring-white/30 dark:backdrop-blur-2xl dark:backdrop-saturate-150 dark:shadow-[0_20px_48px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.92)] dark:hover:border-white/95">
+              <div className="relative flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/18 bg-white/92 p-6 shadow-[0_14px_36px_rgba(15,23,42,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 sm:p-7 dark:border-white/80 dark:bg-white/76 dark:ring-1 dark:ring-white/30 dark:backdrop-blur-2xl dark:backdrop-saturate-150 dark:shadow-[0_20px_48px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.92)] dark:hover:border-white/95">
+                <SeasonalTrim season={ACTIVE_SEASONAL_THEME} size="card" surface="light" edge="cap" />
                 <div>
                   <div className="relative flex items-center justify-between gap-3">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-900/10 bg-white text-black shadow-xs dark:border-black/15 dark:bg-white/75 dark:text-black">

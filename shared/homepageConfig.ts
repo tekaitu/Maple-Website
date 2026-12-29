@@ -1,4 +1,4 @@
-export const HOMEPAGE_ASSET_SLOTS = ['hero', 'showcase', 'launcher'] as const;
+export const HOMEPAGE_ASSET_SLOTS = ['heroBackdrop', 'hero', 'showcase', 'launcher'] as const;
 export type HomepageAssetSlot = (typeof HOMEPAGE_ASSET_SLOTS)[number];
 
 export type CompetitorLogoKey = 'lunar' | 'feather' | 'optifine' | 'generic';
@@ -80,6 +80,7 @@ export interface PlayerFeedbackReviewEntry {
 }
 
 export interface HomepageAssetsDto {
+  heroBackdropImageUrl: string | null;
   heroImageUrl: string | null;
   showcaseImageUrl: string | null;
   launcherImageUrl: string | null;
@@ -158,6 +159,7 @@ export const DEFAULT_HOMEPAGE_CONFIG: HomepageConfigDto = {
   fpsRigBenchmarks: [],
   reviews: [],
   assets: {
+    heroBackdropImageUrl: null,
     heroImageUrl: null,
     showcaseImageUrl: null,
     launcherImageUrl: null,

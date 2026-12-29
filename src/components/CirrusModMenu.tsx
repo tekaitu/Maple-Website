@@ -7,8 +7,10 @@ import {
   useSpring,
   useTransform,
 } from 'motion/react';
-import {PointerEvent, useRef, useState} from 'react';
+import {PointerEvent, useEffect, useRef, useState} from 'react';
+import {ACTIVE_SEASONAL_THEME} from '../../shared/seasonalTheme';
 import {MapleLogo} from './CirrusLogo';
+import {SeasonalTrim} from './seasonal/SeasonalTrim';
 
 export const BUILT_IN_MODULE_COUNT = 18;
 
@@ -29,6 +31,10 @@ export function CirrusModMenu({
   const frameRef = useRef<HTMLDivElement>(null);
   const shouldReduceMotion = useReducedMotion();
   const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [imageUrl]);
 
   const {scrollYProgress} = useScroll({
     target: frameRef,
@@ -101,8 +107,9 @@ export function CirrusModMenu({
             transition={{duration: 0.28, ease: [0.16, 1, 0.3, 1]}}
             className="relative overflow-hidden rounded-2xl border border-slate-900/12 bg-white/60 shadow-[0_28px_72px_rgba(15,23,42,0.12),0_10px_28px_rgba(226,83,3,0.08)] backdrop-blur-sm dark:border-white/[0.14] dark:bg-[#121216] dark:shadow-[0_38px_95px_rgba(0,0,0,0.65)]"
           >
+            <SeasonalTrim season={ACTIVE_SEASONAL_THEME} size="wide" surface="auto" edge="flush" />
             {/* Minimalist Maple Client Screen Chrome */}
-            <div className="flex items-center justify-between border-b border-slate-900/[0.08] bg-white/80 px-4 py-2.5 text-slate-900 dark:border-white/[0.08] dark:bg-[#16171C] dark:text-white">
+            <div className="relative z-10 flex items-center justify-between border-b border-slate-900/[0.08] bg-white/80 px-4 pt-4 pb-2.5 text-slate-900 dark:border-white/[0.08] dark:bg-[#16171C] dark:text-white">
               <div className="flex items-center gap-2.5">
                 <MapleLogo size="sm" className="h-5 w-5" />
                 <span className="font-display text-xs font-extrabold tracking-wider uppercase">

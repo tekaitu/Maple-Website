@@ -59,15 +59,21 @@ const VISIBILITY_CONTROLS: ReadonlyArray<{
 
 const IMAGE_SLOTS: ReadonlyArray<{
   slot: HomepageAssetSlot;
-  assetKey: 'heroImageUrl' | 'showcaseImageUrl' | 'launcherImageUrl';
+  assetKey: 'heroBackdropImageUrl' | 'heroImageUrl' | 'showcaseImageUrl' | 'launcherImageUrl';
   label: string;
   hint: string;
 }> = [
   {
+    slot: 'heroBackdrop',
+    assetKey: 'heroBackdropImageUrl',
+    label: 'Hero Background Image',
+    hint: 'Full-width atmospheric backdrop behind the MAPLE reveal text and preview frame (PNG, JPEG, or WebP, max 5 MB).',
+  },
+  {
     slot: 'hero',
     assetKey: 'heroImageUrl',
     label: 'Hero Preview Image',
-    hint: 'Displayed in the main frame at the top of the homepage (PNG, JPEG, or WebP, max 5 MB).',
+    hint: 'Displayed in the main Maple Client preview frame at the top of the homepage (PNG, JPEG, or WebP, max 5 MB).',
   },
   {
     slot: 'showcase',
@@ -477,7 +483,7 @@ export function StaffHomepageSection({actorRole, onFeedback}: StaffHomepageSecti
       )}
 
       {tab === 'images' && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {IMAGE_SLOTS.map((item) => {
             const url = draft.assets[item.assetKey];
             const busy = uploadingSlot === item.slot;

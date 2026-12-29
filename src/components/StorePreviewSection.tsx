@@ -4,7 +4,9 @@ import {COSMETIC_CATEGORY_LABELS} from '../../shared/bbmodel';
 import {fetchPublicStoreCosmeticsSummary} from '../lib/publicStoreCatalog';
 import {getStoreAbsoluteUrl} from '../lib/surface';
 import type {StoreCosmeticItem} from '../types/platform';
+import {ACTIVE_SEASONAL_THEME} from '../../shared/seasonalTheme';
 import {Reveal} from './Reveal';
+import {SeasonalParticles} from './seasonal/SeasonalParticles';
 import {StoreProductImage} from './store/StoreProductImage';
 
 export function StorePreviewSection() {
@@ -24,8 +26,9 @@ export function StorePreviewSection() {
   }, []);
 
   return (
-    <section id="store" className="py-20 sm:py-24">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+    <section id="store" className="relative overflow-hidden py-20 sm:py-24">
+      <SeasonalParticles season={ACTIVE_SEASONAL_THEME} density="subtle" />
+      <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <Reveal>
           <div className="flex flex-col justify-between gap-6 border-b border-slate-900/10 pb-8 md:flex-row md:items-end dark:border-white/10">
             <div className="max-w-2xl">

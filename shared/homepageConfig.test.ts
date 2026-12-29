@@ -19,6 +19,7 @@ test('default homepage config hides FPS comparison, reviews, and core features w
   assert.deepEqual(DEFAULT_HOMEPAGE_CONFIG.fpsCompetitors, []);
   assert.deepEqual(DEFAULT_HOMEPAGE_CONFIG.fpsRigBenchmarks, []);
   assert.deepEqual(DEFAULT_HOMEPAGE_CONFIG.reviews, []);
+  assert.equal(DEFAULT_HOMEPAGE_CONFIG.assets.heroBackdropImageUrl, null);
   assert.equal(DEFAULT_HOMEPAGE_CONFIG.assets.heroImageUrl, null);
   assert.equal(DEFAULT_HOMEPAGE_CONFIG.assets.showcaseImageUrl, null);
   assert.equal(DEFAULT_HOMEPAGE_CONFIG.assets.launcherImageUrl, null);
@@ -91,6 +92,7 @@ test('sanitizeHomepageConfigPatch accepts valid feedback-sourced entries and rej
 
 test('parseHomepageConfigFromJson falls back safely on malformed JSON', () => {
   const parsed = parseHomepageConfigFromJson('{bad json', {
+    heroBackdropImageUrl: '/backdrop.png',
     heroImageUrl: '/hero.png',
     showcaseImageUrl: null,
     launcherImageUrl: null,
@@ -123,6 +125,7 @@ test('detectAllowedImageMimeFromBytes allows PNG/JPEG/WebP and rejects SVG/text'
     detectAllowedImageMimeFromBytes(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>')),
     null,
   );
+  assert.equal(isHomepageAssetSlot('heroBackdrop'), true);
   assert.equal(isHomepageAssetSlot('hero'), true);
   assert.equal(isHomepageAssetSlot('showcase'), true);
   assert.equal(isHomepageAssetSlot('launcher'), true);
