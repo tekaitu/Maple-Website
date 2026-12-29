@@ -1,9 +1,10 @@
-import {ArrowLeft, ArrowRight, Eye, FilePlus2, ThumbsDown, ThumbsUp} from 'lucide-react';
-import {useEffect, useState} from 'react';
+import {ArrowRight, Eye, FilePlus2, ThumbsDown, ThumbsUp} from 'lucide-react';
+import {useEffect, useMemo, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
-import type {SupportKbArticleDetailDto} from '../../types/support';
+import type {SupportKbArticleDetailDto, SupportKbCategoryDto} from '../../types/support';
 import {SafeArticleContent} from './SafeArticleContent';
 import {formatShortDate} from './SupportBadges';
+import {SupportBreadcrumbs, type SupportBreadcrumbItem} from './SupportBreadcrumbs';
 
 const recentArticleFetches = new Map<
   string,
@@ -33,6 +34,7 @@ function fetchKbArticleOnce(slug: string) {
 export function KbArticleView({slug}: {slug: string}) {
   const {navigateSupport} = usePlatform();
   const [article, setArticle] = useState<SupportKbArticleDetailDto | null>(null);
+  const [categories, setCategories] = useState<SupportKbCategoryDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [voting, setVoting] = useState<'yes' | 'no' | null>(null);
@@ -43,9 +45,15 @@ export function KbArticleView({slug}: {slug: string}) {
     setLoading(true);
     setError(null);
     setVoteError(null);
-    void fetchKbArticleOnce(slug)
-      .then((res) => {
+    void Promise.all([
+      fetchKbArticleOnce(slug),
+      mapleApiRequest<{categories?: SupportKbCategoryDto[]}>('/api/v1/support/kb/articles'),
+    ])
+      .then(([res, catRes]) => {
         if (cancelled) return;
+        if (catRes.ok) {
+          setCategories(catRes.data.categories ?? []);
+        }
         if (!res.ok || !res.data.article) {
           setError(res.data.error ?? 'Article not found.');
           setArticle(null);
@@ -60,6 +68,35 @@ export function KbArticleView({slug}: {slug: string}) {
       cancelled = true;
     };
   }, [slug]);
+
+  const articleCategory = useMemo(
+    () => (article ? categories.find((c) => c.id === article.categoryId) ?? null : null),
+    [article, categories],
+  );
+
+  const breadcrumbItems = useMemo<SupportBreadcrumbItem[]>(() => {
+    const items: SupportBreadcrumbItem[] = [
+      {label: 'Support Home', onClick: () => navigateSupport('', '')},
+    ];
+    if (!article) {
+      items.push({label: 'Article Not Found'});
+      return items;
+    }
+    if (articleCategory) {
+      items.push({
+        label: articleCategory.name,
+        onClick: () =>
+          navigateSupport('', `category=${encodeURIComponent(articleCategory.slug)}`),
+      });
+    } else if (article.sectionName) {
+      items.push({
+        label: article.sectionName,
+        onClick: () => navigateSupport('', ''),
+      });
+    }
+    items.push({label: article.title});
+    return items;
+  }, [article, articleCategory, navigateSupport]);
 
   const handleVote = async (vote: 'yes' | 'no') => {
     if (!article || voting) return;
@@ -103,32 +140,27 @@ export function KbArticleView({slug}: {slug: string}) {
 
   if (error || !article) {
     return (
-      <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-8 text-center dark:border-[#302A27] dark:bg-[#19191D]">
-        <p className="text-sm font-semibold text-slate-950 dark:text-[#F5F3F1]">
-          {error ?? 'Article not found.'}
-        </p>
-        <button
-          type="button"
-          onClick={() => navigateSupport()}
-          className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Back to Help Center</span>
-        </button>
+      <div className="mx-auto max-w-4xl space-y-5">
+        <SupportBreadcrumbs items={breadcrumbItems} />
+        <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-8 text-center dark:border-[#302A27] dark:bg-[#19191D]">
+          <p className="text-sm font-semibold text-slate-950 dark:text-[#F5F3F1]">
+            {error ?? 'Article not found.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => navigateSupport('', '')}
+            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+          >
+            <span>Browse Support Home</span>
+          </button>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <button
-        type="button"
-        onClick={() => navigateSupport()}
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#E25303] dark:text-[#A5A09B] dark:hover:text-[#F09A5A]"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>Back to Help Center</span>
-      </button>
+      <SupportBreadcrumbs items={breadcrumbItems} />
 
       <article className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 shadow-xs sm:p-8 dark:border-[#302A27] dark:bg-[#19191D]">
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-[#A5A09B]">

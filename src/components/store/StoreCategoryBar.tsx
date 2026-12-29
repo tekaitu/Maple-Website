@@ -108,7 +108,7 @@ export function StoreCategoryBar({
   return (
     <div
       ref={scrollRef}
-      className="w-full overflow-x-auto rounded-2xl border border-slate-900/[0.11] bg-white/[0.94] shadow-[0_10px_28px_rgba(15,23,42,0.07),inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden dark:border-white/[0.12] dark:bg-[#141416]/[0.95] dark:shadow-[0_14px_34px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.07)]"
+      className="maple-widget-snow-cap w-full overflow-x-auto rounded-2xl border border-slate-900/[0.11] bg-white/[0.94] shadow-[0_10px_28px_rgba(15,23,42,0.07),inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden dark:border-white/[0.12] dark:bg-[#141416]/[0.95] dark:shadow-[0_14px_34px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.07)]"
     >
       <nav
         aria-label="Store categories"

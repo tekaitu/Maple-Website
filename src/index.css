@@ -855,8 +855,14 @@ html.dark .maple-snowflake {
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
+html.maple-live-snow-caps .maple-widget-snow-cap::before,
+.maple-widget-snow-cap[data-live-snow-cap="true"]::before {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .maple-snow-layer,
+  .maple-snowball-layer,
   .maple-snowflake,
   .maple-plane-drift,
   .maple-glow-breathe,
@@ -865,7 +871,8 @@ html.dark .maple-snowflake {
   .maple-icon-float {
     animation: none !important;
   }
-  .maple-snow-layer {
+  .maple-snow-layer,
+  .maple-snowball-layer {
     display: none;
   }
 }
@@ -879,12 +886,14 @@ html[data-a11y-reduced-motion="true"] .maple-icon-float {
   animation: none !important;
 }
 
-html[data-a11y-reduced-motion="true"] .maple-snow-layer {
+html[data-a11y-reduced-motion="true"] .maple-snow-layer,
+html[data-a11y-reduced-motion="true"] .maple-snowball-layer {
   display: none;
 }
 
 html[data-a11y-high-contrast="true"] .maple-widget-snow-cap::before,
-html[data-a11y-high-contrast="true"] .maple-snow-layer {
+html[data-a11y-high-contrast="true"] .maple-snow-layer,
+html[data-a11y-high-contrast="true"] .maple-snowball-layer {
   display: none !important;
 }
 

@@ -1,6 +1,5 @@
 import {
   AlertCircle,
-  ArrowLeft,
   CheckCircle2,
   Download,
   Lock,
@@ -25,6 +24,7 @@ import {
   uploadSupportAttachment,
   WorkflowStatusBadge,
 } from './SupportBadges';
+import {SupportBreadcrumbs} from './SupportBreadcrumbs';
 
 export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
   const {account, isLoadingAuth, navigateSupport} = usePlatform();
@@ -113,19 +113,27 @@ export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
 
   if (error || !ticket) {
     return (
-      <div className="mx-auto max-w-2xl rounded-2xl border border-slate-900/10 bg-white/95 p-8 text-center dark:border-[#302A27] dark:bg-[#19191D]">
-        <AlertCircle className="mx-auto h-8 w-8 text-red-500" />
-        <p className="mt-2 text-sm font-semibold text-slate-950 dark:text-[#F5F3F1]">
-          {error ?? 'Support ticket not found.'}
-        </p>
-        <button
-          type="button"
-          onClick={() => navigateSupport('requests')}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white dark:bg-[#C65A24]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Back to My Requests</span>
-        </button>
+      <div className="mx-auto max-w-2xl space-y-5">
+        <SupportBreadcrumbs
+          items={[
+            {label: 'Support Home', onClick: () => navigateSupport('', '')},
+            {label: 'My Requests', onClick: () => navigateSupport('requests')},
+            {label: ticketId},
+          ]}
+        />
+        <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-8 text-center dark:border-[#302A27] dark:bg-[#19191D]">
+          <AlertCircle className="mx-auto h-8 w-8 text-red-500" />
+          <p className="mt-2 text-sm font-semibold text-slate-950 dark:text-[#F5F3F1]">
+            {error ?? 'Support ticket not found.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => navigateSupport('requests')}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white dark:bg-[#C65A24]"
+          >
+            <span>Browse My Requests</span>
+          </button>
+        </div>
       </div>
     );
   }
@@ -217,14 +225,13 @@ export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={() => navigateSupport('requests')}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#E25303] dark:text-[#A5A09B] dark:hover:text-[#F09A5A]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>My Support Requests</span>
-        </button>
+        <SupportBreadcrumbs
+          items={[
+            {label: 'Support Home', onClick: () => navigateSupport('', '')},
+            {label: 'My Requests', onClick: () => navigateSupport('requests')},
+            {label: ticket.ticketCode},
+          ]}
+        />
 
         {ticket.canReopen && (
           <button

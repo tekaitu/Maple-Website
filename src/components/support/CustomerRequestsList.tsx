@@ -1,9 +1,10 @@
-import {ArrowLeft, ArrowRight, FilePlus2, Inbox, Lock, Search} from 'lucide-react';
+import {ArrowRight, FilePlus2, Inbox, Lock, Search} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
 import {getSupportAccountSignInUrl} from '../../lib/surface';
 import type {SupportTicketSummaryDto} from '../../types/support';
 import {formatShortDateTime, PriorityBadge, WorkflowStatusBadge} from './SupportBadges';
+import {SupportBreadcrumbs} from './SupportBreadcrumbs';
 
 export function CustomerRequestsList() {
   const {account, isLoadingAuth, navigateSupport} = usePlatform();
@@ -72,14 +73,12 @@ export function CustomerRequestsList() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <button
-            type="button"
-            onClick={() => navigateSupport()}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#E25303] dark:text-[#A5A09B] dark:hover:text-[#F09A5A]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Help Center</span>
-          </button>
+          <SupportBreadcrumbs
+            items={[
+              {label: 'Support Home', onClick: () => navigateSupport('', '')},
+              {label: 'My Requests'},
+            ]}
+          />
           <h1 className="mt-2 font-display text-2xl font-extrabold text-slate-950 dark:text-[#F5F3F1]">
             My Support Requests
           </h1>

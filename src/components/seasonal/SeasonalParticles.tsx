@@ -1,16 +1,23 @@
 import {useEffect, useRef} from 'react';
+import {createPortal} from 'react-dom';
 import {
   ACTIVE_SEASONAL_THEME,
   getSeasonalThemeSpec,
   type SeasonalThemeId,
 } from '../../../shared/seasonalTheme';
+import {
+  createSnowPhysicsState,
+  DEFAULT_SNOW_PHYSICS_CONFIG,
+  stepSnowPhysics,
+  syncSnowLedges,
+  type PointerSample,
+  type SnowLedgeSpec,
+} from '../../lib/snowPhysics';
+import {createSnowSpriteBank, renderSnowballOverlay} from '../../lib/snowSprites';
 
 export interface SeasonalParticlesProps {
-  /** Seasonal palette controlling particle colors, wind, and sprite shapes. */
   season?: SeasonalThemeId;
-  /** Ambient density preset — automatically scaled down further on mobile viewports. */
   density?: 'subtle' | 'light' | 'medium';
-  /** Surface tone beneath the particles for crisp, restrained contrast. */
   surface?: 'dark' | 'light' | 'auto';
   className?: string;
 }
@@ -29,6 +36,7 @@ interface Particle {
   angle: number;
   spin: number;
   isCrystal: boolean;
+  layer: number;
 }
 
 const FRAME_MIN_INTERVAL_MS = 16;
@@ -72,48 +80,6 @@ function createSoftDotSprite(
   return c;
 }
 
-function createCrystalSprite(
-  size: number,
-  coreRgb: string,
-  accentRgb: string,
-  darkMode: boolean,
-): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const g = c.getContext('2d');
-  if (!g) return c;
-  const mid = size / 2;
-  const arm = mid * 0.78;
-  g.translate(mid, mid);
-  g.lineCap = 'round';
-  g.strokeStyle = darkMode ? `rgba(${coreRgb}, 0.9)` : `rgba(${coreRgb}, 0.92)`;
-  g.shadowColor = darkMode ? `rgba(${accentRgb}, 0.45)` : 'rgba(110, 142, 184, 0.45)';
-  g.shadowBlur = size * 0.08;
-  g.lineWidth = size * 0.038;
-
-  for (let i = 0; i < 6; i += 1) {
-    g.save();
-    g.rotate((i * Math.PI) / 3);
-    g.beginPath();
-    g.moveTo(0, 0);
-    g.lineTo(0, -arm);
-    g.moveTo(0, -arm * 0.56);
-    g.lineTo(-arm * 0.26, -arm * 0.76);
-    g.moveTo(0, -arm * 0.56);
-    g.lineTo(arm * 0.26, -arm * 0.76);
-    g.stroke();
-    g.restore();
-  }
-  return c;
-}
-
-/**
- * Reusable, lightweight ambient falling particle field scoped cleanly to its parent
- * section (`relative overflow-hidden`). Uses cached sprites and delta-driven Canvas
- * drawing with zero React re-renders per frame, pauses automatically when hidden, and
- * disables itself cleanly for reduced-motion or high-contrast users.
- */
 export function SeasonalParticles({
   season = ACTIVE_SEASONAL_THEME,
   density = 'light',
@@ -122,6 +88,7 @@ export function SeasonalParticles({
 }: SeasonalParticlesProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fxCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     const spec = getSeasonalThemeSpec(season);
@@ -130,11 +97,14 @@ export function SeasonalParticles({
 
     const container = containerRef.current;
     const canvas = canvasRef.current;
-    if (!container || !canvas) return;
+    const fxCanvas = fxCanvasRef.current;
+    if (!container || !canvas || !fxCanvas) return;
     const ctx = canvas.getContext('2d', {alpha: true});
-    if (!ctx) return;
+    const fxCtx = fxCanvas.getContext('2d', {alpha: true});
+    if (!ctx || !fxCtx) return;
 
     const palette = spec.particles;
+    const interactiveSnow = season === 'winter' && palette.hasCrystals;
 
     const resolveIsDark = () => {
       if (surface === 'dark') return true;
@@ -150,49 +120,106 @@ export function SeasonalParticles({
       palette.lightRimRgb,
       isDark,
     );
-    let crystalSprite = palette.hasCrystals
-      ? createCrystalSprite(56, palette.coreRgb, palette.darkAccentRgb, isDark)
-      : null;
+    let snowSprites = interactiveSnow ? createSnowSpriteBank(isDark) : null;
+
+    const physics = createSnowPhysicsState();
+    const physicsConfig = {
+      ...DEFAULT_SNOW_PHYSICS_CONFIG,
+      maxSnowballs: 8,
+      maxBallRadius: 28,
+    };
+
+    const pointer: PointerSample = {
+      x: -1000,
+      y: -1000,
+      vx: 0,
+      vy: 0,
+      active: false,
+      inside: false,
+    };
+    const wakePointer = {x: -1000, y: -1000, inside: false};
+    let lastPointerX = -1000;
+    let lastPointerY = -1000;
+    let lastPointerMs = 0;
 
     let width = 800;
     let height = 500;
+    let vpWidth = window.innerWidth || 1440;
+    let vpHeight = window.innerHeight || 900;
     let particles: Particle[] = [];
+    const elIds = new WeakMap<Element, string>();
+    let nextElId = 1;
+    const getElId = (el: Element): string => {
+      let id = elIds.get(el);
+      if (!id) {
+        id = `sec-ledge-${nextElId}`;
+        nextElId += 1;
+        elIds.set(el, id);
+      }
+      return id;
+    };
+
+    const trackedEls = new Set<HTMLElement>();
+    const syncLocalLedges = () => {
+      if (!interactiveSnow) return;
+      const parentSection = container.parentElement;
+      if (!parentSection) return;
+      const nodes = parentSection.querySelectorAll('.maple-widget-snow-cap');
+      const specs: SnowLedgeSpec[] = [];
+      for (let i = 0; i < Math.min(nodes.length, 10); i += 1) {
+        const el = nodes[i] as HTMLElement;
+        el.dataset.liveSnowCap = 'true';
+        trackedEls.add(el);
+        const r = el.getBoundingClientRect();
+        if (r.width < 72 || r.height < 28) continue;
+        if (r.bottom < 0 || r.top > vpHeight + 40) continue;
+        const inset = Math.min(14, Math.max(8, Math.round(r.width * 0.04)));
+        specs.push({
+          id: getElId(el),
+          x: r.left,
+          y: r.top,
+          width: r.width,
+          maxDepth: 11.5,
+          insetLeft: inset,
+          insetRight: inset,
+          initialDusting: 4.5,
+        });
+      }
+      syncSnowLedges(physics, specs);
+    };
 
     const buildParticles = () => {
       const isCompact = width < 640;
       const areaDivisor =
-        density === 'subtle' ? 42000 : density === 'medium' ? 20000 : 28000;
+        density === 'subtle' ? 38000 : density === 'medium' ? 18000 : 24000;
       const maxCap =
         density === 'subtle'
-          ? isCompact ? 12 : 22
+          ? isCompact ? 14 : 28
           : density === 'medium'
-            ? isCompact ? 24 : 46
-            : isCompact ? 18 : 34;
-      const minCap = density === 'subtle' ? 8 : 12;
+            ? isCompact ? 28 : 54
+            : isCompact ? 22 : 46;
+      const minCap = density === 'subtle' ? 10 : 16;
       const count = Math.max(minCap, Math.min(maxCap, Math.round((width * height) / areaDivisor)));
 
       const next: Particle[] = [];
       for (let i = 0; i < count; i += 1) {
-        const isCrystal = Boolean(palette.hasCrystals && Math.random() < 0.24);
-        const radius = isCrystal
-          ? 4.6 + Math.random() * 4.4
-          : 1.2 + Math.random() * 2.5;
+        const isCrystal = Boolean(palette.hasCrystals && Math.random() < 0.28);
+        const radius = isCrystal ? 5.2 + Math.random() * 4.8 : 1.4 + Math.random() * 2.6;
         next.push({
           x: Math.random() * width,
           y: Math.random() * height,
           radius,
-          vy: (isCrystal ? 18 + Math.random() * 14 : 11 + Math.random() * 19) * palette.speedScale,
-          swayAmp: (isCrystal ? 12 + Math.random() * 10 : 7 + Math.random() * 11) * palette.windScale,
+          vy: (isCrystal ? 20 + Math.random() * 14 : 12 + Math.random() * 18) * palette.speedScale,
+          swayAmp: (isCrystal ? 12 + Math.random() * 11 : 7 + Math.random() * 11) * palette.windScale,
           swayFreq: 0.26 + Math.random() * 0.48,
           phase: Math.random() * Math.PI * 2,
-          baseOpacity: isCrystal
-            ? 0.26 + Math.random() * 0.28
-            : 0.19 + Math.random() * 0.36,
+          baseOpacity: isCrystal ? 0.34 + Math.random() * 0.32 : 0.26 + Math.random() * 0.36,
           fadeFreq: 0.35 + Math.random() * 0.65,
           fadePhase: Math.random() * Math.PI * 2,
           angle: Math.random() * Math.PI * 2,
-          spin: (Math.random() - 0.5) * 0.42,
+          spin: (Math.random() - 0.5) * 0.46,
           isCrystal,
+          layer: isCrystal ? 2 : 1,
         });
       }
       particles = next;
@@ -205,9 +232,17 @@ export function SeasonalParticles({
       const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
       width = nextW;
       height = nextH;
+
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      vpWidth = Math.max(320, Math.round(window.innerWidth || 1440));
+      vpHeight = Math.max(360, Math.round(window.innerHeight || 900));
+      fxCanvas.width = Math.round(vpWidth * dpr);
+      fxCanvas.height = Math.round(vpHeight * dpr);
+      fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
       if (particles.length === 0) {
         buildParticles();
       } else {
@@ -216,6 +251,47 @@ export function SeasonalParticles({
           if (p.y > height + 16) p.y = Math.random() * height;
         }
       }
+      syncLocalLedges();
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      if (!interactiveSnow) return;
+      const rect = container.getBoundingClientRect();
+      wakePointer.x = e.clientX - rect.left;
+      wakePointer.y = e.clientY - rect.top;
+      wakePointer.inside =
+        wakePointer.x >= 0 &&
+        wakePointer.x <= rect.width &&
+        wakePointer.y >= 0 &&
+        wakePointer.y <= rect.height;
+
+      const x = e.clientX;
+      const y = e.clientY;
+      const now = performance.now();
+      if (pointer.inside && lastPointerMs > 0) {
+        const dtSec = Math.max(0.008, Math.min(0.12, (now - lastPointerMs) / 1000));
+        const clampedVx = Math.max(-1800, Math.min(1800, (x - lastPointerX) / dtSec));
+        const clampedVy = Math.max(-1800, Math.min(1800, (y - lastPointerY) / dtSec));
+        pointer.vx = pointer.vx * 0.42 + clampedVx * 0.58;
+        pointer.vy = pointer.vy * 0.42 + clampedVy * 0.58;
+      } else {
+        pointer.vx = 0;
+        pointer.vy = 0;
+      }
+      pointer.x = x;
+      pointer.y = y;
+      pointer.inside = true;
+      pointer.active = true;
+      lastPointerX = x;
+      lastPointerY = y;
+      lastPointerMs = now;
+    };
+
+    const handlePointerLeave = () => {
+      pointer.inside = false;
+      wakePointer.inside = false;
+      pointer.vx = 0;
+      pointer.vy = 0;
     };
 
     resize();
@@ -223,6 +299,11 @@ export function SeasonalParticles({
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
     resizeObserver?.observe(container);
     window.addEventListener('resize', resize, {passive: true});
+    if (interactiveSnow) {
+      window.addEventListener('pointermove', handlePointerMove, {passive: true});
+      document.addEventListener('pointerleave', handlePointerLeave, {passive: true});
+      window.addEventListener('blur', handlePointerLeave, {passive: true});
+    }
 
     const themeObserver =
       surface === 'auto'
@@ -237,9 +318,9 @@ export function SeasonalParticles({
                 palette.lightRimRgb,
                 isDark,
               );
-              crystalSprite = palette.hasCrystals
-                ? createCrystalSprite(56, palette.coreRgb, palette.darkAccentRgb, isDark)
-                : null;
+              if (interactiveSnow) {
+                snowSprites = createSnowSpriteBank(isDark);
+              }
             }
           })
         : null;
@@ -250,6 +331,7 @@ export function SeasonalParticles({
 
     let rafId = 0;
     let lastDrawMs = performance.now();
+    let lastLedgePollMs = lastDrawMs;
     let elapsed = 0;
     let disposed = false;
 
@@ -269,9 +351,26 @@ export function SeasonalParticles({
       lastDrawMs = nowMs;
       elapsed += dt;
 
+      if (interactiveSnow && nowMs - lastLedgePollMs > 250) {
+        lastLedgePollMs = nowMs;
+        syncLocalLedges();
+      }
+
+      if (interactiveSnow && nowMs - lastPointerMs > 36) {
+        const decay = Math.pow(0.002, dt);
+        pointer.vx *= decay;
+        pointer.vy *= decay;
+        if (Math.hypot(pointer.vx, pointer.vy) < 4) {
+          pointer.vx = 0;
+          pointer.vy = 0;
+        }
+      }
+
       const breeze =
         (Math.sin(elapsed * 0.21) * 9 + Math.sin(elapsed * 0.08 + 1.3) * 5) *
         palette.windScale;
+      const pointerSpeed = Math.hypot(pointer.vx, pointer.vy);
+      const wakeRadius = 100;
 
       ctx.clearRect(0, 0, width, height);
 
@@ -280,6 +379,17 @@ export function SeasonalParticles({
         p.y += p.vy * dt;
         p.x += (breeze + Math.sin(elapsed * p.swayFreq + p.phase) * p.swayAmp) * dt;
 
+        if (interactiveSnow && wakePointer.inside && pointerSpeed > 30) {
+          const dx = p.x - wakePointer.x;
+          const dy = p.y - wakePointer.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < wakeRadius && dist > 1) {
+            const falloff = 1 - dist / wakeRadius;
+            p.x += (pointer.vx * 0.08 + (dx / dist) * 26) * falloff * dt;
+            p.y += (pointer.vy * 0.05 + (dy / dist) * 14) * falloff * dt;
+          }
+        }
+
         const pad = p.radius * 2 + 12;
         if (p.y > height + pad) {
           p.y = -pad;
@@ -287,34 +397,80 @@ export function SeasonalParticles({
         }
         if (p.x > width + pad) p.x = -pad;
         if (p.x < -pad) p.x = width + pad;
+      }
 
+      if (interactiveSnow && snowSprites && physics.ledges.size > 0) {
+        const containerRect = container.getBoundingClientRect();
+        const vpFlakes = particles.map((p) => ({
+          x: p.x + containerRect.left,
+          y: p.y + containerRect.top,
+          radius: p.radius,
+          layer: p.layer,
+        }));
+        const stepRes = stepSnowPhysics(
+          physics,
+          pointer,
+          vpWidth,
+          vpHeight,
+          dt,
+          vpFlakes,
+          physicsConfig,
+        );
+        if (stepRes.absorbedFlakeIndices.length > 0) {
+          for (let k = 0; k < stepRes.absorbedFlakeIndices.length; k += 1) {
+            const p = particles[stepRes.absorbedFlakeIndices[k]];
+            if (p) {
+              p.y = -(p.radius * 2 + 14 + Math.random() * 30);
+              p.x = Math.random() * width;
+            }
+          }
+        }
+      }
+
+      for (let i = 0; i < particles.length; i += 1) {
+        const p = particles[i];
         const fadePulse = 0.72 + 0.28 * Math.sin(elapsed * p.fadeFreq + p.fadePhase);
         ctx.globalAlpha = p.baseOpacity * fadePulse;
 
-        const drawSize = p.radius * 2.2;
+        const drawSize = p.radius * 2.25;
         const half = drawSize * 0.5;
 
-        if (p.isCrystal && crystalSprite) {
+        if (p.isCrystal && snowSprites) {
           p.angle += p.spin * dt;
+          const crystalSprite = snowSprites.crystals[i % snowSprites.crystals.length];
           ctx.save();
           ctx.translate(p.x, p.y);
           ctx.rotate(p.angle);
           ctx.drawImage(crystalSprite, -half, -half, drawSize, drawSize);
           ctx.restore();
         } else {
-          ctx.drawImage(dotSprite, p.x - half, p.y - half, drawSize, drawSize);
+          const sprite = snowSprites ? snowSprites.powder : dotSprite;
+          ctx.drawImage(sprite, p.x - half, p.y - half, drawSize, drawSize);
         }
       }
       ctx.globalAlpha = 1;
+
+      if (interactiveSnow && snowSprites && (physics.ledges.size > 0 || physics.balls.length > 0 || physics.chunks.length > 0 || physics.puffs.length > 0)) {
+        renderSnowballOverlay(fxCtx, physics, snowSprites, isDark, elapsed, vpWidth, vpHeight, true);
+      } else {
+        fxCtx.clearRect(0, 0, vpWidth, vpHeight);
+      }
     };
 
     rafId = window.requestAnimationFrame(tick);
 
     return () => {
       disposed = true;
+      for (const el of trackedEls) {
+        delete el.dataset.liveSnowCap;
+      }
+      trackedEls.clear();
       if (rafId) window.cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
       window.removeEventListener('resize', resize);
+      window.removeEventListener('pointermove', handlePointerMove);
+      document.removeEventListener('pointerleave', handlePointerLeave);
+      window.removeEventListener('blur', handlePointerLeave);
       themeObserver?.disconnect();
     };
   }, [season, density, surface]);
@@ -322,12 +478,23 @@ export function SeasonalParticles({
   if (!getSeasonalThemeSpec(season).particles) return null;
 
   return (
-    <div
-      ref={containerRef}
-      aria-hidden="true"
-      className={`pointer-events-none absolute inset-0 z-0 overflow-hidden ${className}`}
-    >
-      <canvas ref={canvasRef} className="block h-full w-full" />
-    </div>
+    <>
+      <div
+        ref={containerRef}
+        aria-hidden="true"
+        className={`maple-seasonal-snow pointer-events-none absolute inset-0 z-0 overflow-hidden ${className}`}
+      >
+        <canvas ref={canvasRef} className="block h-full w-full" />
+      </div>
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <canvas
+            ref={fxCanvasRef}
+            aria-hidden="true"
+            className="maple-snowball-layer pointer-events-none fixed inset-0 z-[25] block h-full w-full overflow-hidden"
+          />,
+          document.body,
+        )}
+    </>
   );
 }

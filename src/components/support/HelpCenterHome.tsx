@@ -36,6 +36,7 @@ import type {
   SupportKbCategoryDto,
 } from '../../types/support';
 import {formatShortDate, MAPLE_SUPPORT_LOGO_URL} from './SupportBadges';
+import {SupportBreadcrumbs, type SupportBreadcrumbItem} from './SupportBreadcrumbs';
 
 interface HelpCenterHomeProps {
   config: PublicSupportConfig | null;
@@ -175,13 +176,42 @@ function CategoryIconArtwork({
   );
 }
 
+function readCategoryFromUrl(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return (new URLSearchParams(window.location.search).get('category') ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function syncCategoryUrl(slug: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    if (slug) url.searchParams.set('category', slug);
+    else url.searchParams.delete('category');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    // Ignore restricted history API contexts
+  }
+}
+
 export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
   const {account, navigateSupport} = usePlatform();
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedKbCategory, setSelectedKbCategory] = useState<string>('');
+  const [selectedKbCategory, setSelectedKbCategory] = useState<string>(() => readCategoryFromUrl());
   const [kbCategories, setKbCategories] = useState<SupportKbCategoryDto[]>([]);
   const [articles, setArticles] = useState<SupportKbArticleSummaryDto[]>([]);
   const [loadingKb, setLoadingKb] = useState(true);
+
+  useEffect(() => {
+    const handlePop = () => {
+      setSelectedKbCategory(readCategoryFromUrl());
+    };
+    window.addEventListener('popstate', handlePop);
+    return () => window.removeEventListener('popstate', handlePop);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -216,12 +246,40 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
 
   const isViewingArticles = Boolean(searchQuery.trim() || selectedKbCategory);
 
+  const handleResetHome = () => {
+    setSelectedKbCategory('');
+    setSearchQuery('');
+    syncCategoryUrl('');
+  };
+
   const handleSelectCategory = (slug: string) => {
     setSelectedKbCategory(slug);
     setSearchQuery('');
+    syncCategoryUrl(slug);
     const el = document.getElementById('kb-solutions');
     el?.scrollIntoView({behavior: 'smooth', block: 'start'});
   };
+
+  const breadcrumbItems = useMemo<SupportBreadcrumbItem[]>(() => {
+    if (!isViewingArticles) return [];
+    const items: SupportBreadcrumbItem[] = [{label: 'Support Home', onClick: handleResetHome}];
+    if (selectedKbCategory && activeCategory) {
+      if (searchQuery.trim()) {
+        items.push({
+          label: activeCategory.name,
+          onClick: () => setSearchQuery(''),
+        });
+        items.push({label: `Search: "${searchQuery.trim()}"`});
+      } else {
+        items.push({label: activeCategory.name});
+      }
+    } else if (searchQuery.trim()) {
+      items.push({label: `Search: "${searchQuery.trim()}"`});
+    } else if (selectedKbCategory) {
+      items.push({label: selectedKbCategory});
+    }
+    return items;
+  }, [isViewingArticles, selectedKbCategory, activeCategory, searchQuery]);
 
   return (
     <div className="space-y-10">
@@ -306,20 +364,8 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
       {/* Knowledge Base Categories Grid / Category Articles View */}
       <section id="kb-solutions" className="scroll-mt-24 space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="space-y-1">
-            {isViewingArticles && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedKbCategory('');
-                  setSearchQuery('');
-                }}
-                className="mb-1 inline-flex items-center gap-1.5 text-xs font-semibold text-[#E25303] transition-colors hover:text-[#C74602] dark:text-[#F09A5A] dark:hover:text-white"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Back to Categories</span>
-              </button>
-            )}
+          <div className="space-y-1.5">
+            {isViewingArticles && <SupportBreadcrumbs items={breadcrumbItems} className="mb-1" />}
             <h2 className="font-display text-2xl font-extrabold tracking-tight text-slate-950 dark:text-[#F5F3F1]">
               {searchQuery.trim()
                 ? 'Search Results'
@@ -367,10 +413,7 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
               <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedKbCategory('');
-                    setSearchQuery('');
-                  }}
+                  onClick={handleResetHome}
                   className="inline-flex items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2 text-xs font-semibold text-slate-800 transition-colors hover:border-slate-900/25 hover:text-[#E25303] dark:border-[#302A27] dark:bg-[#202024] dark:text-[#F5F3F1]"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />

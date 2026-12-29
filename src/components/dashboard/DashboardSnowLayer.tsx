@@ -1,4 +1,13 @@
 import {useEffect, useRef} from 'react';
+import {
+  createSnowPhysicsState,
+  DEFAULT_SNOW_PHYSICS_CONFIG,
+  stepSnowPhysics,
+  syncSnowLedges,
+  type PointerSample,
+  type SnowLedgeSpec,
+} from '../../lib/snowPhysics';
+import {createSnowSpriteBank, renderSnowballOverlay} from '../../lib/snowSprites';
 
 interface Flake {
   x: number;
@@ -9,7 +18,7 @@ interface Flake {
   swayFreq: number;
   phase: number;
   opacity: number;
-  layer: 0 | 1 | 2 | 3; // 0 = far powder, 1 = mid soft flake, 2 = near detailed crystal, 3 = foreground bokeh orb
+  layer: 0 | 1 | 2 | 3;
   crystalVariant: 0 | 1 | 2;
   angle: number;
   spin: number;
@@ -20,8 +29,9 @@ interface Flake {
   hasGlint: boolean;
 }
 
-const FRAME_INTERVAL_MS = 16; // Smooth ~60fps cap
+const FRAME_INTERVAL_MS = 16;
 const MAX_DPR = 2;
+const MAX_ACTIVE_LEDGES = 22;
 
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined') return true;
@@ -29,392 +39,184 @@ function prefersReducedMotion(): boolean {
   return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 }
 
-function createBokehSprite(size: number, darkMode: boolean, softness: 'powder' | 'mid' | 'orb'): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const g = c.getContext('2d');
-  if (!g) return c;
-  const mid = size / 2;
+const LEDGE_SELECTOR =
+  '.maple-widget-snow-cap, [data-snow-ledge="true"], button[class*="bg-[#E25303]"], a[class*="bg-[#E25303]"]';
 
-  if (softness === 'orb') {
-    // Out-of-focus cinematic camera lens bokeh snow orb
-    const grad = g.createRadialGradient(mid, mid, size * 0.06, mid, mid, mid);
-    if (darkMode) {
-      grad.addColorStop(0, 'rgba(240, 248, 255, 0.28)');
-      grad.addColorStop(0.55, 'rgba(210, 232, 255, 0.16)');
-      grad.addColorStop(0.84, 'rgba(232, 244, 255, 0.22)');
-      grad.addColorStop(1, 'rgba(186, 220, 255, 0)');
-    } else {
-      grad.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
-      grad.addColorStop(0.55, 'rgba(232, 242, 255, 0.22)');
-      grad.addColorStop(0.82, 'rgba(255, 255, 255, 0.3)');
-      grad.addColorStop(1, 'rgba(204, 222, 244, 0)');
+let liveSnowCapMounts = 0;
+
+function acquireLiveSnowCapsClass(): () => void {
+  liveSnowCapMounts += 1;
+  document.documentElement.classList.add('maple-live-snow-caps');
+  return () => {
+    liveSnowCapMounts = Math.max(0, liveSnowCapMounts - 1);
+    if (liveSnowCapMounts === 0) {
+      document.documentElement.classList.remove('maple-live-snow-caps');
     }
-    g.fillStyle = grad;
-    g.beginPath();
-    g.arc(mid, mid, mid, 0, Math.PI * 2);
-    g.fill();
-    return c;
-  }
-
-  const isPowder = softness === 'powder';
-  const grad = g.createRadialGradient(
-    mid - size * 0.06,
-    mid - size * 0.06,
-    size * 0.02,
-    mid,
-    mid,
-    mid,
-  );
-  if (darkMode) {
-    grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-    grad.addColorStop(isPowder ? 0.38 : 0.42, isPowder ? 'rgba(226, 241, 255, 0.72)' : 'rgba(220, 237, 255, 0.78)');
-    grad.addColorStop(0.74, isPowder ? 'rgba(192, 220, 255, 0.2)' : 'rgba(190, 218, 255, 0.24)');
-    grad.addColorStop(1, 'rgba(180, 212, 255, 0)');
-  } else {
-    // Crisp pure-white core with cool icy rim so flakes read unmistakably on light winter sky
-    grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-    grad.addColorStop(isPowder ? 0.48 : 0.52, isPowder ? 'rgba(244, 249, 255, 0.92)' : 'rgba(236, 245, 255, 0.9)');
-    grad.addColorStop(0.78, 'rgba(130, 160, 200, 0.34)');
-    grad.addColorStop(1, 'rgba(120, 150, 192, 0)');
-  }
-  g.fillStyle = grad;
-  g.beginPath();
-  g.arc(mid, mid, mid, 0, Math.PI * 2);
-  g.fill();
-  return c;
-}
-
-function drawArmLine(g: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number, width: number) {
-  g.lineWidth = width;
-  g.beginPath();
-  g.moveTo(x1, y1);
-  g.lineTo(x2, y2);
-  g.stroke();
-}
-
-/**
- * Variant 0: Fernlike stellar dendrite with tapered primary arms, two pairs of angled side
- * branches, and a crisp hexagonal core.
- */
-function createDendriteSprite(size: number, darkMode: boolean): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const g = c.getContext('2d');
-  if (!g) return c;
-  const mid = size / 2;
-  const arm = mid * 0.8;
-
-  g.translate(mid, mid);
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-  g.strokeStyle = darkMode ? 'rgba(242, 249, 255, 0.96)' : 'rgba(255, 255, 255, 0.98)';
-  g.shadowColor = darkMode ? 'rgba(175, 218, 255, 0.65)' : 'rgba(84, 118, 162, 0.62)';
-  g.shadowBlur = size * 0.09;
-
-  // Inner hexagon ring
-  g.lineWidth = size * 0.022;
-  g.beginPath();
-  for (let i = 0; i < 6; i += 1) {
-    const a = (i * Math.PI) / 3;
-    const r = arm * 0.24;
-    if (i === 0) g.moveTo(Math.sin(a) * r, -Math.cos(a) * r);
-    else g.lineTo(Math.sin(a) * r, -Math.cos(a) * r);
-  }
-  g.closePath();
-  g.stroke();
-
-  for (let i = 0; i < 6; i += 1) {
-    g.save();
-    g.rotate((i * Math.PI) / 3);
-    drawArmLine(g, 0, -arm * 0.14, 0, -arm, size * 0.028);
-
-    // Lower primary branch pair
-    const b1 = arm * 0.44;
-    const l1 = arm * 0.3;
-    drawArmLine(g, 0, -b1, -l1 * 0.84, -b1 - l1 * 0.56, size * 0.022);
-    drawArmLine(g, 0, -b1, l1 * 0.84, -b1 - l1 * 0.56, size * 0.022);
-
-    // Tiny tertiary spurs on lower branch
-    const s1 = l1 * 0.45;
-    drawArmLine(g, -l1 * 0.42, -b1 - l1 * 0.28, -l1 * 0.42 - s1 * 0.32, -b1 - l1 * 0.28 - s1 * 0.72, size * 0.015);
-    drawArmLine(g, l1 * 0.42, -b1 - l1 * 0.28, l1 * 0.42 + s1 * 0.32, -b1 - l1 * 0.28 - s1 * 0.72, size * 0.015);
-
-    // Upper branch pair
-    const b2 = arm * 0.7;
-    const l2 = arm * 0.2;
-    drawArmLine(g, 0, -b2, -l2 * 0.82, -b2 - l2 * 0.62, size * 0.019);
-    drawArmLine(g, 0, -b2, l2 * 0.82, -b2 - l2 * 0.62, size * 0.019);
-
-    g.restore();
-  }
-
-  // Luminous core dot
-  g.shadowBlur = 0;
-  g.fillStyle = '#ffffff';
-  g.beginPath();
-  g.arc(0, 0, size * 0.036, 0, Math.PI * 2);
-  g.fill();
-  return c;
-}
-
-/**
- * Variant 1: Geometric hexagonal ice plate with translucent faceted center and crisp ridges.
- */
-function createPlateCrystalSprite(size: number, darkMode: boolean): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const g = c.getContext('2d');
-  if (!g) return c;
-  const mid = size / 2;
-  const rOuter = mid * 0.66;
-  const rInner = mid * 0.36;
-
-  g.translate(mid, mid);
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-  g.shadowColor = darkMode ? 'rgba(182, 224, 255, 0.58)' : 'rgba(84, 118, 162, 0.58)';
-  g.shadowBlur = size * 0.09;
-
-  // Soft translucent hexagonal ice plate
-  g.beginPath();
-  for (let i = 0; i < 6; i += 1) {
-    const a = (i * Math.PI) / 3;
-    if (i === 0) g.moveTo(Math.sin(a) * rOuter, -Math.cos(a) * rOuter);
-    else g.lineTo(Math.sin(a) * rOuter, -Math.cos(a) * rOuter);
-  }
-  g.closePath();
-  g.fillStyle = darkMode ? 'rgba(220, 240, 255, 0.24)' : 'rgba(255, 255, 255, 0.46)';
-  g.fill();
-  g.strokeStyle = darkMode ? 'rgba(244, 250, 255, 0.92)' : 'rgba(255, 255, 255, 0.98)';
-  g.lineWidth = size * 0.024;
-  g.stroke();
-
-  // Inner faceted hexagon
-  g.beginPath();
-  for (let i = 0; i < 6; i += 1) {
-    const a = (i * Math.PI) / 3;
-    if (i === 0) g.moveTo(Math.sin(a) * rInner, -Math.cos(a) * rInner);
-    else g.lineTo(Math.sin(a) * rInner, -Math.cos(a) * rInner);
-  }
-  g.closePath();
-  g.strokeStyle = darkMode ? 'rgba(216, 238, 255, 0.72)' : 'rgba(226, 238, 252, 0.88)';
-  g.lineWidth = size * 0.018;
-  g.stroke();
-
-  // Corner ridges extending beyond hex
-  g.strokeStyle = darkMode ? 'rgba(248, 252, 255, 0.95)' : 'rgba(255, 255, 255, 0.98)';
-  for (let i = 0; i < 6; i += 1) {
-    g.save();
-    g.rotate((i * Math.PI) / 3);
-    drawArmLine(g, 0, 0, 0, -mid * 0.82, size * 0.022);
-    g.restore();
-  }
-  return c;
-}
-
-/**
- * Variant 2: Delicate forked ice starburst with crisp diamond tips.
- */
-function createStarburstSprite(size: number, darkMode: boolean): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const g = c.getContext('2d');
-  if (!g) return c;
-  const mid = size / 2;
-  const arm = mid * 0.8;
-
-  g.translate(mid, mid);
-  g.lineCap = 'round';
-  g.strokeStyle = darkMode ? 'rgba(245, 250, 255, 0.94)' : 'rgba(255, 255, 255, 0.98)';
-  g.fillStyle = '#ffffff';
-  g.shadowColor = darkMode ? 'rgba(182, 224, 255, 0.6)' : 'rgba(84, 118, 162, 0.6)';
-  g.shadowBlur = size * 0.09;
-
-  for (let i = 0; i < 6; i += 1) {
-    g.save();
-    g.rotate((i * Math.PI) / 3);
-    drawArmLine(g, 0, 0, 0, -arm * 0.92, size * 0.024);
-
-    // Forked chevron near tip
-    drawArmLine(g, 0, -arm * 0.62, -arm * 0.22, -arm * 0.82, size * 0.018);
-    drawArmLine(g, 0, -arm * 0.62, arm * 0.22, -arm * 0.82, size * 0.018);
-
-    // Crisp diamond tip
-    const tipY = -arm * 0.92;
-    const d = size * 0.032;
-    g.beginPath();
-    g.moveTo(0, tipY - d);
-    g.lineTo(d * 0.65, tipY);
-    g.lineTo(0, tipY + d);
-    g.lineTo(-d * 0.65, tipY);
-    g.closePath();
-    g.fill();
-    g.restore();
-  }
-
-  // Secondary short needle rays between primary arms
-  g.strokeStyle = darkMode ? 'rgba(220, 240, 255, 0.72)' : 'rgba(240, 247, 255, 0.88)';
-  for (let i = 0; i < 6; i += 1) {
-    g.save();
-    g.rotate((i * Math.PI) / 3 + Math.PI / 6);
-    drawArmLine(g, 0, 0, 0, -arm * 0.36, size * 0.016);
-    g.restore();
-  }
-  return c;
-}
-
-function createGlintSprite(size: number, darkMode: boolean): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const g = c.getContext('2d');
-  if (!g) return c;
-  const mid = size / 2;
-  const ray = mid * 0.9;
-
-  const halo = g.createRadialGradient(mid, mid, 0, mid, mid, mid * 0.6);
-  halo.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-  halo.addColorStop(0.35, darkMode ? 'rgba(214, 238, 255, 0.45)' : 'rgba(255, 255, 255, 0.45)');
-  halo.addColorStop(1, 'rgba(214, 238, 255, 0)');
-  g.fillStyle = halo;
-  g.beginPath();
-  g.arc(mid, mid, mid * 0.6, 0, Math.PI * 2);
-  g.fill();
-
-  g.translate(mid, mid);
-  g.fillStyle = '#ffffff';
-  for (let i = 0; i < 2; i += 1) {
-    g.save();
-    g.rotate((i * Math.PI) / 2);
-    g.beginPath();
-    g.moveTo(0, -ray);
-    g.quadraticCurveTo(size * 0.04, 0, 0, ray);
-    g.quadraticCurveTo(-size * 0.04, 0, 0, -ray);
-    g.fill();
-    g.restore();
-  }
-  return c;
-}
-
-interface SpriteBank {
-  powder: HTMLCanvasElement;
-  mid: HTMLCanvasElement;
-  orb: HTMLCanvasElement;
-  crystals: [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement];
-  glint: HTMLCanvasElement;
-}
-
-function createSpriteBank(darkMode: boolean): SpriteBank {
-  return {
-    powder: createBokehSprite(48, darkMode, 'powder'),
-    mid: createBokehSprite(64, darkMode, 'mid'),
-    orb: createBokehSprite(96, darkMode, 'orb'),
-    crystals: [
-      createDendriteSprite(96, darkMode),
-      createPlateCrystalSprite(96, darkMode),
-      createStarburstSprite(96, darkMode),
-    ],
-    glint: createGlintSprite(48, darkMode),
   };
 }
 
-/**
- * High-resolution, cached-sprite parallax snowfall canvas anchored strictly behind z-10
- * dashboard widgets. Pre-renders 3 distinct 6-pointed ice crystal geometries, soft depth-of-field
- * bokeh orbs, powder mist, and subtle star glints once per theme change for crisp Retina visuals
- * and smooth ~60fps delta-driven animation using fast drawImage blits.
- */
 export interface DashboardSnowLayerProps {
   intensity?: 'light' | 'subtle';
 }
 
 export function DashboardSnowLayer({intensity = 'light'}: DashboardSnowLayerProps = {}) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fxCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    const bgCanvas = bgCanvasRef.current;
+    const fxCanvas = fxCanvasRef.current;
+    if (!bgCanvas || !fxCanvas) return;
     if (prefersReducedMotion()) return;
     if (document.documentElement.getAttribute('data-a11y-high-contrast') === 'true') return;
 
-    const ctx = canvas.getContext('2d', {alpha: true});
-    if (!ctx) return;
+    const bgCtx = bgCanvas.getContext('2d', {alpha: true});
+    const fxCtx = fxCanvas.getContext('2d', {alpha: true});
+    if (!bgCtx || !fxCtx) return;
+
+    const releaseCapsClass = acquireLiveSnowCapsClass();
+
+    const isSubtle = intensity === 'subtle';
+    const physicsConfig = isSubtle
+      ? {
+          ...DEFAULT_SNOW_PHYSICS_CONFIG,
+          maxSnowballs: 10,
+          maxBallRadius: 28,
+        }
+      : DEFAULT_SNOW_PHYSICS_CONFIG;
 
     let width = window.innerWidth || 1440;
     let height = window.innerHeight || 900;
     let flakes: Flake[] = [];
     let isDark = document.documentElement.classList.contains('dark');
-    let sprites = createSpriteBank(isDark);
+    let sprites = createSnowSpriteBank(isDark);
+    const physics = createSnowPhysicsState();
+
+    const elementIds = new WeakMap<Element, string>();
+    let nextElementId = 1;
+    const getElementId = (el: Element): string => {
+      let id = elementIds.get(el);
+      if (!id) {
+        id = `maple-ledge-${nextElementId}`;
+        nextElementId += 1;
+        elementIds.set(el, id);
+      }
+      return id;
+    };
+
+    const collectVisibleLedges = () => {
+      const nodes = document.querySelectorAll(LEDGE_SELECTOR);
+      const specs: SnowLedgeSpec[] = [];
+
+      for (let i = 0; i < nodes.length; i += 1) {
+        if (specs.length >= MAX_ACTIVE_LEDGES) break;
+        const el = nodes[i] as HTMLElement;
+        if (el.closest('header, [role="dialog"], .maple-no-snow')) continue;
+
+        const isButton = el.tagName === 'BUTTON' || el.tagName === 'A';
+        if (isButton && el.closest('nav')) continue;
+
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 72 || rect.height < 28) continue;
+        if (rect.bottom < 0 || rect.top > height + 40 || rect.right < 0 || rect.left > width) {
+          continue;
+        }
+        const style = window.getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) {
+          continue;
+        }
+
+        const maxDepth = isButton ? 9.5 : 13.5;
+        const inset = Math.min(16, Math.max(10, Math.round(rect.width * 0.03)));
+
+        specs.push({
+          id: getElementId(el),
+          x: rect.left,
+          y: rect.top,
+          width: rect.width,
+          maxDepth,
+          insetLeft: inset,
+          insetRight: inset,
+          initialDusting: isButton ? 3.8 : 5.2,
+        });
+      }
+
+      syncSnowLedges(physics, specs);
+    };
+
+    const pointer: PointerSample = {
+      x: -1000,
+      y: -1000,
+      vx: 0,
+      vy: 0,
+      active: false,
+      inside: false,
+    };
+    let lastPointerX = -1000;
+    let lastPointerY = -1000;
+    let lastPointerMs = 0;
 
     const buildFlakes = () => {
-      // Calm, airy winter snowfall that stays unobtrusive behind page content
-      const isSubtle = intensity === 'subtle';
       const count = isSubtle
-        ? Math.max(14, Math.min(26, Math.round((width * height) / 52000)))
-        : Math.max(22, Math.min(44, Math.round((width * height) / 32000)));
-      const opacityScale = isSubtle ? 0.62 : 0.78;
+        ? Math.max(28, Math.min(54, Math.round((width * height) / 25000)))
+        : Math.max(66, Math.min(126, Math.round((width * height) / 12400)));
+      const opacityScale = isSubtle ? 0.74 : 0.94;
       const next: Flake[] = [];
       for (let i = 0; i < count; i += 1) {
         const roll = Math.random();
         const layer: 0 | 1 | 2 | 3 =
-          roll < 0.52 ? 0 : roll < 0.8 ? 1 : roll < 0.96 ? 2 : 3;
+          roll < 0.44 ? 0 : roll < 0.74 ? 1 : roll < 0.94 ? 2 : 3;
         const crystalVariant = (Math.floor(Math.random() * 3) % 3) as 0 | 1 | 2;
         const radius =
           layer === 0
-            ? 1.4 + Math.random() * 1.2
+            ? 1.5 + Math.random() * 1.3
             : layer === 1
-              ? 2.5 + Math.random() * 1.9
+              ? 2.7 + Math.random() * 2.1
               : layer === 2
-                ? 5.6 + Math.random() * 4.2
-                : 11 + Math.random() * 8;
+                ? 6 + Math.random() * 4.8
+                : 12 + Math.random() * 10;
         const baseOpacity =
           layer === 0
-            ? 0.28 + Math.random() * 0.24
+            ? 0.34 + Math.random() * 0.3
             : layer === 1
-              ? 0.42 + Math.random() * 0.28
+              ? 0.52 + Math.random() * 0.32
               : layer === 2
-                ? 0.58 + Math.random() * 0.24
-                : 0.24 + Math.random() * 0.18;
+                ? 0.68 + Math.random() * 0.26
+                : 0.3 + Math.random() * 0.2;
         next.push({
           x: Math.random() * width,
           y: Math.random() * height,
           radius,
           vy:
             layer === 0
-              ? 12 + Math.random() * 9
+              ? 13 + Math.random() * 10
               : layer === 1
-                ? 21 + Math.random() * 14
+                ? 23 + Math.random() * 15
                 : layer === 2
-                  ? 30 + Math.random() * 18
-                  : 40 + Math.random() * 20,
+                  ? 33 + Math.random() * 20
+                  : 44 + Math.random() * 22,
           swayAmp:
             layer === 0
-              ? 6 + Math.random() * 8
+              ? 7 + Math.random() * 9
               : layer === 1
-                ? 12 + Math.random() * 12
+                ? 13 + Math.random() * 13
                 : layer === 2
-                  ? 18 + Math.random() * 14
-                  : 22 + Math.random() * 16,
-          swayFreq: 0.26 + Math.random() * 0.5,
+                  ? 19 + Math.random() * 16
+                  : 24 + Math.random() * 18,
+          swayFreq: 0.28 + Math.random() * 0.54,
           phase: Math.random() * Math.PI * 2,
           opacity: baseOpacity * opacityScale,
           layer,
           crystalVariant,
           angle: Math.random() * Math.PI * 2,
-          spin: (Math.random() - 0.5) * (layer === 2 ? 0.48 : 0.2),
+          spin: (Math.random() - 0.5) * (layer === 2 ? 0.54 : 0.22),
           tumblePhase: Math.random() * Math.PI * 2,
-          tumbleSpeed: 0.4 + Math.random() * 0.65,
+          tumbleSpeed: 0.45 + Math.random() * 0.72,
           glintPhase: Math.random() * Math.PI * 2,
-          glintSpeed: 1.2 + Math.random() * 1.5,
-          hasGlint: layer === 2 && Math.random() < 0.28,
+          glintSpeed: 1.4 + Math.random() * 1.7,
+          hasGlint: layer === 2 && Math.random() < 0.36,
         });
       }
-      // Draw far layers first for clean depth sorting
       next.sort((a, b) => a.layer - b.layer);
       flakes = next;
     };
@@ -425,9 +227,15 @@ export function DashboardSnowLayer({intensity = 'light'}: DashboardSnowLayerProp
       const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
       width = nextW;
       height = nextH;
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      bgCanvas.width = Math.round(width * dpr);
+      bgCanvas.height = Math.round(height * dpr);
+      bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      fxCanvas.width = Math.round(width * dpr);
+      fxCanvas.height = Math.round(height * dpr);
+      fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
       if (flakes.length === 0) {
         buildFlakes();
       } else {
@@ -436,16 +244,66 @@ export function DashboardSnowLayer({intensity = 'light'}: DashboardSnowLayerProp
           if (f.y > height + 32) f.y = Math.random() * height;
         }
       }
+      collectVisibleLedges();
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const now = performance.now();
+      const x = e.clientX;
+      const y = e.clientY;
+      if (pointer.inside && lastPointerMs > 0) {
+        const dtSec = Math.max(0.008, Math.min(0.12, (now - lastPointerMs) / 1000));
+        const clampedVx = Math.max(-1800, Math.min(1800, (x - lastPointerX) / dtSec));
+        const clampedVy = Math.max(-1800, Math.min(1800, (y - lastPointerY) / dtSec));
+        pointer.vx = pointer.vx * 0.42 + clampedVx * 0.58;
+        pointer.vy = pointer.vy * 0.42 + clampedVy * 0.58;
+      } else {
+        pointer.vx = 0;
+        pointer.vy = 0;
+      }
+      pointer.x = x;
+      pointer.y = y;
+      pointer.inside = true;
+      pointer.active = true;
+      lastPointerX = x;
+      lastPointerY = y;
+      lastPointerMs = now;
+    };
+
+    const handlePointerLeave = () => {
+      pointer.inside = false;
+      pointer.vx = 0;
+      pointer.vy = 0;
+    };
+
+    let ledgeSyncPending = false;
+    const scheduleLedgeSync = () => {
+      if (ledgeSyncPending) return;
+      ledgeSyncPending = true;
+      window.requestAnimationFrame(() => {
+        ledgeSyncPending = false;
+        collectVisibleLedges();
+      });
     };
 
     resize();
     window.addEventListener('resize', resize, {passive: true});
+    window.addEventListener('scroll', scheduleLedgeSync, {passive: true, capture: true});
+    window.addEventListener('pointermove', handlePointerMove, {passive: true});
+    document.addEventListener('pointerleave', handlePointerLeave, {passive: true});
+    window.addEventListener('blur', handlePointerLeave, {passive: true});
+
+    const domObserver = new MutationObserver(scheduleLedgeSync);
+    domObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+    });
 
     const themeObserver = new MutationObserver(() => {
       const nextDark = document.documentElement.classList.contains('dark');
       if (nextDark !== isDark) {
         isDark = nextDark;
-        sprites = createSpriteBank(isDark);
+        sprites = createSnowSpriteBank(isDark);
       }
     });
     themeObserver.observe(document.documentElement, {
@@ -455,6 +313,7 @@ export function DashboardSnowLayer({intensity = 'light'}: DashboardSnowLayerProp
 
     let rafId = 0;
     let lastDrawMs = performance.now();
+    let lastLedgePollMs = lastDrawMs;
     let elapsed = 0;
     let disposed = false;
 
@@ -474,15 +333,31 @@ export function DashboardSnowLayer({intensity = 'light'}: DashboardSnowLayerProp
       lastDrawMs = nowMs;
       elapsed += dt;
 
-      // Multi-harmonic gentle winter breeze with slow gusts
+      if (nowMs - lastLedgePollMs > 180) {
+        lastLedgePollMs = nowMs;
+        collectVisibleLedges();
+      }
+
+      if (nowMs - lastPointerMs > 36) {
+        const decay = Math.pow(0.002, dt);
+        pointer.vx *= decay;
+        pointer.vy *= decay;
+        if (Math.hypot(pointer.vx, pointer.vy) < 4) {
+          pointer.vx = 0;
+          pointer.vy = 0;
+        }
+      }
+
       const globalWind =
         Math.sin(elapsed * 0.19) * 14 +
         Math.sin(elapsed * 0.075 + 1.1) * 9 +
         Math.sin(elapsed * 0.43) * 4;
 
-      ctx.clearRect(0, 0, width, height);
-
+      bgCtx.clearRect(0, 0, width, height);
       const {powder, mid, orb, crystals, glint} = sprites;
+      const pointerSpeed = Math.hypot(pointer.vx, pointer.vy);
+      const wakeRadius = 110;
+
       for (let i = 0; i < flakes.length; i += 1) {
         const f = flakes[i];
         const depthFactor = 0.35 + f.layer * 0.32;
@@ -494,6 +369,17 @@ export function DashboardSnowLayer({intensity = 'light'}: DashboardSnowLayerProp
             Math.sin(elapsed * f.swayFreq + f.phase) * f.swayAmp * 0.48) *
           dt;
 
+        if (pointer.inside && f.layer !== 3 && pointerSpeed > 30) {
+          const dx = f.x - pointer.x;
+          const dy = f.y - pointer.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < wakeRadius && dist > 1) {
+            const falloff = 1 - dist / wakeRadius;
+            f.x += (pointer.vx * 0.08 + (dx / dist) * 28) * falloff * dt;
+            f.y += (pointer.vy * 0.05 + (dy / dist) * 14) * falloff * dt;
+          }
+        }
+
         const pad = f.radius * 2.2 + 16;
         if (f.y > height + pad) {
           f.y = -pad;
@@ -501,7 +387,21 @@ export function DashboardSnowLayer({intensity = 'light'}: DashboardSnowLayerProp
         }
         if (f.x > width + pad) f.x = -pad;
         if (f.x < -pad) f.x = width + pad;
+      }
 
+      const stepRes = stepSnowPhysics(physics, pointer, width, height, dt, flakes, physicsConfig);
+      if (stepRes.absorbedFlakeIndices.length > 0) {
+        for (let k = 0; k < stepRes.absorbedFlakeIndices.length; k += 1) {
+          const f = flakes[stepRes.absorbedFlakeIndices[k]];
+          if (f) {
+            f.y = -(f.radius * 2.2 + 16 + Math.random() * 40);
+            f.x = Math.random() * width;
+          }
+        }
+      }
+
+      for (let i = 0; i < flakes.length; i += 1) {
+        const f = flakes[i];
         if (f.layer === 2) {
           f.angle += f.spin * dt;
           f.tumblePhase += f.tumbleSpeed * dt;
@@ -510,57 +410,71 @@ export function DashboardSnowLayer({intensity = 'light'}: DashboardSnowLayerProp
           const half = drawSize * 0.5;
           const sprite = crystals[f.crystalVariant];
 
-          ctx.globalAlpha = f.opacity;
-          ctx.save();
-          ctx.translate(f.x, f.y);
-          ctx.rotate(f.angle);
-          ctx.scale(flutterScaleX, 1);
-          ctx.drawImage(sprite, -half, -half, drawSize, drawSize);
-          ctx.restore();
+          bgCtx.globalAlpha = f.opacity;
+          bgCtx.save();
+          bgCtx.translate(f.x, f.y);
+          bgCtx.rotate(f.angle);
+          bgCtx.scale(flutterScaleX, 1);
+          bgCtx.drawImage(sprite, -half, -half, drawSize, drawSize);
+          bgCtx.restore();
 
           if (f.hasGlint) {
             const twinkle = Math.max(0, Math.sin(elapsed * f.glintSpeed + f.glintPhase));
             const glintAlpha = twinkle * twinkle * twinkle * 0.78 * f.opacity;
             if (glintAlpha > 0.08) {
               const gSize = f.radius * 1.45;
-              ctx.globalAlpha = glintAlpha;
-              ctx.drawImage(glint, f.x - gSize * 0.5, f.y - gSize * 0.5, gSize, gSize);
+              bgCtx.globalAlpha = glintAlpha;
+              bgCtx.drawImage(glint, f.x - gSize * 0.5, f.y - gSize * 0.5, gSize, gSize);
             }
           }
         } else if (f.layer === 3) {
           const drawSize = f.radius * 2.4;
           const half = drawSize * 0.5;
-          ctx.globalAlpha = f.opacity;
-          ctx.drawImage(orb, f.x - half, f.y - half, drawSize, drawSize);
+          bgCtx.globalAlpha = f.opacity;
+          bgCtx.drawImage(orb, f.x - half, f.y - half, drawSize, drawSize);
         } else {
           const sprite = f.layer === 0 ? powder : mid;
           const drawSize = f.radius * 2.4;
           const half = drawSize * 0.5;
-          ctx.globalAlpha = f.opacity;
-          ctx.drawImage(sprite, f.x - half, f.y - half, drawSize, drawSize);
+          bgCtx.globalAlpha = f.opacity;
+          bgCtx.drawImage(sprite, f.x - half, f.y - half, drawSize, drawSize);
         }
       }
-      ctx.globalAlpha = 1;
+      bgCtx.globalAlpha = 1;
+
+      renderSnowballOverlay(fxCtx, physics, sprites, isDark, elapsed, width, height, true);
     };
 
     rafId = window.requestAnimationFrame(tick);
 
     return () => {
       disposed = true;
+      releaseCapsClass();
       if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
+      window.removeEventListener('scroll', scheduleLedgeSync, {capture: true});
+      window.removeEventListener('pointermove', handlePointerMove);
+      document.removeEventListener('pointerleave', handlePointerLeave);
+      window.removeEventListener('blur', handlePointerLeave);
+      domObserver.disconnect();
       themeObserver.disconnect();
     };
   }, [intensity]);
 
   return (
-    <div
-      aria-hidden="true"
-      className="maple-snow-layer pointer-events-none fixed inset-0 z-0 overflow-hidden"
-    >
-      {/* Subtle winter atmospheric frost haze behind falling snow */}
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(255,255,255,0.42),transparent_58%)] dark:bg-[radial-gradient(ellipse_at_top,rgba(148,197,255,0.12),transparent_60%)]" />
-      <canvas ref={canvasRef} className="relative block h-full w-full" />
-    </div>
+    <>
+      <div
+        aria-hidden="true"
+        className="maple-snow-layer pointer-events-none fixed inset-0 z-0 overflow-hidden"
+      >
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(255,255,255,0.42),transparent_58%)] dark:bg-[radial-gradient(ellipse_at_top,rgba(148,197,255,0.12),transparent_60%)]" />
+        <canvas ref={bgCanvasRef} className="relative block h-full w-full" />
+      </div>
+      <canvas
+        ref={fxCanvasRef}
+        aria-hidden="true"
+        className="maple-snowball-layer pointer-events-none fixed inset-0 z-[25] block h-full w-full overflow-hidden"
+      />
+    </>
   );
 }

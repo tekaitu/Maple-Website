@@ -553,6 +553,26 @@ export interface StoreCosmeticItem {
   } | null;
   storageBackend?: 'database' | 'hybrid' | 'r2';
   bbmodel?: NormalizedBbmodel;
+  isFree?: boolean;
+  priceCurrency?: 'LEAF' | 'USD' | 'FREE';
+  purchaseEnabled?: boolean;
+  storeListed?: boolean;
+  visibilityMode?: 'public' | 'unlisted' | 'hidden';
+  claimEnabled?: boolean;
+  claimVisibility?: 'public' | 'restricted' | 'disabled';
+  claimEligibilityMode?: 'everyone' | 'restricted';
+  claimRequireVerifiedMinecraft?: boolean;
+  claimRequireMaplePlus?: boolean;
+  claimAllowedRoles?: string[];
+  claimAllowedUserIds?: string[];
+  claimAllowedMinecraftUuids?: string[];
+  maxTotalClaims?: number | null;
+  claimsCount?: number;
+  maxClaimsPerAccount?: number;
+  autoGrantEnabled?: boolean;
+  ownershipDurationType?: 'permanent' | 'time_limited';
+  ownershipDurationDays?: number | null;
+  availability?: import('../../shared/cosmeticAvailability').CosmeticAvailabilitySnapshot;
   createdAtIso?: string;
   updatedAtIso?: string;
   // Management & independent distribution fields

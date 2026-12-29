@@ -396,7 +396,7 @@ function PlatformShell() {
                 }}
                 className="mt-5 inline-flex items-center rounded-xl bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#C74602]"
               >
-                Back to Help Center
+                Go to Support Home
               </a>
             </section>
           ) : (

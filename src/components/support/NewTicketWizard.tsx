@@ -19,6 +19,7 @@ import type {
 } from '../../types/support';
 import {MapleSelect} from '../MapleSelect';
 import {formatBytes, uploadSupportAttachment} from './SupportBadges';
+import {SupportBreadcrumbs} from './SupportBreadcrumbs';
 
 interface NewTicketWizardProps {
   config: PublicSupportConfig | null;
@@ -146,30 +147,31 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
 
   if (!account) {
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-slate-900/10 bg-white/95 p-8 text-center dark:border-[#302A27] dark:bg-[#19191D]">
-        <Lock className="mx-auto h-8 w-8 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
-        <h1 className="mt-3 font-display text-xl font-bold text-slate-950 dark:text-[#F5F3F1]">
-          Sign in to open a Maple Support Ticket
-        </h1>
-        <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
-          Tickets are securely tied to your Maple Account, Minecraft identity, and purchase records
-          so agents can verify ownership and respond to your inbox.
-        </p>
-        <div className="mt-5 flex flex-wrap justify-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => window.location.assign(getSupportAccountSignInUrl('/requests/new'))}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
-          >
-            <span>Sign In with Maple Account</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => navigateSupport()}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-900/12 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6]"
-          >
-            <span>Back to Help Center</span>
-          </button>
+      <div className="mx-auto max-w-xl space-y-5">
+        <SupportBreadcrumbs
+          items={[
+            {label: 'Support Home', onClick: () => navigateSupport('', '')},
+            {label: 'Submit a Request'},
+          ]}
+        />
+        <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-8 text-center dark:border-[#302A27] dark:bg-[#19191D]">
+          <Lock className="mx-auto h-8 w-8 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+          <h1 className="mt-3 font-display text-xl font-bold text-slate-950 dark:text-[#F5F3F1]">
+            Sign in to open a Maple Support Ticket
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
+            Tickets are securely tied to your Maple Account, Minecraft identity, and purchase records
+            so agents can verify ownership and respond to your inbox.
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => window.location.assign(getSupportAccountSignInUrl('/requests/new'))}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+            >
+              <span>Sign In with Maple Account</span>
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -194,7 +196,14 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
 
   if (account.mapleAccountCompleted === false) {
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-slate-900/10 bg-white/95 p-7 dark:border-[#302A27] dark:bg-[#19191D]">
+      <div className="mx-auto max-w-xl space-y-5">
+        <SupportBreadcrumbs
+          items={[
+            {label: 'Support Home', onClick: () => navigateSupport('', '')},
+            {label: 'Submit a Request'},
+          ]}
+        />
+        <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-7 dark:border-[#302A27] dark:bg-[#19191D]">
         <div className="flex items-start gap-3">
           <ShieldCheck className="mt-0.5 h-7 w-7 shrink-0 text-[#E25303] dark:text-[#F09A5A]" />
           <div>
@@ -261,14 +270,7 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => navigateSupport()}
-              className="rounded-xl border border-slate-900/12 bg-white px-4 py-2 text-xs font-semibold text-slate-700 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6]"
-            >
-              Back to Help Center
-            </button>
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
             <button
               type="submit"
               disabled={completingAccount}
@@ -278,6 +280,7 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
             </button>
           </div>
         </form>
+        </div>
       </div>
     );
   }
@@ -365,14 +368,12 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={() => navigateSupport()}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#E25303] dark:text-[#A5A09B] dark:hover:text-[#F09A5A]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Back to Help Center</span>
-        </button>
+        <SupportBreadcrumbs
+          items={[
+            {label: 'Support Home', onClick: () => navigateSupport('', '')},
+            {label: 'Submit a Request'},
+          ]}
+        />
 
         <div className="flex items-center gap-2 text-xs font-semibold">
           <span
