@@ -1,4 +1,5 @@
 import {ChevronDown} from 'lucide-react';
+import {motion, useReducedMotion} from 'motion/react';
 import {useEffect, useRef, useState} from 'react';
 import {ExternalLinkType} from '../config/site';
 import {useHomepageConfig} from '../context/HomepageConfigContext';
@@ -8,17 +9,31 @@ import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordina
 import {CirrusModMenu} from './CirrusModMenu';
 import {DownloadMenuPopover} from './DownloadMenuPopover';
 import {WindowsIcon} from './Icons';
+import {MapleBrandReveal, shouldAnimateBrandRevealNow} from './MapleBrandReveal';
 import {Reveal} from './Reveal';
 
 interface HeroProps {
   onExternalAction: (type: ExternalLinkType) => void;
 }
 
+const DEFIANT_EASE: [number, number, number, number] = [0.19, 1, 0.22, 1];
+
 export function Hero({onExternalAction}: HeroProps) {
   const {config} = useHomepageConfig();
+  const prefersReduced = useReducedMotion();
   const [latestTag, setLatestTag] = useState<string | null>(null);
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
   const downloadBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  // Capture once on mount so the CTA entrance stays synced with MapleBrandReveal without replaying.
+  const animateEntranceRef = useRef<boolean | null>(null);
+  if (animateEntranceRef.current === null) {
+    const domReduced =
+      typeof document !== 'undefined' &&
+      document.documentElement.getAttribute('data-a11y-reduced-motion') === 'true';
+    animateEntranceRef.current = shouldAnimateBrandRevealNow(Boolean(prefersReduced || domReduced));
+  }
+  const animateEntrance = Boolean(animateEntranceRef.current && !prefersReduced);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,71 +64,101 @@ export function Hero({onExternalAction}: HeroProps) {
   };
 
   return (
-    <section id="home" className="relative overflow-hidden pt-16 pb-16 sm:pt-24 sm:pb-24">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <Reveal>
-          <div className="mx-auto max-w-3xl text-center">
-            <h1 className="font-display text-4xl font-light tracking-tight text-slate-900 sm:text-5xl lg:text-[56px] lg:leading-[1.08] text-balance dark:text-white">
-              {config.copy.heroTitlePrefix}{' '}
-              <span className="font-extrabold text-slate-950 dark:text-white">
-                {config.copy.heroTitleHighlight}
+    <section
+      id="home"
+      className="relative overflow-hidden border-b border-white/[0.06] bg-[#0A0A0C] pt-20 pb-16 text-[#F5F3F1] sm:pt-28 sm:pb-24 lg:pt-32"
+    >
+      {/* Restrained dark atmospheric depth — zero loud glow or particles */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_56%_44%_at_50%_26%,rgba(226,83,3,0.085),rgba(10,10,12,0)_72%)]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#070709] to-transparent"
+      />
+
+      <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-4xl text-center">
+          <MapleBrandReveal
+            wordmark={config.copy.heroTitlePrefix}
+            tagline={config.copy.heroTitleHighlight}
+          />
+
+          <motion.p
+            initial={animateEntrance ? {opacity: 0, y: 10} : false}
+            animate={{opacity: 1, y: 0}}
+            transition={
+              animateEntrance
+                ? {duration: 0.44, delay: 1.28, ease: DEFIANT_EASE}
+                : {duration: 0}
+            }
+            className="mx-auto mt-8 max-w-2xl text-sm leading-relaxed text-[#AEA7A1] sm:mt-9 sm:text-base"
+          >
+            {config.copy.heroSubtitle}
+          </motion.p>
+
+          <motion.div
+            initial={animateEntrance ? {opacity: 0, y: 10} : false}
+            animate={{opacity: 1, y: 0}}
+            transition={
+              animateEntrance
+                ? {duration: 0.42, delay: 1.4, ease: DEFIANT_EASE}
+                : {duration: 0}
+            }
+            className="mt-8 flex flex-wrap items-center justify-center gap-3.5"
+          >
+            <button
+              ref={downloadBtnRef}
+              type="button"
+              onClick={handleToggleDownloadMenu}
+              aria-expanded={downloadMenuOpen}
+              aria-haspopup="menu"
+              aria-controls="hero-download-menu"
+              className="inline-flex min-w-[276px] shrink-0 cursor-pointer items-center justify-between gap-3 whitespace-nowrap rounded-xl bg-[#E25303] px-5 py-3.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[#cf4b02] active:translate-y-px sm:min-w-[288px]"
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <WindowsIcon className="h-4 w-4 shrink-0" />
+                <span>{getHeroDownloadButtonLabel(latestTag)}</span>
               </span>
-            </h1>
-
-            <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg dark:text-[#D2CCC6]">
-              {config.copy.heroSubtitle}
-            </p>
-
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
-              <button
-                ref={downloadBtnRef}
-                type="button"
-                onClick={handleToggleDownloadMenu}
-                aria-expanded={downloadMenuOpen}
-                aria-haspopup="menu"
-                aria-controls="hero-download-menu"
-                className="inline-flex min-w-[276px] shrink-0 cursor-pointer items-center justify-between gap-3 whitespace-nowrap rounded-xl bg-[#E25303] px-5 py-3.5 text-sm font-semibold text-white shadow-[0_12px_32px_rgba(226,83,3,0.3)] transition-all duration-150 hover:bg-[#cf4b02] active:translate-y-px sm:min-w-[288px] dark:bg-white dark:text-black dark:shadow-[0_10px_28px_rgba(255,255,255,0.14)] dark:hover:bg-white/92"
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  <WindowsIcon className="h-4 w-4 shrink-0" />
-                  <span>{getHeroDownloadButtonLabel(latestTag)}</span>
-                </span>
-                <span className="inline-flex items-center gap-2.5">
-                  <span
-                    aria-hidden="true"
-                    className="h-4 w-px bg-white/30 dark:bg-black/20"
-                  />
-                  <ChevronDown
-                    className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
-                      downloadMenuOpen ? 'rotate-180' : ''
-                    }`}
-                    aria-hidden="true"
-                  />
-                </span>
-              </button>
-
-              {downloadMenuOpen && (
-                <DownloadMenuPopover
-                  anchorRef={downloadBtnRef}
-                  latestTag={latestTag}
-                  onClose={() => setDownloadMenuOpen(false)}
-                  onExternalAction={onExternalAction}
+              <span className="inline-flex items-center gap-2.5">
+                <span aria-hidden="true" className="h-4 w-px bg-white/30" />
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
+                    downloadMenuOpen ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
                 />
-              )}
-            </div>
+              </span>
+            </button>
 
-            <p className="mt-4 text-xs text-slate-500 dark:text-[#A5A09B]">
-              {config.copy.heroNote}
-            </p>
-          </div>
-        </Reveal>
+          </motion.div>
+
+          {downloadMenuOpen && (
+            <DownloadMenuPopover
+              anchorRef={downloadBtnRef}
+              latestTag={latestTag}
+              onClose={() => setDownloadMenuOpen(false)}
+              onExternalAction={onExternalAction}
+            />
+          )}
+
+          <motion.p
+            initial={animateEntrance ? {opacity: 0} : false}
+            animate={{opacity: 1}}
+            transition={
+              animateEntrance
+                ? {duration: 0.36, delay: 1.54, ease: DEFIANT_EASE}
+                : {duration: 0}
+            }
+            className="mt-4 text-xs text-[#7E7873]"
+          >
+            {config.copy.heroNote}
+          </motion.p>
+        </div>
 
         {config.visibility.showHeroPreview && (
-          <Reveal delay={0.12} className="relative mt-10 sm:mt-12 lg:mt-14">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -top-8 left-1/2 h-64 w-3/4 -translate-x-1/2 rounded-full bg-[#E25303]/12 blur-3xl dark:bg-[#E25303]/22"
-            />
+          <Reveal delay={0.14} className="relative mt-14 sm:mt-16 lg:mt-20">
             <div className="relative">
               <CirrusModMenu
                 imageUrl={config.assets.heroImageUrl}
@@ -126,3 +171,4 @@ export function Hero({onExternalAction}: HeroProps) {
     </section>
   );
 }
+

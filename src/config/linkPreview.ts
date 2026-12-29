@@ -27,7 +27,7 @@ export interface LinkPreviewRouteTemplate {
 }
 
 const EMBED_IMAGE_PATH = '/assets/og-maple-embed.png';
-const EMBED_IMAGE_ALT = 'Maple Client — Pure FPS Minecraft Client';
+const EMBED_IMAGE_ALT = 'Maple — Born from discontent.';
 const EMBED_IMAGE_WIDTH = 1200;
 const EMBED_IMAGE_HEIGHT = 630;
 const EMBED_IMAGE_TYPE = 'image/png';
@@ -51,9 +51,9 @@ export const LINK_PREVIEW_TEMPLATE = {
   },
   routes: {
     home: {
-      title: 'Maple Client — Pure FPS Minecraft Client',
+      title: 'Maple — Born from discontent.',
       description:
-        'Open-source Minecraft Java client built for pure FPS, modular HUD overlays, and launcher profiles across versions 1.8.9–1.21.4+.',
+        'Maple — Born from discontent. Open-source Minecraft Java client with modular HUD overlays and launcher profiles across versions 1.8.9–1.21.4+.',
       canonicalPath: '/',
       imagePath: EMBED_IMAGE_PATH,
       imageAlt: EMBED_IMAGE_ALT,
@@ -171,9 +171,9 @@ export const LINK_PREVIEW_TEMPLATE = {
       robots: 'index, follow',
     },
     staff: {
-      title: 'Maple Client — Pure FPS Minecraft Client',
+      title: 'Maple — Born from discontent.',
       description:
-        'Open-source Minecraft Java client built for pure FPS, modular HUD overlays, and launcher profiles across versions 1.8.9–1.21.4+.',
+        'Maple — Born from discontent. Open-source Minecraft Java client with modular HUD overlays and launcher profiles across versions 1.8.9–1.21.4+.',
       canonicalPath: '/',
       imagePath: EMBED_IMAGE_PATH,
       imageAlt: EMBED_IMAGE_ALT,

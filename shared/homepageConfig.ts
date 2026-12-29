@@ -125,8 +125,8 @@ export const DEFAULT_HOMEPAGE_VISIBILITY: HomepageSectionVisibility = {
 };
 
 export const DEFAULT_HOMEPAGE_COPY: HomepageCopy = {
-  heroTitlePrefix: 'Maple —',
-  heroTitleHighlight: 'built for pure FPS.',
+  heroTitlePrefix: 'Maple',
+  heroTitleHighlight: 'BORN FROM DISCONTENT.',
   heroSubtitle:
     'Maple Client ships maximum FPS optimizations and clean HUD modules across all Minecraft versions, built open source and community driven.',
   heroNote: 'Supports all Minecraft versions (1.8.9 – 1.21.4+) · Windows, macOS & Linux in Beta Access.',
@@ -538,8 +538,16 @@ export function parseHomepageConfigFromJson(
     const parsed = JSON.parse(rawJson) as unknown;
     const result = sanitizeHomepageConfigPatch(base, parsed);
     if (!result.ok) return base;
+    const parsedCopy = {...result.next.copy};
+    if (parsedCopy.heroTitleHighlight.trim().toLowerCase() === 'built for pure fps.' || parsedCopy.heroTitleHighlight.trim().toLowerCase() === 'built for pure fps') {
+      parsedCopy.heroTitleHighlight = DEFAULT_HOMEPAGE_COPY.heroTitleHighlight;
+      if (parsedCopy.heroTitlePrefix.trim() === 'Maple —' || parsedCopy.heroTitlePrefix.trim() === 'Maple -') {
+        parsedCopy.heroTitlePrefix = DEFAULT_HOMEPAGE_COPY.heroTitlePrefix;
+      }
+    }
     return {
       ...result.next,
+      copy: parsedCopy,
       assets: {...assets},
       updatedAtIso: meta.updatedAtIso,
       updatedByHandle: meta.updatedByHandle,
