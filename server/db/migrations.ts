@@ -1983,6 +1983,33 @@ MIGRATION_REGISTRY.push(
       );
     },
   },
+  {
+    version: '0050',
+    name: 'play_sessions',
+    transactional: true,
+    async run(exec) {
+      await exec.execute(
+        `CREATE TABLE IF NOT EXISTS maple_play_sessions (
+          minecraft_uuid TEXT NOT NULL,
+          session_id TEXT NOT NULL,
+          minecraft_version TEXT NOT NULL,
+          loader TEXT NOT NULL,
+          started_at TEXT NOT NULL,
+          played_until TEXT NOT NULL,
+          played_seconds INTEGER NOT NULL,
+          counted_seconds INTEGER NOT NULL DEFAULT 0,
+          ended INTEGER NOT NULL DEFAULT 0,
+          server_address TEXT,
+          reported_at TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (minecraft_uuid, session_id)
+        )`,
+      );
+      await exec.execute(
+        `CREATE INDEX IF NOT EXISTS idx_play_sessions_player ON maple_play_sessions(minecraft_uuid, started_at)`,
+      );
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [

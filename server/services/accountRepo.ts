@@ -1,3 +1,4 @@
+import {deletePlaytime} from './playtimeRepo.ts';
 import crypto from 'node:crypto';
 import type {MapleDatabase, SqlExecutor} from '../db/client.ts';
 import {
@@ -2516,6 +2517,8 @@ export async function cleanupUserReferencesBeforeDelete(
     username: mcRow?.current_username ?? null,
     details: {deletedUserId: userId, uuidEntitlementsPreserved: Boolean(mcRow)},
   });
+
+  if (mcRow) await deletePlaytime(tx, mcRow.minecraft_uuid);
 
   await tx.execute(
     `UPDATE minecraft_shards_ledger SET initiated_by_user_id = NULL WHERE initiated_by_user_id = $1`,
