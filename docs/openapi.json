@@ -3964,6 +3964,108 @@
         }
       }
     },
+    "/api/v1/client/playtime/sessions": {
+      "post": {
+        "tags": [
+          "Client Launcher & Mod"
+        ],
+        "summary": "Report the state of up to 25 play sessions of the token's player (safe to repeat)",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ok, accepted, rejected, reportSeconds}`"
+          },
+          "400": {
+            "description": "sentAtMs and 1 to 25 sessions are required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A full Launcher token is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/client/playtime": {
+      "get": {
+        "tags": [
+          "Client Launcher & Mod"
+        ],
+        "summary": "Playtime of the token's player: totals, versions, days and recent sessions",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{playtime}`"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Client Launcher & Mod"
+        ],
+        "summary": "Delete the playtime of the token's player",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ok}`"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/players/{uuidOrUsername}/profile": {
       "get": {
         "tags": [

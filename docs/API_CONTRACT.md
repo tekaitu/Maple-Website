@@ -71,6 +71,12 @@ Rate-limited endpoints emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and (o
 - `POST /api/v1/client/mod/presence/end` — `{ sessionId }`, Mod token only. Ends that session at once.
 - `GET /api/v1/players/:uuidOrUsername/profile` & `GET /api/v1/client/players/:uuidOrUsername/profile` — Public PII-free player profile (`ETag`, `Cache-Control: public, max-age=60`). Never exposes email, Maple account ID, staff notes, tickets, payments, or punishments.
 
+### Playtime
+One session is one start of the game. `maple_play_sessions` is the only source for playtime on the website and in the launcher; partner campaigns keep counting on their own from the partner server's events. The numbers come from the player's computer, so they must never unlock rewards.
+- `POST /api/v1/client/playtime/sessions` — Launcher token (`mpl_la_`) only. `{ sentAtMs, sessions: [{ sessionId, minecraftVersion, loader, startedAtMs, playedSeconds, ended, serverAddress? }] }`, up to 25 sessions. Sent at the start, every `reportSeconds` (300) and at the end, or later if the website was not reachable (up to 60 days). Each entry is the whole state of a session, never a difference, so sending it again changes nothing. The player comes from the token. `sentAtMs` corrects a wrong clock. `playedSeconds` is cut to the time since the start and to 24 hours; when sessions overlap, each minute counts once. Answers `{ accepted, rejected }`: the launcher may forget both, and sends the rest again. `serverAddress` is not stored when the player's presence is visible to nobody.
+- `GET /api/v1/client/playtime` (launcher) & `GET /api/v1/account/playtime` (website session, verified linked Minecraft account) — The same `{ playtime }`: totals, last 7 days, per version, days, the last 10 sessions, last version and last server. Only for the player, never public.
+- `DELETE` on both — Deletes the player's playtime. Deleting the Maple account does so too.
+
 ### Friends, Online Presence, 1-to-1 Private DMs & Safety (`/api/v1/client/social/*`)
 See **[`docs/FRIENDS_CHAT_API_CONTRACT.md`](FRIENDS_CHAT_API_CONTRACT.md)** for full schemas, privacy rules, rate limits, and error codes. Summary:
 - Accepts Launcher `mpl_la_*`, Fabric Mod `mpl_md_*`, or Website `maple_session` (when linked to a Microsoft-verified Minecraft UUID).

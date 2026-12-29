@@ -1,6 +1,5 @@
 import {
   ArrowRight,
-  CalendarDays,
   Check,
   Copy,
   Flame,
@@ -12,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import {useCallback, useEffect, useMemo, useState} from 'react';
+import {formatPlaytime, type PlaytimeSummaryDto} from '../../../shared/playtime';
 import {formatCooldownRemaining} from '../../../shared/streakRules';
 import {usePlatform} from '../../context/PlatformContext';
 import {
@@ -34,6 +34,7 @@ import {
 } from '../StaffCountryFlagCard';
 import {DashboardSkinHero} from './DashboardSkinHero';
 import {MinecraftFireCanvas} from './MinecraftFireCanvas';
+import {PlaytimeActivityCard} from './PlaytimeActivityCard';
 
 interface OverviewSummaryResponse {
   overview?: {
@@ -58,11 +59,7 @@ interface OverviewSummaryResponse {
       launcherOpenedToday?: boolean;
       streakSource?: 'launcher';
     };
-    playtime?: {
-      totalHours?: number;
-      sessionCount?: number;
-    };
-    recentActivities?: Array<{createdAtIso?: string}>;
+    playtime?: PlaytimeSummaryDto | null;
   };
 }
 
@@ -90,12 +87,11 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
   const [todayRewardShards, setTodayRewardShards] = useState<number>(0);
   const [nextClaimAtIso, setNextClaimAtIso] = useState<string | null>(null);
   const [launcherOpenedToday, setLauncherOpenedToday] = useState<boolean>(false);
-  const [playtimeHours, setPlaytimeHours] = useState<number>(0);
+  const [playtime, setPlaytime] = useState<PlaytimeSummaryDto | null>(null);
   const [cooldownNowMs, setCooldownNowMs] = useState<number>(() => Date.now());
   const [favoriteServer, setFavoriteServer] = useState<string | null>(null);
   const [favoriteServerAddress, setFavoriteServerAddress] = useState<string | null>(null);
   const [favoriteServerLogoUrl, setFavoriteServerLogoUrl] = useState<string | null>(null);
-  const [activityDates, setActivityDates] = useState<Set<string>>(() => new Set());
   const [claimingStreak, setClaimingStreak] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [feedback, setFeedback] = useState<{kind: 'ok' | 'err'; text: string} | null>(null);
@@ -135,18 +131,11 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
       setTodayRewardShards(ov.streak?.todayRewardShards ?? 0);
       setNextClaimAtIso(ov.streak?.nextClaimAtIso ?? null);
       setLauncherOpenedToday(Boolean(ov.streak?.launcherOpenedToday));
-      setPlaytimeHours(Number(ov.playtime?.totalHours ?? 0));
+      setPlaytime(ov.playtime ?? null);
       setCooldownNowMs(Date.now());
       setFavoriteServer(ov.profile?.favoriteServer ?? null);
       setFavoriteServerAddress(ov.profile?.favoriteServerAddress ?? null);
       setFavoriteServerLogoUrl(ov.profile?.favoriteServerLogoUrl ?? null);
-      const dates = new Set<string>();
-      for (const act of ov.recentActivities ?? []) {
-        if (act.createdAtIso) {
-          dates.add(act.createdAtIso.slice(0, 10));
-        }
-      }
-      setActivityDates(dates);
     }
     if (invRes && invRes.ok) {
       setInventory(invRes.data.items ?? []);
@@ -210,23 +199,6 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
 
   const presenceMeta = RESOLVED_PRESENCE_META[livePresence] ?? RESOLVED_PRESENCE_META.offline;
   const isMaplePlus = Boolean(account?.maplePlus || account?.maplePlusActive);
-
-  // Build 16-week activity heatmap cells (real dates marked from recent activity)
-  const heatmapWeeks = useMemo(() => {
-    const today = new Date();
-    const weeks: Array<Array<{key: string; active: boolean}>> = [];
-    for (let w = 15; w >= 0; w--) {
-      const col: Array<{key: string; active: boolean}> = [];
-      for (let d = 6; d >= 0; d--) {
-        const dt = new Date(today);
-        dt.setUTCDate(today.getUTCDate() - (w * 7 + d));
-        const key = dt.toISOString().slice(0, 10);
-        col.push({key, active: activityDates.has(key)});
-      }
-      weeks.push(col);
-    }
-    return weeks;
-  }, [activityDates]);
 
   const handleClaimStreak = async () => {
     if (claimingStreak || !canClaimStreak) return;
@@ -477,7 +449,10 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
               <Gamepad2 className="h-4 w-4 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
             </div>
             <p className="font-display text-4xl font-extrabold tabular-nums text-slate-950 dark:text-[#F5F3F1]">
-              {playtimeHours}h
+              {formatPlaytime(playtime?.last7DaysSeconds ?? 0)}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
+              {formatPlaytime(playtime?.totalSeconds ?? 0)} in total
             </p>
           </div>
         </div>
@@ -651,55 +626,11 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
           )}
         </div>
 
-        {/* In-Game Activity */}
-        <div className={`${CARD_BASE} flex min-h-[220px] flex-col p-5 lg:col-span-5`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-slate-600 dark:text-[#A5A09B]">
-              In-Game Activity
-            </p>
-            <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
-              Your Minecraft activity while using Maple Client
-            </p>
-          </div>
-          <div className="relative mt-4 flex flex-1 items-center justify-center overflow-hidden rounded-xl border border-slate-900/[0.06] bg-slate-50/70 p-4 dark:border-white/[0.06] dark:bg-[#0F1117]/80">
-            <div className="grid grid-flow-col gap-1.5" aria-hidden="true">
-              {heatmapWeeks.map((week, wIdx) => (
-                <div key={wIdx} className="grid grid-rows-7 gap-1.5">
-                  {week.map((cell) => (
-                    <span
-                      key={cell.key}
-                      title={cell.key}
-                      className={`h-3 w-3 rounded-[3px] ${
-                        cell.active
-                          ? 'bg-[#E25303]'
-                          : 'bg-slate-200 dark:bg-white/[0.06]'
-                      }`}
-                    />
-                  ))}
-                </div>
-              ))}
-            </div>
-            {activityDates.size === 0 && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/65 p-4 text-center backdrop-blur-[1px] dark:bg-[#0F1117]/75">
-                <CalendarDays className="h-6 w-6 text-slate-700 dark:text-zinc-200" aria-hidden="true" />
-                <p className="mt-1.5 text-sm font-bold text-slate-900 dark:text-white">
-                  In-Game Activity
-                </p>
-                <p className="mt-0.5 text-[11px] text-slate-600 dark:text-zinc-400">
-                  Play with Maple Client to track your activity
-                </p>
-                <button
-                  type="button"
-                  onClick={() => navigate('home')}
-                  className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-900 shadow-xs hover:bg-slate-50 dark:border-white/15 dark:bg-[#1E212B] dark:text-white dark:hover:bg-[#262A36]"
-                >
-                  <span>Discover Maple Client</span>
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
+        <PlaytimeActivityCard
+          className={`${CARD_BASE} flex min-h-[220px] flex-col p-5 lg:col-span-5`}
+          playtime={playtime}
+          onDeleted={() => void loadData()}
+        />
       </div>
 
       {/* Country Flag Preference (visible for everyone) */}

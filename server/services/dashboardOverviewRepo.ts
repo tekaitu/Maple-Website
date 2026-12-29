@@ -1,3 +1,5 @@
+import type {PlaytimeSummaryDto} from '../../shared/playtime.ts';
+import {getPlaytimeSummary} from './playtimeRepo.ts';
 import crypto from 'node:crypto';
 import type {MapleDatabase, SqlExecutor} from '../db/client.ts';
 import type {AccountView} from './accountRepo.ts';
@@ -87,12 +89,8 @@ export interface DashboardOverviewDto {
     presenceStatus: string;
     lastActiveAtIso: string | null;
   };
-  playtime: {
-    totalSeconds: number;
-    totalHours: number;
-    sessionCount: number;
-    lastActiveAtIso: string | null;
-  };
+  /** Null while no Minecraft account is linked. */
+  playtime: PlaytimeSummaryDto | null;
   shards: {
     balance: number;
     pendingBalance: number;
@@ -514,7 +512,7 @@ export async function getDashboardOverview(
     catalogCosmetics,
     presenceRow,
     favoriteServerRow,
-    playtimeRow,
+    playtime,
     ledgerRows,
     ownedCosmeticRows,
     tradeRows,
@@ -580,16 +578,7 @@ export async function getDashboardOverview(
           .catch(() => null)
       : Promise.resolve(null),
     mcUuid
-      ? db
-          .queryOne<{total_seconds: number; session_count: number; last_hb: string | null}>(
-            `SELECT COALESCE(SUM(eligible_seconds), 0) AS total_seconds,
-                    COUNT(*) AS session_count,
-                    MAX(last_heartbeat_at) AS last_hb
-             FROM partner_player_sessions
-             WHERE minecraft_uuid = $1`,
-            [mcUuid],
-          )
-          .catch(() => null)
+      ? getPlaytimeSummary(db, mcUuid).catch(() => null)
       : Promise.resolve(null),
     mcUuid
       ? db
@@ -694,16 +683,12 @@ export async function getDashboardOverview(
   // Last active timestamp across real sources
   const candidateTimestamps = [
     presenceRow?.last_seen_at,
-    playtimeRow?.last_hb,
+    playtime?.lastPlayedAtIso,
     favoriteServerRow?.last_joined_at,
     lastWebSessionRow?.last_seen_at,
   ].filter((v): v is string => Boolean(v));
   candidateTimestamps.sort((a, b) => b.localeCompare(a));
   const lastActiveAtIso = candidateTimestamps[0] ?? null;
-
-  const totalSeconds = Math.max(0, Number(playtimeRow?.total_seconds ?? 0));
-  const totalHours = Math.round((totalSeconds / 3600) * 10) / 10;
-  const sessionCount = Math.max(0, Number(playtimeRow?.session_count ?? 0));
 
   // Favorite server
   const favoriteServer =
@@ -971,12 +956,7 @@ export async function getDashboardOverview(
       presenceStatus: presenceRow?.status ?? 'online',
       lastActiveAtIso,
     },
-    playtime: {
-      totalSeconds,
-      totalHours,
-      sessionCount,
-      lastActiveAtIso,
-    },
+    playtime,
     shards: {
       balance: account.shardsBalance,
       pendingBalance: account.pendingShardsBalance,

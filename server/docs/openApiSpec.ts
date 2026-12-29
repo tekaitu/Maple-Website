@@ -1352,6 +1352,33 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           },
         },
       },
+      '/api/v1/client/playtime/sessions': {
+        post: {
+          tags: ['Client Launcher & Mod'],
+          summary: 'Report the state of up to 25 play sessions of the token\'s player (safe to repeat)',
+          security: [{BearerAuth: []}],
+          responses: {
+            '200': {description: '`{ok, accepted, rejected, reportSeconds}`'},
+            '400': errorResponse('sentAtMs and 1 to 25 sessions are required'),
+            '401': errorResponse('Authentication required'),
+            '403': errorResponse('A full Launcher token is required'),
+          },
+        },
+      },
+      '/api/v1/client/playtime': {
+        get: {
+          tags: ['Client Launcher & Mod'],
+          summary: 'Playtime of the token\'s player: totals, versions, days and recent sessions',
+          security: [{BearerAuth: []}],
+          responses: {'200': {description: '`{playtime}`'}, '401': errorResponse('Authentication required')},
+        },
+        delete: {
+          tags: ['Client Launcher & Mod'],
+          summary: 'Delete the playtime of the token\'s player',
+          security: [{BearerAuth: []}],
+          responses: {'200': {description: '`{ok}`'}, '401': errorResponse('Authentication required')},
+        },
+      },
       '/api/v1/players/{uuidOrUsername}/profile': {get: publicProfileOperation},
       '/api/v1/client/players/{uuidOrUsername}/profile': {get: publicProfileOperation},
       '/api/v1/launcher/auth/exchange': {
