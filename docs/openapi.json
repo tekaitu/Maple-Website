@@ -3658,7 +3658,7 @@
         "tags": [
           "Client Launcher & Mod"
         ],
-        "summary": "List published Maple partner servers with optional Launcher/Mod Bearer authentication and ETag support",
+        "summary": "List published Maple partner servers, and the banners of other servers, with optional Launcher/Mod Bearer authentication and ETag support",
         "security": [
           {},
           {
@@ -3667,10 +3667,23 @@
         ],
         "responses": {
           "200": {
-            "description": "Partner servers catalog with optional authenticated campaign progress"
+            "description": "servers: published partners, with bannerUrl when they have a banner. banners: {address, bannerUrl} of servers that have a banner but are not partners. playerProgress when authenticated."
           },
           "304": {
             "description": "Not Modified"
+          }
+        }
+      }
+    },
+    "/api/v1/client/dashboard": {
+      "get": {
+        "tags": [
+          "Client Launcher & Mod"
+        ],
+        "summary": "Partners, news (active announcements) and store button for the dashboard in the game",
+        "responses": {
+          "200": {
+            "description": "Dashboard document, schema 1"
           }
         }
       }
@@ -3792,7 +3805,7 @@
         },
         "responses": {
           "200": {
-            "description": "Verified UUIDs and public mod rendering metadata"
+            "description": "Verified UUIDs and public mod rendering metadata. With a Bearer token also `activeUuids`: the players among them who are in game with Maple Client now. Only those may get the Maple leaf."
           },
           "400": {
             "description": "uuids array is required",
@@ -3806,6 +3819,140 @@
           },
           "401": {
             "description": "Valid Launcher or Mod Bearer token required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/client/mod/presence": {
+      "post": {
+        "tags": [
+          "Client Launcher & Mod"
+        ],
+        "summary": "Report that the player of this Mod token is in game with Maple Client (repeat every 40 seconds, expires after 100)",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "sessionId"
+                ],
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{32}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ok, expiresAtIso, heartbeatSeconds}`"
+          },
+          "400": {
+            "description": "sessionId must be 32 lowercase hexadecimal characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A Mod token is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/client/mod/presence/end": {
+      "post": {
+        "tags": [
+          "Client Launcher & Mod"
+        ],
+        "summary": "End the presence of one game session, when the game closes or the player hides it",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "sessionId"
+                ],
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{32}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`{ok}`"
+          },
+          "400": {
+            "description": "sessionId must be 32 lowercase hexadecimal characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A Mod token is required",
             "content": {
               "application/json": {
                 "schema": {
