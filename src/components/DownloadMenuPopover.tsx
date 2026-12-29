@@ -124,10 +124,10 @@ export function DownloadMenuPopover({
             key={platform.id}
             role="menuitem"
             aria-disabled="true"
-            title={isBeta ? undefined : `${platform.name} — Coming Soon`}
-            className="flex w-full cursor-not-allowed items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-black/[0.05] dark:hover:bg-black/[0.06]"
+            title={isBeta ? BETA_DOWNLOAD_NOTICE : `${platform.name} — Coming Soon`}
+            className="relative flex w-full cursor-not-allowed items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-black/[0.05] dark:hover:bg-black/[0.06]"
           >
-            <span className="flex min-w-0 items-center gap-2.5" title={isBeta ? BETA_DOWNLOAD_NOTICE : undefined}>
+            <span className="flex min-w-0 items-center gap-2.5">
               <span className="flex h-6 w-6 shrink-0 items-center justify-center">
                 <RealSystemIcon id={platform.id} />
               </span>
@@ -138,23 +138,10 @@ export function DownloadMenuPopover({
 
             {isBeta ? (
               <span
-                tabIndex={0}
-                role="img"
                 aria-label="Beta Testers"
-                className="group/beta relative inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#119256]/50"
+                className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-[11px] font-semibold lowercase leading-none tracking-[0.08em] text-black"
               >
-                <img
-                  src="/assets/aistudio/image_7f367aa2.png"
-                  alt="Beta Testers"
-                  className="h-5 w-5 object-contain transition-transform duration-150 group-hover/beta:scale-110"
-                  draggable={false}
-                />
-                <span
-                  role="tooltip"
-                  className="pointer-events-none invisible absolute bottom-full right-0 z-40 mb-1.5 whitespace-nowrap rounded-lg border border-slate-900/10 bg-slate-950 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-white opacity-0 shadow-lg transition-all duration-150 group-hover/beta:visible group-hover/beta:opacity-100 group-focus-visible/beta:visible group-focus-visible/beta:opacity-100 dark:border-white/15 dark:bg-black"
-                >
-                  Beta Testers
-                </span>
+                beta
               </span>
             ) : (
               <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-slate-900/[0.1] px-2 py-0.5 text-[10.5px] font-semibold tracking-wide text-slate-800 uppercase">

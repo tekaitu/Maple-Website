@@ -14,23 +14,17 @@ import {
 import {TiltCard} from './TiltCard';
 import {Reveal} from './Reveal';
 
-function BetaTestersIcon() {
+function BetaTestersLabel() {
   return (
     <span
       tabIndex={0}
-      role="img"
       aria-label="Beta Testers"
-      className="group/beta relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[#119256]/50"
+      className="group/beta absolute left-1/2 top-1/2 inline-flex -translate-x-1/2 -translate-y-1/2 shrink-0 items-center justify-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold lowercase leading-none tracking-[0.08em] text-black focus:outline-none focus-visible:ring-2 focus-visible:ring-black/30"
     >
-      <img
-        src="/assets/aistudio/image_7f367aa2.png"
-        alt="Beta Testers"
-        className="h-7 w-7 object-contain transition-transform duration-150 group-hover/beta:scale-110"
-        draggable={false}
-      />
+      beta
       <span
         role="tooltip"
-        className="pointer-events-none invisible absolute bottom-full right-0 z-30 mb-2 whitespace-nowrap rounded-lg border border-slate-900/10 bg-slate-950 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-white opacity-0 shadow-lg transition-all duration-150 group-hover/beta:visible group-hover/beta:opacity-100 group-focus-visible/beta:visible group-focus-visible/beta:opacity-100 dark:border-white/15 dark:bg-black"
+        className="pointer-events-none invisible absolute bottom-full left-1/2 z-30 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-slate-900/10 bg-slate-950 px-2.5 py-1 text-[11px] font-semibold normal-case tracking-wide text-white opacity-0 shadow-lg transition-all duration-150 group-hover/beta:visible group-hover/beta:opacity-100 group-focus-visible/beta:visible group-focus-visible/beta:opacity-100 dark:border-white/15 dark:bg-black"
       >
         Beta Testers
       </span>
@@ -84,13 +78,13 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
               <TiltCard>
               <div className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/18 bg-white/92 p-6 shadow-[0_14px_36px_rgba(15,23,42,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 sm:p-7 dark:border-white/80 dark:bg-white/76 dark:ring-1 dark:ring-white/30 dark:backdrop-blur-2xl dark:backdrop-saturate-150 dark:shadow-[0_20px_48px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.92)] dark:hover:border-white/95">
                 <div>
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="relative flex items-center justify-between gap-3">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-900/10 bg-white text-black shadow-xs dark:border-black/15 dark:bg-white/75 dark:text-black">
                       <WindowsColorIcon className="h-5 w-5 dark:hidden" />
                       <WindowsIcon className="hidden h-5 w-5 text-black dark:block" />
                     </div>
 
-                    <BetaTestersIcon />
+                    <BetaTestersLabel />
                   </div>
 
                   <h3 className="mt-4 font-display text-xl font-bold text-slate-950 dark:text-black">
@@ -158,12 +152,12 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
               <TiltCard>
               <div className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/18 bg-white/92 p-6 shadow-[0_14px_36px_rgba(15,23,42,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 sm:p-7 dark:border-white/80 dark:bg-white/76 dark:ring-1 dark:ring-white/30 dark:backdrop-blur-2xl dark:backdrop-saturate-150 dark:shadow-[0_20px_48px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.92)] dark:hover:border-white/95">
                 <div>
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="relative flex items-center justify-between gap-3">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-900/10 bg-white text-[#1D1D1F] shadow-xs dark:border-black/15 dark:bg-white/75 dark:text-black">
                       <AppleIcon className="h-5 w-5" />
                     </div>
 
-                    <BetaTestersIcon />
+                    <BetaTestersLabel />
                   </div>
 
                   <h3 className="mt-4 font-display text-xl font-bold text-slate-950 dark:text-black">
@@ -225,13 +219,13 @@ export function DownloadSection({onExternalAction}: DownloadSectionProps) {
               <TiltCard>
               <div className="flex h-full flex-col justify-between rounded-2xl border border-[#E25303]/18 bg-white/92 p-6 shadow-[0_14px_36px_rgba(15,23,42,0.06)] transition-colors duration-150 hover:border-[#E25303]/45 sm:p-7 dark:border-white/80 dark:bg-white/76 dark:ring-1 dark:ring-white/30 dark:backdrop-blur-2xl dark:backdrop-saturate-150 dark:shadow-[0_20px_48px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.92)] dark:hover:border-white/95">
                 <div>
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="relative flex items-center justify-between gap-3">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-900/10 bg-white text-black shadow-xs dark:border-black/15 dark:bg-white/75 dark:text-black">
                       <LinuxColorIcon className="h-6 w-6 dark:hidden" />
                       <LinuxIcon className="hidden h-5 w-5 text-black dark:block" />
                     </div>
 
-                    <BetaTestersIcon />
+                    <BetaTestersLabel />
                   </div>
 
                   <h3 className="mt-4 font-display text-xl font-bold text-slate-950 dark:text-black">
