@@ -4,6 +4,7 @@ import {depositSnowAt, getSnowLoadMetrics} from '../shared/snowAccumulation.ts';
 import {
   createSnowPhysicsState,
   DEFAULT_SNOW_PHYSICS_CONFIG,
+  hitTestSnowInteraction,
   stepSnowPhysics,
   syncSnowLedges,
   type FlakeLike,
@@ -33,7 +34,7 @@ test('hovering steadily in empty air never spawns a snowball', () => {
   for (let i = 0; i < 25; i += 1) {
     const res = stepSnowPhysics(
       state,
-      {x: 200, y: 120, vx: 0, vy: 0, active: true, inside: true},
+      {x: 200, y: 120, vx: 0, vy: 0, active: true, inside: true, pressed: false},
       1280,
       720,
       0.03,
@@ -46,14 +47,76 @@ test('hovering steadily in empty air never spawns a snowball', () => {
   assert.equal(state.balls.length, 0);
 });
 
-test('rolling hover across gathered button snow forms a snowball scaled by rolled amount', () => {
+test('hovering across gathered snow without pressing never forms a snowball or scoops snow', () => {
+  const state = makeHeroLedgeState(7);
+  const before = getSnowLoadMetrics(state.ledges.get('btn-1')!.drift).totalVolume;
+
+  for (let x = 425; x <= 620; x += 15) {
+    const res = stepSnowPhysics(
+      state,
+      {x, y: 294, vx: 220, vy: 0, active: true, inside: true, pressed: false},
+      1280,
+      720,
+      0.016,
+      [],
+      DEFAULT_SNOW_PHYSICS_CONFIG,
+      () => 0.5,
+    );
+    assert.equal(res.formedNewBall, false);
+  }
+
+  const after = getSnowLoadMetrics(state.ledges.get('btn-1')!.drift).totalVolume;
+  assert.equal(state.balls.length, 0);
+  assert.ok(after >= before * 0.95);
+});
+
+test('hitTestSnowInteraction hits top drift and resting balls, rejects empty air and lower card body', () => {
+  const state = makeHeroLedgeState(6);
+  const onDrift = hitTestSnowInteraction(state, 520, 294);
+  assert.ok(onDrift && onDrift.kind === 'drift' && onDrift.ledgeId === 'btn-1');
+
+  const onLowerBody = hitTestSnowInteraction(state, 520, 360);
+  assert.equal(onLowerBody, null);
+
+  const inEmptyAir = hitTestSnowInteraction(state, 100, 100);
+  assert.equal(inEmptyAir, null);
+
+  state.balls.push({
+    id: 7,
+    x: 540,
+    y: 286,
+    vx: 0,
+    vy: 0,
+    radius: 16,
+    targetRadius: 16,
+    packedArea: 520,
+    mode: 'resting',
+    ledgeId: 'btn-1',
+    angle: 0,
+    angularVelocity: 0,
+    squashX: 1,
+    squashY: 1,
+    squashAngle: 0,
+    age: 1,
+    idleTime: 0,
+    opacity: 1,
+    edgeHoverStrength: 0,
+    edgeHoverAngle: 0,
+    throwGraceSec: 0,
+  });
+
+  const onBall = hitTestSnowInteraction(state, 540, 286);
+  assert.ok(onBall && onBall.kind === 'ball' && onBall.ballId === 7);
+});
+
+test('pressing and dragging across gathered snow forms a snowball scaled by rolled amount', () => {
   const shortState = makeHeroLedgeState(4);
   const longState = makeHeroLedgeState(8);
 
   for (let x = 440; x <= 485; x += 15) {
     stepSnowPhysics(
       shortState,
-      {x, y: 294, vx: 180, vy: 0, active: true, inside: true},
+      {x, y: 294, vx: 180, vy: 0, active: true, inside: true, pressed: true},
       1280,
       720,
       0.016,
@@ -67,7 +130,7 @@ test('rolling hover across gathered button snow forms a snowball scaled by rolle
   for (let x = 425; x <= 620; x += 15) {
     stepSnowPhysics(
       longState,
-      {x, y: 294, vx: 220, vy: 0, active: true, inside: true},
+      {x, y: 294, vx: 220, vy: 0, active: true, inside: true, pressed: true},
       1280,
       720,
       0.016,
@@ -85,14 +148,14 @@ test('rolling hover across gathered button snow forms a snowball scaled by rolle
   assert.ok(longState.balls[0].angle > 0);
 });
 
-test('rolling past the button edge throws the snowball with gravity and arc', () => {
+test('dragging past the ledge edge throws the snowball with gravity and arc', () => {
   const state = makeHeroLedgeState(7);
 
   let thrown = false;
   for (let x = 430; x <= 695; x += 22) {
     const res = stepSnowPhysics(
       state,
-      {x, y: 294, vx: 420, vy: -10, active: true, inside: true},
+      {x, y: 294, vx: 420, vy: -10, active: true, inside: true, pressed: true},
       1280,
       720,
       0.016,
@@ -112,7 +175,7 @@ test('rolling past the button edge throws the snowball with gravity and arc', ()
   const vyBefore = ball.vy;
   stepSnowPhysics(
     state,
-    {x: 100, y: 100, vx: 0, vy: 0, active: false, inside: false},
+    {x: 100, y: 100, vx: 0, vy: 0, active: false, inside: false, pressed: false},
     1280,
     720,
     0.04,
@@ -134,7 +197,7 @@ test('overloaded ledge fractures and drops physical snow chunks when too much ga
 
   const res = stepSnowPhysics(
     state,
-    {x: 100, y: 100, vx: 0, vy: 0, active: false, inside: false},
+    {x: 100, y: 100, vx: 0, vy: 0, active: false, inside: false, pressed: false},
     1280,
     720,
     0.02,
@@ -176,7 +239,7 @@ test('high-speed snowball impact shatters into chunks and powder', () => {
 
   const res = stepSnowPhysics(
     state,
-    {x: 100, y: 100, vx: 0, vy: 0, active: false, inside: false},
+    {x: 100, y: 100, vx: 0, vy: 0, active: false, inside: false, pressed: false},
     1280,
     720,
     0.03,
@@ -191,7 +254,7 @@ test('high-speed snowball impact shatters into chunks and powder', () => {
   assert.ok(state.puffs.length >= 8);
 });
 
-test('swiping edge of a resting snowball launches it off the ledge', () => {
+test('hovering over a resting snowball never kicks it; pressing and flicking throws it', () => {
   const state = makeHeroLedgeState(5);
   state.balls.push({
     id: 7,
@@ -219,7 +282,29 @@ test('swiping edge of a resting snowball launches it off the ledge', () => {
 
   stepSnowPhysics(
     state,
-    {x: 520, y: 286, vx: 380, vy: -20, active: true, inside: true},
+    {x: 525, y: 286, vx: 420, vy: -20, active: true, inside: true, pressed: false},
+    1280,
+    720,
+    0.016,
+    [],
+    DEFAULT_SNOW_PHYSICS_CONFIG,
+    () => 0.5,
+  );
+  assert.equal(state.balls[0].mode, 'resting');
+
+  stepSnowPhysics(
+    state,
+    {x: 540, y: 286, vx: 0, vy: 0, active: true, inside: true, pressed: true},
+    1280,
+    720,
+    0.016,
+    [],
+    DEFAULT_SNOW_PHYSICS_CONFIG,
+    () => 0.5,
+  );
+  stepSnowPhysics(
+    state,
+    {x: 590, y: 278, vx: 460, vy: -90, active: true, inside: true, pressed: false},
     1280,
     720,
     0.016,
@@ -229,5 +314,5 @@ test('swiping edge of a resting snowball launches it off the ledge', () => {
   );
 
   assert.equal(state.balls[0].mode, 'airborne');
-  assert.ok(state.balls[0].vx > 140);
+  assert.ok(state.balls[0].vx > 200);
 });

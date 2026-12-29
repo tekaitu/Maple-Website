@@ -1,21 +1,17 @@
 import {RefObject, useEffect, useRef} from 'react';
-import {createPortal} from 'react-dom';
 import {
   ACTIVE_SEASONAL_THEME,
   getSeasonalThemeSpec,
   type SeasonalThemeId,
 } from '../../../shared/seasonalTheme';
-import {sampleSnowHeight, shakeSnowLoose} from '../../../shared/snowAccumulation';
 import {
-  createSnowPhysicsState,
-  DEFAULT_SNOW_PHYSICS_CONFIG,
-  spawnPuffBurst,
-  spawnSnowChunks,
-  stepSnowPhysics,
-  syncSnowLedges,
-  type PointerSample,
-} from '../../lib/snowPhysics';
-import {createSnowSpriteBank, renderSnowballOverlay} from '../../lib/snowSprites';
+  createSnowDriftState,
+  depositSnowAt,
+  relaxSnowDrift,
+  sampleSnowHeight,
+  shakeSnowLoose,
+} from '../../../shared/snowAccumulation';
+import {createSnowSpriteBank} from '../../lib/snowSprites';
 
 export interface ButtonSnowfallProps {
   targetRef: RefObject<HTMLElement | null>;
@@ -25,7 +21,7 @@ export interface ButtonSnowfallProps {
   className?: string;
 }
 
-interface FallingFlake {
+interface LocalFlake {
   x: number;
   y: number;
   radius: number;
@@ -37,11 +33,21 @@ interface FallingFlake {
   isCrystal: boolean;
   angle: number;
   spin: number;
-  layer: number;
 }
 
-const SKY_PAD_PX = 48;
-const SIDE_PAD_PX = 24;
+interface MicroPuff {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+}
+
+const SKY_PAD_PX = 36;
+const SIDE_PAD_PX = 14;
+const DRAPE_PAD_PX = 12;
 const MAX_DPR = 2;
 
 function isMotionDisabled(): boolean {
@@ -58,199 +64,148 @@ function isHighContrast(): boolean {
 export function ButtonSnowfall({
   targetRef,
   season = ACTIVE_SEASONAL_THEME,
-  maxDepthPx = 11.5,
+  maxDepthPx = 8.5,
   cornerInsetPx = 12,
   className = '',
 }: ButtonSnowfallProps) {
-  const fxCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     const spec = getSeasonalThemeSpec(season);
     if (!spec.particles || isHighContrast()) return;
 
-    const canvas = fxCanvasRef.current;
+    const canvas = canvasRef.current;
     const target = targetRef.current;
     if (!canvas || !target) return;
     const ctx = canvas.getContext('2d', {alpha: true});
     if (!ctx) return;
 
     const palette = spec.particles;
-    const isDark = true;
-    const sprites = createSnowSpriteBank(isDark);
-    const physics = createSnowPhysicsState();
-    const physicsConfig = {
-      ...DEFAULT_SNOW_PHYSICS_CONFIG,
-      maxSnowballs: 8,
-      maxBallRadius: 30,
-      rollBandAbovePx: 28,
-      rollBandBelowPx: 20,
-      overloadAvgRatio: 0.72,
-      overloadPeakRatio: 0.96,
-    };
+    const sprites = createSnowSpriteBank(true);
 
-    const LEDGE_ID = 'hero-download-btn';
-    let vpWidth = window.innerWidth || 1440;
-    let vpHeight = window.innerHeight || 900;
-    let btnRect = target.getBoundingClientRect();
+    let btnW = Math.max(80, Math.round(target.offsetWidth || 280));
+    let canvasW = btnW + SIDE_PAD_PX * 2;
+    let canvasH = SKY_PAD_PX + DRAPE_PAD_PX;
+    let drift = createSnowDriftState(Math.max(48, btnW - cornerInsetPx * 2), {
+      binWidth: 4,
+      maxDepth: maxDepthPx,
+      cornerInsetPx: 12,
+      initialDusting: 4.2,
+    });
 
-    const syncGeometry = () => {
-      vpWidth = Math.max(320, Math.round(window.innerWidth || 1440));
-      vpHeight = Math.max(360, Math.round(window.innerHeight || 900));
+    const syncSize = () => {
+      const nextW = Math.max(80, Math.round(target.offsetWidth || 280));
+      btnW = nextW;
+      canvasW = btnW + SIDE_PAD_PX * 2;
+      canvasH = SKY_PAD_PX + DRAPE_PAD_PX;
       const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
-      canvas.width = Math.round(vpWidth * dpr);
-      canvas.height = Math.round(vpHeight * dpr);
+      canvas.width = Math.round(canvasW * dpr);
+      canvas.height = Math.round(canvasH * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      refreshLedgeRectOnly();
+      drift = createSnowDriftState(Math.max(48, btnW - cornerInsetPx * 2), {
+        binWidth: 4,
+        maxDepth: maxDepthPx,
+        cornerInsetPx: 12,
+        initialDusting: 4.2,
+      });
     };
 
-    const refreshLedgeRectOnly = () => {
-      btnRect = target.getBoundingClientRect();
-      if (btnRect.width >= 60 && btnRect.bottom > -20 && btnRect.top < vpHeight + 20) {
-        syncSnowLedges(physics, [
-          {
-            id: LEDGE_ID,
-            x: btnRect.left,
-            y: btnRect.top,
-            width: btnRect.width,
-            maxDepth: maxDepthPx,
-            insetLeft: cornerInsetPx,
-            insetRight: cornerInsetPx,
-            initialDusting: 4.6,
-          },
-        ]);
-      } else {
-        syncSnowLedges(physics, []);
+    const drawDrift = () => {
+      const {heights} = drift;
+      const len = heights.length;
+      if (len < 3) return;
+      const startX = SIDE_PAD_PX + cornerInsetPx;
+      const usableW = Math.max(24, btnW - cornerInsetPx * 2);
+      const endX = startX + usableW;
+      const edgeY = SKY_PAD_PX;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(startX, edgeY + 0.5);
+      for (let i = 0; i < len - 1; i += 1) {
+        const x0 = startX + (i / (len - 1)) * usableW;
+        const y0 = edgeY - heights[i] + 0.5;
+        const x1 = startX + ((i + 1) / (len - 1)) * usableW;
+        const y1 = edgeY - heights[i + 1] + 0.5;
+        ctx.quadraticCurveTo(x0, y0, (x0 + x1) * 0.5, (y0 + y1) * 0.5);
       }
+      ctx.lineTo(endX, edgeY + 0.5);
+      for (let i = len - 1; i > 0; i -= 1) {
+        const t = i / Math.max(1, len - 1);
+        const fade = Math.sin(Math.min(1, Math.min(t, 1 - t) * 10) * (Math.PI / 2));
+        const depth = Math.min(1, heights[i] / Math.max(3, maxDepthPx * 0.55));
+        const drape = 4.5 * depth * (0.58 + 0.42 * Math.sin(i * 0.55)) * fade;
+        const x0 = startX + t * usableW;
+        const x1 = startX + ((i - 1) / (len - 1)) * usableW;
+        ctx.quadraticCurveTo(x0, edgeY + drape, (x0 + x1) * 0.5, edgeY + drape * 0.85);
+      }
+      ctx.closePath();
+
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+      ctx.shadowBlur = 5;
+      ctx.shadowOffsetY = 2;
+
+      const grad = ctx.createLinearGradient(0, edgeY - maxDepthPx, 0, edgeY + 5);
+      grad.addColorStop(0, '#FFFFFF');
+      grad.addColorStop(0.55, '#EDF4FF');
+      grad.addColorStop(1, '#B6CEE8');
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.restore();
     };
 
-    const flakes: FallingFlake[] = [];
-    const spawnLocalFlake = (randomY: boolean): FallingFlake => {
-      const isCrystal = Boolean(palette.hasCrystals && Math.random() < 0.24);
-      const radius = isCrystal ? 3.2 + Math.random() * 2.1 : 1.2 + Math.random() * 2.1;
-      const minX = btnRect.left - SIDE_PAD_PX;
-      const spanX = btnRect.width + SIDE_PAD_PX * 2;
-      return {
-        x: minX + Math.random() * Math.max(120, spanX),
-        y: randomY
-          ? btnRect.top - Math.random() * SKY_PAD_PX
-          : btnRect.top - SKY_PAD_PX - Math.random() * 14,
-        radius,
-        vy: (isCrystal ? 22 + Math.random() * 12 : 18 + Math.random() * 20) * palette.speedScale,
-        swayAmp: (isCrystal ? 7 + Math.random() * 6 : 5 + Math.random() * 7) * palette.windScale,
-        swayFreq: 0.7 + Math.random() * 0.9,
-        phase: Math.random() * Math.PI * 2,
-        opacity: isCrystal ? 0.56 + Math.random() * 0.3 : 0.45 + Math.random() * 0.42,
-        isCrystal,
-        angle: Math.random() * Math.PI * 2,
-        spin: (Math.random() - 0.5) * 0.8,
-        layer: isCrystal ? 2 : 1,
-      };
-    };
-
-    syncGeometry();
-    const count = Math.max(18, Math.min(30, Math.round(btnRect.width / 11)));
-    for (let i = 0; i < count; i += 1) {
-      flakes.push(spawnLocalFlake(true));
-    }
+    syncSize();
 
     if (isMotionDisabled()) {
-      ctx.clearRect(0, 0, vpWidth, vpHeight);
-      renderSnowballOverlay(ctx, physics, sprites, isDark, 0, vpWidth, vpHeight, true);
-      const onResizeStatic = () => {
-        syncGeometry();
-        ctx.clearRect(0, 0, vpWidth, vpHeight);
-        renderSnowballOverlay(ctx, physics, sprites, isDark, 0, vpWidth, vpHeight, true);
-      };
-      window.addEventListener('resize', onResizeStatic, {passive: true});
-      window.addEventListener('scroll', onResizeStatic, {passive: true});
-      return () => {
-        window.removeEventListener('resize', onResizeStatic);
-        window.removeEventListener('scroll', onResizeStatic);
-      };
+      ctx.clearRect(0, 0, canvasW, canvasH);
+      drawDrift();
+      return;
     }
 
-    const pointer: PointerSample = {
-      x: -1000,
-      y: -1000,
-      vx: 0,
-      vy: 0,
-      active: false,
-      inside: false,
-    };
-    let lastPointerX = -1000;
-    let lastPointerY = -1000;
-    let lastPointerMs = 0;
-
-    const handlePointerMove = (e: PointerEvent) => {
-      const now = performance.now();
-      const x = e.clientX;
-      const y = e.clientY;
-      if (pointer.inside && lastPointerMs > 0) {
-        const dtSec = Math.max(0.008, Math.min(0.12, (now - lastPointerMs) / 1000));
-        const clampedVx = Math.max(-1800, Math.min(1800, (x - lastPointerX) / dtSec));
-        const clampedVy = Math.max(-1800, Math.min(1800, (y - lastPointerY) / dtSec));
-        pointer.vx = pointer.vx * 0.42 + clampedVx * 0.58;
-        pointer.vy = pointer.vy * 0.42 + clampedVy * 0.58;
-      } else {
-        pointer.vx = 0;
-        pointer.vy = 0;
-      }
-      pointer.x = x;
-      pointer.y = y;
-      pointer.inside = true;
-      pointer.active = true;
-      lastPointerX = x;
-      lastPointerY = y;
-      lastPointerMs = now;
+    const flakes: LocalFlake[] = [];
+    const spawnFlake = (randomY: boolean): LocalFlake => {
+      const isCrystal = Boolean(palette.hasCrystals && Math.random() < 0.22);
+      return {
+        x: Math.random() * canvasW,
+        y: randomY ? Math.random() * SKY_PAD_PX : -4 - Math.random() * 10,
+        radius: isCrystal ? 2.8 + Math.random() * 1.8 : 1.1 + Math.random() * 1.8,
+        vy: (isCrystal ? 18 + Math.random() * 10 : 16 + Math.random() * 16) * palette.speedScale,
+        swayAmp: (isCrystal ? 6 : 4.5) * palette.windScale,
+        swayFreq: 0.7 + Math.random() * 0.8,
+        phase: Math.random() * Math.PI * 2,
+        opacity: isCrystal ? 0.55 + Math.random() * 0.28 : 0.42 + Math.random() * 0.36,
+        isCrystal,
+        angle: Math.random() * Math.PI * 2,
+        spin: (Math.random() - 0.5) * 0.75,
+      };
     };
 
-    const handlePointerLeave = () => {
-      pointer.inside = false;
-      pointer.vx = 0;
-      pointer.vy = 0;
-    };
+    const count = Math.max(12, Math.min(22, Math.round(btnW / 16)));
+    for (let i = 0; i < count; i += 1) {
+      flakes.push(spawnFlake(true));
+    }
 
-    const handleButtonPress = () => {
-      const ledge = physics.ledges.get(LEDGE_ID);
-      if (!ledge) return;
-      const removed = shakeSnowLoose(ledge.drift, 0.38);
+    const puffs: MicroPuff[] = [];
+    const handlePress = () => {
+      const removed = shakeSnowLoose(drift, 0.35);
       if (removed < 2) return;
-      const spanW = Math.max(24, ledge.width - ledge.insetLeft - ledge.insetRight);
-      const puffCount = Math.min(14, Math.max(4, Math.round(removed / 6)));
+      const puffCount = Math.min(10, Math.max(3, Math.round(removed / 8)));
       for (let i = 0; i < puffCount; i += 1) {
-        const localX = Math.random() * spanW;
-        const h = sampleSnowHeight(ledge.drift, localX);
-        spawnPuffBurst(
-          physics,
-          ledge.x + ledge.insetLeft + localX,
-          ledge.y - h,
-          (Math.random() - 0.5) * 0.6,
-          -1,
-          1,
-          0.6,
-        );
+        puffs.push({
+          x: SIDE_PAD_PX + cornerInsetPx + Math.random() * Math.max(24, btnW - cornerInsetPx * 2),
+          y: SKY_PAD_PX - 2,
+          vx: (Math.random() - 0.5) * 48,
+          vy: -18 - Math.random() * 28,
+          radius: 1.5 + Math.random() * 2.2,
+          life: 0,
+          maxLife: 0.35 + Math.random() * 0.28,
+        });
       }
-      spawnSnowChunks(
-        physics,
-        ledge.x + ledge.width * 0.5,
-        ledge.y,
-        (Math.random() - 0.5) * 60,
-        -35,
-        Math.min(4, Math.max(1, Math.round(removed / 18))),
-        2.2,
-        4.2,
-      );
     };
 
-    const resizeObserver =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(refreshLedgeRectOnly) : null;
-    resizeObserver?.observe(target);
-    target.addEventListener('pointerdown', handleButtonPress);
-    window.addEventListener('resize', syncGeometry, {passive: true});
-    window.addEventListener('scroll', refreshLedgeRectOnly, {passive: true});
-    window.addEventListener('pointermove', handlePointerMove, {passive: true});
-    document.addEventListener('pointerleave', handlePointerLeave, {passive: true});
-    window.addEventListener('blur', handlePointerLeave, {passive: true});
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncSize) : null;
+    ro?.observe(target);
+    target.addEventListener('pointerdown', handlePress);
 
     let rafId = 0;
     let lastMs = performance.now();
@@ -260,7 +215,6 @@ export function ButtonSnowfall({
     const tick = (nowMs: number) => {
       if (disposed) return;
       rafId = window.requestAnimationFrame(tick);
-
       if (document.hidden) {
         lastMs = nowMs;
         return;
@@ -270,68 +224,69 @@ export function ButtonSnowfall({
       lastMs = nowMs;
       elapsed += dt;
 
-      if (nowMs - lastPointerMs > 36) {
-        const decay = Math.pow(0.002, dt);
-        pointer.vx *= decay;
-        pointer.vy *= decay;
-        if (Math.hypot(pointer.vx, pointer.vy) < 4) {
-          pointer.vx = 0;
-          pointer.vy = 0;
-        }
-      }
+      relaxSnowDrift(drift, dt, {diffuseRate: 1.8, compactRate: 0.006});
+      const usableStart = SIDE_PAD_PX + cornerInsetPx;
+      const usableEnd = SIDE_PAD_PX + btnW - cornerInsetPx;
 
-      const ledge = physics.ledges.get(LEDGE_ID);
-      if (ledge) {
-        const breeze = Math.sin(elapsed * 0.55) * 5.5 * palette.windScale;
-        for (let i = 0; i < flakes.length; i += 1) {
-          const f = flakes[i];
-          f.y += f.vy * dt;
-          f.x += (breeze + Math.sin(elapsed * f.swayFreq + f.phase) * f.swayAmp) * dt;
-          if (f.y > btnRect.top + 18 || f.x < btnRect.left - SIDE_PAD_PX - 18 || f.x > btnRect.right + SIDE_PAD_PX + 18) {
-            flakes[i] = spawnLocalFlake(false);
+      for (let i = 0; i < flakes.length; i += 1) {
+        const f = flakes[i];
+        f.y += f.vy * dt;
+        f.x += Math.sin(elapsed * f.swayFreq + f.phase) * f.swayAmp * dt;
+        if (f.x >= usableStart && f.x <= usableEnd) {
+          const surfaceY = SKY_PAD_PX - sampleSnowHeight(drift, f.x - usableStart);
+          if (f.y + f.radius * 0.4 >= surfaceY && f.y <= SKY_PAD_PX + 4) {
+            depositSnowAt(drift, f.x - usableStart, f.isCrystal ? 0.65 : 0.35, 10);
+            flakes[i] = spawnFlake(false);
+            continue;
           }
         }
-      }
-
-      const stepRes = stepSnowPhysics(physics, pointer, vpWidth, vpHeight, dt, flakes, physicsConfig);
-      if (stepRes.absorbedFlakeIndices.length > 0) {
-        for (let k = 0; k < stepRes.absorbedFlakeIndices.length; k += 1) {
-          const idx = stepRes.absorbedFlakeIndices[k];
-          flakes[idx] = spawnLocalFlake(false);
+        if (f.y > canvasH || f.x < -10 || f.x > canvasW + 10) {
+          flakes[i] = spawnFlake(false);
         }
       }
 
-      renderSnowballOverlay(ctx, physics, sprites, isDark, elapsed, vpWidth, vpHeight, true);
+      ctx.clearRect(0, 0, canvasW, canvasH);
+      drawDrift();
 
-      if (ledge && btnRect.bottom > 0 && btnRect.top < vpHeight) {
-        const skyTop = btnRect.top - SKY_PAD_PX;
-        for (let i = 0; i < flakes.length; i += 1) {
-          const f = flakes[i];
-          const topFade = Math.min(1, Math.max(0, (f.y - skyTop) / 22));
-          const sideDist = Math.min(
-            f.x - (btnRect.left - SIDE_PAD_PX),
-            btnRect.right + SIDE_PAD_PX - f.x,
-          );
-          const sideFade = Math.min(1, Math.max(0, sideDist / 16));
-          const alpha = f.opacity * topFade * sideFade;
-          if (alpha <= 0.02) continue;
+      for (let i = 0; i < flakes.length; i += 1) {
+        const f = flakes[i];
+        const topFade = Math.min(1, Math.max(0, f.y / 14));
+        const sideDist = Math.min(f.x, canvasW - f.x);
+        const sideFade = Math.min(1, Math.max(0, sideDist / 12));
+        const alpha = f.opacity * topFade * sideFade;
+        if (alpha <= 0.02) continue;
 
-          ctx.globalAlpha = alpha;
-          const drawSize = f.radius * 2.4;
-          const half = drawSize * 0.5;
-          if (f.isCrystal) {
-            f.angle += f.spin * dt;
-            ctx.save();
-            ctx.translate(f.x, f.y);
-            ctx.rotate(f.angle);
-            ctx.drawImage(sprites.crystals[i % sprites.crystals.length], -half, -half, drawSize, drawSize);
-            ctx.restore();
-          } else {
-            ctx.drawImage(sprites.powder, f.x - half, f.y - half, drawSize, drawSize);
-          }
+        ctx.globalAlpha = alpha;
+        const size = f.radius * 2.4;
+        if (f.isCrystal) {
+          f.angle += f.spin * dt;
+          ctx.save();
+          ctx.translate(f.x, f.y);
+          ctx.rotate(f.angle);
+          ctx.drawImage(sprites.crystals[i % sprites.crystals.length], -size * 0.5, -size * 0.5, size, size);
+          ctx.restore();
+        } else {
+          ctx.drawImage(sprites.powder, f.x - size * 0.5, f.y - size * 0.5, size, size);
         }
-        ctx.globalAlpha = 1;
       }
+
+      for (let i = puffs.length - 1; i >= 0; i -= 1) {
+        const p = puffs[i];
+        p.life += dt;
+        if (p.life >= p.maxLife) {
+          puffs.splice(i, 1);
+          continue;
+        }
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 80 * dt;
+        const t = p.life / p.maxLife;
+        ctx.globalAlpha = (1 - t) * (1 - t) * 0.8;
+        const s = p.radius * 2.8;
+        ctx.drawImage(sprites.powder, p.x - s * 0.5, p.y - s * 0.5, s, s);
+      }
+
+      ctx.globalAlpha = 1;
     };
 
     rafId = window.requestAnimationFrame(tick);
@@ -339,24 +294,24 @@ export function ButtonSnowfall({
     return () => {
       disposed = true;
       if (rafId) window.cancelAnimationFrame(rafId);
-      resizeObserver?.disconnect();
-      target.removeEventListener('pointerdown', handleButtonPress);
-      window.removeEventListener('resize', syncGeometry);
-      window.removeEventListener('scroll', refreshLedgeRectOnly);
-      window.removeEventListener('pointermove', handlePointerMove);
-      document.removeEventListener('pointerleave', handlePointerLeave);
-      window.removeEventListener('blur', handlePointerLeave);
+      ro?.disconnect();
+      target.removeEventListener('pointerdown', handlePress);
     };
   }, [targetRef, season, maxDepthPx, cornerInsetPx]);
 
-  if (!getSeasonalThemeSpec(season).particles || typeof document === 'undefined') return null;
+  if (!getSeasonalThemeSpec(season).particles) return null;
 
-  return createPortal(
+  return (
     <canvas
-      ref={fxCanvasRef}
+      ref={canvasRef}
       aria-hidden="true"
-      className={`maple-snowball-layer pointer-events-none fixed inset-0 z-[25] block h-full w-full overflow-hidden select-none ${className}`}
-    />,
-    document.body,
+      style={{
+        top: -SKY_PAD_PX,
+        left: -SIDE_PAD_PX,
+        width: `calc(100% + ${SIDE_PAD_PX * 2}px)`,
+        height: `calc(0% + ${SKY_PAD_PX + DRAPE_PAD_PX}px)`,
+      }}
+      className={`maple-snow-layer pointer-events-none absolute z-10 block overflow-visible select-none ${className}`}
+    />
   );
 }

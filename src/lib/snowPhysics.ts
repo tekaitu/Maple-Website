@@ -1,13 +1,14 @@
 /**
  * Pure, decoupled physics engine for Maple's physical ledge-accumulated snow:
- * - Snow falls and gathers on real button/card top edges (`SnowLedge`).
+ * - Snow falls and gathers on real widget/card top edges (`SnowLedge`).
  * - When too much snow gathers on a ledge, it visibly cracks and breaks off into tumbling chunks.
- * - Hovering/sweeping horizontally across the gathered snow scoops it up from the drift heightmap
- *   into a rolling snowball whose size is proportional to how much snow was rolled.
- * - Rolling past the edge (or flicking fast) throws the snowball off with gravity, spin,
- *   squash-and-stretch, bouncing on lower ledges/floor, snowball-to-snowball collisions,
- *   and shattering into chunks & powder when hitting hard or overloaded.
- * - Zero click-to-spawn and zero empty-air hover-to-spawn.
+ * - Snowballs ONLY form when the user presses down (`pointer.pressed === true`) directly on top
+ *   of a snow drift and drags across it — casual hovering never forms a snowball or kicks one.
+ * - Rolling scoops snow from the drift heightmap into a rotating snowball whose size is
+ *   proportional to the snow gathered.
+ * - Dragging past either edge, flicking upward, or releasing with momentum throws the snowball
+ *   with gravity, spin, squash-and-stretch, bouncing on lower ledges/floor, snowball-to-snowball
+ *   collisions, and shattering into chunks & powder on hard impact.
  */
 
 import {
@@ -29,6 +30,8 @@ export interface PointerSample {
   vy: number;
   active: boolean;
   inside: boolean;
+  /** True only while the primary mouse button or touch contact is held down on snow. */
+  pressed?: boolean;
 }
 
 export type SnowballMode = 'rolling' | 'airborne' | 'resting';
@@ -142,9 +145,9 @@ export const DEFAULT_SNOW_PHYSICS_CONFIG: SnowPhysicsConfig = {
   maxPuffs: 180,
   minBallRadius: 5,
   maxBallRadius: 30,
-  rollBandAbovePx: 26,
-  rollBandBelowPx: 18,
-  minRollDistanceToSpawn: 3,
+  rollBandAbovePx: 18,
+  rollBandBelowPx: 12,
+  minRollDistanceToSpawn: 4,
   snowAreaPackScale: 1.55,
   edgeLaunchMarginPx: 10,
   gravity: 920,
@@ -154,9 +157,9 @@ export const DEFAULT_SNOW_PHYSICS_CONFIG: SnowPhysicsConfig = {
   restitutionFloor: 0.34,
   restitutionBall: 0.68,
   breakImpactSpeed: 540,
-  overloadAvgRatio: 0.72,
+  overloadAvgRatio: 0.74,
   overloadPeakRatio: 0.96,
-  edgePushMargin: 12,
+  edgePushMargin: 10,
   idleMeltDelaySec: 18,
   idleMeltDurationSec: 5,
 };
@@ -168,8 +171,10 @@ export interface SnowPhysicsState {
   chunks: SnowChunk[];
   puffs: SnowPuff[];
   activeRollLedgeId: string | null;
+  grabbedBallId: number | null;
   pendingRollAccumPx: number;
   pendingRollStartX: number;
+  wasPressed: boolean;
   prevPointerX: number | null;
   prevPointerY: number | null;
 }
@@ -182,11 +187,51 @@ export function createSnowPhysicsState(): SnowPhysicsState {
     chunks: [],
     puffs: [],
     activeRollLedgeId: null,
+    grabbedBallId: null,
     pendingRollAccumPx: 0,
     pendingRollStartX: 0,
+    wasPressed: false,
     prevPointerX: null,
     prevPointerY: null,
   };
+}
+
+export type SnowHitTarget =
+  | {kind: 'ball'; ballId: number; ledgeId: string | null}
+  | {kind: 'drift'; ledgeId: string; snowHeight: number};
+
+/**
+ * Checks whether a pointer coordinate (in the same coordinate space as `state.ledges`)
+ * lands directly on top of a resting snowball or a widget's top snow drift.
+ * Lower widget bodies and empty air always return `null`.
+ */
+export function hitTestSnowInteraction(
+  state: SnowPhysicsState,
+  x: number,
+  y: number,
+  config: SnowPhysicsConfig = DEFAULT_SNOW_PHYSICS_CONFIG,
+): SnowHitTarget | null {
+  for (let i = state.balls.length - 1; i >= 0; i -= 1) {
+    const b = state.balls[i];
+    if (b.throwGraceSec > 0) continue;
+    if (Math.hypot(x - b.x, y - b.y) <= b.radius + config.edgePushMargin) {
+      return {kind: 'ball', ballId: b.id, ledgeId: b.ledgeId};
+    }
+  }
+
+  for (const ledge of state.ledges.values()) {
+    const span = getUsableSpan(ledge);
+    if (x < span.start + 2 || x > span.end - 2) continue;
+    if (y >= ledge.y - ledge.maxDepth - config.rollBandAbovePx && y <= ledge.y + config.rollBandBelowPx) {
+      const localX = Math.max(0, Math.min(span.width, x - span.start));
+      const h = sampleSnowHeight(ledge.drift, localX);
+      if (h > 0.55) {
+        return {kind: 'drift', ledgeId: ledge.id, snowHeight: h};
+      }
+    }
+  }
+
+  return null;
 }
 
 export function packedAreaToRadius(
@@ -324,7 +369,7 @@ export function syncSnowLedges(
           {
             binWidth: 4,
             maxDepth: spec.maxDepth,
-            cornerInsetPx: 10,
+            cornerInsetPx: 14,
             initialDusting: Math.min(spec.maxDepth * 0.6, avgDepth),
           },
         );
@@ -337,8 +382,8 @@ export function syncSnowLedges(
       const drift = createSnowDriftState(usableWidth, {
         binWidth: 4,
         maxDepth: spec.maxDepth,
-        cornerInsetPx: 10,
-        initialDusting: spec.initialDusting ?? Math.min(spec.maxDepth * 0.34, 3.6),
+        cornerInsetPx: 14,
+        initialDusting: spec.initialDusting ?? Math.min(spec.maxDepth * 0.42, 4.6),
       });
       state.ledges.set(spec.id, {
         id: spec.id,
@@ -351,10 +396,10 @@ export function syncSnowLedges(
         drift,
         strain: 0,
         crackFlash: 0,
-        overloadCooldownSec: 1.2,
+        overloadCooldownSec: 1.5,
         rollingBallId: null,
         lastRollX: null,
-        passiveAccumRate: 0.14,
+        passiveAccumRate: 0.12,
       });
     }
   }
@@ -418,7 +463,7 @@ function spawnLedgeBall(
   const ball: Snowball = {
     id: state.nextId,
     x,
-    y: ledge.y - radius * 0.78,
+    y: ledge.y - radius * 0.68,
     vx: 0,
     vy: 0,
     radius,
@@ -433,7 +478,7 @@ function spawnLedgeBall(
     squashAngle: 0,
     age: 0,
     idleTime: 0,
-    opacity: 0.92,
+    opacity: 0.94,
     edgeHoverStrength: 0,
     edgeHoverAngle: 0,
     throwGraceSec: 0,
@@ -444,7 +489,7 @@ function spawnLedgeBall(
 }
 
 function releaseBallFromLedge(
-  ledge: SnowLedge,
+  ledge: SnowLedge | null,
   ball: Snowball,
   vx: number,
   vy: number,
@@ -461,7 +506,7 @@ function releaseBallFromLedge(
     ball.squashY = Math.max(0.82, 1 - speed / 2800);
     ball.squashAngle = Math.atan2(ball.vy, ball.vx);
   }
-  if (ledge.rollingBallId === ball.id) {
+  if (ledge && ledge.rollingBallId === ball.id) {
     ledge.rollingBallId = null;
     ledge.lastRollX = null;
   }
@@ -491,7 +536,9 @@ export function stepSnowPhysics(
   flakes: FlakeLike[],
   config: SnowPhysicsConfig = DEFAULT_SNOW_PHYSICS_CONFIG,
   rng: () => number = Math.random,
+  options: {interactiveSnowballs?: boolean} = {},
 ): StepResult {
+  const interactive = options.interactiveSnowballs !== false;
   const dt = Math.min(0.05, Math.max(0.001, dtRaw));
   const absorbedFlakeIndices: number[] = [];
   const thrownBallIds: number[] = [];
@@ -508,7 +555,7 @@ export function stepSnowPhysics(
     if (ledge.passiveAccumRate > 0) {
       const dropX = rng() * span.width;
       if (rng() < Math.min(0.95, ledge.passiveAccumRate * dt * 8)) {
-        depositSnowAt(ledge.drift, dropX, 0.34 + rng() * 0.38, 12);
+        depositSnowAt(ledge.drift, dropX, 0.3 + rng() * 0.34, 12);
       }
     }
 
@@ -532,12 +579,12 @@ export function stepSnowPhysics(
         chunkWidthRatio: 0.34,
       });
       if (breakEvt) {
-        ledge.overloadCooldownSec = 2.8 + rng() * 2.2;
+        ledge.overloadCooldownSec = 3.2 + rng() * 2.4;
         ledge.crackFlash = 1;
         brokenLedgeEvents.push({ledgeId: ledge.id, event: breakEvt});
 
         const worldX = span.start + breakEvt.localX;
-        const worldY = ledge.y - 2;
+        const worldY = ledge.y;
         const chunkCount = Math.max(5, Math.min(11, Math.round(breakEvt.volume / 58)));
         spawnSnowChunks(
           state,
@@ -547,7 +594,7 @@ export function stepSnowPhysics(
           -20 + rng() * 25,
           chunkCount,
           2.8,
-          6.2,
+          6.0,
           rng,
           config.maxChunks,
         );
@@ -557,8 +604,8 @@ export function stepSnowPhysics(
           worldY,
           breakEvt.dir,
           0.35,
-          Math.max(9, Math.min(16, Math.round(breakEvt.volume / 42))),
-          0.95,
+          Math.max(8, Math.min(14, Math.round(breakEvt.volume / 45))),
+          0.9,
           rng,
           config.maxPuffs,
         );
@@ -576,9 +623,9 @@ export function stepSnowPhysics(
         const localX = f.x - span.start;
         const surfaceY = ledge.y - sampleSnowHeight(ledge.drift, localX);
         if (f.y + f.radius * 0.45 >= surfaceY && f.y - f.radius <= ledge.y + 8) {
-          const amount = f.layer === 2 ? 0.92 : 0.44 + f.radius * 0.16;
+          const amount = f.layer === 2 ? 0.9 : 0.42 + f.radius * 0.14;
           depositSnowAt(ledge.drift, localX, amount, f.layer === 2 ? 14 : 10);
-          if (state.puffs.length < config.maxPuffs && rng() < 0.35) {
+          if (state.puffs.length < config.maxPuffs && rng() < 0.3) {
             spawnPuffBurst(state, f.x, surfaceY, 0, -1, 1, 0.25, rng, config.maxPuffs);
           }
           absorbedFlakeIndices.push(fIdx);
@@ -588,6 +635,8 @@ export function stepSnowPhysics(
     }
   }
 
+  const isPressed = interactive && pointer.pressed === true && pointer.inside;
+  const justReleased = state.wasPressed && !isPressed;
   const prevX = state.prevPointerX ?? pointer.x;
   const prevY = state.prevPointerY ?? pointer.y;
   const moveDx = pointer.x - prevX;
@@ -596,33 +645,83 @@ export function stepSnowPhysics(
   const activeLedge =
     state.activeRollLedgeId !== null ? state.ledges.get(state.activeRollLedgeId) ?? null : null;
 
-  if (activeLedge && activeLedge.rollingBallId !== null) {
+  if (state.grabbedBallId !== null) {
+    const grabbed = findSnowballById(state, state.grabbedBallId);
+    if (!grabbed || !interactive) {
+      state.grabbedBallId = null;
+    } else if (!isPressed) {
+      const speed = Math.hypot(pointer.vx, pointer.vy);
+      const ledge = grabbed.ledgeId !== null ? state.ledges.get(grabbed.ledgeId) ?? null : null;
+      if (speed > 130) {
+        releaseBallFromLedge(
+          ledge,
+          grabbed,
+          pointer.vx * 0.72,
+          Math.min(-95, pointer.vy * 0.52 - 70),
+          true,
+        );
+        thrownBallIds.push(grabbed.id);
+      } else if (ledge) {
+        grabbed.mode = 'resting';
+        grabbed.vx = pointer.vx * 0.2;
+      } else {
+        grabbed.mode = 'airborne';
+      }
+      state.grabbedBallId = null;
+    } else {
+      grabbed.mode = 'rolling';
+      grabbed.idleTime = 0;
+      grabbed.x = Math.max(grabbed.radius + 3, Math.min(width - grabbed.radius - 3, pointer.x));
+      const ledge = grabbed.ledgeId !== null ? state.ledges.get(grabbed.ledgeId) ?? null : null;
+      if (ledge) {
+        const span = getUsableSpan(ledge);
+        grabbed.y = ledge.y - grabbed.radius * 0.68;
+        grabbed.angle += moveDx / Math.max(5, grabbed.radius);
+        grabbed.vx = pointer.vx * 0.4;
+        if (pointer.x <= span.start + config.edgeLaunchMarginPx || pointer.x >= span.end - config.edgeLaunchMarginPx || (pointer.vy < -230 && moveDy < -6)) {
+          const exitDir = pointer.x <= span.start + config.edgeLaunchMarginPx ? -1 : pointer.x >= span.end - config.edgeLaunchMarginPx ? 1 : moveDx >= 0 ? 1 : -1;
+          const horiz = Math.abs(pointer.vx) > 90 ? pointer.vx * 0.76 : exitDir * 195;
+          releaseBallFromLedge(ledge, grabbed, horiz, Math.min(-110, pointer.vy * 0.52 - 80), true);
+          thrownBallIds.push(grabbed.id);
+          spawnPuffBurst(state, grabbed.x, ledge.y - 2, exitDir, -0.45, 6, 0.8, rng, config.maxPuffs);
+          state.grabbedBallId = null;
+        }
+      } else {
+        grabbed.y = Math.max(grabbed.radius + 3, Math.min(height - grabbed.radius - 3, pointer.y));
+        grabbed.angle += moveDx / Math.max(5, grabbed.radius);
+        grabbed.vx = pointer.vx * 0.55;
+        grabbed.vy = pointer.vy * 0.55;
+      }
+    }
+  } else if (activeLedge && activeLedge.rollingBallId !== null) {
     const ball = findSnowballById(state, activeLedge.rollingBallId);
     const span = getUsableSpan(activeLedge);
     const inVertBand =
       pointer.inside &&
-      pointer.y >= activeLedge.y - Math.max(activeLedge.maxDepth + config.rollBandAbovePx, ball ? ball.radius * 2 + 16 : 36) &&
-      pointer.y <= activeLedge.y + config.rollBandBelowPx + 14;
+      pointer.y >= activeLedge.y - Math.max(activeLedge.maxDepth + config.rollBandAbovePx + 14, ball ? ball.radius * 2 + 18 : 36) &&
+      pointer.y <= activeLedge.y + config.rollBandBelowPx + 20;
     const pastLeftEdge = pointer.x <= span.start + config.edgeLaunchMarginPx;
     const pastRightEdge = pointer.x >= span.end - config.edgeLaunchMarginPx;
-    const flickedUp = pointer.vy < -240 && moveDy < -8;
+    const flickedUp = pointer.vy < -230 && moveDy < -7;
 
     if (!ball) {
       activeLedge.rollingBallId = null;
       state.activeRollLedgeId = null;
-    } else if (!pointer.inside || (!inVertBand && !pastLeftEdge && !pastRightEdge)) {
+    } else if (!isPressed || (!inVertBand && !pastLeftEdge && !pastRightEdge)) {
       const speed = Math.hypot(pointer.vx, pointer.vy);
-      if (speed > 170) {
+      if (speed > 140) {
         releaseBallFromLedge(
           activeLedge,
           ball,
-          pointer.vx * 0.62,
-          Math.min(-110, pointer.vy * 0.45 - 90),
+          pointer.vx * 0.68,
+          Math.min(-105, pointer.vy * 0.48 - 85),
           true,
         );
         thrownBallIds.push(ball.id);
+        spawnPuffBurst(state, ball.x, activeLedge.y - 2, Math.sign(pointer.vx || 1), -0.45, 5, 0.72, rng, config.maxPuffs);
       } else {
         ball.mode = 'resting';
+        ball.vx = pointer.vx * 0.15;
         activeLedge.rollingBallId = null;
         activeLedge.lastRollX = null;
       }
@@ -631,13 +730,13 @@ export function stepSnowPhysics(
       const exitDir = pastLeftEdge ? -1 : pastRightEdge ? 1 : moveDx >= 0 ? 1 : -1;
       const horizBase =
         Math.abs(pointer.vx) > 90
-          ? pointer.vx * 0.72
-          : exitDir * (145 + Math.min(200, Math.abs(moveDx) * 14));
+          ? pointer.vx * 0.74
+          : exitDir * (155 + Math.min(200, Math.abs(moveDx) * 14));
       const launchVy = flickedUp
         ? Math.max(-520, pointer.vy * 0.65 - 120)
         : Math.abs(horizBase) > 220
           ? -140 - Math.min(180, Math.abs(horizBase) * 0.25)
-          : -68;
+          : -72;
       releaseBallFromLedge(activeLedge, ball, horizBase, launchVy, true);
       thrownBallIds.push(ball.id);
       spawnPuffBurst(state, ball.x, activeLedge.y - 2, exitDir, -0.45, 7, 0.85, rng, config.maxPuffs);
@@ -678,7 +777,7 @@ export function stepSnowPhysics(
         ball.idleTime = 0;
         ball.x = span.start + currLocalX;
         ball.radius += (ball.targetRadius - ball.radius) * Math.min(1, dt * 16);
-        ball.y = activeLedge.y - ball.radius * 0.78;
+        ball.y = activeLedge.y - ball.radius * 0.68;
         activeLedge.lastRollX = pointer.x;
 
         if (ball.packedArea > (Math.PI * config.maxBallRadius * config.maxBallRadius) / config.snowAreaPackScale * 1.45) {
@@ -694,65 +793,46 @@ export function stepSnowPhysics(
     }
   } else {
     state.activeRollLedgeId = null;
-    if (pointer.inside && pointer.active) {
-      let hitLedge: SnowLedge | null = null;
-      for (const ledge of state.ledges.values()) {
-        const span = getUsableSpan(ledge);
-        if (pointer.x < span.start + 4 || pointer.x > span.end - 4) continue;
-        if (
-          pointer.y >= ledge.y - ledge.maxDepth - config.rollBandAbovePx &&
-          pointer.y <= ledge.y + config.rollBandBelowPx
-        ) {
-          hitLedge = ledge;
-          break;
+    if (isPressed && pointer.active) {
+      const hit = hitTestSnowInteraction(state, pointer.x, pointer.y, config);
+      if (hit && hit.kind === 'ball') {
+        if (!state.wasPressed) {
+          state.grabbedBallId = hit.ballId;
         }
-      }
-
-      if (hitLedge) {
-        const span = getUsableSpan(hitLedge);
-        const localX = Math.max(0, Math.min(span.width, pointer.x - span.start));
-        const snowHere = sampleSnowHeight(hitLedge.drift, localX);
-
-        let touchingExistingBall = false;
-        for (let i = 0; i < state.balls.length; i += 1) {
-          const b = state.balls[i];
-          if (b.throwGraceSec > 0) continue;
-          if (Math.hypot(pointer.x - b.x, pointer.y - b.y) <= b.radius + config.edgePushMargin) {
-            touchingExistingBall = true;
-            break;
-          }
-        }
-
-        if (!touchingExistingBall && snowHere > 0.65 && Math.abs(moveDx) > 0.5) {
-          if (state.pendingRollAccumPx === 0) {
-            state.pendingRollStartX = prevX;
-          }
-          state.pendingRollAccumPx += Math.abs(moveDx);
-
-          if (state.pendingRollAccumPx >= config.minRollDistanceToSpawn) {
-            const fromLocal = Math.max(0, Math.min(span.width, state.pendingRollStartX - span.start));
-            const scooped = scoopSnowAt(hitLedge.drift, fromLocal, localX, span.width, {
-              leaveFraction: 0.14,
-              scoopHalfWidthPx: 9,
-            });
-            if (scooped > 12) {
-              const spawned = spawnLedgeBall(
-                state,
-                hitLedge,
-                pointer.x,
-                Math.max(52, scooped),
-                config,
-              );
-              hitLedge.rollingBallId = spawned.id;
-              hitLedge.lastRollX = pointer.x;
-              state.activeRollLedgeId = hitLedge.id;
-              formedNewBall = true;
-              spawnPuffBurst(state, pointer.x, hitLedge.y - 2, -Math.sign(moveDx), -0.6, 5, 0.55, rng, config.maxPuffs);
+      } else if (hit && hit.kind === 'drift') {
+        const hitLedge = state.ledges.get(hit.ledgeId);
+        if (hitLedge) {
+          const span = getUsableSpan(hitLedge);
+          const localX = Math.max(0, Math.min(span.width, pointer.x - span.start));
+          if (Math.abs(moveDx) > 0.4) {
+            if (state.pendingRollAccumPx === 0) {
+              state.pendingRollStartX = prevX;
             }
-            state.pendingRollAccumPx = 0;
+            state.pendingRollAccumPx += Math.abs(moveDx);
+
+            if (state.pendingRollAccumPx >= config.minRollDistanceToSpawn) {
+              const fromLocal = Math.max(0, Math.min(span.width, state.pendingRollStartX - span.start));
+              const scooped = scoopSnowAt(hitLedge.drift, fromLocal, localX, span.width, {
+                leaveFraction: 0.14,
+                scoopHalfWidthPx: 9,
+              });
+              if (scooped > 10) {
+                const spawned = spawnLedgeBall(
+                  state,
+                  hitLedge,
+                  pointer.x,
+                  Math.max(52, scooped),
+                  config,
+                );
+                hitLedge.rollingBallId = spawned.id;
+                hitLedge.lastRollX = pointer.x;
+                state.activeRollLedgeId = hitLedge.id;
+                formedNewBall = true;
+                spawnPuffBurst(state, pointer.x, hitLedge.y - 2, -Math.sign(moveDx), -0.6, 5, 0.55, rng, config.maxPuffs);
+              }
+              state.pendingRollAccumPx = 0;
+            }
           }
-        } else if (Math.abs(moveDx) <= 0.1) {
-          state.pendingRollAccumPx *= 0.85;
         }
       } else {
         state.pendingRollAccumPx = 0;
@@ -762,66 +842,30 @@ export function stepSnowPhysics(
     }
   }
 
-  state.prevPointerX = pointer.inside ? pointer.x : null;
-  state.prevPointerY = pointer.inside ? pointer.y : null;
-
-  if (pointer.inside) {
-    for (let i = state.balls.length - 1; i >= 0; i -= 1) {
-      const b = state.balls[i];
-      if (b.mode === 'rolling' || b.throwGraceSec > 0) {
-        b.edgeHoverStrength = Math.max(0, b.edgeHoverStrength - dt * 6);
-        continue;
-      }
-      const dx = b.x - pointer.x;
-      const dy = b.y - pointer.y;
-      const dist = Math.hypot(dx, dy);
-      const hoverOuter = b.radius + config.edgePushMargin + 10;
-
-      if (dist < hoverOuter && dist > 0.001) {
-        const nx = dx / dist;
-        const ny = dy / dist;
-        b.edgeHoverAngle = Math.atan2(-ny, -nx);
-        b.edgeHoverStrength = Math.min(1, 1 - Math.max(0, dist - b.radius) / (config.edgePushMargin + 10));
-
-        const contactDist = b.radius + config.edgePushMargin;
-        if (dist <= contactDist) {
-          const approachSpeed = pointer.vx * nx + pointer.vy * ny;
-          const overlap = Math.max(0, contactDist - dist);
-          if (approachSpeed > 25 || overlap > 1.5) {
-            const massFactor = Math.max(0.5, Math.min(1.45, 16 / Math.max(8, b.radius)));
-            const impulse = Math.min(480, Math.max(0, approachSpeed) * 0.68 * massFactor + overlap * 12 * dt * massFactor);
-            b.vx += nx * impulse + pointer.vx * 0.14;
-            b.vy += ny * impulse + Math.min(-40, pointer.vy * 0.18 - 45);
-            b.angularVelocity += (-ny * pointer.vx + nx * pointer.vy) * 0.022;
-            b.idleTime = 0;
-
-            if (b.ledgeId !== null) {
-              const ledge = state.ledges.get(b.ledgeId);
-              if (ledge) {
-                releaseBallFromLedge(ledge, b, b.vx, b.vy, true);
-              } else {
-                b.ledgeId = null;
-                b.mode = 'airborne';
-              }
-            } else {
-              b.mode = 'airborne';
-            }
-
-            if (impulse > 45) {
-              thrownBallIds.push(b.id);
-              spawnPuffBurst(state, b.x - nx * b.radius, b.y - ny * b.radius, -nx, -ny, 5, 0.72, rng, config.maxPuffs);
-            }
-          }
-        }
-      } else {
-        b.edgeHoverStrength = Math.max(0, b.edgeHoverStrength - dt * 5);
-      }
+  for (let i = 0; i < state.balls.length; i += 1) {
+    const b = state.balls[i];
+    if (!interactive || b.mode === 'rolling' || b.throwGraceSec > 0 || !pointer.inside) {
+      b.edgeHoverStrength = Math.max(0, b.edgeHoverStrength - dt * 6);
+      continue;
     }
-  } else {
-    for (let i = 0; i < state.balls.length; i += 1) {
-      state.balls[i].edgeHoverStrength = Math.max(0, state.balls[i].edgeHoverStrength - dt * 5);
+    const dx = b.x - pointer.x;
+    const dy = b.y - pointer.y;
+    const dist = Math.hypot(dx, dy);
+    const hoverOuter = b.radius + config.edgePushMargin + 8;
+    if (dist < hoverOuter && dist > 0.001) {
+      b.edgeHoverAngle = Math.atan2(-dy / dist, -dx / dist);
+      b.edgeHoverStrength = Math.min(1, 1 - Math.max(0, dist - b.radius) / (config.edgePushMargin + 8));
+    } else {
+      b.edgeHoverStrength = Math.max(0, b.edgeHoverStrength - dt * 5);
     }
   }
+
+  state.wasPressed = isPressed;
+  if (justReleased) {
+    state.pendingRollAccumPx = 0;
+  }
+  state.prevPointerX = pointer.inside ? pointer.x : null;
+  state.prevPointerY = pointer.inside ? pointer.y : null;
 
   const airDrag = Math.pow(config.airDragPerSec, dt);
   const floorFriction = Math.pow(config.floorFrictionPerSec, dt);
@@ -839,7 +883,7 @@ export function stepSnowPhysics(
       continue;
     }
 
-    const prevBottom = b.y + b.radius * 0.86;
+    const prevBottom = b.y + b.radius * 0.78;
     if (b.mode === 'airborne') {
       b.vy += config.gravity * dt;
       b.vx *= airDrag;
@@ -856,7 +900,7 @@ export function stepSnowPhysics(
         for (const ledge of state.ledges.values()) {
           const span = getUsableSpan(ledge);
           if (b.x < span.start || b.x > span.end) continue;
-          const nextBottom = b.y + b.radius * 0.86;
+          const nextBottom = b.y + b.radius * 0.78;
           if (prevBottom <= ledge.y + 6 && nextBottom >= ledge.y) {
             const impactSpeed = Math.abs(b.vy);
             if (impactSpeed >= config.breakImpactSpeed) {
@@ -866,7 +910,7 @@ export function stepSnowPhysics(
               state.balls.splice(i, 1);
               break;
             }
-            b.y = ledge.y - b.radius * 0.82;
+            b.y = ledge.y - b.radius * 0.68;
             if (impactSpeed > 130) {
               b.vy = -impactSpeed * config.restitutionFloor;
               b.vx *= 0.72;
@@ -892,7 +936,7 @@ export function stepSnowPhysics(
           b.mode = 'airborne';
         } else {
           const span = getUsableSpan(ledge);
-          b.y = ledge.y - b.radius * 0.8;
+          b.y = ledge.y - b.radius * 0.68;
           b.vx *= floorFriction;
           b.x += b.vx * dt;
           if (Math.abs(b.vx) > 6) {

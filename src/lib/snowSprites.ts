@@ -51,13 +51,12 @@ export function createBokehSprite(
     if (darkMode) {
       grad.addColorStop(0, 'rgba(240, 248, 255, 0.28)');
       grad.addColorStop(0.55, 'rgba(210, 232, 255, 0.16)');
-      grad.addColorStop(0.84, 'rgba(232, 244, 255, 0.22)');
+      grad.addColorStop(0.84, 'rgba(232, 244, 255, 0.2)');
       grad.addColorStop(1, 'rgba(186, 220, 255, 0)');
     } else {
-      grad.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
-      grad.addColorStop(0.55, 'rgba(232, 242, 255, 0.22)');
-      grad.addColorStop(0.82, 'rgba(255, 255, 255, 0.3)');
-      grad.addColorStop(1, 'rgba(204, 222, 244, 0)');
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0.56)');
+      grad.addColorStop(0.58, 'rgba(236, 245, 255, 0.28)');
+      grad.addColorStop(1, 'rgba(218, 234, 250, 0)');
     }
     g.fillStyle = grad;
     g.beginPath();
@@ -84,13 +83,13 @@ export function createBokehSprite(
     grad.addColorStop(0.74, isPowder ? 'rgba(192, 220, 255, 0.2)' : 'rgba(190, 218, 255, 0.24)');
     grad.addColorStop(1, 'rgba(180, 212, 255, 0)');
   } else {
-    grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
     grad.addColorStop(
-      isPowder ? 0.48 : 0.52,
-      isPowder ? 'rgba(244, 249, 255, 0.92)' : 'rgba(236, 245, 255, 0.9)',
+      isPowder ? 0.42 : 0.46,
+      isPowder ? 'rgba(234, 243, 254, 0.78)' : 'rgba(224, 236, 252, 0.74)',
     );
-    grad.addColorStop(0.78, 'rgba(130, 160, 200, 0.34)');
-    grad.addColorStop(1, 'rgba(120, 150, 192, 0)');
+    grad.addColorStop(0.78, 'rgba(176, 200, 228, 0.22)');
+    grad.addColorStop(1, 'rgba(168, 194, 224, 0)');
   }
   g.fillStyle = grad;
   g.beginPath();
@@ -112,8 +111,8 @@ export function createDendriteSprite(size: number, darkMode: boolean): HTMLCanva
   g.lineCap = 'round';
   g.lineJoin = 'round';
   g.strokeStyle = darkMode ? 'rgba(242, 249, 255, 0.96)' : 'rgba(255, 255, 255, 0.98)';
-  g.shadowColor = darkMode ? 'rgba(175, 218, 255, 0.65)' : 'rgba(84, 118, 162, 0.62)';
-  g.shadowBlur = size * 0.09;
+  g.shadowColor = darkMode ? 'rgba(175, 218, 255, 0.65)' : 'rgba(104, 138, 182, 0.34)';
+  g.shadowBlur = size * (darkMode ? 0.09 : 0.075);
 
   g.lineWidth = size * 0.022;
   g.beginPath();
@@ -183,8 +182,8 @@ export function createPlateCrystalSprite(size: number, darkMode: boolean): HTMLC
   g.translate(mid, mid);
   g.lineCap = 'round';
   g.lineJoin = 'round';
-  g.shadowColor = darkMode ? 'rgba(182, 224, 255, 0.58)' : 'rgba(84, 118, 162, 0.58)';
-  g.shadowBlur = size * 0.09;
+  g.shadowColor = darkMode ? 'rgba(182, 224, 255, 0.58)' : 'rgba(104, 138, 182, 0.32)';
+  g.shadowBlur = size * (darkMode ? 0.09 : 0.075);
 
   g.beginPath();
   for (let i = 0; i < 6; i += 1) {
@@ -193,7 +192,7 @@ export function createPlateCrystalSprite(size: number, darkMode: boolean): HTMLC
     else g.lineTo(Math.sin(a) * rOuter, -Math.cos(a) * rOuter);
   }
   g.closePath();
-  g.fillStyle = darkMode ? 'rgba(220, 240, 255, 0.24)' : 'rgba(255, 255, 255, 0.46)';
+  g.fillStyle = darkMode ? 'rgba(220, 240, 255, 0.24)' : 'rgba(255, 255, 255, 0.55)';
   g.fill();
   g.strokeStyle = darkMode ? 'rgba(244, 250, 255, 0.92)' : 'rgba(255, 255, 255, 0.98)';
   g.lineWidth = size * 0.024;
@@ -206,7 +205,7 @@ export function createPlateCrystalSprite(size: number, darkMode: boolean): HTMLC
     else g.lineTo(Math.sin(a) * rInner, -Math.cos(a) * rInner);
   }
   g.closePath();
-  g.strokeStyle = darkMode ? 'rgba(216, 238, 255, 0.72)' : 'rgba(226, 238, 252, 0.88)';
+  g.strokeStyle = darkMode ? 'rgba(216, 238, 255, 0.72)' : 'rgba(222, 236, 252, 0.88)';
   g.lineWidth = size * 0.018;
   g.stroke();
 
@@ -233,8 +232,8 @@ export function createStarburstSprite(size: number, darkMode: boolean): HTMLCanv
   g.lineCap = 'round';
   g.strokeStyle = darkMode ? 'rgba(245, 250, 255, 0.94)' : 'rgba(255, 255, 255, 0.98)';
   g.fillStyle = '#ffffff';
-  g.shadowColor = darkMode ? 'rgba(182, 224, 255, 0.6)' : 'rgba(84, 118, 162, 0.6)';
-  g.shadowBlur = size * 0.09;
+  g.shadowColor = darkMode ? 'rgba(182, 224, 255, 0.6)' : 'rgba(104, 138, 182, 0.34)';
+  g.shadowBlur = size * (darkMode ? 0.09 : 0.075);
 
   for (let i = 0; i < 6; i += 1) {
     g.save();
@@ -255,7 +254,7 @@ export function createStarburstSprite(size: number, darkMode: boolean): HTMLCanv
     g.restore();
   }
 
-  g.strokeStyle = darkMode ? 'rgba(220, 240, 255, 0.72)' : 'rgba(240, 247, 255, 0.88)';
+  g.strokeStyle = darkMode ? 'rgba(220, 240, 255, 0.72)' : 'rgba(232, 242, 254, 0.88)';
   for (let i = 0; i < 6; i += 1) {
     g.save();
     g.rotate((i * Math.PI) / 3 + Math.PI / 6);
@@ -276,7 +275,7 @@ export function createGlintSprite(size: number, darkMode: boolean): HTMLCanvasEl
 
   const halo = g.createRadialGradient(mid, mid, 0, mid, mid, mid * 0.6);
   halo.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-  halo.addColorStop(0.35, darkMode ? 'rgba(214, 238, 255, 0.45)' : 'rgba(255, 255, 255, 0.45)');
+  halo.addColorStop(0.35, darkMode ? 'rgba(214, 238, 255, 0.45)' : 'rgba(232, 242, 255, 0.42)');
   halo.addColorStop(1, 'rgba(214, 238, 255, 0)');
   g.fillStyle = halo;
   g.beginPath();
@@ -298,11 +297,6 @@ export function createGlintSprite(size: number, darkMode: boolean): HTMLCanvasEl
   return c;
 }
 
-/**
- * High-res (128x128) sculpted 3D packed-snowball sprite with asymmetric organic dimples,
- * soft highlight crest, icy subsurface terminator, and crisp rim contrast so rolling rotation
- * reads clearly in both light and dark modes.
- */
 export function createSnowballSprite(size: number, darkMode: boolean): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = size;
@@ -333,12 +327,11 @@ export function createSnowballSprite(size: number, darkMode: boolean): HTMLCanva
     ctx.closePath();
   };
 
-  // Soft frosty outer halo so the snowball separates cleanly against dark OR white cards
   g.save();
-  traceOutline(g, 1.03);
-  g.shadowColor = darkMode ? 'rgba(182, 222, 255, 0.36)' : 'rgba(66, 98, 146, 0.28)';
-  g.shadowBlur = size * 0.06;
-  g.fillStyle = darkMode ? 'rgba(225, 240, 255, 0.16)' : 'rgba(220, 232, 248, 0.3)';
+  traceOutline(g, 1.02);
+  g.shadowColor = darkMode ? 'rgba(182, 222, 255, 0.32)' : 'rgba(72, 108, 156, 0.22)';
+  g.shadowBlur = size * 0.055;
+  g.fillStyle = darkMode ? 'rgba(225, 240, 255, 0.14)' : 'rgba(225, 236, 250, 0.24)';
   g.fill();
   g.restore();
 
@@ -350,8 +343,8 @@ export function createSnowballSprite(size: number, darkMode: boolean): HTMLCanva
     mid - r * 0.34,
     mid - r * 0.36,
     r * 0.08,
-    mid + r * 0.06,
     mid + r * 0.08,
+    mid + r * 0.1,
     r * 1.12,
   );
   if (darkMode) {
@@ -362,15 +355,14 @@ export function createSnowballSprite(size: number, darkMode: boolean): HTMLCanva
     baseGrad.addColorStop(1, '#7999bd');
   } else {
     baseGrad.addColorStop(0, '#ffffff');
-    baseGrad.addColorStop(0.36, '#f6faff');
-    baseGrad.addColorStop(0.7, '#dbe8f8');
-    baseGrad.addColorStop(0.92, '#b2c8e4');
-    baseGrad.addColorStop(1, '#93aecf');
+    baseGrad.addColorStop(0.4, '#f7faff');
+    baseGrad.addColorStop(0.72, '#e2eefb');
+    baseGrad.addColorStop(0.92, '#c0d3eb');
+    baseGrad.addColorStop(1, '#a6bfde');
   }
   g.fillStyle = baseGrad;
   g.fillRect(0, 0, size, size);
 
-  // Organic hand-packed snow mound & soft valley dimples
   for (let i = 0; i < 24; i += 1) {
     const a = rng() * Math.PI * 2;
     const dist = Math.pow(rng(), 0.62) * r * 0.8;
@@ -380,8 +372,8 @@ export function createSnowballSprite(size: number, darkMode: boolean): HTMLCanva
     const dimple = g.createRadialGradient(dx - dr * 0.22, dy - dr * 0.22, 0, dx, dy, dr);
     const isShadow = i % 2 === 0;
     if (isShadow) {
-      dimple.addColorStop(0, darkMode ? 'rgba(126, 162, 204, 0.34)' : 'rgba(114, 146, 188, 0.3)');
-      dimple.addColorStop(0.6, darkMode ? 'rgba(148, 180, 218, 0.14)' : 'rgba(138, 168, 206, 0.12)');
+      dimple.addColorStop(0, darkMode ? 'rgba(126, 162, 204, 0.34)' : 'rgba(128, 158, 198, 0.24)');
+      dimple.addColorStop(0.6, darkMode ? 'rgba(148, 180, 218, 0.14)' : 'rgba(148, 176, 214, 0.1)');
       dimple.addColorStop(1, 'rgba(130, 166, 206, 0)');
     } else {
       dimple.addColorStop(0, 'rgba(255, 255, 255, 0.82)');
@@ -394,7 +386,6 @@ export function createSnowballSprite(size: number, darkMode: boolean): HTMLCanva
     g.fill();
   }
 
-  // Soft asymmetric packed-snow highlight crest
   const crest = g.createRadialGradient(
     mid - r * 0.3,
     mid - r * 0.32,
@@ -411,7 +402,6 @@ export function createSnowballSprite(size: number, darkMode: boolean): HTMLCanva
   g.arc(mid - r * 0.26, mid - r * 0.28, r * 0.48, 0, Math.PI * 2);
   g.fill();
 
-  // Bright icy specular specks & frosty packed micro-grain
   for (let i = 0; i < 48; i += 1) {
     const a = rng() * Math.PI * 2;
     const dist = Math.sqrt(rng()) * r * 0.9;
@@ -421,13 +411,12 @@ export function createSnowballSprite(size: number, darkMode: boolean): HTMLCanva
     g.fillStyle =
       rng() < 0.62
         ? `rgba(255, 255, 255, ${(0.58 + rng() * 0.4).toFixed(2)})`
-        : `rgba(122, 156, 200, ${(0.18 + rng() * 0.22).toFixed(2)})`;
+        : `rgba(128, 160, 204, ${(0.14 + rng() * 0.16).toFixed(2)})`;
     g.beginPath();
     g.arc(gx, gy, gr, 0, Math.PI * 2);
     g.fill();
   }
 
-  // Lower-right subsurface bounce highlight
   const bounce = g.createRadialGradient(
     mid + r * 0.46,
     mid + r * 0.46,
@@ -436,22 +425,22 @@ export function createSnowballSprite(size: number, darkMode: boolean): HTMLCanva
     mid + r * 0.38,
     r * 0.55,
   );
-  bounce.addColorStop(0, darkMode ? 'rgba(218, 238, 255, 0.32)' : 'rgba(232, 244, 255, 0.38)');
+  bounce.addColorStop(0, darkMode ? 'rgba(218, 238, 255, 0.32)' : 'rgba(232, 244, 255, 0.36)');
   bounce.addColorStop(1, 'rgba(218, 238, 255, 0)');
   g.fillStyle = bounce;
   g.fillRect(0, 0, size, size);
 
   traceOutline(g, 1);
-  g.strokeStyle = darkMode ? 'rgba(244, 250, 255, 0.52)' : 'rgba(138, 168, 204, 0.52)';
-  g.lineWidth = size * 0.018;
+  g.strokeStyle = darkMode ? 'rgba(244, 250, 255, 0.46)' : 'rgba(148, 178, 214, 0.36)';
+  g.lineWidth = size * 0.016;
   g.stroke();
 
   g.restore();
 
   if (!darkMode) {
     traceOutline(g, 1);
-    g.strokeStyle = 'rgba(120, 148, 186, 0.38)';
-    g.lineWidth = size * 0.012;
+    g.strokeStyle = 'rgba(128, 158, 198, 0.24)';
+    g.lineWidth = size * 0.01;
     g.stroke();
   }
 
@@ -492,42 +481,67 @@ export function renderSnowDrift(
   const startX = ledge.x + ledge.insetLeft;
   const usableW = Math.max(24, ledge.width - ledge.insetLeft - ledge.insetRight);
   const endX = startX + usableW;
-  const baseSeatY = ledge.y + 1.8;
 
-  const strainRatio = Math.max(0, Math.min(1, (ledge.strain - 0.72) / 0.28));
+  const strainRatio = Math.max(0, Math.min(1, (ledge.strain - 0.78) / 0.22));
   const jitterX =
-    strainRatio > 0 ? Math.sin(elapsed * 42 + ledge.x * 0.1) * strainRatio * 0.9 : 0;
+    strainRatio > 0 ? Math.sin(elapsed * 42 + ledge.x * 0.1) * strainRatio * 0.85 : 0;
   const jitterY =
-    strainRatio > 0 ? Math.cos(elapsed * 37 + ledge.y * 0.1) * strainRatio * 0.45 : 0;
+    strainRatio > 0 ? Math.cos(elapsed * 37 + ledge.y * 0.1) * strainRatio * 0.4 : 0;
+
+  const drapeCapPx = Math.min(7.5, Math.max(4.5, ledge.maxDepth * 0.54));
+  const seedPhase = (ledge.id.length * 1.7 + (ledge.width % 13) * 0.41) % 6.28;
+  const getDrapeAt = (i: number): number => {
+    const h = heights[i];
+    if (h < 0.35) return 0;
+    const t = i / Math.max(1, len - 1);
+    const edgeFade = Math.sin(Math.min(1, Math.min(t, 1 - t) * 14) * (Math.PI / 2));
+    const scallop =
+      0.56 +
+      0.26 * Math.sin(i * 0.42 + seedPhase) +
+      0.18 * Math.cos(i * 0.91 - seedPhase * 0.7);
+    const depthFactor = Math.min(1, h / Math.max(3.5, ledge.maxDepth * 0.55));
+    return drapeCapPx * depthFactor * scallop * edgeFade;
+  };
 
   ctx.save();
   ctx.translate(jitterX, jitterY);
 
   ctx.beginPath();
-  ctx.moveTo(startX, baseSeatY);
+  ctx.moveTo(startX, ledge.y + 0.5);
   for (let i = 0; i < len - 1; i += 1) {
     const x0 = startX + (i / (len - 1)) * usableW;
-    const y0 = ledge.y - heights[i] + 0.8;
+    const y0 = ledge.y - heights[i] + 0.5;
     const x1 = startX + ((i + 1) / (len - 1)) * usableW;
-    const y1 = ledge.y - heights[i + 1] + 0.8;
+    const y1 = ledge.y - heights[i + 1] + 0.5;
     ctx.quadraticCurveTo(x0, y0, (x0 + x1) * 0.5, (y0 + y1) * 0.5);
   }
-  ctx.lineTo(endX, baseSeatY);
+  ctx.lineTo(endX, ledge.y + 0.5);
+
+  for (let i = len - 1; i > 0; i -= 1) {
+    const x0 = startX + (i / (len - 1)) * usableW;
+    const y0 = ledge.y + getDrapeAt(i);
+    const x1 = startX + ((i - 1) / (len - 1)) * usableW;
+    const y1 = ledge.y + getDrapeAt(i - 1);
+    ctx.quadraticCurveTo(x0, y0, (x0 + x1) * 0.5, (y0 + y1) * 0.5);
+  }
+  ctx.lineTo(startX, ledge.y + 0.5);
   ctx.closePath();
 
-  ctx.shadowColor = isDark ? 'rgba(182, 222, 255, 0.24)' : 'rgba(90, 122, 166, 0.34)';
+  ctx.shadowColor = isDark ? 'rgba(4, 10, 24, 0.52)' : 'rgba(62, 96, 146, 0.22)';
   ctx.shadowBlur = isDark ? 6 : 5;
-  ctx.shadowOffsetY = 1;
+  ctx.shadowOffsetY = isDark ? 2.5 : 2;
 
-  const rimGrad = ctx.createLinearGradient(0, ledge.y - ledge.maxDepth, 0, baseSeatY + 1);
+  const rimGrad = ctx.createLinearGradient(0, ledge.y - ledge.maxDepth, 0, ledge.y + drapeCapPx);
   if (isDark) {
     rimGrad.addColorStop(0, '#FFFFFF');
-    rimGrad.addColorStop(0.55, '#ECF4FF');
-    rimGrad.addColorStop(1, '#A9C5E6');
+    rimGrad.addColorStop(0.48, '#EEF5FF');
+    rimGrad.addColorStop(0.78, '#C8DCF2');
+    rimGrad.addColorStop(1, '#9CBAD9');
   } else {
     rimGrad.addColorStop(0, '#FFFFFF');
-    rimGrad.addColorStop(0.58, '#EBF3FC');
-    rimGrad.addColorStop(1, '#BCD2EA');
+    rimGrad.addColorStop(0.5, '#F5F9FF');
+    rimGrad.addColorStop(0.82, '#E0ECF9');
+    rimGrad.addColorStop(1, '#C9DDF2');
   }
   ctx.fillStyle = rimGrad;
   ctx.fill();
@@ -535,23 +549,17 @@ export function renderSnowDrift(
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
 
-  if (!isDark) {
-    ctx.strokeStyle = 'rgba(128, 158, 196, 0.42)';
-    ctx.lineWidth = 0.85;
-    ctx.stroke();
-  }
-
   ctx.beginPath();
   let penDown = false;
   for (let i = 1; i < len - 2; i += 1) {
-    if (heights[i] < 0.7) {
+    if (heights[i] < 0.75) {
       penDown = false;
       continue;
     }
     const x0 = startX + (i / (len - 1)) * usableW;
-    const y0 = ledge.y - heights[i] + 1.05;
+    const y0 = ledge.y - heights[i] + 1.15;
     const x1 = startX + ((i + 1) / (len - 1)) * usableW;
-    const y1 = ledge.y - heights[i + 1] + 1.05;
+    const y1 = ledge.y - heights[i + 1] + 1.15;
     if (!penDown) {
       ctx.moveTo(x0, y0);
       penDown = true;
@@ -559,13 +567,38 @@ export function renderSnowDrift(
       ctx.quadraticCurveTo(x0, y0, (x0 + x1) * 0.5, (y0 + y1) * 0.5);
     }
   }
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
-  ctx.lineWidth = 1.15;
+  ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.94)' : 'rgba(255, 255, 255, 0.98)';
+  ctx.lineWidth = 1.25;
   ctx.lineCap = 'round';
   ctx.stroke();
 
-  if (strainRatio > 0.25 || ledge.crackFlash > 0.08) {
-    const crackAlpha = Math.max(strainRatio * 0.65, ledge.crackFlash * 0.9);
+  if (isDark) {
+    ctx.beginPath();
+    penDown = false;
+    for (let i = 2; i < len - 2; i += 1) {
+      const d = getDrapeAt(i);
+      if (d < 1.1) {
+        penDown = false;
+        continue;
+      }
+      const x0 = startX + (i / (len - 1)) * usableW;
+      const y0 = ledge.y + d - 0.5;
+      const x1 = startX + ((i + 1) / (len - 1)) * usableW;
+      const y1 = ledge.y + getDrapeAt(i + 1) - 0.5;
+      if (!penDown) {
+        ctx.moveTo(x0, y0);
+        penDown = true;
+      } else {
+        ctx.quadraticCurveTo(x0, y0, (x0 + x1) * 0.5, (y0 + y1) * 0.5);
+      }
+    }
+    ctx.strokeStyle = 'rgba(130, 166, 210, 0.34)';
+    ctx.lineWidth = 0.85;
+    ctx.stroke();
+  }
+
+  if (strainRatio > 0.45 || ledge.crackFlash > 0.08) {
+    const crackAlpha = Math.max((strainRatio - 0.3) * 0.72, ledge.crackFlash * 0.88);
     let peakIdx = Math.floor(len * 0.5);
     let peakVal = 0;
     for (let i = 2; i < len - 2; i += 1) {
@@ -578,12 +611,12 @@ export function renderSnowDrift(
     const topY = ledge.y - peakVal + 1;
     ctx.strokeStyle = isDark
       ? `rgba(115, 165, 224, ${crackAlpha.toFixed(3)})`
-      : `rgba(88, 128, 178, ${crackAlpha.toFixed(3)})`;
-    ctx.lineWidth = 1.1;
+      : `rgba(98, 134, 182, ${crackAlpha.toFixed(3)})`;
+    ctx.lineWidth = 1.05;
     ctx.beginPath();
     ctx.moveTo(cx, topY);
     ctx.lineTo(cx - 2.4, topY + peakVal * 0.42);
-    ctx.lineTo(cx + 1.6, topY + peakVal * 0.78);
+    ctx.lineTo(cx + 1.6, topY + peakVal * 0.82);
     ctx.stroke();
   }
 
@@ -599,6 +632,7 @@ export function renderSnowballOverlay(
   width: number,
   height: number,
   drawLedges = true,
+  offsetY = 0,
 ): void {
   ctx.clearRect(0, 0, width, height);
   if (
@@ -611,16 +645,24 @@ export function renderSnowballOverlay(
   }
 
   const {snowball, powder, glint} = sprites;
+  const minVisY = offsetY - 80;
+  const maxVisY = offsetY + height + 80;
+
+  ctx.save();
+  if (offsetY !== 0) {
+    ctx.translate(0, -offsetY);
+  }
 
   if (drawLedges && physics.ledges.size > 0) {
     for (const ledge of physics.ledges.values()) {
+      if (ledge.y < minVisY || ledge.y > maxVisY) continue;
       renderSnowDrift(ctx, ledge, isDark, elapsed);
     }
   }
 
   for (let i = 0; i < physics.chunks.length; i += 1) {
     const c = physics.chunks[i];
-    if (c.opacity <= 0.03) continue;
+    if (c.opacity <= 0.03 || c.y < minVisY || c.y > maxVisY) continue;
     ctx.save();
     ctx.globalAlpha = c.opacity;
     ctx.translate(c.x, c.y);
@@ -647,13 +689,13 @@ export function renderSnowballOverlay(
       c.radius * 1.15,
     );
     grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.68, isDark ? '#dfeeff' : '#eef5fc');
-    grad.addColorStop(1, isDark ? '#8fb2d8' : '#b4cbe4');
+    grad.addColorStop(0.68, isDark ? '#dfeeff' : '#f2f7fd');
+    grad.addColorStop(1, isDark ? '#8fb2d8' : '#bcd1e8');
     ctx.fillStyle = grad;
     ctx.fill();
     if (!isDark) {
-      ctx.strokeStyle = 'rgba(116, 146, 184, 0.35)';
-      ctx.lineWidth = 0.8;
+      ctx.strokeStyle = 'rgba(128, 158, 198, 0.24)';
+      ctx.lineWidth = 0.7;
       ctx.stroke();
     }
     ctx.restore();
@@ -661,6 +703,7 @@ export function renderSnowballOverlay(
 
   for (let i = 0; i < physics.balls.length; i += 1) {
     const b = physics.balls[i];
+    if (b.y < minVisY || b.y > maxVisY) continue;
     const drawDiameter = b.radius / 0.41;
     const half = drawDiameter * 0.5;
 
@@ -668,26 +711,26 @@ export function renderSnowballOverlay(
     ctx.globalAlpha = b.opacity;
 
     if (b.mode !== 'airborne') {
-      const shadowOffsetY = b.radius * 0.26;
-      const shadowR = b.radius * 1.1;
+      const shadowOffsetY = b.radius * 0.34;
+      const shadowR = b.radius * 1.06;
       const shadow = ctx.createRadialGradient(
-        b.x + b.radius * 0.06,
+        b.x + b.radius * 0.04,
         b.y + shadowOffsetY,
-        b.radius * 0.1,
-        b.x + b.radius * 0.06,
+        b.radius * 0.08,
+        b.x + b.radius * 0.04,
         b.y + shadowOffsetY,
         shadowR,
       );
-      shadow.addColorStop(0, isDark ? 'rgba(2, 6, 18, 0.5)' : 'rgba(30, 58, 96, 0.26)');
-      shadow.addColorStop(0.65, isDark ? 'rgba(2, 6, 18, 0.18)' : 'rgba(30, 58, 96, 0.08)');
+      shadow.addColorStop(0, isDark ? 'rgba(2, 6, 18, 0.52)' : 'rgba(42, 74, 118, 0.24)');
+      shadow.addColorStop(0.65, isDark ? 'rgba(2, 6, 18, 0.16)' : 'rgba(42, 74, 118, 0.07)');
       shadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = shadow;
       ctx.beginPath();
       ctx.ellipse(
-        b.x + b.radius * 0.06,
+        b.x + b.radius * 0.04,
         b.y + shadowOffsetY,
-        shadowR * 1.05,
-        shadowR * 0.54,
+        shadowR * 1.02,
+        shadowR * 0.46,
         0,
         0,
         Math.PI * 2,
@@ -703,16 +746,16 @@ export function renderSnowballOverlay(
     ctx.drawImage(snowball, -half, -half, drawDiameter, drawDiameter);
     ctx.restore();
 
-    if (b.edgeHoverStrength > 0.05) {
+    if (b.edgeHoverStrength > 0.08) {
       ctx.save();
       ctx.translate(b.x, b.y);
       ctx.strokeStyle = isDark
-        ? `rgba(196, 232, 255, ${(0.72 * b.edgeHoverStrength).toFixed(3)})`
-        : `rgba(96, 148, 214, ${(0.68 * b.edgeHoverStrength).toFixed(3)})`;
-      ctx.lineWidth = 2.4;
+        ? `rgba(196, 232, 255, ${(0.56 * b.edgeHoverStrength).toFixed(3)})`
+        : `rgba(96, 144, 206, ${(0.52 * b.edgeHoverStrength).toFixed(3)})`;
+      ctx.lineWidth = 2;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(0, 0, b.radius + 3.5, b.edgeHoverAngle - 0.58, b.edgeHoverAngle + 0.58);
+      ctx.arc(0, 0, b.radius + 3, b.edgeHoverAngle - 0.52, b.edgeHoverAngle + 0.52);
       ctx.stroke();
       ctx.restore();
     }
@@ -722,6 +765,7 @@ export function renderSnowballOverlay(
 
   for (let i = 0; i < physics.puffs.length; i += 1) {
     const p = physics.puffs[i];
+    if (p.y < minVisY || p.y > maxVisY) continue;
     const t = p.life / p.maxLife;
     const alpha = (1 - t) * (1 - t) * p.alpha;
     if (alpha <= 0.02) continue;
@@ -736,4 +780,5 @@ export function renderSnowballOverlay(
     }
   }
   ctx.globalAlpha = 1;
+  ctx.restore();
 }

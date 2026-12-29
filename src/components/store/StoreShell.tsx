@@ -44,7 +44,7 @@ export function StoreShell({
       id="maple-store-shell"
       className="relative isolate flex min-h-screen flex-col overflow-x-clip bg-gradient-to-b from-[#FFF3EC] via-[#FFF8F4] to-[#FFE6D8]/60 text-slate-900 transition-colors duration-200 dark:bg-gradient-to-b dark:from-[#0D0D0F] dark:via-[#111114] dark:to-[#0D0D0F] dark:text-[#F5F3F1]"
     >
-      <DashboardSnowLayer />
+      <DashboardSnowLayer interactiveSnowballs />
       <ScrollProgressBar />
       <StoreHeader
         activePage={activePage}
