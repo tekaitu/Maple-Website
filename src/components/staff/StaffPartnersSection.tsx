@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {EquippedBadgeEmblem} from '../MaplePlusBadge';
 import {mapleApiRequest} from '../../context/PlatformContext';
+import {StaffServerBannersPanel} from './StaffServerBannersPanel';
 import type {
   MapleUserRole,
   PartnerBadgePolicy,
@@ -1247,6 +1248,8 @@ export function StaffPartnersSection({actorRole, onFeedback}: StaffPartnersSecti
           )}
         </div>
       </div>
+
+      <StaffServerBannersPanel actorRole={actorRole} partners={servers} onFeedback={onFeedback} />
 
       {/* One-Time Plaintext Secret Reveal Modal */}
       {revealedSecret && (

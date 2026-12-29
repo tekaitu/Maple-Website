@@ -24,6 +24,7 @@ import {registerOAuthRoutes} from './routes/oauthRoutes.ts';
 import type {OAuthProviderOverrides} from './routes/oauthRoutes.ts';
 import {registerOgRoutes} from './routes/ogRoutes.ts';
 import {registerPartnerRoutes} from './routes/partnerRoutes.ts';
+import {registerServerBannerRoutes} from './routes/serverBannerRoutes.ts';
 import {registerPartnershipsRoutes} from './routes/partnershipsRoutes.ts';
 import {registerRolesRoutes} from './routes/rolesRoutes.ts';
 import {registerSocialLinksRoutes} from './routes/socialLinksRoutes.ts';
@@ -201,6 +202,7 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     if (req.path === '/api/v1/staff/badges/catalog') return true;
     if (req.path === '/api/v1/staff/shards-packages') return true;
     if (/^\/api\/v1\/staff\/shards-packages\/[^/]+$/.test(req.path)) return true;
+    if (/^\/api\/v1\/staff\/server-banners(\/[^/]+)?$/.test(req.path)) return true;
     if (/^\/api\/v1\/staff\/homepage-config\/assets\/(hero|showcase|launcher)$/.test(req.path)) return true;
     if (
       req.path === '/api/v1/partnerships/invite/upload' ||
@@ -390,6 +392,7 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     db,
     csrfMiddleware,
   });
+  registerServerBannerRoutes(app, {db, csrfMiddleware});
   registerSocialRoutes(app, {
     config,
     db,
