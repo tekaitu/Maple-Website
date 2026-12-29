@@ -319,7 +319,7 @@ export async function getPartnerServerById(
   return row ? mapPartnerServerRow(row) : null;
 }
 
-async function insertPartnerAdminAuditLog(
+export async function insertPartnerAdminAuditLog(
   exec: SqlExecutor,
   params: {
     actorUserId: string | null;

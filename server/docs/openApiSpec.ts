@@ -1240,12 +1240,22 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
       '/api/v1/client/servers/partners': {
         get: {
           tags: ['Client Launcher & Mod'],
-          summary: 'List published Maple partner servers with optional Launcher/Mod Bearer authentication and ETag support',
+          summary: 'List published Maple partner servers, and the banners of other servers, with optional Launcher/Mod Bearer authentication and ETag support',
           security: [{}, {BearerAuth: []}],
           responses: {
-            '200': {description: 'Partner servers catalog with optional authenticated campaign progress'},
+            '200': {
+              description:
+                'servers: published partners, with bannerUrl when they have a banner. banners: {address, bannerUrl} of servers that have a banner but are not partners. playerProgress when authenticated.',
+            },
             '304': {description: 'Not Modified'},
           },
+        },
+      },
+      '/api/v1/client/dashboard': {
+        get: {
+          tags: ['Client Launcher & Mod'],
+          summary: 'Partners, news (active announcements) and store button for the dashboard in the game',
+          responses: {'200': {description: 'Dashboard document, schema 1'}},
         },
       },
       '/api/v1/client/partners/progress': {

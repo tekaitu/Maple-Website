@@ -1942,6 +1942,29 @@ MIGRATION_REGISTRY.push(
       );
     },
   },
+  {
+    version: '0048',
+    name: 'server_banners',
+    transactional: true,
+    async run(exec) {
+      await exec.execute(
+        `CREATE TABLE IF NOT EXISTS server_banners (
+          id TEXT PRIMARY KEY,
+          address TEXT NOT NULL UNIQUE,
+          label TEXT NOT NULL DEFAULT '',
+          mime_type TEXT NOT NULL,
+          data_base64 TEXT NOT NULL,
+          content_hash TEXT NOT NULL,
+          width INTEGER NOT NULL,
+          height INTEGER NOT NULL,
+          size_bytes INTEGER NOT NULL,
+          updated_by_handle TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )`,
+      );
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [

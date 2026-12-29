@@ -3,6 +3,7 @@ import type {Express, NextFunction, Request, Response} from 'express';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
 import {isStaffRole, resolveSession} from '../services/accountRepo.ts';
+import {getGameDashboard} from '../services/gameDashboard.ts';
 import {resolveLauncherAccessToken} from '../services/launcherRepo.ts';
 import {
   archivePartnerServer,
@@ -29,6 +30,7 @@ import {
   type PartnerCampaignMode,
   type PartnerServerStatus,
 } from '../services/partnersRepo.ts';
+import {assignServerBanners, loadServerBannerUrls} from '../services/serverBannersRepo.ts';
 import {SESSION_COOKIE_NAME} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
 import {createRequireSessionMiddleware, type AuthedRequest} from './authRoutes.ts';
@@ -172,8 +174,11 @@ export function registerPartnerRoutes(
     requireLauncherAuth,
     async (_req: LauncherAuthedRequest, res: Response) => {
       try {
-        const overview = await getPlayerPartnerOverview(db, null);
-        res.json({servers: overview.servers});
+        const [overview, bannerUrls] = await Promise.all([
+          getPlayerPartnerOverview(db, null),
+          loadServerBannerUrls(db, config.appUrl),
+        ]);
+        res.json(assignServerBanners(overview.servers, bannerUrls));
       } catch (error) {
         console.error('[Maple Partners] Client partner catalog error:', error);
         res.status(500).json({error: 'Unable to load partner servers.'});
@@ -187,9 +192,13 @@ export function registerPartnerRoutes(
     async (req: Request, res: Response) => {
       try {
         const auth = await resolveLauncherAccessToken(db, req.header('Authorization'));
-        const overview = await getPlayerPartnerOverview(db, auth?.minecraftUuid ?? null);
+        const [overview, bannerUrls] = await Promise.all([
+          getPlayerPartnerOverview(db, auth?.minecraftUuid ?? null),
+          loadServerBannerUrls(db, config.appUrl),
+        ]);
+        const {servers, banners} = assignServerBanners(overview.servers, bannerUrls);
         if (!auth) {
-          const payload = {authenticated: false, servers: overview.servers};
+          const payload = {authenticated: false, servers, banners};
           const json = JSON.stringify(payload);
           const etag = `"${crypto.createHash('sha256').update(json).digest('hex').slice(0, 24)}"`;
           res.setHeader('Cache-Control', 'public, max-age=60');
@@ -207,7 +216,8 @@ export function registerPartnerRoutes(
         res.json({
           authenticated: true,
           minecraftUuid: auth.minecraftUuid,
-          servers: overview.servers,
+          servers,
+          banners,
           playerProgress: overview.campaignProgress,
         });
       } catch (error) {
@@ -216,6 +226,18 @@ export function registerPartnerRoutes(
       }
     },
   );
+
+  // Partners, news and the store button for the dashboard in the game.
+  app.get('/api/v1/client/dashboard', clientReadRateLimit, async (_req: Request, res: Response) => {
+    try {
+      const dashboard = await getGameDashboard(db, config);
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      res.json(dashboard);
+    } catch (error) {
+      console.error('[Maple Dashboard] Game dashboard error:', error);
+      res.status(500).json({error: 'Unable to load the dashboard.'});
+    }
+  });
 
   app.get(
     '/api/v1/client/partners/progress',
