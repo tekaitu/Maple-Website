@@ -45,6 +45,8 @@ import {
   addPunishmentEvidence,
   createPunishment,
   deletePunishmentReason,
+  enrichPunishmentsWithAppealEligibility,
+  getAccountPunishmentAppealContext,
   getPunishmentDetail,
   getPunishmentEvidenceBinary,
   listPunishmentReasons,
@@ -64,6 +66,15 @@ import {
   type EvidenceInput,
 } from '../services/punishmentsRepo.ts';
 import {dispatchPunishmentNotifications} from '../services/punishmentNotifications.ts';
+import {
+  claimMemberReportForPunishment,
+  finalizeMemberReportPunishmentLink,
+  releaseMemberReportPunishmentClaim,
+  resolveEffectiveGuildId,
+  resolveModerationActorContext,
+  type ClaimedReportHandle,
+} from '../services/moderationRepo.ts';
+import {formatReportEvidenceSummary} from '../../shared/discordReports.ts';
 import {
   clearPlayerShardsByStaff,
   createPaymentRecordByStaff,
@@ -1330,6 +1341,8 @@ export function registerStaffAndSupportRoutes(
           reasonText?: unknown;
           durationMinutes?: unknown;
           evidences?: unknown;
+          sourceReportId?: unknown;
+          sourceType?: unknown;
         };
 
         const platform = normalizePunishmentPlatform(body.platform);
@@ -1347,61 +1360,160 @@ export function registerStaffAndSupportRoutes(
           return;
         }
 
-        const reasons = Array.isArray(body.reasons)
-          ? body.reasons.filter((r): r is string => typeof r === 'string')
-          : [];
-        const reasonText = typeof body.reasonText === 'string' ? body.reasonText : '';
+        const sourceReportId =
+          typeof body.sourceReportId === 'string' && body.sourceReportId.trim()
+            ? body.sourceReportId.trim()
+            : null;
+        let reportClaim: ClaimedReportHandle | null = null;
+        let modActorHandle = req.mapleSession!.account.handle;
 
-        const result = await createPunishment(
-          db,
-          {
-            userId: req.mapleSession!.userId,
-            handle: req.mapleSession!.account.handle,
-            role: req.mapleSession!.account.role,
-          },
-          {
-            targetIdentifier:
-              typeof body.targetIdentifier === 'string' ? body.targetIdentifier : undefined,
-            targetUserId: typeof body.targetUserId === 'string' ? body.targetUserId : null,
-            targetEmail: typeof body.targetEmail === 'string' ? body.targetEmail : null,
-            targetDiscordId: typeof body.targetDiscordId === 'string' ? body.targetDiscordId : null,
-            targetDiscordUsername:
-              typeof body.targetDiscordUsername === 'string' ? body.targetDiscordUsername : null,
-            targetMinecraftUuid:
-              typeof body.targetMinecraftUuid === 'string' ? body.targetMinecraftUuid : null,
-            targetMinecraftUsername:
-              typeof body.targetMinecraftUsername === 'string' ? body.targetMinecraftUsername : null,
-            targetIp: typeof body.targetIp === 'string' ? body.targetIp : null,
-            punishmentType: null,
-            platform,
-            reasonId,
-            useEscalation: true,
-            enforceEscalationOnly: true,
-            reasons,
-            reasonText,
-            durationMinutes: null,
-            evidences: parseEvidenceList(body.evidences),
-          },
-        );
-        if (!result.ok) {
-          res.status(result.status).json({error: result.error});
-          return;
+        if (sourceReportId) {
+          const modActor = await resolveModerationActorContext(db, config, req.mapleSession!.account);
+          if (!modActor || (!modActor.isOwner && !modActor.permissions.has('mod.manage_reports'))) {
+            res.status(403).json({
+              error: 'You do not have permission to issue punishments from Discord reports.',
+              code: 'PERMISSION_DENIED',
+            });
+            return;
+          }
+          modActorHandle = modActor.handle;
+          const guildId = resolveEffectiveGuildId(config);
+          const claimResult = await claimMemberReportForPunishment(db, guildId, sourceReportId);
+          if (!claimResult.ok) {
+            res.status(claimResult.status).json({error: claimResult.error, code: claimResult.code});
+            return;
+          }
+          reportClaim = claimResult.claim;
         }
-        const notificationStatus = await dispatchPunishmentNotifications(
-          db,
-          config,
-          result.punishment,
-          {discordFetch},
-        );
-        res.status(201).json({
-          punishment: {
-            ...result.punishment,
-            notifyDiscordStatus: notificationStatus.discordStatus,
-            notifyEmailStatus: notificationStatus.emailStatus,
-          },
-          linkedPunishments: result.linkedPunishments,
-          notificationStatus,
-        });
+
+        let punishmentFinalized = false;
+        try {
+          const reasons = Array.isArray(body.reasons)
+            ? body.reasons.filter((r): r is string => typeof r === 'string')
+            : [];
+          const reasonText = typeof body.reasonText === 'string' ? body.reasonText : '';
+          const parsedEvidences = parseEvidenceList(body.evidences);
+          const combinedEvidences: EvidenceInput[] = [...parsedEvidences];
+
+          if (reportClaim) {
+            const rep = reportClaim.evidenceRecord.report;
+            // Always preserve authoritative report context & original screenshot from the DB
+            combinedEvidences.unshift({
+              evidenceType: 'text',
+              title: `Discord Report ${rep.id} Transcript`,
+              note: formatReportEvidenceSummary({
+                id: rep.id,
+                source: rep.source,
+                targetDiscordId: rep.targetDiscordId,
+                targetUsername: rep.targetUsername,
+                linkedMinecraftUsername: rep.linkedMinecraftUsername,
+                linkedMinecraftUuid: rep.linkedMinecraftUuid,
+                channelName: rep.channelName,
+                channelId: rep.channelId,
+                messageId: rep.messageId,
+                messageTimestampIso: rep.messageTimestampIso,
+                messageContent: rep.messageContent,
+                evidenceText: rep.evidenceText,
+                reason: rep.reason,
+              }),
+            });
+            if (reportClaim.evidenceRecord.imageBase64 && reportClaim.evidenceRecord.imageMime) {
+              combinedEvidences.unshift({
+                evidenceType: 'image',
+                title: `Discord Report Screenshot (${rep.id})`,
+                originalName: reportClaim.evidenceRecord.imageName ?? `${rep.id}.png`,
+                mimeType: reportClaim.evidenceRecord.imageMime,
+                contentBase64: reportClaim.evidenceRecord.imageBase64,
+                note: `Preserved from Discord report ${rep.id}`,
+              });
+            } else if (reportClaim.evidenceRecord.imageUrl) {
+              combinedEvidences.unshift({
+                evidenceType: 'link',
+                title: `Discord Report Screenshot (${rep.id})`,
+                url: reportClaim.evidenceRecord.imageUrl,
+                note: `External screenshot URL preserved from Discord report ${rep.id}`,
+              });
+            }
+          }
+
+          const result = await createPunishment(
+            db,
+            {
+              userId: req.mapleSession!.userId,
+              handle: req.mapleSession!.account.handle,
+              role: req.mapleSession!.account.role,
+            },
+            {
+              targetIdentifier:
+                typeof body.targetIdentifier === 'string' ? body.targetIdentifier : undefined,
+              targetUserId: typeof body.targetUserId === 'string' ? body.targetUserId : null,
+              targetEmail: typeof body.targetEmail === 'string' ? body.targetEmail : null,
+              targetDiscordId:
+                typeof body.targetDiscordId === 'string' && body.targetDiscordId.trim()
+                  ? body.targetDiscordId
+                  : reportClaim?.evidenceRecord.report.targetDiscordId ?? null,
+              targetDiscordUsername:
+                typeof body.targetDiscordUsername === 'string' && body.targetDiscordUsername.trim()
+                  ? body.targetDiscordUsername
+                  : reportClaim?.evidenceRecord.report.targetUsername ?? null,
+              targetMinecraftUuid:
+                typeof body.targetMinecraftUuid === 'string' ? body.targetMinecraftUuid : null,
+              targetMinecraftUsername:
+                typeof body.targetMinecraftUsername === 'string' ? body.targetMinecraftUsername : null,
+              targetIp: typeof body.targetIp === 'string' ? body.targetIp : null,
+              punishmentType: null,
+              platform,
+              reasonId,
+              useEscalation: true,
+              enforceEscalationOnly: true,
+              reasons,
+              reasonText,
+              durationMinutes: null,
+              evidences: combinedEvidences.slice(0, 10),
+              sourceType: reportClaim ? 'discord_report' : null,
+              sourceReportId: reportClaim ? reportClaim.reportId : null,
+            },
+          );
+          if (!result.ok) {
+            res.status(result.status).json({error: result.error});
+            return;
+          }
+
+          let linkedReport = null;
+          if (reportClaim) {
+            linkedReport = await finalizeMemberReportPunishmentLink(db, reportClaim, {
+              punishmentId: result.punishment.id,
+              punishmentCode: result.punishment.punishmentCode,
+              actorUserId: req.mapleSession!.userId,
+              actorHandle: modActorHandle,
+              resolutionNote: `Resolved with punishment ${result.punishment.punishmentCode}`,
+            });
+            punishmentFinalized = true;
+          }
+
+          const notificationStatus = await dispatchPunishmentNotifications(
+            db,
+            config,
+            result.punishment,
+            {discordFetch},
+          );
+          res.status(201).json({
+            punishment: {
+              ...result.punishment,
+              notifyDiscordStatus: notificationStatus.discordStatus,
+              notifyEmailStatus: notificationStatus.emailStatus,
+            },
+            linkedPunishments: result.linkedPunishments,
+            linkedReport,
+            notificationStatus,
+          });
+        } finally {
+          if (reportClaim && !punishmentFinalized) {
+            await releaseMemberReportPunishmentClaim(db, reportClaim).catch((releaseErr) => {
+              console.error('Failed to release report punishment claim:', releaseErr);
+            });
+          }
+        }
       } catch (error) {
         console.error('Staff create punishment error:', error);
         res.status(500).json({error: 'Unable to issue punishment.'});
@@ -1537,13 +1649,49 @@ export function registerStaffAndSupportRoutes(
   // Authenticated player punishments view (accessible even if website-blocked)
   app.get('/api/v1/account/punishments', requireSupportViewSession, async (req: AuthedRequest, res: Response) => {
     try {
-      const punishments = await listPunishmentsForAccount(db, req.mapleSession!.account);
+      const rawPunishments = await listPunishmentsForAccount(db, req.mapleSession!.account);
+      const punishments = await enrichPunishmentsWithAppealEligibility(db, rawPunishments);
       res.json({punishments});
     } catch (error) {
       console.error('Account punishments error:', error);
       res.status(500).json({error: 'Unable to load account punishment history.'});
     }
   });
+
+  // Pre-fill & eligibility lookup for appealing a specific punishment owned by the authenticated user
+  app.get(
+    '/api/v1/account/punishments/:punishmentRef/appeal-context',
+    requireSupportViewSession,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const result = await getAccountPunishmentAppealContext(
+          db,
+          req.mapleSession!.account,
+          paramStr(req.params.punishmentRef),
+        );
+        if (!result.ok) {
+          res.status(result.status).json({
+            error: result.error,
+            code: result.code,
+            existingTicketId: result.existingTicketId ?? null,
+            existingTicketCode: result.existingTicketCode ?? null,
+          });
+          return;
+        }
+        res.json({
+          punishment: result.punishment,
+          recommendedCategorySlug: result.recommendedCategorySlug,
+          recommendedSubcategoryId: result.recommendedSubcategoryId,
+          recommendedSubcategorySlug: result.recommendedSubcategorySlug,
+          suggestedSubject: result.suggestedSubject,
+          eligibility: result.eligibility,
+        });
+      } catch (error) {
+        console.error('Account punishment appeal context error:', error);
+        res.status(500).json({error: 'Unable to load punishment appeal details.'});
+      }
+    },
+  );
 
   // External Maple Client punishment sync endpoints (Bearer bot/client secret)
   app.get('/api/v1/client/punishments', async (req: Request, res: Response) => {

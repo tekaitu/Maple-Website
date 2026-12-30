@@ -20,6 +20,16 @@ import {
 } from './supportMailer.ts';
 import {resolveSupportAgentDisplayName} from '../../shared/supportAgentName.ts';
 import {sortKbArticlesByViews} from '../../shared/supportKbVisuals.ts';
+import {
+  evaluatePunishmentAppealEligibility,
+  isSupportBlacklistPunishment,
+  type PunishmentAppealSnapshot,
+} from '../../shared/punishmentAppeals.ts';
+import {
+  listOpenAppealsByPunishmentIds,
+  listPunishmentsForAccount,
+  toPunishmentAppealSnapshot,
+} from './punishmentsRepo.ts';
 
 export type TicketWorkflowStatus = 'new' | 'open' | 'pending' | 'on_hold' | 'solved' | 'closed';
 export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent';
@@ -1087,6 +1097,9 @@ interface TicketRow extends Record<string, unknown> {
   customer_minecraft_username: string | null;
   customer_maple_handle: string | null;
   dynamic_fields_json: string | null;
+  appeal_punishment_id: string | null;
+  appeal_punishment_code: string | null;
+  appeal_snapshot_json: string | null;
   tags_json: string | null;
   escalated: number | boolean;
   escalated_at: string | null;
@@ -1210,12 +1223,78 @@ export async function createFullSupportTicket(
     priority?: TicketPriority;
     dynamicFields?: Record<string, unknown>;
     attachmentIds?: string[];
+    appealPunishmentId?: string | null;
+    appealPunishmentCode?: string | null;
   },
   mailerHooks?: SupportMailerDispatchHooks,
-): Promise<{ok: true; ticket: Awaited<ReturnType<typeof getTicketDetailForViewer>>} | {ok: false; status: number; error: string}> {
+): Promise<
+  | {ok: true; ticket: Awaited<ReturnType<typeof getTicketDetailForViewer>>}
+  | {
+      ok: false;
+      status: number;
+      error: string;
+      code?: string;
+      existingTicketId?: string | null;
+      existingTicketCode?: string | null;
+    }
+> {
   const account = await getAccountViewByUserId(db, input.userId);
   if (!account) {
     return {ok: false, status: 401, error: 'Authenticated Maple Account not found.'};
+  }
+
+  // Independently verify linked punishment appeal (never trust client-submitted punishment details)
+  const rawAppealRef =
+    (typeof input.appealPunishmentId === 'string' && input.appealPunishmentId.trim()) ||
+    (typeof input.appealPunishmentCode === 'string' && input.appealPunishmentCode.trim()) ||
+    '';
+  let verifiedAppealSnapshot: PunishmentAppealSnapshot | null = null;
+  if (rawAppealRef) {
+    const ownedPunishments = await listPunishmentsForAccount(db, account);
+    const lowerRef = rawAppealRef.toLowerCase();
+    const matchedPunishment = ownedPunishments.find(
+      (p) => p.id === rawAppealRef || p.punishmentCode.toLowerCase() === lowerRef,
+    );
+    if (!matchedPunishment) {
+      return {
+        ok: false,
+        status: 404,
+        code: 'PUNISHMENT_NOT_FOUND',
+        error: 'The punishment you are trying to appeal was not found on your account.',
+      };
+    }
+    if (isSupportBlacklistPunishment(matchedPunishment)) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'SUPPORT_BLACKLIST_NOT_APPEALABLE',
+        error: 'Support Blacklist punishments cannot be appealed through the Support Center.',
+      };
+    }
+    const openMap = await listOpenAppealsByPunishmentIds(db, [matchedPunishment.id]);
+    const eligibility = evaluatePunishmentAppealEligibility(
+      matchedPunishment,
+      openMap.get(matchedPunishment.id) ?? null,
+    );
+    if (!eligibility.eligible) {
+      if (eligibility.code === 'DUPLICATE_APPEAL') {
+        return {
+          ok: false,
+          status: 409,
+          code: 'DUPLICATE_APPEAL',
+          error: eligibility.reason ?? 'An open appeal already exists for this punishment.',
+          existingTicketId: eligibility.existingTicketId,
+          existingTicketCode: eligibility.existingTicketCode,
+        };
+      }
+      return {
+        ok: false,
+        status: 400,
+        code: 'PUNISHMENT_NOT_ELIGIBLE',
+        error: eligibility.reason ?? 'This punishment is not eligible for appeal.',
+      };
+    }
+    verifiedAppealSnapshot = toPunishmentAppealSnapshot(matchedPunishment);
   }
 
   const catRow = await db.queryOne<{
@@ -1446,28 +1525,42 @@ export async function createFullSupportTicket(
   const ticketId = `TKT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   let ticketCode = ticketId;
 
+  let duplicateConflict: {id: string; ticketCode: string} | null = null;
   await db.transaction(async (tx) => {
+    if (verifiedAppealSnapshot) {
+      const openInsideTx = await listOpenAppealsByPunishmentIds(tx, [verifiedAppealSnapshot.id]);
+      const existing = openInsideTx.get(verifiedAppealSnapshot.id) ?? null;
+      if (existing) {
+        duplicateConflict = existing;
+        return;
+      }
+    }
+
     const allocated = await generateNextTicketNumber(tx);
     ticketCode = allocated.ticketCode;
 
     const verifiedMcUuid =
       account.linkedMinecraft?.ownershipVerifiedViaMicrosoft ? account.linkedMinecraft.minecraftUuid : null;
+    const customerMinecraftUsername =
+      account.linkedMinecraft?.currentUsername ?? verifiedAppealSnapshot?.targetMinecraftUsername ?? null;
 
     await tx.execute(
       `INSERT INTO support_tickets (
         id, ticket_code, ticket_number, user_id, sender_name, sender_email, category, category_slug,
         subcategory_id, subcategory_name, subject, message, status, workflow_status,
         priority, email_delivered, assigned_staff_id, assigned_team_id, assigned_agent_id,
-        customer_minecraft_username, customer_minecraft_uuid, customer_maple_handle, dynamic_fields_json, tags_json,
+        customer_minecraft_username, customer_minecraft_uuid, customer_maple_handle, dynamic_fields_json,
+        appeal_punishment_id, appeal_punishment_code, appeal_snapshot_json, tags_json,
         escalated, inactivity_stage, csat_cancelled, last_customer_reply_at, last_public_activity_at,
         created_at, updated_at
       ) VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8,
         $9, $10, $11, $12, 'open', 'new',
         $13, 0, NULL, $14, NULL,
-        $15, $16, $17, $18, '[]',
-        0, 0, 0, $19, $20,
-        $21, $22
+        $15, $16, $17, $18,
+        $19, $20, $21, '[]',
+        0, 0, 0, $22, $23,
+        $24, $25
       )`,
       [
         ticketId,
@@ -1484,10 +1577,13 @@ export async function createFullSupportTicket(
         input.description.trim().slice(0, 8000),
         priority,
         assignedTeamId,
-        account.linkedMinecraft?.currentUsername ?? null,
+        customerMinecraftUsername,
         verifiedMcUuid,
         account.handle,
         JSON.stringify(dynamicFields),
+        verifiedAppealSnapshot?.id ?? null,
+        verifiedAppealSnapshot?.punishmentCode ?? null,
+        verifiedAppealSnapshot ? JSON.stringify(verifiedAppealSnapshot) : null,
         nowIso,
         nowIso,
         nowIso,
@@ -1521,17 +1617,36 @@ export async function createFullSupportTicket(
       );
     }
 
+    const appealSuffix = verifiedAppealSnapshot
+      ? ` for punishment ${verifiedAppealSnapshot.punishmentCode}`
+      : '';
     await appendTicketActivity(tx, {
       ticketId,
       actorUserId: account.id,
       actorName: stripLeadingAt(account.handle),
       activityType: 'ticket_created',
       visibility: 'public',
-      summary: `Ticket ${ticketCode} created under ${categoryName}${subRow ? ` · ${subRow.name}` : ''}`,
-      metadata: {priority, assignedTeamId},
+      summary: `Ticket ${ticketCode} created under ${categoryName}${subRow ? ` · ${subRow.name}` : ''}${appealSuffix}`,
+      metadata: {
+        priority,
+        assignedTeamId,
+        ...(verifiedAppealSnapshot ? {appealPunishmentCode: verifiedAppealSnapshot.punishmentCode} : {}),
+      },
       createdAtIso: nowIso,
     });
   });
+
+  if (duplicateConflict) {
+    const conflict: {id: string; ticketCode: string} = duplicateConflict;
+    return {
+      ok: false,
+      status: 409,
+      code: 'DUPLICATE_APPEAL',
+      error: `An appeal (${conflict.ticketCode}) is already open for this punishment.`,
+      existingTicketId: conflict.id,
+      existingTicketCode: conflict.ticketCode,
+    };
+  }
 
   // Send New Ticket Confirmation email (non-blocking if SMTP unconfigured)
   const assignedTeamName = await resolveSupportTeamLabel(db, assignedTeamId);
@@ -1861,6 +1976,11 @@ export async function getTicketDetailForViewer(
     customerMaplePlus: customerAccount?.maplePlus ?? false,
     customerMapleHandle: row.customer_maple_handle,
     dynamicFields: parseJson<Record<string, string>>(row.dynamic_fields_json, {}),
+    appealPunishmentId: row.appeal_punishment_id ?? null,
+    appealPunishmentCode: row.appeal_punishment_code ?? null,
+    appealPunishment: row.appeal_snapshot_json
+      ? parseJson<PunishmentAppealSnapshot | null>(row.appeal_snapshot_json, null)
+      : null,
     mergedIntoTicketId: row.merged_into_ticket_id,
     tags: [] as string[],
     escalated: toBool(row.escalated),

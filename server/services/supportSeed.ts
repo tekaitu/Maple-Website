@@ -1,8 +1,59 @@
 import type {MapleDatabase, SqlExecutor} from '../db/client.ts';
 import {SEEDED_AGENT_PFP_ICONS} from '../db/migrations.ts';
+import {
+  APPEAL_SUBCATEGORY_BY_PLATFORM,
+  PUNISHMENT_APPEALS_CATEGORY_ID,
+  PUNISHMENT_APPEALS_CATEGORY_SLUG,
+} from '../../shared/punishmentAppeals.ts';
 import {DEFAULT_SUPPORT_ROLES} from './supportRbac.ts';
 
 const SUPPORT_SEED_VERSION = '1';
+
+export async function ensurePunishmentAppealsCategorySeeded(outerDb: MapleDatabase): Promise<void> {
+  const nowIso = new Date().toISOString();
+  const teamExists = await outerDb.queryOne<{id: string}>(
+    `SELECT id FROM support_teams WHERE id = 'team_senior' LIMIT 1`,
+  );
+  const fallbackTeam = teamExists
+    ? 'team_senior'
+    : (await outerDb.queryOne<{id: string}>(`SELECT id FROM support_teams LIMIT 1`))?.id ?? null;
+
+  await outerDb.execute(
+    `INSERT INTO support_categories (id, slug, name, description, icon_name, default_team_id, sort_order, is_active, created_at, updated_at)
+     VALUES ($1, $2, 'Punishment Appeals', 'Appeal eligible Discord or Maple Account punishments directly from your Punishment History.', 'ShieldAlert', $3, 6, 1, $4, $4)
+     ON CONFLICT (id) DO NOTHING`,
+    [PUNISHMENT_APPEALS_CATEGORY_ID, PUNISHMENT_APPEALS_CATEGORY_SLUG, fallbackTeam, nowIso],
+  );
+
+  const catRow = await outerDb.queryOne<{id: string}>(
+    `SELECT id FROM support_categories WHERE slug = $1 LIMIT 1`,
+    [PUNISHMENT_APPEALS_CATEGORY_SLUG],
+  );
+  if (!catRow) return;
+
+  const subDefs = [
+    {
+      ...APPEAL_SUBCATEGORY_BY_PLATFORM.discord,
+      description: 'Appeal an active Discord warning, mute, or ban.',
+      priority: 'normal',
+      sortOrder: 1,
+    },
+    {
+      ...APPEAL_SUBCATEGORY_BY_PLATFORM.account,
+      description: 'Appeal an active Maple Account warning or block.',
+      priority: 'high',
+      sortOrder: 2,
+    },
+  ];
+  for (const sub of subDefs) {
+    await outerDb.execute(
+      `INSERT INTO support_subcategories (id, category_id, slug, name, description, default_priority, default_team_id, required_fields_json, sort_order, is_active, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, '[]', $8, 1, $9, $9)
+       ON CONFLICT (id) DO NOTHING`,
+      [sub.id, catRow.id, sub.slug, sub.name, sub.description, sub.priority, fallbackTeam, sub.sortOrder, nowIso],
+    );
+  }
+}
 
 export async function isSupportSeeded(exec: SqlExecutor): Promise<boolean> {
   const status = await exec.queryOne<{
@@ -34,6 +85,7 @@ export async function isSupportSeeded(exec: SqlExecutor): Promise<boolean> {
 
 export async function ensureSupportSeeded(outerDb: MapleDatabase): Promise<void> {
   if (await isSupportSeeded(outerDb)) {
+    await ensurePunishmentAppealsCategorySeeded(outerDb);
     return;
   }
 
@@ -934,4 +986,5 @@ export async function ensureSupportSeeded(outerDb: MapleDatabase): Promise<void>
     [JSON.stringify({version: Number(SUPPORT_SEED_VERSION)}), nowIso],
   );
   });
+  await ensurePunishmentAppealsCategorySeeded(outerDb);
 }

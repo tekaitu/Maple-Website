@@ -31,6 +31,17 @@ import {
   type ModerationRoleKey,
   type ModerationSeverity,
 } from '../../shared/moderation.ts';
+import {
+  buildReportPunishmentContextNote,
+  canReviewDiscordReport,
+  formatReportEvidenceSummary,
+  isSafeHttpUrl,
+  validateReportImageEvidence,
+  type DiscordReportPunishmentPrefill,
+  type ReportIdentityLinkStatus,
+  type ReportResolutionType,
+  type ReportSourceType,
+} from '../../shared/discordReports.ts';
 
 function toBool(value: unknown): boolean {
   return value === true || value === 1 || value === '1';
@@ -2206,100 +2217,430 @@ export async function updateSuggestionStatus(
 export interface MemberReportDto {
   id: string;
   guildId: string;
+  source: ReportSourceType;
   reporterDiscordId: string;
   reporterUsername: string;
   targetDiscordId: string;
   targetUsername: string;
   channelId: string | null;
+  channelName: string | null;
   messageId: string | null;
+  messageContent: string | null;
+  messageTimestampIso: string | null;
+  linkedUserId: string | null;
+  linkedMinecraftUuid: string | null;
+  linkedMinecraftUsername: string | null;
   reason: string;
   evidenceText: string | null;
+  hasEvidenceImage: boolean;
+  evidenceImageUrl: string | null;
+  evidenceImageName: string | null;
+  evidenceImageMime: string | null;
   status: string;
+  resolutionType: ReportResolutionType | null;
   linkedCaseId: string | null;
+  linkedPunishmentId: string | null;
+  linkedPunishmentCode: string | null;
   reviewedByHandle: string | null;
+  reviewedAtIso: string | null;
   resolutionNote: string | null;
   createdAtIso: string;
   updatedAtIso: string;
 }
 
-export async function listMemberReports(db: MapleDatabase, guildId: string): Promise<MemberReportDto[]> {
-  const rows = await db.queryAll<Record<string, unknown>>(
-    `SELECT * FROM moderation_member_reports WHERE guild_id = $1 ORDER BY created_at DESC LIMIT 100`,
-    [guildId],
-  );
-  return rows.map((r) => ({
-    id: String(r.id),
+export interface ResolvedDiscordIdentityForReport {
+  status: ReportIdentityLinkStatus;
+  warning: string | null;
+  userId: string | null;
+  handle: string | null;
+  email: string | null;
+  accountStatus: string | null;
+  discordId: string | null;
+  discordUsername: string | null;
+  minecraftUuid: string | null;
+  minecraftUsername: string | null;
+  existingLinkGroupId: string | null;
+  priorPunishmentsCount: number;
+}
+
+const VALID_REPORT_SOURCES = new Set<ReportSourceType>([
+  'discord_report',
+  'auto_detection',
+  'member_report',
+]);
+
+function normalizeReportSource(raw: unknown): ReportSourceType {
+  if (typeof raw === 'string' && VALID_REPORT_SOURCES.has(raw as ReportSourceType)) {
+    return raw as ReportSourceType;
+  }
+  return 'discord_report';
+}
+
+function mapMemberReportRow(r: Record<string, unknown>): MemberReportDto {
+  const id = String(r.id);
+  const hasStoredImage = Boolean(r.has_stored_image === 1 || r.has_stored_image === true || r.evidence_image_base64);
+  const externalUrl = r.evidence_image_url && isSafeHttpUrl(String(r.evidence_image_url))
+    ? String(r.evidence_image_url)
+    : null;
+  const rawLinkedPunId = r.linked_punishment_id ? String(r.linked_punishment_id) : null;
+  const publicLinkedPunId = rawLinkedPunId && !rawLinkedPunId.startsWith('PENDING:') ? rawLinkedPunId : null;
+  return {
+    id,
     guildId: String(r.guild_id),
+    source: normalizeReportSource(r.source),
     reporterDiscordId: String(r.reporter_discord_id),
     reporterUsername: String(r.reporter_username),
     targetDiscordId: String(r.target_discord_id),
     targetUsername: String(r.target_username),
     channelId: r.channel_id ? String(r.channel_id) : null,
+    channelName: r.channel_name ? String(r.channel_name) : null,
     messageId: r.message_id ? String(r.message_id) : null,
+    messageContent: r.message_content ? String(r.message_content) : null,
+    messageTimestampIso: r.message_timestamp_iso ? String(r.message_timestamp_iso) : null,
+    linkedUserId: r.linked_user_id ? String(r.linked_user_id) : null,
+    linkedMinecraftUuid: r.linked_minecraft_uuid ? String(r.linked_minecraft_uuid) : null,
+    linkedMinecraftUsername: r.linked_minecraft_username ? String(r.linked_minecraft_username) : null,
     reason: String(r.reason),
     evidenceText: r.evidence_text ? String(r.evidence_text) : null,
+    hasEvidenceImage: hasStoredImage || Boolean(externalUrl),
+    evidenceImageUrl: hasStoredImage
+      ? `/api/v1/staff/moderation/reports/${encodeURIComponent(id)}/evidence/image`
+      : externalUrl,
+    evidenceImageName: r.evidence_image_name ? String(r.evidence_image_name) : null,
+    evidenceImageMime: r.evidence_image_mime ? String(r.evidence_image_mime) : null,
     status: String(r.status),
+    resolutionType: r.resolution_type ? (String(r.resolution_type) as ReportResolutionType) : null,
     linkedCaseId: r.linked_case_id ? String(r.linked_case_id) : null,
+    linkedPunishmentId: publicLinkedPunId,
+    linkedPunishmentCode: r.linked_punishment_code ? String(r.linked_punishment_code) : null,
     reviewedByHandle: r.reviewed_by_handle ? String(r.reviewed_by_handle) : null,
+    reviewedAtIso: r.reviewed_at ? String(r.reviewed_at) : null,
     resolutionNote: r.resolution_note ? String(r.resolution_note) : null,
     createdAtIso: String(r.created_at),
     updatedAtIso: String(r.updated_at),
-  }));
+  };
+}
+
+const REPORT_LIST_SELECT_SQL = `
+  id, guild_id, source, reporter_discord_id, reporter_username,
+  target_discord_id, target_username, channel_id, channel_name,
+  message_id, message_content, message_timestamp_iso,
+  linked_user_id, linked_minecraft_uuid, linked_minecraft_username,
+  reason, evidence_text,
+  evidence_image_name, evidence_image_mime, evidence_image_url,
+  CASE WHEN evidence_image_base64 IS NOT NULL AND evidence_image_base64 <> '' THEN 1 ELSE 0 END AS has_stored_image,
+  status, resolution_type, linked_case_id, linked_punishment_id, linked_punishment_code,
+  reviewed_by_user_id, reviewed_by_handle, reviewed_at, resolution_note,
+  created_at, updated_at
+`;
+
+export async function resolveDiscordIdentityForReport(
+  db: MapleDatabase,
+  discordUserId: string,
+): Promise<ResolvedDiscordIdentityForReport> {
+  const cleanId = discordUserId.trim();
+  if (!cleanId) {
+    return {
+      status: 'unlinked',
+      warning: 'No Discord user ID was recorded on this report. Verify the target manually before punishing.',
+      userId: null,
+      handle: null,
+      email: null,
+      accountStatus: null,
+      discordId: null,
+      discordUsername: null,
+      minecraftUuid: null,
+      minecraftUsername: null,
+      existingLinkGroupId: null,
+      priorPunishmentsCount: 0,
+    };
+  }
+
+  const discordRows = await db.queryAll<{
+    user_id: string;
+    discord_user_id: string;
+    username: string;
+  }>(
+    `SELECT user_id, discord_user_id, username
+     FROM linked_discord_identities
+     WHERE discord_user_id = $1`,
+    [cleanId],
+  );
+
+  if (discordRows.length === 0) {
+    const prior = await db.queryOne<{cnt: number | string; link_group_id: string | null}>(
+      `SELECT COUNT(*) AS cnt, MAX(link_group_id) AS link_group_id
+       FROM maple_punishments
+       WHERE target_discord_id = $1`,
+      [cleanId],
+    );
+    return {
+      status: 'unlinked',
+      warning: 'This Discord account is not linked to a Maple or Minecraft account. Review carefully and verify before issuing a punishment.',
+      userId: null,
+      handle: null,
+      email: null,
+      accountStatus: null,
+      discordId: cleanId,
+      discordUsername: null,
+      minecraftUuid: null,
+      minecraftUsername: null,
+      existingLinkGroupId: prior?.link_group_id ?? null,
+      priorPunishmentsCount: Number(prior?.cnt ?? 0),
+    };
+  }
+
+  if (discordRows.length > 1) {
+    return {
+      status: 'ambiguous',
+      warning: 'Multiple Maple accounts match this Discord user ID. Do not guess — manually select and verify the intended player.',
+      userId: null,
+      handle: null,
+      email: null,
+      accountStatus: null,
+      discordId: cleanId,
+      discordUsername: discordRows[0]?.username ?? null,
+      minecraftUuid: null,
+      minecraftUsername: null,
+      existingLinkGroupId: null,
+      priorPunishmentsCount: 0,
+    };
+  }
+
+  const dRow = discordRows[0];
+  const [userRow, mcRows] = await Promise.all([
+    db.queryOne<{
+      id: string;
+      handle: string;
+      primary_email: string | null;
+      account_status: string | null;
+    }>(
+      `SELECT id, handle, primary_email, account_status FROM maple_users WHERE id = $1`,
+      [dRow.user_id],
+    ),
+    db.queryAll<{minecraft_uuid: string; current_username: string}>(
+      `SELECT minecraft_uuid, current_username
+       FROM linked_minecraft_identities
+       WHERE user_id = $1`,
+      [dRow.user_id],
+    ),
+  ]);
+
+  if (!userRow) {
+    return {
+      status: 'unlinked',
+      warning: 'Linked Maple account could not be found. Verify the target manually before issuing a punishment.',
+      userId: null,
+      handle: null,
+      email: null,
+      accountStatus: null,
+      discordId: dRow.discord_user_id,
+      discordUsername: dRow.username,
+      minecraftUuid: null,
+      minecraftUsername: null,
+      existingLinkGroupId: null,
+      priorPunishmentsCount: 0,
+    };
+  }
+
+  if (mcRows.length > 1) {
+    return {
+      status: 'ambiguous',
+      warning: 'Multiple Minecraft accounts are linked to this Maple account. Verify the exact Minecraft profile before issuing a punishment.',
+      userId: userRow.id,
+      handle: userRow.handle,
+      email: userRow.primary_email ?? null,
+      accountStatus: userRow.account_status ?? null,
+      discordId: dRow.discord_user_id,
+      discordUsername: dRow.username,
+      minecraftUuid: null,
+      minecraftUsername: null,
+      existingLinkGroupId: null,
+      priorPunishmentsCount: 0,
+    };
+  }
+
+  const mcRow = mcRows[0] ?? null;
+  const prior = await db.queryOne<{cnt: number | string; link_group_id: string | null}>(
+    `SELECT COUNT(*) AS cnt, MAX(link_group_id) AS link_group_id
+     FROM maple_punishments
+     WHERE target_user_id = $1 OR target_discord_id = $2`,
+    [userRow.id, dRow.discord_user_id],
+  );
+
+  if (!mcRow) {
+    return {
+      status: 'unlinked',
+      warning: 'This Discord user is linked to a Maple account, but no Minecraft account is linked yet.',
+      userId: userRow.id,
+      handle: userRow.handle,
+      email: userRow.primary_email ?? null,
+      accountStatus: userRow.account_status ?? null,
+      discordId: dRow.discord_user_id,
+      discordUsername: dRow.username,
+      minecraftUuid: null,
+      minecraftUsername: null,
+      existingLinkGroupId: prior?.link_group_id ?? null,
+      priorPunishmentsCount: Number(prior?.cnt ?? 0),
+    };
+  }
+
+  return {
+    status: 'linked',
+    warning: null,
+    userId: userRow.id,
+    handle: userRow.handle,
+    email: userRow.primary_email ?? null,
+    accountStatus: userRow.account_status ?? null,
+    discordId: dRow.discord_user_id,
+    discordUsername: dRow.username,
+    minecraftUuid: mcRow.minecraft_uuid,
+    minecraftUsername: mcRow.current_username,
+    existingLinkGroupId: prior?.link_group_id ?? null,
+    priorPunishmentsCount: Number(prior?.cnt ?? 0),
+  };
+}
+
+export async function listMemberReports(db: MapleDatabase, guildId: string): Promise<MemberReportDto[]> {
+  const rows = await db.queryAll<Record<string, unknown>>(
+    `SELECT ${REPORT_LIST_SELECT_SQL}
+     FROM moderation_member_reports
+     WHERE guild_id = $1
+     ORDER BY created_at DESC
+     LIMIT 100`,
+    [guildId],
+  );
+  return rows.map(mapMemberReportRow);
+}
+
+export async function getMemberReportById(
+  db: MapleDatabase,
+  guildId: string,
+  id: string,
+): Promise<MemberReportDto | null> {
+  const row = await db.queryOne<Record<string, unknown>>(
+    `SELECT ${REPORT_LIST_SELECT_SQL}
+     FROM moderation_member_reports
+     WHERE id = $1 AND guild_id = $2
+     LIMIT 1`,
+    [id, guildId],
+  );
+  return row ? mapMemberReportRow(row) : null;
+}
+
+export async function getMemberReportEvidenceRecord(
+  db: MapleDatabase,
+  guildId: string,
+  id: string,
+): Promise<{
+  report: MemberReportDto;
+  imageBase64: string | null;
+  imageMime: string | null;
+  imageName: string | null;
+  imageUrl: string | null;
+} | null> {
+  const row = await db.queryOne<Record<string, unknown>>(
+    `SELECT * FROM moderation_member_reports WHERE id = $1 AND guild_id = $2 LIMIT 1`,
+    [id, guildId],
+  );
+  if (!row) return null;
+  return {
+    report: mapMemberReportRow(row),
+    imageBase64: row.evidence_image_base64 ? String(row.evidence_image_base64) : null,
+    imageMime: row.evidence_image_mime ? String(row.evidence_image_mime) : null,
+    imageName: row.evidence_image_name ? String(row.evidence_image_name) : null,
+    imageUrl: row.evidence_image_url && isSafeHttpUrl(String(row.evidence_image_url))
+      ? String(row.evidence_image_url)
+      : null,
+  };
 }
 
 export async function createMemberReport(
   db: MapleDatabase,
   input: {
     guildId: string;
+    source?: ReportSourceType | string | null;
     reporterDiscordId: string;
     reporterUsername: string;
     targetDiscordId: string;
     targetUsername: string;
     channelId?: string | null;
+    channelName?: string | null;
     messageId?: string | null;
+    messageContent?: string | null;
+    messageTimestampIso?: string | null;
     reason: string;
     evidenceText?: string | null;
+    evidenceImageBase64?: string | null;
+    evidenceImageMime?: string | null;
+    evidenceImageName?: string | null;
+    evidenceImageUrl?: string | null;
   },
 ): Promise<MemberReportDto> {
+  const imageCheck = validateReportImageEvidence({
+    base64: input.evidenceImageBase64,
+    mimeType: input.evidenceImageMime,
+    fileName: input.evidenceImageName,
+    imageUrl: input.evidenceImageUrl,
+  });
+  if (!imageCheck.ok) {
+    throw new Error(imageCheck.error);
+  }
+
+  const identity = await resolveDiscordIdentityForReport(db, input.targetDiscordId);
   const id = `mrep_${crypto.randomBytes(6).toString('hex')}`;
   const now = new Date().toISOString();
+  const source = normalizeReportSource(input.source);
+  const cleanMsgTs =
+    input.messageTimestampIso && Number.isFinite(Date.parse(input.messageTimestampIso))
+      ? new Date(Date.parse(input.messageTimestampIso)).toISOString()
+      : null;
+
   await db.execute(
     `INSERT INTO moderation_member_reports (
-      id, guild_id, reporter_discord_id, reporter_username, target_discord_id, target_username,
-      channel_id, message_id, reason, evidence_text, status, created_at, updated_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'open', $11, $11)`,
+      id, guild_id, source, reporter_discord_id, reporter_username, target_discord_id, target_username,
+      channel_id, channel_name, message_id, message_content, message_timestamp_iso,
+      linked_user_id, linked_minecraft_uuid, linked_minecraft_username,
+      reason, evidence_text,
+      evidence_image_name, evidence_image_mime, evidence_image_base64, evidence_image_url,
+      status, created_at, updated_at
+    ) VALUES (
+      $1, $2, $3, $4, $5, $6, $7,
+      $8, $9, $10, $11, $12,
+      $13, $14, $15,
+      $16, $17,
+      $18, $19, $20, $21,
+      'open', $22, $22
+    )`,
     [
       id,
       input.guildId,
-      input.reporterDiscordId,
-      input.reporterUsername.slice(0, 120),
-      input.targetDiscordId,
-      input.targetUsername.slice(0, 120),
-      input.channelId ?? null,
-      input.messageId ?? null,
-      input.reason.slice(0, 1000),
-      input.evidenceText ? input.evidenceText.slice(0, 2000) : null,
+      source,
+      input.reporterDiscordId.trim().slice(0, 80),
+      input.reporterUsername.trim().slice(0, 120) || 'unknown',
+      input.targetDiscordId.trim().slice(0, 80),
+      input.targetUsername.trim().slice(0, 120) || 'unknown',
+      input.channelId ? input.channelId.trim().slice(0, 80) : null,
+      input.channelName ? input.channelName.trim().slice(0, 120) : null,
+      input.messageId ? input.messageId.trim().slice(0, 80) : null,
+      input.messageContent ? input.messageContent.slice(0, 4000) : null,
+      cleanMsgTs,
+      identity.status === 'linked' ? identity.userId : null,
+      identity.status === 'linked' ? identity.minecraftUuid : null,
+      identity.status === 'linked' ? identity.minecraftUsername : null,
+      input.reason.trim().slice(0, 1000) || 'Suspicious activity reported from Discord',
+      input.evidenceText ? input.evidenceText.slice(0, 4000) : null,
+      imageCheck.value.imageName,
+      imageCheck.value.imageMime,
+      imageCheck.value.imageBase64,
+      imageCheck.value.imageUrl,
       now,
     ],
   );
-  return {
-    id,
-    guildId: input.guildId,
-    reporterDiscordId: input.reporterDiscordId,
-    reporterUsername: input.reporterUsername,
-    targetDiscordId: input.targetDiscordId,
-    targetUsername: input.targetUsername,
-    channelId: input.channelId ?? null,
-    messageId: input.messageId ?? null,
-    reason: input.reason,
-    evidenceText: input.evidenceText ?? null,
-    status: 'open',
-    linkedCaseId: null,
-    reviewedByHandle: null,
-    resolutionNote: null,
-    createdAtIso: now,
-    updatedAtIso: now,
-  };
+
+  const created = await getMemberReportById(db, input.guildId, id);
+  if (created) return created;
+  throw new Error('Failed to load created Discord report.');
 }
 
 export async function updateMemberReport(
@@ -2309,19 +2650,359 @@ export async function updateMemberReport(
   patch: {status: string; resolutionNote?: string | null; linkedCaseId?: string | null},
   actor: ModerationActorContext,
 ): Promise<MemberReportDto | null> {
+  const existing = await getMemberReportById(db, guildId, id);
+  if (!existing) return null;
+  if (existing.linkedPunishmentId) {
+    return existing;
+  }
   const allowed = new Set(['open', 'reviewing', 'actioned', 'dismissed']);
   const nextStatus = allowed.has(patch.status) ? patch.status : 'reviewing';
+  const resolutionType: ReportResolutionType | null = patch.linkedCaseId
+    ? 'converted_to_case'
+    : nextStatus === 'dismissed'
+      ? 'dismissed'
+      : existing.resolutionType;
   const now = new Date().toISOString();
   const result = await db.execute(
     `UPDATE moderation_member_reports
-     SET status = $3, resolution_note = $4, linked_case_id = COALESCE($5, linked_case_id),
-         reviewed_by_handle = $6, updated_at = $7
-     WHERE id = $1 AND guild_id = $2`,
-    [id, guildId, nextStatus, patch.resolutionNote ?? null, patch.linkedCaseId ?? null, actor.handle, now],
+     SET status = $3, resolution_type = $4, resolution_note = $5,
+         linked_case_id = COALESCE($6, linked_case_id),
+         reviewed_by_user_id = $7, reviewed_by_handle = $8, reviewed_at = $9, updated_at = $9
+     WHERE id = $1 AND guild_id = $2 AND linked_punishment_id IS NULL`,
+    [
+      id,
+      guildId,
+      nextStatus,
+      resolutionType,
+      patch.resolutionNote ?? null,
+      patch.linkedCaseId ?? null,
+      actor.userId,
+      actor.handle,
+      now,
+    ],
   );
   if (result.rowCount === 0) return null;
-  const rows = await listMemberReports(db, guildId);
-  return rows.find((r) => r.id === id) ?? null;
+  return getMemberReportById(db, guildId, id);
+}
+
+export async function markMemberReportNotViolation(
+  db: MapleDatabase,
+  guildId: string,
+  id: string,
+  actor: ModerationActorContext,
+  note?: string | null,
+): Promise<
+  | {ok: true; report: MemberReportDto}
+  | {ok: false; status: number; code: string; error: string}
+> {
+  const existing = await getMemberReportById(db, guildId, id);
+  if (!existing) {
+    return {ok: false, status: 404, code: 'REPORT_NOT_FOUND', error: 'Discord report not found.'};
+  }
+  if (!canReviewDiscordReport(existing.status, existing.linkedPunishmentId)) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'REPORT_ALREADY_RESOLVED',
+      error: existing.linkedPunishmentCode
+        ? `This report was already resolved by punishment ${existing.linkedPunishmentCode}.`
+        : 'This report has already been reviewed and resolved.',
+    };
+  }
+
+  const now = new Date().toISOString();
+  const cleanNote = typeof note === 'string' && note.trim() ? note.trim().slice(0, 1000) : null;
+
+  const updatedRows = await db.execute(
+    `UPDATE moderation_member_reports
+     SET status = 'dismissed',
+         resolution_type = 'not_a_violation',
+         resolution_note = COALESCE($3, resolution_note),
+         reviewed_by_user_id = $4,
+         reviewed_by_handle = $5,
+         reviewed_at = $6,
+         updated_at = $6
+     WHERE id = $1 AND guild_id = $2
+       AND status IN ('open', 'reviewing')
+       AND linked_punishment_id IS NULL`,
+    [id, guildId, cleanNote, actor.userId, actor.handle, now],
+  );
+
+  if (updatedRows.rowCount === 0) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'REPORT_ALREADY_RESOLVED',
+      error: 'This report was already resolved by another staff member.',
+    };
+  }
+
+  await recordConfigAuditLog(db, {
+    guildId,
+    actorUserId: actor.userId,
+    actorHandle: actor.handle,
+    entityType: 'member_report',
+    entityId: id,
+    changeSummary: `Marked Discord report ${id} as Not a Violation${cleanNote ? `: ${cleanNote}` : ''}`,
+    previousValue: {status: existing.status, resolutionType: existing.resolutionType},
+    newValue: {status: 'dismissed', resolutionType: 'not_a_violation', reviewedByHandle: actor.handle, reviewedAtIso: now},
+  });
+
+  const refreshed = await getMemberReportById(db, guildId, id);
+  if (!refreshed) {
+    return {ok: false, status: 404, code: 'REPORT_NOT_FOUND', error: 'Discord report not found.'};
+  }
+  return {ok: true, report: refreshed};
+}
+
+export async function getMemberReportPunishmentPrefill(
+  db: MapleDatabase,
+  guildId: string,
+  id: string,
+): Promise<
+  | {ok: true; prefill: DiscordReportPunishmentPrefill}
+  | {ok: false; status: number; code: string; error: string}
+> {
+  const report = await getMemberReportById(db, guildId, id);
+  if (!report) {
+    return {ok: false, status: 404, code: 'REPORT_NOT_FOUND', error: 'Discord report not found.'};
+  }
+  if (!canReviewDiscordReport(report.status, report.linkedPunishmentId)) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'REPORT_ALREADY_RESOLVED',
+      error: report.linkedPunishmentCode
+        ? `This report already has punishment ${report.linkedPunishmentCode} issued.`
+        : 'This report has already been reviewed and resolved.',
+    };
+  }
+
+  const identity = await resolveDiscordIdentityForReport(db, report.targetDiscordId);
+  const candidate =
+    identity.status === 'linked'
+      ? {
+          userId: identity.userId,
+          handle: identity.handle,
+          email: identity.email,
+          accountStatus: identity.accountStatus,
+          discordId: identity.discordId,
+          discordUsername: identity.discordUsername ?? report.targetUsername,
+          minecraftUuid: identity.minecraftUuid,
+          minecraftUsername: identity.minecraftUsername,
+          existingLinkGroupId: identity.existingLinkGroupId,
+          priorPunishmentsCount: identity.priorPunishmentsCount,
+        }
+      : null;
+
+  const summaryInput = {
+    id: report.id,
+    source: report.source,
+    targetDiscordId: report.targetDiscordId,
+    targetUsername: report.targetUsername,
+    linkedMinecraftUsername: identity.status === 'linked' ? identity.minecraftUsername : null,
+    linkedMinecraftUuid: identity.status === 'linked' ? identity.minecraftUuid : null,
+    channelName: report.channelName,
+    channelId: report.channelId,
+    messageId: report.messageId,
+    messageTimestampIso: report.messageTimestampIso,
+    messageContent: report.messageContent,
+    evidenceText: report.evidenceText,
+    reason: report.reason,
+  };
+
+  return {
+    ok: true,
+    prefill: {
+      reportId: report.id,
+      source: 'Discord Report',
+      sourceType: report.source,
+      targetDiscordId: report.targetDiscordId,
+      targetDiscordUsername: report.targetUsername,
+      identityLinkStatus: identity.status,
+      identityWarning: identity.warning,
+      candidate,
+      reason: report.reason,
+      channelId: report.channelId,
+      channelName: report.channelName,
+      messageId: report.messageId,
+      messageContent: report.messageContent,
+      messageTimestampIso: report.messageTimestampIso,
+      evidenceText: report.evidenceText,
+      hasEvidenceImage: report.hasEvidenceImage,
+      evidenceImageUrl: report.evidenceImageUrl,
+      evidenceImageName: report.evidenceImageName,
+      suggestedNote: buildReportPunishmentContextNote(summaryInput),
+      evidenceSummary: formatReportEvidenceSummary(summaryInput),
+    },
+  };
+}
+
+export interface ClaimedReportHandle {
+  reportId: string;
+  guildId: string;
+  previousStatus: string;
+  claimToken: string;
+  evidenceRecord: {
+    report: MemberReportDto;
+    imageBase64: string | null;
+    imageMime: string | null;
+    imageName: string | null;
+    imageUrl: string | null;
+  };
+}
+
+export async function claimMemberReportForPunishment(
+  db: MapleDatabase,
+  guildId: string,
+  id: string,
+): Promise<
+  | {ok: true; claim: ClaimedReportHandle}
+  | {ok: false; status: number; code: string; error: string}
+> {
+  const existingRow = await db.queryOne<Record<string, unknown>>(
+    `SELECT * FROM moderation_member_reports WHERE id = $1 AND guild_id = $2 LIMIT 1`,
+    [id, guildId],
+  );
+  if (!existingRow) {
+    return {ok: false, status: 404, code: 'REPORT_NOT_FOUND', error: 'Discord report not found.'};
+  }
+  const currentStatus = String(existingRow.status);
+  const currentPunId = existingRow.linked_punishment_id ? String(existingRow.linked_punishment_id) : null;
+  const currentPunCode = existingRow.linked_punishment_code ? String(existingRow.linked_punishment_code) : null;
+
+  if (currentPunId?.startsWith('PENDING:')) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'REPORT_PUNISHMENT_IN_PROGRESS',
+      error: 'A punishment is already being issued for this report. Please wait and refresh.',
+    };
+  }
+  if (!canReviewDiscordReport(currentStatus, currentPunId)) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'REPORT_ALREADY_RESOLVED',
+      error: currentPunCode
+        ? `This report already has punishment ${currentPunCode} issued.`
+        : 'This report has already been reviewed and resolved.',
+    };
+  }
+
+  const claimToken = `PENDING:${crypto.randomUUID()}`;
+  const now = new Date().toISOString();
+  const claimed = await db.execute(
+    `UPDATE moderation_member_reports
+     SET linked_punishment_id = $3, updated_at = $4
+     WHERE id = $1 AND guild_id = $2
+       AND status IN ('open', 'reviewing')
+       AND linked_punishment_id IS NULL`,
+    [id, guildId, claimToken, now],
+  );
+  if (claimed.rowCount === 0) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'REPORT_PUNISHMENT_CONFLICT',
+      error: 'This report was already claimed or resolved by another staff member.',
+    };
+  }
+
+  return {
+    ok: true,
+    claim: {
+      reportId: id,
+      guildId,
+      previousStatus: currentStatus,
+      claimToken,
+      evidenceRecord: {
+        report: mapMemberReportRow(existingRow),
+        imageBase64: existingRow.evidence_image_base64 ? String(existingRow.evidence_image_base64) : null,
+        imageMime: existingRow.evidence_image_mime ? String(existingRow.evidence_image_mime) : null,
+        imageName: existingRow.evidence_image_name ? String(existingRow.evidence_image_name) : null,
+        imageUrl:
+          existingRow.evidence_image_url && isSafeHttpUrl(String(existingRow.evidence_image_url))
+            ? String(existingRow.evidence_image_url)
+            : null,
+      },
+    },
+  };
+}
+
+export async function releaseMemberReportPunishmentClaim(
+  db: MapleDatabase,
+  claim: ClaimedReportHandle,
+): Promise<void> {
+  await db.execute(
+    `UPDATE moderation_member_reports
+     SET linked_punishment_id = NULL,
+         status = $3,
+         updated_at = $4
+     WHERE id = $1 AND guild_id = $2 AND linked_punishment_id = $5`,
+    [claim.reportId, claim.guildId, claim.previousStatus, new Date().toISOString(), claim.claimToken],
+  );
+}
+
+export async function finalizeMemberReportPunishmentLink(
+  db: MapleDatabase,
+  claim: ClaimedReportHandle,
+  params: {
+    punishmentId: string;
+    punishmentCode: string;
+    actorUserId: string | null;
+    actorHandle: string;
+    resolutionNote?: string | null;
+  },
+): Promise<MemberReportDto | null> {
+  const now = new Date().toISOString();
+  const note = params.resolutionNote?.trim()
+    ? params.resolutionNote.trim().slice(0, 1000)
+    : `Punishment issued: ${params.punishmentCode}`;
+  await db.execute(
+    `UPDATE moderation_member_reports
+     SET status = 'actioned',
+         resolution_type = 'punishment',
+         resolution_note = $3,
+         linked_punishment_id = $4,
+         linked_punishment_code = $5,
+         reviewed_by_user_id = $6,
+         reviewed_by_handle = $7,
+         reviewed_at = $8,
+         updated_at = $8
+     WHERE id = $1 AND guild_id = $2 AND linked_punishment_id = $9`,
+    [
+      claim.reportId,
+      claim.guildId,
+      note,
+      params.punishmentId,
+      params.punishmentCode,
+      params.actorUserId,
+      params.actorHandle,
+      now,
+      claim.claimToken,
+    ],
+  );
+
+  await recordConfigAuditLog(db, {
+    guildId: claim.guildId,
+    actorUserId: params.actorUserId,
+    actorHandle: params.actorHandle,
+    entityType: 'member_report',
+    entityId: claim.reportId,
+    changeSummary: `Issued punishment ${params.punishmentCode} from Discord report ${claim.reportId}`,
+    previousValue: {status: claim.previousStatus},
+    newValue: {
+      status: 'actioned',
+      resolutionType: 'punishment',
+      linkedPunishmentId: params.punishmentId,
+      linkedPunishmentCode: params.punishmentCode,
+      reviewedByHandle: params.actorHandle,
+      reviewedAtIso: now,
+    },
+  });
+
+  return getMemberReportById(db, claim.guildId, claim.reportId);
 }
 
 export interface AppealDto {

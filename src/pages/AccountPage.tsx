@@ -46,6 +46,12 @@ import {
 } from '../lib/surface';
 import type {UserSocialLinkDto} from '../../shared/socialLinks';
 import {
+  buildPunishmentAppealUrlPath,
+  formatPunishmentPlatformLabel,
+  formatPunishmentTypeLabel,
+  isSupportBlacklistPunishment,
+} from '../../shared/punishmentAppeals';
+import {
   DiscordBotLinkSessionInfo,
   PartnerOverviewResponse,
   PUNISHMENT_TYPE_LABELS,
@@ -1993,80 +1999,131 @@ export function AccountPage() {
                   </div>
                 )}
 
-                {accountPunishments.length > 0 && (
-                  <div className="rounded-2xl border border-amber-500/30 bg-white/95 p-6 dark:border-amber-400/25 dark:bg-[#19191D]/90">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h2 className="font-display text-base font-bold text-slate-950 dark:text-white">
-                          Moderation &amp; Linked Punishment History
-                        </h2>
-                        <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
-                          Linked across Discord, Maple Account, and Support Center.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => window.location.assign(getSupportAbsoluteUrl('/requests/new'))}
-                        className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:hover:bg-[#2A2A31] dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
-                      >
-                        Appeal via Support
-                      </button>
-                    </div>
-                    <div className="mt-4 space-y-2.5">
-                      {accountPunishments.map((pun) => (
-                        <div
-                          key={pun.id}
-                          className="rounded-xl border border-slate-900/10 bg-slate-50 p-3.5 text-xs dark:border-white/10 dark:bg-[#141416]"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono font-bold text-[#E25303] dark:text-[#F09A5A]">
-                                {pun.punishmentCode}
-                              </span>
-                              <span className="rounded bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-slate-700 dark:bg-[#202024] dark:text-[#D2CCC6]">
-                                {pun.platform === 'account'
-                                  ? 'Maple Account'
-                                  : pun.platform === 'support'
-                                    ? 'Support Center'
-                                    : 'Discord'}
-                              </span>
-                              <span className="font-semibold text-slate-950 dark:text-white">
-                                {PUNISHMENT_TYPE_LABELS[pun.punishmentType] ??
-                                  pun.punishmentType.replace('_', ' ')}
-                              </span>
-                              {pun.offenseNumber > 1 && (
-                                <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                                  Offense #{pun.offenseNumber}
-                                </span>
-                              )}
-                            </div>
-                            <span
-                              className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
-                                pun.status === 'active'
-                                  ? 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300'
-                                  : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
-                              }`}
-                            >
-                              {pun.status}
-                            </span>
-                          </div>
-                          <p className="mt-1.5 text-slate-700 dark:text-[#D2CCC6]">
-                            {pun.reasons.length > 0 ? pun.reasons.join(', ') : ''}
-                            {pun.reasons.length > 0 && pun.reasonText ? ' — ' : ''}
-                            {pun.reasonText}
-                          </p>
-                          <p className="mt-1 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                            Issued {new Date(pun.createdAtIso).toLocaleDateString()}
-                            {pun.expiresAtIso
-                              ? ` · Expires ${new Date(pun.expiresAtIso).toLocaleDateString()}`
-                              : ''}
-                            {pun.revokedReason ? ` · ${pun.revokedReason}` : ''}
-                          </p>
-                        </div>
-                      ))}
+                <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-display text-base font-bold text-slate-950 dark:text-white">
+                        Punishment History
+                      </h2>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
+                        Linked across Discord, Maple Account, and Support Center.
+                      </p>
                     </div>
                   </div>
-                )}
+                  {accountPunishments.length === 0 ? (
+                    <div className="mt-4 flex items-center gap-3 rounded-xl border border-emerald-500/20 bg-emerald-50/70 px-4 py-3.5 text-xs text-emerald-800 dark:border-emerald-500/25 dark:bg-emerald-950/30 dark:text-emerald-200">
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                      <span>No punishments on record. Your account is in good standing.</span>
+                    </div>
+                  ) : (
+                    <div className="mt-4 space-y-3">
+                      {accountPunishments.map((pun) => {
+                        const isSupportBlacklist = isSupportBlacklistPunishment(pun);
+                        const eligibility = pun.appealEligibility;
+                        const canAppeal =
+                          !isSupportBlacklist &&
+                          (eligibility ? eligibility.eligible : pun.status === 'active');
+                        const openAppealCode = eligibility?.existingTicketCode ?? null;
+                        const statusClass =
+                          pun.status === 'active'
+                            ? 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300'
+                            : pun.status === 'expired'
+                              ? 'bg-slate-200/80 text-slate-700 dark:bg-[#2A2A31] dark:text-[#D2CCC6]'
+                              : pun.status === 'appealed'
+                                ? 'bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300'
+                                : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300';
+
+                        return (
+                          <div
+                            key={pun.id}
+                            className="rounded-xl border border-slate-900/10 bg-slate-50 p-4 text-xs dark:border-white/10 dark:bg-[#141416]"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-mono font-bold text-[#E25303] dark:text-[#F09A5A]">
+                                    {pun.punishmentCode}
+                                  </span>
+                                  <span className="rounded bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-slate-700 dark:bg-[#202024] dark:text-[#D2CCC6]">
+                                    {formatPunishmentPlatformLabel(pun.platform)}
+                                  </span>
+                                  <span className="font-semibold text-slate-950 dark:text-white">
+                                    {PUNISHMENT_TYPE_LABELS[pun.punishmentType] ??
+                                      formatPunishmentTypeLabel(pun.punishmentType)}
+                                  </span>
+                                  {pun.offenseNumber > 1 && (
+                                    <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                      Offense #{pun.offenseNumber}
+                                    </span>
+                                  )}
+                                  <span
+                                    className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${statusClass}`}
+                                  >
+                                    {pun.status}
+                                  </span>
+                                </div>
+
+                                <p className="mt-2 text-slate-700 dark:text-[#D2CCC6]">
+                                  {pun.reasons.length > 0 ? pun.reasons.join(', ') : ''}
+                                  {pun.reasons.length > 0 && pun.reasonText ? ' — ' : ''}
+                                  {pun.reasonText || (pun.reasons.length === 0 ? 'No reason specified.' : '')}
+                                </p>
+
+                                <p className="mt-1.5 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                                  Issued {new Date(pun.createdAtIso).toLocaleDateString()}
+                                  {' · '}
+                                  {pun.expiresAtIso
+                                    ? `Expires ${new Date(pun.expiresAtIso).toLocaleDateString()}`
+                                    : 'Permanent'}
+                                  {pun.issuedByHandle
+                                    ? ` · Issued by ${pun.issuedByHandle.replace(/^@+/, '')}`
+                                    : ''}
+                                  {pun.revokedReason ? ` · ${pun.revokedReason}` : ''}
+                                </p>
+                              </div>
+
+                              <div className="shrink-0">
+                                {isSupportBlacklist ? (
+                                  <span className="inline-block text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
+                                    Cannot be appealed via Support
+                                  </span>
+                                ) : canAppeal ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      window.location.assign(
+                                        getSupportAbsoluteUrl(
+                                          buildPunishmentAppealUrlPath(pun.punishmentCode),
+                                        ),
+                                      )
+                                    }
+                                    className="rounded-lg bg-[#E25303] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+                                  >
+                                    Appeal
+                                  </button>
+                                ) : openAppealCode ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      window.location.assign(
+                                        getSupportAbsoluteUrl(
+                                          `/requests/${encodeURIComponent(openAppealCode.replace(/^#/, ''))}`,
+                                        ),
+                                      )
+                                    }
+                                    className="rounded-lg border border-sky-500/35 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-800 transition-colors hover:bg-sky-100 dark:border-sky-500/35 dark:bg-sky-950/45 dark:text-sky-300 dark:hover:bg-sky-950/65"
+                                  >
+                                    View Appeal {openAppealCode}
+                                  </button>
+                                ) : null}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 

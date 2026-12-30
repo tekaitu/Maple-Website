@@ -476,6 +476,9 @@ export interface PunishmentRecordDto {
   updatedAtIso: string;
   evidences: PunishmentEvidenceDto[];
   linkedRecordsCount?: number;
+  sourceType?: string | null;
+  sourceReportId?: string | null;
+  appealEligibility?: import('../../shared/punishmentAppeals').PunishmentAppealEligibility;
 }
 
 export type FeatureFlagKind = 'section' | 'feature';

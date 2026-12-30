@@ -19,10 +19,14 @@ import {ModerationCasesTab} from './moderation/ModerationCasesTab';
 import {ModerationAnalyticsTab} from './moderation/ModerationAnalyticsTab';
 import {ModerationWorkflowsTab} from './moderation/ModerationWorkflowsTab';
 import {ModerationPermissionsTab} from './moderation/ModerationPermissionsTab';
+import type {DiscordReportPunishmentPrefill} from '../../../shared/discordReports';
 import type {ModerationOverviewResponse, ModerationTabId} from './moderation/types';
 
 interface StaffModerationSectionProps {
   onFeedback: (feedback: {ok: boolean; text: string} | null) => void;
+  onIssuePunishmentFromReport?: (prefill: DiscordReportPunishmentPrefill) => void;
+  onOpenPunishment?: (punishmentCode: string) => void;
+  reportsRefreshTick?: number;
 }
 
 const TABS: ReadonlyArray<{id: ModerationTabId; label: string; icon: typeof LayoutDashboard}> = [
@@ -36,7 +40,12 @@ const TABS: ReadonlyArray<{id: ModerationTabId; label: string; icon: typeof Layo
   {id: 'permissions', label: 'Permissions & Audit', icon: KeyRound},
 ];
 
-export function StaffModerationSection({onFeedback}: StaffModerationSectionProps) {
+export function StaffModerationSection({
+  onFeedback,
+  onIssuePunishmentFromReport,
+  onOpenPunishment,
+  reportsRefreshTick,
+}: StaffModerationSectionProps) {
   const [activeTab, setActiveTab] = useState<ModerationTabId>('overview');
   const [overview, setOverview] = useState<ModerationOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -181,6 +190,9 @@ export function StaffModerationSection({onFeedback}: StaffModerationSectionProps
           onRefresh={loadOverview}
           onOpenCases={openCases}
           onFeedback={onFeedback}
+          onIssuePunishmentFromReport={onIssuePunishmentFromReport}
+          onOpenPunishment={onOpenPunishment}
+          reportsRefreshTick={reportsRefreshTick}
         />
       )}
       {activeTab === 'permissions' && (

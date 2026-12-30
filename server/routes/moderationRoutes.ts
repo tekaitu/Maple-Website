@@ -22,6 +22,9 @@ import {
   createSuggestion,
   deleteAnnouncement,
   deleteFilterRule,
+  getMemberReportById,
+  getMemberReportEvidenceRecord,
+  getMemberReportPunishmentPrefill,
   getModerationAnalytics,
   getModerationCaseDetail,
   getModerationConfig,
@@ -37,6 +40,7 @@ import {
   listMemberReports,
   listModerationCases,
   listSuggestions,
+  markMemberReportNotViolation,
   recordAutoRoleLog,
   resolveEffectiveGuildId,
   resolveModerationActorContext,
@@ -787,40 +791,115 @@ function paramStr(raw: string | string[] | undefined): string {
     },
   );
 
+  app.get(
+    '/api/v1/staff/moderation/reports/:id/evidence/image',
+    requireSession,
+    requireModPerm('mod.view_dashboard'),
+    async (req: ModAuthedRequest, res: Response) => {
+      const record = await getMemberReportEvidenceRecord(db, req.modGuildId!, paramStr(req.params.id));
+      if (!record || !record.imageBase64 || !record.imageMime) {
+        res.status(404).json({error: 'Evidence image not found.'});
+        return;
+      }
+      const allowedMimes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+      if (!allowedMimes.has(record.imageMime)) {
+        res.status(415).json({error: 'Unsupported evidence image format.'});
+        return;
+      }
+      const buf = Buffer.from(record.imageBase64, 'base64');
+      const safeName = (record.imageName ?? 'discord-evidence.png').replace(/[^a-zA-Z0-9._-]/g, '_');
+      res.setHeader('Content-Type', record.imageMime);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+      res.status(200).send(buf);
+    },
+  );
+
+  app.get(
+    '/api/v1/staff/moderation/reports/:id/punishment-prefill',
+    requireSession,
+    requireModPerm('mod.manage_reports'),
+    async (req: ModAuthedRequest, res: Response) => {
+      const result = await getMemberReportPunishmentPrefill(db, req.modGuildId!, paramStr(req.params.id));
+      if (!result.ok) {
+        res.status(result.status).json({error: result.error, code: result.code});
+        return;
+      }
+      res.json({prefill: result.prefill});
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/moderation/reports/:id/not-violation',
+    requireSession,
+    csrfMiddleware,
+    requireModPerm('mod.manage_reports'),
+    async (req: ModAuthedRequest, res: Response) => {
+      const note = typeof req.body?.resolutionNote === 'string'
+        ? req.body.resolutionNote
+        : typeof req.body?.note === 'string'
+          ? req.body.note
+          : null;
+      const result = await markMemberReportNotViolation(
+        db,
+        req.modGuildId!,
+        paramStr(req.params.id),
+        req.modActor!,
+        note,
+      );
+      if (!result.ok) {
+        res.status(result.status).json({error: result.error, code: result.code});
+        return;
+      }
+      res.json({report: result.report});
+    },
+  );
+
   app.patch(
     '/api/v1/staff/moderation/reports/:id',
     requireSession,
     csrfMiddleware,
     requireModPerm('mod.manage_reports'),
     async (req: ModAuthedRequest, res: Response) => {
+      const repId = paramStr(req.params.id);
+      const existing = await getMemberReportById(db, req.modGuildId!, repId);
+      if (!existing) {
+        res.status(404).json({error: 'Report not found.'});
+        return;
+      }
+      if (existing.linkedPunishmentId) {
+        res.status(409).json({
+          error: `This report is already resolved by punishment ${existing.linkedPunishmentCode ?? existing.linkedPunishmentId}.`,
+          code: 'REPORT_ALREADY_RESOLVED',
+        });
+        return;
+      }
+
       let linkedCaseId: string | null = null;
-      if (req.body?.convertToCase) {
-        const list = await listMemberReports(db, req.modGuildId!);
-        const rep = list.find((r) => r.id === paramStr(req.params.id));
-        if (rep && !rep.linkedCaseId) {
-          const created = await createModerationCase(db, {
-            guildId: req.modGuildId!,
-            memberId: rep.targetDiscordId,
-            memberUsername: rep.targetUsername,
-            channelId: rep.channelId,
-            category: 'custom_rules',
-            source: 'report',
-            actionTaken: 'staff_review',
-            actionsPerformed: [`Converted from member report ${rep.id}`],
-            reason: rep.reason,
-            originalMessage: rep.evidenceText,
-            moderatorUserId: req.modActor!.userId,
-            moderatorDiscordId: req.modActor!.discordUserId,
-            moderatorHandle: req.modActor!.handle,
-            status: 'open',
-          });
-          linkedCaseId = created.caseRecord.id;
-        }
+      if (req.body?.convertToCase && !existing.linkedCaseId) {
+        const created = await createModerationCase(db, {
+          guildId: req.modGuildId!,
+          memberId: existing.targetDiscordId,
+          memberUsername: existing.targetUsername,
+          channelId: existing.channelId,
+          category: 'custom_rules',
+          source: 'report',
+          actionTaken: 'staff_review',
+          actionsPerformed: [`Converted from member report ${existing.id}`],
+          reason: existing.reason,
+          originalMessage: existing.messageContent ?? existing.evidenceText,
+          moderatorUserId: req.modActor!.userId,
+          moderatorDiscordId: req.modActor!.discordUserId,
+          moderatorHandle: req.modActor!.handle,
+          status: 'open',
+        });
+        linkedCaseId = created.caseRecord.id;
       }
       const updated = await updateMemberReport(
         db,
         req.modGuildId!,
-        paramStr(req.params.id),
+        repId,
         {
           status: String(req.body?.status ?? 'reviewing'),
           resolutionNote: req.body?.resolutionNote,
@@ -1061,20 +1140,47 @@ function paramStr(raw: string | string[] | undefined): string {
   });
 
   app.post('/api/v1/discord/bot/moderation/reports', requireBotSecret, async (req: Request, res: Response) => {
-    const b = (req.body ?? {}) as Record<string, unknown>;
-    const guildId = resolveEffectiveGuildId(config, typeof b.guildId === 'string' ? b.guildId : undefined);
-    const report = await createMemberReport(db, {
-      guildId,
-      reporterDiscordId: String(b.reporterDiscordId ?? ''),
-      reporterUsername: String(b.reporterUsername ?? 'unknown'),
-      targetDiscordId: String(b.targetDiscordId ?? ''),
-      targetUsername: String(b.targetUsername ?? 'unknown'),
-      channelId: typeof b.channelId === 'string' ? b.channelId : null,
-      messageId: typeof b.messageId === 'string' ? b.messageId : null,
-      reason: String(b.reason ?? ''),
-      evidenceText: typeof b.evidenceText === 'string' ? b.evidenceText : null,
-    });
-    res.status(201).json({report});
+    try {
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      const guildId = resolveEffectiveGuildId(config, typeof b.guildId === 'string' ? b.guildId : undefined);
+      const targetDiscordId = String(b.targetDiscordId ?? '').trim();
+      if (!targetDiscordId) {
+        res.status(400).json({error: 'targetDiscordId is required.'});
+        return;
+      }
+      const report = await createMemberReport(db, {
+        guildId,
+        source: typeof b.source === 'string' ? b.source : 'discord_report',
+        reporterDiscordId: String(b.reporterDiscordId ?? 'auto-detector'),
+        reporterUsername: String(b.reporterUsername ?? 'Discord Auto-Detector'),
+        targetDiscordId,
+        targetUsername: String(b.targetUsername ?? 'unknown'),
+        channelId: typeof b.channelId === 'string' ? b.channelId : null,
+        channelName: typeof b.channelName === 'string' ? b.channelName : null,
+        messageId: typeof b.messageId === 'string' ? b.messageId : null,
+        messageContent: typeof b.messageContent === 'string' ? b.messageContent : null,
+        messageTimestampIso: typeof b.messageTimestampIso === 'string' ? b.messageTimestampIso : null,
+        reason: String(b.reason ?? ''),
+        evidenceText: typeof b.evidenceText === 'string' ? b.evidenceText : null,
+        evidenceImageBase64:
+          typeof b.evidenceImageBase64 === 'string'
+            ? b.evidenceImageBase64
+            : typeof b.screenshotDataUrl === 'string'
+              ? b.screenshotDataUrl
+              : null,
+        evidenceImageMime: typeof b.evidenceImageMime === 'string' ? b.evidenceImageMime : null,
+        evidenceImageName: typeof b.evidenceImageName === 'string' ? b.evidenceImageName : null,
+        evidenceImageUrl:
+          typeof b.evidenceImageUrl === 'string'
+            ? b.evidenceImageUrl
+            : typeof b.screenshotUrl === 'string'
+              ? b.screenshotUrl
+              : null,
+      });
+      res.status(201).json({report});
+    } catch (err) {
+      res.status(400).json({error: err instanceof Error ? err.message : 'Could not create Discord report.'});
+    }
   });
 
   app.post('/api/v1/discord/bot/moderation/suggestions', requireBotSecret, async (req: Request, res: Response) => {
