@@ -25,6 +25,8 @@ export interface ModerationBotStatus {
   publicKeyConfigured: boolean;
   botSecretConfigured: boolean;
   guildIdConfigured: boolean;
+  testGuildIdConfigured?: boolean;
+  moderationDryRun?: boolean;
   interactionsConfigured: boolean;
 }
 

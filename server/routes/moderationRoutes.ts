@@ -180,6 +180,8 @@ function paramStr(raw: string | string[] | undefined): string {
             publicKeyConfigured: Boolean(config.discord.publicKey),
             botSecretConfigured: Boolean(config.discord.botSecret),
             guildIdConfigured: Boolean(config.discord.guildId),
+            testGuildIdConfigured: Boolean(config.discord.testGuildId),
+            moderationDryRun: Boolean(config.discord.moderationDryRun),
             interactionsConfigured: Boolean(config.discord.botInteractionsConfigured),
           },
           config: modConfig,

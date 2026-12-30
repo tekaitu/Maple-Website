@@ -15,6 +15,9 @@
     "db:reconcile": "tsx scripts/audit-and-backup-migration.ts --reconcile --backfill",
     "r2:migrate": "tsx scripts/migrate-cosmetics-to-r2.ts",
     "discord:register": "tsx scripts/register-discord-commands.ts",
+    "discord:register:mod": "tsx scripts/register-discord-commands.ts --include-moderation --guild",
+    "discord:mod-bot": "tsx scripts/discord-mod-bot.ts",
+    "mod:verify-db": "tsx scripts/verify-moderation-db.ts",
     "preview": "vite preview --port=3000 --host=0.0.0.0"
   },
   "dependencies": {

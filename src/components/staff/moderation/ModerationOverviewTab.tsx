@@ -250,22 +250,50 @@ export function ModerationOverviewTab({overview, onRefresh, onOpenCases, onFeedb
               ['Interactions Public Key', botStatus.publicKeyConfigured],
               ['Bot Sync Secret', botStatus.botSecretConfigured],
               ['Guild ID', botStatus.guildIdConfigured],
-            ].map(([label, ok]) => (
-              <div
-                key={label as string}
-                className="flex items-center justify-between rounded-lg border border-slate-900/8 bg-slate-50 px-2.5 py-1.5 dark:border-white/8 dark:bg-[#141416]"
-              >
-                <span className="text-slate-600 dark:text-[#A5A09B]">{label}</span>
-                <span
-                  className={`font-semibold ${
-                    ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
-                  }`}
+              ['Test Guild Override', Boolean(botStatus.testGuildIdConfigured)],
+              ['Dry-Run Mode', Boolean(botStatus.moderationDryRun)],
+            ].map(([label, ok]) => {
+              const isDryRunRow = label === 'Dry-Run Mode';
+              const isTestGuildRow = label === 'Test Guild Override';
+              const badgeText = isDryRunRow
+                ? ok
+                  ? 'Active'
+                  : 'Off'
+                : isTestGuildRow
+                  ? ok
+                    ? 'Active'
+                    : 'Not Set'
+                  : ok
+                    ? 'Set'
+                    : 'Missing';
+              const badgeTone = isDryRunRow
+                ? ok
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-slate-500 dark:text-[#8E8780]'
+                : isTestGuildRow
+                  ? ok
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-slate-500 dark:text-[#8E8780]'
+                  : ok
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-amber-600 dark:text-amber-400';
+              return (
+                <div
+                  key={label as string}
+                  className="flex items-center justify-between rounded-lg border border-slate-900/8 bg-slate-50 px-2.5 py-1.5 dark:border-white/8 dark:bg-[#141416]"
                 >
-                  {ok ? 'Set' : 'Missing'}
-                </span>
-              </div>
-            ))}
+                  <span className="text-slate-600 dark:text-[#A5A09B]">{label}</span>
+                  <span className={`font-semibold ${badgeTone}`}>{badgeText}</span>
+                </div>
+              );
+            })}
           </div>
+          {botStatus.moderationDryRun && (
+            <p className="mt-2.5 flex items-start gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-300">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              Dry-Run Mode is active: read-only role checks still run, while mutating Discord actions (delete, timeout, kick, ban, role assign, embeds) are skipped safely.
+            </p>
+          )}
           {!botStatus.botTokenConfigured && (
             <p className="mt-2.5 flex items-start gap-1.5 text-[11px] text-amber-700 dark:text-amber-300">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />

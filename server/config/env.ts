@@ -45,6 +45,8 @@ export interface ServerConfig {
     botSecret: string | null;
     botToken: string | null;
     guildId: string;
+    testGuildId?: string | null;
+    moderationDryRun?: boolean;
     discordLinkedRoleId: string | null;
     minecraftLinkedRoleId: string | null;
     maplePlusRoleId: string | null;
@@ -348,6 +350,10 @@ export function loadServerConfig(): ServerConfig {
     ? rawDiscordBotToken.replace(/^Bot\s+/i, '').trim() || null
     : null;
   const discordGuildId = cleanEnv(process.env.DISCORD_GUILD_ID) ?? DEFAULT_MAPLE_DISCORD_GUILD_ID;
+  const rawDiscordTestGuildId = cleanEnv(process.env.DISCORD_TEST_GUILD_ID);
+  const discordTestGuildId = rawDiscordTestGuildId ? rawDiscordTestGuildId.trim() || null : null;
+  const discordModerationDryRun =
+    cleanEnv(process.env.DISCORD_MOD_DRY_RUN)?.toLowerCase() === 'true';
   const discordLinkedRoleId = cleanEnv(process.env.DISCORD_LINKED_ROLE_ID);
   const minecraftLinkedRoleId =
     cleanEnv(process.env.DISCORD_MINECRAFT_LINKED_ROLE_ID) ??
@@ -620,6 +626,8 @@ export function loadServerConfig(): ServerConfig {
       botSecret: discordBotSecret,
       botToken: discordBotToken,
       guildId: discordGuildId,
+      testGuildId: discordTestGuildId,
+      moderationDryRun: discordModerationDryRun,
       discordLinkedRoleId,
       minecraftLinkedRoleId,
       maplePlusRoleId,

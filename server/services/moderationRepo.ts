@@ -108,6 +108,9 @@ const VALID_PERMISSIONS = new Set<ModerationPermission>(ALL_MODERATION_PERMISSIO
 
 export function resolveEffectiveGuildId(config: ServerConfig, requested?: string | null): string {
   if (requested && isValidDiscordSnowflake(requested)) return requested.trim();
+  if (config.discord.testGuildId && isValidDiscordSnowflake(config.discord.testGuildId)) {
+    return config.discord.testGuildId.trim();
+  }
   if (config.discord.guildId && isValidDiscordSnowflake(config.discord.guildId)) {
     return config.discord.guildId.trim();
   }

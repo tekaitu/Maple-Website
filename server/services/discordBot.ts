@@ -1254,10 +1254,11 @@ export async function registerDiscordModerationCommands(
     throw new Error('DISCORD_BOT_TOKEN is required to register Discord slash commands.');
   }
 
+  const targetGuildId = config.discord.testGuildId || config.discord.guildId;
   const scope: 'guild' | 'global' =
-    options.scope ?? (config.discord.guildId ? 'guild' : 'global');
-  if (scope === 'guild' && !config.discord.guildId) {
-    throw new Error('DISCORD_GUILD_ID is required for guild-scoped command registration.');
+    options.scope ?? (targetGuildId ? 'guild' : 'global');
+  if (scope === 'guild' && !targetGuildId) {
+    throw new Error('DISCORD_TEST_GUILD_ID or DISCORD_GUILD_ID is required for guild-scoped command registration.');
   }
 
   const commands = options.includeCoreCommands
@@ -1268,7 +1269,7 @@ export async function registerDiscordModerationCommands(
     scope === 'guild'
       ? `https://discord.com/api/v10/applications/${encodeURIComponent(
           config.discord.clientId,
-        )}/guilds/${encodeURIComponent(config.discord.guildId)}/commands`
+        )}/guilds/${encodeURIComponent(targetGuildId)}/commands`
       : `https://discord.com/api/v10/applications/${encodeURIComponent(
           config.discord.clientId,
         )}/commands`;

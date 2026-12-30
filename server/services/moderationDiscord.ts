@@ -11,6 +11,7 @@ export interface DiscordApiResult<T = unknown> {
   data?: T;
   error?: string;
   retried?: boolean;
+  dryRun?: boolean;
 }
 
 const DISCORD_PERM_ADMINISTRATOR = 1n << 3n;
@@ -51,6 +52,15 @@ export async function callDiscordBotApi<T = unknown>(params: {
   timeoutMs?: number;
   skipDelay?: boolean;
 }): Promise<DiscordApiResult<T>> {
+  if (params.config.discord.moderationDryRun && params.method !== 'GET') {
+    console.info(`[Maple Moderation DRY-RUN] skipped ${params.method} ${params.path}`);
+    return {
+      ok: true,
+      status: 0,
+      dryRun: true,
+    };
+  }
+
   const botToken = params.config.discord.botToken?.trim();
   if (!botToken) {
     return {
