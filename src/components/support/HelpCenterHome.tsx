@@ -35,7 +35,13 @@ import type {
   SupportKbArticleSummaryDto,
   SupportKbCategoryDto,
 } from '../../types/support';
-import {sortKbArticlesByViews} from '../../../shared/supportKbVisuals';
+import {MapleSelect} from '../MapleSelect';
+import {
+  normalizeKbSortOrder,
+  sortKbArticles,
+  SUPPORT_KB_SORT_OPTIONS,
+  type KbArticleSortOrder,
+} from '../../../shared/supportKbVisuals';
 import {getKbIconComponent, getKbIconTileClasses} from './KbVisual';
 import {formatShortDate, MAPLE_SUPPORT_LOGO_URL} from './SupportBadges';
 import {SupportBreadcrumbs, type SupportBreadcrumbItem} from './SupportBreadcrumbs';
@@ -259,12 +265,39 @@ function readCategoryFromUrl(): string {
   }
 }
 
-function syncCategoryUrl(slug: string): void {
+function readSortFromUrl(): KbArticleSortOrder {
+  if (typeof window === 'undefined') return 'best_match';
+  try {
+    return normalizeKbSortOrder(new URLSearchParams(window.location.search).get('sort'));
+  } catch {
+    return 'best_match';
+  }
+}
+
+function syncCategoryUrl(slug: string, sortOrder?: KbArticleSortOrder): void {
   if (typeof window === 'undefined') return;
   try {
     const url = new URL(window.location.href);
     if (slug) url.searchParams.set('category', slug);
     else url.searchParams.delete('category');
+    if (sortOrder !== undefined) {
+      if (slug && sortOrder !== 'best_match') url.searchParams.set('sort', sortOrder);
+      else if (sortOrder !== 'best_match' && url.searchParams.get('category')) {
+        url.searchParams.set('sort', sortOrder);
+      } else url.searchParams.delete('sort');
+    }
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    // Ignore restricted history API contexts
+  }
+}
+
+function syncSortUrl(sortOrder: KbArticleSortOrder): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    if (sortOrder !== 'best_match') url.searchParams.set('sort', sortOrder);
+    else url.searchParams.delete('sort');
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
   } catch {
     // Ignore restricted history API contexts
@@ -275,6 +308,7 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
   const {account, navigateSupport} = usePlatform();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedKbCategory, setSelectedKbCategory] = useState<string>(() => readCategoryFromUrl());
+  const [sortOrder, setSortOrder] = useState<KbArticleSortOrder>(() => readSortFromUrl());
   const [kbCategories, setKbCategories] = useState<SupportKbCategoryDto[]>([]);
   const [articles, setArticles] = useState<SupportKbArticleSummaryDto[]>([]);
   const [loadingKb, setLoadingKb] = useState(true);
@@ -282,6 +316,7 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
   useEffect(() => {
     const handlePop = () => {
       setSelectedKbCategory(readCategoryFromUrl());
+      setSortOrder(readSortFromUrl());
     };
     window.addEventListener('popstate', handlePop);
     return () => window.removeEventListener('popstate', handlePop);
@@ -319,22 +354,27 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
   );
 
   const orderedArticles = useMemo(
-    () => (searchQuery.trim() ? articles : sortKbArticlesByViews(articles)),
-    [articles, searchQuery],
+    () => sortKbArticles(articles, sortOrder, Boolean(searchQuery.trim())),
+    [articles, sortOrder, searchQuery],
   );
 
   const isViewingArticles = Boolean(searchQuery.trim() || selectedKbCategory);
 
+  const handleSortChange = (next: KbArticleSortOrder) => {
+    setSortOrder(next);
+    syncSortUrl(next);
+  };
+
   const handleResetHome = () => {
     setSelectedKbCategory('');
     setSearchQuery('');
-    syncCategoryUrl('');
+    syncCategoryUrl('', sortOrder);
   };
 
   const handleSelectCategory = (slug: string) => {
     setSelectedKbCategory(slug);
     setSearchQuery('');
-    syncCategoryUrl(slug);
+    syncCategoryUrl(slug, sortOrder);
     const el = document.getElementById('kb-solutions');
     el?.scrollIntoView({behavior: 'smooth', block: 'start'});
   };
@@ -442,7 +482,7 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
 
       {/* Knowledge Base Categories Grid / Category Articles View */}
       <section id="kb-solutions" className="scroll-mt-24 space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1.5">
             {isViewingArticles && <SupportBreadcrumbs items={breadcrumbItems} className="mb-1" />}
             <h2 className="font-display text-2xl font-extrabold tracking-tight text-slate-950 dark:text-[#F5F3F1]">
@@ -460,6 +500,25 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
                   : 'Pick a topic to jump straight into its guides and troubleshooting articles.'}
             </p>
           </div>
+          {isViewingArticles && (
+            <div className="flex shrink-0 items-center gap-2.5">
+              <label
+                htmlFor="kb-article-sort"
+                className="text-xs font-semibold text-slate-600 dark:text-[#A5A09B]"
+              >
+                Sort by
+              </label>
+              <MapleSelect
+                id="kb-article-sort"
+                value={sortOrder}
+                options={SUPPORT_KB_SORT_OPTIONS}
+                onChange={handleSortChange}
+                ariaLabel="Sort articles"
+                className="w-44"
+                buttonClassName="rounded-xl border-slate-900/12 bg-white px-3.5 py-2.5 text-xs font-semibold shadow-xs dark:border-[#302A27] dark:bg-[#19191D] dark:hover:border-white/25"
+              />
+            </div>
+          )}
         </div>
 
         {loadingKb && !isViewingArticles && kbCategories.length === 0 ? (

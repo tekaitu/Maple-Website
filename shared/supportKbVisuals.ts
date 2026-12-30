@@ -69,7 +69,39 @@ export interface SortableKbArticle {
   viewsCount: number;
   helpfulYes?: number;
   updatedAtIso?: string | null;
+  publishedAtIso?: string | null;
+  isPopular?: boolean;
   title?: string;
+}
+
+export const SUPPORT_KB_SORT_OPTIONS = [
+  {value: 'best_match', label: 'Best Match'},
+  {value: 'most_views', label: 'Most Views'},
+  {value: 'newest', label: 'Newest First'},
+  {value: 'oldest', label: 'Oldest First'},
+] as const;
+
+export type KbArticleSortOrder = (typeof SUPPORT_KB_SORT_OPTIONS)[number]['value'];
+
+const VALID_KB_SORT_ORDERS = new Set<string>(
+  SUPPORT_KB_SORT_OPTIONS.map((option) => option.value),
+);
+
+export function normalizeKbSortOrder(raw: unknown): KbArticleSortOrder {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim().toLowerCase();
+    if (VALID_KB_SORT_ORDERS.has(trimmed)) {
+      return trimmed as KbArticleSortOrder;
+    }
+  }
+  return 'best_match';
+}
+
+function getArticleTimestampMs(article: SortableKbArticle): number | null {
+  const raw = article.updatedAtIso || article.publishedAtIso || null;
+  if (!raw) return null;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 export function sortKbArticlesByViews<T extends SortableKbArticle>(articles: readonly T[]): T[] {
@@ -78,9 +110,44 @@ export function sortKbArticlesByViews<T extends SortableKbArticle>(articles: rea
     if (viewDiff !== 0) return viewDiff;
     const helpfulDiff = (Number(b.helpfulYes) || 0) - (Number(a.helpfulYes) || 0);
     if (helpfulDiff !== 0) return helpfulDiff;
-    const timeA = a.updatedAtIso ? Date.parse(a.updatedAtIso) || 0 : 0;
-    const timeB = b.updatedAtIso ? Date.parse(b.updatedAtIso) || 0 : 0;
+    const timeA = getArticleTimestampMs(a) ?? 0;
+    const timeB = getArticleTimestampMs(b) ?? 0;
     if (timeB !== timeA) return timeB - timeA;
     return (a.title ?? '').localeCompare(b.title ?? '');
   });
+}
+
+export function sortKbArticles<T extends SortableKbArticle>(
+  articles: readonly T[],
+  sortOrder: KbArticleSortOrder,
+  hasSearchQuery = false,
+): T[] {
+  switch (sortOrder) {
+    case 'most_views':
+      return sortKbArticlesByViews(articles);
+    case 'newest':
+      return [...articles].sort((a, b) => {
+        const timeA = getArticleTimestampMs(a);
+        const timeB = getArticleTimestampMs(b);
+        if (timeA === null && timeB !== null) return 1;
+        if (timeA !== null && timeB === null) return -1;
+        if (timeA !== null && timeB !== null && timeB !== timeA) return timeB - timeA;
+        const viewDiff = (Number(b.viewsCount) || 0) - (Number(a.viewsCount) || 0);
+        if (viewDiff !== 0) return viewDiff;
+        return (a.title ?? '').localeCompare(b.title ?? '');
+      });
+    case 'oldest':
+      return [...articles].sort((a, b) => {
+        const timeA = getArticleTimestampMs(a);
+        const timeB = getArticleTimestampMs(b);
+        if (timeA === null && timeB !== null) return 1;
+        if (timeA !== null && timeB === null) return -1;
+        if (timeA !== null && timeB !== null && timeA !== timeB) return timeA - timeB;
+        return (a.title ?? '').localeCompare(b.title ?? '');
+      });
+    case 'best_match':
+    default:
+      // Preserve server relevance order when searching; otherwise use default views/helpfulness ranking.
+      return hasSearchQuery ? [...articles] : sortKbArticlesByViews(articles);
+  }
 }

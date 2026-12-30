@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   normalizeKbIconName,
+  normalizeKbSortOrder,
   sanitizeKbImageUrl,
+  sortKbArticles,
   sortKbArticlesByViews,
   SUPPORT_KB_ICON_OPTIONS,
+  SUPPORT_KB_SORT_OPTIONS,
 } from '../shared/supportKbVisuals.ts';
 
 test('normalizeKbIconName accepts allowlisted names case-insensitively and rejects unknowns', () => {
@@ -60,5 +63,56 @@ test('sortKbArticlesByViews sorts highest views to lowest with helpfulness and r
   assert.deepEqual(
     input.map((item) => item.id),
     ['a', 'b', 'c', 'd', 'e', 'f'],
+  );
+});
+
+test('normalizeKbSortOrder validates allowed values and defaults to best_match', () => {
+  assert.deepEqual(
+    SUPPORT_KB_SORT_OPTIONS.map((o) => o.label),
+    ['Best Match', 'Most Views', 'Newest First', 'Oldest First'],
+  );
+  assert.equal(normalizeKbSortOrder('best_match'), 'best_match');
+  assert.equal(normalizeKbSortOrder('most_views'), 'most_views');
+  assert.equal(normalizeKbSortOrder('NEWEST'), 'newest');
+  assert.equal(normalizeKbSortOrder(' oldest '), 'oldest');
+  assert.equal(normalizeKbSortOrder('unknown'), 'best_match');
+  assert.equal(normalizeKbSortOrder(undefined), 'best_match');
+});
+
+test('sortKbArticles handles best_match, most_views, newest, and oldest accurately without mutation', () => {
+  const input = [
+    {id: 'rel1', title: 'Top Match', viewsCount: 10, helpfulYes: 1, updatedAtIso: '2026-10-01T00:00:00Z'},
+    {id: 'popular', title: 'Most Viewed', viewsCount: 500, helpfulYes: 2, updatedAtIso: '2026-08-01T00:00:00Z'},
+    {id: 'fresh', title: 'Newest Guide', viewsCount: 40, helpfulYes: 5, updatedAtIso: '2026-12-28T00:00:00Z'},
+    {id: 'old', title: 'Oldest Guide', viewsCount: 100, helpfulYes: 1, updatedAtIso: '2025-05-01T00:00:00Z'},
+    {id: 'nodate', title: 'No Date Guide', viewsCount: 25, helpfulYes: 0, updatedAtIso: null},
+  ];
+
+  // With search query, best_match preserves server relevance order
+  assert.deepEqual(
+    sortKbArticles(input, 'best_match', true).map((a) => a.id),
+    ['rel1', 'popular', 'fresh', 'old', 'nodate'],
+  );
+  // Without search query, best_match uses views/helpfulness order
+  assert.deepEqual(
+    sortKbArticles(input, 'best_match', false).map((a) => a.id),
+    ['popular', 'old', 'fresh', 'nodate', 'rel1'],
+  );
+  assert.deepEqual(
+    sortKbArticles(input, 'most_views', true).map((a) => a.id),
+    ['popular', 'old', 'fresh', 'nodate', 'rel1'],
+  );
+  assert.deepEqual(
+    sortKbArticles(input, 'newest', false).map((a) => a.id),
+    ['fresh', 'rel1', 'popular', 'old', 'nodate'],
+  );
+  assert.deepEqual(
+    sortKbArticles(input, 'oldest', false).map((a) => a.id),
+    ['old', 'popular', 'rel1', 'fresh', 'nodate'],
+  );
+  // Original array unchanged
+  assert.deepEqual(
+    input.map((a) => a.id),
+    ['rel1', 'popular', 'fresh', 'old', 'nodate'],
   );
 });
