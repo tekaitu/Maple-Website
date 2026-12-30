@@ -35,6 +35,8 @@ import type {
   SupportKbArticleSummaryDto,
   SupportKbCategoryDto,
 } from '../../types/support';
+import {sortKbArticlesByViews} from '../../../shared/supportKbVisuals';
+import {getKbIconComponent, getKbIconTileClasses} from './KbVisual';
 import {formatShortDate, MAPLE_SUPPORT_LOGO_URL} from './SupportBadges';
 import {SupportBreadcrumbs, type SupportBreadcrumbItem} from './SupportBreadcrumbs';
 
@@ -50,6 +52,44 @@ interface CategoryVisualStyle {
 }
 
 function getCategoryVisualStyle(category: SupportKbCategoryDto): CategoryVisualStyle {
+  if (category.imageUrl) {
+    const pickedIcon = getKbIconComponent(category.iconName);
+    const palette = getKbIconTileClasses(category.iconName);
+    return {
+      imageSrc: category.imageUrl,
+      icon: pickedIcon ?? HelpCircle,
+      tileClass: palette.tileClass,
+      iconClass: palette.iconClass,
+    };
+  }
+
+  const pickedIcon = getKbIconComponent(category.iconName);
+  const slugKey = `${category.slug} ${category.name}`.toLowerCase();
+
+  if (pickedIcon) {
+    const palette = getKbIconTileClasses(category.iconName);
+    // Preserve built-in illustrated icons on default seeded categories when no custom image is set.
+    const matchesSeededGettingStarted =
+      category.iconName === 'Rocket' &&
+      (slugKey.includes('getting') || slugKey.includes('launcher') || slugKey.includes('start'));
+    const matchesSeededAccount =
+      category.iconName === 'UserCheck' &&
+      (slugKey.includes('account') || slugKey.includes('link'));
+    const matchesSeededPerformance =
+      category.iconName === 'Cpu' &&
+      (slugKey.includes('fps') || slugKey.includes('crash') || slugKey.includes('troubleshoot'));
+    const matchesSeededStore =
+      category.iconName === 'ShoppingBag' &&
+      (slugKey.includes('store') || slugKey.includes('shard') || slugKey.includes('maple'));
+
+    if (matchesSeededGettingStarted) return {...palette, icon: pickedIcon, imageSrc: kbGettingStartedIcon};
+    if (matchesSeededAccount) return {...palette, icon: pickedIcon, imageSrc: kbAccountLinkingIcon};
+    if (matchesSeededPerformance) return {...palette, icon: pickedIcon, imageSrc: kbFpsTroubleshootingIcon};
+    if (matchesSeededStore) return {...palette, icon: pickedIcon, imageSrc: kbStoreShardsIcon};
+
+    return {...palette, icon: pickedIcon};
+  }
+
   const key = `${category.iconName ?? ''} ${category.slug} ${category.name}`.toLowerCase();
 
   if (key.includes('rocket') || key.includes('getting') || key.includes('launcher') || key.includes('start')) {
@@ -123,6 +163,11 @@ function getArticleSectionIcon(article: SupportKbArticleSummaryDto): {
   icon: typeof BookOpen;
   className: string;
 } {
+  const pickedIcon = getKbIconComponent(article.iconName);
+  if (pickedIcon) {
+    const palette = getKbIconTileClasses(article.iconName);
+    return {icon: pickedIcon, className: palette.iconClass};
+  }
   const key = `${article.sectionName ?? ''} ${article.title}`.toLowerCase();
   if (key.includes('install') || key.includes('download') || key.includes('beta') || key.includes('launch')) {
     return {icon: Download, className: 'text-[#E25303] dark:text-[#F09A5A]'};
@@ -152,6 +197,10 @@ function CategoryIconArtwork({
   const [imgFailed, setImgFailed] = useState(false);
   const Icon = visual.icon;
 
+  useEffect(() => {
+    setImgFailed(false);
+  }, [visual.imageSrc]);
+
   if (visual.imageSrc && !imgFailed) {
     return (
       <div className="flex h-20 w-20 shrink-0 items-center justify-center transition-transform duration-200 group-hover:-translate-y-0.5">
@@ -160,7 +209,7 @@ function CategoryIconArtwork({
           alt={`${category.name} icon`}
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
-          className="h-20 w-20 object-contain select-none"
+          className="h-20 w-20 rounded-2xl object-contain select-none"
           draggable={false}
         />
       </div>
@@ -174,6 +223,31 @@ function CategoryIconArtwork({
       <Icon className={`h-7 w-7 ${visual.iconClass}`} aria-hidden="true" />
     </div>
   );
+}
+
+function ArticleVisualBadge({article}: {article: SupportKbArticleSummaryDto}) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const sectionMeta = getArticleSectionIcon(article);
+  const ArticleIcon = sectionMeta.icon;
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [article.imageUrl]);
+
+  if (article.imageUrl && !imgFailed) {
+    return (
+      <img
+        src={article.imageUrl}
+        alt=""
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
+        className="h-9 w-9 shrink-0 rounded-xl border border-slate-900/10 bg-slate-50 object-cover dark:border-[#302A27] dark:bg-[#141416]"
+        draggable={false}
+      />
+    );
+  }
+
+  return <ArticleIcon className={`h-3.5 w-3.5 shrink-0 ${sectionMeta.className}`} aria-hidden="true" />;
 }
 
 function readCategoryFromUrl(): string {
@@ -242,6 +316,11 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
   const activeCategory = useMemo(
     () => kbCategories.find((c) => c.slug === selectedKbCategory) ?? null,
     [kbCategories, selectedKbCategory],
+  );
+
+  const orderedArticles = useMemo(
+    () => (searchQuery.trim() ? articles : sortKbArticlesByViews(articles)),
+    [articles, searchQuery],
   );
 
   const isViewingArticles = Boolean(searchQuery.trim() || selectedKbCategory);
@@ -431,30 +510,27 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
-              {articles.map((article) => {
-                const sectionMeta = getArticleSectionIcon(article);
-                const ArticleIcon = sectionMeta.icon;
-                return (
-                  <button
-                    key={article.id}
-                    type="button"
-                    onClick={() => navigateSupport(`articles/${encodeURIComponent(article.slug)}`)}
-                    className="group flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/95 p-5 text-left transition-colors hover:border-slate-900/25 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E25303] dark:border-[#302A27] dark:bg-[#19191D] dark:hover:border-white/25 dark:hover:bg-[#202025]"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-[#A5A09B]">
-                          <ArticleIcon className={`h-3.5 w-3.5 shrink-0 ${sectionMeta.className}`} aria-hidden="true" />
-                          <span>{article.sectionName || activeCategory?.name || 'Guide'}</span>
-                        </span>
-                        <ArrowRight
-                          className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-slate-700 dark:text-[#A5A09B] dark:group-hover:text-[#F5F3F1]"
-                          aria-hidden="true"
-                        />
-                      </div>
-                      <h3 className="mt-2 font-display text-base font-bold text-slate-950 transition-colors group-hover:text-[#C74602] dark:text-[#F5F3F1] dark:group-hover:text-[#F09A5A]">
-                        {article.title}
-                      </h3>
+              {orderedArticles.map((article) => (
+                <button
+                  key={article.id}
+                  type="button"
+                  onClick={() => navigateSupport(`articles/${encodeURIComponent(article.slug)}`)}
+                  className="group flex flex-col justify-between rounded-2xl border border-slate-900/10 bg-white/95 p-5 text-left transition-colors hover:border-slate-900/25 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E25303] dark:border-[#302A27] dark:bg-[#19191D] dark:hover:border-white/25 dark:hover:bg-[#202025]"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-wider text-slate-500 uppercase dark:text-[#A5A09B]">
+                        <ArticleVisualBadge article={article} />
+                        <span>{article.sectionName || activeCategory?.name || 'Guide'}</span>
+                      </span>
+                      <ArrowRight
+                        className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-slate-700 dark:text-[#A5A09B] dark:group-hover:text-[#F5F3F1]"
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <h3 className="mt-2 font-display text-base font-bold text-slate-950 transition-colors group-hover:text-[#C74602] dark:text-[#F5F3F1] dark:group-hover:text-[#F09A5A]">
+                      {article.title}
+                    </h3>
                       <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
                         {article.excerpt}
                       </p>
@@ -473,8 +549,7 @@ export function HelpCenterHome({config: _config}: HelpCenterHomeProps) {
                       <span>Updated {formatShortDate(article.updatedAtIso)}</span>
                     </div>
                   </button>
-                );
-              })}
+              ))}
             </div>
           )
         ) : kbCategories.length === 0 ? (

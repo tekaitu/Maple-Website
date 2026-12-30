@@ -2010,6 +2010,24 @@ MIGRATION_REGISTRY.push(
       );
     },
   },
+  {
+    version: '0051',
+    name: 'support_kb_visuals',
+    transactional: false,
+    async run(exec) {
+      if (await tableExists(exec, 'support_kb_categories')) {
+        await ensureTableColumns(exec, 'support_kb_categories', [
+          {name: 'image_url', ddl: `image_url TEXT`},
+        ]);
+      }
+      if (await tableExists(exec, 'support_kb_articles')) {
+        await ensureTableColumns(exec, 'support_kb_articles', [
+          {name: 'icon_name', ddl: `icon_name TEXT`},
+          {name: 'image_url', ddl: `image_url TEXT`},
+        ]);
+      }
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [

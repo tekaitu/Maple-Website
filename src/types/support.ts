@@ -312,7 +312,8 @@ export interface SupportKbCategoryDto {
   slug: string;
   name: string;
   description: string;
-  iconName?: string;
+  iconName?: string | null;
+  imageUrl?: string | null;
   articleCount?: number;
   sortOrder?: number;
   isActive?: boolean;
@@ -325,6 +326,8 @@ export interface SupportKbArticleSummaryDto {
   excerpt: string;
   categoryId: string;
   sectionName: string;
+  iconName?: string | null;
+  imageUrl?: string | null;
   tags: string[];
   status: 'draft' | 'published';
   isPopular: boolean;

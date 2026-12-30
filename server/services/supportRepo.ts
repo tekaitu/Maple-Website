@@ -19,6 +19,7 @@ import {
   type SupportTemplateKey,
 } from './supportMailer.ts';
 import {resolveSupportAgentDisplayName} from '../../shared/supportAgentName.ts';
+import {sortKbArticlesByViews} from '../../shared/supportKbVisuals.ts';
 
 export type TicketWorkflowStatus = 'new' | 'open' | 'pending' | 'on_hold' | 'solved' | 'closed';
 export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent';
@@ -615,6 +616,41 @@ export async function getAttachmentForDownload(
     return {ok: false, status: 403, error: 'Access denied.'};
   }
 
+  // Images selected as Help Center category/article visuals are readable publicly when active/published.
+  if (!row.ticket_id && row.mime_type.startsWith('image/')) {
+    const attachmentUrl = `/api/v1/support/attachments/${row.id}`;
+    const canReadHidden = Boolean(
+      requester?.isStaff &&
+        (!requester.staff ||
+          requester.staff.isAdminPanelEligible ||
+          hasSupportPermission(requester.staff, 'kb.manage')),
+    );
+    const catRef = await db.queryOne<{is_active: number | boolean}>(
+      `SELECT is_active FROM support_kb_categories WHERE image_url = $1 LIMIT 1`,
+      [attachmentUrl],
+    );
+    if (catRef && (toBool(catRef.is_active) || canReadHidden)) {
+      return {
+        ok: true,
+        safeFilename: row.safe_filename,
+        mimeType: row.mime_type,
+        content: Buffer.from(row.content_base64, 'base64'),
+      };
+    }
+    const artRef = await db.queryOne<{status: string}>(
+      `SELECT status FROM support_kb_articles WHERE image_url = $1 LIMIT 1`,
+      [attachmentUrl],
+    );
+    if (artRef && (artRef.status === 'published' || canReadHidden)) {
+      return {
+        ok: true,
+        safeFilename: row.safe_filename,
+        mimeType: row.mime_type,
+        content: Buffer.from(row.content_base64, 'base64'),
+      };
+    }
+  }
+
   if (!requester) {
     return {ok: false, status: 401, error: 'Authentication required.'};
   }
@@ -673,6 +709,7 @@ export async function listKbPublic(
     name: string;
     description: string;
     icon_name: string;
+    image_url?: string | null;
     sort_order: number;
   }>(`SELECT * FROM support_kb_categories WHERE is_active = 1 ORDER BY sort_order ASC`);
 
@@ -684,6 +721,8 @@ export async function listKbPublic(
     content: string;
     category_id: string;
     section_name: string;
+    icon_name?: string | null;
+    image_url?: string | null;
     tags_json: string;
     attachments_json: string;
     related_article_ids_json: string;
@@ -695,7 +734,9 @@ export async function listKbPublic(
     author_name: string;
     published_at: string | null;
     updated_at: string;
-  }>(`SELECT * FROM support_kb_articles WHERE status = 'published' ORDER BY updated_at DESC`);
+  }>(
+    `SELECT * FROM support_kb_articles WHERE status = 'published' ORDER BY views_count DESC, helpful_yes DESC, updated_at DESC`,
+  );
 
   const catById = new Map(categories.map((c) => [c.id, c]));
   const search = filters.search?.trim().toLowerCase() ?? '';
@@ -722,6 +763,8 @@ export async function listKbPublic(
       categorySlug: cat?.slug ?? '',
       categoryName: cat?.name ?? 'General',
       sectionName: a.section_name,
+      iconName: a.icon_name ? String(a.icon_name) : null,
+      imageUrl: a.image_url ? String(a.image_url) : null,
       tags,
       isPopular: toBool(a.is_popular),
       viewsCount: Number(a.views_count),
@@ -741,14 +784,14 @@ export async function listKbPublic(
     return true;
   });
 
-  if (search) {
-    filtered.sort((a, b) => b._score - a._score || b.viewsCount - a.viewsCount);
-  }
+  const sorted = search
+    ? [...filtered].sort((a, b) => b._score - a._score || b.viewsCount - a.viewsCount)
+    : sortKbArticlesByViews(filtered);
 
-  const clean = filtered.map(({_score: _s, ...rest}) => rest);
-  const popular = [...mapped]
-    .filter((a) => a.isPopular || a.viewsCount > 0 || a.helpfulYes > 0)
-    .sort((a, b) => b.viewsCount - a.viewsCount || b.helpfulYes - a.helpfulYes || Number(b.isPopular) - Number(a.isPopular))
+  const clean = sorted.map(({_score: _s, ...rest}) => rest);
+  const popular = sortKbArticlesByViews(
+    mapped.filter((a) => a.isPopular || a.viewsCount > 0 || a.helpfulYes > 0),
+  )
     .slice(0, 6)
     .map(({_score: _s, ...rest}) => rest);
 
@@ -769,6 +812,7 @@ export async function listKbPublic(
       name: c.name,
       description: c.description,
       iconName: c.icon_name,
+      imageUrl: c.image_url ? String(c.image_url) : null,
       articleCount: countsByCat.get(c.id) ?? 0,
     })),
     articles: clean,
@@ -790,6 +834,8 @@ export async function getKbArticleBySlug(
     content: string;
     category_id: string;
     section_name: string;
+    icon_name?: string | null;
+    image_url?: string | null;
     tags_json: string;
     attachments_json: string;
     related_article_ids_json: string;
@@ -933,6 +979,8 @@ export async function getKbArticleBySlug(
     categorySlug: cat?.slug ?? '',
     categoryName: cat?.name ?? 'General',
     sectionName: row.section_name,
+    iconName: row.icon_name ? String(row.icon_name) : null,
+    imageUrl: row.image_url ? String(row.image_url) : null,
     tags: parseJson<string[]>(row.tags_json, []),
     attachments: Array.from(attMap.values()),
     relatedArticleIds: relatedIds,

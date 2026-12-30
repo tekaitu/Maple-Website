@@ -2164,6 +2164,8 @@ export function registerSupportPlatformRoutes(
           slug?: unknown;
           name?: unknown;
           description?: unknown;
+          iconName?: unknown;
+          imageUrl?: unknown;
           sortOrder?: unknown;
           isActive?: unknown;
         };
@@ -2176,6 +2178,18 @@ export function registerSupportPlatformRoutes(
           slug: typeof body.slug === 'string' ? body.slug : undefined,
           name: body.name,
           description: typeof body.description === 'string' ? body.description : '',
+          iconName:
+            body.iconName === null
+              ? null
+              : typeof body.iconName === 'string'
+                ? body.iconName
+                : undefined,
+          imageUrl:
+            body.imageUrl === null
+              ? null
+              : typeof body.imageUrl === 'string'
+                ? body.imageUrl
+                : undefined,
           sortOrder: typeof body.sortOrder === 'number' ? body.sortOrder : undefined,
           isActive: body.isActive !== false,
         });
@@ -2230,6 +2244,8 @@ export function registerSupportPlatformRoutes(
           content?: unknown;
           categoryId?: unknown;
           sectionName?: unknown;
+          iconName?: unknown;
+          imageUrl?: unknown;
           tags?: unknown;
           attachmentIds?: unknown;
           relatedArticleIds?: unknown;
@@ -2253,6 +2269,18 @@ export function registerSupportPlatformRoutes(
           content: body.content,
           categoryId: body.categoryId,
           sectionName: typeof body.sectionName === 'string' ? body.sectionName : 'General',
+          iconName:
+            body.iconName === null
+              ? null
+              : typeof body.iconName === 'string'
+                ? body.iconName
+                : undefined,
+          imageUrl:
+            body.imageUrl === null
+              ? null
+              : typeof body.imageUrl === 'string'
+                ? body.imageUrl
+                : undefined,
           tags: Array.isArray(body.tags) ? body.tags.map(String) : [],
           attachmentIds: Array.isArray(body.attachmentIds)
             ? body.attachmentIds.filter((id): id is string => typeof id === 'string')

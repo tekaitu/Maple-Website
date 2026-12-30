@@ -2,6 +2,7 @@ import {ArrowRight, Eye, FilePlus2, ThumbsDown, ThumbsUp} from 'lucide-react';
 import {useEffect, useMemo, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
 import type {SupportKbArticleDetailDto, SupportKbCategoryDto} from '../../types/support';
+import {getKbIconComponent, getKbIconTileClasses} from './KbVisual';
 import {SafeArticleContent} from './SafeArticleContent';
 import {formatShortDate} from './SupportBadges';
 import {SupportBreadcrumbs, type SupportBreadcrumbItem} from './SupportBreadcrumbs';
@@ -164,6 +165,13 @@ export function KbArticleView({slug}: {slug: string}) {
 
       <article className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 shadow-xs sm:p-8 dark:border-[#302A27] dark:bg-[#19191D]">
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-[#A5A09B]">
+          {(() => {
+            const ArticleIcon = getKbIconComponent(article.iconName);
+            const palette = getKbIconTileClasses(article.iconName);
+            return ArticleIcon ? (
+              <ArticleIcon className={`h-4 w-4 shrink-0 ${palette.iconClass}`} aria-hidden="true" />
+            ) : null;
+          })()}
           <span className="font-semibold text-[#E25303] uppercase dark:text-[#F09A5A]">
             {article.sectionName}
           </span>
@@ -181,14 +189,26 @@ export function KbArticleView({slug}: {slug: string}) {
           </span>
         </div>
 
-        <h1 className="mt-3 font-display text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl dark:text-[#F5F3F1]">
-          {article.title}
-        </h1>
-        {article.excerpt && (
-          <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#A5A09B]">
-            {article.excerpt}
-          </p>
-        )}
+        <div className="mt-3 flex items-start gap-4">
+          {article.imageUrl && (
+            <img
+              src={article.imageUrl}
+              alt={`${article.title} image`}
+              referrerPolicy="no-referrer"
+              className="h-14 w-14 shrink-0 rounded-2xl border border-slate-900/10 bg-slate-50 object-contain dark:border-[#302A27] dark:bg-[#141416]"
+            />
+          )}
+          <div className="min-w-0 flex-1">
+            <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl dark:text-[#F5F3F1]">
+              {article.title}
+            </h1>
+            {article.excerpt && (
+              <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#A5A09B]">
+                {article.excerpt}
+              </p>
+            )}
+          </div>
+        </div>
 
         <hr className="my-6 border-slate-900/10 dark:border-[#302A27]" />
 

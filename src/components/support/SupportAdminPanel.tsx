@@ -40,6 +40,7 @@ import type {
   SupportTeamDto,
 } from '../../types/support';
 import {MapleSelect} from '../MapleSelect';
+import {getKbIconComponent, getKbIconTileClasses, KbVisualPicker} from './KbVisual';
 import {RichArticleEditor} from './RichArticleEditor';
 import {AgentIconAvatar, formatBytes, formatShortDateTime} from './SupportBadges';
 
@@ -370,6 +371,8 @@ export function SupportAdminPanel({
   const [kbCatName, setKbCatName] = useState('');
   const [kbCatSlug, setKbCatSlug] = useState('');
   const [kbCatDesc, setKbCatDesc] = useState('');
+  const [kbCatIconName, setKbCatIconName] = useState('BookOpen');
+  const [kbCatImageUrl, setKbCatImageUrl] = useState('');
   const [kbCatSortOrder, setKbCatSortOrder] = useState('10');
   const [kbCatActive, setKbCatActive] = useState(true);
   const [savingKbCategory, setSavingKbCategory] = useState(false);
@@ -382,6 +385,8 @@ export function SupportAdminPanel({
   const [kbContent, setKbContent] = useState('');
   const [kbCategoryId, setKbCategoryId] = useState('');
   const [kbSection, setKbSection] = useState('Getting Started');
+  const [kbIconName, setKbIconName] = useState('');
+  const [kbImageUrl, setKbImageUrl] = useState('');
   const [kbTags, setKbTags] = useState('');
   const [kbStatus, setKbStatus] = useState<'draft' | 'published'>('published');
   const [kbPopular, setKbPopular] = useState(false);
@@ -1090,6 +1095,8 @@ export function SupportAdminPanel({
     setKbCatName('');
     setKbCatSlug('');
     setKbCatDesc('');
+    setKbCatIconName('BookOpen');
+    setKbCatImageUrl('');
     setKbCatSortOrder('10');
     setKbCatActive(true);
   };
@@ -1105,6 +1112,8 @@ export function SupportAdminPanel({
         name: kbCatName,
         slug: kbCatSlug || undefined,
         description: kbCatDesc,
+        iconName: kbCatIconName || 'BookOpen',
+        imageUrl: kbCatImageUrl.trim() ? kbCatImageUrl.trim() : null,
         sortOrder: Number.parseInt(kbCatSortOrder, 10) || 10,
         isActive: kbCatActive,
       }),
@@ -1143,6 +1152,8 @@ export function SupportAdminPanel({
         content: kbContent,
         categoryId: kbCategoryId || data.kbCategories[0]?.id,
         sectionName: kbSection,
+        iconName: kbIconName.trim() ? kbIconName.trim() : null,
+        imageUrl: kbImageUrl.trim() ? kbImageUrl.trim() : null,
         tags: kbTags
           .split(',')
           .map((t) => t.trim())
@@ -1158,6 +1169,8 @@ export function SupportAdminPanel({
     setKbSlug('');
     setKbExcerpt('');
     setKbContent('');
+    setKbIconName('');
+    setKbImageUrl('');
     setKbTags('');
     setKbAttachmentIds([]);
     notify(true, 'Knowledge Base article saved.');
@@ -3064,6 +3077,15 @@ export function SupportAdminPanel({
                 placeholder="Short category description shown to staff and help center filters"
                 className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
               />
+              <KbVisualPicker
+                key={kbCatId ?? 'new-kb-cat'}
+                idPrefix="admin-kb-cat"
+                label="Category Icon or Image"
+                iconName={kbCatIconName}
+                imageUrl={kbCatImageUrl}
+                onIconNameChange={setKbCatIconName}
+                onImageUrlChange={setKbCatImageUrl}
+              />
               <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-[#D2CCC6]">
                 <input
                   type="checkbox"
@@ -3099,22 +3121,40 @@ export function SupportAdminPanel({
                 <div className="max-h-72 divide-y divide-slate-900/8 overflow-y-auto text-xs dark:divide-[#302A27]">
                   {data.kbCategories.map((kc) => {
                     const articleCount = data.kbArticles.filter((a) => a.categoryId === kc.id).length;
+                    const CatIcon = getKbIconComponent(kc.iconName) ?? BookOpen;
+                    const palette = getKbIconTileClasses(kc.iconName);
                     return (
                       <div key={kc.id} className="flex items-start justify-between gap-3 py-2.5">
-                        <div className="min-w-0">
-                          <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
-                            {kc.name}
-                            {kc.isActive === false && (
-                              <span className="ml-2 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                                Hidden
-                              </span>
-                            )}
-                          </p>
-                          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                            <span className="font-mono">{kc.slug}</span> · {articleCount} article
-                            {articleCount === 1 ? '' : 's'}
-                            {kc.description ? ` · ${kc.description}` : ''}
-                          </p>
+                        <div className="flex min-w-0 items-start gap-2.5">
+                          {kc.imageUrl ? (
+                            <img
+                              src={kc.imageUrl}
+                              alt=""
+                              referrerPolicy="no-referrer"
+                              className="h-8 w-8 shrink-0 rounded-lg border border-slate-900/10 bg-slate-50 object-contain dark:border-[#302A27] dark:bg-[#141416]"
+                            />
+                          ) : (
+                            <span
+                              className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${palette.tileClass}`}
+                            >
+                              <CatIcon className={`h-4 w-4 ${palette.iconClass}`} aria-hidden="true" />
+                            </span>
+                          )}
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
+                              {kc.name}
+                              {kc.isActive === false && (
+                                <span className="ml-2 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                                  Hidden
+                                </span>
+                              )}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                              <span className="font-mono">{kc.slug}</span> · {articleCount} article
+                              {articleCount === 1 ? '' : 's'}
+                              {kc.description ? ` · ${kc.description}` : ''}
+                            </p>
+                          </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5">
                           <button
@@ -3125,6 +3165,8 @@ export function SupportAdminPanel({
                               setKbCatName(kc.name);
                               setKbCatSlug(kc.slug);
                               setKbCatDesc(kc.description);
+                              setKbCatIconName(kc.iconName || 'BookOpen');
+                              setKbCatImageUrl(kc.imageUrl || '');
                               setKbCatSortOrder(String(kc.sortOrder ?? 10));
                               setKbCatActive(kc.isActive !== false);
                             }}
@@ -3208,6 +3250,17 @@ export function SupportAdminPanel({
                 placeholder="Short summary excerpt"
                 className="w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
               />
+              <KbVisualPicker
+                key={kbId ?? 'new-kb-art'}
+                idPrefix="admin-kb-art"
+                label="Article Icon or Image"
+                iconName={kbIconName}
+                imageUrl={kbImageUrl}
+                onIconNameChange={setKbIconName}
+                onImageUrlChange={setKbImageUrl}
+                allowEmptyIcon
+                articleId={kbId}
+              />
               <RichArticleEditor
                 value={kbContent}
                 onChange={setKbContent}
@@ -3248,6 +3301,8 @@ export function SupportAdminPanel({
                       setKbSlug('');
                       setKbExcerpt('');
                       setKbContent('');
+                      setKbIconName('');
+                      setKbImageUrl('');
                       setKbAttachmentIds([]);
                     }}
                     className="rounded-lg border border-slate-900/12 px-3 py-2 text-xs font-semibold dark:border-[#302A27] dark:text-[#D2CCC6]"
@@ -3266,16 +3321,34 @@ export function SupportAdminPanel({
                 {data.kbArticles.map((art) => {
                   const catName =
                     data.kbCategories.find((c) => c.id === art.categoryId)?.name ?? 'Uncategorized';
+                  const ArtIcon = getKbIconComponent(art.iconName) ?? BookOpen;
+                  const palette = getKbIconTileClasses(art.iconName);
                   return (
                     <div key={art.id} className="flex items-start justify-between gap-3 py-3 text-xs">
-                      <div>
-                        <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
-                          {art.title}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                          {art.status.toUpperCase()} · {catName} · {art.sectionName} · {art.viewsCount}{' '}
-                          views · {art.helpfulYes} Yes / {art.helpfulNo} No
-                        </p>
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        {art.imageUrl ? (
+                          <img
+                            src={art.imageUrl}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="h-8 w-8 shrink-0 rounded-lg border border-slate-900/10 bg-slate-50 object-cover dark:border-[#302A27] dark:bg-[#141416]"
+                          />
+                        ) : (
+                          <span
+                            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${palette.tileClass}`}
+                          >
+                            <ArtIcon className={`h-4 w-4 ${palette.iconClass}`} aria-hidden="true" />
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
+                            {art.title}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                            {art.status.toUpperCase()} · {catName} · {art.sectionName} · {art.viewsCount}{' '}
+                            views · {art.helpfulYes} Yes / {art.helpfulNo} No
+                          </p>
+                        </div>
                       </div>
                       <div className="flex shrink-0 gap-1.5">
                         <button
@@ -3288,6 +3361,8 @@ export function SupportAdminPanel({
                             setKbContent(art.content);
                             setKbCategoryId(art.categoryId);
                             setKbSection(art.sectionName);
+                            setKbIconName(art.iconName || '');
+                            setKbImageUrl(art.imageUrl || '');
                             setKbTags(art.tags.join(', '));
                             setKbStatus(art.status);
                             setKbPopular(art.isPopular);

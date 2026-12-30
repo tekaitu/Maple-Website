@@ -7,6 +7,7 @@ import {
 } from './supportRbac.ts';
 import {getAllSupportSettings, logAdminAction} from './supportRepo.ts';
 import {normalizeSupportAgentDisplayName} from '../../shared/supportAgentName.ts';
+import {normalizeKbIconName, sanitizeKbImageUrl} from '../../shared/supportKbVisuals.ts';
 
 function parseJson<T>(raw: unknown, fallback: T): T {
   if (typeof raw !== 'string' || !raw.trim()) return fallback;
@@ -276,6 +277,8 @@ export async function getAdminBootstrapData(
       slug: String(kc.slug),
       name: String(kc.name),
       description: String(kc.description),
+      iconName: kc.icon_name ? String(kc.icon_name) : 'BookOpen',
+      imageUrl: kc.image_url ? String(kc.image_url) : null,
       sortOrder: Number(kc.sort_order),
       isActive: toBool(kc.is_active),
     })),
@@ -287,6 +290,8 @@ export async function getAdminBootstrapData(
       content: String(a.content),
       categoryId: String(a.category_id),
       sectionName: String(a.section_name),
+      iconName: a.icon_name ? String(a.icon_name) : null,
+      imageUrl: a.image_url ? String(a.image_url) : null,
       tags: parseJson<string[]>(a.tags_json, []),
       attachments:
         kbAttsByArticle.get(String(a.id)) ??
@@ -1545,6 +1550,8 @@ export async function upsertKbCategory(
     slug?: string;
     name: string;
     description: string;
+    iconName?: string | null;
+    imageUrl?: string | null;
     sortOrder?: number;
     isActive?: boolean;
   },
@@ -1576,22 +1583,38 @@ export async function upsertKbCategory(
     slug = `${slug}-${id.slice(-4)}`;
   }
 
+  const sanitizedImageUrl =
+    input.imageUrl === undefined ? undefined : sanitizeKbImageUrl(input.imageUrl);
+  if (typeof input.imageUrl === 'string' && input.imageUrl.trim() && !sanitizedImageUrl) {
+    return {
+      ok: false as const,
+      status: 400,
+      error: 'Category image URL must be a valid https://, http://, or relative / path.',
+    };
+  }
+  const normalizedIconName =
+    input.iconName === undefined ? undefined : normalizeKbIconName(input.iconName) ?? 'BookOpen';
+
   if (input.id) {
-    const existing = await db.queryOne<{id: string}>(
-      `SELECT id FROM support_kb_categories WHERE id = $1`,
+    const existing = await db.queryOne<{id: string; icon_name: string; image_url: string | null}>(
+      `SELECT id, icon_name, image_url FROM support_kb_categories WHERE id = $1`,
       [input.id],
     );
     if (!existing) {
       return {ok: false as const, status: 404, error: 'Knowledge Base category not found.'};
     }
+    const finalIconName = normalizedIconName ?? existing.icon_name ?? 'BookOpen';
+    const finalImageUrl = sanitizedImageUrl === undefined ? existing.image_url ?? null : sanitizedImageUrl;
     await db.execute(
       `UPDATE support_kb_categories
-       SET slug = $1, name = $2, description = $3, sort_order = $4, is_active = $5, updated_at = $6
-       WHERE id = $7`,
+       SET slug = $1, name = $2, description = $3, icon_name = $4, image_url = $5, sort_order = $6, is_active = $7, updated_at = $8
+       WHERE id = $9`,
       [
         slug,
         cleanName,
         input.description.trim().slice(0, 400),
+        finalIconName,
+        finalImageUrl,
         Number(input.sortOrder ?? 10),
         input.isActive === false ? 0 : 1,
         nowIso,
@@ -1600,13 +1623,15 @@ export async function upsertKbCategory(
     );
   } else {
     await db.execute(
-      `INSERT INTO support_kb_categories (id, slug, name, description, icon_name, sort_order, is_active, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, 'BookOpen', $5, $6, $7, $8)`,
+      `INSERT INTO support_kb_categories (id, slug, name, description, icon_name, image_url, sort_order, is_active, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
       [
         id,
         slug,
         cleanName,
         input.description.trim().slice(0, 400),
+        normalizedIconName ?? 'BookOpen',
+        sanitizedImageUrl ?? null,
         Number(input.sortOrder ?? 10),
         input.isActive === false ? 0 : 1,
         nowIso,
@@ -1660,6 +1685,8 @@ export async function upsertKbArticle(
     content: string;
     categoryId: string;
     sectionName?: string;
+    iconName?: string | null;
+    imageUrl?: string | null;
     tags?: string[];
     attachmentIds?: string[];
     relatedArticleIds?: string[];
@@ -1670,6 +1697,10 @@ export async function upsertKbArticle(
   const nowIso = new Date().toISOString();
   const id = input.id || `kba_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
   const finalSlug = slugify(input.slug || input.title) || id;
+  const sanitizedImageUrl =
+    input.imageUrl === undefined ? undefined : sanitizeKbImageUrl(input.imageUrl);
+  const normalizedIconName =
+    input.iconName === undefined ? undefined : normalizeKbIconName(input.iconName);
 
   // Verify attachments belong to no ticket (either uploaded for this article or unlinked uploader owned)
   const attachmentRefs: {
@@ -1716,8 +1747,13 @@ export async function upsertKbArticle(
   }
 
   if (input.id) {
-    const existing = await db.queryOne<{published_at: string | null; attachments_json: string}>(
-      `SELECT published_at, attachments_json FROM support_kb_articles WHERE id = $1`,
+    const existing = await db.queryOne<{
+      published_at: string | null;
+      attachments_json: string;
+      icon_name: string | null;
+      image_url: string | null;
+    }>(
+      `SELECT published_at, attachments_json, icon_name, image_url FROM support_kb_articles WHERE id = $1`,
       [input.id],
     );
     const pubAt =
@@ -1726,13 +1762,17 @@ export async function upsertKbArticle(
       input.attachmentIds !== undefined
         ? JSON.stringify(attachmentRefs)
         : existing?.attachments_json ?? '[]';
+    const finalIconName =
+      normalizedIconName === undefined ? existing?.icon_name ?? null : normalizedIconName;
+    const finalImageUrl =
+      sanitizedImageUrl === undefined ? existing?.image_url ?? null : sanitizedImageUrl;
 
     await db.execute(
       `UPDATE support_kb_articles
        SET slug = $1, title = $2, excerpt = $3, content = $4, category_id = $5, section_name = $6,
-           tags_json = $7, attachments_json = $8, related_article_ids_json = $9, status = $10, is_popular = $11,
-           published_at = $12, updated_at = $13
-       WHERE id = $14`,
+           icon_name = $7, image_url = $8, tags_json = $9, attachments_json = $10, related_article_ids_json = $11,
+           status = $12, is_popular = $13, published_at = $14, updated_at = $15
+       WHERE id = $16`,
       [
         finalSlug,
         input.title.trim(),
@@ -1740,6 +1780,8 @@ export async function upsertKbArticle(
         input.content.trim(),
         input.categoryId,
         (input.sectionName ?? 'General').trim(),
+        finalIconName,
+        finalImageUrl,
         JSON.stringify(input.tags ?? []),
         finalAttachmentsJson,
         JSON.stringify(input.relatedArticleIds ?? []),
@@ -1753,10 +1795,10 @@ export async function upsertKbArticle(
   } else {
     await db.execute(
       `INSERT INTO support_kb_articles (
-        id, slug, title, excerpt, content, category_id, section_name, tags_json,
+        id, slug, title, excerpt, content, category_id, section_name, icon_name, image_url, tags_json,
         attachments_json, related_article_ids_json, status, is_popular, views_count,
         helpful_yes, helpful_no, author_user_id, author_name, published_at, created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 0, 0, 0, $13, $14, $15, $16, $17)`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 0, 0, 0, $15, $16, $17, $18, $19)`,
       [
         id,
         finalSlug,
@@ -1765,6 +1807,8 @@ export async function upsertKbArticle(
         input.content.trim(),
         input.categoryId,
         (input.sectionName ?? 'General').trim(),
+        normalizedIconName ?? null,
+        sanitizedImageUrl ?? null,
         JSON.stringify(input.tags ?? []),
         JSON.stringify(attachmentRefs),
         JSON.stringify(input.relatedArticleIds ?? []),
