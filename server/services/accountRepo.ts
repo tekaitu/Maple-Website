@@ -271,7 +271,7 @@ function toBool(value: unknown): boolean {
   return value === true || value === 1 || value === '1';
 }
 
-function normalizeRole(raw: unknown): MapleUserRole {
+export function normalizeRole(raw: unknown): MapleUserRole {
   if (raw === 'admin' || raw === 'staff' || raw === 'moderator') return raw;
   return 'player';
 }
@@ -283,6 +283,18 @@ function normalizeStatus(raw: unknown): MapleAccountStatus {
 
 export function isStaffRole(role: MapleUserRole): boolean {
   return role === 'admin' || role === 'staff' || role === 'moderator';
+}
+
+const ROLE_RANK: Record<MapleUserRole, number> = {player: 0, moderator: 1, staff: 2, admin: 3};
+
+/** Admins may act on everyone; other staff only on accounts below their own role. */
+export function canActOnRole(actorRole: MapleUserRole, targetRole: MapleUserRole): boolean {
+  return actorRole === 'admin' || ROLE_RANK[actorRole] > ROLE_RANK[targetRole];
+}
+
+/** Admins may give every role; other staff only roles up to their own. */
+export function canGrantRole(actorRole: MapleUserRole, grantedRole: MapleUserRole): boolean {
+  return actorRole === 'admin' || ROLE_RANK[actorRole] >= ROLE_RANK[grantedRole];
 }
 
 function normalizeGuildJoinStatus(raw: unknown, guildVerified: boolean): DiscordGuildJoinStatus {
@@ -320,7 +332,10 @@ export async function resolveEmailGrantedRole(
   exec: SqlExecutor,
   emailLower: string,
   staffEmails?: string[],
+  options: {requireVerifiedStaffEmail?: boolean; emailVerified?: boolean} = {},
 ): Promise<MapleUserRole | null> {
+  // Anyone can type someone else's address, so it proves nothing until it is verified.
+  if (options.requireVerifiedStaffEmail && !options.emailVerified) return null;
   if (staffEmails && staffEmails.includes(emailLower)) {
     return 'admin';
   }
@@ -766,7 +781,13 @@ export async function revokeAllUserSessions(
 
 export async function registerWithEmail(
   db: MapleDatabase,
-  input: {handle?: string; email: string; password: string; staffEmails?: string[]},
+  input: {
+    handle?: string;
+    email: string;
+    password: string;
+    staffEmails?: string[];
+    requireVerifiedStaffEmail?: boolean;
+  },
 ): Promise<
   | {ok: true; account: AccountView; verificationToken: string}
   | {ok: false; status: number; error: string}
@@ -816,7 +837,10 @@ export async function registerWithEmail(
   const now = new Date();
   const nowIso = now.toISOString();
   const verifyExpiresIso = new Date(now.getTime() + EMAIL_VERIFY_TTL_MS).toISOString();
-  const grantedRole = await resolveEmailGrantedRole(db, emailLower, input.staffEmails);
+  const grantedRole = await resolveEmailGrantedRole(db, emailLower, input.staffEmails, {
+    requireVerifiedStaffEmail: input.requireVerifiedStaffEmail,
+    emailVerified: false,
+  });
   const initialRole: MapleUserRole = grantedRole ?? 'player';
 
   const userId = generateUserId();
@@ -854,6 +878,7 @@ export async function loginWithEmail(
     email: string;
     password: string;
     staffEmails?: string[];
+    requireVerifiedStaffEmail?: boolean;
     allowBlockedForSupport?: boolean;
   },
 ): Promise<{ok: true; account: AccountView} | {ok: false; status: number; error: string}> {
@@ -878,7 +903,14 @@ export async function loginWithEmail(
     return {ok: false, status: 401, error: 'Invalid email or password.'};
   }
 
-  const grantedRole = await resolveEmailGrantedRole(db, emailLower, input.staffEmails);
+  const owner = await db.queryOne<{
+    email_verified: number | boolean;
+    primary_email_lower: string | null;
+  }>(`SELECT email_verified, primary_email_lower FROM maple_users WHERE id = $1`, [identity.user_id]);
+  const grantedRole = await resolveEmailGrantedRole(db, emailLower, input.staffEmails, {
+    requireVerifiedStaffEmail: input.requireVerifiedStaffEmail,
+    emailVerified: toBool(owner?.email_verified) && owner?.primary_email_lower === emailLower,
+  });
   if (grantedRole) {
     await db.execute(
       `UPDATE maple_users SET role = $1, updated_at = $2 WHERE id = $3 AND role = 'player'`,
@@ -938,6 +970,7 @@ export async function updatePunishmentNotifyPreference(
 export async function verifyEmailToken(
   db: MapleDatabase,
   rawToken: string,
+  options: {staffEmails?: string[]} = {},
 ): Promise<{ok: true; account: AccountView} | {ok: false; status: number; error: string}> {
   const trimmed = rawToken.trim();
   if (!trimmed || trimmed.length < 16) {
@@ -965,11 +998,12 @@ export async function verifyEmailToken(
   }
 
   const nowIso = new Date().toISOString();
-  await db.transaction(async (tx) => {
-    await tx.execute(`UPDATE email_verifications SET consumed_at = $1 WHERE id = $2`, [
-      nowIso,
-      record.id,
-    ]);
+  const consumed = await db.transaction(async (tx) => {
+    const claim = await tx.execute(
+      `UPDATE email_verifications SET consumed_at = $1 WHERE id = $2 AND consumed_at IS NULL`,
+      [nowIso, record.id],
+    );
+    if (claim.rowCount === 0) return false;
     await tx.execute(
       `UPDATE maple_users SET email_verified = 1, updated_at = $1 WHERE id = $2 AND primary_email_lower = $3`,
       [nowIso, record.user_id, record.email_lower],
@@ -978,7 +1012,19 @@ export async function verifyEmailToken(
       `UPDATE auth_identities SET verified = 1, updated_at = $1 WHERE user_id = $2 AND provider = 'email' AND provider_subject = $3`,
       [nowIso, record.user_id, record.email_lower],
     );
+    const grantedRole = await resolveEmailGrantedRole(tx, record.email_lower, options.staffEmails);
+    if (grantedRole) {
+      await tx.execute(
+        `UPDATE maple_users SET role = $1, updated_at = $2
+         WHERE id = $3 AND primary_email_lower = $4 AND role = 'player'`,
+        [grantedRole, nowIso, record.user_id, record.email_lower],
+      );
+    }
+    return true;
   });
+  if (!consumed) {
+    return {ok: false, status: 400, error: 'This verification link is invalid or has already been used.'};
+  }
 
   const account = await getAccountViewByUserId(db, record.user_id);
   if (!account) {
@@ -1095,11 +1141,12 @@ export async function resetPasswordWithToken(
   const newHash = await hashPassword(input.newPassword);
   const nowIso = new Date().toISOString();
 
-  await db.transaction(async (tx) => {
-    await tx.execute(`UPDATE password_resets SET consumed_at = $1 WHERE id = $2`, [
-      nowIso,
-      record.id,
-    ]);
+  const consumed = await db.transaction(async (tx) => {
+    const claim = await tx.execute(
+      `UPDATE password_resets SET consumed_at = $1 WHERE id = $2 AND consumed_at IS NULL`,
+      [nowIso, record.id],
+    );
+    if (claim.rowCount === 0) return false;
     await tx.execute(
       `UPDATE auth_identities SET password_hash = $1, updated_at = $2 WHERE user_id = $3 AND provider = 'email'`,
       [newHash, nowIso, record.user_id],
@@ -1108,7 +1155,11 @@ export async function resetPasswordWithToken(
       `UPDATE sessions SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL`,
       [nowIso, record.user_id],
     );
+    return true;
   });
+  if (!consumed) {
+    return {ok: false, status: 400, error: 'This password reset link is invalid or has already been used.'};
+  }
 
   return {ok: true, userId: record.user_id};
 }
@@ -1121,6 +1172,7 @@ export async function changeOrSetEmailPassword(
     newPassword: string;
     emailForOAuthOnlyAccount?: string;
     currentSessionId?: string;
+    requireVerifiedStaffEmail?: boolean;
   },
 ): Promise<{ok: true; account: AccountView} | {ok: false; status: number; error: string}> {
   const passwordCheck = validatePasswordPolicy(input.newPassword);
@@ -1173,7 +1225,10 @@ export async function changeOrSetEmailPassword(
       return {ok: false, status: 409, error: 'That email address is already linked to another Maple Account.'};
     }
     const nextHash = await hashPassword(input.newPassword);
-    const grantedRole = await resolveEmailGrantedRole(db, emailLower);
+    const grantedRole = await resolveEmailGrantedRole(db, emailLower, undefined, {
+      requireVerifiedStaffEmail: input.requireVerifiedStaffEmail,
+      emailVerified: false,
+    });
     await db.transaction(async (tx) => {
       await tx.execute(
         grantedRole
@@ -1894,6 +1949,7 @@ export async function completeMapleAccount(
     email: string;
     password: string;
     staffEmails?: string[];
+    requireVerifiedStaffEmail?: boolean;
   },
 ): Promise<
   | {ok: true; account: AccountView; verificationToken: string | null}
@@ -1967,13 +2023,16 @@ export async function completeMapleAccount(
     const now = new Date();
     const nowIso = now.toISOString();
     const passwordHash = await hashPassword(input.password);
-    const grantedRole = await resolveEmailGrantedRole(tx, emailLower, input.staffEmails);
+    const emailChanged = user.primary_email_lower !== emailLower;
+    const nextEmailVerified = emailChanged ? 0 : toBool(user.email_verified) ? 1 : 0;
+    const grantedRole = await resolveEmailGrantedRole(tx, emailLower, input.staffEmails, {
+      requireVerifiedStaffEmail: input.requireVerifiedStaffEmail,
+      emailVerified: nextEmailVerified === 1,
+    });
     const nextRole: MapleUserRole =
       grantedRole && !isStaffRole(normalizeRole(user.role))
         ? grantedRole
         : normalizeRole(user.role);
-    const emailChanged = user.primary_email_lower !== emailLower;
-    const nextEmailVerified = emailChanged ? 0 : toBool(user.email_verified) ? 1 : 0;
 
     await tx.execute(
       `UPDATE maple_users

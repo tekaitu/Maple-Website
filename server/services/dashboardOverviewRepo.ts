@@ -982,6 +982,58 @@ export async function getDashboardOverview(
   };
 }
 
+/**
+ * Rewards are paid to the Minecraft account, so they are also counted per Minecraft account.
+ * Locking the account rows first makes parallel claims wait for each other even when the
+ * player has no streak row yet.
+ */
+async function lockRewardAccounts(
+  tx: SqlExecutor,
+  userId: string,
+  minecraftUuid: string | null,
+): Promise<void> {
+  if (tx.dialect !== 'postgres') return;
+  await tx.queryOne(`SELECT id FROM maple_users WHERE id = $1 FOR UPDATE`, [userId]);
+  if (minecraftUuid) {
+    await tx.queryOne(
+      `SELECT minecraft_uuid FROM minecraft_entitlements WHERE minecraft_uuid = $1 FOR UPDATE`,
+      [minecraftUuid],
+    );
+  }
+}
+
+/** The last daily claim another (or a since deleted) Maple account made for this Minecraft account. */
+async function findLastDailyClaimByOtherAccount(
+  tx: SqlExecutor,
+  minecraftUuid: string | null,
+  userId: string,
+): Promise<string | null> {
+  if (!minecraftUuid) return null;
+  const row = await tx.queryOne<{created_at: string}>(
+    `SELECT created_at FROM minecraft_shards_ledger
+     WHERE minecraft_uuid = $1 AND entry_type = 'daily_shards_claim'
+       AND (initiated_by_user_id IS NULL OR initiated_by_user_id <> $2)
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [minecraftUuid, userId],
+  );
+  return row?.created_at ?? null;
+}
+
+async function hasMinecraftClaimedMilestone(
+  tx: SqlExecutor,
+  minecraftUuid: string | null,
+  day: number,
+): Promise<boolean> {
+  if (!minecraftUuid) return false;
+  const rows = await tx.queryAll<{reference_id: string}>(
+    `SELECT reference_id FROM minecraft_shards_ledger
+     WHERE minecraft_uuid = $1 AND entry_type = 'daily_streak_milestone'`,
+    [minecraftUuid],
+  );
+  return rows.some((row) => row.reference_id.startsWith(`streak_ms_${day}_`));
+}
+
 export async function claimDailyStreakReward(
   db: MapleDatabase,
   account: AccountView,
@@ -1012,6 +1064,7 @@ export async function claimDailyStreakReward(
 
   return db.transaction(async (tx) => {
     const lockClause = tx.dialect === 'postgres' ? ' FOR UPDATE' : '';
+    await lockRewardAccounts(tx, account.id, mcUuid);
     const existing = await tx.queryOne<StreakRow>(
       `SELECT ${STREAK_SELECT_COLS}
        FROM maple_daily_streaks
@@ -1027,7 +1080,13 @@ export async function claimDailyStreakReward(
         )
       : null;
 
-    const claimState = evaluateShardsClaimState(existing?.last_claim_at ?? null, nowMs);
+    const lastClaims = [
+      existing?.last_claim_at ?? null,
+      await findLastDailyClaimByOtherAccount(tx, mcUuid, account.id),
+    ].filter((iso): iso is string => Boolean(iso) && Number.isFinite(Date.parse(iso as string)));
+    const lastClaimAt =
+      lastClaims.sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? existing?.last_claim_at ?? null;
+    const claimState = evaluateShardsClaimState(lastClaimAt, nowMs);
     if (!claimState.canClaim) {
       return {
         ok: false as const,
@@ -1119,6 +1178,7 @@ export async function claimStreakMilestoneReward(
 
   return db.transaction(async (tx) => {
     const lockClause = tx.dialect === 'postgres' ? ' FOR UPDATE' : '';
+    await lockRewardAccounts(tx, account.id, mcUuid);
     const existing = await tx.queryOne<StreakRow>(
       `SELECT ${STREAK_SELECT_COLS}
        FROM maple_daily_streaks
@@ -1154,7 +1214,10 @@ export async function claimStreakMilestoneReward(
     }
 
     const claimed = new Set(parseClaimedMilestones(existing?.claimed_milestones_json));
-    if (claimed.has(milestone.day)) {
+    if (
+      claimed.has(milestone.day) ||
+      (await hasMinecraftClaimedMilestone(tx, mcUuid, milestone.day))
+    ) {
       return {
         ok: false as const,
         status: 409,

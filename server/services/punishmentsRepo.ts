@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type {MapleDatabase, SqlExecutor, SqlParam} from '../db/client.ts';
 import {SEEDED_PUNISHMENT_REASONS} from '../db/migrations.ts';
-import type {AccountView} from './accountRepo.ts';
+import {canActOnRole, normalizeRole, type AccountView, type MapleUserRole} from './accountRepo.ts';
 import {stripLeadingAt} from './mailer.ts';
 
 export type PunishmentType =
@@ -1714,7 +1714,8 @@ export async function getPunishmentDetail(
 
 export async function createPunishment(
   db: MapleDatabase,
-  actor: {userId: string | null; handle: string},
+  /** `role` is set for staff in the panel and limits them to accounts below their own role. */
+  actor: {userId: string | null; handle: string; role?: MapleUserRole},
   input: {
     targetIdentifier?: string;
     targetUserId?: string | null;
@@ -1816,6 +1817,20 @@ export async function createPunishment(
 
   await db.transaction(async (tx) => {
     const resolved = await resolveTargetAndLinkGroup(tx, input);
+
+    if (actor.role && resolved.targetUserId) {
+      const targetRow = await tx.queryOne<{role: string}>(
+        `SELECT role FROM maple_users WHERE id = $1`,
+        [resolved.targetUserId],
+      );
+      if (targetRow && !canActOnRole(actor.role, normalizeRole(targetRow.role))) {
+        validationFailure = {
+          status: 403,
+          error: 'You can only punish accounts below your own staff role.',
+        };
+        return;
+      }
+    }
 
     let effectiveType: PunishmentType | null = input.enforceEscalationOnly
       ? null

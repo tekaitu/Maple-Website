@@ -31,7 +31,7 @@ export interface PgPoolClientLike {
   query<T extends Record<string, unknown> = Record<string, unknown>>(
     sql: string,
     params?: SqlParam[],
-  ): Promise<{rows: T[]; rowCount?: number | null}>;
+  ): Promise<{rows: T[]; rowCount?: number | null; command?: string}>;
   release(err?: Error | boolean): void;
 }
 
@@ -248,6 +248,18 @@ function createPostgresExecutor(
   };
 }
 
+/**
+ * PostgreSQL answers COMMIT with ROLLBACK when an earlier statement in the transaction failed,
+ * even if the caller caught that error. Without this check the caller would report success
+ * although nothing was saved.
+ */
+async function commitOrThrow(client: PgPoolClientLike): Promise<void> {
+  const res = await client.query('COMMIT');
+  if (res?.command === 'ROLLBACK') {
+    throw new Error('Transaction was rolled back because an earlier statement in it failed.');
+  }
+}
+
 function createPinnedPostgresDatabase(
   client: PgPoolClientLike,
   onBrokenClient: () => void,
@@ -265,7 +277,11 @@ function createPinnedPostgresDatabase(
       try {
         await client.query(isNested ? `SAVEPOINT ${savepointName}` : 'BEGIN');
         const result = await fn(clientExec);
-        await client.query(isNested ? `RELEASE SAVEPOINT ${savepointName}` : 'COMMIT');
+        if (isNested) {
+          await client.query(`RELEASE SAVEPOINT ${savepointName}`);
+        } else {
+          await commitOrThrow(client);
+        }
         return result;
       } catch (err) {
         const classified = classifyPgError(err);
@@ -307,7 +323,7 @@ export function createPostgresDatabaseFromPool(pool: PgPoolLike): MapleDatabase 
         await client.query('BEGIN');
         const txExec = createPostgresExecutor(client, pool);
         const result = await fn(txExec);
-        await client.query('COMMIT');
+        await commitOrThrow(client);
         const durationMs = performance.now() - txStartedAt;
         if (shouldEmitDbDiagnostic('db_tx', durationMs, false)) {
           emitSafeDbDiagnostic('warn', {
