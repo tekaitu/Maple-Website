@@ -12,6 +12,7 @@ import {isEcosystemFeatureEnabled} from '../services/featureFlagsRepo.ts';
 import {ECOSYSTEM_FEATURE_KEYS} from '../../shared/ecosystemFeatures.ts';
 import {
   deleteShardPackage,
+  getShardPackageImageBlob,
   listShardPackages,
   setShardPackagePublished,
   upsertShardPackage,
@@ -133,6 +134,30 @@ export function registerTebexRoutes(
     } catch (error) {
       console.error('[Maple Tebex] Catalog status error:', error);
       res.status(500).json({error: 'Unable to load store catalog.', code: 'INTERNAL_ERROR', status: 500});
+    }
+  });
+
+  app.get('/api/v1/public/shard-packages/:id/image', async (req: Request, res: Response) => {
+    try {
+      const id = Array.isArray(req.params.id) ? req.params.id[0] ?? '' : req.params.id ?? '';
+      const image = await getShardPackageImageBlob(db, id);
+      if (!image) {
+        res.status(404).json({error: 'Shard package image not found.'});
+        return;
+      }
+      const hasVersion = typeof req.query.v === 'string' && req.query.v.trim().length > 0;
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Type', image.mimeType);
+      res.setHeader(
+        'Cache-Control',
+        hasVersion
+          ? 'public, max-age=31536000, immutable'
+          : 'public, max-age=60, stale-while-revalidate=300',
+      );
+      res.send(image.buffer);
+    } catch (error) {
+      console.error('[Maple Shards] Public image error:', error);
+      res.status(500).json({error: 'Unable to load shard package image.'});
     }
   });
 

@@ -149,16 +149,16 @@ export function Hero({onExternalAction}: HeroProps) {
                 aria-expanded={downloadMenuOpen}
                 aria-haspopup="menu"
                 aria-controls="hero-download-menu"
-                className="relative inline-flex min-w-[276px] shrink-0 cursor-pointer items-center justify-between gap-3 whitespace-nowrap rounded-xl border border-white/[0.14] bg-[#222224] px-5 py-3.5 text-sm font-semibold text-white shadow-[0_10px_28px_rgba(0,0,0,0.42)] transition-colors duration-150 hover:border-white/[0.24] hover:bg-[#2C2C30] active:translate-y-px sm:min-w-[288px]"
+                className="relative inline-flex min-w-[300px] shrink-0 cursor-pointer items-center justify-between gap-4 whitespace-nowrap rounded-[14px] border border-white/[0.14] bg-[#222224] px-6 py-4 text-[15px] font-semibold text-white shadow-[0_10px_28px_rgba(0,0,0,0.42)] transition-colors duration-150 hover:border-white/[0.24] hover:bg-[#2C2C30] active:translate-y-px sm:min-w-[328px]"
               >
-                <span className="inline-flex items-center gap-2.5">
-                  <WindowsIcon className="h-4 w-4 shrink-0" />
+                <span className="inline-flex items-center gap-3">
+                  <WindowsIcon className="h-[18px] w-[18px] shrink-0" />
                   <span>{getHeroDownloadButtonLabel(latestTag)}</span>
                 </span>
-                <span className="inline-flex items-center gap-2.5">
-                  <span aria-hidden="true" className="h-4 w-px bg-white/25" />
+                <span className="inline-flex items-center gap-3">
+                  <span aria-hidden="true" className="h-[18px] w-px bg-white/25" />
                   <ChevronDown
-                    className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
+                    className={`h-[18px] w-[18px] shrink-0 transition-transform duration-200 ${
                       downloadMenuOpen ? 'rotate-180' : ''
                     }`}
                     aria-hidden="true"

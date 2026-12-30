@@ -1,5 +1,6 @@
 import {FormEvent, useCallback, useEffect, useState} from 'react';
 import {
+  AlertCircle,
   CheckCircle2,
   Coins,
   Eye,
@@ -14,6 +15,11 @@ import {
   X,
 } from 'lucide-react';
 import {mapleApiRequest} from '../../context/PlatformContext';
+import {clearPublicStoreCosmeticsCache} from '../../lib/publicStoreCatalog';
+import {
+  isInternalPackageImageUrl,
+  readAndOptimizePackageImage,
+} from '../../lib/shardPackageImage';
 import type {ShardPackageAdminDto} from '../../types/platform';
 import {ShardsBundleArtwork} from '../store/ShardsBundleArtwork';
 
@@ -80,6 +86,28 @@ export function StaffShardsPackagesSection({onFeedback}: StaffShardsPackagesSect
   const [busyId, setBusyId] = useState<string | null>(null);
   const [draft, setDraft] = useState<PackageDraft | null>(null);
   const [saving, setSaving] = useState(false);
+  const [processingImage, setProcessingImage] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [uploadedImageLabel, setUploadedImageLabel] = useState<string | null>(null);
+
+  const openDraft = (nextDraft: PackageDraft) => {
+    setModalError(null);
+    setProcessingImage(false);
+    setUploadedImageLabel(
+      nextDraft.imageUrl && isInternalPackageImageUrl(nextDraft.imageUrl)
+        ? 'Custom uploaded image saved'
+        : null,
+    );
+    setDraft(nextDraft);
+  };
+
+  const closeDraft = () => {
+    if (saving) return;
+    setModalError(null);
+    setProcessingImage(false);
+    setUploadedImageLabel(null);
+    setDraft(null);
+  };
 
   const loadPackages = useCallback(async () => {
     setLoading(true);
@@ -101,28 +129,27 @@ export function StaffShardsPackagesSection({onFeedback}: StaffShardsPackagesSect
     void loadPackages();
   }, [loadPackages]);
 
-  const handleImageFileChange = (file: File | null) => {
+  const handleImageFileChange = async (file: File | null) => {
     if (!file) return;
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-      onFeedback({ok: false, text: 'Upload a PNG, JPEG, or WEBP image file.'});
-      return;
+    setModalError(null);
+    setProcessingImage(true);
+    try {
+      const prepared = await readAndOptimizePackageImage(file);
+      setUploadedImageLabel(prepared.label);
+      setDraft((prev) => (prev ? {...prev, imageUrl: prepared.dataUrl} : prev));
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Could not process the selected image file.';
+      setModalError(message);
+      onFeedback({ok: false, text: message});
+    } finally {
+      setProcessingImage(false);
     }
-    if (file.size > 5 * 1024 * 1024) {
-      onFeedback({ok: false, text: 'Image must be 5 MB or smaller.'});
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setDraft((prev) => (prev ? {...prev, imageUrl: reader.result as string} : prev));
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleSave = async (event: FormEvent) => {
     event.preventDefault();
-    if (!draft || saving) return;
+    if (!draft || saving || processingImage) return;
 
     const priceNum = Number.parseFloat(draft.priceUsd);
     const priceCents = Math.round(priceNum * 100);
@@ -131,19 +158,20 @@ export function StaffShardsPackagesSection({onFeedback}: StaffShardsPackagesSect
     const sortOrder = Math.trunc(Number(draft.sortOrder || '50'));
 
     if (!draft.name.trim()) {
-      onFeedback({ok: false, text: 'Package name is required.'});
+      setModalError('Package name is required.');
       return;
     }
     if (!Number.isFinite(priceCents) || priceCents < 1) {
-      onFeedback({ok: false, text: 'Enter a valid USD price (at least $0.01).'});
+      setModalError('Enter a valid USD price (at least $0.01).');
       return;
     }
     if (!Number.isFinite(shardsAmount) || shardsAmount <= 0) {
-      onFeedback({ok: false, text: 'Enter a valid positive shard amount.'});
+      setModalError('Enter a valid positive shard amount.');
       return;
     }
 
     setSaving(true);
+    setModalError(null);
     onFeedback(null);
     try {
       const payload = {
@@ -169,17 +197,29 @@ export function StaffShardsPackagesSection({onFeedback}: StaffShardsPackagesSect
         },
       );
       if (!res.ok || !res.data.package) {
-        onFeedback({ok: false, text: res.data.error ?? 'Failed to save shard package.'});
+        const message =
+          res.status === 413
+            ? 'Image payload is too large for the server. Please upload a smaller image.'
+            : res.data.error ?? 'Failed to save shard package.';
+        setModalError(message);
+        onFeedback({ok: false, text: message});
         return;
       }
+      clearPublicStoreCosmeticsCache();
       onFeedback({
         ok: true,
         text: `${draft.isNew ? 'Created' : 'Saved'} "${res.data.package.name}" (${
           res.data.package.isPublished ? 'Published' : 'Draft'
         }).`,
       });
+      setModalError(null);
+      setUploadedImageLabel(null);
       setDraft(null);
       await loadPackages();
+    } catch {
+      const message = 'Network error while saving shard package. Please retry with a smaller image.';
+      setModalError(message);
+      onFeedback({ok: false, text: message});
     } finally {
       setSaving(false);
     }
@@ -201,6 +241,7 @@ export function StaffShardsPackagesSection({onFeedback}: StaffShardsPackagesSect
         onFeedback({ok: false, text: res.data.error ?? 'Unable to update publish status.'});
         return;
       }
+      clearPublicStoreCosmeticsCache();
       setPackages((prev) =>
         prev.map((item) => (item.id === pkg.id ? res.data.package! : item)),
       );
@@ -225,6 +266,7 @@ export function StaffShardsPackagesSection({onFeedback}: StaffShardsPackagesSect
         onFeedback({ok: false, text: res.data.error ?? 'Unable to delete shard package.'});
         return;
       }
+      clearPublicStoreCosmeticsCache();
       setPackages((prev) => prev.filter((item) => item.id !== pkg.id));
       onFeedback({ok: true, text: `Deleted "${pkg.name}".`});
     } finally {
@@ -256,7 +298,7 @@ export function StaffShardsPackagesSection({onFeedback}: StaffShardsPackagesSect
           </button>
           <button
             type="button"
-            onClick={() => setDraft(emptyDraft())}
+            onClick={() => openDraft(emptyDraft())}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#C74602]"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -341,7 +383,7 @@ export function StaffShardsPackagesSection({onFeedback}: StaffShardsPackagesSect
                 <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-900/10 pt-3 dark:border-white/10">
                   <button
                     type="button"
-                    onClick={() => setDraft(draftFromPackage(pkg))}
+                    onClick={() => openDraft(draftFromPackage(pkg))}
                     className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:bg-[#141416] dark:text-white dark:hover:bg-[#202024]"
                   >
                     <Pencil className="h-3 w-3" />
@@ -391,7 +433,7 @@ export function StaffShardsPackagesSection({onFeedback}: StaffShardsPackagesSect
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
-            if (e.target === e.currentTarget && !saving) setDraft(null);
+            if (e.target === e.currentTarget && !saving) closeDraft();
           }}
         >
           <form
@@ -404,13 +446,23 @@ export function StaffShardsPackagesSection({onFeedback}: StaffShardsPackagesSect
               </h3>
               <button
                 type="button"
-                onClick={() => setDraft(null)}
+                onClick={closeDraft}
                 aria-label="Close editor"
                 className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-900/12 text-slate-600 hover:bg-slate-100 dark:border-white/15 dark:text-[#A5A09B] dark:hover:bg-white/10"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {modalError && (
+              <div
+                role="alert"
+                className="mt-4 flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-400/30 dark:bg-rose-950/40 dark:text-rose-200"
+              >
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{modalError}</span>
+              </div>
+            )}
 
             <div className="mt-4 space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -426,27 +478,53 @@ export function StaffShardsPackagesSection({onFeedback}: StaffShardsPackagesSect
                       aspectClassName="aspect-[16/10]"
                     />
                     <div className="flex flex-col justify-between gap-2">
-                      <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-white dark:hover:bg-[#202024]">
-                        <ImagePlus className="h-3.5 w-3.5" />
-                        Upload Image (PNG/JPG/WEBP)
+                      <label className={`inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-900/15 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-white/15 dark:bg-[#141416] dark:text-white dark:hover:bg-[#202024] ${processingImage ? 'cursor-wait opacity-60' : 'cursor-pointer'}`}>
+                        {processingImage ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <ImagePlus className="h-3.5 w-3.5" />
+                        )}
+                        {processingImage ? 'Processing Image…' : 'Upload Image (PNG/JPG/WEBP)'}
                         <input
                           type="file"
-                          accept="image/png,image/jpeg,image/webp"
+                          disabled={processingImage || saving}
+                          accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
                           className="hidden"
-                          onChange={(e) => handleImageFileChange(e.target.files?.[0] ?? null)}
+                          onChange={(e) => {
+                            const selected = e.target.files?.[0] ?? null;
+                            e.target.value = '';
+                            void handleImageFileChange(selected);
+                          }}
                         />
                       </label>
                       <input
                         type="text"
-                        value={draft.imageUrl.startsWith('data:') ? '' : draft.imageUrl}
-                        onChange={(e) => setDraft({...draft, imageUrl: e.target.value})}
+                        value={
+                          draft.imageUrl.startsWith('data:') || isInternalPackageImageUrl(draft.imageUrl)
+                            ? ''
+                            : draft.imageUrl
+                        }
+                        onChange={(e) => {
+                          setModalError(null);
+                          setUploadedImageLabel(null);
+                          setDraft({...draft, imageUrl: e.target.value});
+                        }}
                         placeholder="Or paste https:// image URL"
                         className="w-full rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                       />
+                      {uploadedImageLabel && (
+                        <p className="truncate text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                          {uploadedImageLabel}
+                        </p>
+                      )}
                       {draft.imageUrl && (
                         <button
                           type="button"
-                          onClick={() => setDraft({...draft, imageUrl: ''})}
+                          onClick={() => {
+                            setModalError(null);
+                            setUploadedImageLabel(null);
+                            setDraft({...draft, imageUrl: ''});
+                          }}
                           className="self-start text-[11px] font-semibold text-rose-600 hover:underline dark:text-rose-400"
                         >
                           Reset to default artwork
@@ -595,18 +673,18 @@ export function StaffShardsPackagesSection({onFeedback}: StaffShardsPackagesSect
               <button
                 type="button"
                 disabled={saving}
-                onClick={() => setDraft(null)}
+                onClick={closeDraft}
                 className="rounded-lg border border-slate-900/12 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:text-[#D2CCC6] dark:hover:bg-white/10"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || processingImage}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-4 py-2 text-xs font-bold text-white hover:bg-[#C74602] disabled:opacity-60"
               >
                 {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                {draft.isPublished ? 'Save & Publish' : 'Save Draft'}
+                {processingImage ? 'Processing Image…' : draft.isPublished ? 'Save & Publish' : 'Save Draft'}
               </button>
             </div>
           </form>

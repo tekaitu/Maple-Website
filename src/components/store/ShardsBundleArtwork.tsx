@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import shardsPack1200Img from '../../assets/images/shards_pack_1200_1798294914110.jpg';
 import shardsPack3000Img from '../../assets/images/shards_pack_3000_crystals_1798295284090.jpg';
 import shardsPack6000Img from '../../assets/images/shards_pack_6000_1798294915626.jpg';
@@ -53,6 +53,10 @@ export function ShardsBundleArtwork({
   const [failed, setFailed] = useState(false);
   const customSrc = imageUrl && imageUrl.trim() ? imageUrl.trim() : null;
   const meta = customSrc ? null : BUNDLE_ARTWORK[bundleId];
+
+  useEffect(() => {
+    setFailed(false);
+  }, [customSrc, bundleId]);
 
   if ((!customSrc && !meta) || failed) {
     return (

@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+import {detectAllowedImageMimeFromBytes} from '../../shared/homepageConfig.ts';
 import type {SqlExecutor} from '../db/client.ts';
 
 export interface ShardPackageDto {
@@ -102,16 +104,95 @@ const DEFAULT_SHARD_PACKAGES: Array<{
 ];
 
 const PACKAGE_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]$/;
-const ALLOWED_IMAGE_DATA_URL_PREFIXES = [
-  'data:image/png;base64,',
-  'data:image/jpeg;base64,',
-  'data:image/jpg;base64,',
-  'data:image/webp;base64,',
-];
-const MAX_IMAGE_DATA_URL_LENGTH = 8 * 1024 * 1024; // ~6MB binary
+const DATA_URL_IMAGE_PATTERN =
+  /^data:image\/(png|jpeg|jpg|webp)(?:;[a-z0-9.+-]+=[^;,]+)*;base64,([\s\S]+)$/i;
+const PUBLIC_PACKAGE_IMAGE_PATH_PATTERN =
+  /^\/api\/v1\/public\/shard-packages\/([^/]+)\/image\/?$/i;
+export const MAX_SHARD_PACKAGE_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB binary
 
 function toBool(v: unknown): boolean {
   return v === true || v === 1 || v === '1';
+}
+
+export function buildShardPackageImageUrl(id: string, version: string): string {
+  return `/api/v1/public/shard-packages/${encodeURIComponent(id)}/image?v=${encodeURIComponent(version)}`;
+}
+
+export function isShardPackageDataUrl(raw: string | null | undefined): boolean {
+  return typeof raw === 'string' && raw.trim().toLowerCase().startsWith('data:');
+}
+
+export function parseOwnShardPackageImageId(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('/')) return null;
+  const qIdx = trimmed.indexOf('?');
+  const hIdx = trimmed.indexOf('#');
+  const cutIdx =
+    qIdx >= 0 && hIdx >= 0 ? Math.min(qIdx, hIdx) : qIdx >= 0 ? qIdx : hIdx;
+  const pathname = cutIdx >= 0 ? trimmed.slice(0, cutIdx) : trimmed;
+  const match = PUBLIC_PACKAGE_IMAGE_PATH_PATTERN.exec(pathname);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]).trim().toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+export function isOwnShardPackageImageUrl(raw: string, packageId?: string): boolean {
+  const parsedId = parseOwnShardPackageImageId(raw);
+  if (!parsedId) return false;
+  if (packageId === undefined) return true;
+  return parsedId === packageId.trim().toLowerCase();
+}
+
+export function parseShardPackageDataUrl(
+  raw: string,
+):
+  | {ok: true; mimeType: 'image/png' | 'image/jpeg' | 'image/webp'; buffer: Buffer; normalizedDataUrl: string}
+  | {ok: false; error: string} {
+  const trimmed = raw.trim();
+  const match = DATA_URL_IMAGE_PATTERN.exec(trimmed);
+  if (!match) {
+    return {
+      ok: false,
+      error: 'Only PNG, JPEG, or WEBP image uploads are supported.',
+    };
+  }
+  const compactBase64 = match[2].replace(/\s+/g, '');
+  if (!compactBase64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(compactBase64)) {
+    return {ok: false, error: 'Uploaded image data is invalid or corrupted.'};
+  }
+  const buffer = Buffer.from(compactBase64, 'base64');
+  if (buffer.length < 12) {
+    return {ok: false, error: 'Uploaded image file is empty or corrupted.'};
+  }
+  if (buffer.length > MAX_SHARD_PACKAGE_IMAGE_BYTES) {
+    return {ok: false, error: 'Uploaded image must be 5 MB or smaller.'};
+  }
+  const mimeType = detectAllowedImageMimeFromBytes(buffer);
+  if (!mimeType) {
+    return {
+      ok: false,
+      error: 'Uploaded file is not a valid PNG, JPEG, or WEBP image.',
+    };
+  }
+  return {
+    ok: true,
+    mimeType,
+    buffer,
+    normalizedDataUrl: `data:${mimeType};base64,${buffer.toString('base64')}`,
+  };
+}
+
+function resolvePublicImageUrl(row: Pick<RawShardPackageRow, 'id' | 'image_url' | 'updated_at'>): string | null {
+  const raw = row.image_url;
+  if (!raw || !raw.trim()) return null;
+  if (isShardPackageDataUrl(raw)) {
+    const hash = crypto.createHash('sha256').update(raw.trim()).digest('hex').slice(0, 16);
+    return buildShardPackageImageUrl(row.id, hash);
+  }
+  return raw.trim();
 }
 
 function mapRow(row: RawShardPackageRow): ShardPackageDto {
@@ -125,7 +206,7 @@ function mapRow(row: RawShardPackageRow): ShardPackageDto {
     bonusShards,
     totalShards: shardsAmount + bonusShards,
     priceCents: Math.max(0, Math.trunc(Number(row.price_cents) || 0)),
-    imageUrl: row.image_url ?? null,
+    imageUrl: resolvePublicImageUrl(row),
     isFeatured: toBool(row.is_featured),
     isPublished: toBool(row.is_published),
     sortOrder: Math.trunc(Number(row.sort_order) || 0),
@@ -142,12 +223,10 @@ export function validateShardPackageImageUrl(raw: unknown): {ok: true; value: st
   const trimmed = raw.trim();
   if (!trimmed) return {ok: true, value: null};
 
-  const lower = trimmed.toLowerCase();
-  if (ALLOWED_IMAGE_DATA_URL_PREFIXES.some((prefix) => lower.startsWith(prefix))) {
-    if (trimmed.length > MAX_IMAGE_DATA_URL_LENGTH) {
-      return {ok: false, error: 'Uploaded image is too large (max ~6 MB).'};
-    }
-    return {ok: true, value: trimmed};
+  if (isShardPackageDataUrl(trimmed)) {
+    const parsed = parseShardPackageDataUrl(trimmed);
+    if (!parsed.ok) return parsed;
+    return {ok: true, value: parsed.normalizedDataUrl};
   }
 
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
@@ -163,6 +242,26 @@ export function validateShardPackageImageUrl(raw: unknown): {ok: true; value: st
   } catch {
     return {ok: false, error: 'Image URL is invalid.'};
   }
+}
+
+export async function getShardPackageImageBlob(
+  exec: SqlExecutor,
+  id: string,
+): Promise<{mimeType: 'image/png' | 'image/jpeg' | 'image/webp'; buffer: Buffer; updatedAtIso: string} | null> {
+  const cleanId = id.trim().toLowerCase();
+  if (!cleanId) return null;
+  const row = await exec.queryOne<{image_url: string | null; updated_at: string}>(
+    `SELECT image_url, updated_at FROM maple_shard_packages WHERE id = $1 LIMIT 1`,
+    [cleanId],
+  );
+  if (!row || !row.image_url || !isShardPackageDataUrl(row.image_url)) return null;
+  const parsed = parseShardPackageDataUrl(row.image_url);
+  if (!parsed.ok) return null;
+  return {
+    mimeType: parsed.mimeType,
+    buffer: parsed.buffer,
+    updatedAtIso: row.updated_at,
+  };
 }
 
 export async function ensureDefaultShardPackagesSeeded(exec: SqlExecutor): Promise<void> {
@@ -266,7 +365,32 @@ export async function upsertShardPackage(
     return {ok: false, status: 400, error: 'Price must be at least $0.01.'};
   }
 
-  const imageCheck = validateShardPackageImageUrl(input.imageUrl);
+  const existing = await exec.queryOne<RawShardPackageRow>(
+    `SELECT * FROM maple_shard_packages WHERE id = $1 LIMIT 1`,
+    [id],
+  );
+
+  const rawImageUrl = typeof input.imageUrl === 'string' ? input.imageUrl.trim() : input.imageUrl;
+  const keepsExistingUploadedImage =
+    typeof rawImageUrl === 'string' &&
+    Boolean(existing && existing.image_url && isShardPackageDataUrl(existing.image_url)) &&
+    isOwnShardPackageImageUrl(rawImageUrl, id);
+
+  if (
+    typeof rawImageUrl === 'string' &&
+    !keepsExistingUploadedImage &&
+    isOwnShardPackageImageUrl(rawImageUrl)
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Please upload a PNG, JPEG, or WEBP image or paste an external image URL.',
+    };
+  }
+
+  const imageCheck = keepsExistingUploadedImage
+    ? {ok: true as const, value: existing!.image_url}
+    : validateShardPackageImageUrl(rawImageUrl);
   if (!imageCheck.ok) {
     return {ok: false, status: 400, error: imageCheck.error};
   }
@@ -282,10 +406,6 @@ export async function upsertShardPackage(
       ? input.tebexPackageId.trim().slice(0, 80)
       : null;
 
-  const existing = await exec.queryOne<RawShardPackageRow>(
-    `SELECT * FROM maple_shard_packages WHERE id = $1 LIMIT 1`,
-    [id],
-  );
   const nowIso = new Date().toISOString();
   const isFeatured = Boolean(input.isFeatured);
   const isPublished = input.isPublished === undefined ? (existing ? toBool(existing.is_published) : true) : Boolean(input.isPublished);
