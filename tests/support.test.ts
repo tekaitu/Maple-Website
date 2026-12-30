@@ -2605,10 +2605,8 @@ test('Cross-Platform Linked Punishments sync Discord, Maple Client & Website wit
         method: 'POST',
         body: JSON.stringify({
           targetIdentifier: 'PunishTarget',
-          punishmentType: 'temp_block',
-          platform: 'website',
-          durationMinutes: 60,
-          reasons: ['Chat Abuse / Harassment'],
+          platform: 'account',
+          reasonId: 'pr_account_chargeback',
           reasonText: 'First offense temporary block in support portal.',
           evidences: [
             {
@@ -2628,10 +2626,14 @@ test('Cross-Platform Linked Punishments sync Discord, Maple Client & Website wit
       assert.equal(createWeb.status, 201);
       const webPun = createWeb.json.punishment as {
         id: string;
+        platform: string;
+        punishmentType: string;
         punishmentCode: string;
         linkGroupId: string;
         evidences: {id: string; evidenceType: string; downloadUrl: string | null}[];
       };
+      assert.equal(webPun.platform, 'account');
+      assert.equal(webPun.punishmentType, 'temp_block');
       assert.match(webPun.punishmentCode, /^[A-Z]{3}[0-9]{4}$/);
       assert.equal(webPun.evidences.length, 2);
 
@@ -2662,14 +2664,15 @@ test('Cross-Platform Linked Punishments sync Discord, Maple Client & Website wit
         body: JSON.stringify({
           targetMinecraftUuid: '12345678-1234-4321-abcd-1234567890ef',
           punishmentType: 'temp_block',
-          platform: 'client',
+          platform: 'account',
           reasons: ['Unfair Advantage / Cheating'],
           reasonText: 'Flagged by anti-cheat.',
           durationMinutes: 60,
         }),
       });
       assert.equal(createClient.status, 201);
-      const clientPun = createClient.json.punishment as {linkGroupId: string; punishmentCode: string};
+      const clientPun = createClient.json.punishment as {platform: string; linkGroupId: string; punishmentCode: string};
+      assert.equal(clientPun.platform, 'account');
       assert.match(clientPun.punishmentCode, /^[A-Z]{3}[0-9]{4}$/);
       assert.notEqual(clientPun.punishmentCode, webPun.punishmentCode);
       assert.equal(clientPun.linkGroupId, webPun.linkGroupId);
@@ -2714,19 +2717,26 @@ test('Cross-Platform Linked Punishments sync Discord, Maple Client & Website wit
       assert.equal(botList.status, 200);
       assert.equal((botList.json.punishments as unknown[]).length, 3);
 
-      // 4. Website perm_ban upgrades account_status to 'banned' and links into the same linkGroupId
+      // 4. Maple Account 2nd offense for pr_account_chargeback escalates to permanent 'block' -> upgrades account_status to 'banned'
       const createWebsiteBan = await apiFetch(base, adminJar, '/api/v1/staff/punishments', {
         method: 'POST',
         body: JSON.stringify({
           targetUserId,
-          punishmentType: 'block',
-          platform: 'website',
-          reasons: ['Ban Evasion'],
-          reasonText: 'Confirmed website block sync.',
+          platform: 'account',
+          reasonId: 'pr_account_chargeback',
+          reasonText: 'Confirmed permanent account block on repeat chargeback.',
         }),
       });
       assert.equal(createWebsiteBan.status, 201);
-      const webBan = createWebsiteBan.json.punishment as {id: string; punishmentCode: string; linkGroupId: string};
+      const webBan = createWebsiteBan.json.punishment as {
+        id: string;
+        platform: string;
+        punishmentType: string;
+        punishmentCode: string;
+        linkGroupId: string;
+      };
+      assert.equal(webBan.platform, 'account');
+      assert.equal(webBan.punishmentType, 'block');
       assert.match(webBan.punishmentCode, /^[A-Z]{3}[0-9]{4}$/);
       assert.equal(webBan.linkGroupId, webPun.linkGroupId);
 

@@ -1134,7 +1134,7 @@ export function registerStaffAndSupportRoutes(
         const platform = normalizePunishmentPlatform(body.platform);
         if (!platform) {
           res.status(400).json({
-            error: 'Select a valid platform (discord, client, website, or support).',
+            error: 'Select a valid platform (discord, account, or support).',
           });
           return;
         }
@@ -1184,7 +1184,7 @@ export function registerStaffAndSupportRoutes(
         const platform = normalizePunishmentPlatform(body.platform);
         if (!platform) {
           res.status(400).json({
-            error: 'Select a valid platform (discord, client, website, or support).',
+            error: 'Select a valid platform (discord, account, or support).',
           });
           return;
         }
@@ -1328,23 +1328,17 @@ export function registerStaffAndSupportRoutes(
           evidences?: unknown;
         };
 
-        const isAdmin = req.mapleSession!.account.role === 'admin';
-        const punishmentType = isAdmin ? normalizePunishmentType(body.punishmentType) : null;
         const platform = normalizePunishmentPlatform(body.platform);
         const reasonId = typeof body.reasonId === 'string' && body.reasonId.trim() ? body.reasonId.trim() : null;
-        if (!isAdmin && !reasonId) {
+        if (!reasonId) {
           res.status(400).json({
             error: 'Select a punishment reason. The punishment action is applied automatically from admin rules.',
           });
           return;
         }
-        if (!punishmentType && !reasonId) {
-          res.status(400).json({error: 'Select a valid punishment type or reason.'});
-          return;
-        }
         if (!platform) {
           res.status(400).json({
-            error: 'Select a valid platform (discord, client, website, or support).',
+            error: 'Select a valid platform (discord, account, or support).',
           });
           return;
         }
@@ -1353,10 +1347,6 @@ export function registerStaffAndSupportRoutes(
           ? body.reasons.filter((r): r is string => typeof r === 'string')
           : [];
         const reasonText = typeof body.reasonText === 'string' ? body.reasonText : '';
-        const durationMinutes =
-          body.durationMinutes === null || body.durationMinutes === undefined || body.durationMinutes === ''
-            ? null
-            : Number(body.durationMinutes);
 
         const result = await createPunishment(
           db,
@@ -1378,14 +1368,14 @@ export function registerStaffAndSupportRoutes(
             targetMinecraftUsername:
               typeof body.targetMinecraftUsername === 'string' ? body.targetMinecraftUsername : null,
             targetIp: typeof body.targetIp === 'string' ? body.targetIp : null,
-            punishmentType,
+            punishmentType: null,
             platform,
             reasonId,
-            useEscalation: isAdmin ? body.useEscalation !== false : true,
-            enforceEscalationOnly: !isAdmin,
+            useEscalation: true,
+            enforceEscalationOnly: true,
             reasons,
             reasonText,
-            durationMinutes: isAdmin ? durationMinutes : null,
+            durationMinutes: null,
             evidences: parseEvidenceList(body.evidences),
           },
         );
@@ -1598,7 +1588,7 @@ export function registerStaffAndSupportRoutes(
         evidences?: unknown;
       };
       const punishmentType = normalizePunishmentType(body.punishmentType);
-      const platform = normalizePunishmentPlatform(body.platform ?? 'client');
+      const platform = normalizePunishmentPlatform(body.platform ?? 'account');
       const reasonId = typeof body.reasonId === 'string' && body.reasonId.trim() ? body.reasonId.trim() : null;
       if ((!punishmentType && !reasonId) || !platform) {
         res.status(400).json({error: 'Valid punishmentType (or reasonId) and platform are required.'});

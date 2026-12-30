@@ -923,10 +923,10 @@ export async function loginWithEmail(
     return {ok: false, status: 401, error: 'Invalid email or password.'};
   }
   if (account.accountStatus !== 'active') {
-    const activeClientOrLegacyBlock = await db.queryOne<{id: string; platform: string}>(
+    const activeAccountBlock = await db.queryOne<{id: string; platform: string}>(
       `SELECT id, platform FROM maple_punishments
        WHERE target_user_id = $1 AND status = 'active'
-         AND platform = 'website'
+         AND platform IN ('account', 'website', 'client')
          AND punishment_type IN ('block', 'temp_block')
        LIMIT 1`,
       [account.id],
@@ -937,8 +937,8 @@ export async function loginWithEmail(
     return {
       ok: false,
       status: 403,
-      error: activeClientOrLegacyBlock
-        ? `Your account is ${account.accountStatus} from Maple Website. You can still access Maple Support.`
+      error: activeAccountBlock
+        ? `Your Maple Account is ${account.accountStatus}. You can still access Maple Support to appeal.`
         : `This Maple Account is ${account.accountStatus}. Contact Maple support for assistance.`,
     };
   }

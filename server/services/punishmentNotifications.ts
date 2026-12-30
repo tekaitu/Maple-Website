@@ -36,9 +36,8 @@ export interface PunishmentNotificationDeps {
 
 const PLATFORM_LABELS: Record<PunishmentRecordDto['platform'], string> = {
   discord: 'Discord',
-  client: 'Maple Client',
-  website: 'Maple Website',
-  support: 'Maple Support',
+  account: 'Maple Account',
+  support: 'Support Center',
 };
 
 function formatDurationLabel(minutes: number | null): string {
@@ -65,14 +64,17 @@ function getSupportPortalUrl(config: ServerConfig): string {
 }
 
 function buildNotificationNote(punishment: PunishmentRecordDto): string | null {
-  if (punishment.platform === 'website' && (punishment.punishmentType === 'block' || punishment.punishmentType === 'temp_block')) {
-    return 'Your access to the main Maple Website is blocked, including your IP address. You can still sign in to Maple Support to contact our team or submit an appeal.';
+  if (
+    punishment.platform === 'account' &&
+    (punishment.punishmentType === 'block' || punishment.punishmentType === 'temp_block')
+  ) {
+    return 'Your access to Maple Account (website, store, and client), including your IP address, is blocked. You can still sign in to Maple Support to contact our team or submit an appeal.';
+  }
+  if (punishment.platform === 'account' && punishment.punishmentType === 'warning') {
+    return 'This is an official warning on your Maple Account. Repeated violations may result in a temporary or permanent block.';
   }
   if (punishment.platform === 'support' && punishment.punishmentType === 'blacklist') {
     return 'You are temporarily blacklisted from submitting new Maple Support requests until this restriction expires.';
-  }
-  if (punishment.platform === 'client' && punishment.punishmentType === 'chat_block') {
-    return 'You are blocked from sending messages in Maple Client chat while this restriction is active.';
   }
   return null;
 }

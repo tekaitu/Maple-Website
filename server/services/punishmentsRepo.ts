@@ -14,14 +14,13 @@ export type PunishmentType =
   | 'temp_block'
   | 'chat_block'
   | 'blacklist';
-export type PunishmentPlatform = 'discord' | 'client' | 'website' | 'support';
+export type PunishmentPlatform = 'discord' | 'account' | 'support';
 export type PunishmentStatus = 'active' | 'expired' | 'revoked' | 'appealed';
 export type PunishmentNotifyPreference = 'both' | 'discord' | 'email' | 'none';
 
 export const PLATFORM_ALLOWED_PUNISHMENT_TYPES: Record<PunishmentPlatform, PunishmentType[]> = {
-  discord: ['warning', 'mute', 'kick', 'temp_ban', 'perm_ban'],
-  website: ['temp_block', 'block'],
-  client: ['chat_block', 'temp_block', 'block'],
+  discord: ['warning', 'mute', 'temp_ban', 'perm_ban'],
+  account: ['warning', 'temp_block', 'block'],
   support: ['blacklist'],
 };
 
@@ -161,7 +160,7 @@ const VALID_TYPES = new Set<PunishmentType>([
   'chat_block',
   'blacklist',
 ]);
-const VALID_PLATFORMS = new Set<PunishmentPlatform>(['discord', 'client', 'website', 'support']);
+const VALID_PLATFORMS = new Set<PunishmentPlatform>(['discord', 'account', 'support']);
 const VALID_STATUSES = new Set<PunishmentStatus>(['active', 'expired', 'revoked', 'appealed']);
 const VALID_EVIDENCE_TYPES = new Set<PunishmentEvidenceType>([
   'file',
@@ -220,7 +219,7 @@ export function isPunishmentTypeAllowedForPlatform(
 }
 
 const TIMED_REQUIRED_TYPES = new Set<PunishmentType>(['temp_ban', 'temp_block', 'blacklist']);
-const TIMED_OPTIONAL_TYPES = new Set<PunishmentType>(['mute', 'chat_block']);
+const TIMED_OPTIONAL_TYPES = new Set<PunishmentType>(['mute']);
 
 export function normalizeEscalationSteps(
   rawSteps: unknown,
@@ -323,8 +322,11 @@ export function normalizePunishmentType(raw: unknown): PunishmentType | null {
 }
 
 export function normalizePunishmentPlatform(raw: unknown): PunishmentPlatform | null {
-  return typeof raw === 'string' && VALID_PLATFORMS.has(raw as PunishmentPlatform)
-    ? (raw as PunishmentPlatform)
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed === 'client' || trimmed === 'website') return 'account';
+  return VALID_PLATFORMS.has(trimmed as PunishmentPlatform)
+    ? (trimmed as PunishmentPlatform)
     : null;
 }
 
@@ -1379,7 +1381,7 @@ async function hydratePunishmentRows(
     targetMinecraftUsername: r.target_minecraft_username,
     targetIp: r.target_ip ?? null,
     punishmentType: r.punishment_type,
-    platform: r.platform,
+    platform: normalizePunishmentPlatform(r.platform) ?? 'account',
     reasonId: r.reason_id ?? null,
     offenseNumber: Number(r.offense_number ?? 1),
     reasons: parseJson<string[]>(r.reasons_json, []),
@@ -1417,12 +1419,12 @@ async function syncTargetAccountStatusFromPunishments(
 
   const activeRows = await exec.queryAll<{
     punishment_type: PunishmentType;
-    platform: PunishmentPlatform;
+    platform: string;
     expires_at: string | null;
   }>(
     `SELECT punishment_type, platform, expires_at
      FROM maple_punishments
-     WHERE target_user_id = $1 AND status = 'active' AND platform IN ('website', 'client')`,
+     WHERE target_user_id = $1 AND status = 'active' AND platform IN ('account', 'website', 'client')`,
     [targetUserId],
   );
 
@@ -1437,14 +1439,6 @@ async function syncTargetAccountStatusFromPunishments(
   const hasTempBlock = stillActive.some(
     (r) => r.punishment_type === 'temp_ban' || r.punishment_type === 'temp_block',
   );
-  const hasNonWebsiteBlock = stillActive.some(
-    (r) =>
-      r.platform !== 'website' &&
-      (r.punishment_type === 'perm_ban' ||
-        r.punishment_type === 'temp_ban' ||
-        r.punishment_type === 'block' ||
-        r.punishment_type === 'temp_block'),
-  );
 
   const nextStatus = hasPermBlock ? 'banned' : hasTempBlock ? 'suspended' : 'active';
   if (userRow.account_status !== nextStatus) {
@@ -1453,13 +1447,7 @@ async function syncTargetAccountStatusFromPunishments(
       nowIso,
       targetUserId,
     ]);
-    // Only hard-revoke sessions for non-website blocks/bans so website-blocked users can still access Support Center.
-    if ((nextStatus === 'banned' || nextStatus === 'suspended') && hasNonWebsiteBlock) {
-      await exec.execute(
-        `UPDATE sessions SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL`,
-        [nowIso, targetUserId],
-      );
-    }
+    // Keep Support Center session accessible so Maple Account-blocked players can submit appeals.
   }
 }
 
@@ -1618,9 +1606,13 @@ export async function resolveTargetCandidates(
   // Sort candidates so targets that actually have the platform's primary identifier appear first
   if (platform === 'discord') {
     results.sort((a, b) => Number(Boolean(b.discordId)) - Number(Boolean(a.discordId)));
-  } else if (platform === 'client') {
-    results.sort((a, b) => Number(Boolean(b.minecraftUuid)) - Number(Boolean(a.minecraftUuid)));
-  } else if (platform === 'website' || platform === 'support') {
+  } else if (platform === 'account') {
+    results.sort(
+      (a, b) =>
+        Number(Boolean(b.userId || b.minecraftUuid || b.email)) -
+        Number(Boolean(a.userId || a.minecraftUuid || a.email)),
+    );
+  } else if (platform === 'support') {
     results.sort((a, b) => Number(Boolean(b.email)) - Number(Boolean(a.email)));
   }
 
@@ -1743,7 +1735,7 @@ export async function createPunishment(
     return {
       ok: false,
       status: 400,
-      error: 'Select a punishment reason. Moderators cannot choose punishment types manually.',
+      error: 'Select a punishment reason. The punishment action is applied automatically from admin rules.',
     };
   }
 
@@ -1900,7 +1892,7 @@ export async function createPunishment(
     }
 
     let resolvedTargetIp = explicitIp;
-    if (!resolvedTargetIp && resolved.targetUserId && (input.platform === 'website' || input.platform === 'support')) {
+    if (!resolvedTargetIp && resolved.targetUserId && (input.platform === 'account' || input.platform === 'support')) {
       const latestSession = await tx.queryOne<{ip_address: string | null}>(
         `SELECT ip_address FROM sessions
          WHERE user_id = $1 AND ip_address IS NOT NULL AND ip_address <> ''
@@ -1992,7 +1984,7 @@ export async function createPunishment(
       );
     }
 
-    if (resolved.targetUserId && (input.platform === 'website' || input.platform === 'client')) {
+    if (resolved.targetUserId && input.platform === 'account') {
       await syncTargetAccountStatusFromPunishments(tx, resolved.targetUserId, nowIso);
     }
 
@@ -2139,7 +2131,8 @@ export async function updatePunishmentStatus(
       ],
     );
 
-    if (existing.target_user_id && (existing.platform === 'website' || existing.platform === 'client')) {
+    const normalizedExistingPlatform = normalizePunishmentPlatform(existing.platform);
+    if (existing.target_user_id && normalizedExistingPlatform === 'account') {
       await syncTargetAccountStatusFromPunishments(tx, existing.target_user_id, nowIso);
     }
 
@@ -2280,16 +2273,16 @@ export async function listPunishmentsByMinecraftUuid(
 export async function findActiveIpBlock(
   db: MapleDatabase,
   rawIp: string | null | undefined,
-  scope: 'website' | 'support',
+  scope: 'account' | 'support',
 ): Promise<PunishmentRecordDto | null> {
   const ip = normalizeIpAddress(rawIp);
   if (!ip) return null;
   const rows =
-    scope === 'website'
+    scope === 'account'
       ? await db.queryAll<RawPunishmentRow>(
           `SELECT * FROM maple_punishments
            WHERE target_ip = $1
-             AND platform = 'website'
+             AND platform IN ('account', 'website')
              AND status = 'active'
              AND punishment_type IN ('block', 'temp_block', 'perm_ban', 'temp_ban')
            ORDER BY created_at DESC

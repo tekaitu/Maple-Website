@@ -271,7 +271,7 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
         next();
         return;
       }
-      const blocked = await findActiveIpBlock(db, req.ip, 'website');
+      const blocked = await findActiveIpBlock(db, req.ip, 'account');
       if (blocked) {
         const supportUrl =
           config.supportUrl && config.supportUrl.trim()
@@ -279,7 +279,7 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
             : 'https://support.mapleclient.net';
         res.status(403).json({
           error:
-            'Your IP address is blocked from Maple Website. You can still access Maple Support for assistance or appeals.',
+            'Your IP address is blocked from Maple Account. You can still access Maple Support for assistance or appeals.',
           code: 'WEBSITE_IP_BLOCKED',
           punishmentCode: blocked.punishmentCode,
           expiresAtIso: blocked.expiresAtIso,

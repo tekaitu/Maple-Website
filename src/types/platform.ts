@@ -324,16 +324,23 @@ export type PunishmentType =
   | 'temp_block'
   | 'chat_block'
   | 'blacklist';
-export type PunishmentPlatform = 'discord' | 'client' | 'website' | 'support';
+export type PunishmentPlatform = 'discord' | 'account' | 'support';
 export type PunishmentStatus = 'active' | 'expired' | 'revoked' | 'appealed';
 export type PunishmentNotifyPreference = 'both' | 'discord' | 'email' | 'none';
 
 export const PLATFORM_ALLOWED_PUNISHMENT_TYPES: Record<PunishmentPlatform, PunishmentType[]> = {
-  discord: ['warning', 'mute', 'kick', 'temp_ban', 'perm_ban'],
-  website: ['temp_block', 'block'],
-  client: ['chat_block', 'temp_block', 'block'],
+  discord: ['warning', 'mute', 'temp_ban', 'perm_ban'],
+  account: ['warning', 'temp_block', 'block'],
   support: ['blacklist'],
 };
+
+export const PUNISHMENT_PLATFORM_LABELS: Record<PunishmentPlatform, string> = {
+  discord: 'Discord',
+  account: 'Maple Account',
+  support: 'Support Center',
+};
+
+export const PUNISHMENT_PLATFORM_ORDER: PunishmentPlatform[] = ['discord', 'account', 'support'];
 
 export const PUNISHMENT_TYPE_LABELS: Record<PunishmentType, string> = {
   warning: 'Warning',

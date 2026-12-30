@@ -57,16 +57,15 @@ interface EditableTier {
 }
 
 const PLATFORM_LABELS: Record<PunishmentPlatform, string> = {
-  client: 'Maple Client',
   discord: 'Discord',
-  website: 'Website',
+  account: 'Maple Account',
   support: 'Support Center',
 };
 
 const TYPE_LABELS: Record<PunishmentType, string> = PUNISHMENT_TYPE_LABELS;
 
 const TIMED_REQUIRED_TYPES = new Set<PunishmentType>(['temp_ban', 'temp_block', 'blacklist']);
-const TIMED_OPTIONAL_TYPES = new Set<PunishmentType>(['mute', 'chat_block']);
+const TIMED_OPTIONAL_TYPES = new Set<PunishmentType>(['mute']);
 
 const STATUS_BADGE_STYLES: Record<PunishmentStatus, string> = {
   active:
@@ -131,17 +130,14 @@ function readFileAsBase64(file: File): Promise<string> {
 }
 
 function platformEffectSummary(platform: PunishmentPlatform, actionType: PunishmentType): string {
-  if (platform === 'website') {
-    return 'Blocks the player’s IP address and access to the main Maple Website & Store. Support Center access remains available.';
+  if (platform === 'account') {
+    if (actionType === 'warning') {
+      return 'Issues an official warning on the player’s Maple Account without blocking access.';
+    }
+    return 'Blocks the player’s Maple Account (website, store, and client) and IP address. Support Center access remains available for appeals.';
   }
   if (platform === 'support') {
     return 'Temporarily blacklists the player and their IP address from submitting new Support Center requests. Permanent blacklists are not permitted.';
-  }
-  if (platform === 'client') {
-    if (actionType === 'chat_block') {
-      return 'Blocks the player from sending messages inside Maple Client chat while leaving account login available.';
-    }
-    return 'Blocks the player’s Maple Client account access.';
   }
   return 'Applies the configured Discord moderation action to the linked member.';
 }
@@ -188,10 +184,7 @@ export function StaffPunishmentsSection({
   const [targetCandidates, setTargetCandidates] = useState<PunishmentTargetCandidate[]>([]);
   const [selectedCandidate, setSelectedCandidate] = useState<PunishmentTargetCandidate | null>(null);
   const [issueReasonId, setIssueReasonId] = useState<string>('');
-  const [useEscalation, setUseEscalation] = useState(true);
   const [escalationPreview, setEscalationPreview] = useState<EscalationPreviewResult | null>(null);
-  const [issueType, setIssueType] = useState<PunishmentType>('warning');
-  const [issueDurationMinutes, setIssueDurationMinutes] = useState('60');
   const [issueReasonText, setIssueReasonText] = useState('');
   const [draftEvidences, setDraftEvidences] = useState<DraftEvidenceItem[]>([]);
 
@@ -281,17 +274,6 @@ export function StaffPunishmentsSection({
     [reasonsList, issuePlatform],
   );
 
-  // Ensure admin manual override type stays valid when switching platform
-  useEffect(() => {
-    const allowed = PLATFORM_ALLOWED_PUNISHMENT_TYPES[issuePlatform];
-    if (!allowed.includes(issueType)) {
-      setIssueType(allowed[0]);
-      if (TIMED_REQUIRED_TYPES.has(allowed[0]) && (!issueDurationMinutes || Number(issueDurationMinutes) <= 0)) {
-        setIssueDurationMinutes('1440');
-      }
-    }
-  }, [issuePlatform, issueType, issueDurationMinutes]);
-
   useEffect(() => {
     if (!issueReasonId) {
       setEscalationPreview(null);
@@ -311,17 +293,9 @@ export function StaffPunishmentsSection({
     ).then((res) => {
       if (res.ok && res.data.preview) {
         setEscalationPreview(res.data.preview);
-        if (!isAdmin || useEscalation) {
-          setIssueType(res.data.preview.recommendedPunishmentType);
-          setIssueDurationMinutes(
-            res.data.preview.recommendedDurationMinutes
-              ? String(res.data.preview.recommendedDurationMinutes)
-              : '',
-          );
-        }
       }
     });
-  }, [issueReasonId, selectedCandidate, targetQuery, useEscalation, isAdmin]);
+  }, [issueReasonId, selectedCandidate, targetQuery]);
 
   const addDraftEvidenceRow = (type: PunishmentEvidenceType) => {
     setDraftEvidences((prev) => [
@@ -345,7 +319,7 @@ export function StaffPunishmentsSection({
 
   const resolvedPreviewAction = useMemo(() => {
     const selectedReason = platformReasons.find((r) => r.id === issueReasonId) ?? null;
-    if ((!isAdmin || useEscalation) && escalationPreview) {
+    if (escalationPreview) {
       return {
         reasonLabel: selectedReason?.label ?? escalationPreview.reasonLabel,
         offenseNumber: escalationPreview.nextOffenseNumber,
@@ -355,21 +329,17 @@ export function StaffPunishmentsSection({
         label: escalationPreview.recommendedLabel,
       };
     }
-    const mins =
-      TIMED_REQUIRED_TYPES.has(issueType) || TIMED_OPTIONAL_TYPES.has(issueType)
-        ? issueDurationMinutes.trim()
-          ? Number(issueDurationMinutes)
-          : null
-        : null;
+    const firstStep = selectedReason?.escalationSteps[0] ?? null;
+    const fallbackType = firstStep?.punishmentType ?? PLATFORM_ALLOWED_PUNISHMENT_TYPES[issuePlatform][0];
     return {
-      reasonLabel: selectedReason?.label ?? 'Custom Reason',
-      offenseNumber: escalationPreview?.nextOffenseNumber ?? 1,
-      priorOffensesCount: escalationPreview?.priorOffensesCount ?? 0,
-      punishmentType: issueType,
-      durationMinutes: mins && Number.isFinite(mins) && mins > 0 ? mins : null,
-      label: TYPE_LABELS[issueType],
+      reasonLabel: selectedReason?.label ?? 'Select a reason',
+      offenseNumber: 1,
+      priorOffensesCount: 0,
+      punishmentType: fallbackType,
+      durationMinutes: firstStep?.durationMinutes ?? null,
+      label: firstStep?.label ?? TYPE_LABELS[fallbackType],
     };
-  }, [platformReasons, issueReasonId, isAdmin, useEscalation, escalationPreview, issueType, issueDurationMinutes]);
+  }, [platformReasons, issueReasonId, escalationPreview, issuePlatform]);
 
   const handleOpenConfirmModal = (event: FormEvent) => {
     event.preventDefault();
@@ -377,21 +347,14 @@ export function StaffPunishmentsSection({
     if (!targetQuery.trim() && !selectedCandidate && !targetIpInput.trim()) {
       onFeedback({
         ok: false,
-        text: 'Enter or select a target player (or IP address for Website/Support blocks).',
+        text: 'Enter or select a target player (or IP address for Maple Account / Support Center).',
       });
       return;
     }
-    if (!isAdmin && !issueReasonId) {
+    if (!issueReasonId) {
       onFeedback({
         ok: false,
-        text: 'Select a punishment reason. The punishment action is applied automatically.',
-      });
-      return;
-    }
-    if (isAdmin && !useEscalation && !issueReasonId && issueReasonText.trim().length < 3) {
-      onFeedback({
-        ok: false,
-        text: 'Provide a reason preset or enter detailed reason context (3+ characters).',
+        text: 'Select a punishment reason. The punishment action is applied automatically from admin rules.',
       });
       return;
     }
@@ -401,7 +364,7 @@ export function StaffPunishmentsSection({
     ) {
       onFeedback({
         ok: false,
-        text: 'Support blacklists must be temporary. Specify a valid duration.',
+        text: 'Support blacklists must be temporary. Ask an admin to configure a valid duration.',
       });
       return;
     }
@@ -412,10 +375,6 @@ export function StaffPunishmentsSection({
     setBusy(true);
     onFeedback(null);
     try {
-      const needsDuration =
-        TIMED_REQUIRED_TYPES.has(issueType) || TIMED_OPTIONAL_TYPES.has(issueType);
-      const parsedDuration =
-        needsDuration && issueDurationMinutes.trim() ? Number(issueDurationMinutes) : null;
       const evidencesPayload = draftEvidences
         .map((ev) => ({
           evidenceType: ev.evidenceType,
@@ -443,17 +402,7 @@ export function StaffPunishmentsSection({
           targetMinecraftUuid: selectedCandidate?.minecraftUuid ?? null,
           targetMinecraftUsername: selectedCandidate?.minecraftUsername ?? null,
           targetIp: targetIpInput.trim() || null,
-          reasonId: issueReasonId || null,
-          useEscalation: isAdmin ? Boolean(issueReasonId) && useEscalation : true,
-          ...(isAdmin
-            ? {
-                punishmentType: issueType,
-                durationMinutes:
-                  needsDuration && parsedDuration && Number.isFinite(parsedDuration) && parsedDuration > 0
-                    ? parsedDuration
-                    : null,
-              }
-            : {}),
+          reasonId: issueReasonId,
           reasonText: issueReasonText.trim(),
           evidences: evidencesPayload,
         }),
@@ -706,9 +655,8 @@ export function StaffPunishmentsSection({
             className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-white/15 dark:bg-[#160701] dark:text-white"
           >
             <option value="all">All Platforms</option>
-            <option value="client">Maple Client</option>
             <option value="discord">Discord</option>
-            <option value="website">Website</option>
+            <option value="account">Maple Account</option>
             <option value="support">Support Center</option>
           </select>
 
@@ -888,8 +836,7 @@ export function StaffPunishmentsSection({
                 className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs dark:border-white/15 dark:bg-[#240B03] dark:text-white"
               >
                 <option value="discord">Discord</option>
-                <option value="client">Maple Client</option>
-                <option value="website">Website</option>
+                <option value="account">Maple Account</option>
                 <option value="support">Support Center</option>
               </select>
               <input
@@ -1139,8 +1086,7 @@ export function StaffPunishmentsSection({
                 className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
               >
                 <option value="discord">Discord</option>
-                <option value="client">Maple Client</option>
-                <option value="website">Website</option>
+                <option value="account">Maple Account</option>
                 <option value="support">Support Center</option>
               </select>
             </div>
@@ -1202,19 +1148,17 @@ export function StaffPunishmentsSection({
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className={isAdmin ? '' : 'sm:col-span-2'}>
+            <div className={issuePlatform === 'account' || issuePlatform === 'support' ? 'sm:col-span-2' : 'sm:col-span-3'}>
               <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
-                Reason {!isAdmin && <span className="text-[#E25303]">*</span>}
+                Reason <span className="text-[#E25303]">*</span>
               </label>
               <select
-                required={!isAdmin}
+                required
                 value={issueReasonId}
                 onChange={(e) => setIssueReasonId(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#160701] dark:text-white"
               >
-                <option value="">
-                  {isAdmin ? 'Custom / Manual Reason' : 'Select a violation reason…'}
-                </option>
+                <option value="">Select a violation reason…</option>
                 {platformReasons.map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.label}
@@ -1223,7 +1167,7 @@ export function StaffPunishmentsSection({
               </select>
             </div>
 
-            {(issuePlatform === 'website' || issuePlatform === 'support') && (
+            {(issuePlatform === 'account' || issuePlatform === 'support') && (
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
                   IP Address (optional)
@@ -1236,50 +1180,10 @@ export function StaffPunishmentsSection({
                 />
               </div>
             )}
-
-            {/* Admin-only punishment action override — hidden completely from moderators */}
-            {isAdmin && (
-              <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
-                  Punishment Action (Admin)
-                </label>
-                <select
-                  value={issueType}
-                  onChange={(e) => setIssueType(e.target.value as PunishmentType)}
-                  disabled={Boolean(issueReasonId) && useEscalation}
-                  className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 disabled:opacity-65 dark:border-white/15 dark:bg-[#160701] dark:text-white"
-                >
-                  {PLATFORM_ALLOWED_PUNISHMENT_TYPES[issuePlatform].map((t) => (
-                    <option key={t} value={t}>
-                      {TYPE_LABELS[t]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {isAdmin &&
-              (TIMED_REQUIRED_TYPES.has(issueType) || TIMED_OPTIONAL_TYPES.has(issueType)) && (
-                <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#C99B83]">
-                    Duration (Minutes){TIMED_REQUIRED_TYPES.has(issueType) ? ' *' : ''}
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    required={TIMED_REQUIRED_TYPES.has(issueType) && (!issueReasonId || !useEscalation)}
-                    value={issueDurationMinutes}
-                    onChange={(e) => setIssueDurationMinutes(e.target.value)}
-                    disabled={Boolean(issueReasonId) && useEscalation}
-                    placeholder={TIMED_OPTIONAL_TYPES.has(issueType) ? 'Blank = permanent' : 'Required'}
-                    className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 disabled:opacity-65 dark:border-white/15 dark:bg-[#160701] dark:text-white"
-                  />
-                </div>
-              )}
           </div>
 
-          {escalationPreview && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-50/75 px-3 py-2 text-xs text-amber-900 dark:border-amber-400/25 dark:bg-amber-950/35 dark:text-amber-200">
+          {escalationPreview ? (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-50/75 px-3 py-2 text-xs text-amber-900 dark:border-amber-400/25 dark:bg-amber-950/35 dark:text-amber-200">
               <span>
                 Offense #{escalationPreview.nextOffenseNumber} ({escalationPreview.priorOffensesCount}{' '}
                 prior) — automatic punishment will apply{' '}
@@ -1291,22 +1195,10 @@ export function StaffPunishmentsSection({
                   )}
                   )
                 </strong>
-                .
+                . Configured by administrators.
               </span>
-              {isAdmin && (
-                <label className="inline-flex items-center gap-1.5 font-semibold">
-                  <input
-                    type="checkbox"
-                    checked={useEscalation}
-                    onChange={(e) => setUseEscalation(e.target.checked)}
-                  />
-                  <span>Use escalation rule</span>
-                </label>
-              )}
             </div>
-          )}
-
-          {!isAdmin && !issueReasonId && (
+          ) : (
             <p className="text-[11px] text-slate-500 dark:text-[#C99B83]">
               Select a reason above. The exact punishment and duration configured by administrators will be applied automatically based on the player’s offense history.
             </p>
@@ -1481,7 +1373,7 @@ export function StaffPunishmentsSection({
                   </span>
                 </div>
               )}
-              {(issuePlatform === 'website' || issuePlatform === 'support') && (
+              {(issuePlatform === 'account' || issuePlatform === 'support') && (
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-500 dark:text-[#C99B83]">IP Block</span>
                   <span className="font-mono text-slate-800 dark:text-[#F4D9CA]">

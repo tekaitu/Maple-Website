@@ -57,27 +57,30 @@ import {
   getActiveShardsDiscount,
   MAPLE_SHARDS_BUNDLES,
 } from '../data/platformCatalog';
-import type {
-  AdminAuditLogRecord,
-  EscalationPreviewResult,
-  FinancialAuditLogRecord,
-  MapleAccountStatus,
-  MapleUserRole,
-  PanelAccessEmailRecord,
-  PaymentStatus,
-  PunishmentEscalationStep,
-  PunishmentPlatform,
-  PunishmentReasonDto,
-  PunishmentRecordDto,
-  PunishmentTargetCandidate,
-  PunishmentType,
-  StaffOverviewStats,
-  StaffPaymentRecord,
-  StaffPlayerDetail,
-  StaffPlayerSummary,
-  SupportTicketRecord,
-  SupportTicketStatus,
-  TebexWebhookEventRecord,
+import {
+  PLATFORM_ALLOWED_PUNISHMENT_TYPES,
+  PUNISHMENT_PLATFORM_LABELS,
+  PUNISHMENT_PLATFORM_ORDER,
+  type AdminAuditLogRecord,
+  type EscalationPreviewResult,
+  type FinancialAuditLogRecord,
+  type MapleAccountStatus,
+  type MapleUserRole,
+  type PanelAccessEmailRecord,
+  type PaymentStatus,
+  type PunishmentEscalationStep,
+  type PunishmentPlatform,
+  type PunishmentReasonDto,
+  type PunishmentRecordDto,
+  type PunishmentTargetCandidate,
+  type PunishmentType,
+  type StaffOverviewStats,
+  type StaffPaymentRecord,
+  type StaffPlayerDetail,
+  type StaffPlayerSummary,
+  type SupportTicketRecord,
+  type SupportTicketStatus,
+  type TebexWebhookEventRecord,
 } from '../types/platform';
 
 type StaffSection =
@@ -118,25 +121,14 @@ const PUNISHMENT_TYPE_LABELS: Record<PunishmentType, string> = {
   kick: 'Kick',
   temp_ban: 'Temporary Ban',
   perm_ban: 'Permanent Ban',
-  block: 'Block',
+  block: 'Permanent Block',
   temp_block: 'Temporary Block',
   chat_block: 'Chat Block',
   blacklist: 'Support Blacklist',
 };
 
-const PUNISHMENT_PLATFORM_LABELS: Record<PunishmentPlatform, string> = {
-  discord: 'Maple Discord',
-  client: 'Maple Client',
-  website: 'Maple Website',
-  support: 'Maple Support',
-};
-
-const PUNISHMENT_PLATFORM_ORDER: PunishmentPlatform[] = [
-  'discord',
-  'client',
-  'website',
-  'support',
-];
+const TIMED_REQUIRED_PUNISHMENT_TYPES = new Set<PunishmentType>(['temp_ban', 'temp_block', 'blacklist']);
+const TIMED_OPTIONAL_PUNISHMENT_TYPES = new Set<PunishmentType>(['mute']);
 
 function formatDurationMinutesShort(minutes: number | null | undefined): string {
   if (!minutes || minutes <= 0) return '';
@@ -275,11 +267,8 @@ export function StaffPage() {
   const [punishManualDiscordId, setPunishManualDiscordId] = useState('');
   const [punishManualMinecraftUuid, setPunishManualMinecraftUuid] = useState('');
   const [punishManualEmail, setPunishManualEmail] = useState('');
-  const [punishType, setPunishType] = useState<PunishmentType>('warning');
   const [punishPlatform, setPunishPlatform] = useState<PunishmentPlatform>('discord');
-  const [punishDurationMinutes, setPunishDurationMinutes] = useState('1440');
   const [punishSelectedReasonId, setPunishSelectedReasonId] = useState<string | null>(null);
-  const [punishUseEscalation, setPunishUseEscalation] = useState(true);
   const [punishEscalationPreview, setPunishEscalationPreview] =
     useState<EscalationPreviewResult | null>(null);
   const [punishReasonText, setPunishReasonText] = useState('');
@@ -474,7 +463,6 @@ export function StaffPage() {
   const fetchEscalationPreview = useCallback(
     async (opts: {
       reasonId: string | null;
-      applyRecommended?: boolean;
       candidate?: PunishmentTargetCandidate | null;
       discordId?: string;
       mcUuid?: string;
@@ -503,12 +491,6 @@ export function StaffPage() {
       );
       if (res.ok && res.data.preview) {
         setPunishEscalationPreview(res.data.preview);
-        if (opts.applyRecommended !== false) {
-          setPunishType(res.data.preview.recommendedPunishmentType);
-          if (res.data.preview.recommendedDurationMinutes) {
-            setPunishDurationMinutes(String(res.data.preview.recommendedDurationMinutes));
-          }
-        }
       }
     },
     [],
@@ -527,14 +509,7 @@ export function StaffPage() {
     setPunishManualEmail(prefillCandidate?.email ?? '');
     setPunishPlatform(defaultPlatform);
     setPunishSelectedReasonId(firstReason?.id ?? null);
-    setPunishUseEscalation(true);
     setPunishEscalationPreview(null);
-    setPunishType(firstReason?.escalationSteps[0]?.punishmentType ?? 'warning');
-    setPunishDurationMinutes(
-      firstReason?.escalationSteps[0]?.durationMinutes
-        ? String(firstReason.escalationSteps[0].durationMinutes)
-        : '1440',
-    );
     setPunishReasonText('');
     setPunishDraftEvidences([]);
     setDraftEvType('image');
@@ -548,7 +523,6 @@ export function StaffPage() {
     if (firstReason) {
       void fetchEscalationPreview({
         reasonId: firstReason.id,
-        applyRecommended: true,
         candidate: prefillCandidate ?? null,
         discordId: prefillCandidate?.discordId ?? '',
         mcUuid: prefillCandidate?.minecraftUuid ?? '',
@@ -563,7 +537,6 @@ export function StaffPage() {
     const timer = window.setTimeout(() => {
       void fetchEscalationPreview({
         reasonId: punishSelectedReasonId,
-        applyRecommended: punishUseEscalation,
         candidate: punishSelectedCandidate,
         discordId: punishManualDiscordId,
         mcUuid: punishManualMinecraftUuid,
@@ -575,7 +548,6 @@ export function StaffPage() {
   }, [
     newPunishModalOpen,
     punishSelectedReasonId,
-    punishUseEscalation,
     punishSelectedCandidate,
     punishManualDiscordId,
     punishManualMinecraftUuid,
@@ -736,20 +708,16 @@ export function StaffPage() {
       setPunishModalError(
         punishPlatform === 'discord'
           ? 'Enter or search for a Discord ID / player.'
-          : punishPlatform === 'client'
-            ? 'Enter or search for a Minecraft UUID or Username.'
+          : punishPlatform === 'account'
+            ? 'Enter or search for a Maple Account handle, Minecraft UUID/IGN, or email.'
             : 'Enter or search for an Email address.',
       );
       return;
     }
-    if (!punishSelectedReasonId && !punishReasonText.trim()) {
-      setPunishModalError('Select a punishment reason or enter reason details.');
-      return;
-    }
-    const needsDuration = punishType === 'temp_ban' || punishType === 'mute';
-    const parsedDuration = needsDuration ? Number.parseInt(punishDurationMinutes, 10) : null;
-    if (needsDuration && (!parsedDuration || parsedDuration < 1)) {
-      setPunishModalError('Enter a valid positive duration in minutes.');
+    if (!punishSelectedReasonId) {
+      setPunishModalError(
+        'Select a punishment reason. The punishment action is applied automatically from admin rules.',
+      );
       return;
     }
 
@@ -769,13 +737,10 @@ export function StaffPage() {
           targetDiscordUsername: punishSelectedCandidate?.discordUsername ?? null,
           targetMinecraftUuid: mcUuid,
           targetMinecraftUsername: punishSelectedCandidate?.minecraftUsername ?? null,
-          punishmentType: punishType,
           platform: punishPlatform,
           reasonId: punishSelectedReasonId,
-          useEscalation: punishUseEscalation,
           reasons: selectedReasonObj ? [selectedReasonObj.label] : [],
           reasonText: punishReasonText.trim(),
-          durationMinutes: needsDuration ? parsedDuration : null,
           evidences: punishDraftEvidences.map((ev) => ({
             evidenceType: ev.evidenceType,
             title: ev.title,
@@ -810,13 +775,28 @@ export function StaffPage() {
     setReasonFormDesc('');
     setReasonFormSortOrder('10');
     setReasonFormActive(true);
-    setReasonFormSteps([
-      {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: '1st Offense Warning'},
-      {offenseNumber: 2, punishmentType: 'mute', durationMinutes: 60, label: '2nd Offense 1h Mute'},
-      {offenseNumber: 3, punishmentType: 'temp_ban', durationMinutes: 1440, label: '3rd Offense 24h Ban'},
-      {offenseNumber: 4, punishmentType: 'temp_ban', durationMinutes: 10080, label: '4th Offense 7d Ban'},
-      {offenseNumber: 5, punishmentType: 'perm_ban', durationMinutes: null, label: '5th Offense Perm Ban'},
-    ]);
+    if (platform === 'account') {
+      setReasonFormSteps([
+        {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: '1st Offense Warning'},
+        {offenseNumber: 2, punishmentType: 'temp_block', durationMinutes: 1440, label: '2nd Offense 24h Block'},
+        {offenseNumber: 3, punishmentType: 'temp_block', durationMinutes: 10080, label: '3rd Offense 7d Block'},
+        {offenseNumber: 4, punishmentType: 'block', durationMinutes: null, label: '4th Offense Permanent Block'},
+      ]);
+    } else if (platform === 'support') {
+      setReasonFormSteps([
+        {offenseNumber: 1, punishmentType: 'blacklist', durationMinutes: 1440, label: '1st Offense 24h Blacklist'},
+        {offenseNumber: 2, punishmentType: 'blacklist', durationMinutes: 10080, label: '2nd Offense 7d Blacklist'},
+        {offenseNumber: 3, punishmentType: 'blacklist', durationMinutes: 43200, label: '3rd Offense 30d Blacklist'},
+      ]);
+    } else {
+      setReasonFormSteps([
+        {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: '1st Offense Warning'},
+        {offenseNumber: 2, punishmentType: 'mute', durationMinutes: 60, label: '2nd Offense 1h Mute'},
+        {offenseNumber: 3, punishmentType: 'temp_ban', durationMinutes: 1440, label: '3rd Offense 24h Ban'},
+        {offenseNumber: 4, punishmentType: 'temp_ban', durationMinutes: 10080, label: '4th Offense 7d Ban'},
+        {offenseNumber: 5, punishmentType: 'perm_ban', durationMinutes: null, label: '5th Offense Perm Ban'},
+      ]);
+    }
     setReasonManagerError(null);
   };
 
@@ -855,9 +835,15 @@ export function StaffPage() {
             offenseNumber: idx + 1,
             punishmentType: s.punishmentType,
             durationMinutes:
-              s.punishmentType === 'mute' || s.punishmentType === 'temp_ban'
-                ? s.durationMinutes ?? 60
-                : null,
+              TIMED_REQUIRED_PUNISHMENT_TYPES.has(s.punishmentType)
+                ? s.durationMinutes && s.durationMinutes > 0
+                  ? s.durationMinutes
+                  : 1440
+                : TIMED_OPTIONAL_PUNISHMENT_TYPES.has(s.punishmentType)
+                  ? s.durationMinutes && s.durationMinutes > 0
+                    ? s.durationMinutes
+                    : null
+                  : null,
             label: s.label.trim() || `${idx + 1}. ${PUNISHMENT_TYPE_LABELS[s.punishmentType]}`,
           })),
         }),
@@ -2629,7 +2615,7 @@ export function StaffPage() {
                       <span>Cross-Platform Linked Punishments</span>
                     </h2>
                     <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                      Unified punishments synced across Maple Discord, Maple Client, Maple Website, and Maple Support.
+                      Unified punishments synced across Discord, Maple Account, and Support Center.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -2677,10 +2663,9 @@ export function StaffPage() {
                     className="min-w-[9.5rem]"
                     options={[
                       {value: 'all', label: 'All platforms'},
-                      {value: 'discord', label: 'Maple Discord'},
-                      {value: 'client', label: 'Maple Client'},
-                      {value: 'website', label: 'Maple Website'},
-                      {value: 'support', label: 'Maple Support'},
+                      {value: 'discord', label: 'Discord'},
+                      {value: 'account', label: 'Maple Account'},
+                      {value: 'support', label: 'Support Center'},
                     ]}
                   />
                   <MapleSelect
@@ -2693,9 +2678,11 @@ export function StaffPage() {
                       {value: 'all', label: 'All types'},
                       {value: 'warning', label: 'Warning'},
                       {value: 'mute', label: 'Mute'},
-                      {value: 'kick', label: 'Kick'},
                       {value: 'temp_ban', label: 'Temp Ban'},
                       {value: 'perm_ban', label: 'Perm Ban'},
+                      {value: 'temp_block', label: 'Temp Block'},
+                      {value: 'block', label: 'Perm Block'},
+                      {value: 'blacklist', label: 'Blacklist'},
                     ]}
                   />
                   <MapleSelect
@@ -2888,7 +2875,8 @@ export function StaffPage() {
                                 ? `${selectedPunishment.durationMinutes}m (until ${new Date(
                                     selectedPunishment.expiresAtIso,
                                   ).toLocaleDateString()})`
-                                : selectedPunishment.punishmentType === 'perm_ban'
+                                : selectedPunishment.punishmentType === 'perm_ban' ||
+                                    selectedPunishment.punishmentType === 'block'
                                   ? 'Permanent'
                                   : 'Instant / Notice'}
                             </dd>
@@ -3970,7 +3958,7 @@ export function StaffPage() {
                 <label className="block text-xs font-bold text-slate-950 dark:text-white">
                   1. Punishment Platform
                 </label>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   {PUNISHMENT_PLATFORM_ORDER.map((plat) => {
                     const active = punishPlatform === plat;
                     return (
@@ -3984,14 +3972,6 @@ export function StaffPage() {
                           );
                           setPunishSelectedReasonId(firstForPlat?.id ?? null);
                           setPunishEscalationPreview(null);
-                          if (firstForPlat?.escalationSteps[0]) {
-                            setPunishType(firstForPlat.escalationSteps[0].punishmentType);
-                            if (firstForPlat.escalationSteps[0].durationMinutes) {
-                              setPunishDurationMinutes(
-                                String(firstForPlat.escalationSteps[0].durationMinutes),
-                              );
-                            }
-                          }
                           void searchPunishmentTargets(punishTargetQuery, plat);
                         }}
                         className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
@@ -4007,7 +3987,7 @@ export function StaffPage() {
                 </div>
               </div>
 
-              {/* 2. Punishment Target (Search enabled on ALL 4 platforms) */}
+              {/* 2. Punishment Target (Search enabled on ALL 3 platforms) */}
               <div className="space-y-2.5 rounded-xl border border-slate-900/10 bg-slate-50 p-3.5 dark:border-white/10 dark:bg-[#141416]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="block text-xs font-bold text-slate-950 dark:text-white">
@@ -4016,13 +3996,13 @@ export function StaffPage() {
                   <span className="text-[11px] font-medium text-slate-500 dark:text-[#A5A09B]">
                     {punishPlatform === 'discord'
                       ? 'Discord ID + Search'
-                      : punishPlatform === 'client'
-                        ? 'Minecraft UUID / Username + Search'
+                      : punishPlatform === 'account'
+                        ? 'Handle, MC UUID/IGN, or Email + Search'
                         : 'Email + Search'}
                   </span>
                 </div>
 
-                {/* Search Target bar (all 4 platforms) */}
+                {/* Search Target bar */}
                 <div className="relative">
                   <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
                   <input
@@ -4037,8 +4017,8 @@ export function StaffPage() {
                     placeholder={`Search target (${
                       punishPlatform === 'discord'
                         ? 'Discord ID, username, handle'
-                        : punishPlatform === 'client'
-                          ? 'Minecraft UUID, IGN, handle'
+                        : punishPlatform === 'account'
+                          ? 'Maple handle, Minecraft UUID/IGN, email'
                           : 'Email address, handle'
                     })...`}
                     className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
@@ -4135,16 +4115,25 @@ export function StaffPage() {
                       className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white sm:col-span-2"
                     />
                   )}
-                  {punishPlatform === 'client' && (
-                    <input
-                      type="text"
-                      value={punishManualMinecraftUuid}
-                      onChange={(e) => setPunishManualMinecraftUuid(e.target.value)}
-                      placeholder="Minecraft UUID or Username (IGN)"
-                      className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white sm:col-span-2"
-                    />
+                  {punishPlatform === 'account' && (
+                    <>
+                      <input
+                        type="text"
+                        value={punishManualMinecraftUuid}
+                        onChange={(e) => setPunishManualMinecraftUuid(e.target.value)}
+                        placeholder="Minecraft UUID or Username (optional)"
+                        className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
+                      />
+                      <input
+                        type="email"
+                        value={punishManualEmail}
+                        onChange={(e) => setPunishManualEmail(e.target.value)}
+                        placeholder="Account Email (optional)"
+                        className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
+                      />
+                    </>
                   )}
-                  {(punishPlatform === 'website' || punishPlatform === 'support') && (
+                  {punishPlatform === 'support' && (
                     <input
                       type="email"
                       value={punishManualEmail}
@@ -4156,11 +4145,11 @@ export function StaffPage() {
                 </div>
               </div>
 
-              {/* 3. Selectable Reason + Escalation Ladder */}
+              {/* 3. Selectable Reason (Auto-Applies Admin-Configured Punishment) */}
               <div className="space-y-2.5 rounded-xl border border-slate-900/10 bg-slate-50 p-3.5 dark:border-white/10 dark:bg-[#141416]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="block text-xs font-bold text-slate-950 dark:text-white">
-                    3. Reason &amp; Escalation Tier ({PUNISHMENT_PLATFORM_LABELS[punishPlatform]})
+                    3. Reason ({PUNISHMENT_PLATFORM_LABELS[punishPlatform]}) <span className="text-[#E25303]">*</span>
                   </label>
                   {account?.role === 'admin' && (
                     <button
@@ -4169,7 +4158,7 @@ export function StaffPage() {
                       className="inline-flex items-center gap-1 rounded-md border border-slate-900/15 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 dark:hover:bg-[#2A2A31] dark:border-white/15 dark:bg-[#202024] dark:text-white"
                     >
                       <Settings2 className="h-3 w-3" />
-                      <span>Edit Reasons (Admin)</span>
+                      <span>Configure Rules (Admin)</span>
                     </button>
                   )}
                 </div>
@@ -4197,7 +4186,6 @@ export function StaffPage() {
                               setPunishSelectedReasonId(reason.id);
                               void fetchEscalationPreview({
                                 reasonId: reason.id,
-                                applyRecommended: punishUseEscalation,
                                 candidate: punishSelectedCandidate,
                                 discordId: punishManualDiscordId,
                                 mcUuid: punishManualMinecraftUuid,
@@ -4219,111 +4207,30 @@ export function StaffPage() {
                   );
                 })()}
 
-                {punishEscalationPreview && (
-                  <div className="rounded-lg border border-amber-500/35 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-950 dark:border-amber-400/30 dark:bg-amber-950/35 dark:text-amber-100">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="font-bold">
-                        History Check: {punishEscalationPreview.priorOffensesCount} prior offense(s) for{' '}
-                        {punishEscalationPreview.reasonLabel} → Next is Offense #
-                        {punishEscalationPreview.nextOffenseNumber} (
+                {punishEscalationPreview ? (
+                  <div className="rounded-lg border border-amber-500/35 bg-amber-50/90 px-3 py-2.5 text-[11px] text-amber-950 dark:border-amber-400/30 dark:bg-amber-950/35 dark:text-amber-100">
+                    <p className="font-bold">
+                      Auto-Applied Punishment (Admin Rule):{' '}
+                      <span className="text-[#C74602] dark:text-[#F09A5A]">
                         {PUNISHMENT_TYPE_LABELS[punishEscalationPreview.recommendedPunishmentType]}
                         {punishEscalationPreview.recommendedDurationMinutes
                           ? ` · ${formatDurationMinutesShort(punishEscalationPreview.recommendedDurationMinutes)}`
-                          : ''}
-                        )
-                      </p>
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold">
-                        <input
-                          type="checkbox"
-                          checked={punishUseEscalation}
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            setPunishUseEscalation(checked);
-                            if (checked && punishEscalationPreview) {
-                              setPunishType(punishEscalationPreview.recommendedPunishmentType);
-                              if (punishEscalationPreview.recommendedDurationMinutes) {
-                                setPunishDurationMinutes(
-                                  String(punishEscalationPreview.recommendedDurationMinutes),
-                                );
-                              }
-                            }
-                          }}
-                          className="accent-[#E25303]"
-                        />
-                        <span>Auto-escalate</span>
-                      </label>
-                    </div>
+                          : punishEscalationPreview.recommendedPunishmentType === 'perm_ban' ||
+                              punishEscalationPreview.recommendedPunishmentType === 'block'
+                            ? ' · Permanent'
+                            : ' · Immediate'}
+                      </span>
+                    </p>
+                    <p className="mt-0.5 opacity-85">
+                      {punishEscalationPreview.priorOffensesCount} prior offense(s) for{' '}
+                      {punishEscalationPreview.reasonLabel} → Offense #{punishEscalationPreview.nextOffenseNumber}.
+                      Moderators cannot override punishment type or duration.
+                    </p>
                   </div>
-                )}
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-[#D2CCC6]">
-                      Action / Punishment Tier
-                    </label>
-                    <MapleSelect
-                      size="sm"
-                      aria-label="Punishment type"
-                      value={punishType}
-                      onChange={(v) => {
-                        setPunishType(v as PunishmentType);
-                        setPunishUseEscalation(false);
-                      }}
-                      className="mt-1 w-full"
-                      options={[
-                        {value: 'warning', label: 'Warning'},
-                        {value: 'mute', label: 'Mute'},
-                        {value: 'kick', label: 'Kick'},
-                        {value: 'temp_ban', label: 'Temporary Ban'},
-                        {value: 'perm_ban', label: 'Permanent Ban'},
-                      ]}
-                    />
-                  </div>
-                  {(punishType === 'temp_ban' || punishType === 'mute') && (
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-[#D2CCC6]">
-                        Duration (Minutes)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={5256000}
-                        value={punishDurationMinutes}
-                        onChange={(e) => {
-                          setPunishDurationMinutes(e.target.value);
-                          setPunishUseEscalation(false);
-                        }}
-                        className="mt-1 w-full rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {(punishType === 'temp_ban' || punishType === 'mute') && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {[
-                      {label: '1 Hour', mins: '60'},
-                      {label: '24 Hours', mins: '1440'},
-                      {label: '7 Days', mins: '10080'},
-                      {label: '30 Days', mins: '43200'},
-                    ].map((preset) => (
-                      <button
-                        key={preset.mins}
-                        type="button"
-                        onClick={() => {
-                          setPunishDurationMinutes(preset.mins);
-                          setPunishUseEscalation(false);
-                        }}
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                          punishDurationMinutes === preset.mins
-                            ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
-                            : 'border border-slate-900/12 bg-white text-slate-700 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-[#D2CCC6]'
-                        }`}
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                    Select a reason above. The punishment action and duration configured by administrators are applied automatically based on the player’s offense history.
+                  </p>
                 )}
 
                 <textarea
@@ -4605,16 +4512,14 @@ export function StaffPage() {
               </div>
             )}
 
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
               {PUNISHMENT_PLATFORM_ORDER.map((plat) => (
                 <button
                   key={plat}
                   type="button"
                   onClick={() => {
                     setReasonManagerPlatform(plat);
-                    if (!editingReasonId) {
-                      resetReasonEditorForm(plat);
-                    }
+                    resetReasonEditorForm(plat);
                   }}
                   className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
                     reasonManagerPlatform === plat
@@ -4750,17 +4655,19 @@ export function StaffPage() {
                     </p>
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        const allowed = PLATFORM_ALLOWED_PUNISHMENT_TYPES[reasonManagerPlatform];
+                        const defaultType = allowed[allowed.length - 1] ?? allowed[0];
                         setReasonFormSteps((prev) => [
                           ...prev,
                           {
                             offenseNumber: prev.length + 1,
-                            punishmentType: 'perm_ban',
-                            durationMinutes: null,
+                            punishmentType: defaultType,
+                            durationMinutes: TIMED_REQUIRED_PUNISHMENT_TYPES.has(defaultType) ? 1440 : null,
                             label: `Offense #${prev.length + 1}`,
                           },
-                        ])
-                      }
+                        ]);
+                      }}
                       className="inline-flex items-center gap-1 rounded bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-white dark:bg-white dark:text-black"
                     >
                       <Plus className="h-3 w-3" />
@@ -4789,29 +4696,33 @@ export function StaffPage() {
                                   ? {
                                       ...s,
                                       punishmentType: nextType,
-                                      durationMinutes:
-                                        nextType === 'mute' || nextType === 'temp_ban'
-                                          ? s.durationMinutes ?? 60
+                                      durationMinutes: TIMED_REQUIRED_PUNISHMENT_TYPES.has(nextType)
+                                        ? s.durationMinutes && s.durationMinutes > 0
+                                          ? s.durationMinutes
+                                          : 1440
+                                        : TIMED_OPTIONAL_PUNISHMENT_TYPES.has(nextType)
+                                          ? s.durationMinutes && s.durationMinutes > 0
+                                            ? s.durationMinutes
+                                            : 60
                                           : null,
                                     }
                                   : s,
                               ),
                             );
                           }}
-                          options={[
-                            {value: 'warning', label: 'Warning'},
-                            {value: 'mute', label: 'Mute'},
-                            {value: 'kick', label: 'Kick'},
-                            {value: 'temp_ban', label: 'Temp Ban'},
-                            {value: 'perm_ban', label: 'Perm Ban'},
-                          ]}
+                          options={PLATFORM_ALLOWED_PUNISHMENT_TYPES[reasonManagerPlatform].map((t) => ({
+                            value: t,
+                            label: PUNISHMENT_TYPE_LABELS[t],
+                          }))}
                         />
-                        {(step.punishmentType === 'mute' || step.punishmentType === 'temp_ban') && (
+                        {(TIMED_REQUIRED_PUNISHMENT_TYPES.has(step.punishmentType) ||
+                          TIMED_OPTIONAL_PUNISHMENT_TYPES.has(step.punishmentType)) && (
                           <input
                             type="number"
                             min={1}
                             placeholder="Mins"
-                            value={step.durationMinutes ?? 60}
+                            required={TIMED_REQUIRED_PUNISHMENT_TYPES.has(step.punishmentType)}
+                            value={step.durationMinutes ?? (TIMED_REQUIRED_PUNISHMENT_TYPES.has(step.punishmentType) ? 1440 : 60)}
                             onChange={(e) => {
                               const mins = Math.max(1, Number.parseInt(e.target.value || '60', 10) || 60);
                               setReasonFormSteps((prev) =>

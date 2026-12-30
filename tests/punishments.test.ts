@@ -305,9 +305,11 @@ test('Punishment creation form, 4 platforms search, admin reason escalation (4->
         [custUserId, nowIso],
       );
 
-      // 2. Verify resolve-target searches cleanly across all 4 platforms
+      // 2. Verify resolve-target searches cleanly across all 3 platforms (plus legacy alias normalization)
       for (const [platform, query] of [
         ['discord', '123450987654321098'],
+        ['account', 'TargetMcIgn'],
+        ['account', 'targetplayer@example.com'],
         ['client', 'TargetMcIgn'],
         ['website', 'targetplayer@example.com'],
         ['support', 'targetplayer@example.com'],
@@ -349,17 +351,25 @@ test('Punishment creation form, 4 platforms search, admin reason escalation (4->
       });
       assert.equal(permSupportAttempt.status, 400);
 
-      const badWebsiteTypeAttempt = await apiFetch(base, adminJar, '/api/v1/staff/punishments/reasons', {
-        method: 'POST',
-        body: JSON.stringify({
-          platform: 'website',
-          label: 'Disallowed Warning On Website',
-          escalationSteps: [
-            {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Warn'},
-          ],
-        }),
-      });
-      assert.equal(badWebsiteTypeAttempt.status, 400);
+      for (const [badPlatform, badType] of [
+        ['discord', 'kick'],
+        ['account', 'chat_block'],
+        ['account', 'mute'],
+        ['account', 'blacklist'],
+        ['support', 'warning'],
+      ] as const) {
+        const badTypeAttempt = await apiFetch(base, adminJar, '/api/v1/staff/punishments/reasons', {
+          method: 'POST',
+          body: JSON.stringify({
+            platform: badPlatform,
+            label: `Disallowed ${badType} on ${badPlatform}`,
+            escalationSteps: [
+              {offenseNumber: 1, punishmentType: badType, durationMinutes: badType === 'mute' ? 60 : null, label: 'Bad'},
+            ],
+          }),
+        });
+        assert.equal(badTypeAttempt.status, 400, `Expected ${badType} to be rejected on ${badPlatform}`);
+      }
 
       const createReasonRes = await apiFetch(base, adminJar, '/api/v1/staff/punishments/reasons', {
         method: 'POST',
@@ -379,7 +389,7 @@ test('Punishment creation form, 4 platforms search, admin reason escalation (4->
       assert.equal(createReasonRes.status, 201);
       const customReasonId = (createReasonRes.json.reason as {id: string}).id;
 
-      // Moderator cannot issue punishment without selecting a reasonId
+      // Neither moderators nor admins can issue punishments without selecting a valid platform reasonId
       const noReasonModAttempt = await apiFetch(base, agentJar, '/api/v1/staff/punishments', {
         method: 'POST',
         body: JSON.stringify({
@@ -391,6 +401,30 @@ test('Punishment creation form, 4 platforms search, admin reason escalation (4->
         }),
       });
       assert.equal(noReasonModAttempt.status, 400);
+
+      const noReasonAdminAttempt = await apiFetch(base, adminJar, '/api/v1/staff/punishments', {
+        method: 'POST',
+        body: JSON.stringify({
+          platform: 'account',
+          targetEmail: 'targetplayer@example.com',
+          punishmentType: 'block',
+          useEscalation: false,
+          reasonText: 'Admin trying to bypass reason rule',
+        }),
+      });
+      assert.equal(noReasonAdminAttempt.status, 400);
+
+      // Cross-platform reason mismatch is rejected server-side
+      const crossPlatformAttempt = await apiFetch(base, adminJar, '/api/v1/staff/punishments', {
+        method: 'POST',
+        body: JSON.stringify({
+          platform: 'account',
+          targetEmail: 'targetplayer@example.com',
+          reasonId: 'pr_discord_spam',
+          reasonText: 'Trying to apply Discord reason on Maple Account',
+        }),
+      });
+      assert.equal(crossPlatformAttempt.status, 400);
 
       // 4. Issue 4 offenses for the same reason -> 5th offense auto-escalates to 90d temporary blacklist!
       // Verify server ignores moderator-supplied punishmentType/durationMinutes overrides too.
@@ -651,7 +685,7 @@ test('Punishment creation form, 4 platforms search, admin reason escalation (4->
   }
 });
 
-test('Website IP block allows Support Center, Client chat_block keeps account active, and notification preferences dispatch Discord DM', async () => {
+test('Maple Account IP block allows Support Center, account warning keeps account active, and notification preferences dispatch Discord DM', async () => {
   const cfg = buildPunishmentTestConfig();
   cfg.discord.botToken = 'test-discord-bot-token-for-dm';
   const discordCalls: {url: string; body: Record<string, unknown>}[] = [];
@@ -724,27 +758,38 @@ test('Website IP block allows Support Center, Client chat_block keeps account ac
       assert.equal(prefRes.status, 200);
       assert.equal(prefRes.json.punishmentNotifyPreference, 'discord');
 
-      // Client chat_block dispatches Discord DM and keeps player account active
-      const chatBlockRes = await apiFetch(base, adminJar, '/api/v1/staff/punishments', {
+      // Maple Account warning (1st offense for pr_account_conduct) dispatches Discord DM and keeps player account active
+      // Even if caller supplies punishmentType: 'block' & useEscalation: false, server enforces the configured rule.
+      const warnRes = await apiFetch(base, adminJar, '/api/v1/staff/punishments', {
         method: 'POST',
         body: JSON.stringify({
-          platform: 'client',
+          platform: 'account',
           targetUserId: playerId,
-          reasonId: 'pr_client_chat',
-          useEscalation: true,
-          reasonText: 'Toxic message in client chat',
+          reasonId: 'pr_account_conduct',
+          useEscalation: false,
+          punishmentType: 'block',
+          durationMinutes: 9999,
+          reasonText: 'Toxic message in Maple Account chat',
         }),
       });
-      assert.equal(chatBlockRes.status, 201);
-      const chatPun = chatBlockRes.json.punishment as {punishmentType: string; notifyDiscordStatus: string; notifyEmailStatus: string};
-      assert.equal(chatPun.punishmentType, 'chat_block');
-      assert.equal(chatPun.notifyDiscordStatus, 'sent');
-      assert.equal(chatPun.notifyEmailStatus, 'skipped_pref');
+      assert.equal(warnRes.status, 201);
+      const warnPun = warnRes.json.punishment as {
+        platform: string;
+        punishmentType: string;
+        durationMinutes: number | null;
+        notifyDiscordStatus: string;
+        notifyEmailStatus: string;
+      };
+      assert.equal(warnPun.platform, 'account');
+      assert.equal(warnPun.punishmentType, 'warning');
+      assert.equal(warnPun.durationMinutes, null);
+      assert.equal(warnPun.notifyDiscordStatus, 'sent');
+      assert.equal(warnPun.notifyEmailStatus, 'skipped_pref');
       assert.equal(discordCalls.length, 2);
 
-      // Account stays active after chat_block
-      const meAfterChat = await apiFetch(base, playerJar, '/api/v1/auth/me');
-      assert.equal((meAfterChat.json.account as {accountStatus: string}).accountStatus, 'active');
+      // Account stays active after warning
+      const meAfterWarn = await apiFetch(base, playerJar, '/api/v1/auth/me');
+      assert.equal((meAfterWarn.json.account as {accountStatus: string}).accountStatus, 'active');
 
       // Switch to 'none' -> next punishment skips both DM and email
       await apiFetch(base, playerJar, '/api/v1/account/preferences', {
@@ -752,28 +797,30 @@ test('Website IP block allows Support Center, Client chat_block keeps account ac
         body: JSON.stringify({punishmentNotifyPreference: 'none'}),
       });
 
-      // Website temp_block blocks IP (127.0.0.1) from main website while STILL allowing Support Center
-      const webBlockRes = await apiFetch(base, adminJar, '/api/v1/staff/punishments', {
+      // Maple Account temp_block blocks IP (127.0.0.1) from main website while STILL allowing Support Center
+      const accountBlockRes = await apiFetch(base, adminJar, '/api/v1/staff/punishments', {
         method: 'POST',
         body: JSON.stringify({
-          platform: 'website',
+          platform: 'account',
           targetUserId: playerId,
           targetIp: '127.0.0.1',
-          reasonId: 'pr_website_abuse',
+          reasonId: 'pr_account_abuse',
           useEscalation: true,
           reasonText: 'API scraping',
         }),
       });
-      assert.equal(webBlockRes.status, 201);
-      const webPun = webBlockRes.json.punishment as {
+      assert.equal(accountBlockRes.status, 201);
+      const accountPun = accountBlockRes.json.punishment as {
         id: string;
+        platform: string;
         punishmentType: string;
         notifyDiscordStatus: string;
         notifyEmailStatus: string;
       };
-      assert.equal(webPun.punishmentType, 'temp_block');
-      assert.equal(webPun.notifyDiscordStatus, 'skipped_pref');
-      assert.equal(webPun.notifyEmailStatus, 'skipped_pref');
+      assert.equal(accountPun.platform, 'account');
+      assert.equal(accountPun.punishmentType, 'temp_block');
+      assert.equal(accountPun.notifyDiscordStatus, 'skipped_pref');
+      assert.equal(accountPun.notifyEmailStatus, 'skipped_pref');
       assert.equal(discordCalls.length, 2); // No new DM sent
 
       // Non-support route is IP-blocked
@@ -781,7 +828,7 @@ test('Website IP block allows Support Center, Client chat_block keeps account ac
       assert.equal(mainSiteCheck.status, 403);
       assert.equal(mainSiteCheck.json.code, 'WEBSITE_IP_BLOCKED');
 
-      // Support Center route is STILL allowed for the website-blocked user!
+      // Support Center route is STILL allowed for the Maple Account-blocked user!
       const supportCheck = await apiFetch(base, playerJar, '/api/v1/support/requests');
       assert.equal(supportCheck.status, 200);
 

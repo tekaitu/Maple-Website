@@ -684,8 +684,8 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
            target_minecraft_uuid, target_minecraft_username, punishment_type, platform, reasons_json, reason_text,
            status, issued_by_handle, created_at, updated_at
          ) VALUES
-           ('pun-mc1', 1, 'PUN-101', 'lg-1', $1, 'EcoBuyer', 'secret@mapleclient.net', $2, 'SurvivorPlayer', 'warning', 'client', '["Test"]','Test warning on MC1', 'active', 'EcoAdmin', $4, $4),
-           ('pun-mc2', 2, 'PUN-102', 'lg-2', NULL, NULL, 'other@mapleclient.net', $3, 'OtherPlayer', 'mute', 'client', '["Other"]','Other player mute', 'active', 'EcoAdmin', $4, $4)`,
+           ('pun-mc1', 1, 'PUN-101', 'lg-1', $1, 'EcoBuyer', 'secret@mapleclient.net', $2, 'SurvivorPlayer', 'warning', 'account', '["Test"]','Test warning on MC1', 'active', 'EcoAdmin', $4, $4),
+           ('pun-mc2', 2, 'PUN-102', 'lg-2', NULL, NULL, 'other@mapleclient.net', $3, 'OtherPlayer', 'warning', 'account', '["Other"]','Other player warning', 'active', 'EcoAdmin', $4, $4)`,
         [buyerId, mcUuid, otherUuid, nowIso],
       );
 

@@ -330,7 +330,7 @@ test('Security regression: revokeAll via refreshToken revokes all sessions & /cl
         targetMinecraftUuid: mcUuid,
         targetMinecraftUsername: 'PunishedHero',
         punishmentType: 'block',
-        platform: 'client',
+        platform: 'account',
         reasonText: 'Security regression punishment flag test',
       },
     );

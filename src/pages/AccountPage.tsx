@@ -2001,7 +2001,7 @@ export function AccountPage() {
                           Moderation &amp; Linked Punishment History
                         </h2>
                         <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
-                          Linked across Maple Discord, Maple Client, Maple Website, and Maple Support.
+                          Linked across Discord, Maple Account, and Support Center.
                         </p>
                       </div>
                       <button
@@ -2024,7 +2024,11 @@ export function AccountPage() {
                                 {pun.punishmentCode}
                               </span>
                               <span className="rounded bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-slate-700 dark:bg-[#202024] dark:text-[#D2CCC6]">
-                                Maple {pun.platform}
+                                {pun.platform === 'account'
+                                  ? 'Maple Account'
+                                  : pun.platform === 'support'
+                                    ? 'Support Center'
+                                    : 'Discord'}
                               </span>
                               <span className="font-semibold text-slate-950 dark:text-white">
                                 {PUNISHMENT_TYPE_LABELS[pun.punishmentType] ??
