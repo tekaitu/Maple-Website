@@ -40,6 +40,8 @@ export interface StoreCategoryBarItem {
 
 interface StoreCategoryBarProps {
   activeCategory: StoreCategorySlug;
+  isMaplePlusActive?: boolean;
+  isShardsActive?: boolean;
   categories: StoreCategoryBarItem[];
   onSelectCategory: (category: StoreCategorySlug) => void;
   onOpenMaplePlus: () => void;
@@ -125,12 +127,14 @@ type DropdownId = 'accessories' | 'weapons' | null;
 
 export function StoreCategoryBar({
   activeCategory,
+  isMaplePlusActive = false,
+  isShardsActive = false,
   categories,
   onSelectCategory,
   onOpenMaplePlus,
   onOpenShards,
 }: StoreCategoryBarProps) {
-  const isAllActive = activeCategory === 'all';
+  const isAllActive = activeCategory === 'all' && !isMaplePlusActive && !isShardsActive;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const accessoriesTriggerRef = useRef<HTMLButtonElement | null>(null);
   const weaponsTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -160,8 +164,14 @@ export function StoreCategoryBar({
     }, [categories]);
 
   const activeAccessory =
-    [...accessoryPrimary, ...accessoryExtras].find((item) => item.id === activeCategory) ?? null;
-  const activeWeapon = weaponItems.find((item) => item.id === activeCategory) ?? null;
+    !isMaplePlusActive && !isShardsActive
+      ? ([...accessoryPrimary, ...accessoryExtras].find((item) => item.id === activeCategory) ??
+        null)
+      : null;
+  const activeWeapon =
+    !isMaplePlusActive && !isShardsActive
+      ? (weaponItems.find((item) => item.id === activeCategory) ?? null)
+      : null;
 
   useEffect(() => {
     const container = scrollRef.current;
@@ -325,11 +335,16 @@ export function StoreCategoryBar({
 
           <button
             type="button"
+            aria-current={isMaplePlusActive ? 'page' : undefined}
             onClick={() => {
               setOpenMenu(null);
               onOpenMaplePlus();
             }}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13px] font-semibold leading-none text-slate-700 transition-all hover:bg-amber-500/12 hover:text-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:text-[#DDD6CE] dark:hover:bg-amber-400/14 dark:hover:text-amber-200"
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13px] font-semibold leading-none transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+              isMaplePlusActive
+                ? ACTIVE_TAB_CLASS
+                : 'text-slate-700 hover:bg-amber-500/12 hover:text-amber-700 dark:text-[#DDD6CE] dark:hover:bg-amber-400/14 dark:hover:text-amber-200'
+            }`}
           >
             <MaplePlusBadge sizeClassName="h-4 w-4 shrink-0" />
             <span>Maple+</span>
@@ -337,11 +352,16 @@ export function StoreCategoryBar({
 
           <button
             type="button"
+            aria-current={isShardsActive ? 'page' : undefined}
             onClick={() => {
               setOpenMenu(null);
               onOpenShards();
             }}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13px] font-semibold leading-none text-slate-700 transition-all hover:bg-[#E25303]/[0.08] hover:text-[#B83E04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303] dark:text-[#BEB7B0] dark:hover:bg-white/[0.07] dark:hover:text-white"
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13px] font-semibold leading-none transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303] ${
+              isShardsActive
+                ? ACTIVE_TAB_CLASS
+                : 'text-slate-700 hover:bg-[#E25303]/[0.08] hover:text-[#B83E04] dark:text-[#BEB7B0] dark:hover:bg-white/[0.07] dark:hover:text-white'
+            }`}
           >
             <MapleShardIcon className="h-4 w-4 shrink-0" />
             <span>Shards</span>
@@ -352,7 +372,7 @@ export function StoreCategoryBar({
         <div className={`${GROUP_SHELL_CLASS} flex-1 justify-around`}>
           {primaryItems.map((cat) => {
             const Icon = CATEGORY_ICON_MAP[cat.id as Exclude<StoreCategorySlug, 'all'>];
-            const active = activeCategory === cat.id;
+            const active = !isMaplePlusActive && !isShardsActive && activeCategory === cat.id;
             return (
               <button
                 key={cat.id}

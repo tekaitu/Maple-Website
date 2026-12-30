@@ -445,7 +445,14 @@ export function classifyPanelDomainPagePath(
   if (!root || root === 'staff' || root === 'panel' || root === 'admin' || root === 'account' || root === 'partnerships') {
     return 'allow';
   }
-  if (root === 'store' || root === 'shop' || root === 'shards' || root === 'canopy') {
+  if (
+    root === 'store' ||
+    root === 'shop' ||
+    root === 'shards' ||
+    root === 'canopy' ||
+    root === 'maple-plus' ||
+    root === 'mapleplus'
+  ) {
     return 'redirect_store';
   }
   if (root === 'support') {
@@ -477,7 +484,14 @@ export function classifySupportDomainPagePath(
   if (root === 'staff' || root === 'panel') {
     return 'not_found';
   }
-  if (root === 'store' || root === 'shop' || root === 'shards' || root === 'canopy') {
+  if (
+    root === 'store' ||
+    root === 'shop' ||
+    root === 'shards' ||
+    root === 'canopy' ||
+    root === 'maple-plus' ||
+    root === 'mapleplus'
+  ) {
     return 'redirect_store';
   }
   if (root === 'feedback' || root === 'auth') {
@@ -563,6 +577,8 @@ export function resolveOldStoreRedirectUrl(
     }
   } else if (seg0 === 'shards' || seg0 === 'canopy') {
     targetPath = '/shards';
+  } else if (seg0 === 'maple-plus' || seg0 === 'mapleplus') {
+    targetPath = '/maple-plus';
   } else if (seg0 === 'category' && seg1) {
     const slug = normalizeSafeSlug(seg1);
     targetPath = slug ? `/category/${encodeURIComponent(slug)}` : '/';
