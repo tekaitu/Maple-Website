@@ -1128,6 +1128,7 @@ export function registerStaffAndSupportRoutes(
           label?: unknown;
           description?: unknown;
           escalationSteps?: unknown;
+          maxOffensePolicy?: unknown;
           sortOrder?: unknown;
           isActive?: unknown;
         };
@@ -1146,6 +1147,7 @@ export function registerStaffAndSupportRoutes(
             label: typeof body.label === 'string' ? body.label : '',
             description: typeof body.description === 'string' ? body.description : '',
             escalationSteps: body.escalationSteps,
+            maxOffensePolicy: body.maxOffensePolicy,
             sortOrder: typeof body.sortOrder === 'number' ? body.sortOrder : undefined,
             isActive: typeof body.isActive === 'boolean' ? body.isActive : true,
           },
@@ -1178,6 +1180,7 @@ export function registerStaffAndSupportRoutes(
           label?: unknown;
           description?: unknown;
           escalationSteps?: unknown;
+          maxOffensePolicy?: unknown;
           sortOrder?: unknown;
           isActive?: unknown;
         };
@@ -1197,6 +1200,7 @@ export function registerStaffAndSupportRoutes(
             label: typeof body.label === 'string' ? body.label : '',
             description: typeof body.description === 'string' ? body.description : '',
             escalationSteps: body.escalationSteps,
+            maxOffensePolicy: body.maxOffensePolicy,
             sortOrder: typeof body.sortOrder === 'number' ? body.sortOrder : undefined,
             isActive: typeof body.isActive === 'boolean' ? body.isActive : true,
           },

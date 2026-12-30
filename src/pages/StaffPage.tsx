@@ -47,6 +47,7 @@ import {StaffFeaturesSection} from '../components/staff/StaffFeaturesSection';
 import {StaffHomepageSection} from '../components/staff/StaffHomepageSection';
 import {StaffModerationSection} from '../components/staff/StaffModerationSection';
 import {StaffPartnersSection} from '../components/staff/StaffPartnersSection';
+import {PunishmentReasonConfigModal} from '../components/staff/PunishmentReasonConfigModal';
 import {StaffRolesSection} from '../components/staff/StaffRolesSection';
 import {StaffShardsPackagesSection} from '../components/staff/StaffShardsPackagesSection';
 import {StaffTeamSection} from '../components/staff/StaffTeamSection';
@@ -58,7 +59,7 @@ import {
   MAPLE_SHARDS_BUNDLES,
 } from '../data/platformCatalog';
 import {
-  PLATFORM_ALLOWED_PUNISHMENT_TYPES,
+  MAX_OFFENSE_MODE_LABELS,
   PUNISHMENT_PLATFORM_LABELS,
   PUNISHMENT_PLATFORM_ORDER,
   type AdminAuditLogRecord,
@@ -66,6 +67,7 @@ import {
   type FinancialAuditLogRecord,
   type MapleAccountStatus,
   type MapleUserRole,
+  type MaxOffensePolicy,
   type PanelAccessEmailRecord,
   type PaymentStatus,
   type PunishmentEscalationStep,
@@ -297,6 +299,9 @@ export function StaffPage() {
     {offenseNumber: 4, punishmentType: 'temp_ban', durationMinutes: 10080, label: '4th Offense 7d Ban'},
     {offenseNumber: 5, punishmentType: 'perm_ban', durationMinutes: null, label: '5th Offense Perm Ban'},
   ]);
+  const [reasonFormMaxOffensePolicy, setReasonFormMaxOffensePolicy] = useState<MaxOffensePolicy>({
+    mode: 'repeat_last',
+  });
   const [reasonManagerError, setReasonManagerError] = useState<string | null>(null);
   const [allReasonsAdmin, setAllReasonsAdmin] = useState<PunishmentReasonDto[]>([]);
 
@@ -797,6 +802,7 @@ export function StaffPage() {
         {offenseNumber: 5, punishmentType: 'perm_ban', durationMinutes: null, label: '5th Offense Perm Ban'},
       ]);
     }
+    setReasonFormMaxOffensePolicy({mode: 'repeat_last'});
     setReasonManagerError(null);
   };
 
@@ -846,6 +852,7 @@ export function StaffPage() {
                   : null,
             label: s.label.trim() || `${idx + 1}. ${PUNISHMENT_TYPE_LABELS[s.punishmentType]}`,
           })),
+          maxOffensePolicy: reasonFormMaxOffensePolicy,
         }),
       });
       if (!res.ok) {
@@ -4223,8 +4230,11 @@ export function StaffPage() {
                     </p>
                     <p className="mt-0.5 opacity-85">
                       {punishEscalationPreview.priorOffensesCount} prior offense(s) for{' '}
-                      {punishEscalationPreview.reasonLabel} → Offense #{punishEscalationPreview.nextOffenseNumber}.
-                      Moderators cannot override punishment type or duration.
+                      {punishEscalationPreview.reasonLabel} → Offense #{punishEscalationPreview.nextOffenseNumber}
+                      {punishEscalationPreview.overflowApplied && punishEscalationPreview.maxOffenseMode
+                        ? ` (Max reached · ${MAX_OFFENSE_MODE_LABELS[punishEscalationPreview.maxOffenseMode]})`
+                        : ''}
+                      . Moderators cannot override punishment type or duration.
                     </p>
                   </div>
                 ) : (
@@ -4467,328 +4477,49 @@ export function StaffPage() {
         </div>
       )}
 
-      {/* Admin Punishment Reasons & Escalation Ladder Modal */}
-      {reasonManagerOpen && account?.role === 'admin' && (
-        <div
-          className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-slate-950/65 p-4 backdrop-blur-xs"
-          role="presentation"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !busy) {
-              setReasonManagerOpen(false);
-            }
+      {/* Admin Punishment Reasons & Escalation Board Modal */}
+      {account?.role === 'admin' && (
+        <PunishmentReasonConfigModal
+          open={reasonManagerOpen}
+          busy={busy}
+          platform={reasonManagerPlatform}
+          allReasons={allReasonsAdmin}
+          editingReasonId={editingReasonId}
+          label={reasonFormLabel}
+          description={reasonFormDesc}
+          sortOrder={reasonFormSortOrder}
+          isActive={reasonFormActive}
+          steps={reasonFormSteps}
+          maxOffensePolicy={reasonFormMaxOffensePolicy}
+          error={reasonManagerError}
+          onClose={() => setReasonManagerOpen(false)}
+          onSelectPlatform={(plat) => {
+            setReasonManagerPlatform(plat);
+            resetReasonEditorForm(plat);
           }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="reason-manager-dialog-title"
-            className="my-8 max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-900/15 bg-white p-6 shadow-2xl dark:border-white/15 dark:bg-[#19191D]"
-          >
-            <div className="flex items-start justify-between gap-3 border-b border-slate-900/10 pb-3 dark:border-white/10">
-              <div>
-                <h2
-                  id="reason-manager-dialog-title"
-                  className="font-display text-base font-extrabold text-slate-950 dark:text-white"
-                >
-                  Admin Punishment Reasons &amp; Escalation Matrix
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
-                  Configure selectable reasons and automatic multi-offense escalation per platform.
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close reason manager"
-                onClick={() => setReasonManagerOpen(false)}
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-[#A5A09B] dark:hover:bg-[#202024]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {reasonManagerError && (
-              <div className="mt-3 rounded-xl border border-red-500/30 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:bg-red-950/45 dark:text-red-300">
-                {reasonManagerError}
-              </div>
-            )}
-
-            <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {PUNISHMENT_PLATFORM_ORDER.map((plat) => (
-                <button
-                  key={plat}
-                  type="button"
-                  onClick={() => {
-                    setReasonManagerPlatform(plat);
-                    resetReasonEditorForm(plat);
-                  }}
-                  className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
-                    reasonManagerPlatform === plat
-                      ? 'border-[#E25303] bg-[#E25303] text-white dark:border-white dark:bg-white dark:text-black'
-                      : 'border-slate-900/12 bg-slate-50 text-slate-700 dark:border-white/12 dark:bg-[#141416] dark:text-[#D2CCC6]'
-                  }`}
-                >
-                  {PUNISHMENT_PLATFORM_LABELS[plat]}
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
-              {/* Existing Reasons List */}
-              <div className="space-y-2 lg:col-span-5">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-bold text-slate-950 dark:text-white">
-                    {PUNISHMENT_PLATFORM_LABELS[reasonManagerPlatform]} Reasons
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => resetReasonEditorForm(reasonManagerPlatform)}
-                    className="text-[11px] font-semibold text-[#E25303] hover:underline dark:text-[#F09A5A]"
-                  >
-                    + New Reason
-                  </button>
-                </div>
-                <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
-                  {allReasonsAdmin
-                    .filter((r) => r.platform === reasonManagerPlatform)
-                    .map((r) => (
-                      <div
-                        key={r.id}
-                        className={`rounded-xl border p-2.5 text-xs ${
-                          editingReasonId === r.id
-                            ? 'border-[#E25303] bg-[#FFF3EC] dark:border-[#F09A5A] dark:bg-[#2A1407]'
-                            : 'border-slate-900/10 bg-slate-50 dark:border-white/10 dark:bg-[#141416]'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <p className="font-bold text-slate-950 dark:text-white">{r.label}</p>
-                            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                              {r.escalationSteps.length} tier(s){!r.isActive ? ' · Inactive' : ''}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingReasonId(r.id);
-                                setReasonManagerPlatform(r.platform);
-                                setReasonFormLabel(r.label);
-                                setReasonFormDesc(r.description);
-                                setReasonFormSortOrder(String(r.sortOrder));
-                                setReasonFormActive(r.isActive);
-                                setReasonFormSteps(
-                                  r.escalationSteps.map((st) => ({...st})),
-                                );
-                              }}
-                              className="rounded border border-slate-900/15 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-100 dark:hover:bg-[#2A2A31] dark:border-white/15 dark:bg-[#202024] dark:text-white"
-                            >
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => void handleDeletePunishmentReason(r.id)}
-                              aria-label={`Delete ${r.label}`}
-                              className="rounded border border-red-500/25 bg-red-50 p-1 text-red-600 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
-                          </div>
-                        </div>
-                        <div className="mt-1.5 flex flex-wrap gap-1">
-                          {r.escalationSteps.map((st) => (
-                            <span
-                              key={st.offenseNumber}
-                              className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-700 dark:bg-[#0D0D0F] dark:text-[#D2CCC6]"
-                            >
-                              #{st.offenseNumber}: {PUNISHMENT_TYPE_LABELS[st.punishmentType]}
-                              {st.durationMinutes
-                                ? ` (${formatDurationMinutesShort(st.durationMinutes)})`
-                                : ''}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                </div>
-              </div>
-
-              {/* Reason Editor Form */}
-              <form
-                onSubmit={(e) => void handleSavePunishmentReason(e)}
-                className="space-y-3 rounded-xl border border-slate-900/10 bg-slate-50 p-4 lg:col-span-7 dark:border-white/10 dark:bg-[#141416]"
-              >
-                <p className="text-xs font-bold text-slate-950 dark:text-white">
-                  {editingReasonId ? 'Edit Reason & Escalation' : 'Create New Platform Reason'}
-                </p>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <input
-                    required
-                    type="text"
-                    value={reasonFormLabel}
-                    onChange={(e) => setReasonFormLabel(e.target.value)}
-                    placeholder="Reason label (e.g. Spamming)"
-                    className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-950 sm:col-span-2 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    max={9999}
-                    value={reasonFormSortOrder}
-                    onChange={(e) => setReasonFormSortOrder(e.target.value)}
-                    placeholder="Sort"
-                    className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
-                  />
-                </div>
-                <input
-                  type="text"
-                  value={reasonFormDesc}
-                  onChange={(e) => setReasonFormDesc(e.target.value)}
-                  placeholder="Optional guideline description for staff..."
-                  className="w-full rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-950 dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
-                />
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <p className="text-[11px] font-bold text-slate-800 dark:text-[#D2CCC6]">
-                      Escalation Steps (Offense #1 → Next)
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const allowed = PLATFORM_ALLOWED_PUNISHMENT_TYPES[reasonManagerPlatform];
-                        const defaultType = allowed[allowed.length - 1] ?? allowed[0];
-                        setReasonFormSteps((prev) => [
-                          ...prev,
-                          {
-                            offenseNumber: prev.length + 1,
-                            punishmentType: defaultType,
-                            durationMinutes: TIMED_REQUIRED_PUNISHMENT_TYPES.has(defaultType) ? 1440 : null,
-                            label: `Offense #${prev.length + 1}`,
-                          },
-                        ]);
-                      }}
-                      className="inline-flex items-center gap-1 rounded bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-white dark:bg-white dark:text-black"
-                    >
-                      <Plus className="h-3 w-3" />
-                      <span>Add Tier</span>
-                    </button>
-                  </div>
-
-                  <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
-                    {reasonFormSteps.map((step, idx) => (
-                      <div
-                        key={idx}
-                        className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-900/10 bg-white p-2 text-xs dark:border-white/10 dark:bg-[#0D0D0F]"
-                      >
-                        <span className="w-8 font-mono text-[11px] font-bold text-[#E25303] dark:text-[#F09A5A]">
-                          #{idx + 1}
-                        </span>
-                        <MapleSelect
-                          size="sm"
-                          aria-label={`Step ${idx + 1} punishment type`}
-                          value={step.punishmentType}
-                          onChange={(val) => {
-                            const nextType = val as PunishmentType;
-                            setReasonFormSteps((prev) =>
-                              prev.map((s, sIdx) =>
-                                sIdx === idx
-                                  ? {
-                                      ...s,
-                                      punishmentType: nextType,
-                                      durationMinutes: TIMED_REQUIRED_PUNISHMENT_TYPES.has(nextType)
-                                        ? s.durationMinutes && s.durationMinutes > 0
-                                          ? s.durationMinutes
-                                          : 1440
-                                        : TIMED_OPTIONAL_PUNISHMENT_TYPES.has(nextType)
-                                          ? s.durationMinutes && s.durationMinutes > 0
-                                            ? s.durationMinutes
-                                            : 60
-                                          : null,
-                                    }
-                                  : s,
-                              ),
-                            );
-                          }}
-                          options={PLATFORM_ALLOWED_PUNISHMENT_TYPES[reasonManagerPlatform].map((t) => ({
-                            value: t,
-                            label: PUNISHMENT_TYPE_LABELS[t],
-                          }))}
-                        />
-                        {(TIMED_REQUIRED_PUNISHMENT_TYPES.has(step.punishmentType) ||
-                          TIMED_OPTIONAL_PUNISHMENT_TYPES.has(step.punishmentType)) && (
-                          <input
-                            type="number"
-                            min={1}
-                            placeholder="Mins"
-                            required={TIMED_REQUIRED_PUNISHMENT_TYPES.has(step.punishmentType)}
-                            value={step.durationMinutes ?? (TIMED_REQUIRED_PUNISHMENT_TYPES.has(step.punishmentType) ? 1440 : 60)}
-                            onChange={(e) => {
-                              const mins = Math.max(1, Number.parseInt(e.target.value || '60', 10) || 60);
-                              setReasonFormSteps((prev) =>
-                                prev.map((s, sIdx) =>
-                                  sIdx === idx ? {...s, durationMinutes: mins} : s,
-                                ),
-                              );
-                            }}
-                            className="w-20 rounded border border-slate-900/12 bg-slate-50 px-2 py-1 font-mono text-[11px] text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                          />
-                        )}
-                        <input
-                          type="text"
-                          value={step.label}
-                          onChange={(e) => {
-                            const lbl = e.target.value;
-                            setReasonFormSteps((prev) =>
-                              prev.map((s, sIdx) => (sIdx === idx ? {...s, label: lbl} : s)),
-                            );
-                          }}
-                          placeholder="Tier description"
-                          className="min-w-[110px] flex-1 rounded border border-slate-900/12 bg-slate-50 px-2 py-1 text-[11px] text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                        />
-                        {reasonFormSteps.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setReasonFormSteps((prev) =>
-                                prev
-                                  .filter((_, sIdx) => sIdx !== idx)
-                                  .map((s, sIdx) => ({...s, offenseNumber: sIdx + 1})),
-                              )
-                            }
-                            className="text-red-500 hover:text-red-700"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-[#D2CCC6]">
-                  <input
-                    type="checkbox"
-                    checked={reasonFormActive}
-                    onChange={(e) => setReasonFormActive(e.target.checked)}
-                    className="accent-[#E25303]"
-                  />
-                  <span>Active in staff punishment form</span>
-                </label>
-
-                <div className="flex justify-end gap-2 pt-1">
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="rounded-lg bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-50 dark:bg-white dark:text-black"
-                  >
-                    {editingReasonId ? 'Update Reason' : 'Create Reason'}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        </div>
+          onStartNew={(plat) => resetReasonEditorForm(plat)}
+          onEditReason={(r) => {
+            setEditingReasonId(r.id);
+            setReasonManagerPlatform(r.platform);
+            setReasonFormLabel(r.label);
+            setReasonFormDesc(r.description);
+            setReasonFormSortOrder(String(r.sortOrder));
+            setReasonFormActive(r.isActive);
+            setReasonFormSteps(r.escalationSteps.map((st) => ({...st})));
+            setReasonFormMaxOffensePolicy(
+              r.maxOffensePolicy ? {...r.maxOffensePolicy} : {mode: 'repeat_last'},
+            );
+            setReasonManagerError(null);
+          }}
+          onDeleteReason={(id) => void handleDeletePunishmentReason(id)}
+          onChangeLabel={setReasonFormLabel}
+          onChangeDescription={setReasonFormDesc}
+          onChangeSortOrder={setReasonFormSortOrder}
+          onChangeActive={setReasonFormActive}
+          onChangeSteps={setReasonFormSteps}
+          onChangeMaxOffensePolicy={setReasonFormMaxOffensePolicy}
+          onSubmit={(e) => void handleSavePunishmentReason(e)}
+        />
       )}
     </section>
   );

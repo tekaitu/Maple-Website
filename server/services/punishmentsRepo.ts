@@ -52,12 +52,26 @@ export interface PunishmentEscalationStep {
   label: string;
 }
 
+export type MaxOffenseMode = 'repeat_last' | 'custom' | 'multiply_duration' | 'reset_cycle';
+
+export interface MaxOffensePolicy {
+  mode: MaxOffenseMode;
+  punishmentType?: PunishmentType | null;
+  durationMinutes?: number | null;
+  label?: string | null;
+  durationMultiplier?: number | null;
+  maxDurationMinutes?: number | null;
+}
+
+export const DEFAULT_MAX_OFFENSE_POLICY: MaxOffensePolicy = {mode: 'repeat_last'};
+
 export interface PunishmentReasonDto {
   id: string;
   platform: PunishmentPlatform;
   label: string;
   description: string;
   escalationSteps: PunishmentEscalationStep[];
+  maxOffensePolicy: MaxOffensePolicy;
   sortOrder: number;
   isActive: boolean;
   createdAtIso: string;
@@ -74,6 +88,8 @@ export interface EscalationPreviewResult {
   recommendedDurationMinutes: number | null;
   recommendedLabel: string;
   matchedStep: PunishmentEscalationStep | null;
+  overflowApplied: boolean;
+  maxOffenseMode: MaxOffenseMode | null;
 }
 
 export interface PunishmentEvidenceDto {
@@ -267,9 +283,182 @@ export function normalizeEscalationSteps(
   }));
 }
 
+const MAX_PUNISHMENT_MINUTES = 60 * 24 * 365 * 5;
+const VALID_MAX_OFFENSE_MODES = new Set<MaxOffenseMode>([
+  'repeat_last',
+  'custom',
+  'multiply_duration',
+  'reset_cycle',
+]);
+
+export function normalizeMaxOffensePolicy(
+  raw: unknown,
+  platform?: PunishmentPlatform,
+): MaxOffensePolicy {
+  if (!raw || typeof raw !== 'object') return {mode: 'repeat_last'};
+  const obj = raw as Record<string, unknown>;
+  const modeRaw = typeof obj.mode === 'string' ? obj.mode.trim() : 'repeat_last';
+  const mode: MaxOffenseMode = VALID_MAX_OFFENSE_MODES.has(modeRaw as MaxOffenseMode)
+    ? (modeRaw as MaxOffenseMode)
+    : 'repeat_last';
+
+  if (mode === 'repeat_last' || mode === 'reset_cycle') {
+    return {mode};
+  }
+
+  if (mode === 'multiply_duration') {
+    const multNum = Number(obj.durationMultiplier);
+    const durationMultiplier =
+      Number.isFinite(multNum) && multNum >= 1.1 && multNum <= 10
+        ? Math.round(multNum * 100) / 100
+        : 2;
+    const rawCap =
+      obj.maxDurationMinutes === null || obj.maxDurationMinutes === undefined || obj.maxDurationMinutes === ''
+        ? null
+        : Math.round(Number(obj.maxDurationMinutes));
+    const maxDurationMinutes =
+      rawCap !== null && Number.isFinite(rawCap) && rawCap >= 1
+        ? Math.min(rawCap, MAX_PUNISHMENT_MINUTES)
+        : MAX_PUNISHMENT_MINUTES;
+    return {mode, durationMultiplier, maxDurationMinutes};
+  }
+
+  // mode === 'custom'
+  const pType = normalizePunishmentType(obj.punishmentType);
+  if (!pType || (platform && !isPunishmentTypeAllowedForPlatform(platform, pType))) {
+    return {mode: 'repeat_last'};
+  }
+  const rawDur =
+    obj.durationMinutes === null || obj.durationMinutes === undefined || obj.durationMinutes === ''
+      ? null
+      : Math.round(Number(obj.durationMinutes));
+  const supportsDuration = TIMED_REQUIRED_TYPES.has(pType) || TIMED_OPTIONAL_TYPES.has(pType);
+  const durationMinutes =
+    supportsDuration && rawDur !== null && Number.isFinite(rawDur) && rawDur >= 1
+      ? Math.min(rawDur, MAX_PUNISHMENT_MINUTES)
+      : TIMED_REQUIRED_TYPES.has(pType)
+        ? 1440
+        : null;
+  const label =
+    typeof obj.label === 'string' && obj.label.trim()
+      ? obj.label.trim().slice(0, 120)
+      : PUNISHMENT_TYPE_LABELS[pType];
+  return {
+    mode: 'custom',
+    punishmentType: pType,
+    durationMinutes,
+    label,
+  };
+}
+
+export function validateMaxOffensePolicy(
+  raw: unknown,
+  platform: PunishmentPlatform,
+): {ok: true; policy: MaxOffensePolicy} | {ok: false; error: string} {
+  if (raw === undefined || raw === null) {
+    return {ok: true, policy: {mode: 'repeat_last'}};
+  }
+  if (typeof raw !== 'object') {
+    return {ok: false, error: 'Invalid max-offense rule configuration.'};
+  }
+  const obj = raw as Record<string, unknown>;
+  const modeRaw = typeof obj.mode === 'string' ? obj.mode.trim() : 'repeat_last';
+  if (!VALID_MAX_OFFENSE_MODES.has(modeRaw as MaxOffenseMode)) {
+    return {ok: false, error: 'Select a valid max-offense action.'};
+  }
+  const mode = modeRaw as MaxOffenseMode;
+  if (mode === 'repeat_last' || mode === 'reset_cycle') {
+    return {ok: true, policy: {mode}};
+  }
+  if (mode === 'multiply_duration') {
+    const mult = Number(obj.durationMultiplier);
+    if (!Number.isFinite(mult) || mult < 1.1 || mult > 10) {
+      return {
+        ok: false,
+        error: 'Duration multiplier must be between 1.1x and 10x.',
+      };
+    }
+    const rawCap =
+      obj.maxDurationMinutes === null || obj.maxDurationMinutes === undefined || obj.maxDurationMinutes === ''
+        ? null
+        : Math.round(Number(obj.maxDurationMinutes));
+    if (rawCap !== null && (!Number.isFinite(rawCap) || rawCap < 1 || rawCap > MAX_PUNISHMENT_MINUTES)) {
+      return {
+        ok: false,
+        error: 'Max duration cap must be between 1 minute and 5 years.',
+      };
+    }
+    return {
+      ok: true,
+      policy: {
+        mode,
+        durationMultiplier: Math.round(mult * 100) / 100,
+        maxDurationMinutes: rawCap ?? MAX_PUNISHMENT_MINUTES,
+      },
+    };
+  }
+
+  // mode === 'custom'
+  const allowedList = PLATFORM_ALLOWED_PUNISHMENT_TYPES[platform];
+  const pType = normalizePunishmentType(obj.punishmentType);
+  if (!pType || !isPunishmentTypeAllowedForPlatform(platform, pType)) {
+    return {
+      ok: false,
+      error: `Max-offense punishment type "${String(obj.punishmentType ?? '')}" is not allowed on ${platform}. Allowed: ${allowedList.map((t) => PUNISHMENT_TYPE_LABELS[t]).join(', ')}.`,
+    };
+  }
+  if (platform === 'support' || pType === 'blacklist') {
+    const dur =
+      obj.durationMinutes === null || obj.durationMinutes === undefined || obj.durationMinutes === ''
+        ? NaN
+        : Math.round(Number(obj.durationMinutes));
+    if (!Number.isFinite(dur) || dur < 1 || dur > MAX_PUNISHMENT_MINUTES) {
+      return {
+        ok: false,
+        error: 'Max-offense Support blacklists must be temporary (1 minute to 5 years). Permanent blacklists are not allowed.',
+      };
+    }
+  }
+  if (pType === 'temp_ban' || pType === 'temp_block') {
+    const dur =
+      obj.durationMinutes === null || obj.durationMinutes === undefined || obj.durationMinutes === ''
+        ? NaN
+        : Math.round(Number(obj.durationMinutes));
+    if (!Number.isFinite(dur) || dur < 1 || dur > MAX_PUNISHMENT_MINUTES) {
+      return {
+        ok: false,
+        error: `Max-offense ${PUNISHMENT_TYPE_LABELS[pType]} requires a duration between 1 minute and 5 years.`,
+      };
+    }
+  }
+  const supportsDuration = TIMED_REQUIRED_TYPES.has(pType) || TIMED_OPTIONAL_TYPES.has(pType);
+  const rawDur =
+    obj.durationMinutes === null || obj.durationMinutes === undefined || obj.durationMinutes === ''
+      ? null
+      : Math.round(Number(obj.durationMinutes));
+  const durationMinutes =
+    supportsDuration && rawDur !== null && Number.isFinite(rawDur) && rawDur >= 1
+      ? Math.min(rawDur, MAX_PUNISHMENT_MINUTES)
+      : null;
+  const label =
+    typeof obj.label === 'string' && obj.label.trim()
+      ? obj.label.trim().slice(0, 120)
+      : PUNISHMENT_TYPE_LABELS[pType];
+  return {
+    ok: true,
+    policy: {
+      mode: 'custom',
+      punishmentType: pType,
+      durationMinutes,
+      label,
+    },
+  };
+}
+
 export function computeEscalationForReason(
   steps: PunishmentEscalationStep[],
   priorOffensesCount: number,
+  maxOffensePolicy?: MaxOffensePolicy | null,
 ): {
   priorOffensesCount: number;
   nextOffenseNumber: number;
@@ -277,6 +466,8 @@ export function computeEscalationForReason(
   recommendedDurationMinutes: number | null;
   recommendedLabel: string;
   matchedStep: PunishmentEscalationStep | null;
+  overflowApplied: boolean;
+  maxOffenseMode: MaxOffenseMode | null;
 } {
   const cleanPrior = Math.max(0, Math.floor(Number(priorOffensesCount) || 0));
   const nextOffenseNumber = cleanPrior + 1;
@@ -288,21 +479,98 @@ export function computeEscalationForReason(
       recommendedDurationMinutes: null,
       recommendedLabel: 'Warning',
       matchedStep: null,
+      overflowApplied: false,
+      maxOffenseMode: null,
     };
   }
   const sorted = [...steps].sort((a, b) => a.offenseNumber - b.offenseNumber);
-  const exact = sorted.find((s) => s.offenseNumber === nextOffenseNumber);
-  const matched =
-    exact ??
-    sorted.filter((s) => s.offenseNumber <= nextOffenseNumber).pop() ??
-    sorted[sorted.length - 1];
+  const maxStep = sorted[sorted.length - 1];
+  const overflowApplied = nextOffenseNumber > sorted.length;
+
+  if (!overflowApplied) {
+    const exact = sorted.find((s) => s.offenseNumber === nextOffenseNumber);
+    const matched =
+      exact ??
+      sorted.filter((s) => s.offenseNumber <= nextOffenseNumber).pop() ??
+      sorted[0];
+    return {
+      priorOffensesCount: cleanPrior,
+      nextOffenseNumber,
+      recommendedPunishmentType: matched.punishmentType,
+      recommendedDurationMinutes: matched.durationMinutes,
+      recommendedLabel: matched.label,
+      matchedStep: matched,
+      overflowApplied: false,
+      maxOffenseMode: null,
+    };
+  }
+
+  const policy = maxOffensePolicy ?? DEFAULT_MAX_OFFENSE_POLICY;
+
+  if (policy.mode === 'custom' && policy.punishmentType) {
+    return {
+      priorOffensesCount: cleanPrior,
+      nextOffenseNumber,
+      recommendedPunishmentType: policy.punishmentType,
+      recommendedDurationMinutes: policy.durationMinutes ?? null,
+      recommendedLabel: policy.label?.trim() || PUNISHMENT_TYPE_LABELS[policy.punishmentType],
+      matchedStep: null,
+      overflowApplied: true,
+      maxOffenseMode: 'custom',
+    };
+  }
+
+  if (policy.mode === 'multiply_duration') {
+    const extraCount = nextOffenseNumber - sorted.length;
+    const multiplier =
+      policy.durationMultiplier && policy.durationMultiplier >= 1.1 ? policy.durationMultiplier : 2;
+    const cap =
+      policy.maxDurationMinutes && policy.maxDurationMinutes >= 1
+        ? Math.min(policy.maxDurationMinutes, MAX_PUNISHMENT_MINUTES)
+        : MAX_PUNISHMENT_MINUTES;
+    if (maxStep.durationMinutes && maxStep.durationMinutes > 0) {
+      const scaled = Math.min(
+        cap,
+        Math.max(1, Math.round(maxStep.durationMinutes * Math.pow(multiplier, extraCount))),
+      );
+      return {
+        priorOffensesCount: cleanPrior,
+        nextOffenseNumber,
+        recommendedPunishmentType: maxStep.punishmentType,
+        recommendedDurationMinutes: scaled,
+        recommendedLabel: `${PUNISHMENT_TYPE_LABELS[maxStep.punishmentType]} (Extended ×${multiplier})`,
+        matchedStep: maxStep,
+        overflowApplied: true,
+        maxOffenseMode: 'multiply_duration',
+      };
+    }
+  }
+
+  if (policy.mode === 'reset_cycle') {
+    const cycleIdx = (nextOffenseNumber - 1) % sorted.length;
+    const cycled = sorted[cycleIdx];
+    return {
+      priorOffensesCount: cleanPrior,
+      nextOffenseNumber,
+      recommendedPunishmentType: cycled.punishmentType,
+      recommendedDurationMinutes: cycled.durationMinutes,
+      recommendedLabel: `${cycled.label} (Cycle Reset)`,
+      matchedStep: cycled,
+      overflowApplied: true,
+      maxOffenseMode: 'reset_cycle',
+    };
+  }
+
+  // Default: repeat_last
   return {
     priorOffensesCount: cleanPrior,
     nextOffenseNumber,
-    recommendedPunishmentType: matched.punishmentType,
-    recommendedDurationMinutes: matched.durationMinutes,
-    recommendedLabel: matched.label,
-    matchedStep: matched,
+    recommendedPunishmentType: maxStep.punishmentType,
+    recommendedDurationMinutes: maxStep.durationMinutes,
+    recommendedLabel: maxStep.label,
+    matchedStep: maxStep,
+    overflowApplied: true,
+    maxOffenseMode: 'repeat_last',
   };
 }
 
@@ -892,6 +1160,7 @@ interface RawReasonRow extends Record<string, unknown> {
   label: string;
   description: string | null;
   escalation_steps_json: string;
+  max_offense_policy_json?: string | null;
   sort_order: number;
   is_active: number | boolean;
   created_at: string;
@@ -900,12 +1169,14 @@ interface RawReasonRow extends Record<string, unknown> {
 
 function mapReasonRow(row: RawReasonRow): PunishmentReasonDto {
   const parsedSteps = parseJson<PunishmentEscalationStep[]>(row.escalation_steps_json, []);
+  const parsedOverflow = parseJson<MaxOffensePolicy | null>(row.max_offense_policy_json, null);
   return {
     id: row.id,
     platform: row.platform,
     label: row.label,
     description: row.description ?? '',
     escalationSteps: normalizeEscalationSteps(parsedSteps),
+    maxOffensePolicy: normalizeMaxOffensePolicy(parsedOverflow, row.platform),
     sortOrder: Number(row.sort_order ?? 10),
     isActive: row.is_active === 1 || row.is_active === true,
     createdAtIso: row.created_at,
@@ -943,6 +1214,7 @@ export async function upsertPunishmentReason(
     label: string;
     description?: string;
     escalationSteps: unknown;
+    maxOffensePolicy?: unknown;
     sortOrder?: number;
     isActive?: boolean;
   },
@@ -1007,6 +1279,12 @@ export async function upsertPunishmentReason(
     };
   }
 
+  const overflowCheck = validateMaxOffensePolicy(input.maxOffensePolicy, input.platform);
+  if (!overflowCheck.ok) {
+    return {ok: false, status: 400, error: overflowCheck.error};
+  }
+  const maxOffensePolicy = overflowCheck.policy;
+
   const description = (input.description ?? '').trim().slice(0, 400);
   const sortOrder = Number.isFinite(Number(input.sortOrder))
     ? Math.max(0, Math.min(9999, Math.round(Number(input.sortOrder))))
@@ -1043,15 +1321,17 @@ export async function upsertPunishmentReason(
              label = $2,
              description = $3,
              escalation_steps_json = $4,
-             sort_order = $5,
-             is_active = $6,
-             updated_at = $7
-         WHERE id = $8`,
+             max_offense_policy_json = $5,
+             sort_order = $6,
+             is_active = $7,
+             updated_at = $8
+         WHERE id = $9`,
         [
           input.platform,
           label,
           description,
           JSON.stringify(steps),
+          JSON.stringify(maxOffensePolicy),
           sortOrder,
           isActive,
           nowIso,
@@ -1061,14 +1341,15 @@ export async function upsertPunishmentReason(
     } else {
       await tx.execute(
         `INSERT INTO maple_punishment_reasons (
-           id, platform, label, description, escalation_steps_json, sort_order, is_active, created_at, updated_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+           id, platform, label, description, escalation_steps_json, max_offense_policy_json, sort_order, is_active, created_at, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [
           cleanId,
           input.platform,
           label,
           description,
           JSON.stringify(steps),
+          JSON.stringify(maxOffensePolicy),
           sortOrder,
           isActive,
           nowIso,
@@ -1089,7 +1370,7 @@ export async function upsertPunishmentReason(
         cleanId,
         `${input.platform}:${label}`,
         existingById ? 'punishment_reason_updated' : 'punishment_reason_created',
-        `${steps.length} escalation tier(s)`.slice(0, 500),
+        `${steps.length} escalation tier(s) · overflow: ${maxOffensePolicy.mode}`.slice(0, 500),
         nowIso,
       ],
     );
@@ -1241,7 +1522,11 @@ export async function previewReasonEscalation(
   const priorCount = hasAnyTarget
     ? await countPriorReasonOffenses(db, resolved, reason.id, reason.label)
     : 0;
-  const escalated = computeEscalationForReason(reason.escalationSteps, priorCount);
+  const escalated = computeEscalationForReason(
+    reason.escalationSteps,
+    priorCount,
+    reason.maxOffensePolicy,
+  );
 
   return {
     ok: true,
@@ -1837,7 +2122,11 @@ export async function createPunishment(
         matchedReason.id,
         matchedReason.label,
       );
-      const escalated = computeEscalationForReason(matchedReason.escalationSteps, priorCount);
+      const escalated = computeEscalationForReason(
+        matchedReason.escalationSteps,
+        priorCount,
+        matchedReason.maxOffensePolicy,
+      );
       offenseNumber = escalated.nextOffenseNumber;
 
       if (input.enforceEscalationOnly || input.useEscalation !== false) {

@@ -370,12 +370,31 @@ export interface PunishmentEscalationStep {
   label: string;
 }
 
+export type MaxOffenseMode = 'repeat_last' | 'custom' | 'multiply_duration' | 'reset_cycle';
+
+export interface MaxOffensePolicy {
+  mode: MaxOffenseMode;
+  punishmentType?: PunishmentType | null;
+  durationMinutes?: number | null;
+  label?: string | null;
+  durationMultiplier?: number | null;
+  maxDurationMinutes?: number | null;
+}
+
+export const MAX_OFFENSE_MODE_LABELS: Record<MaxOffenseMode, string> = {
+  repeat_last: 'Repeat last tier',
+  custom: 'Apply custom punishment',
+  multiply_duration: 'Extend duration each offense',
+  reset_cycle: 'Reset back to Offense #1',
+};
+
 export interface PunishmentReasonDto {
   id: string;
   platform: PunishmentPlatform;
   label: string;
   description: string;
   escalationSteps: PunishmentEscalationStep[];
+  maxOffensePolicy: MaxOffensePolicy;
   sortOrder: number;
   isActive: boolean;
   createdAtIso: string;
@@ -392,6 +411,8 @@ export interface EscalationPreviewResult {
   recommendedDurationMinutes: number | null;
   recommendedLabel: string;
   matchedStep: PunishmentEscalationStep | null;
+  overflowApplied: boolean;
+  maxOffenseMode: MaxOffenseMode | null;
 }
 
 export interface PunishmentTargetCandidate {

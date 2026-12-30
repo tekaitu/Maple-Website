@@ -12,6 +12,7 @@ import {
   computeEscalationForReason,
   generateRandomPunishmentCode,
   validateEvidenceInput,
+  validateMaxOffensePolicy,
 } from '../server/services/punishmentsRepo.ts';
 
 function buildPunishmentTestConfig(): ServerConfig {
@@ -838,6 +839,210 @@ test('Maple Account IP block allows Support Center, account warning keeps accoun
       const ownList = ownPunRes.json.punishments as {targetIp: string | null}[];
       assert.ok(ownList.length >= 2);
       assert.ok(ownList.every((item) => item.targetIp === null));
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  } finally {
+    await db.close();
+  }
+});
+
+test('Max-offense overflow policy supports repeat_last, custom, multiply_duration, reset_cycle, and strict API validation', async () => {
+  const steps = [
+    {offenseNumber: 1, punishmentType: 'warning' as const, durationMinutes: null, label: 'Warn'},
+    {offenseNumber: 2, punishmentType: 'temp_block' as const, durationMinutes: 1440, label: '24h Block'},
+  ];
+
+  // Within bounds: no overflow
+  const within = computeEscalationForReason(steps, 1, {mode: 'reset_cycle'});
+  assert.equal(within.overflowApplied, false);
+  assert.equal(within.maxOffenseMode, null);
+  assert.equal(within.recommendedPunishmentType, 'temp_block');
+  assert.equal(within.recommendedDurationMinutes, 1440);
+
+  // repeat_last (default)
+  const repeat = computeEscalationForReason(steps, 2, {mode: 'repeat_last'});
+  assert.equal(repeat.overflowApplied, true);
+  assert.equal(repeat.maxOffenseMode, 'repeat_last');
+  assert.equal(repeat.recommendedPunishmentType, 'temp_block');
+  assert.equal(repeat.recommendedDurationMinutes, 1440);
+
+  // custom
+  const custom = computeEscalationForReason(steps, 2, {
+    mode: 'custom',
+    punishmentType: 'block',
+    durationMinutes: null,
+    label: 'Permanent Account Block',
+  });
+  assert.equal(custom.overflowApplied, true);
+  assert.equal(custom.maxOffenseMode, 'custom');
+  assert.equal(custom.recommendedPunishmentType, 'block');
+  assert.equal(custom.recommendedDurationMinutes, null);
+  assert.equal(custom.recommendedLabel, 'Permanent Account Block');
+
+  // multiply_duration with cap
+  const mult1 = computeEscalationForReason(steps, 2, {
+    mode: 'multiply_duration',
+    durationMultiplier: 2,
+    maxDurationMinutes: 4000,
+  });
+  assert.equal(mult1.overflowApplied, true);
+  assert.equal(mult1.recommendedDurationMinutes, 2880);
+  const mult2 = computeEscalationForReason(steps, 3, {
+    mode: 'multiply_duration',
+    durationMultiplier: 2,
+    maxDurationMinutes: 4000,
+  });
+  assert.equal(mult2.recommendedDurationMinutes, 4000); // capped
+
+  // reset_cycle
+  const reset1 = computeEscalationForReason(steps, 2, {mode: 'reset_cycle'});
+  assert.equal(reset1.overflowApplied, true);
+  assert.equal(reset1.recommendedPunishmentType, 'warning');
+  const reset2 = computeEscalationForReason(steps, 3, {mode: 'reset_cycle'});
+  assert.equal(reset2.recommendedPunishmentType, 'temp_block');
+
+  // Validation guards
+  assert.equal(
+    validateMaxOffensePolicy(
+      {mode: 'custom', punishmentType: 'blacklist', durationMinutes: null},
+      'support',
+    ).ok,
+    false,
+  );
+  assert.equal(
+    validateMaxOffensePolicy(
+      {mode: 'custom', punishmentType: 'mute', durationMinutes: 60},
+      'account',
+    ).ok,
+    false,
+  );
+  assert.equal(
+    validateMaxOffensePolicy({mode: 'multiply_duration', durationMultiplier: 0.5}, 'discord').ok,
+    false,
+  );
+  assert.equal(
+    validateMaxOffensePolicy(
+      {mode: 'custom', punishmentType: 'blacklist', durationMinutes: 10080, label: '7d Blacklist'},
+      'support',
+    ).ok,
+    true,
+  );
+
+  // End-to-end API persistence + auto-application past max offense
+  const cfg = buildPunishmentTestConfig();
+  const db = createDatabase(cfg);
+  try {
+    await runMigrations(db);
+    await ensureSupportSeeded(db);
+    const {app} = await createMapleApp({config: cfg, db, skipFrontend: true});
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const adminJar = new CookieJar();
+      const playerJar = new CookieJar();
+
+      assert.equal(
+        (
+          await apiFetch(base, adminJar, '/api/v1/auth/register', {
+            method: 'POST',
+            body: JSON.stringify({
+              handle: 'OverflowAdmin',
+              email: 'supportadmin@mapleclient.net',
+              password: 'AdminPassword!123',
+            }),
+          })
+        ).status,
+        201,
+      );
+      const playerReg = await apiFetch(base, playerJar, '/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          handle: 'OverflowUser',
+          email: 'overflow@example.com',
+          password: 'UserPassword!123',
+        }),
+      });
+      assert.equal(playerReg.status, 201);
+      const playerId = (playerReg.json.account as {id: string}).id;
+
+      // Reject disallowed overflow policy on POST
+      const badCreate = await apiFetch(base, adminJar, '/api/v1/staff/punishments/reasons', {
+        method: 'POST',
+        body: JSON.stringify({
+          platform: 'support',
+          label: 'Bad Overflow',
+          escalationSteps: [{offenseNumber: 1, punishmentType: 'blacklist', durationMinutes: 60, label: '1h'}],
+          maxOffensePolicy: {mode: 'custom', punishmentType: 'blacklist', durationMinutes: null},
+        }),
+      });
+      assert.equal(badCreate.status, 400);
+
+      // Create Discord reason with 1 tier + custom overflow to permanent ban
+      const createRes = await apiFetch(base, adminJar, '/api/v1/staff/punishments/reasons', {
+        method: 'POST',
+        body: JSON.stringify({
+          platform: 'discord',
+          label: 'Overflow Test Rule',
+          escalationSteps: [{offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Warn'}],
+          maxOffensePolicy: {
+            mode: 'custom',
+            punishmentType: 'perm_ban',
+            durationMinutes: null,
+            label: 'Final Perm Ban',
+          },
+        }),
+      });
+      assert.equal(createRes.status, 201);
+      const reasonId = (createRes.json.reason as {id: string; maxOffensePolicy: {mode: string}}).id;
+      assert.equal(
+        (createRes.json.reason as {maxOffensePolicy: {mode: string}}).maxOffensePolicy.mode,
+        'custom',
+      );
+
+      // Offense #1 -> warning
+      const p1 = await apiFetch(base, adminJar, '/api/v1/staff/punishments', {
+        method: 'POST',
+        body: JSON.stringify({
+          platform: 'discord',
+          targetUserId: playerId,
+          reasonId,
+          reasonText: 'Offense 1',
+        }),
+      });
+      assert.equal(p1.status, 201);
+      assert.equal((p1.json.punishment as {punishmentType: string}).punishmentType, 'warning');
+
+      // Preview offense #2 -> overflowApplied === true, perm_ban
+      const prevRes = await apiFetch(
+        base,
+        adminJar,
+        `/api/v1/staff/punishments/escalation-preview?reasonId=${encodeURIComponent(reasonId)}&targetUserId=${encodeURIComponent(playerId)}`,
+      );
+      assert.equal(prevRes.status, 200);
+      const preview = prevRes.json.preview as {
+        overflowApplied: boolean;
+        maxOffenseMode: string;
+        recommendedPunishmentType: string;
+      };
+      assert.equal(preview.overflowApplied, true);
+      assert.equal(preview.maxOffenseMode, 'custom');
+      assert.equal(preview.recommendedPunishmentType, 'perm_ban');
+
+      // Offense #2 -> automatically applies custom overflow perm_ban
+      const p2 = await apiFetch(base, adminJar, '/api/v1/staff/punishments', {
+        method: 'POST',
+        body: JSON.stringify({
+          platform: 'discord',
+          targetUserId: playerId,
+          reasonId,
+          reasonText: 'Offense 2 past max',
+        }),
+      });
+      assert.equal(p2.status, 201);
+      assert.equal((p2.json.punishment as {punishmentType: string}).punishmentType, 'perm_ban');
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }

@@ -2925,6 +2925,7 @@ async function ensureExtendedIconsAndPunishmentsSchema(exec: SqlExecutor): Promi
       label TEXT NOT NULL,
       description TEXT,
       escalation_steps_json TEXT NOT NULL DEFAULT '[]',
+      max_offense_policy_json TEXT NOT NULL DEFAULT '{"mode":"repeat_last"}',
       sort_order INTEGER NOT NULL DEFAULT 10,
       is_active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL,
@@ -5603,6 +5604,14 @@ async function ensurePunishmentTypesIpAndNotificationsSchema(exec: SqlExecutor):
   await ensureTableColumns(exec, 'maple_users', [
     {name: 'punishment_notify_preference', ddl: `punishment_notify_preference TEXT NOT NULL DEFAULT 'both'`},
   ]);
+  if (await tableExists(exec, 'maple_punishment_reasons')) {
+    await ensureTableColumns(exec, 'maple_punishment_reasons', [
+      {
+        name: 'max_offense_policy_json',
+        ddl: `max_offense_policy_json TEXT NOT NULL DEFAULT '{"mode":"repeat_last"}'`,
+      },
+    ]);
+  }
 
   if (exec.dialect === 'sqlite') {
     const masterRow = await exec.queryOne<{sql: string}>(
@@ -5699,6 +5708,7 @@ async function ensurePunishmentTypesIpAndNotificationsSchema(exec: SqlExecutor):
         label: string;
         description: string | null;
         escalation_steps_json: string;
+        max_offense_policy_json?: string | null;
         sort_order: number;
         is_active: number;
         created_at: string;
@@ -5714,6 +5724,7 @@ async function ensurePunishmentTypesIpAndNotificationsSchema(exec: SqlExecutor):
             label TEXT NOT NULL,
             description TEXT,
             escalation_steps_json TEXT NOT NULL DEFAULT '[]',
+            max_offense_policy_json TEXT NOT NULL DEFAULT '{"mode":"repeat_last"}',
             sort_order INTEGER NOT NULL DEFAULT 10,
             is_active INTEGER NOT NULL DEFAULT 1,
             created_at TEXT NOT NULL,
@@ -5734,14 +5745,15 @@ async function ensurePunishmentTypesIpAndNotificationsSchema(exec: SqlExecutor):
           seenKeys.add(dedupeKey);
           await exec.execute(
             `INSERT INTO maple_punishment_reasons_v0031 (
-               id, platform, label, description, escalation_steps_json, sort_order, is_active, created_at, updated_at
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+               id, platform, label, description, escalation_steps_json, max_offense_policy_json, sort_order, is_active, created_at, updated_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
             [
               row.id,
               nextPlatform,
               nextLabel,
               row.description,
               row.escalation_steps_json,
+              row.max_offense_policy_json ?? '{"mode":"repeat_last"}',
               row.sort_order,
               row.is_active,
               row.created_at,
