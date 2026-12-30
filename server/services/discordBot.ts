@@ -16,6 +16,23 @@ import {
   calculateDiscountedUsd,
   formatUsdPrice,
 } from '../../src/data/platformCatalog.ts';
+import {
+  parseIncidentCustomId,
+  isValidDiscordSnowflake,
+  buildIncidentEmbed,
+  buildIncidentActionComponents,
+} from '../../shared/moderation.ts';
+import {
+  createAppeal,
+  createMemberReport,
+  createSuggestion,
+  getModerationCaseDetail,
+  listModerationCases,
+  resolveEffectiveGuildId,
+  resolveModerationActorByDiscordId,
+  testFilterRulesAgainstGuild,
+} from './moderationRepo.ts';
+import {executeIncidentButtonAction} from './moderationEngine.ts';
 
 export const DISCORD_INTERACTION_TYPE = {
   PING: 1,
@@ -90,6 +107,123 @@ export const DISCORD_SLASH_COMMANDS: DiscordSlashCommandDefinition[] = [
     name: 'verify',
     type: 1,
     description: 'Check whether your Discord, Maple Email, and Minecraft Java links are verified.',
+  },
+];
+
+export const DISCORD_MODERATION_SLASH_COMMANDS: DiscordSlashCommandDefinition[] = [
+  {
+    name: 'mod-case',
+    type: 1,
+    description: 'Staff only: View a Maple Moderation case by ID or case code (e.g. MOD-1001).',
+    options: [
+      {
+        name: 'case',
+        description: 'Case code (e.g. MOD-1001) or internal ID',
+        type: 3,
+        required: true,
+        min_length: 3,
+        max_length: 64,
+      },
+    ],
+  },
+  {
+    name: 'mod-history',
+    type: 1,
+    description: 'Staff only: View recent moderation cases for a Discord member ID.',
+    options: [
+      {
+        name: 'member_id',
+        description: 'Discord user snowflake ID',
+        type: 3,
+        required: true,
+        min_length: 15,
+        max_length: 22,
+      },
+    ],
+  },
+  {
+    name: 'mod-test',
+    type: 1,
+    description: 'Staff only: Privately test a message against active word filters.',
+    options: [
+      {
+        name: 'message',
+        description: 'Sample message to test against configured filter rules',
+        type: 3,
+        required: true,
+        min_length: 1,
+        max_length: 500,
+      },
+    ],
+  },
+  {
+    name: 'report',
+    type: 1,
+    description: 'Submit a member report privately to the Maple Moderation queue.',
+    options: [
+      {
+        name: 'target_id',
+        description: 'Discord user ID of the member you are reporting',
+        type: 3,
+        required: true,
+        min_length: 15,
+        max_length: 22,
+      },
+      {
+        name: 'reason',
+        description: 'Short explanation of what happened',
+        type: 3,
+        required: true,
+        min_length: 5,
+        max_length: 500,
+      },
+    ],
+  },
+  {
+    name: 'suggest',
+    type: 1,
+    description: 'Submit a server suggestion to the Maple staff review queue.',
+    options: [
+      {
+        name: 'title',
+        description: 'Short suggestion title',
+        type: 3,
+        required: true,
+        min_length: 3,
+        max_length: 120,
+      },
+      {
+        name: 'details',
+        description: 'Describe your suggestion',
+        type: 3,
+        required: true,
+        min_length: 5,
+        max_length: 1000,
+      },
+    ],
+  },
+  {
+    name: 'appeal',
+    type: 1,
+    description: 'Submit an appeal for a Maple Moderation action.',
+    options: [
+      {
+        name: 'reason',
+        description: 'Explain why the action should be reviewed',
+        type: 3,
+        required: true,
+        min_length: 10,
+        max_length: 1000,
+      },
+      {
+        name: 'case',
+        description: 'Optional case code (e.g. MOD-1001)',
+        type: 3,
+        required: false,
+        min_length: 3,
+        max_length: 64,
+      },
+    ],
   },
 ];
 
@@ -397,6 +531,87 @@ export async function handleDiscordInteraction(deps: {
         [],
         DISCORD_CALLBACK_TYPE.UPDATE_MESSAGE,
       );
+    }
+
+    if (customId.startsWith('maple_mod:')) {
+      const parsed = parseIncidentCustomId(customId);
+      if (!parsed) {
+        return ephemeralMessage({
+          title: 'Invalid Moderation Action',
+          description: 'This moderation button payload is malformed or no longer supported.',
+          color: MAPLE_WARNING_COLOR,
+          footer: buildMapleFooter(),
+        });
+      }
+
+      const actor = await resolveModerationActorByDiscordId(db, config, invoker.discordUserId);
+      if (!actor) {
+        return ephemeralMessage({
+          title: 'Permission Denied',
+          description:
+            'Your Discord account is not linked to an authorized Maple Moderation staff account.',
+          color: MAPLE_DANGER_COLOR,
+          footer: buildMapleFooter(),
+        });
+      }
+
+      const guildId = resolveEffectiveGuildId(config, payload.guild_id);
+      const outcome = await executeIncidentButtonAction({
+        config,
+        db,
+        guildId,
+        caseId: parsed.caseId,
+        action: parsed.action,
+        actor,
+        idempotencyKey: payload.id ? `discord_int:${payload.id}` : undefined,
+        fetchImpl,
+      });
+
+      if (outcome.code === 'CONFIRM_REQUIRED' && outcome.embed && outcome.components) {
+        return ephemeralMessage(outcome.embed, outcome.components, DISCORD_CALLBACK_TYPE.CHANNEL_MESSAGE_WITH_SOURCE);
+      }
+
+      if (outcome.code === 'CANCELLED') {
+        return ephemeralMessage(
+          {
+            title: 'Action Cancelled',
+            description: outcome.message,
+            color: MAPLE_BRAND_COLOR,
+            footer: buildMapleFooter(),
+          },
+          [],
+          DISCORD_CALLBACK_TYPE.UPDATE_MESSAGE,
+        );
+      }
+
+      if (!outcome.ok) {
+        return ephemeralMessage({
+          title: 'Moderation Action Rejected',
+          description: outcome.message,
+          color: MAPLE_DANGER_COLOR,
+          footer: buildMapleFooter(),
+        });
+      }
+
+      if (outcome.embed) {
+        return {
+          status: 200,
+          body: {
+            type: DISCORD_CALLBACK_TYPE.UPDATE_MESSAGE,
+            data: {
+              embeds: [outcome.embed],
+              components: outcome.components ?? [],
+            },
+          },
+        };
+      }
+
+      return ephemeralMessage({
+        title: 'Moderation Action Recorded',
+        description: outcome.message,
+        color: MAPLE_SUCCESS_COLOR,
+        footer: buildMapleFooter(),
+      });
     }
 
     return ephemeralMessage({
@@ -784,6 +999,174 @@ export async function handleDiscordInteraction(deps: {
     });
   }
 
+  const guildId = resolveEffectiveGuildId(config, payload.guild_id);
+  const getStringOpt = (name: string): string => {
+    const found = payload.data?.options?.find((o) => o.name === name);
+    return typeof found?.value === 'string' ? found.value.trim() : '';
+  };
+
+  if (commandName === 'mod-case') {
+    const actor = await resolveModerationActorByDiscordId(db, config, invoker.discordUserId);
+    if (!actor || !actor.permissions.has('mod.view_cases')) {
+      return ephemeralMessage({
+        title: 'Permission Denied',
+        description: 'You must be an authorized Maple Moderator with case-viewing permission.',
+        color: MAPLE_DANGER_COLOR,
+        footer: buildMapleFooter(),
+      });
+    }
+    const code = getStringOpt('case');
+    const detail = await getModerationCaseDetail(db, guildId, code, {
+      redactPii: !actor.permissions.has('mod.view_member_pii'),
+    });
+    if (!detail) {
+      return ephemeralMessage({
+        title: 'Case Not Found',
+        description: `No moderation case matched \`${code}\`.`,
+        color: MAPLE_WARNING_COLOR,
+        footer: buildMapleFooter(),
+      });
+    }
+    return ephemeralMessage(
+      buildIncidentEmbed(detail.caseRecord),
+      buildIncidentActionComponents(detail.caseRecord.id, detail.caseRecord.status),
+    );
+  }
+
+  if (commandName === 'mod-history') {
+    const actor = await resolveModerationActorByDiscordId(db, config, invoker.discordUserId);
+    if (!actor || !actor.permissions.has('mod.view_cases')) {
+      return ephemeralMessage({
+        title: 'Permission Denied',
+        description: 'You must be an authorized Maple Moderator to view member history.',
+        color: MAPLE_DANGER_COLOR,
+        footer: buildMapleFooter(),
+      });
+    }
+    const memberId = getStringOpt('member_id');
+    if (!isValidDiscordSnowflake(memberId)) {
+      return ephemeralMessage({
+        title: 'Invalid Member ID',
+        description: 'Provide a valid Discord user snowflake ID.',
+        color: MAPLE_WARNING_COLOR,
+        footer: buildMapleFooter(),
+      });
+    }
+    const {cases, total} = await listModerationCases(db, guildId, {memberId, limit: 8});
+    return ephemeralMessage({
+      title: `Moderation History · ${memberId}`,
+      description:
+        cases.length > 0
+          ? cases
+              .map((c) => `• \`${c.caseCode}\` [${c.status.toUpperCase()}] ${c.category} — ${c.actionTaken} (${c.createdAtIso.slice(0, 10)})`)
+              .join('\n')
+          : 'No moderation cases recorded for this member.',
+      color: MAPLE_BRAND_COLOR,
+      footer: {text: `Showing ${cases.length} of ${total} cases · Maple Bot Moderation`},
+    });
+  }
+
+  if (commandName === 'mod-test') {
+    const actor = await resolveModerationActorByDiscordId(db, config, invoker.discordUserId);
+    if (!actor || !actor.permissions.has('mod.test_filters')) {
+      return ephemeralMessage({
+        title: 'Permission Denied',
+        description: 'You must hold the filter-testing permission to inspect filter rules.',
+        color: MAPLE_DANGER_COLOR,
+        footer: buildMapleFooter(),
+      });
+    }
+    const message = getStringOpt('message');
+    const result = await testFilterRulesAgainstGuild(db, guildId, {content: message});
+    return ephemeralMessage({
+      title: result.matched ? 'Filter Match Detected' : 'No Filter Match',
+      color: result.matched ? MAPLE_WARNING_COLOR : MAPLE_SUCCESS_COLOR,
+      description: result.matched
+        ? result.matches.map((m) => `• **${m.category}** (${m.severity}) — ${m.reason}`).join('\n')
+        : 'This sample message did not trigger any active filter rules.',
+      footer: buildMapleFooter(),
+    });
+  }
+
+  if (commandName === 'report') {
+    const targetId = getStringOpt('target_id');
+    const reason = getStringOpt('reason');
+    if (!isValidDiscordSnowflake(targetId) || reason.length < 5) {
+      return ephemeralMessage({
+        title: 'Invalid Report',
+        description: 'Please provide a valid target Discord user ID and a short reason.',
+        color: MAPLE_WARNING_COLOR,
+        footer: buildMapleFooter(),
+      });
+    }
+    const report = await createMemberReport(db, {
+      guildId,
+      reporterDiscordId: invoker.discordUserId,
+      reporterUsername: invoker.username,
+      targetDiscordId: targetId,
+      targetUsername: `user_${targetId.slice(-4)}`,
+      reason,
+    });
+    return ephemeralMessage({
+      title: 'Report Submitted',
+      description: `Your report (\`${report.id}\`) has been queued for Maple Moderation staff review. Thank you for helping keep the server safe.`,
+      color: MAPLE_SUCCESS_COLOR,
+      footer: buildMapleFooter(),
+    });
+  }
+
+  if (commandName === 'suggest') {
+    const title = getStringOpt('title');
+    const details = getStringOpt('details');
+    if (title.length < 3 || details.length < 5) {
+      return ephemeralMessage({
+        title: 'Invalid Suggestion',
+        description: 'Please provide both a short title and description.',
+        color: MAPLE_WARNING_COLOR,
+        footer: buildMapleFooter(),
+      });
+    }
+    const suggestion = await createSuggestion(db, {
+      guildId,
+      authorDiscordId: invoker.discordUserId,
+      authorUsername: invoker.username,
+      title,
+      content: details,
+    });
+    return ephemeralMessage({
+      title: 'Suggestion Received',
+      description: `Your suggestion **${suggestion.title}** (\`${suggestion.id}\`) was logged for staff review.`,
+      color: MAPLE_SUCCESS_COLOR,
+      footer: buildMapleFooter(),
+    });
+  }
+
+  if (commandName === 'appeal') {
+    const reason = getStringOpt('reason');
+    const caseCode = getStringOpt('case') || null;
+    if (reason.length < 10) {
+      return ephemeralMessage({
+        title: 'Invalid Appeal',
+        description: 'Please provide at least 10 characters explaining your appeal.',
+        color: MAPLE_WARNING_COLOR,
+        footer: buildMapleFooter(),
+      });
+    }
+    const appeal = await createAppeal(db, {
+      guildId,
+      caseId: caseCode,
+      memberDiscordId: invoker.discordUserId,
+      memberUsername: invoker.username,
+      appealText: reason,
+    });
+    return ephemeralMessage({
+      title: 'Appeal Submitted',
+      description: `Your appeal (\`${appeal.id}\`) has been submitted for independent staff review.`,
+      color: MAPLE_SUCCESS_COLOR,
+      footer: buildMapleFooter(),
+    });
+  }
+
   return ephemeralMessage({
     title: 'Unknown Command',
     description: `Command \`/${commandName || 'unknown'}\` is not configured on this Maple Client backend.`,
@@ -853,5 +1236,69 @@ export async function registerDiscordSlashCommands(
     commandNames: Array.isArray(registered)
       ? registered.map((item) => item.name ?? '').filter(Boolean)
       : DISCORD_SLASH_COMMANDS.map((c) => c.name),
+  };
+}
+
+export async function registerDiscordModerationCommands(
+  config: ServerConfig,
+  options: {
+    scope?: 'guild' | 'global';
+    includeCoreCommands?: boolean;
+    fetchImpl?: typeof fetch;
+  } = {},
+): Promise<DiscordCommandRegistrationResult> {
+  if (!config.discord.clientId) {
+    throw new Error('DISCORD_CLIENT_ID (or DISCORD_APPLICATION_ID) is required to register slash commands.');
+  }
+  if (!config.discord.botToken) {
+    throw new Error('DISCORD_BOT_TOKEN is required to register Discord slash commands.');
+  }
+
+  const scope: 'guild' | 'global' =
+    options.scope ?? (config.discord.guildId ? 'guild' : 'global');
+  if (scope === 'guild' && !config.discord.guildId) {
+    throw new Error('DISCORD_GUILD_ID is required for guild-scoped command registration.');
+  }
+
+  const commands = options.includeCoreCommands
+    ? [...DISCORD_SLASH_COMMANDS, ...DISCORD_MODERATION_SLASH_COMMANDS]
+    : DISCORD_MODERATION_SLASH_COMMANDS;
+
+  const endpoint =
+    scope === 'guild'
+      ? `https://discord.com/api/v10/applications/${encodeURIComponent(
+          config.discord.clientId,
+        )}/guilds/${encodeURIComponent(config.discord.guildId)}/commands`
+      : `https://discord.com/api/v10/applications/${encodeURIComponent(
+          config.discord.clientId,
+        )}/commands`;
+
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const res = await fetchImpl(endpoint, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bot ${config.discord.botToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(commands),
+    signal: AbortSignal.timeout(15000),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(
+      `Discord moderation command registration failed (HTTP ${res.status}): ${errText || 'Unknown Discord error'}`,
+    );
+  }
+
+  const registered = (await res.json().catch(() => [])) as Array<{name?: string}>;
+  return {
+    ok: true,
+    scope,
+    endpoint,
+    commandsCount: Array.isArray(registered) ? registered.length : commands.length,
+    commandNames: Array.isArray(registered)
+      ? registered.map((item) => item.name ?? '').filter(Boolean)
+      : commands.map((c) => c.name),
   };
 }

@@ -220,6 +220,14 @@ export interface StoreCosmeticDto {
   retainAfterCampaignEnd?: boolean;
   staffNotes?: string;
   // Independent distribution & free-claim fields (decoupled from store listing & pricing)
+  visibilityMode?: 'public' | 'unlisted' | 'hidden';
+  claimEnabled?: boolean;
+  claimEligibilityMode?: 'everyone' | 'restricted';
+  claimRequireVerifiedMinecraft?: boolean;
+  claimAllowedUserIds?: string[];
+  claimAllowedMinecraftUuids?: string[];
+  maxClaimsPerAccount?: number;
+  autoGrantEnabled?: boolean;
   publicClaimEnabled?: boolean;
   claimVisibility?: 'public' | 'targeted';
   claimAllowedRoles?: string[];

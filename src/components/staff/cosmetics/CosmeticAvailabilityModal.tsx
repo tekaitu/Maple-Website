@@ -59,9 +59,12 @@ export function CosmeticAvailabilityModal({
   const [isPublished, setIsPublished] = useState(Boolean(cosmetic.isPublished));
   const [manuallyDisabled, setManuallyDisabled] = useState(Boolean(cosmetic.manuallyDisabled));
   const [claimEnabled, setClaimEnabled] = useState(Boolean(cosmetic.claimEnabled));
-  const [claimVisibility, setClaimVisibility] = useState<'public' | 'restricted' | 'disabled'>(
-    cosmetic.claimVisibility ?? 'public',
-  );
+  const [claimVisibility, setClaimVisibility] = useState<'public' | 'restricted' | 'disabled'>(() => {
+    const raw = cosmetic.claimVisibility as string | undefined;
+    if (raw === 'targeted' || raw === 'restricted') return 'restricted';
+    if (raw === 'disabled') return 'disabled';
+    return 'public';
+  });
   const [claimEligibilityMode, setClaimEligibilityMode] = useState<'everyone' | 'restricted'>(
     cosmetic.claimEligibilityMode ?? 'everyone',
   );

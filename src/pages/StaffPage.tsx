@@ -45,6 +45,7 @@ import {StaffBadgesSection} from '../components/staff/StaffBadgesSection';
 import {StaffCosmeticsSection} from '../components/staff/StaffCosmeticsSection';
 import {StaffFeaturesSection} from '../components/staff/StaffFeaturesSection';
 import {StaffHomepageSection} from '../components/staff/StaffHomepageSection';
+import {StaffModerationSection} from '../components/staff/StaffModerationSection';
 import {StaffPartnersSection} from '../components/staff/StaffPartnersSection';
 import {StaffRolesSection} from '../components/staff/StaffRolesSection';
 import {StaffShardsPackagesSection} from '../components/staff/StaffShardsPackagesSection';
@@ -91,6 +92,7 @@ type StaffSection =
   | 'homepage'
   | 'features'
   | 'punishments'
+  | 'moderation'
   | 'shards'
   | 'support'
   | 'team'
@@ -1531,6 +1533,7 @@ export function StaffPage() {
                 {id: 'homepage' as const, label: 'Homepage', icon: LayoutTemplate},
                 {id: 'features' as const, label: 'Sections & Beta', icon: Sliders},
                 {id: 'punishments' as const, label: 'Punishments', icon: Gavel},
+                {id: 'moderation' as const, label: 'Maple Moderation', icon: ShieldAlert},
                 {id: 'shards' as const, label: 'Shard Packages', icon: Coins},
                 {id: 'team' as const, label: 'Team Page', icon: Users},
                 {id: 'announcements' as const, label: 'Notifications', icon: Bell},
@@ -3666,6 +3669,10 @@ export function StaffPage() {
 
             {section === 'announcements' && (
               <StaffAnnouncementsSection onFeedback={setActionFeedback} />
+            )}
+
+            {section === 'moderation' && (
+              <StaffModerationSection onFeedback={setActionFeedback} />
             )}
           </div>
         </div>

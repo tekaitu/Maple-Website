@@ -2028,6 +2028,14 @@ MIGRATION_REGISTRY.push(
       }
     },
   },
+  {
+    version: '0052',
+    name: 'maple_moderation_platform',
+    transactional: false,
+    async run(exec) {
+      await ensureMapleModerationSchema(exec);
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -5924,6 +5932,335 @@ async function ensureDiscordImportedRolesSchema(exec: SqlExecutor): Promise<void
   );
 }
 
+async function ensureMapleModerationSchema(exec: SqlExecutor): Promise<void> {
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS moderation_guild_configs (
+      guild_id TEXT PRIMARY KEY,
+      version INTEGER NOT NULL DEFAULT 1,
+      modules_json TEXT NOT NULL,
+      auto_role_json TEXT NOT NULL,
+      spam_json TEXT NOT NULL,
+      links_json TEXT NOT NULL,
+      anti_raid_json TEXT NOT NULL,
+      mentions_json TEXT NOT NULL,
+      account_protection_json TEXT NOT NULL,
+      workflows_json TEXT NOT NULL,
+      raid_state_json TEXT NOT NULL,
+      updated_by_user_id TEXT,
+      updated_by_handle TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS moderation_role_permissions (
+      role_key TEXT PRIMARY KEY,
+      permissions_json TEXT NOT NULL,
+      updated_by_user_id TEXT,
+      updated_by_handle TEXT,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS moderation_filter_rules (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      category TEXT NOT NULL,
+      term TEXT NOT NULL,
+      normalized_term TEXT NOT NULL,
+      match_mode TEXT NOT NULL DEFAULT 'word',
+      case_sensitive INTEGER NOT NULL DEFAULT 0,
+      normalize_substitutions INTEGER NOT NULL DEFAULT 1,
+      normalize_repeated_chars INTEGER NOT NULL DEFAULT 1,
+      normalize_spacing INTEGER NOT NULL DEFAULT 1,
+      exceptions_json TEXT NOT NULL DEFAULT '[]',
+      excluded_channels_json TEXT NOT NULL DEFAULT '[]',
+      excluded_roles_json TEXT NOT NULL DEFAULT '[]',
+      actions_json TEXT NOT NULL DEFAULT '["delete_message","record_warning"]',
+      severity TEXT NOT NULL DEFAULT 'medium',
+      notes TEXT NOT NULL DEFAULT '',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      is_predefined INTEGER NOT NULL DEFAULT 0,
+      created_by_handle TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_mod_filter_rules_guild_cat
+     ON moderation_filter_rules(guild_id, category, enabled)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS moderation_escalation_policies (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      category TEXT NOT NULL,
+      label TEXT NOT NULL,
+      violation_window_hours INTEGER NOT NULL DEFAULT 48,
+      warning_expiry_days INTEGER NOT NULL DEFAULT 30,
+      reset_after_clean_days INTEGER NOT NULL DEFAULT 30,
+      steps_json TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      updated_by_handle TEXT,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_mod_escalation_guild_cat
+     ON moderation_escalation_policies(guild_id, category)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS moderation_case_seq (
+      seq_key TEXT PRIMARY KEY,
+      next_num INTEGER NOT NULL DEFAULT 1001
+    )`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS moderation_cases (
+      id TEXT PRIMARY KEY,
+      case_number INTEGER NOT NULL,
+      case_code TEXT NOT NULL,
+      guild_id TEXT NOT NULL,
+      member_id TEXT NOT NULL,
+      member_username TEXT NOT NULL,
+      member_display_name TEXT NOT NULL,
+      member_avatar_url TEXT,
+      channel_id TEXT,
+      channel_name TEXT,
+      category TEXT NOT NULL,
+      rule_id TEXT,
+      rule_label TEXT,
+      source TEXT NOT NULL DEFAULT 'auto',
+      action_taken TEXT NOT NULL,
+      actions_performed_json TEXT NOT NULL DEFAULT '[]',
+      timeout_duration_minutes INTEGER,
+      timeout_randomized_min INTEGER,
+      timeout_randomized_max INTEGER,
+      original_message TEXT,
+      reason TEXT NOT NULL,
+      detection_details_json TEXT NOT NULL DEFAULT '{}',
+      moderator_user_id TEXT,
+      moderator_discord_id TEXT,
+      moderator_handle TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      related_case_id TEXT,
+      discord_message_id TEXT,
+      discord_channel_id TEXT,
+      linked_punishment_id TEXT,
+      expires_at TEXT,
+      resolved_at TEXT,
+      resolved_by_handle TEXT,
+      idempotency_key TEXT,
+      version INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_mod_cases_code ON moderation_cases(case_code)`,
+  );
+  await exec.execute(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_mod_cases_idem ON moderation_cases(idempotency_key)`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_mod_cases_guild_member ON moderation_cases(guild_id, member_id, created_at)`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_mod_cases_guild_status ON moderation_cases(guild_id, status, created_at)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS moderation_case_notes (
+      id TEXT PRIMARY KEY,
+      case_id TEXT NOT NULL,
+      author_user_id TEXT,
+      author_handle TEXT NOT NULL,
+      note_type TEXT NOT NULL DEFAULT 'note',
+      content TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_mod_case_notes_case ON moderation_case_notes(case_id, created_at)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS moderation_incident_actions (
+      id TEXT PRIMARY KEY,
+      case_id TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL,
+      action_key TEXT NOT NULL,
+      actor_user_id TEXT,
+      actor_discord_id TEXT,
+      actor_handle TEXT NOT NULL,
+      status TEXT NOT NULL,
+      discord_result_json TEXT NOT NULL DEFAULT '{}',
+      error_message TEXT,
+      created_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_mod_incident_actions_idem
+     ON moderation_incident_actions(idempotency_key)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS moderation_config_audit_logs (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      actor_user_id TEXT,
+      actor_handle TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_id TEXT,
+      change_summary TEXT NOT NULL,
+      previous_value_json TEXT,
+      new_value_json TEXT,
+      created_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_mod_config_audit_guild ON moderation_config_audit_logs(guild_id, created_at)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS moderation_autorole_logs (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      member_id TEXT NOT NULL,
+      member_username TEXT,
+      role_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      http_status INTEGER,
+      error_message TEXT,
+      trigger_type TEXT NOT NULL DEFAULT 'join',
+      delay_seconds INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_mod_autorole_logs_guild ON moderation_autorole_logs(guild_id, created_at)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS moderation_event_state (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      event_kind TEXT NOT NULL,
+      subject_id TEXT NOT NULL,
+      channel_id TEXT,
+      content_hash TEXT,
+      metadata_json TEXT NOT NULL DEFAULT '{}',
+      event_ts_ms INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    )`,
+  );
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_mod_event_state_lookup
+     ON moderation_event_state(guild_id, event_kind, subject_id, event_ts_ms)`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS moderation_suggestions (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      author_discord_id TEXT NOT NULL,
+      author_username TEXT NOT NULL,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      staff_response TEXT,
+      reviewed_by_handle TEXT,
+      upvotes INTEGER NOT NULL DEFAULT 0,
+      downvotes INTEGER NOT NULL DEFAULT 0,
+      discord_message_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS moderation_member_reports (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      reporter_discord_id TEXT NOT NULL,
+      reporter_username TEXT NOT NULL,
+      target_discord_id TEXT NOT NULL,
+      target_username TEXT NOT NULL,
+      channel_id TEXT,
+      message_id TEXT,
+      reason TEXT NOT NULL,
+      evidence_text TEXT,
+      status TEXT NOT NULL DEFAULT 'open',
+      linked_case_id TEXT,
+      reviewed_by_handle TEXT,
+      resolution_note TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS moderation_appeals (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      case_id TEXT,
+      member_discord_id TEXT NOT NULL,
+      member_username TEXT NOT NULL,
+      appeal_text TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      reviewed_by_user_id TEXT,
+      reviewed_by_discord_id TEXT,
+      reviewed_by_handle TEXT,
+      decision_note TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS moderation_scheduled_announcements (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      message_content TEXT NOT NULL,
+      use_embed INTEGER NOT NULL DEFAULT 1,
+      embed_color TEXT NOT NULL DEFAULT '#E25303',
+      scheduled_for TEXT,
+      repeat_interval_minutes INTEGER,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'scheduled',
+      last_sent_at TEXT,
+      last_error TEXT,
+      created_by_handle TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+
+  await exec.execute(
+    `CREATE TABLE IF NOT EXISTS moderation_channel_restrictions (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      channel_name TEXT,
+      restriction_type TEXT NOT NULL DEFAULT 'slowmode',
+      slowmode_seconds INTEGER NOT NULL DEFAULT 10,
+      reason TEXT NOT NULL,
+      applied_by_handle TEXT NOT NULL,
+      expires_at TEXT,
+      status TEXT NOT NULL DEFAULT 'active',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  );
+}
+
 async function ensureMigrationsTable(db: SqlExecutor): Promise<void> {
   await db.execute(
     `CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -6065,6 +6402,7 @@ async function isDatabaseAlreadyMigratedAndSeeded(
       !appliedSet.has('0044') ||
       !appliedSet.has('0045') ||
       !appliedSet.has('0047') ||
+      !appliedSet.has('0052') ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_daily_streaks')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_dashboard_notification_reads')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_partnership_invitations')) ||
@@ -6072,7 +6410,9 @@ async function isDatabaseAlreadyMigratedAndSeeded(
       !(await tableExistsOrMockedPostgresColumns(db, 'cosmetic_claim_logs')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'cosmetic_change_history')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'user_social_links')) ||
-      !(await tableExistsOrMockedPostgresColumns(db, 'site_homepage_config'))
+      !(await tableExistsOrMockedPostgresColumns(db, 'site_homepage_config')) ||
+      !(await tableExistsOrMockedPostgresColumns(db, 'moderation_guild_configs')) ||
+      !(await tableExistsOrMockedPostgresColumns(db, 'moderation_cases'))
     ) {
       return false;
     }

@@ -20,6 +20,7 @@ import {registerFeedbackRoutes} from './routes/feedbackRoutes.ts';
 import {registerHomepageConfigRoutes} from './routes/homepageConfigRoutes.ts';
 import {registerLauncherRoutes} from './routes/launcherRoutes.ts';
 import {registerMarketRoutes} from './routes/marketRoutes.ts';
+import {registerModerationRoutes} from './routes/moderationRoutes.ts';
 import {registerOAuthRoutes} from './routes/oauthRoutes.ts';
 import type {OAuthProviderOverrides} from './routes/oauthRoutes.ts';
 import {registerOgRoutes} from './routes/ogRoutes.ts';
@@ -343,6 +344,12 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     discordFetch: options.discordFetch,
   });
   registerDiscordBotRoutes(app, {
+    config,
+    db,
+    csrfMiddleware,
+    fetchImpl: options.discordFetch,
+  });
+  registerModerationRoutes(app, {
     config,
     db,
     csrfMiddleware,
