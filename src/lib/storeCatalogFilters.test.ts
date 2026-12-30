@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DEFAULT_STORE_FILTERS,
+  STORE_COLOUR_OPTIONS,
   countActiveStoreFilters,
   filterAndSortStoreCosmetics,
+  hasAnyActiveStoreFilter,
   matchesStoreSearchQuery,
   type FilterableStoreItem,
 } from './storeCatalogFilters';
@@ -12,9 +14,10 @@ const SAMPLE_ITEMS: FilterableStoreItem[] = [
   {
     id: 'cape-1',
     name: 'Lunar Ghost Cape',
-    description: 'Animated halloween cape',
+    description: 'Animated halloween purple cape',
     category: 'cloaks',
     isAnimated: true,
+    isCustomisable: true,
     discountPercent: 20,
     priceShards: 1000,
     priceUsdCents: 499,
@@ -23,9 +26,10 @@ const SAMPLE_ITEMS: FilterableStoreItem[] = [
   {
     id: 'wings-1',
     name: 'Ember Wings',
-    description: 'Fiery back wings',
+    description: 'Fiery red back wings',
     category: 'wings',
     isAnimated: false,
+    color: 'red',
     discountPercent: null,
     priceShards: 1500,
     priceUsdCents: 799,
@@ -34,9 +38,10 @@ const SAMPLE_ITEMS: FilterableStoreItem[] = [
   {
     id: 'hat-1',
     name: 'Winter Crown',
-    description: 'Free seasonal gift',
+    description: 'Free seasonal winter gift',
     category: 'hats',
     isAnimated: false,
+    colour: 'white',
     discountPercent: null,
     priceShards: 0,
     priceUsdCents: null,
@@ -57,7 +62,59 @@ test('matchesStoreSearchQuery matches case-insensitively and handles empty queri
   assert.equal(matchesStoreSearchQuery('dragon', ['Lunar Ghost Cape', 'Animated']), false);
 });
 
-test('filterAndSortStoreCosmetics filters by search, toggles, and sorts accurately', () => {
+test('STORE_COLOUR_OPTIONS contains all 9 mockup colours in order', () => {
+  assert.deepEqual(
+    STORE_COLOUR_OPTIONS.map((c) => c.id),
+    ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'white', 'black', 'custom'],
+  );
+});
+
+test('filterAndSortStoreCosmetics filters by colour, season, event, customisable, toggles, and sorts', () => {
+  assert.deepEqual(
+    filterAndSortStoreCosmetics(
+      SAMPLE_ITEMS,
+      {...DEFAULT_STORE_FILTERS, colour: 'red'},
+      metaFor,
+    ).map((i) => i.id),
+    ['wings-1'],
+  );
+
+  assert.deepEqual(
+    filterAndSortStoreCosmetics(
+      SAMPLE_ITEMS,
+      {...DEFAULT_STORE_FILTERS, colour: 'purple'},
+      metaFor,
+    ).map((i) => i.id),
+    ['cape-1'],
+  );
+
+  assert.deepEqual(
+    filterAndSortStoreCosmetics(
+      SAMPLE_ITEMS,
+      {...DEFAULT_STORE_FILTERS, season: 'winter'},
+      metaFor,
+    ).map((i) => i.id),
+    ['hat-1'],
+  );
+
+  assert.deepEqual(
+    filterAndSortStoreCosmetics(
+      SAMPLE_ITEMS,
+      {...DEFAULT_STORE_FILTERS, event: 'halloween'},
+      metaFor,
+    ).map((i) => i.id),
+    ['cape-1'],
+  );
+
+  assert.deepEqual(
+    filterAndSortStoreCosmetics(
+      SAMPLE_ITEMS,
+      {...DEFAULT_STORE_FILTERS, customisableOnly: true},
+      metaFor,
+    ).map((i) => i.id),
+    ['cape-1'],
+  );
+
   assert.deepEqual(
     filterAndSortStoreCosmetics(
       SAMPLE_ITEMS,
@@ -122,15 +179,24 @@ test('filterAndSortStoreCosmetics filters by search, toggles, and sorts accurate
   );
 });
 
-test('countActiveStoreFilters counts enabled toggles only', () => {
+test('countActiveStoreFilters and hasAnyActiveStoreFilter behave accurately', () => {
   assert.equal(countActiveStoreFilters(DEFAULT_STORE_FILTERS), 0);
+  assert.equal(hasAnyActiveStoreFilter(DEFAULT_STORE_FILTERS), false);
   assert.equal(
     countActiveStoreFilters({
       ...DEFAULT_STORE_FILTERS,
       query: 'cape',
       animatedOnly: true,
+      customisableOnly: true,
       onSaleOnly: true,
     }),
-    2,
+    3,
+  );
+  assert.equal(
+    hasAnyActiveStoreFilter({
+      ...DEFAULT_STORE_FILTERS,
+      colour: 'red',
+    }),
+    true,
   );
 });

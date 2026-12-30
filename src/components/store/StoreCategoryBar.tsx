@@ -1,15 +1,20 @@
 import {
   Award,
-  Backpack,
   ChevronDown,
   Crown,
   Feather,
   Flag,
+  Headphones,
   Layers,
   PawPrint,
+  PersonStanding,
+  Ribbon,
+  Shield,
   Shirt,
   Sparkles,
   Star,
+  Sword,
+  Swords,
   Tag,
 } from 'lucide-react';
 import {
@@ -47,8 +52,13 @@ const CATEGORY_ICON_MAP: Record<
 > = {
   cloaks: Flag,
   wings: Feather,
+  auras: Sparkles,
+  bandanas: Ribbon,
   hats: Crown,
-  back_items: Backpack,
+  back_items: Shirt,
+  swords: Sword,
+  shields: Shield,
+  emotes: PersonStanding,
   nametags: Tag,
   pets: PawPrint,
   other: Sparkles,
@@ -60,8 +70,13 @@ export const STORE_CATEGORY_BAR_LABELS: Record<StoreCategorySlug, string> = {
   all: 'All',
   cloaks: 'Cloak',
   wings: 'Wings',
+  auras: 'Auras',
+  bandanas: 'Bandanas',
   hats: 'Headwear',
-  back_items: 'Back Items',
+  back_items: 'Bodywear',
+  swords: 'Swords',
+  shields: 'Shields',
+  emotes: 'Emotes',
   nametags: 'Nametags',
   pets: 'Pets',
   other: 'Custom',
@@ -72,33 +87,30 @@ export const STORE_CATEGORY_BAR_LABELS: Record<StoreCategorySlug, string> = {
 export const DEFAULT_STORE_BAR_CATEGORIES: StoreCategoryBarItem[] = [
   {id: 'wings', label: STORE_CATEGORY_BAR_LABELS.wings, title: COSMETIC_CATEGORY_LABELS.wings},
   {id: 'cloaks', label: STORE_CATEGORY_BAR_LABELS.cloaks, title: COSMETIC_CATEGORY_LABELS.cloaks},
+  {id: 'auras', label: STORE_CATEGORY_BAR_LABELS.auras, title: 'Auras'},
+  {id: 'bandanas', label: STORE_CATEGORY_BAR_LABELS.bandanas, title: 'Bandanas'},
   {id: 'pets', label: STORE_CATEGORY_BAR_LABELS.pets, title: COSMETIC_CATEGORY_LABELS.pets},
-  {id: 'hats', label: STORE_CATEGORY_BAR_LABELS.hats, title: COSMETIC_CATEGORY_LABELS.hats},
-  {
-    id: 'back_items',
-    label: STORE_CATEGORY_BAR_LABELS.back_items,
-    title: COSMETIC_CATEGORY_LABELS.back_items,
-  },
+  {id: 'hats', label: STORE_CATEGORY_BAR_LABELS.hats, title: 'Headwear'},
+  {id: 'back_items', label: STORE_CATEGORY_BAR_LABELS.back_items, title: 'Bodywear'},
   {
     id: 'nametags',
     label: STORE_CATEGORY_BAR_LABELS.nametags,
     title: COSMETIC_CATEGORY_LABELS.nametags,
   },
   {id: 'badges', label: STORE_CATEGORY_BAR_LABELS.badges, title: 'Badges'},
+  {id: 'swords', label: STORE_CATEGORY_BAR_LABELS.swords, title: 'Swords'},
+  {id: 'shields', label: STORE_CATEGORY_BAR_LABELS.shields, title: 'Shields'},
+  {id: 'emotes', label: STORE_CATEGORY_BAR_LABELS.emotes, title: 'Emotes'},
   {id: 'bundles', label: STORE_CATEGORY_BAR_LABELS.bundles, title: 'Bundles'},
 ];
 
-const PRIMARY_ORDER: StoreCategorySlug[] = ['wings', 'cloaks', 'pets'];
-const ACCESSORY_SLUGS = new Set<StoreCategorySlug>([
-  'hats',
-  'back_items',
-  'nametags',
-  'badges',
-  'other',
-]);
+const PRIMARY_ORDER: StoreCategorySlug[] = ['wings', 'cloaks', 'auras', 'bandanas', 'pets'];
+const ACCESSORY_PRIMARY_ORDER: StoreCategorySlug[] = ['hats', 'back_items'];
+const ACCESSORY_EXTRA_ORDER: StoreCategorySlug[] = ['nametags', 'badges', 'other'];
+const WEAPON_ORDER: StoreCategorySlug[] = ['swords', 'shields'];
 
 const GROUP_SHELL_CLASS =
-  'flex shrink-0 items-center gap-1 rounded-2xl border border-slate-900/[0.11] bg-white/[0.94] p-1 shadow-[0_8px_24px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-xl dark:border-white/[0.12] dark:bg-[#141418]/[0.95] dark:shadow-[0_12px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.06)]';
+  'flex shrink-0 items-center gap-0.5 rounded-2xl border border-slate-900/[0.11] bg-white/[0.94] p-1 shadow-[0_8px_24px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-xl dark:border-white/[0.12] dark:bg-[#141418]/[0.95] dark:shadow-[0_12px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.06)]';
 
 const ACTIVE_TAB_CLASS =
   'bg-gradient-to-b from-[#F06414] to-[#D44A02] text-white shadow-[0_6px_16px_rgba(226,83,3,0.32),inset_0_1px_0_rgba(255,255,255,0.3)] ring-1 ring-[#B83E04]/40 dark:from-[#E85B0A] dark:to-[#C14103] dark:shadow-[0_6px_18px_rgba(226,83,3,0.38),inset_0_1px_0_rgba(255,255,255,0.2)] dark:ring-[#FF8B47]/35';
@@ -106,8 +118,10 @@ const ACTIVE_TAB_CLASS =
 const INACTIVE_TAB_CLASS =
   'text-slate-700 hover:bg-[#E25303]/[0.08] hover:text-[#B83E04] dark:text-[#C4BDB6] dark:hover:bg-white/[0.07] dark:hover:text-white';
 
-const ACCESSORY_MENU_WIDTH = 188;
+const MENU_WIDTH = 178;
 const VIEWPORT_MARGIN = 12;
+
+type DropdownId = 'accessories' | 'weapons' | null;
 
 export function StoreCategoryBar({
   activeCategory,
@@ -119,35 +133,35 @@ export function StoreCategoryBar({
   const isAllActive = activeCategory === 'all';
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const accessoriesTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const accessoriesMenuRef = useRef<HTMLDivElement | null>(null);
-  const [accessoriesOpen, setAccessoriesOpen] = useState(false);
+  const weaponsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const [openMenu, setOpenMenu] = useState<DropdownId>(null);
   const [menuStyle, setMenuStyle] = useState<CSSProperties | null>(null);
 
-  const {primaryItems, accessoryItems, bundlesItem} = useMemo(() => {
-    const byId = new Map<StoreCategorySlug, StoreCategoryBarItem>();
-    for (const item of categories) {
-      if (item.id !== 'all') byId.set(item.id, item);
-    }
+  const {primaryItems, accessoryPrimary, accessoryExtras, weaponItems, emotesItem, bundlesItem} =
+    useMemo(() => {
+      const byId = new Map<StoreCategorySlug, StoreCategoryBarItem>();
+      for (const item of categories) {
+        if (item.id !== 'all') byId.set(item.id, item);
+      }
 
-    const primary: StoreCategoryBarItem[] = [];
-    for (const slug of PRIMARY_ORDER) {
-      const found = byId.get(slug);
-      if (found) primary.push(found);
-    }
+      const pick = (slugs: StoreCategorySlug[]) =>
+        slugs.map((slug) => byId.get(slug)).filter((x): x is StoreCategoryBarItem => Boolean(x));
 
-    const accessories: StoreCategoryBarItem[] = [];
-    for (const item of categories) {
-      if (ACCESSORY_SLUGS.has(item.id)) accessories.push(item);
-    }
+      return {
+        primaryItems: pick(PRIMARY_ORDER),
+        accessoryPrimary: pick(ACCESSORY_PRIMARY_ORDER),
+        accessoryExtras: pick(ACCESSORY_EXTRA_ORDER),
+        weaponItems: pick(WEAPON_ORDER),
+        emotesItem: byId.get('emotes') ?? null,
+        bundlesItem: byId.get('bundles') ?? null,
+      };
+    }, [categories]);
 
-    return {
-      primaryItems: primary,
-      accessoryItems: accessories,
-      bundlesItem: byId.get('bundles') ?? null,
-    };
-  }, [categories]);
-
-  const activeAccessory = accessoryItems.find((item) => item.id === activeCategory) ?? null;
+  const activeAccessory =
+    [...accessoryPrimary, ...accessoryExtras].find((item) => item.id === activeCategory) ?? null;
+  const activeWeapon = weaponItems.find((item) => item.id === activeCategory) ?? null;
 
   useEffect(() => {
     const container = scrollRef.current;
@@ -162,21 +176,22 @@ export function StoreCategoryBar({
   }, [activeCategory]);
 
   useLayoutEffect(() => {
-    if (!accessoriesOpen) return;
+    if (!openMenu) return;
+    const triggerEl =
+      openMenu === 'accessories' ? accessoriesTriggerRef.current : weaponsTriggerRef.current;
+    if (!triggerEl) return;
+
     const updatePosition = () => {
-      const el = accessoriesTriggerRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const rawLeft = rect.left;
+      const rect = triggerEl.getBoundingClientRect();
       const clampedLeft = Math.max(
         VIEWPORT_MARGIN,
-        Math.min(rawLeft, window.innerWidth - ACCESSORY_MENU_WIDTH - VIEWPORT_MARGIN),
+        Math.min(rect.left, window.innerWidth - MENU_WIDTH - VIEWPORT_MARGIN),
       );
       setMenuStyle({
         position: 'fixed',
         top: rect.bottom + 8,
         left: clampedLeft,
-        width: ACCESSORY_MENU_WIDTH,
+        width: Math.max(MENU_WIDTH, rect.width),
       });
     };
     updatePosition();
@@ -186,20 +201,23 @@ export function StoreCategoryBar({
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [accessoriesOpen]);
+  }, [openMenu]);
 
   useEffect(() => {
-    if (!accessoriesOpen) return;
+    if (!openMenu) return;
     const onOutside = (event: MouseEvent) => {
       const target = event.target as Node;
       if (accessoriesTriggerRef.current?.contains(target)) return;
-      if (accessoriesMenuRef.current?.contains(target)) return;
-      setAccessoriesOpen(false);
+      if (weaponsTriggerRef.current?.contains(target)) return;
+      if (menuRef.current?.contains(target)) return;
+      setOpenMenu(null);
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setAccessoriesOpen(false);
-        accessoriesTriggerRef.current?.focus();
+        const current = openMenu;
+        setOpenMenu(null);
+        if (current === 'accessories') accessoriesTriggerRef.current?.focus();
+        if (current === 'weapons') weaponsTriggerRef.current?.focus();
       }
     };
     document.addEventListener('mousedown', onOutside);
@@ -208,15 +226,39 @@ export function StoreCategoryBar({
       document.removeEventListener('mousedown', onOutside);
       document.removeEventListener('keydown', onKey);
     };
-  }, [accessoriesOpen]);
+  }, [openMenu]);
 
-  const accessoriesPopover =
-    accessoriesOpen && accessoryItems.length > 0 && typeof document !== 'undefined'
+  const renderMenuOption = (cat: StoreCategoryBarItem) => {
+    const Icon = CATEGORY_ICON_MAP[cat.id as Exclude<StoreCategorySlug, 'all'>];
+    const active = activeCategory === cat.id;
+    return (
+      <button
+        key={cat.id}
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          setOpenMenu(null);
+          onSelectCategory(cat.id);
+        }}
+        className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-semibold transition-colors ${
+          active
+            ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-[#E25303]/22 dark:text-[#F09A5A]'
+            : 'text-slate-700 hover:bg-slate-900/[0.06] hover:text-slate-950 dark:text-[#DDD6CE] dark:hover:bg-white/[0.08] dark:hover:text-white'
+        }`}
+      >
+        <Icon className="h-4 w-4 shrink-0 opacity-85" aria-hidden="true" />
+        <span>{cat.label}</span>
+      </button>
+    );
+  };
+
+  const popoverContent =
+    openMenu && typeof document !== 'undefined'
       ? createPortal(
           <div
-            ref={accessoriesMenuRef}
+            ref={menuRef}
             role="menu"
-            aria-label="Accessories categories"
+            aria-label={openMenu === 'accessories' ? 'Accessories categories' : 'Weapons categories'}
             data-maple-popover="true"
             style={
               menuStyle ?? {
@@ -224,34 +266,27 @@ export function StoreCategoryBar({
                 position: 'fixed',
                 top: 0,
                 left: 0,
-                width: ACCESSORY_MENU_WIDTH,
+                width: MENU_WIDTH,
               }
             }
             className="maple-popover-in z-[85] flex flex-col gap-0.5 rounded-2xl border border-slate-900/[0.1] bg-white/[0.97] p-1.5 text-slate-900 shadow-[0_20px_48px_rgba(15,23,42,0.16)] backdrop-blur-xl dark:border-white/[0.14] dark:bg-[#17171B]/[0.98] dark:text-[#F5F3F1] dark:shadow-[0_22px_54px_rgba(0,0,0,0.72)]"
           >
-            {accessoryItems.map((cat) => {
-              const Icon = CATEGORY_ICON_MAP[cat.id as Exclude<StoreCategorySlug, 'all'>];
-              const active = activeCategory === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setAccessoriesOpen(false);
-                    onSelectCategory(cat.id);
-                  }}
-                  className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-semibold transition-colors ${
-                    active
-                      ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-[#E25303]/22 dark:text-[#F09A5A]'
-                      : 'text-slate-700 hover:bg-slate-900/[0.06] hover:text-slate-950 dark:text-[#DDD6CE] dark:hover:bg-white/[0.08] dark:hover:text-white'
-                  }`}
-                >
-                  <Icon className="h-4 w-4 shrink-0 opacity-85" aria-hidden="true" />
-                  <span>{cat.label}</span>
-                </button>
-              );
-            })}
+            {openMenu === 'accessories' ? (
+              <>
+                {accessoryPrimary.map(renderMenuOption)}
+                {accessoryExtras.length > 0 && (
+                  <>
+                    <div
+                      aria-hidden="true"
+                      className="my-1 h-px bg-slate-900/[0.08] dark:bg-white/[0.1]"
+                    />
+                    {accessoryExtras.map(renderMenuOption)}
+                  </>
+                )}
+              </>
+            ) : (
+              weaponItems.map(renderMenuOption)
+            )}
           </div>,
           document.body,
         )
@@ -264,18 +299,18 @@ export function StoreCategoryBar({
     >
       <nav
         aria-label="Store categories"
-        className="flex min-w-max items-center justify-between gap-2.5"
+        className="flex min-w-max items-center justify-between gap-2"
       >
-        {/* Left spotlight group: All · Maple+ · Shards */}
+        {/* Left group: All · Maple+ · Shards */}
         <div className={GROUP_SHELL_CLASS}>
           <button
             type="button"
             aria-current={isAllActive ? 'page' : undefined}
             onClick={() => {
-              setAccessoriesOpen(false);
+              setOpenMenu(null);
               onSelectCategory('all');
             }}
-            className={`inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-[13px] font-semibold leading-none transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303] ${
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-[13px] font-semibold leading-none transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303] ${
               isAllActive ? ACTIVE_TAB_CLASS : INACTIVE_TAB_CLASS
             }`}
           >
@@ -291,10 +326,10 @@ export function StoreCategoryBar({
           <button
             type="button"
             onClick={() => {
-              setAccessoriesOpen(false);
+              setOpenMenu(null);
               onOpenMaplePlus();
             }}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-[13px] font-semibold leading-none text-slate-700 transition-all hover:bg-amber-500/12 hover:text-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:text-[#DDD6CE] dark:hover:bg-amber-400/14 dark:hover:text-amber-200"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13px] font-semibold leading-none text-slate-700 transition-all hover:bg-amber-500/12 hover:text-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:text-[#DDD6CE] dark:hover:bg-amber-400/14 dark:hover:text-amber-200"
           >
             <MaplePlusBadge sizeClassName="h-4 w-4 shrink-0" />
             <span>Maple+</span>
@@ -303,17 +338,17 @@ export function StoreCategoryBar({
           <button
             type="button"
             onClick={() => {
-              setAccessoriesOpen(false);
+              setOpenMenu(null);
               onOpenShards();
             }}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-[13px] font-semibold leading-none text-slate-700 transition-all hover:bg-[#E25303]/[0.08] hover:text-[#B83E04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303] dark:text-[#BEB7B0] dark:hover:bg-white/[0.07] dark:hover:text-white"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13px] font-semibold leading-none text-slate-700 transition-all hover:bg-[#E25303]/[0.08] hover:text-[#B83E04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303] dark:text-[#BEB7B0] dark:hover:bg-white/[0.07] dark:hover:text-white"
           >
             <MapleShardIcon className="h-4 w-4 shrink-0" />
             <span>Shards</span>
           </button>
         </div>
 
-        {/* Center primary categories group */}
+        {/* Center group: Wings · Cloak · Auras · Bandanas · Pets · Accessories v · Weapons v */}
         <div className={`${GROUP_SHELL_CLASS} flex-1 justify-around`}>
           {primaryItems.map((cat) => {
             const Icon = CATEGORY_ICON_MAP[cat.id as Exclude<StoreCategorySlug, 'all'>];
@@ -325,10 +360,10 @@ export function StoreCategoryBar({
                 title={cat.title ?? cat.label}
                 aria-current={active ? 'page' : undefined}
                 onClick={() => {
-                  setAccessoriesOpen(false);
+                  setOpenMenu(null);
                   onSelectCategory(cat.id);
                 }}
-                className={`inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-[13px] font-semibold leading-none transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303] ${
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13px] font-semibold leading-none transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303] ${
                   active ? ACTIVE_TAB_CLASS : INACTIVE_TAB_CLASS
                 }`}
               >
@@ -341,26 +376,60 @@ export function StoreCategoryBar({
             );
           })}
 
-          {accessoryItems.length > 0 && (
+          {(accessoryPrimary.length > 0 || accessoryExtras.length > 0) && (
             <button
               ref={accessoriesTriggerRef}
               type="button"
-              aria-expanded={accessoriesOpen}
+              aria-expanded={openMenu === 'accessories'}
               aria-haspopup="menu"
               aria-current={activeAccessory ? 'page' : undefined}
-              onClick={() => setAccessoriesOpen((prev) => !prev)}
-              className={`inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-[13px] font-semibold leading-none transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303] ${
-                activeAccessory ? ACTIVE_TAB_CLASS : INACTIVE_TAB_CLASS
+              onClick={() => setOpenMenu((prev) => (prev === 'accessories' ? null : 'accessories'))}
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13px] font-semibold leading-none transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303] ${
+                activeAccessory || openMenu === 'accessories'
+                  ? activeAccessory
+                    ? ACTIVE_TAB_CLASS
+                    : 'bg-slate-900/[0.06] text-slate-950 dark:bg-white/[0.1] dark:text-white'
+                  : INACTIVE_TAB_CLASS
               }`}
             >
-              <Shirt
+              <Headphones
                 className={`h-4 w-4 shrink-0 ${activeAccessory ? 'text-white' : 'opacity-80'}`}
                 aria-hidden="true"
               />
               <span>{activeAccessory ? activeAccessory.label : 'Accessories'}</span>
               <ChevronDown
                 className={`h-3.5 w-3.5 shrink-0 opacity-75 transition-transform ${
-                  accessoriesOpen ? 'rotate-180' : ''
+                  openMenu === 'accessories' ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+          )}
+
+          {weaponItems.length > 0 && (
+            <button
+              ref={weaponsTriggerRef}
+              type="button"
+              aria-expanded={openMenu === 'weapons'}
+              aria-haspopup="menu"
+              aria-current={activeWeapon ? 'page' : undefined}
+              onClick={() => setOpenMenu((prev) => (prev === 'weapons' ? null : 'weapons'))}
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13px] font-semibold leading-none transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303] ${
+                activeWeapon || openMenu === 'weapons'
+                  ? activeWeapon
+                    ? ACTIVE_TAB_CLASS
+                    : 'bg-slate-900/[0.06] text-slate-950 dark:bg-white/[0.1] dark:text-white'
+                  : INACTIVE_TAB_CLASS
+              }`}
+            >
+              <Swords
+                className={`h-4 w-4 shrink-0 ${activeWeapon ? 'text-white' : 'opacity-80'}`}
+                aria-hidden="true"
+              />
+              <span>{activeWeapon ? activeWeapon.label : 'Weapons'}</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 shrink-0 opacity-75 transition-transform ${
+                  openMenu === 'weapons' ? 'rotate-180' : ''
                 }`}
                 aria-hidden="true"
               />
@@ -368,34 +437,59 @@ export function StoreCategoryBar({
           )}
         </div>
 
-        {/* Right group: Bundles */}
-        {bundlesItem && (
+        {/* Right group: Emotes · Bundles */}
+        {(emotesItem || bundlesItem) && (
           <div className={GROUP_SHELL_CLASS}>
-            <button
-              type="button"
-              title={bundlesItem.title ?? bundlesItem.label}
-              aria-current={activeCategory === 'bundles' ? 'page' : undefined}
-              onClick={() => {
-                setAccessoriesOpen(false);
-                onSelectCategory('bundles');
-              }}
-              className={`inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-[13px] font-semibold leading-none transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303] ${
-                activeCategory === 'bundles' ? ACTIVE_TAB_CLASS : INACTIVE_TAB_CLASS
-              }`}
-            >
-              <Layers
-                className={`h-4 w-4 shrink-0 ${
-                  activeCategory === 'bundles' ? 'text-white' : 'opacity-80'
+            {emotesItem && (
+              <button
+                type="button"
+                title={emotesItem.title ?? emotesItem.label}
+                aria-current={activeCategory === 'emotes' ? 'page' : undefined}
+                onClick={() => {
+                  setOpenMenu(null);
+                  onSelectCategory('emotes');
+                }}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-[13px] font-semibold leading-none transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303] ${
+                  activeCategory === 'emotes' ? ACTIVE_TAB_CLASS : INACTIVE_TAB_CLASS
                 }`}
-                aria-hidden="true"
-              />
-              <span>{bundlesItem.label}</span>
-            </button>
+              >
+                <PersonStanding
+                  className={`h-4 w-4 shrink-0 ${
+                    activeCategory === 'emotes' ? 'text-white' : 'opacity-80'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{emotesItem.label}</span>
+              </button>
+            )}
+
+            {bundlesItem && (
+              <button
+                type="button"
+                title={bundlesItem.title ?? bundlesItem.label}
+                aria-current={activeCategory === 'bundles' ? 'page' : undefined}
+                onClick={() => {
+                  setOpenMenu(null);
+                  onSelectCategory('bundles');
+                }}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-[13px] font-semibold leading-none transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303] ${
+                  activeCategory === 'bundles' ? ACTIVE_TAB_CLASS : INACTIVE_TAB_CLASS
+                }`}
+              >
+                <Layers
+                  className={`h-4 w-4 shrink-0 ${
+                    activeCategory === 'bundles' ? 'text-white' : 'opacity-80'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{bundlesItem.label}</span>
+              </button>
+            )}
           </div>
         )}
       </nav>
 
-      {accessoriesPopover}
+      {popoverContent}
     </div>
   );
 }

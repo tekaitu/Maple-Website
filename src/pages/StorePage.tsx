@@ -45,6 +45,7 @@ import {useStoreCurrency} from '../context/StoreCurrencyContext';
 import {
   DEFAULT_STORE_FILTERS,
   filterAndSortStoreCosmetics,
+  hasAnyActiveStoreFilter,
   matchesStoreSearchQuery,
   type StoreCatalogFilterState,
 } from '../lib/storeCatalogFilters';
@@ -726,7 +727,9 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
       ? []
       : effectiveCategory === 'all'
         ? publishedCosmetics
-        : publishedCosmetics.filter((item) => item.category === effectiveCategory);
+        : publishedCosmetics.filter(
+            (item) => (item.category as StoreCategorySlug) === effectiveCategory,
+          );
 
   const filteredCosmetics = useMemo(
     () =>
@@ -762,7 +765,28 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
         if (!matchesStoreSearchQuery(catalogFilters.query, [bundle.name, bundle.description, 'bundle'])) {
           return false;
         }
-        if (catalogFilters.animatedOnly || catalogFilters.freeOnly || catalogFilters.onSaleOnly) {
+        if (
+          catalogFilters.animatedOnly ||
+          catalogFilters.customisableOnly ||
+          catalogFilters.freeOnly ||
+          catalogFilters.onSaleOnly ||
+          catalogFilters.colour !== null
+        ) {
+          return false;
+        }
+        if (
+          catalogFilters.season &&
+          !matchesStoreSearchQuery(catalogFilters.season, [bundle.name, bundle.description])
+        ) {
+          return false;
+        }
+        if (
+          catalogFilters.event &&
+          !matchesStoreSearchQuery(catalogFilters.event.replace(/_/g, ' '), [
+            bundle.name,
+            bundle.description,
+          ])
+        ) {
           return false;
         }
         if (catalogFilters.availableOnly) {
@@ -790,7 +814,33 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
         ) {
           return false;
         }
-        if (catalogFilters.animatedOnly || catalogFilters.freeOnly || catalogFilters.onSaleOnly) {
+        if (
+          catalogFilters.animatedOnly ||
+          catalogFilters.customisableOnly ||
+          catalogFilters.freeOnly ||
+          catalogFilters.onSaleOnly ||
+          catalogFilters.colour !== null
+        ) {
+          return false;
+        }
+        if (
+          catalogFilters.season &&
+          !matchesStoreSearchQuery(catalogFilters.season, [
+            badge.name,
+            badge.description,
+            badge.eventName,
+          ])
+        ) {
+          return false;
+        }
+        if (
+          catalogFilters.event &&
+          !matchesStoreSearchQuery(catalogFilters.event.replace(/_/g, ' '), [
+            badge.name,
+            badge.description,
+            badge.eventName,
+          ])
+        ) {
           return false;
         }
         if (catalogFilters.availableOnly && ownedBadgeIds.has(badge.id)) {
@@ -803,12 +853,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
 
   const visibleResultCount =
     filteredCosmetics.length + visibleBundles.length + visibleBadges.length;
-  const hasActiveSearchOrFilters =
-    catalogFilters.query.trim().length > 0 ||
-    catalogFilters.animatedOnly ||
-    catalogFilters.freeOnly ||
-    catalogFilters.onSaleOnly ||
-    catalogFilters.availableOnly;
+  const hasActiveSearchOrFilters = hasAnyActiveStoreFilter(catalogFilters);
 
   // Clean 404 for blocked routes on store.mapleclient.net (e.g., /staff, /admin)
   if (route.storeBlocked === 'not_found') {
@@ -1591,12 +1636,9 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
               <h1 className="font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl dark:text-white">
                 {effectiveCategory === 'all'
                   ? 'Store'
-                  : categoryTabs.find((t) => t.id === effectiveCategory)?.label ??
-                    (effectiveCategory === 'bundles'
-                      ? 'Bundles'
-                      : effectiveCategory === 'badges'
-                        ? 'Badges'
-                        : COSMETIC_CATEGORY_LABELS[effectiveCategory] ?? 'Store')}
+                  : STORE_CATEGORY_BAR_LABELS[effectiveCategory] ??
+                    categoryTabs.find((t) => t.id === effectiveCategory)?.label ??
+                    'Store'}
               </h1>
               <p className="mt-1 max-w-md text-xs text-slate-600 sm:text-sm dark:text-[#A5A09B]">
                 Capes, cosmetics, and bundles for your Maple Client character.

@@ -11,14 +11,28 @@ export const DEFAULT_MAIN_SITE_HOSTS = ['mapleclient.net', 'www.mapleclient.net'
 
 export type MapleSurface = 'main' | 'store' | 'panel' | 'support';
 
-export type StoreCategorySlug = 'all' | CosmeticCategory | 'bundles' | 'badges';
+export type StoreCategorySlug =
+  | 'all'
+  | CosmeticCategory
+  | 'auras'
+  | 'bandanas'
+  | 'swords'
+  | 'shields'
+  | 'emotes'
+  | 'bundles'
+  | 'badges';
 
 const VALID_STORE_CATEGORIES = new Set<string>([
   'all',
   'cloaks',
   'wings',
+  'auras',
+  'bandanas',
   'hats',
   'back_items',
+  'swords',
+  'shields',
+  'emotes',
   'nametags',
   'pets',
   'other',
@@ -298,8 +312,12 @@ export function isAllowedMapleHostname(
 export function normalizeStoreCategorySlug(raw: string | null | undefined): StoreCategorySlug {
   if (!raw) return 'all';
   const normalized = raw.trim().toLowerCase().replace(/-/g, '_');
-  if (normalized === 'capes') return 'cloaks';
-  if (normalized === 'back' || normalized === 'backitems') return 'back_items';
+  if (normalized === 'capes' || normalized === 'cloak') return 'cloaks';
+  if (normalized === 'headwear') return 'hats';
+  if (normalized === 'back' || normalized === 'backitems' || normalized === 'bodywear') {
+    return 'back_items';
+  }
+  if (normalized === 'weapon' || normalized === 'weapons') return 'swords';
   return VALID_STORE_CATEGORIES.has(normalized) ? (normalized as StoreCategorySlug) : 'all';
 }
 
