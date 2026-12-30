@@ -10,6 +10,7 @@ import {
   Gift,
   Loader2,
   RefreshCw,
+  Search,
   Share2,
   ShoppingBag,
   Tag,
@@ -27,6 +28,7 @@ import {EquippedBadgeEmblem} from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {AnimatedCapeCardPreview} from '../components/store/AnimatedCapeCardPreview';
 import {CosmeticHoverSkinPreview} from '../components/store/CosmeticHoverSkinPreview';
+import {CurrencySwitcherPopover} from '../components/store/CurrencySwitcherPopover';
 import {GiftCosmeticModal} from '../components/store/GiftCosmeticModal';
 import {
   DEFAULT_STORE_BAR_CATEGORIES,
@@ -34,11 +36,18 @@ import {
   StoreCategoryBar,
   type StoreCategoryBarItem,
 } from '../components/store/StoreCategoryBar';
+import {StoreFilterBar} from '../components/store/StoreFilterBar';
 import type {StoreHeaderNavItem} from '../components/store/StoreHeader';
 import {StoreProductImage} from '../components/store/StoreProductImage';
 import {ExternalLinkType} from '../config/site';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {useStoreCurrency} from '../context/StoreCurrencyContext';
+import {
+  DEFAULT_STORE_FILTERS,
+  filterAndSortStoreCosmetics,
+  matchesStoreSearchQuery,
+  type StoreCatalogFilterState,
+} from '../lib/storeCatalogFilters';
 import {
   resolveStoreCapePreviewSources,
   sanitizeCustomerCosmeticDescription,
@@ -213,6 +222,9 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
   const [inspectedCape, setInspectedCape] = useState<StoreCosmeticItem | null>(null);
   const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
   const [giftTarget, setGiftTarget] = useState<StoreCosmeticItem | null>(null);
+  const [catalogFilters, setCatalogFilters] = useState<StoreCatalogFilterState>(
+    DEFAULT_STORE_FILTERS,
+  );
 
   const toggleSavedItem = useCallback((id: string) => {
     setSavedIds((prev) => {
@@ -686,18 +698,6 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
     effectiveCategory !== 'all' &&
     (totalLiveCount === 0 || !categoryTabs.some((t) => t.id === effectiveCategory));
 
-  const filteredCosmetics =
-    effectiveCategory === 'bundles' || effectiveCategory === 'badges'
-      ? []
-      : effectiveCategory === 'all'
-        ? publishedCosmetics
-        : publishedCosmetics.filter((item) => item.category === effectiveCategory);
-
-  const visibleBundles =
-    effectiveCategory === 'all' || effectiveCategory === 'bundles' ? cosmeticBundles : [];
-  const visibleBadges =
-    effectiveCategory === 'all' || effectiveCategory === 'badges' ? purchasableBadges : [];
-
   // Key ownership strictly by canonical cosmetic ID (never display name, which can collide).
   const ownedCosmeticMap = useMemo(() => {
     const map = new Map<string, {equipped: boolean}>();
@@ -720,6 +720,95 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
       ownedCosmeticMap.get(item.id) ?? ownedCosmeticMap.get(item.slug) ?? null,
     [ownedCosmeticMap],
   );
+
+  const categoryCosmetics =
+    effectiveCategory === 'bundles' || effectiveCategory === 'badges'
+      ? []
+      : effectiveCategory === 'all'
+        ? publishedCosmetics
+        : publishedCosmetics.filter((item) => item.category === effectiveCategory);
+
+  const filteredCosmetics = useMemo(
+    () =>
+      filterAndSortStoreCosmetics(categoryCosmetics, catalogFilters, (item) => {
+        const owned = getOwnedRecord(item) !== null;
+        const dist = getDistributionState(item, owned);
+        const tebexReady = Boolean(tebexConfigured && effectiveAvailability?.[item.id]);
+        return {
+          owned,
+          isFreeOrClaimable: dist.isFreeDisplay || dist.mode === 'free_claim',
+          canPurchase: item.priceShards > 0 || tebexReady,
+          categoryLabel: COSMETIC_CATEGORY_LABELS[item.category] ?? item.category,
+        };
+      }),
+    [
+      categoryCosmetics,
+      catalogFilters,
+      effectiveAvailability,
+      getDistributionState,
+      getOwnedRecord,
+      tebexConfigured,
+    ],
+  );
+
+  const rawVisibleBundles =
+    effectiveCategory === 'all' || effectiveCategory === 'bundles' ? cosmeticBundles : [];
+  const rawVisibleBadges =
+    effectiveCategory === 'all' || effectiveCategory === 'badges' ? purchasableBadges : [];
+
+  const visibleBundles = useMemo(
+    () =>
+      rawVisibleBundles.filter((bundle) => {
+        if (!matchesStoreSearchQuery(catalogFilters.query, [bundle.name, bundle.description, 'bundle'])) {
+          return false;
+        }
+        if (catalogFilters.animatedOnly || catalogFilters.freeOnly || catalogFilters.onSaleOnly) {
+          return false;
+        }
+        if (catalogFilters.availableOnly) {
+          const allOwned =
+            bundle.cosmeticIds.length > 0 &&
+            bundle.cosmeticIds.every((cid) => ownedCosmeticMap.has(cid));
+          if (allOwned) return false;
+        }
+        return true;
+      }),
+    [rawVisibleBundles, catalogFilters, ownedCosmeticMap],
+  );
+
+  const visibleBadges = useMemo(
+    () =>
+      rawVisibleBadges.filter((badge) => {
+        if (
+          !matchesStoreSearchQuery(catalogFilters.query, [
+            badge.name,
+            badge.description,
+            badge.eventName,
+            badge.associatedPartnerName,
+            'badge',
+          ])
+        ) {
+          return false;
+        }
+        if (catalogFilters.animatedOnly || catalogFilters.freeOnly || catalogFilters.onSaleOnly) {
+          return false;
+        }
+        if (catalogFilters.availableOnly && ownedBadgeIds.has(badge.id)) {
+          return false;
+        }
+        return true;
+      }),
+    [rawVisibleBadges, catalogFilters, ownedBadgeIds],
+  );
+
+  const visibleResultCount =
+    filteredCosmetics.length + visibleBundles.length + visibleBadges.length;
+  const hasActiveSearchOrFilters =
+    catalogFilters.query.trim().length > 0 ||
+    catalogFilters.animatedOnly ||
+    catalogFilters.freeOnly ||
+    catalogFilters.onSaleOnly ||
+    catalogFilters.availableOnly;
 
   // Clean 404 for blocked routes on store.mapleclient.net (e.g., /staff, /admin)
   if (route.storeBlocked === 'not_found') {
@@ -1484,7 +1573,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
           <div className="maple-plane-drift absolute -top-24 right-[12%] h-[160%] w-[240px] bg-gradient-to-b from-[#E25303]/10 via-[#F09A5A]/5 to-transparent dark:from-[#C65A24]/10 dark:via-white/[0.02] dark:to-transparent" />
           <div className="maple-plane-drift absolute -bottom-16 left-[6%] h-[140%] w-[260px] bg-gradient-to-t from-[#E25303]/8 to-transparent [animation-delay:-4s] dark:from-white/[0.02] dark:to-transparent" />
         </div>
-        <div className="relative z-10 w-full px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+        <div className="relative z-10 w-full px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
           {!onDedicatedDomain && (
             <button
               type="button"
@@ -1496,23 +1585,82 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
             </button>
           )}
 
-          <div>
-            <h1 className="font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl dark:text-white">
-              {effectiveCategory === 'all'
-                ? 'Store'
-                : categoryTabs.find((t) => t.id === effectiveCategory)?.label ??
-                  (effectiveCategory === 'bundles'
-                    ? 'Bundles'
-                    : effectiveCategory === 'badges'
-                      ? 'Badges'
-                      : COSMETIC_CATEGORY_LABELS[effectiveCategory] ?? 'Store')}
-            </h1>
-            <p className="mt-1.5 max-w-xl text-sm text-slate-600 dark:text-[#A5A09B]">
-              Capes, cosmetics, and bundles for your Maple Client character.
-            </p>
+          {/* Top Toolbar Row matching Store layout: Heading · Search · Shards & Flag Currency Switcher */}
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
+            <div className="shrink-0">
+              <h1 className="font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl dark:text-white">
+                {effectiveCategory === 'all'
+                  ? 'Store'
+                  : categoryTabs.find((t) => t.id === effectiveCategory)?.label ??
+                    (effectiveCategory === 'bundles'
+                      ? 'Bundles'
+                      : effectiveCategory === 'badges'
+                        ? 'Badges'
+                        : COSMETIC_CATEGORY_LABELS[effectiveCategory] ?? 'Store')}
+              </h1>
+              <p className="mt-1 max-w-md text-xs text-slate-600 sm:text-sm dark:text-[#A5A09B]">
+                Capes, cosmetics, and bundles for your Maple Client character.
+              </p>
+            </div>
+
+            <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center lg:justify-end">
+              {/* Search Bar */}
+              <div className="relative w-full sm:max-w-md lg:max-w-sm xl:max-w-md">
+                <Search
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-[#8E8882]"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={catalogFilters.query}
+                  onChange={(e) =>
+                    setCatalogFilters((prev) => ({...prev, query: e.target.value}))
+                  }
+                  placeholder="Search cosmetics, capes, bundles..."
+                  aria-label="Search store cosmetics, capes, and bundles"
+                  className="h-10 w-full rounded-xl border border-slate-900/[0.12] bg-white/[0.95] pl-10 pr-16 text-xs text-slate-900 placeholder:text-slate-400 transition-colors focus:border-[#E25303]/60 focus:outline-none focus:ring-2 focus:ring-[#E25303]/20 dark:border-white/[0.12] dark:bg-[#17171B]/[0.95] dark:text-[#F5F3F1] dark:placeholder:text-[#7E7872] dark:hover:border-white/22 dark:focus:border-[#F09A5A]/60"
+                />
+                {catalogFilters.query ? (
+                  <button
+                    type="button"
+                    onClick={() => setCatalogFilters((prev) => ({...prev, query: ''}))}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-900/[0.06] hover:text-slate-700 dark:text-[#9A948E] dark:hover:bg-white/[0.08] dark:hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border border-slate-900/[0.1] bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 dark:border-white/[0.12] dark:bg-[#222228] dark:text-[#9A948E]"
+                  >
+                    Enter
+                  </span>
+                )}
+              </div>
+
+              {/* Right Utilities: Total Shards (signed-in) + Currency Flag Switcher */}
+              <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
+                {account && (
+                  <div className="flex items-center gap-2 rounded-xl border border-slate-900/[0.08] bg-white/[0.7] px-3 py-1.5 dark:border-white/[0.09] dark:bg-[#17171B]/[0.75]">
+                    <MapleShardIcon className="h-5 w-5 shrink-0" />
+                    <div className="leading-tight">
+                      <p className="text-[10px] font-medium text-slate-500 dark:text-[#9A948E]">
+                        Total Shards:
+                      </p>
+                      <p className="font-mono text-xs font-bold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
+                        {(account.shardsBalance ?? 0).toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <CurrencySwitcherPopover variant="toolbar" />
+              </div>
+            </div>
           </div>
 
-          <div className="mt-6">
+          <div className="mt-5">
             <StoreCategoryBar
               activeCategory={effectiveCategory}
               categories={storeBarCategories}
@@ -1521,6 +1669,17 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
               onOpenShards={() => navigate('shards')}
             />
           </div>
+
+          {!isCategoryEmpty && (
+            <div className="mt-3">
+              <StoreFilterBar
+                filters={catalogFilters}
+                onChange={setCatalogFilters}
+                resultCount={visibleResultCount}
+                isLoading={isLoadingCatalog}
+              />
+            </div>
+          )}
         </div>
       </div>
 
@@ -1666,6 +1825,32 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
             </button>
           </div>
         )}
+
+        {/* No Matches for Active Search / Filters */}
+        {!isLoadingCatalog &&
+          !isCategoryEmpty &&
+          totalLiveCount > 0 &&
+          visibleResultCount === 0 &&
+          hasActiveSearchOrFilters && (
+            <div className="flex flex-col items-center justify-center py-20 text-center">
+              <div className="maple-dash-surface flex h-12 w-12 items-center justify-center rounded-2xl border border-white/80 bg-white/[0.97] text-slate-400 ring-1 ring-slate-900/[0.08] dark:border-white/[0.11] dark:bg-[#141418]/[0.98] dark:ring-white/[0.04] dark:text-[#8C8680]">
+                <Search className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <h2 className="mt-4 font-display text-lg font-bold text-slate-900 dark:text-white">
+                No matching items found.
+              </h2>
+              <p className="mt-1.5 max-w-sm text-xs text-slate-500 dark:text-[#A5A09B]">
+                Try a different search term or clear your active filters.
+              </p>
+              <button
+                type="button"
+                onClick={() => setCatalogFilters(DEFAULT_STORE_FILTERS)}
+                className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602]"
+              >
+                <span>Clear filters</span>
+              </button>
+            </div>
+          )}
 
         {/* Published Cosmetics Grid */}
         {!isLoadingCatalog && filteredCosmetics.length > 0 && (

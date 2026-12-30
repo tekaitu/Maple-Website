@@ -1,5 +1,5 @@
 import * as FlagIcons from 'country-flag-icons/react/3x2';
-import {Globe} from 'lucide-react';
+import {ChevronDown} from 'lucide-react';
 import {
   type CSSProperties,
   type ComponentType,
@@ -23,28 +23,32 @@ const FLAG_COMPONENTS = FlagIcons as unknown as Record<string, FlagSvgComponent 
 const POPOVER_WIDTH = 240;
 const VIEWPORT_MARGIN = 12;
 
-function CurrencyFlag({flagCode, label}: {flagCode: string; label: string}) {
+export function CurrencyFlag({
+  flagCode,
+  label,
+  className = 'inline-block h-[14px] w-[20px] shrink-0 overflow-hidden rounded-[2px] ring-1 ring-black/10 dark:ring-white/15',
+}: {
+  flagCode: string;
+  label: string;
+  className?: string;
+}) {
   const FlagComponent = FLAG_COMPONENTS[flagCode];
   if (!FlagComponent) return null;
-  return (
-    <FlagComponent
-      aria-label={label}
-      aria-hidden="true"
-      className="inline-block h-[14px] w-[20px] shrink-0 overflow-hidden rounded-[2px] ring-1 ring-black/10 dark:ring-white/15"
-    />
-  );
+  return <FlagComponent aria-label={label} aria-hidden="true" className={className} />;
 }
 
 interface CurrencySwitcherPopoverProps {
   onOpenPopover?: () => void;
   closeSignal?: number;
+  variant?: 'header' | 'toolbar';
 }
 
 export function CurrencySwitcherPopover({
   onOpenPopover,
   closeSignal = 0,
+  variant = 'header',
 }: CurrencySwitcherPopoverProps) {
-  const {currency, setCurrency} = useStoreCurrency();
+  const {currency, currencyInfo, setCurrency} = useStoreCurrency();
   const [open, setOpen] = useState(false);
   const [portalStyle, setPortalStyle] = useState<CSSProperties | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -158,6 +162,8 @@ export function CurrencySwitcherPopover({
         )
       : null;
 
+  const isToolbar = variant === 'toolbar';
+
   return (
     <div className="relative">
       <button
@@ -171,17 +177,46 @@ export function CurrencySwitcherPopover({
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-label={`Change currency (currently ${currency})`}
-        title={`Currency: ${currency}`}
-        className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition-colors ${
-          open
-            ? 'bg-slate-900/[0.08] text-slate-950 dark:bg-white/[0.12] dark:text-white'
-            : 'text-slate-700 hover:bg-slate-900/[0.06] hover:text-slate-950 dark:text-[#C4BDB6] dark:hover:bg-white/[0.08] dark:hover:text-white'
-        }`}
+        title={`Currency: ${currencyInfo.label} (${currency})`}
+        className={
+          isToolbar
+            ? `inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl border px-3 text-xs font-semibold transition-colors ${
+                open
+                  ? 'border-[#E25303]/45 bg-white text-slate-950 dark:border-white/25 dark:bg-[#202026] dark:text-white'
+                  : 'border-slate-900/[0.12] bg-white/[0.95] text-slate-800 hover:border-slate-900/25 hover:bg-white dark:border-white/[0.12] dark:bg-[#17171B]/[0.95] dark:text-[#F0ECE7] dark:hover:border-white/22 dark:hover:bg-[#1E1E24]'
+              }`
+            : `inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition-colors ${
+                open
+                  ? 'bg-slate-900/[0.08] text-slate-950 dark:bg-white/[0.12] dark:text-white'
+                  : 'text-slate-700 hover:bg-slate-900/[0.06] hover:text-slate-950 dark:text-[#C4BDB6] dark:hover:bg-white/[0.08] dark:hover:text-white'
+              }`
+        }
       >
-        <Globe className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
-        <span className="hidden font-mono text-[11px] font-bold tracking-tight sm:inline">
-          {currency}
-        </span>
+        <CurrencyFlag
+          flagCode={currencyInfo.flagCode}
+          label={currencyInfo.label}
+          className={
+            isToolbar
+              ? 'inline-block h-[13px] w-[19px] shrink-0 overflow-hidden rounded-[2px] ring-1 ring-black/15 dark:ring-white/20'
+              : 'inline-block h-[14px] w-[20px] shrink-0 overflow-hidden rounded-[2px] ring-1 ring-black/15 dark:ring-white/20'
+          }
+        />
+        {isToolbar ? (
+          <>
+            <span>
+              Currency:{' '}
+              <span className="font-mono font-bold tabular-nums">{currency}</span>
+            </span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 opacity-70 transition-transform ${open ? 'rotate-180' : ''}`}
+              aria-hidden="true"
+            />
+          </>
+        ) : (
+          <span className="hidden font-mono text-[11px] font-bold tracking-tight tabular-nums sm:inline">
+            {currency}
+          </span>
+        )}
       </button>
 
       {menu}
