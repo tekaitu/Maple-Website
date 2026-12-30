@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import type {ServerConfig} from '../config/env.ts';
-import type {MapleDatabase, SqlParam} from '../db/client.ts';
+import type {MapleDatabase, SqlExecutor, SqlParam} from '../db/client.ts';
 import {
+  canActOnRole,
+  canGrantRole,
   cleanupUserReferencesBeforeDelete,
   ensureMinecraftEntitlementRow,
   getAccountViewByUserId,
@@ -708,6 +710,69 @@ export async function getPlayerDetailForStaff(
   };
 }
 
+async function writeAccountAuditLog(
+  exec: SqlExecutor,
+  entry: {
+    actorUserId: string;
+    actorHandle?: string | null;
+    targetUserId: string;
+    targetHandle: string;
+    actionType: string;
+    reason: string;
+    nowIso: string;
+  },
+): Promise<void> {
+  let actorHandle = entry.actorHandle ?? null;
+  if (!actorHandle) {
+    const actor = await exec.queryOne<{handle: string}>(
+      `SELECT handle FROM maple_users WHERE id = $1`,
+      [entry.actorUserId],
+    );
+    actorHandle = actor?.handle ?? entry.actorUserId;
+  }
+  await exec.execute(
+    `INSERT INTO admin_audit_logs (
+       id, actor_user_id, actor_handle, target_user_id, target_handle,
+       action_type, previous_balance, amount_removed, new_balance, reason, created_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, 0, 0, 0, $7, $8)`,
+    [
+      `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+      entry.actorUserId,
+      actorHandle,
+      entry.targetUserId,
+      entry.targetHandle,
+      entry.actionType,
+      entry.reason.slice(0, 500),
+      entry.nowIso,
+    ],
+  );
+}
+
+const HIGHER_ROLE_ERROR = 'You can only do this for accounts below your own staff role.';
+const OWN_BENEFIT_ERROR = 'Ask an admin to change Shards, Maple+ or beta access on your own account.';
+
+/** Non-admin staff may not give value to themselves, or to accounts at or above their own role. */
+async function checkMayChangeMinecraftValue(
+  exec: SqlExecutor,
+  actor: {userId: string; role: MapleUserRole},
+  minecraftUuid: string | null,
+): Promise<{ok: true} | {ok: false; status: number; error: string}> {
+  if (actor.role === 'admin' || !minecraftUuid) return {ok: true};
+  const owner = await exec.queryOne<{id: string; role: string}>(
+    `SELECT u.id, u.role
+     FROM linked_minecraft_identities m
+     INNER JOIN maple_users u ON u.id = m.user_id
+     WHERE m.minecraft_uuid = $1`,
+    [minecraftUuid],
+  );
+  if (!owner) return {ok: true};
+  if (owner.id === actor.userId) return {ok: false, status: 403, error: OWN_BENEFIT_ERROR};
+  if (!canActOnRole(actor.role, normalizeRole(owner.role))) {
+    return {ok: false, status: 403, error: HIGHER_ROLE_ERROR};
+  }
+  return {ok: true};
+}
+
 export async function updatePlayerByStaff(
   db: MapleDatabase,
   params: {
@@ -738,6 +803,11 @@ export async function updatePlayerByStaff(
   );
   if (!target) {
     return {ok: false, status: 404, error: 'Player not found.'};
+  }
+
+  const isSelf = target.id === params.actorUserId;
+  if (!isSelf && !canActOnRole(params.actorRole, normalizeRole(target.role))) {
+    return {ok: false, status: 403, error: HIGHER_ROLE_ERROR};
   }
 
   if (params.role !== undefined) {
@@ -792,6 +862,17 @@ export async function updatePlayerByStaff(
         'A verified Minecraft UUID is required before modifying Shards, Maple+, or Beta Access.',
     };
   }
+  if (touchesMcEntitlements) {
+    if (isSelf && params.actorRole !== 'admin') {
+      return {ok: false, status: 403, error: OWN_BENEFIT_ERROR};
+    }
+    const allowed = await checkMayChangeMinecraftValue(
+      db,
+      {userId: params.actorUserId, role: params.actorRole},
+      targetMcUuid,
+    );
+    if (!allowed.ok) return allowed;
+  }
 
   const nextRole = params.role ?? normalizeRole(target.role);
   const nextStatus = params.accountStatus ?? normalizeAccountStatus(target.account_status);
@@ -810,6 +891,29 @@ export async function updatePlayerByStaff(
        WHERE id = $5`,
       [nextRole, nextStatus, nextNote, nowIso, target.id],
     );
+
+    const previousRole = normalizeRole(target.role);
+    if (nextRole !== previousRole) {
+      await writeAccountAuditLog(tx, {
+        actorUserId: params.actorUserId,
+        targetUserId: target.id,
+        targetHandle: target.handle,
+        actionType: 'account_role_changed',
+        reason: `Role changed from ${previousRole} to ${nextRole}`,
+        nowIso,
+      });
+    }
+    const previousStatus = normalizeAccountStatus(target.account_status);
+    if (nextStatus !== previousStatus) {
+      await writeAccountAuditLog(tx, {
+        actorUserId: params.actorUserId,
+        targetUserId: target.id,
+        targetHandle: target.handle,
+        actionType: 'account_status_changed',
+        reason: `Account status changed from ${previousStatus} to ${nextStatus}`,
+        nowIso,
+      });
+    }
 
     if (nextStatus !== 'active') {
       await tx.execute(
@@ -1007,11 +1111,16 @@ export async function updatePlayerByStaff(
 export async function revokePlayerSessionsByStaff(
   db: MapleDatabase,
   targetUserId: string,
+  actor: {userId: string; handle: string; role: MapleUserRole},
 ): Promise<{ok: true} | {ok: false; status: number; error: string}> {
-  const exists = await db.queryOne<{id: string}>(`SELECT id FROM maple_users WHERE id = $1`, [
-    targetUserId,
-  ]);
-  if (!exists) return {ok: false, status: 404, error: 'Player not found.'};
+  const target = await db.queryOne<{id: string; handle: string; role: string}>(
+    `SELECT id, handle, role FROM maple_users WHERE id = $1`,
+    [targetUserId],
+  );
+  if (!target) return {ok: false, status: 404, error: 'Player not found.'};
+  if (target.id !== actor.userId && !canActOnRole(actor.role, normalizeRole(target.role))) {
+    return {ok: false, status: 403, error: HIGHER_ROLE_ERROR};
+  }
 
   const nowIso = new Date().toISOString();
   await db.execute(
@@ -1024,6 +1133,15 @@ export async function revokePlayerSessionsByStaff(
      WHERE user_id = $2 AND revoked_at IS NULL`,
     [nowIso, targetUserId],
   );
+  await writeAccountAuditLog(db, {
+    actorUserId: actor.userId,
+    actorHandle: actor.handle,
+    targetUserId: target.id,
+    targetHandle: target.handle,
+    actionType: 'sessions_revoked',
+    reason: 'All website and launcher sessions revoked',
+    nowIso,
+  });
   return {ok: true};
 }
 
@@ -1079,12 +1197,19 @@ export async function clearPlayerShardsByStaff(
     const target = await tx.queryOne<{
       id: string;
       handle: string;
+      role: string;
     }>(
-      `SELECT id, handle FROM maple_users WHERE id = $1${lockClause}`,
+      `SELECT id, handle, role FROM maple_users WHERE id = $1${lockClause}`,
       [params.targetUserId],
     );
     if (!target) {
       return {ok: false as const, status: 404, error: 'Player not found.'};
+    }
+    if (
+      target.id !== params.actorUserId &&
+      !canActOnRole(params.actorRole, normalizeRole(target.role))
+    ) {
+      return {ok: false as const, status: 403, error: HIGHER_ROLE_ERROR};
     }
 
     const linkedMc = await tx.queryOne<{
@@ -1463,6 +1588,7 @@ export async function createPaymentRecordByStaff(
   db: MapleDatabase,
   params: {
     actorUserId: string;
+    actorRole: MapleUserRole;
     playerIdentifier: string;
     bundleId: string;
     bundleName: string;
@@ -1564,6 +1690,20 @@ export async function createPaymentRecordByStaff(
   if (!Number.isFinite(shardsAmount) || shardsAmount === 0) {
     return {ok: false, status: 400, error: "Maple Shards amount must be a non-zero integer."};
   }
+  const maxShards = params.actorRole === 'admin' ? 10_000_000 : 1_000_000;
+  if (Math.abs(shardsAmount) > maxShards) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Maple Shards amount cannot exceed ${maxShards.toLocaleString('en-US')} per record.`,
+    };
+  }
+  const allowed = await checkMayChangeMinecraftValue(
+    db,
+    {userId: params.actorUserId, role: params.actorRole},
+    targetMcUuid,
+  );
+  if (!allowed.ok) return allowed;
 
   const nowIso = new Date().toISOString();
   const id = `pay_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
@@ -1689,6 +1829,7 @@ export async function updatePaymentStatusByStaff(
   db: MapleDatabase,
   params: {
     actorUserId: string;
+    actorRole: MapleUserRole;
     paymentId: string;
     status: PaymentStatus;
     notes?: string;
@@ -1722,13 +1863,19 @@ export async function updatePaymentStatusByStaff(
     }
   }
 
+  const allowed = await checkMayChangeMinecraftValue(
+    db,
+    {userId: params.actorUserId, role: params.actorRole},
+    targetMcUuid,
+  );
+  if (!allowed.ok) return allowed;
+
   const nowIso = new Date().toISOString();
-  const wasCredited = toBool(existing.shards_credited);
   const shardsAmount = Number(existing.shards_amount ?? 0);
   const nextCredited = params.status === 'completed';
   const lockClause = db.dialect === 'postgres' ? ' FOR UPDATE' : '';
 
-  if (shardsAmount > 0 && !wasCredited && nextCredited && !targetMcUuid) {
+  if (shardsAmount > 0 && !toBool(existing.shards_credited) && nextCredited && !targetMcUuid) {
     return {
       ok: false,
       status: 400,
@@ -1737,6 +1884,12 @@ export async function updatePaymentStatusByStaff(
   }
 
   await db.transaction(async (tx) => {
+    // Read again under a lock: two requests at once must not both credit this payment.
+    const locked = await tx.queryOne<{shards_credited: number | boolean}>(
+      `SELECT shards_credited FROM payment_records WHERE id = $1${lockClause}`,
+      [existing.id],
+    );
+    const wasCredited = toBool(locked?.shards_credited ?? existing.shards_credited);
     let updatedCreditFlag = wasCredited ? 1 : 0;
 
     if (targetMcUuid && shardsAmount > 0) {
@@ -2608,6 +2761,28 @@ export async function grantPanelAccessByEmail(
   if (config.staff.emails.includes(emailLower) && params.role !== 'admin') {
     return {ok: false, status: 400, error: 'This root admin email is managed via server configuration.'};
   }
+  if (!canGrantRole(params.actorRole, params.role)) {
+    return {ok: false, status: 403, error: 'You cannot give a role above your own.'};
+  }
+
+  const targetUser = await db.queryOne<{id: string; handle: string; role: string}>(
+    `SELECT id, handle, role FROM maple_users WHERE primary_email_lower = $1`,
+    [emailLower],
+  );
+  const existingGrant = await db.queryOne<{role: string}>(
+    `SELECT role FROM panel_access_emails WHERE email_lower = $1`,
+    [emailLower],
+  );
+  if (params.actorRole !== 'admin') {
+    if (targetUser && targetUser.id === params.actorUserId) {
+      return {ok: false, status: 403, error: 'You cannot change your own Panel access.'};
+    }
+    for (const current of [targetUser?.role, existingGrant?.role]) {
+      if (current && !canActOnRole(params.actorRole, normalizeRole(current))) {
+        return {ok: false, status: 403, error: HIGHER_ROLE_ERROR};
+      }
+    }
+  }
 
   const nowIso = new Date().toISOString();
   await db.transaction(async (tx) => {
@@ -2623,11 +2798,24 @@ export async function grantPanelAccessByEmail(
     );
 
     await tx.execute(
+      // In production an unverified address gets the role once it is verified (verifyEmailToken).
       `UPDATE maple_users
        SET role = $1, updated_at = $2
-       WHERE primary_email_lower = $3`,
+       WHERE primary_email_lower = $3${
+         config.isProduction ? ` AND (email_verified = 1 OR role <> 'player')` : ''
+       }`,
       [params.role, nowIso, emailLower],
     );
+
+    await writeAccountAuditLog(tx, {
+      actorUserId: params.actorUserId,
+      actorHandle: params.actorHandle,
+      targetUserId: targetUser?.id ?? emailLower,
+      targetHandle: targetUser?.handle ?? emailLower,
+      actionType: 'panel_access_granted',
+      reason: `Panel access ${params.role} granted to ${emailLower}`,
+      nowIso,
+    });
   });
 
   const entries = await listPanelAccessEmails(db);
@@ -2654,8 +2842,8 @@ export async function revokePanelAccessByEmail(
     return {ok: false, status: 400, error: 'Root server administrator emails cannot be revoked here.'};
   }
 
-  const targetUser = await db.queryOne<{id: string; role: string}>(
-    `SELECT id, role FROM maple_users WHERE primary_email_lower = $1`,
+  const targetUser = await db.queryOne<{id: string; handle: string; role: string}>(
+    `SELECT id, handle, role FROM maple_users WHERE primary_email_lower = $1`,
     [emailLower],
   );
   if (targetUser && targetUser.id === params.actorUserId) {
@@ -2672,6 +2860,11 @@ export async function revokePanelAccessByEmail(
   if (existingGrant && normalizeRole(existingGrant.role) === 'admin' && params.actorRole !== 'admin') {
     return {ok: false, status: 403, error: 'Only admins can revoke admin Panel access.'};
   }
+  for (const current of [targetUser?.role, existingGrant?.role]) {
+    if (current && !canActOnRole(params.actorRole, normalizeRole(current))) {
+      return {ok: false, status: 403, error: HIGHER_ROLE_ERROR};
+    }
+  }
 
   const nowIso = new Date().toISOString();
   await db.transaction(async (tx) => {
@@ -2682,6 +2875,14 @@ export async function revokePanelAccessByEmail(
         [nowIso, targetUser.id],
       );
     }
+    await writeAccountAuditLog(tx, {
+      actorUserId: params.actorUserId,
+      targetUserId: targetUser?.id ?? emailLower,
+      targetHandle: targetUser?.handle ?? emailLower,
+      actionType: 'panel_access_revoked',
+      reason: `Panel access revoked for ${emailLower}`,
+      nowIso,
+    });
   });
 
   const entries = await listPanelAccessEmails(db);

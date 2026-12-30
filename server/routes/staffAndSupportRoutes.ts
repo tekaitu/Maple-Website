@@ -536,7 +536,11 @@ export function registerStaffAndSupportRoutes(
     requireStaff,
     async (req: AuthedRequest, res: Response) => {
       try {
-        const result = await revokePlayerSessionsByStaff(db, paramStr(req.params.userId));
+        const result = await revokePlayerSessionsByStaff(db, paramStr(req.params.userId), {
+          userId: req.mapleSession!.userId,
+          handle: req.mapleSession!.account.handle,
+          role: req.mapleSession!.account.role,
+        });
         if (!result.ok) {
           res.status(result.status).json({error: result.error});
           return;
@@ -769,6 +773,7 @@ export function registerStaffAndSupportRoutes(
 
         const result = await createPaymentRecordByStaff(db, {
           actorUserId: req.mapleSession!.userId,
+          actorRole: req.mapleSession!.account.role,
           playerIdentifier: typeof body.playerIdentifier === 'string' ? body.playerIdentifier : '',
           bundleId: typeof body.bundleId === 'string' ? body.bundleId : 'custom-bundle',
           bundleName: typeof body.bundleName === 'string' ? body.bundleName : "Maple Shards Bundle",
@@ -815,6 +820,7 @@ export function registerStaffAndSupportRoutes(
         }
         const result = await updatePaymentStatusByStaff(db, {
           actorUserId: req.mapleSession!.userId,
+          actorRole: req.mapleSession!.account.role,
           paymentId: paramStr(req.params.paymentId),
           status: body.status as PaymentStatus,
           notes: typeof body.notes === 'string' ? body.notes : undefined,
@@ -1354,7 +1360,11 @@ export function registerStaffAndSupportRoutes(
 
         const result = await createPunishment(
           db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          {
+            userId: req.mapleSession!.userId,
+            handle: req.mapleSession!.account.handle,
+            role: req.mapleSession!.account.role,
+          },
           {
             targetIdentifier:
               typeof body.targetIdentifier === 'string' ? body.targetIdentifier : undefined,

@@ -1261,6 +1261,22 @@ async function applyMaplePlusGrantOnce(
   return {applied: true, periodEndIso: nextExpiryIso};
 }
 
+/** A delivery still marked "processing" after this long belongs to a request that died. */
+const STALE_WEBHOOK_CLAIM_MS = 5 * 60_000;
+
+// Anyone can call the webhook address with a wrong signature, so only a few refusals per
+// minute are written to the audit log. Every refusal is still answered with 403.
+const MAX_REJECTED_SIGNATURE_LOGS_PER_MINUTE = 5;
+let rejectedSignatureWindow = {startedAtMs: 0, count: 0};
+
+function shouldLogRejectedSignature(nowMs = Date.now()): boolean {
+  if (nowMs - rejectedSignatureWindow.startedAtMs >= 60_000) {
+    rejectedSignatureWindow = {startedAtMs: nowMs, count: 0};
+  }
+  rejectedSignatureWindow.count += 1;
+  return rejectedSignatureWindow.count <= MAX_REJECTED_SIGNATURE_LOGS_PER_MINUTE;
+}
+
 export async function processTebexWebhook(
   db: MapleDatabase,
   config: ServerConfig,
@@ -1292,15 +1308,17 @@ export async function processTebexWebhook(
     const rawStr = Buffer.isBuffer(params.rawBody)
       ? params.rawBody.toString('utf8')
       : params.rawBody;
-    await appendFinancialAuditLog(db, {
-      eventType: 'webhook_rejected_invalid_signature',
-      source: 'tebex_webhook',
-      actorType: 'tebex_webhook',
-      details: {
-        bodyPreviewLength: rawStr.length,
-        hasSignatureHeader: Boolean(params.signatureHeader),
-      },
-    }).catch(() => null);
+    if (shouldLogRejectedSignature()) {
+      await appendFinancialAuditLog(db, {
+        eventType: 'webhook_rejected_invalid_signature',
+        source: 'tebex_webhook',
+        actorType: 'tebex_webhook',
+        details: {
+          bodyPreviewLength: rawStr.length,
+          hasSignatureHeader: Boolean(params.signatureHeader),
+        },
+      }).catch(() => null);
+    }
     return {status: 403, body: {error: 'Invalid Tebex webhook signature.'}};
   }
 
@@ -1335,8 +1353,9 @@ export async function processTebexWebhook(
       webhook_id: string;
       processing_status: string;
       user_id: string | null;
+      received_at: string;
     }>(
-      `SELECT webhook_id, processing_status, user_id FROM tebex_webhook_events WHERE webhook_id = $1`,
+      `SELECT webhook_id, processing_status, user_id, received_at FROM tebex_webhook_events WHERE webhook_id = $1`,
       [webhookId],
     );
 
@@ -1349,13 +1368,21 @@ export async function processTebexWebhook(
         return {state: 'already_done' as const, existingStatus: existing.processing_status};
       }
       if (existing.processing_status === 'processing') {
-        return {state: 'in_flight' as const};
+        const claimAgeMs = Date.now() - Date.parse(existing.received_at);
+        if (!(claimAgeMs > STALE_WEBHOOK_CLAIM_MS)) {
+          return {state: 'in_flight' as const};
+        }
       }
-      await tx.execute(
-        `UPDATE tebex_webhook_events SET processing_status = 'processing', error_message = NULL WHERE webhook_id = $1`,
-        [webhookId],
+      // received_at doubles as the time of the claim, so only one retry can take it over.
+      const claimed = await tx.execute(
+        `UPDATE tebex_webhook_events
+         SET processing_status = 'processing', error_message = NULL, received_at = $1
+         WHERE webhook_id = $2 AND processing_status = $3 AND received_at = $4`,
+        [nowIso, webhookId, existing.processing_status, existing.received_at],
       );
-      return {state: 'claimed' as const};
+      return claimed.rowCount === 1
+        ? {state: 'claimed' as const}
+        : {state: 'in_flight' as const};
     }
 
     await tx.execute(
@@ -2012,7 +2039,8 @@ export async function processTebexWebhook(
           `SELECT id, user_id, minecraft_uuid, initiated_by_user_id, bundle_id, shards_amount, amount_cents, currency,
                   status, shards_credited, delivery_status, tebex_recurring_reference
            FROM payment_records
-           WHERE provider = 'tebex' AND provider_tx_id = $1`,
+           WHERE provider = 'tebex' AND provider_tx_id = $1
+           ORDER BY id${lockClause}`,
           [txId],
         );
 
@@ -2078,7 +2106,20 @@ export async function processTebexWebhook(
                 [targetMcUuid],
               );
               if (mcRow) {
-                const restoredBalance = Number(mcRow.shards_balance ?? 0) + pay.shards_amount;
+                // The balance may have been lower than the purchase when the Shards were taken
+                // back, so return what was really taken and not the whole purchase.
+                const reversal = await tx.queryOne<{delta_shards: number}>(
+                  `SELECT delta_shards FROM minecraft_shards_ledger
+                   WHERE payment_record_id = $1
+                     AND entry_type IN ('dispute_hold', 'dispute_lost_reversal', 'refund_reversal')
+                   ORDER BY created_at DESC
+                   LIMIT 1`,
+                  [pay.id],
+                );
+                const restoredShards = reversal
+                  ? Math.min(pay.shards_amount, Math.max(0, -Number(reversal.delta_shards)))
+                  : pay.shards_amount;
+                const restoredBalance = Number(mcRow.shards_balance ?? 0) + restoredShards;
                 await tx.execute(
                   `UPDATE minecraft_entitlements SET shards_balance = $1, updated_at = $2 WHERE minecraft_uuid = $3`,
                   [restoredBalance, nowIso, targetMcUuid],
@@ -2097,7 +2138,7 @@ export async function processTebexWebhook(
                     targetMcUuid,
                     affectedUserId,
                     pay.id,
-                    pay.shards_amount,
+                    restoredShards,
                     restoredBalance,
                     txId,
                     `Tebex dispute won: restored ${pay.bundle_id}`,

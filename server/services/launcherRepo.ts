@@ -868,7 +868,9 @@ export async function revokeLauncherSession(
         [accessHash],
       );
       if (row) {
-        if (params.revokeAllForUuid) {
+        // The game's token is read-only and may be seen by other mods, so it can end only itself.
+        const isModToken = row.token_scope === 'mod' || trimmedAccess.startsWith('mpl_md_');
+        if (params.revokeAllForUuid && !isModToken) {
           const res = await db.execute(
             `UPDATE launcher_sessions
              SET revoked_at = $1, revoke_reason = 'user_revoked_all'
@@ -876,7 +878,7 @@ export async function revokeLauncherSession(
             [nowIso, row.minecraft_uuid],
           );
           revokedCount += res.rowCount;
-        } else if (row.token_scope === 'mod' || trimmedAccess.startsWith('mpl_md_')) {
+        } else if (isModToken) {
           const res = await db.execute(
             `UPDATE launcher_sessions
              SET revoked_at = $1, revoke_reason = 'user_revoked'

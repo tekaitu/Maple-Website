@@ -294,6 +294,14 @@ export function registerSupportPlatformRoutes(
           res.status(400).json({error: 'originalName and contentBase64 are required.'});
           return;
         }
+        // Files on a help article are public, so only people who edit articles may add them.
+        if (typeof body.articleId === 'string') {
+          const staff = await resolveSupportStaffContext(db, req.mapleSession!.account);
+          if (!hasSupportPermission(staff, 'kb.manage')) {
+            res.status(403).json({error: 'Only help article editors can attach files to articles.'});
+            return;
+          }
+        }
         const saved = await saveValidatedAttachment(db, {
           uploaderUserId: req.mapleSession!.userId,
           originalName: body.originalName,
@@ -1483,7 +1491,7 @@ export function registerSupportPlatformRoutes(
           res.status(400).json({error: 'Role slug and name are required.'});
           return;
         }
-        const savedSlug = await saveRolePermissions(db, req.supportStaff!, {
+        const saved = await saveRolePermissions(db, req.supportStaff!, {
           slug: body.slug,
           name: body.name,
           description: typeof body.description === 'string' ? body.description : '',
@@ -1491,8 +1499,12 @@ export function registerSupportPlatformRoutes(
             ? (body.permissions as SupportPermission[])
             : [],
         });
+        if (!saved.ok) {
+          res.status(saved.status).json({error: saved.error});
+          return;
+        }
         const data = await getAdminBootstrapData(db, emailConfigStatus);
-        res.json({roles: data.roles, savedSlug});
+        res.json({roles: data.roles, savedSlug: saved.slug});
       } catch (error) {
         console.error('Admin role save error:', error);
         res.status(500).json({error: 'Unable to save role.'});

@@ -348,6 +348,34 @@ export async function getAdminBootstrapData(
   };
 }
 
+const SUPPORT_RANK_ERROR = 'You cannot give or change support permissions that you do not have yourself.';
+
+async function loadSupportRolePermissions(
+  db: MapleDatabase,
+  slug: string,
+): Promise<SupportPermission[]> {
+  const row = await db.queryOne<{permissions_json: string}>(
+    `SELECT permissions_json FROM support_roles WHERE slug = $1`,
+    [slug],
+  );
+  if (!row) return [];
+  try {
+    const parsed: unknown = JSON.parse(row.permissions_json);
+    return Array.isArray(parsed)
+      ? ALL_SUPPORT_PERMISSIONS.filter((permission) => parsed.includes(permission))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function holdsAllPermissions(
+  actor: ResolvedSupportStaffContext,
+  permissions: SupportPermission[],
+): boolean {
+  return permissions.every((permission) => actor.permissions.has(permission));
+}
+
 export async function upsertStaffAssignment(
   db: MapleDatabase,
   actor: ResolvedSupportStaffContext,
@@ -362,8 +390,8 @@ export async function upsertStaffAssignment(
   },
 ) {
   const cleaned = input.userIdentifier.trim().replace(/^@+/, '').toLowerCase();
-  const user = await db.queryOne<{id: string; handle: string}>(
-    `SELECT id, handle FROM maple_users WHERE id = $1 OR handle_lower = $2 OR primary_email_lower = $2`,
+  const user = await db.queryOne<{id: string; handle: string; role: string}>(
+    `SELECT id, handle, role FROM maple_users WHERE id = $1 OR handle_lower = $2 OR primary_email_lower = $2`,
     [input.userIdentifier.trim(), cleaned],
   );
   if (!user) return {ok: false as const, status: 404, error: 'Maple user not found.'};
@@ -373,6 +401,21 @@ export async function upsertStaffAssignment(
     [input.roleSlug],
   );
   if (!roleExists) return {ok: false as const, status: 400, error: 'Invalid support role.'};
+
+  const currentAssignment = await db.queryOne<{role_slug: string}>(
+    `SELECT role_slug FROM support_staff_members WHERE user_id = $1`,
+    [user.id],
+  );
+  const affectedPermissions = [
+    ...(await loadSupportRolePermissions(db, input.roleSlug)),
+    ...(currentAssignment
+      ? await loadSupportRolePermissions(db, currentAssignment.role_slug)
+      : []),
+    ...(user.role === 'admin' ? ALL_SUPPORT_PERMISSIONS : []),
+  ];
+  if (!holdsAllPermissions(actor, affectedPermissions)) {
+    return {ok: false as const, status: 403, error: SUPPORT_RANK_ERROR};
+  }
 
   const normalizedDisplayName =
     input.displayName !== undefined
@@ -452,6 +495,9 @@ export async function removeStaffAssignment(
   if (!target) {
     return {ok: false as const, status: 404, error: 'Staff assignment not found (system account admins remain authorized via Maple role).'};
   }
+  if (!holdsAllPermissions(actor, await loadSupportRolePermissions(db, target.role_slug))) {
+    return {ok: false as const, status: 403, error: SUPPORT_RANK_ERROR};
+  }
   if (target.role_slug === 'owner') {
     const owners = await db.queryAll<{user_id: string}>(
       `SELECT user_id FROM support_staff_members WHERE role_slug = 'owner' AND is_active = 1`,
@@ -476,6 +522,14 @@ export async function saveRolePermissions(
 ) {
   const safePerms = input.permissions.filter((p) => ALL_SUPPORT_PERMISSIONS.includes(p));
   const finalSlug = slugify(input.slug || input.name) || 'custom_role';
+  if (
+    !holdsAllPermissions(actor, [
+      ...safePerms,
+      ...(await loadSupportRolePermissions(db, finalSlug)),
+    ])
+  ) {
+    return {ok: false as const, status: 403, error: SUPPORT_RANK_ERROR};
+  }
   const nowIso = new Date().toISOString();
   const existing = await db.queryOne<{slug: string}>(
     `SELECT slug FROM support_roles WHERE slug = $1`,
@@ -496,7 +550,7 @@ export async function saveRolePermissions(
   await logAdminAction(db, actor, 'support_role_saved', 'support_role', finalSlug, {
     permissionsCount: safePerms.length,
   });
-  return finalSlug;
+  return {ok: true as const, slug: finalSlug};
 }
 
 export async function deleteSupportRole(

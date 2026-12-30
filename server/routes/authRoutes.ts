@@ -250,6 +250,7 @@ export function registerAuthAndAccountRoutes(
           email: typeof body.email === 'string' ? body.email : '',
           password: typeof body.password === 'string' ? body.password : '',
           staffEmails: config.staff.emails,
+          requireVerifiedStaffEmail: config.isProduction,
         });
 
         if (!result.ok) {
@@ -298,6 +299,7 @@ export function registerAuthAndAccountRoutes(
           email: typeof body.email === 'string' ? body.email : '',
           password: typeof body.password === 'string' ? body.password : '',
           staffEmails: config.staff.emails,
+          requireVerifiedStaffEmail: config.isProduction,
           allowBlockedForSupport: isSupportRequest(req, config),
         });
         if (!result.ok) {
@@ -403,7 +405,9 @@ export function registerAuthAndAccountRoutes(
       try {
         const body = (req.body ?? {}) as {token?: unknown};
         const token = typeof body.token === 'string' ? body.token : '';
-        const result = await verifyEmailToken(db, token);
+        const result = await verifyEmailToken(db, token, {
+          staffEmails: config.staff.emails,
+        });
         if (!result.ok) {
           res.status(result.status).json({error: result.error});
           return;
@@ -567,6 +571,7 @@ export function registerAuthAndAccountRoutes(
           newPassword: typeof body.newPassword === 'string' ? body.newPassword : '',
           emailForOAuthOnlyAccount: typeof body.email === 'string' ? body.email : undefined,
           currentSessionId: req.mapleSession!.sessionId,
+          requireVerifiedStaffEmail: config.isProduction,
         });
         if (!result.ok) {
           res.status(result.status).json({error: result.error});
@@ -704,6 +709,7 @@ export function registerAuthAndAccountRoutes(
           email: typeof body.email === 'string' ? body.email : '',
           password: typeof body.password === 'string' ? body.password : '',
           staffEmails: config.staff.emails,
+          requireVerifiedStaffEmail: config.isProduction,
         });
         if (!result.ok) {
           res.status(result.status).json({error: result.error});

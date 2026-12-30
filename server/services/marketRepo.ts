@@ -306,6 +306,16 @@ async function applyShardsBalanceChange(
  * Clears equipped = 0 on transfer so the recipient chooses when to equip it, and handles
  * an existing revoked row for the same (targetUuid, cosmeticId) without hitting UNIQUE violations.
  */
+/** The item left its owner (refund, revoke, other trade) between the check and the transfer. */
+class ItemMovedError extends Error {}
+
+const ITEM_MOVED_RESULT: MarketErrorResult = {
+  ok: false,
+  status: 409,
+  code: 'ITEM_NO_LONGER_OWNED',
+  error: 'This cosmetic is no longer available.',
+};
+
 async function transferCosmeticOwnership(
   tx: SqlExecutor,
   sourceRow: OwnedCosmeticRow,
@@ -319,10 +329,11 @@ async function transferCosmeticOwnership(
     [targetUuid, sourceRow.cosmetic_id],
   );
 
-  await tx.execute(
-    `DELETE FROM minecraft_owned_cosmetics WHERE id = $1`,
+  const removed = await tx.execute(
+    `DELETE FROM minecraft_owned_cosmetics WHERE id = $1 AND status = 'active'`,
     [sourceRow.id],
   );
+  if (removed.rowCount !== 1) throw new ItemMovedError();
 
   if (existingTarget) {
     await tx.execute(
@@ -822,7 +833,7 @@ export async function buyMarketListing(
   const cleanId = listingId.trim();
   const nowIso = new Date().toISOString();
 
-  const txResult = await db.transaction(async (tx) => {
+  const runTransaction = () => db.transaction(async (tx) => {
     const lockClause = tx.dialect === 'postgres' ? ' FOR UPDATE' : '';
     const listing = await tx.queryOne<MarketListingRow>(
       `SELECT id, seller_uuid, cosmetic_id, cosmetic_name, kind, texture_url,
@@ -949,6 +960,14 @@ export async function buyMarketListing(
       buyerShardsBalance: debitRes.balanceAfter,
     };
   });
+
+  let txResult: Awaited<ReturnType<typeof runTransaction>>;
+  try {
+    txResult = await runTransaction();
+  } catch (err) {
+    if (err instanceof ItemMovedError) return ITEM_MOVED_RESULT;
+    throw err;
+  }
 
   if (!txResult.ok) return txResult;
   const [dto] = await hydrateMarketListings(db, [txResult.row], assetBaseUrl);
@@ -1316,7 +1335,7 @@ export async function acceptTradeOffer(
   const cleanId = tradeId.trim();
   const nowIso = new Date().toISOString();
 
-  const txResult = await db.transaction(async (tx) => {
+  const runTransaction = () => db.transaction(async (tx) => {
     const lockClause = tx.dialect === 'postgres' ? ' FOR UPDATE' : '';
     const trade = await tx.queryOne<TradeOfferRow>(
       `SELECT id, sender_uuid, recipient_uuid, offered_cosmetic_ids_json,
@@ -1534,6 +1553,14 @@ export async function acceptTradeOffer(
     );
     return {ok: true as const, row: updated!};
   });
+
+  let txResult: Awaited<ReturnType<typeof runTransaction>>;
+  try {
+    txResult = await runTransaction();
+  } catch (err) {
+    if (err instanceof ItemMovedError) return ITEM_MOVED_RESULT;
+    throw err;
+  }
 
   if (!txResult.ok) return txResult;
   const [dto] = await hydrateTrades(db, normRecipient, [txResult.row], assetBaseUrl);

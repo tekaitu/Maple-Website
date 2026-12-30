@@ -176,6 +176,11 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
   const largeUploadParser = express.json({
     limit: '12mb',
     verify: (req, _res, buf) => {
