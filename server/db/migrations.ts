@@ -2038,6 +2038,14 @@ MIGRATION_REGISTRY.push(
   },
   {
     version: '0053',
+    name: 'discord_report_punishment_link',
+    transactional: false,
+    async run(exec) {
+      await ensureDiscordReportPunishmentLinkSchema(exec);
+    },
+  },
+  {
+    version: '0054',
     name: 'versioned_cosmetic_runtime_packages',
     transactional: true,
     async run(exec) {
@@ -2065,7 +2073,7 @@ MIGRATION_REGISTRY.push(
     },
   },
   {
-    version: '0054',
+    version: '0055',
     name: 'cosmetic_r2_object_lifecycle_and_cache_state',
     transactional: true,
     async run(exec) {
@@ -2114,7 +2122,7 @@ MIGRATION_REGISTRY.push(
     },
   },
   {
-    version: '0055',
+    version: '0056',
     name: 'cosmetic_ownership_expiry',
     transactional: true,
     async run(exec) {
@@ -5707,6 +5715,16 @@ async function ensurePunishmentTypesIpAndNotificationsSchema(exec: SqlExecutor):
       },
     ]);
   }
+  if (await tableExists(exec, 'support_tickets')) {
+    await ensureTableColumns(exec, 'support_tickets', [
+      {name: 'appeal_punishment_id', ddl: `appeal_punishment_id TEXT`},
+      {name: 'appeal_punishment_code', ddl: `appeal_punishment_code TEXT`},
+      {name: 'appeal_snapshot_json', ddl: `appeal_snapshot_json TEXT`},
+    ]);
+    await exec.execute(
+      `CREATE INDEX IF NOT EXISTS idx_support_tickets_appeal_punishment ON support_tickets(appeal_punishment_id)`,
+    );
+  }
 
   if (exec.dialect === 'sqlite') {
     const masterRow = await exec.queryOne<{sql: string}>(
@@ -6616,7 +6634,10 @@ async function isDatabaseAlreadyMigratedAndSeeded(
       !appliedSet.has('0045') ||
       !appliedSet.has('0047') ||
       !appliedSet.has('0052') ||
+      !appliedSet.has('0053') ||
       !appliedSet.has('0054') ||
+      !appliedSet.has('0055') ||
+      !appliedSet.has('0056') ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_daily_streaks')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_dashboard_notification_reads')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_partnership_invitations')) ||
@@ -6636,6 +6657,43 @@ async function isDatabaseAlreadyMigratedAndSeeded(
   } catch {
     return false;
   }
+}
+
+async function ensureDiscordReportPunishmentLinkSchema(exec: SqlExecutor): Promise<void> {
+  await ensureTableColumns(exec, 'moderation_member_reports', [
+    {name: 'source', ddl: `source TEXT NOT NULL DEFAULT 'discord_report'`},
+    {name: 'channel_name', ddl: `channel_name TEXT`},
+    {name: 'message_content', ddl: `message_content TEXT`},
+    {name: 'message_timestamp_iso', ddl: `message_timestamp_iso TEXT`},
+    {name: 'linked_user_id', ddl: `linked_user_id TEXT`},
+    {name: 'linked_minecraft_uuid', ddl: `linked_minecraft_uuid TEXT`},
+    {name: 'linked_minecraft_username', ddl: `linked_minecraft_username TEXT`},
+    {name: 'evidence_image_name', ddl: `evidence_image_name TEXT`},
+    {name: 'evidence_image_mime', ddl: `evidence_image_mime TEXT`},
+    {name: 'evidence_image_base64', ddl: `evidence_image_base64 TEXT`},
+    {name: 'evidence_image_url', ddl: `evidence_image_url TEXT`},
+    {name: 'resolution_type', ddl: `resolution_type TEXT`},
+    {name: 'reviewed_by_user_id', ddl: `reviewed_by_user_id TEXT`},
+    {name: 'reviewed_at', ddl: `reviewed_at TEXT`},
+    {name: 'linked_punishment_id', ddl: `linked_punishment_id TEXT`},
+    {name: 'linked_punishment_code', ddl: `linked_punishment_code TEXT`},
+  ]);
+
+  await ensureTableColumns(exec, 'maple_punishments', [
+    {name: 'source_type', ddl: `source_type TEXT`},
+    {name: 'source_report_id', ddl: `source_report_id TEXT`},
+  ]);
+
+  await runSchemaStep(
+    exec,
+    'create_moderation_reports_punishment_idx',
+    `CREATE INDEX IF NOT EXISTS idx_moderation_reports_punishment ON moderation_member_reports(linked_punishment_id)`,
+  );
+  await runSchemaStep(
+    exec,
+    'create_maple_punishments_source_report_idx',
+    `CREATE INDEX IF NOT EXISTS idx_maple_punishments_source_report ON maple_punishments(source_report_id)`,
+  );
 }
 
 export async function runStartupMigrationsAndSeed(
