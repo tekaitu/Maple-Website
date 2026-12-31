@@ -18,17 +18,25 @@ export async function ensurePunishmentAppealsCategorySeeded(outerDb: MapleDataba
     ? 'team_senior'
     : (await outerDb.queryOne<{id: string}>(`SELECT id FROM support_teams LIMIT 1`))?.id ?? null;
 
-  await outerDb.execute(
-    `INSERT INTO support_categories (id, slug, name, description, icon_name, default_team_id, sort_order, is_active, created_at, updated_at)
-     VALUES ($1, $2, 'Punishment Appeals', 'Appeal eligible Discord or Maple Account punishments directly from your Punishment History.', 'ShieldAlert', $3, 6, 1, $4, $4)
-     ON CONFLICT (id) DO NOTHING`,
-    [PUNISHMENT_APPEALS_CATEGORY_ID, PUNISHMENT_APPEALS_CATEGORY_SLUG, fallbackTeam, nowIso],
-  );
-
-  const catRow = await outerDb.queryOne<{id: string}>(
+  const existingCategory = await outerDb.queryOne<{id: string}>(
     `SELECT id FROM support_categories WHERE slug = $1 LIMIT 1`,
     [PUNISHMENT_APPEALS_CATEGORY_SLUG],
   );
+  if (!existingCategory) {
+    await outerDb.execute(
+      `INSERT INTO support_categories (id, slug, name, description, icon_name, default_team_id, sort_order, is_active, created_at, updated_at)
+       VALUES ($1, $2, 'Punishment Appeals', 'Appeal eligible Discord or Maple Account punishments directly from your Punishment History.', 'ShieldAlert', $3, 6, 1, $4, $4)
+       ON CONFLICT (id) DO NOTHING`,
+      [PUNISHMENT_APPEALS_CATEGORY_ID, PUNISHMENT_APPEALS_CATEGORY_SLUG, fallbackTeam, nowIso],
+    );
+  }
+
+  const catRow =
+    existingCategory ??
+    (await outerDb.queryOne<{id: string}>(
+      `SELECT id FROM support_categories WHERE slug = $1 LIMIT 1`,
+      [PUNISHMENT_APPEALS_CATEGORY_SLUG],
+    ));
   if (!catRow) return;
 
   const subDefs = [
@@ -46,6 +54,11 @@ export async function ensurePunishmentAppealsCategorySeeded(outerDb: MapleDataba
     },
   ];
   for (const sub of subDefs) {
+    const existingSubcategory = await outerDb.queryOne<{id: string}>(
+      `SELECT id FROM support_subcategories WHERE id = $1 LIMIT 1`,
+      [sub.id],
+    );
+    if (existingSubcategory) continue;
     await outerDb.execute(
       `INSERT INTO support_subcategories (id, category_id, slug, name, description, default_priority, default_team_id, required_fields_json, sort_order, is_active, created_at, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, '[]', $8, 1, $9, $9)

@@ -236,13 +236,12 @@ test('Maple Identity & Badges Separation: Official PNGs, Empty Catalog, Migratio
 
       // Apply 0025+ via runMigrations
       const applied = await runMigrations(db);
-      assert.deepEqual(applied, [
-        '0025_separate_maple_icons_and_empty_badges',
-        '0026_friends_presence_chat',
-        '0027_uninstall_feedback',
-        '0028_r2_cosmetic_asset_metadata',
-        '0029_r2_asset_lifecycle_and_cache_version',
-      ]);
+      assert.deepEqual(
+        applied,
+        MIGRATION_REGISTRY.filter((migration) => migration.version >= '0025').map(
+          (migration) => migration.version + '_' + migration.name,
+        ),
+      );
 
       // Synthetic 'owner' & 'developer' have zero paid refs -> removed completely
       for (const removedId of ['owner', 'developer']) {
