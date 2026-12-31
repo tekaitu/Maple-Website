@@ -11,7 +11,6 @@ import {
   KeyRound,
   LayoutDashboard,
   Link2,
-  Lock,
   Mail,
   RefreshCw,
   Search,
@@ -70,40 +69,6 @@ interface MojangLookupResult {
   skinUrl: string;
 }
 
-function hasSpecialChar(value: string): boolean {
-  return /[^A-Za-z0-9\s]/.test(value);
-}
-
-function PasswordPolicyChecklist({password}: {password: string}) {
-  const lengthOk = password.length >= 8 && password.length <= 128;
-  const specialOk = hasSpecialChar(password);
-
-  return (
-    <div className="mt-2 space-y-1 text-[11px]">
-      <p
-        className={`flex items-center gap-1.5 font-medium ${
-          lengthOk
-            ? 'text-emerald-700 dark:text-emerald-300'
-            : 'text-slate-500 dark:text-[#A5A09B]'
-        }`}
-      >
-        <Check className={`h-3 w-3 ${lengthOk ? 'opacity-100' : 'opacity-35'}`} />
-        <span>8–128 characters</span>
-      </p>
-      <p
-        className={`flex items-center gap-1.5 font-medium ${
-          specialOk
-            ? 'text-emerald-700 dark:text-emerald-300'
-            : 'text-slate-500 dark:text-[#A5A09B]'
-        }`}
-      >
-        <Check className={`h-3 w-3 ${specialOk ? 'opacity-100' : 'opacity-35'}`} />
-        <span>At least one special character (e.g. ! @ # $ % ^ &amp; *)</span>
-      </p>
-    </div>
-  );
-}
-
 export function AccountPage() {
   const {
     route,
@@ -115,13 +80,8 @@ export function AccountPage() {
     capabilities,
     hasLegacyLocalAccounts,
     dismissLegacyNotice,
-    loginWithEmail,
-    registerWithEmail,
     verifyEmail,
     resendVerification,
-    requestPasswordReset,
-    resetPassword,
-    setOrChangePassword,
     signOutOtherSessions,
     updateAccountHandle,
     changeAccountEmail,
@@ -130,7 +90,6 @@ export function AccountPage() {
     claimLegacyEntitlements,
     startOAuthFlow,
     unlinkDiscord,
-    unlinkMinecraft,
     createDiscordLinkCode,
     inspectDiscordBotLinkSession,
     completeDiscordBotLinkSession,
@@ -138,23 +97,10 @@ export function AccountPage() {
     navigateSupport,
   } = usePlatform();
 
-  const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'reset'>(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('mode') === 'register' ? 'register' : 'login';
-  });
   const [pendingReturnTo, setPendingReturnTo] = useState<string | null>(() => {
     const returnTo = new URLSearchParams(window.location.search).get('returnTo');
     return normalizeSafeReturnTo(returnTo);
   });
-  const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [regHandle, setRegHandle] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regPassword, setRegPassword] = useState('');
-  const [forgotEmail, setForgotEmail] = useState('');
-  const [resetToken, setResetToken] = useState('');
-  const [resetNewPassword, setResetNewPassword] = useState('');
-  const [submittingAuth, setSubmittingAuth] = useState(false);
 
   const [authError, setAuthError] = useState<string | null>(null);
   const [oauthSetupAlert, setOauthSetupAlert] = useState<AuthResult['unconfiguredOAuth'] | null>(
@@ -167,21 +113,12 @@ export function AccountPage() {
     null,
   );
 
-  const [curPasswordInput, setCurPasswordInput] = useState('');
-  const [newPasswordInput, setNewPasswordInput] = useState('');
-  const [linkEmailInput, setLinkEmailInput] = useState('');
-  const [passwordFeedback, setPasswordFeedback] = useState<{ok: boolean; text: string} | null>(
-    null,
-  );
-
   const [newEmailInput, setNewEmailInput] = useState('');
-  const [emailCurPasswordInput, setEmailCurPasswordInput] = useState('');
   const [emailFeedback, setEmailFeedback] = useState<{ok: boolean; text: string} | null>(null);
   const [emailBusy, setEmailBusy] = useState(false);
 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleteConfirmInput, setDeleteConfirmInput] = useState('');
-  const [deleteCurPasswordInput, setDeleteCurPasswordInput] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
@@ -210,7 +147,6 @@ export function AccountPage() {
 
   const [completeHandleInput, setCompleteHandleInput] = useState('');
   const [completeEmailInput, setCompleteEmailInput] = useState('');
-  const [completePasswordInput, setCompletePasswordInput] = useState('');
   const [completeBusy, setCompleteBusy] = useState(false);
   const [claimBusy, setClaimBusy] = useState(false);
   const [connectionModal, setConnectionModal] = useState<'minecraft' | 'discord' | null>(null);
@@ -387,8 +323,10 @@ export function AccountPage() {
       const nextUrl =
         window.location.pathname + (params.toString() ? `?${params.toString()}` : '');
       window.history.replaceState(null, '', nextUrl);
-      setResetToken(rToken);
-      setAuthMode('reset');
+      setStatusBanner({
+        ok: false,
+        text: 'Password sign-in and password resets are no longer used. Please continue with Microsoft.',
+      });
     } else if (botSessionToken) {
       params.delete('discord_link_session');
       const nextUrl =
@@ -403,9 +341,6 @@ export function AccountPage() {
     const safeReturnTo = normalizeSafeReturnTo(params.get('returnTo'));
     if (safeReturnTo) {
       setPendingReturnTo(safeReturnTo);
-    }
-    if (params.get('mode') === 'register') {
-      setAuthMode('register');
     }
   }, [route.page, route.accountTab]);
 
@@ -579,95 +514,6 @@ export function AccountPage() {
     }
   };
 
-  const handleLoginSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    setAuthError(null);
-    setStatusBanner(null);
-    setSubmittingAuth(true);
-    try {
-      const res = await loginWithEmail(loginEmail, loginPassword);
-      if (!res.ok) {
-        setAuthError(res.error ?? 'Invalid email or password.');
-        return;
-      }
-      setLoginPassword('');
-    } finally {
-      setSubmittingAuth(false);
-    }
-  };
-
-  const handleRegisterSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    setAuthError(null);
-    setStatusBanner(null);
-    if (regPassword.length < 8 || !hasSpecialChar(regPassword)) {
-      setAuthError('Password must be 8–128 characters and include at least one special character.');
-      return;
-    }
-    setSubmittingAuth(true);
-    try {
-      const res = await registerWithEmail({
-        handle: regHandle.trim() || undefined,
-        email: regEmail,
-        password: regPassword,
-      });
-      if (!res.ok) {
-        setAuthError(res.error ?? 'Could not create account.');
-        return;
-      }
-      setRegPassword('');
-      if (res.message) {
-        setStatusBanner({ok: true, text: res.message});
-      }
-    } finally {
-      setSubmittingAuth(false);
-    }
-  };
-
-  const handleForgotSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    setAuthError(null);
-    setStatusBanner(null);
-    setSubmittingAuth(true);
-    try {
-      const res = await requestPasswordReset(forgotEmail);
-      if (!res.ok) {
-        setAuthError(res.error ?? 'Could not send reset email.');
-        return;
-      }
-      setStatusBanner({
-        ok: true,
-        text: res.message ?? 'Password reset link sent if your account exists.',
-      });
-      setAuthMode('login');
-    } finally {
-      setSubmittingAuth(false);
-    }
-  };
-
-  const handleResetSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    setAuthError(null);
-    if (resetNewPassword.length < 8 || !hasSpecialChar(resetNewPassword)) {
-      setAuthError('Password must be 8–128 characters and include at least one special character.');
-      return;
-    }
-    setSubmittingAuth(true);
-    try {
-      const res = await resetPassword(resetToken, resetNewPassword);
-      if (!res.ok) {
-        setAuthError(res.error ?? 'Could not reset password.');
-        return;
-      }
-      setResetToken('');
-      setResetNewPassword('');
-      setAuthMode('login');
-      setStatusBanner({ok: true, text: res.message ?? 'Password updated. Sign in below.'});
-    } finally {
-      setSubmittingAuth(false);
-    }
-  };
-
   const handleUpdateHandle = async (event: FormEvent) => {
     event.preventDefault();
     setHandleFeedback(null);
@@ -680,48 +526,19 @@ export function AccountPage() {
     }
   };
 
-  const handlePasswordChangeSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    setPasswordFeedback(null);
-    if (newPasswordInput.length < 8 || !hasSpecialChar(newPasswordInput)) {
-      setPasswordFeedback({
-        ok: false,
-        text: 'Password must be 8–128 characters and include at least one special character.',
-      });
-      return;
-    }
-    const hasEmailAuth = account?.authProviders.some((p) => p.provider === 'email');
-    const res = await setOrChangePassword({
-      currentPassword: hasEmailAuth ? curPasswordInput : undefined,
-      newPassword: newPasswordInput,
-      email: hasEmailAuth ? undefined : linkEmailInput,
-    });
-    if (!res.ok) {
-      setPasswordFeedback({ok: false, text: res.error ?? 'Could not update password.'});
-      return;
-    }
-    setCurPasswordInput('');
-    setNewPasswordInput('');
-    setLinkEmailInput('');
-    setPasswordFeedback({ok: true, text: res.message ?? 'Password saved.'});
-  };
-
   const handleEmailChangeSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setEmailFeedback(null);
-    const hasEmailAuth = account?.authProviders.some((p) => p.provider === 'email') ?? false;
     setEmailBusy(true);
     try {
       const res = await changeAccountEmail({
         newEmail: newEmailInput,
-        currentPassword: hasEmailAuth ? emailCurPasswordInput : undefined,
       });
       if (!res.ok) {
         setEmailFeedback({ok: false, text: res.error ?? 'Could not update email address.'});
         return;
       }
       setNewEmailInput('');
-      setEmailCurPasswordInput('');
       setEmailFeedback({ok: true, text: res.message ?? 'Account email updated.'});
     } finally {
       setEmailBusy(false);
@@ -731,12 +548,10 @@ export function AccountPage() {
   const handleDeleteOwnAccountSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setDeleteError(null);
-    const hasEmailAuth = account?.authProviders.some((p) => p.provider === 'email') ?? false;
     setDeleteBusy(true);
     try {
       const res = await deleteOwnAccount({
         confirmText: deleteConfirmInput,
-        currentPassword: hasEmailAuth ? deleteCurPasswordInput : undefined,
       });
       if (!res.ok) {
         setDeleteError(res.error ?? 'Could not delete account.');
@@ -744,7 +559,6 @@ export function AccountPage() {
       }
       setDeleteModalOpen(false);
       setDeleteConfirmInput('');
-      setDeleteCurPasswordInput('');
       setStatusBanner({
         ok: true,
         text: res.message ?? 'Your Maple Account has been permanently deleted.',
@@ -912,17 +726,11 @@ export function AccountPage() {
               <span>Maple Account</span>
             </p>
             <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl dark:text-white">
-              {authMode === 'register'
-                ? 'Create your Maple Account'
-                : authMode === 'forgot'
-                  ? 'Reset your password'
-                  : authMode === 'reset'
-                    ? 'Choose a new password'
-                    : 'Sign in to Maple'}
+              Sign in to Maple
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-[#A5A09B]">
-              Sign in quickly with your email and password or Microsoft account, then link your
-              Discord profile.
+              Maple uses Microsoft sign-in to verify your Minecraft identity securely. Link your
+              Discord profile after signing in.
             </p>
           </div>
 
@@ -934,8 +742,8 @@ export function AccountPage() {
                   <div>
                     <p className="font-bold">Account session update</p>
                     <p className="mt-1">
-                      Previous browser-only drafts are not carried over. Sign in with Email or
-                      Microsoft below.
+                      Previous browser-only drafts are not carried over. Sign in with Microsoft
+                      below.
                     </p>
                   </div>
                 </div>
@@ -970,8 +778,8 @@ export function AccountPage() {
                       </p>
                       <p className="mt-0.5 text-slate-600 dark:text-[#A5A09B]">
                         Single-use Maple Bot linking session active until{' '}
-                        {new Date(botLinkSession.expiresAtIso).toLocaleTimeString()}. Sign in or
-                        create your Maple Account below to confirm.
+                        {new Date(botLinkSession.expiresAtIso).toLocaleTimeString()}. Sign in with
+                        Microsoft below to confirm.
                       </p>
                     </div>
                   </div>
@@ -989,8 +797,8 @@ export function AccountPage() {
                 Sign in to continue to Maple Support
               </p>
               <p className="mt-1 leading-relaxed">
-                A registered Maple Account is required before submitting or managing support tickets.
-                Sign in or create an account below to return to Support.
+                Continue with Microsoft to track your tickets or submit requests that require
+                account verification.
               </p>
             </div>
           )}
@@ -1008,8 +816,8 @@ export function AccountPage() {
                 Sign in to continue to Maple Store
               </p>
               <p className="mt-1 leading-relaxed">
-                Sign in or create a Maple Account below to buy Maple Shards or unlock, buy, and
-                equip cosmetics in the Store.
+                Continue with Microsoft below to buy Maple Shards or unlock, buy, and equip
+                cosmetics in the Store.
               </p>
             </div>
           )}
@@ -1020,8 +828,8 @@ export function AccountPage() {
                 Sign in to authorize Maple Launcher
               </p>
               <p className="mt-1 leading-relaxed">
-                Sign in with your Microsoft or Maple Account below to return to the Launcher
-                authorization consent screen.
+                Sign in with your Microsoft account below to return to the Launcher authorization
+                consent screen.
               </p>
             </div>
           )}
@@ -1038,40 +846,7 @@ export function AccountPage() {
             </div>
           )}
 
-          <div className="mt-8 rounded-2xl border border-slate-900/10 bg-white/95 p-6 shadow-sm dark:border-white/[0.12] dark:bg-[#19191D]/90">
-            {authMode !== 'reset' && (
-              <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl border border-slate-900/10 bg-slate-100 p-1 dark:border-white/10 dark:bg-[#141416]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthError(null);
-                    setAuthMode('login');
-                  }}
-                  className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
-                    authMode === 'login' || authMode === 'forgot'
-                      ? 'bg-white text-slate-950 shadow-xs dark:bg-[#202024] dark:text-white'
-                      : 'text-slate-600 hover:text-slate-950 dark:text-[#A5A09B] dark:hover:text-white'
-                  }`}
-                >
-                  Sign In
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthError(null);
-                    setAuthMode('register');
-                  }}
-                  className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
-                    authMode === 'register'
-                      ? 'bg-white text-slate-950 shadow-xs dark:bg-[#202024] dark:text-white'
-                      : 'text-slate-600 hover:text-slate-950 dark:text-[#A5A09B] dark:hover:text-white'
-                  }`}
-                >
-                  Create Account
-                </button>
-              </div>
-            )}
-
+          <div className="mt-8 rounded-2xl border border-slate-900/10 bg-white/95 p-6 shadow-sm sm:p-8 dark:border-white/[0.12] dark:bg-[#19191D]/90">
             {authError && (
               <div
                 role="alert"
@@ -1093,216 +868,11 @@ export function AccountPage() {
               </div>
             )}
 
-            {authMode === 'login' && (
-              <form onSubmit={(e) => void handleLoginSubmit(e)} className="space-y-3.5">
-                <div>
-                  <label
-                    htmlFor="login-email"
-                    className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
-                  >
-                    Email Address
-                  </label>
-                  <input
-                    id="login-email"
-                    type="email"
-                    required
-                    value={loginEmail}
-                    onChange={(e) => setLoginEmail(e.target.value)}
-                    placeholder="player@example.com"
-                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                  />
-                </div>
-                <div>
-                  <div className="flex items-center justify-between">
-                    <label
-                      htmlFor="login-password"
-                      className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
-                    >
-                      Password
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthError(null);
-                        setForgotEmail(loginEmail);
-                        setAuthMode('forgot');
-                      }}
-                      className="text-[11px] font-semibold text-[#E25303] hover:underline dark:text-[#F09A5A]"
-                    >
-                      Forgot password?
-                    </button>
-                  </div>
-                  <input
-                    id="login-password"
-                    type="password"
-                    required
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="Enter your password"
-                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={submittingAuth}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60 dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
-                >
-                  <Mail className="h-4 w-4 shrink-0" />
-                  <span>{submittingAuth ? 'Signing in...' : 'Sign In with Email'}</span>
-                </button>
-              </form>
-            )}
-
-            {authMode === 'register' && (
-              <form onSubmit={(e) => void handleRegisterSubmit(e)} className="space-y-3.5">
-                <div>
-                  <label
-                    htmlFor="register-email"
-                    className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
-                  >
-                    Email Address
-                  </label>
-                  <input
-                    id="register-email"
-                    type="email"
-                    required
-                    value={regEmail}
-                    onChange={(e) => setRegEmail(e.target.value)}
-                    placeholder="player@example.com"
-                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="register-handle"
-                    className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
-                  >
-                    Maple Username <span className="font-normal opacity-75">(optional)</span>
-                  </label>
-                  <input
-                    id="register-handle"
-                    type="text"
-                    value={regHandle}
-                    onChange={(e) => setRegHandle(e.target.value)}
-                    placeholder="Auto-generated if left blank"
-                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="register-password"
-                    className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
-                  >
-                    Password
-                  </label>
-                  <input
-                    id="register-password"
-                    type="password"
-                    required
-                    value={regPassword}
-                    onChange={(e) => setRegPassword(e.target.value)}
-                    placeholder="At least 8 characters + 1 special symbol"
-                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                  />
-                  <PasswordPolicyChecklist password={regPassword} />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={submittingAuth}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60 dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
-                >
-                  <Mail className="h-4 w-4 shrink-0" />
-                  <span>{submittingAuth ? 'Creating Account...' : 'Create Maple Account'}</span>
-                </button>
-              </form>
-            )}
-
-            {authMode === 'forgot' && (
-              <form onSubmit={(e) => void handleForgotSubmit(e)} className="space-y-3.5">
-                <div>
-                  <label
-                    htmlFor="forgot-email"
-                    className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
-                  >
-                    Account Email Address
-                  </label>
-                  <input
-                    id="forgot-email"
-                    type="email"
-                    required
-                    value={forgotEmail}
-                    onChange={(e) => setForgotEmail(e.target.value)}
-                    placeholder="player@gmail.com"
-                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                  />
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500 dark:text-[#A5A09B]">
-                    Works for accounts registered with Email &amp; Password (or Microsoft accounts
-                    that added an email password in Security Settings). Check your Gmail Spam folder
-                    if not in Primary.
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setAuthMode('login')}
-                    className="rounded-xl border border-slate-900/12 px-4 py-2.5 text-xs font-semibold text-slate-700 dark:border-white/15 dark:text-[#D2CCC6]"
-                  >
-                    Back
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submittingAuth}
-                    className="flex-1 rounded-xl bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#C74602] disabled:opacity-60 dark:bg-white dark:text-black"
-                  >
-                    {submittingAuth ? 'Sending...' : 'Send Reset Link'}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {authMode === 'reset' && (
-              <form onSubmit={(e) => void handleResetSubmit(e)} className="space-y-3.5">
-                <div>
-                  <label
-                    htmlFor="reset-password"
-                    className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
-                  >
-                    New Password
-                  </label>
-                  <input
-                    id="reset-password"
-                    type="password"
-                    required
-                    value={resetNewPassword}
-                    onChange={(e) => setResetNewPassword(e.target.value)}
-                    placeholder="At least 8 characters + 1 special symbol"
-                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                  />
-                  <PasswordPolicyChecklist password={resetNewPassword} />
-                </div>
-                <button
-                  type="submit"
-                  disabled={submittingAuth}
-                  className="w-full rounded-xl bg-[#E25303] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#C74602] disabled:opacity-60 dark:bg-white dark:text-black"
-                >
-                  {submittingAuth ? 'Updating...' : 'Reset Password'}
-                </button>
-              </form>
-            )}
-
-            <div className="my-5 flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-[#A5A09B]">
-              <span className="h-px flex-1 bg-slate-900/10 dark:bg-white/10" />
-              <span>or</span>
-              <span className="h-px flex-1 bg-slate-900/10 dark:bg-white/10" />
-            </div>
-
             <button
               type="button"
               disabled={isBusyOAuth !== null}
               onClick={() => void handleOAuthTrigger('microsoft', 'login')}
-              className="inline-flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-900/10 bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-60 dark:border-white/15 dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
+              className="inline-flex w-full items-center justify-center gap-2.5 rounded-xl bg-[#E25303] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60 dark:bg-white dark:text-black dark:hover:bg-[#FFE6D8]"
             >
               <MicrosoftIcon className="h-4 w-4 shrink-0" />
               <span>
@@ -1313,17 +883,13 @@ export function AccountPage() {
             </button>
 
             <p className="mt-4 text-center text-xs leading-relaxed text-slate-500 dark:text-[#A5A09B]">
-              Need to open a support ticket?{' '}
+              Need help?{' '}
               <button
                 type="button"
-                onClick={() => {
-                  const target = getSupportAbsoluteUrl('/');
-                  setPendingReturnTo(target);
-                  navigate('account', 'overview', '', `?returnTo=${encodeURIComponent(target)}`);
-                }}
+                onClick={() => window.location.assign(getSupportAbsoluteUrl('/requests/new'))}
                 className="font-semibold text-[#E25303] hover:underline dark:text-[#F09A5A]"
               >
-                Sign in to continue to Support
+                Submit a support request
               </button>
             </p>
           </div>
@@ -1334,7 +900,6 @@ export function AccountPage() {
 
   const activeTab = route.accountTab;
   const isSettingsTab = activeTab === 'security';
-  const hasEmailAuth = account.authProviders.some((p) => p.provider === 'email');
   const isStaff =
     account.role === 'admin' || account.role === 'staff' || account.role === 'moderator';
 
@@ -1471,9 +1036,9 @@ export function AccountPage() {
               Complete Your Maple Account
             </p>
             <p className="mt-1 text-slate-600 dark:text-[#D2CCC6]">
-              You signed in with Microsoft. Finish configuring your Maple Account username, email, and
-              password to unlock opening new Support Tickets. Your Minecraft purchases stay safely
-              anchored to your verified Minecraft UUID.
+              Finish configuring your Maple Account username and support email to unlock opening
+              linked Support Tickets. Your Minecraft purchases stay safely anchored to your verified
+              Minecraft UUID.
             </p>
             <form
               onSubmit={(e) => {
@@ -1482,7 +1047,6 @@ export function AccountPage() {
                 void completeMapleAccount({
                   handle: completeHandleInput.trim() || account.handle.replace(/^@+/, ''),
                   email: completeEmailInput.trim() || account.email || undefined,
-                  password: completePasswordInput,
                 }).then((res) => {
                   setCompleteBusy(false);
                   setStatusBanner({
@@ -1491,12 +1055,9 @@ export function AccountPage() {
                       ? (res.message ?? 'Maple Account completed.')
                       : (res.error ?? 'Could not complete Maple Account.'),
                   });
-                  if (res.ok) {
-                    setCompletePasswordInput('');
-                  }
                 });
               }}
-              className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-4"
+              className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3"
             >
               <input
                 type="text"
@@ -1511,15 +1072,6 @@ export function AccountPage() {
                 placeholder={account.email ?? 'Support email address'}
                 value={completeEmailInput}
                 onChange={(e) => setCompleteEmailInput(e.target.value)}
-                className="rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
-              />
-              <input
-                type="password"
-                required
-                minLength={8}
-                placeholder="Password (8+ chars & symbol)"
-                value={completePasswordInput}
-                onChange={(e) => setCompletePasswordInput(e.target.value)}
                 className="rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
               />
               <button
@@ -2154,7 +1706,7 @@ export function AccountPage() {
                       [
                         {id: 'profile', label: 'Profile & Identity', icon: User},
                         {id: 'notifications', label: 'Notifications', icon: Bell},
-                        {id: 'email_login', label: 'Email & Login', icon: Mail},
+                        {id: 'email_login', label: 'Email', icon: Mail},
                         {id: 'security', label: 'Security & Sessions', icon: Shield},
                         {id: 'danger', label: 'Danger Zone', icon: AlertTriangle},
                       ] as const
@@ -2365,10 +1917,10 @@ export function AccountPage() {
                           id="settings-cat-email-login"
                           className="font-display text-base font-bold text-slate-950 dark:text-white"
                         >
-                          Email &amp; Login
+                          Contact Email
                         </h3>
                         <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
-                          Update your email address and password credentials.
+                          Update your email address for support replies and account notifications. Sign-in is managed through Microsoft.
                         </p>
                       </div>
                     </header>
@@ -2398,16 +1950,6 @@ export function AccountPage() {
                         placeholder="New email address"
                         className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                       />
-                      {hasEmailAuth && (
-                        <input
-                          type="password"
-                          required
-                          value={emailCurPasswordInput}
-                          onChange={(e) => setEmailCurPasswordInput(e.target.value)}
-                          placeholder="Current password to confirm"
-                          className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                        />
-                      )}
                       <button
                         type="submit"
                         disabled={emailBusy || !newEmailInput.trim()}
@@ -2424,65 +1966,6 @@ export function AccountPage() {
                           }`}
                         >
                           {emailFeedback.text}
-                        </p>
-                      )}
-                    </form>
-
-                    <form
-                      onSubmit={(e) => void handlePasswordChangeSubmit(e)}
-                      className="space-y-3 border-t border-slate-900/[0.08] pt-5 dark:border-white/[0.08]"
-                    >
-                      <p className="flex items-center gap-1.5 text-xs font-bold text-slate-950 dark:text-white">
-                        <Lock className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
-                        <span>{hasEmailAuth ? 'Change Account Password' : 'Add Email & Password Login'}</span>
-                      </p>
-
-                      {!hasEmailAuth && (
-                        <input
-                          type="email"
-                          required
-                          value={linkEmailInput}
-                          onChange={(e) => setLinkEmailInput(e.target.value)}
-                          placeholder="Email address to attach"
-                          className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                        />
-                      )}
-                      {hasEmailAuth && (
-                        <input
-                          type="password"
-                          required
-                          value={curPasswordInput}
-                          onChange={(e) => setCurPasswordInput(e.target.value)}
-                          placeholder="Current password"
-                          className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                        />
-                      )}
-                      <div>
-                        <input
-                          type="password"
-                          required
-                          value={newPasswordInput}
-                          onChange={(e) => setNewPasswordInput(e.target.value)}
-                          placeholder="New password (8+ chars + special character)"
-                          className="block w-full max-w-sm rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                        />
-                        <PasswordPolicyChecklist password={newPasswordInput} />
-                      </div>
-                      <button
-                        type="submit"
-                        className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-white dark:text-black"
-                      >
-                        {hasEmailAuth ? 'Update Password' : 'Save Email & Password'}
-                      </button>
-                      {passwordFeedback && (
-                        <p
-                          className={`text-xs ${
-                            passwordFeedback.ok
-                              ? 'text-emerald-700 dark:text-emerald-300'
-                              : 'text-red-600 dark:text-red-400'
-                          }`}
-                        >
-                          {passwordFeedback.text}
                         </p>
                       )}
                     </form>
@@ -2624,7 +2107,6 @@ export function AccountPage() {
                         type="button"
                         onClick={() => {
                           setDeleteConfirmInput('');
-                          setDeleteCurPasswordInput('');
                           setDeleteError(null);
                           setDeleteModalOpen(true);
                         }}
@@ -2692,25 +2174,6 @@ export function AccountPage() {
             </p>
 
             <form onSubmit={(e) => void handleDeleteOwnAccountSubmit(e)} className="mt-4 space-y-3">
-              {hasEmailAuth && (
-                <div>
-                  <label
-                    htmlFor="delete-own-password"
-                    className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
-                  >
-                    Current Password
-                  </label>
-                  <input
-                    id="delete-own-password"
-                    type="password"
-                    required
-                    value={deleteCurPasswordInput}
-                    onChange={(e) => setDeleteCurPasswordInput(e.target.value)}
-                    placeholder="Enter your current password"
-                    className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-red-500 focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
-                  />
-                </div>
-              )}
 
               <div>
                 <label
@@ -2812,27 +2275,7 @@ export function AccountPage() {
                         : 'Connect Microsoft / Minecraft'}
                     </span>
                   </button>
-                ) : (
-                  hasEmailAuth && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void unlinkMinecraft().then((res) =>
-                          setLinkFeedback({
-                            ok: res.ok,
-                            text: res.ok
-                              ? (res.message ?? 'Minecraft disconnected.')
-                              : (res.error ?? 'Failed to disconnect Minecraft.'),
-                          }),
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300"
-                    >
-                      <Unlink className="h-3.5 w-3.5" />
-                      <span>Disconnect Microsoft</span>
-                    </button>
-                  )
-                )}
+                ) : null}
               </div>
 
               {linkFeedback && (

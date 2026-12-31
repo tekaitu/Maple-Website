@@ -1788,6 +1788,7 @@ export function registerSupportPlatformRoutes(
           iconName?: unknown;
           defaultTeamId?: unknown;
           sortOrder?: unknown;
+          requireAuth?: unknown;
           isActive?: unknown;
         };
         if (typeof body.name !== 'string' || !body.name.trim()) {
@@ -1805,6 +1806,7 @@ export function registerSupportPlatformRoutes(
               ? body.defaultTeamId
               : null,
           sortOrder: typeof body.sortOrder === 'number' ? body.sortOrder : undefined,
+          requireAuth: body.requireAuth === true,
           isActive: body.isActive !== false,
         });
         if (!result.ok) {
@@ -1867,6 +1869,7 @@ export function registerSupportPlatformRoutes(
           defaultTeamId?: unknown;
           requiredFields?: unknown;
           sortOrder?: unknown;
+          requireAuth?: unknown;
           isActive?: unknown;
         };
         if (typeof body.categoryId !== 'string' || !body.categoryId.trim() || typeof body.name !== 'string' || !body.name.trim()) {
@@ -1888,6 +1891,7 @@ export function registerSupportPlatformRoutes(
             ? body.requiredFields.filter((f): f is string => typeof f === 'string')
             : [],
           sortOrder: typeof body.sortOrder === 'number' ? body.sortOrder : undefined,
+          requireAuth: body.requireAuth === true,
           isActive: body.isActive !== false,
         });
         if (!result.ok) {

@@ -91,9 +91,19 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
   } | null>(null);
   const [completeHandle, setCompleteHandle] = useState('');
   const [completeEmail, setCompleteEmail] = useState('');
-  const [completePassword, setCompletePassword] = useState('');
   const [completingAccount, setCompletingAccount] = useState(false);
   const [completeError, setCompleteError] = useState<string | null>(null);
+  const [guestCreated, setGuestCreated] = useState<{
+    ticketCode: string;
+    senderEmail: string;
+    guestAccessToken: string | null;
+    guestLookupUrl: string | null;
+    ticket: SupportTicketDetailDto;
+  } | null>(null);
+  const [guestLookupOpen, setGuestLookupOpen] = useState(false);
+  const [guestLookupLoading, setGuestLookupLoading] = useState(false);
+  const [guestLookupTicket, setGuestLookupTicket] = useState<SupportTicketDetailDto | null>(null);
+  const [guestLookupError, setGuestLookupError] = useState<string | null>(null);
 
   useEffect(() => {
     setStep(1);
@@ -104,7 +114,10 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
     setError(null);
     setErrorTicketCode(null);
     setCompleteError(null);
-    setCompletePassword('');
+    setGuestCreated(null);
+    setGuestLookupOpen(false);
+    setGuestLookupTicket(null);
+    setGuestLookupError(null);
     if (account) {
       setSenderName(account.handle);
       setSenderEmail(account.email || '');
@@ -237,48 +250,18 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
     });
   }, [applicableCustomFields]);
 
+  const requiresAuthForSelection = Boolean(
+    activeCategory?.requireAuth ||
+      activeSubcategory?.requireAuth ||
+      appealContext ||
+      initialPunishmentFromQuery,
+  );
+  const blockedForGuestAuth = !account && requiresAuthForSelection;
+
   if (isLoadingAuth) {
     return (
       <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-10 text-center text-sm text-slate-500 dark:border-[#302A27] dark:bg-[#19191D] dark:text-[#A5A09B]">
         Verifying your Maple session…
-      </div>
-    );
-  }
-
-  if (!account) {
-    return (
-      <div className="mx-auto max-w-xl space-y-5">
-        <SupportBreadcrumbs
-          items={[
-            {label: 'Support Home', onClick: () => navigateSupport('', '')},
-            {label: 'Submit a Request'},
-          ]}
-        />
-        <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-8 text-center dark:border-[#302A27] dark:bg-[#19191D]">
-          <Lock className="mx-auto h-8 w-8 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
-          <h1 className="mt-3 font-display text-xl font-bold text-slate-950 dark:text-[#F5F3F1]">
-            Sign in to open a Maple Support Ticket
-          </h1>
-          <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
-            Tickets are securely tied to your Maple Account, Minecraft identity, and purchase records
-            so agents can verify ownership and respond to your inbox.
-          </p>
-          <div className="mt-5 flex flex-wrap justify-center gap-2.5">
-            <button
-              type="button"
-              onClick={() =>
-                window.location.assign(
-                  getSupportAccountSignInUrl(
-                    `/requests/new${window.location.search || ''}`,
-                  ),
-                )
-              }
-              className="inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
-            >
-              <span>Sign In with Maple Account</span>
-            </button>
-          </div>
-        </div>
       </div>
     );
   }
@@ -290,17 +273,15 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
     const res = await completeMapleAccount({
       handle: completeHandle.trim() || undefined,
       email: completeEmail.trim(),
-      password: completePassword,
     });
     setCompletingAccount(false);
     if (!res.ok) {
       setCompleteError(res.error ?? 'Could not complete your Maple Account.');
       return;
     }
-    setCompletePassword('');
   };
 
-  if (account.mapleAccountCompleted === false) {
+  if (account && account.mapleAccountCompleted === false) {
     return (
       <div className="mx-auto max-w-xl space-y-5">
         <SupportBreadcrumbs
@@ -310,82 +291,165 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
           ]}
         />
         <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-7 dark:border-[#302A27] dark:bg-[#19191D]">
-        <div className="flex items-start gap-3">
-          <ShieldCheck className="mt-0.5 h-7 w-7 shrink-0 text-[#E25303] dark:text-[#F09A5A]" />
-          <div>
-            <h1 className="font-display text-xl font-bold text-slate-950 dark:text-[#F5F3F1]">
-              Complete Your Maple Account to Open New Tickets
-            </h1>
-            <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
-              You signed in with Microsoft. Complete your Maple Account profile with a reply email
-              and password so our support team can securely verify your Maple identity and notify
-              you of replies. Your Help Center browsing and existing tickets remain available.
-            </p>
+          <div className="flex items-start gap-3">
+            <ShieldCheck className="mt-0.5 h-7 w-7 shrink-0 text-[#E25303] dark:text-[#F09A5A]" />
+            <div>
+              <h1 className="font-display text-xl font-bold text-slate-950 dark:text-[#F5F3F1]">
+                Complete Your Maple Account to Open Linked Tickets
+              </h1>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
+                Add a handle and reply email so our support team can verify your Maple identity and
+                notify you of replies.
+              </p>
+            </div>
           </div>
+
+          {completeError && (
+            <div className="mt-4 flex items-start gap-2 rounded-xl border border-red-500/35 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:bg-red-950/45 dark:text-red-300">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{completeError}</span>
+            </div>
+          )}
+
+          <form onSubmit={(e) => void handleCompleteMapleAccount(e)} className="mt-5 space-y-3.5">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                Maple Handle
+              </label>
+              <input
+                type="text"
+                required
+                minLength={3}
+                maxLength={24}
+                value={completeHandle}
+                onChange={(e) => setCompleteHandle(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                Support &amp; Account Email
+              </label>
+              <input
+                type="email"
+                required
+                value={completeEmail}
+                onChange={(e) => setCompleteEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+              <button
+                type="submit"
+                disabled={completingAccount}
+                className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-60 dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+              >
+                {completingAccount ? 'Completing Account…' : 'Complete Maple Account & Continue'}
+              </button>
+            </div>
+          </form>
         </div>
+      </div>
+    );
+  }
 
-        {completeError && (
-          <div className="mt-4 flex items-start gap-2 rounded-xl border border-red-500/35 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:bg-red-950/45 dark:text-red-300">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{completeError}</span>
-          </div>
-        )}
+  const handleOpenGuestTicket = async () => {
+    if (!guestCreated?.guestLookupUrl) return;
+    setGuestLookupError(null);
+    setGuestLookupLoading(true);
+    setGuestLookupOpen(true);
+    const res = await mapleApiRequest<{ticket?: SupportTicketDetailDto; error?: string}>(
+      guestCreated.guestLookupUrl,
+    );
+    setGuestLookupLoading(false);
+    if (!res.ok || !res.data.ticket) {
+      setGuestLookupError(res.data.error ?? 'Could not load your submitted request right now.');
+      return;
+    }
+    setGuestLookupTicket(res.data.ticket);
+  };
 
-        <form onSubmit={(e) => void handleCompleteMapleAccount(e)} className="mt-5 space-y-3.5">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
-              Maple Handle
-            </label>
-            <input
-              type="text"
-              required
-              minLength={3}
-              maxLength={24}
-              value={completeHandle}
-              onChange={(e) => setCompleteHandle(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
-              Support &amp; Account Email
-            </label>
-            <input
-              type="email"
-              required
-              value={completeEmail}
-              onChange={(e) => setCompleteEmail(e.target.value)}
-              placeholder="you@example.com"
-              className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
-              Account Password
-            </label>
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={completePassword}
-              onChange={(e) => setCompletePassword(e.target.value)}
-              placeholder="At least 8 characters + 1 special symbol"
-              className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
-            />
+  if (guestCreated) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-5">
+        <SupportBreadcrumbs
+          items={[
+            {label: 'Support Home', onClick: () => navigateSupport('', '')},
+            {label: 'Request Submitted'},
+          ]}
+        />
+        <div className="space-y-4 rounded-2xl border border-emerald-500/25 bg-white/95 p-7 shadow-xs dark:border-emerald-500/30 dark:bg-[#19191D]">
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            <div>
+              <h1 className="font-display text-xl font-bold text-slate-950 dark:text-[#F5F3F1]">
+                Support Request {guestCreated.ticketCode} Submitted
+              </h1>
+              <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
+                We sent a confirmation email to <span className="font-semibold text-slate-900 dark:text-[#F5F3F1]">{guestCreated.senderEmail}</span>.
+                You can reply directly to that email to continue the conversation or add screenshots.
+              </p>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+          <div className="flex flex-wrap gap-2.5 pt-1">
+            {guestCreated.guestLookupUrl && (
+              <button
+                type="button"
+                onClick={() => void handleOpenGuestTicket()}
+                className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+              >
+                {guestLookupLoading ? 'Loading Request…' : 'View Submitted Details'}
+              </button>
+            )}
             <button
-              type="submit"
-              disabled={completingAccount}
-              className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-60 dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+              type="button"
+              onClick={() => {
+                setGuestCreated(null);
+                setGuestLookupOpen(false);
+                setGuestLookupTicket(null);
+                setGuestLookupError(null);
+                setStep(1);
+              }}
+              className="rounded-xl border border-slate-900/12 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6]"
             >
-              {completingAccount ? 'Completing Account…' : 'Complete Maple Account & Continue'}
+              Submit Another Request
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateSupport('', '')}
+              className="rounded-xl border border-slate-900/12 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6]"
+            >
+              Back to Support Home
             </button>
           </div>
-        </form>
+
+          {guestLookupOpen && (
+            <div className="rounded-xl border border-slate-900/10 bg-slate-50 p-4 text-xs dark:border-[#302A27] dark:bg-[#141416]">
+              {guestLookupError ? (
+                <p className="text-red-600 dark:text-red-400">{guestLookupError}</p>
+              ) : guestLookupTicket ? (
+                <div className="space-y-2">
+                  <p className="font-bold text-slate-950 dark:text-[#F5F3F1]">
+                    {guestLookupTicket.ticketCode} — {guestLookupTicket.subject}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                    Status: {guestLookupTicket.workflowStatus} · Category: {guestLookupTicket.categoryName || guestLookupTicket.categorySlug}
+                  </p>
+                  {guestLookupTicket.messages[0]?.body && (
+                    <p className="whitespace-pre-wrap text-slate-700 dark:text-[#D2CCC6]">
+                      {guestLookupTicket.messages[0].body}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-slate-500 dark:text-[#A5A09B]">Loading your ticket details…</p>
+              )}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -433,6 +497,11 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
       return;
     }
 
+    if (blockedForGuestAuth) {
+      setError('Please sign in with Microsoft to submit a request in this category.');
+      return;
+    }
+
     if (!activeCategory) {
       setError('Select a support category.');
       return;
@@ -448,6 +517,8 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
     setSubmitting(true);
     const res = await mapleApiRequest<{
       ticket?: SupportTicketDetailDto;
+      guestAccessToken?: string;
+      guestLookupUrl?: string;
       message?: string;
       code?: string;
       existingTicketCode?: string | null;
@@ -461,7 +532,7 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
         subject,
         description,
         dynamicFields: scopedDynamicFields,
-        attachmentIds: attachments.map((a) => a.id),
+        attachmentIds: account ? attachments.map((a) => a.id) : [],
         ...(appealContext ? {appealPunishmentId: appealContext.punishment.id} : {}),
       }),
     });
@@ -473,12 +544,24 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
       return;
     }
 
+    const createdTicket = res.data.ticket;
+    const submittedEmail = senderEmail;
     setSubject('');
     setDescription('');
     setDynamicFields({});
     setAttachments([]);
     setStep(1);
-    const ticketSlug = res.data.ticket.ticketCode.replace(/^#/, '');
+    if (!account) {
+      setGuestCreated({
+        ticketCode: createdTicket.ticketCode,
+        senderEmail: submittedEmail,
+        guestAccessToken: res.data.guestAccessToken ?? null,
+        guestLookupUrl: res.data.guestLookupUrl ?? null,
+        ticket: createdTicket,
+      });
+      return;
+    }
+    const ticketSlug = createdTicket.ticketCode.replace(/^#/, '');
     navigateSupport(`requests/${encodeURIComponent(ticketSlug)}`);
   };
 
@@ -515,28 +598,47 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
         </div>
       </div>
 
-      {/* Verified Account Snapshot */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-900/10 bg-white/95 px-5 py-3.5 dark:border-[#302A27] dark:bg-[#19191D]">
-        <div className="flex items-center gap-2.5 text-xs">
-          <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-          <span className="font-semibold text-slate-900 dark:text-[#F5F3F1]">
-            Verified Account: {account.handle.replace(/^@+/, '')}
+      {/* Account or Guest Snapshot */}
+      {account ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-900/10 bg-white/95 px-5 py-3.5 dark:border-[#302A27] dark:bg-[#19191D]">
+          <div className="flex items-center gap-2.5 text-xs">
+            <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            <span className="font-semibold text-slate-900 dark:text-[#F5F3F1]">
+              Verified Account: {account.handle.replace(/^@+/, '')}
+            </span>
+            {account.linkedMinecraft && (
+              <span className="rounded border border-slate-900/10 bg-slate-50 px-2 py-0.5 font-mono text-[11px] text-slate-700 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#D2CCC6]">
+                MC: {account.linkedMinecraft.currentUsername}
+              </span>
+            )}
+            {(account.maplePlus || account.maplePlusActive) && (
+              <span className="rounded border border-[#C65A24]/40 bg-[#FFF0E6] px-2 py-0.5 text-[11px] font-bold text-[#B44100] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]">
+                Maple+
+              </span>
+            )}
+          </div>
+          <span className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+            Account details are attached automatically for faster resolution.
           </span>
-          {account.linkedMinecraft && (
-            <span className="rounded border border-slate-900/10 bg-slate-50 px-2 py-0.5 font-mono text-[11px] text-slate-700 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#D2CCC6]">
-              MC: {account.linkedMinecraft.currentUsername}
-            </span>
-          )}
-          {(account.maplePlus || account.maplePlusActive) && (
-            <span className="rounded border border-[#C65A24]/40 bg-[#FFF0E6] px-2 py-0.5 text-[11px] font-bold text-[#B44100] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]">
-              Maple+
-            </span>
-          )}
         </div>
-        <span className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
-          Account details are attached automatically for faster resolution.
-        </span>
-      </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-900/10 bg-white/95 px-5 py-3.5 dark:border-[#302A27] dark:bg-[#19191D]">
+          <p className="text-xs text-slate-600 dark:text-[#A5A09B]">
+            You can submit a request without signing in, or sign in with Microsoft to track replies in your account.
+          </p>
+          <button
+            type="button"
+            onClick={() =>
+              window.location.assign(
+                getSupportAccountSignInUrl(`/requests/new${window.location.search || ''}`),
+              )
+            }
+            className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-900 hover:bg-slate-100 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#F5F3F1] dark:hover:bg-[#2A2A2F]"
+          >
+            Continue with Microsoft
+          </button>
+        </div>
+      )}
 
       <form
         onSubmit={handleSubmit}
@@ -636,7 +738,7 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
                     aria-label="Support category"
                     options={(config?.categories ?? []).map((c) => ({
                       value: c.slug,
-                      label: c.name,
+                      label: c.requireAuth ? `${c.name} (Sign-in required)` : c.name,
                     }))}
                   />
                 </div>
@@ -656,7 +758,7 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
                     aria-label="Support subcategory"
                     options={availableSubcategories.map((s) => ({
                       value: s.id,
-                      label: s.name,
+                      label: s.requireAuth ? `${s.name} (Sign-in required)` : s.name,
                     }))}
                   />
                 </div>
@@ -667,6 +769,40 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
               <p className="rounded-xl border border-slate-900/8 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#A5A09B]">
                 {activeSubcategory.description}
               </p>
+            )}
+
+            {blockedForGuestAuth && (
+              <div className="flex flex-col items-start justify-between gap-4 rounded-xl border border-[#E25303]/30 bg-[#FFF4EE] p-5 sm:flex-row sm:items-center dark:border-[#C65A24]/40 dark:bg-[#C65A24]/12">
+                <div className="flex items-start gap-3">
+                  <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+                  <div>
+                    <p className="text-sm font-bold text-slate-950 dark:text-[#F5F3F1]">
+                      Sign in with Microsoft required
+                    </p>
+                    <p className="mt-1 text-xs text-slate-600 dark:text-[#D2CCC6]">
+                      {activeSubcategory?.requireAuth
+                        ? `The "${activeSubcategory.name}" issue type requires a verified Microsoft sign-in.`
+                        : activeCategory?.requireAuth
+                          ? `The "${activeCategory.name}" category requires a verified Microsoft sign-in.`
+                          : 'This request requires a verified Microsoft sign-in.'}{' '}
+                      Choose another category or continue with Microsoft.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.location.assign(
+                      getSupportAccountSignInUrl(
+                        `/requests/new${window.location.search || (activeCategory ? `?category=${encodeURIComponent(activeCategory.slug)}` : '')}`,
+                      ),
+                    )
+                  }
+                  className="shrink-0 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+                >
+                  Continue with Microsoft
+                </button>
+              </div>
             )}
 
             {/* Dynamic Conditional Custom Fields */}
@@ -763,7 +899,12 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
             <div className="flex justify-end">
               <button
                 type="button"
+                disabled={blockedForGuestAuth}
                 onClick={() => {
+                  if (blockedForGuestAuth) {
+                    setError('Please sign in with Microsoft to submit a request in this category.');
+                    return;
+                  }
                   for (const f of applicableCustomFields) {
                     const isReq =
                       f.required || (activeSubcategory?.requiredFields ?? []).includes(f.fieldKey);
@@ -816,7 +957,7 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
                   setError(null);
                   setStep(2);
                 }}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#C74602] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
               >
                 <span>Continue to Description &amp; Files</span>
               </button>
@@ -890,68 +1031,74 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
             </div>
 
             {/* File Attachments */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
-                  Attachments (up to {maxFiles} files · images, logs, txt, json)
+            {account ? (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
+                    Attachments (up to {maxFiles} files · images, logs, txt, json)
+                  </label>
+                  <span className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                    {attachments.length}/{maxFiles} attached
+                  </span>
+                </div>
+
+                <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-900/20 bg-slate-50/70 px-4 py-5 text-center transition-colors hover:border-[#E25303]/60 dark:border-[#302A27] dark:bg-[#141416] dark:hover:border-[#E47735]/60">
+                  <Upload className="h-5 w-5 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
+                  <span className="mt-1.5 text-xs font-semibold text-slate-800 dark:text-[#F5F3F1]">
+                    {uploadingFiles ? 'Validating and uploading…' : 'Click to upload screenshots or crash logs'}
+                  </span>
+                  <span className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                    Allowed: {allowedExts.join(', ')}
+                  </span>
+                  <input
+                    type="file"
+                    multiple
+                    accept={allowedExts.join(',')}
+                    disabled={uploadingFiles || attachments.length >= maxFiles}
+                    onChange={(e) => {
+                      void handleFileChange(e.target.files);
+                      e.currentTarget.value = '';
+                    }}
+                    className="hidden"
+                  />
                 </label>
-                <span className="text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                  {attachments.length}/{maxFiles} attached
-                </span>
-              </div>
 
-              <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-900/20 bg-slate-50/70 px-4 py-5 text-center transition-colors hover:border-[#E25303]/60 dark:border-[#302A27] dark:bg-[#141416] dark:hover:border-[#E47735]/60">
-                <Upload className="h-5 w-5 text-[#E25303] dark:text-[#F09A5A]" aria-hidden="true" />
-                <span className="mt-1.5 text-xs font-semibold text-slate-800 dark:text-[#F5F3F1]">
-                  {uploadingFiles ? 'Validating and uploading…' : 'Click to upload screenshots or crash logs'}
-                </span>
-                <span className="mt-0.5 text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                  Allowed: {allowedExts.join(', ')}
-                </span>
-                <input
-                  type="file"
-                  multiple
-                  accept={allowedExts.join(',')}
-                  disabled={uploadingFiles || attachments.length >= maxFiles}
-                  onChange={(e) => {
-                    void handleFileChange(e.target.files);
-                    e.currentTarget.value = '';
-                  }}
-                  className="hidden"
-                />
-              </label>
-
-              {attachments.length > 0 && (
-                <ul className="space-y-2">
-                  {attachments.map((att) => (
-                    <li
-                      key={att.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-900/10 bg-slate-50 px-3.5 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416]"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <Paperclip className="h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-[#F09A5A]" />
-                        <span className="truncate font-semibold text-slate-900 dark:text-[#F5F3F1]">
-                          {att.originalName}
-                        </span>
-                        <span className="shrink-0 text-[11px] text-slate-500 dark:text-[#A5A09B]">
-                          {formatBytes(att.sizeBytes)}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setAttachments((prev) => prev.filter((item) => item.id !== att.id))
-                        }
-                        aria-label={`Remove ${att.originalName}`}
-                        className="text-slate-400 hover:text-red-500"
+                {attachments.length > 0 && (
+                  <ul className="space-y-2">
+                    {attachments.map((att) => (
+                      <li
+                        key={att.id}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-slate-900/10 bg-slate-50 px-3.5 py-2 text-xs dark:border-[#302A27] dark:bg-[#141416]"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+                        <div className="flex min-w-0 items-center gap-2">
+                          <Paperclip className="h-3.5 w-3.5 shrink-0 text-[#E25303] dark:text-[#F09A5A]" />
+                          <span className="truncate font-semibold text-slate-900 dark:text-[#F5F3F1]">
+                            {att.originalName}
+                          </span>
+                          <span className="shrink-0 text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                            {formatBytes(att.sizeBytes)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAttachments((prev) => prev.filter((item) => item.id !== att.id))
+                          }
+                          aria-label={`Remove ${att.originalName}`}
+                          className="text-slate-400 hover:text-red-500"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : (
+              <p className="rounded-xl border border-slate-900/10 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#A5A09B]">
+                Need to send screenshots or crash logs? Submit your request first, then reply to the confirmation email with your files, or sign in with Microsoft above to upload directly.
+              </p>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-900/10 pt-4 dark:border-[#302A27]">
               <button

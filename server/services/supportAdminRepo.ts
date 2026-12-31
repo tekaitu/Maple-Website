@@ -159,6 +159,7 @@ export async function getAdminBootstrapData(
       iconName: String(c.icon_name),
       defaultTeamId: c.default_team_id ? String(c.default_team_id) : null,
       sortOrder: Number(c.sort_order),
+      requireAuth: toBool(c.require_auth),
       isActive: toBool(c.is_active),
     })),
     subcategories: subcategories.map((s) => ({
@@ -171,6 +172,7 @@ export async function getAdminBootstrapData(
       defaultTeamId: s.default_team_id ? String(s.default_team_id) : null,
       requiredFields: parseJson<string[]>(s.required_fields_json, []),
       sortOrder: Number(s.sort_order),
+      requireAuth: toBool(s.require_auth),
       isActive: toBool(s.is_active),
     })),
     customFields: customFields.map((f) => ({
@@ -780,6 +782,7 @@ export async function upsertCategory(
     iconName?: string;
     defaultTeamId?: string | null;
     sortOrder?: number;
+    requireAuth?: boolean;
     isActive?: boolean;
   },
 ) {
@@ -821,21 +824,22 @@ export async function upsertCategory(
     }
   }
 
+  const requireAuthInt = input.requireAuth === true ? 1 : 0;
   if (input.id) {
     await db.execute(
       `UPDATE support_categories
-       SET slug = $1, name = $2, description = $3, icon_name = $4, default_team_id = $5, sort_order = $6, is_active = $7, updated_at = $8
-       WHERE id = $9`,
-      [slug, cleanName, input.description.trim().slice(0, 300), iconName, defaultTeamId, Number(input.sortOrder ?? 10), input.isActive === false ? 0 : 1, nowIso, id],
+       SET slug = $1, name = $2, description = $3, icon_name = $4, default_team_id = $5, sort_order = $6, require_auth = $7, is_active = $8, updated_at = $9
+       WHERE id = $10`,
+      [slug, cleanName, input.description.trim().slice(0, 300), iconName, defaultTeamId, Number(input.sortOrder ?? 10), requireAuthInt, input.isActive === false ? 0 : 1, nowIso, id],
     );
   } else {
     await db.execute(
-      `INSERT INTO support_categories (id, slug, name, description, icon_name, default_team_id, sort_order, is_active, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-      [id, slug, cleanName, input.description.trim().slice(0, 300), iconName, defaultTeamId, Number(input.sortOrder ?? 10), input.isActive === false ? 0 : 1, nowIso, nowIso],
+      `INSERT INTO support_categories (id, slug, name, description, icon_name, default_team_id, sort_order, require_auth, is_active, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [id, slug, cleanName, input.description.trim().slice(0, 300), iconName, defaultTeamId, Number(input.sortOrder ?? 10), requireAuthInt, input.isActive === false ? 0 : 1, nowIso, nowIso],
     );
   }
-  await logAdminAction(db, actor, 'support_category_saved', 'support_category', id, {name: cleanName, slug});
+  await logAdminAction(db, actor, 'support_category_saved', 'support_category', id, {name: cleanName, slug, requireAuth: input.requireAuth === true});
   return {ok: true as const, id};
 }
 
@@ -931,6 +935,7 @@ export async function upsertSubcategory(
     defaultTeamId?: string | null;
     requiredFields?: string[];
     sortOrder?: number;
+    requireAuth?: boolean;
     isActive?: boolean;
   },
 ) {
@@ -992,12 +997,13 @@ export async function upsertSubcategory(
     ),
   );
 
+  const requireAuthInt = input.requireAuth === true ? 1 : 0;
   if (input.id) {
     await db.execute(
       `UPDATE support_subcategories
        SET category_id = $1, slug = $2, name = $3, description = $4, default_priority = $5, default_team_id = $6,
-           required_fields_json = $7, sort_order = $8, is_active = $9, updated_at = $10
-       WHERE id = $11`,
+           required_fields_json = $7, sort_order = $8, require_auth = $9, is_active = $10, updated_at = $11
+       WHERE id = $12`,
       [
         input.categoryId,
         slug,
@@ -1007,6 +1013,7 @@ export async function upsertSubcategory(
         defaultTeamId,
         JSON.stringify(cleanRequiredFields),
         Number(input.sortOrder ?? 10),
+        requireAuthInt,
         input.isActive === false ? 0 : 1,
         nowIso,
         id,
@@ -1014,8 +1021,8 @@ export async function upsertSubcategory(
     );
   } else {
     await db.execute(
-      `INSERT INTO support_subcategories (id, category_id, slug, name, description, default_priority, default_team_id, required_fields_json, sort_order, is_active, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      `INSERT INTO support_subcategories (id, category_id, slug, name, description, default_priority, default_team_id, required_fields_json, sort_order, require_auth, is_active, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
       [
         id,
         input.categoryId,
@@ -1026,6 +1033,7 @@ export async function upsertSubcategory(
         defaultTeamId,
         JSON.stringify(cleanRequiredFields),
         Number(input.sortOrder ?? 10),
+        requireAuthInt,
         input.isActive === false ? 0 : 1,
         nowIso,
         nowIso,
@@ -1036,6 +1044,7 @@ export async function upsertSubcategory(
     name: cleanName,
     categoryId: input.categoryId,
     slug,
+    requireAuth: input.requireAuth === true,
   });
   return {ok: true as const, id};
 }

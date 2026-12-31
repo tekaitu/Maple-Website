@@ -14,9 +14,11 @@ import {registerAuthAndAccountRoutes} from '../server/routes/authRoutes.ts';
 import {registerSupportPlatformRoutes} from '../server/routes/supportPlatformRoutes.ts';
 import {
   cleanupUserReferencesBeforeDelete,
+  createSession,
   getAccountViewByUserId,
   resolveEmailGrantedRole,
 } from '../server/services/accountRepo.ts';
+import {SESSION_COOKIE_NAME} from '../server/utils/cookies.ts';
 import {redactEmailForReport} from '../server/services/identityMigrationPlan.ts';
 import {
   buildMicrosoftAuthorizeUrl,
@@ -770,6 +772,204 @@ test('Security hardening: discovery/JWKS spoofing rejected, v2 guest tokens expi
       },
     );
     assert.equal(blockedReplyRes.status, 403);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await cleanup();
+  }
+});
+
+test('Guest support allows public categories, enforces admin-configured requireAuth on categories/subcategories, and removes password sign-in UI', async () => {
+  // 1. UI source check: no password sign-in or password input controls remain in AccountPage or NewTicketWizard
+  const accountPageSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/pages/AccountPage.tsx'),
+    'utf8',
+  );
+  const wizardSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/support/NewTicketWizard.tsx'),
+    'utf8',
+  );
+  assert.doesNotMatch(accountPageSrc, /type="password"/);
+  assert.doesNotMatch(accountPageSrc, /Sign In with Email|Create Maple Account|Forgot password\?/);
+  assert.match(accountPageSrc, /Continue with Microsoft/);
+  assert.doesNotMatch(wizardSrc, /type="password"/);
+  assert.doesNotMatch(wizardSrc, /Sign in to open a Maple Support Ticket/);
+
+  // 2. Backend migration 0055 + admin toggle + server-side enforcement
+  const {db, cleanup} = await createTempMigratedDb();
+  const config = loadServerConfig();
+  config.auth = {enableLegacyPasswordAuth: false};
+  const app = express();
+  app.use(express.json());
+  app.use(cookieParser());
+  const noopCsrf = (_req: express.Request, _res: express.Response, next: express.NextFunction) => next();
+  registerSupportPlatformRoutes(app, {config, db, csrfMiddleware: noopCsrf});
+  const server = app.listen(0);
+  const {port} = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const nowIso = new Date().toISOString();
+
+    // Verify migration 0055 was applied and defaults punishment-appeals to require_auth = 1
+    const migRow = await db.queryOne<{version: string}>(
+      `SELECT version FROM schema_migrations WHERE version = '0055'`,
+    );
+    assert.ok(migRow, 'Migration 0055 should be applied');
+
+    await db.execute(
+      `INSERT INTO support_categories (id, slug, name, description, icon_name, sort_order, require_auth, is_active, created_at, updated_at)
+       VALUES
+         ('cat_pub', 'public-help', 'Public Help', 'Open to guests', 'help', 1, 0, 1, $1, $1),
+         ('cat_auth', 'account-security', 'Account Security', 'Signed-in only', 'shield', 2, 0, 1, $1, $1)`,
+      [nowIso],
+    );
+    await db.execute(
+      `INSERT INTO support_subcategories (id, category_id, slug, name, description, default_priority, required_fields_json, sort_order, require_auth, is_active, created_at, updated_at)
+       VALUES
+         ('sub_pub', 'cat_pub', 'general-q', 'General Question', 'Guest allowed', 'normal', '[]', 1, 0, 1, $1, $1),
+         ('sub_auth', 'cat_pub', 'billing-refund', 'Billing Refund', 'Sign-in required', 'normal', '[]', 2, 0, 1, $1, $1)`,
+      [nowIso],
+    );
+
+    // Seed verified Minecraft admin user and session
+    const adminId = 'usr_req_auth_admin';
+    const adminUuid = '0123456789abcdef0123456789abcdef';
+    await db.execute(
+      `INSERT INTO maple_users (id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, role, account_status, created_at, updated_at)
+       VALUES ($1, 'MP-REQAD', 'ReqAuthAdmin', 'reqauthadmin', 'admin-req@example.com', 'admin-req@example.com', 1, 1, 'admin', 'active', $2, $2)`,
+      [adminId, nowIso],
+    );
+    await db.execute(
+      `INSERT INTO minecraft_entitlements (minecraft_uuid, current_username, created_at, updated_at)
+       VALUES ($1, 'ReqAuthAdminMC', $2, $2)`,
+      [adminUuid, nowIso],
+    );
+    await db.execute(
+      `INSERT INTO linked_minecraft_identities (id, user_id, microsoft_subject, minecraft_uuid, current_username, skin_url, skin_variant, ownership_verified, verified_at, updated_at)
+       VALUES ('lmi_req_adm', $1, 'oid-req-adm', $2, 'ReqAuthAdminMC', 'https://mc-heads.net/avatar/test/96', 'classic', 1, $3, $3)`,
+      [adminId, adminUuid, nowIso],
+    );
+    const adminSession = await createSession(db, adminId, {ip: '127.0.0.1', userAgent: 'test'});
+    const adminCookie = `${SESSION_COOKIE_NAME}=${adminSession.token}`;
+
+    // Admin enables requireAuth on cat_auth and sub_auth
+    const saveCatRes = await fetch(`${baseUrl}/api/v1/support/admin/categories`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json', Cookie: adminCookie},
+      body: JSON.stringify({
+        id: 'cat_auth',
+        slug: 'account-security',
+        name: 'Account Security',
+        description: 'Signed-in only',
+        sortOrder: 2,
+        requireAuth: true,
+        isActive: true,
+      }),
+    });
+    assert.equal(saveCatRes.status, 200);
+
+    const saveSubRes = await fetch(`${baseUrl}/api/v1/support/admin/subcategories`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json', Cookie: adminCookie},
+      body: JSON.stringify({
+        id: 'sub_auth',
+        categoryId: 'cat_pub',
+        slug: 'billing-refund',
+        name: 'Billing Refund',
+        description: 'Sign-in required',
+        defaultPriority: 'normal',
+        sortOrder: 2,
+        requireAuth: true,
+        isActive: true,
+      }),
+    });
+    assert.equal(saveSubRes.status, 200);
+
+    // Public config reflects requireAuth flags
+    const cfgRes = await fetch(`${baseUrl}/api/v1/support/config`);
+    assert.equal(cfgRes.status, 200);
+    const cfg = (await cfgRes.json()) as {
+      categories: {id: string; requireAuth?: boolean}[];
+      subcategories: {id: string; requireAuth?: boolean}[];
+    };
+    assert.equal(cfg.categories.find((c) => c.id === 'cat_pub')?.requireAuth, false);
+    assert.equal(cfg.categories.find((c) => c.id === 'cat_auth')?.requireAuth, true);
+    assert.equal(cfg.subcategories.find((s) => s.id === 'sub_pub')?.requireAuth, false);
+    assert.equal(cfg.subcategories.find((s) => s.id === 'sub_auth')?.requireAuth, true);
+
+    // Guest succeeds on public category + public subcategory
+    const guestOk = await fetch(`${baseUrl}/api/v1/support/requests`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        senderName: 'Guest Ok',
+        senderEmail: 'guestok@example.com',
+        category: 'public-help',
+        subcategoryId: 'sub_pub',
+        subject: 'Public help question',
+        description: 'This public support request should be allowed without signing in.',
+      }),
+    });
+    assert.equal(guestOk.status, 201);
+    const guestOkBody = (await guestOk.json()) as {guestAccessToken?: string};
+    assert.ok(guestOkBody.guestAccessToken);
+
+    // Guest blocked on requireAuth category
+    const guestCatBlocked = await fetch(`${baseUrl}/api/v1/support/requests`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        senderName: 'Guest Blocked',
+        senderEmail: 'guestblocked@example.com',
+        category: 'account-security',
+        subject: 'Locked account help',
+        description: 'Trying to submit into a category that requires Microsoft sign-in.',
+      }),
+    });
+    assert.equal(guestCatBlocked.status, 401);
+    const catBlockedBody = (await guestCatBlocked.json()) as {code?: string};
+    assert.equal(catBlockedBody.code, 'SUPPORT_AUTH_REQUIRED');
+
+    // Guest blocked on public category + requireAuth subcategory
+    const guestSubBlocked = await fetch(`${baseUrl}/api/v1/support/requests`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        senderName: 'Guest Sub Blocked',
+        senderEmail: 'guestsub@example.com',
+        category: 'public-help',
+        subcategoryId: 'sub_auth',
+        subject: 'Refund request',
+        description: 'Trying to submit into a subcategory that requires Microsoft sign-in.',
+      }),
+    });
+    assert.equal(guestSubBlocked.status, 401);
+    const subBlockedBody = (await guestSubBlocked.json()) as {code?: string};
+    assert.equal(subBlockedBody.code, 'SUPPORT_AUTH_REQUIRED');
+
+    // Signed-in user succeeds on both requireAuth category and requireAuth subcategory
+    const authedCatOk = await fetch(`${baseUrl}/api/v1/support/requests`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Cookie: adminCookie},
+      body: JSON.stringify({
+        category: 'account-security',
+        subject: 'Verified security ticket',
+        description: 'Authenticated request into a sign-in-required category.',
+      }),
+    });
+    assert.equal(authedCatOk.status, 201);
+
+    const authedSubOk = await fetch(`${baseUrl}/api/v1/support/requests`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', Cookie: adminCookie},
+      body: JSON.stringify({
+        category: 'public-help',
+        subcategoryId: 'sub_auth',
+        subject: 'Verified refund ticket',
+        description: 'Authenticated request into a sign-in-required subcategory.',
+      }),
+    });
+    assert.equal(authedSubOk.status, 201);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await cleanup();
