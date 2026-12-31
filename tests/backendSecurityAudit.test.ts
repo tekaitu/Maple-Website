@@ -757,6 +757,80 @@ test('PostgreSQL race conditions', pgOptions, async (t: TestContext) => {
   try {
     await runMigrations(db);
 
+    await t.test('G. Migration 0059 repairs mixed support/cosmetic history on real PostgreSQL and preserves rows', async () => {
+      const now = new Date().toISOString();
+      await db.execute(
+        `INSERT INTO support_categories (id, slug, name, description, created_at, updated_at)
+         VALUES ('cat_pg_repair', 'punishment-appeals', 'Appeals', 'Preservation fixture', $1, $1)`,
+        [now],
+      );
+      await db.execute(
+        `INSERT INTO store_cosmetic_catalog (
+           id, slug, name, category, description, bbmodel_json, bbmodel_filename, created_at, updated_at
+         ) VALUES ('cosmetic_pg_repair', 'pg-repair-cosmetic', 'Preserved PostgreSQL Cosmetic', 'hat', 'Fixture', '{}', 'pg-repair.bbmodel', $1, $1)`,
+        [now],
+      );
+      await db.execute(
+        `INSERT INTO store_cosmetic_runtime_packages (
+           cosmetic_id, package_version, schema_version, package_json, package_sha256, source_sha256, created_at
+         ) VALUES ('cosmetic_pg_repair', 'v1', 1, '{"kept":true}', 'pg-package-hash', 'pg-source-hash', $1)`,
+        [now],
+      );
+      await db.execute(
+        `INSERT INTO cosmetic_r2_objects (id, cosmetic_id, storage_key, object_role, sha256, created_at, updated_at)
+         VALUES ('r2_pg_repair', 'cosmetic_pg_repair', 'cosmetics/pg-repair/model.bbmodel', 'model', 'pg-r2-hash', $1, $1)`,
+        [now],
+      );
+      await db.execute(
+        `UPDATE cosmetic_catalog_state SET version = 17, updated_at = 'pg-existing-state' WHERE state_key = 'cosmetics'`,
+      );
+
+      // Keep main's 0055 ledger row while presenting the old PR's 0056/0057 names.
+      await db.execute(
+        `UPDATE schema_migrations SET name = 'cosmetic_r2_object_lifecycle_and_cache_state' WHERE version = '0056'`,
+      );
+      await db.execute(
+        `UPDATE schema_migrations SET name = 'cosmetic_ownership_expiry_and_oauth_nonce_reconcile' WHERE version = '0057'`,
+      );
+      await db.execute(`DELETE FROM schema_migrations WHERE version IN ('0058', '0059')`);
+
+      await db.execute(`DROP INDEX IF EXISTS idx_store_cosmetic_catalog_storage`);
+      await db.execute(`ALTER TABLE store_cosmetic_catalog DROP COLUMN IF EXISTS runtime_package_version`);
+      await db.execute(`ALTER TABLE store_cosmetic_catalog DROP COLUMN IF EXISTS storage_backend`);
+      await db.execute(`DROP INDEX IF EXISTS idx_cosmetic_runtime_packages_created`);
+      await db.execute(`ALTER TABLE cosmetic_r2_objects DROP COLUMN IF EXISTS deleted_at`);
+      await db.execute(`DROP INDEX IF EXISTS idx_mc_owned_cosmetics_expiry`);
+      await db.execute(`ALTER TABLE minecraft_owned_cosmetics DROP COLUMN IF EXISTS expires_at`);
+      await db.execute(`ALTER TABLE support_categories DROP COLUMN IF EXISTS require_auth`);
+      await db.execute(`ALTER TABLE support_subcategories DROP COLUMN IF EXISTS require_auth`);
+
+      assert.deepEqual(await runMigrations(db), [
+        '0058_cosmetic_ownership_expiry',
+        '0059_reconcile_support_and_cosmetic_migration_history',
+      ]);
+      const category = await db.queryOne<{require_auth: number}>(
+        `SELECT require_auth FROM support_categories WHERE id = 'cat_pg_repair'`,
+      );
+      assert.equal(Number(category?.require_auth), 1);
+      const packageRow = await db.queryOne<{package_json: string; package_sha256: string}>(
+        `SELECT package_json, package_sha256 FROM store_cosmetic_runtime_packages
+         WHERE cosmetic_id = 'cosmetic_pg_repair' AND package_version = 'v1'`,
+      );
+      assert.equal(packageRow?.package_json, '{"kept":true}');
+      assert.equal(packageRow?.package_sha256, 'pg-package-hash');
+      const r2Row = await db.queryOne<{storage_key: string; sha256: string}>(
+        `SELECT storage_key, sha256 FROM cosmetic_r2_objects WHERE id = 'r2_pg_repair'`,
+      );
+      assert.equal(r2Row?.storage_key, 'cosmetics/pg-repair/model.bbmodel');
+      assert.equal(r2Row?.sha256, 'pg-r2-hash');
+      const stateRow = await db.queryOne<{version: number; updated_at: string}>(
+        `SELECT version, updated_at FROM cosmetic_catalog_state WHERE state_key = 'cosmetics'`,
+      );
+      assert.equal(Number(stateRow?.version), 17);
+      assert.equal(stateRow?.updated_at, 'pg-existing-state');
+      assert.deepEqual(await runMigrations(db), []);
+    });
+
     await t.test('F. One item cannot go to two people at the same time', async () => {
       let copies = 0;
       for (let i = 0; i < DEADLOCK_ROUNDS; i++) {
