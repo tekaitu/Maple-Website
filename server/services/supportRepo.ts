@@ -269,6 +269,7 @@ export async function getPublicSupportConfig(db: MapleDatabase) {
       icon_name: string;
       default_team_id: string | null;
       sort_order: number;
+      require_auth?: number | boolean;
       is_active: number | boolean;
     }>(`SELECT * FROM support_categories WHERE is_active = 1 ORDER BY sort_order ASC, name ASC`),
     db.queryAll<{
@@ -281,6 +282,7 @@ export async function getPublicSupportConfig(db: MapleDatabase) {
       default_team_id: string | null;
       required_fields_json: string;
       sort_order: number;
+      require_auth?: number | boolean;
       is_active: number | boolean;
     }>(`SELECT * FROM support_subcategories WHERE is_active = 1 ORDER BY sort_order ASC, name ASC`),
     db.queryAll<{
@@ -333,6 +335,7 @@ export async function getPublicSupportConfig(db: MapleDatabase) {
     defaultTeamId: s.default_team_id,
     requiredFields: parseJson<string[]>(s.required_fields_json, []),
     sortOrder: Number(s.sort_order),
+    requireAuth: toBool(s.require_auth),
   }));
 
   return {
@@ -344,6 +347,7 @@ export async function getPublicSupportConfig(db: MapleDatabase) {
       iconName: c.icon_name,
       defaultTeamId: c.default_team_id,
       sortOrder: Number(c.sort_order),
+      requireAuth: toBool(c.require_auth),
       subcategories: mappedSubcategories.filter((s) => s.categoryId === c.id),
     })),
     subcategories: mappedSubcategories,
@@ -1381,8 +1385,9 @@ export async function createFullSupportTicket(
     slug: string;
     name: string;
     default_team_id: string | null;
+    require_auth?: number | boolean;
   }>(
-    `SELECT id, slug, name, default_team_id FROM support_categories WHERE (id = $1 OR slug = $1) AND is_active = 1`,
+    `SELECT id, slug, name, default_team_id, require_auth FROM support_categories WHERE (id = $1 OR slug = $1) AND is_active = 1`,
     [input.categoryIdOrSlug],
   );
   if (!catRow) {
@@ -1399,6 +1404,7 @@ export async function createFullSupportTicket(
         default_priority: string;
         default_team_id: string | null;
         required_fields_json: string;
+        require_auth?: number | boolean;
       }>(
         `SELECT * FROM support_subcategories WHERE (id = $1 OR slug = $1) AND category_id = $2 AND is_active = 1`,
         [trimmedSubcategoryId, catRow.id],
@@ -1409,6 +1415,15 @@ export async function createFullSupportTicket(
       ok: false,
       status: 400,
       error: 'Selected issue type (subcategory) does not belong to the chosen category.',
+    };
+  }
+
+  if (!input.userId && (toBool(catRow.require_auth) || (subRow && toBool(subRow.require_auth)))) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'SUPPORT_AUTH_REQUIRED',
+      error: 'Please sign in with Microsoft to submit a request in this category.',
     };
   }
 

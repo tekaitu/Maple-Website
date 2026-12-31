@@ -284,6 +284,7 @@ export function SupportAdminPanel({
   const [catDesc, setCatDesc] = useState('');
   const [catTeamId, setCatTeamId] = useState('');
   const [catSortOrder, setCatSortOrder] = useState('10');
+  const [catRequireAuth, setCatRequireAuth] = useState(false);
   const [catActive, setCatActive] = useState(true);
   const [savingCategory, setSavingCategory] = useState(false);
 
@@ -296,6 +297,7 @@ export function SupportAdminPanel({
   const [subTeamId, setSubTeamId] = useState('');
   const [subRequiredFields, setSubRequiredFields] = useState<string[]>([]);
   const [subSortOrder, setSubSortOrder] = useState('10');
+  const [subRequireAuth, setSubRequireAuth] = useState(false);
   const [subActive, setSubActive] = useState(true);
   const [savingSubcategory, setSavingSubcategory] = useState(false);
 
@@ -696,6 +698,7 @@ export function SupportAdminPanel({
     setCatDesc('');
     setCatTeamId('');
     setCatSortOrder('10');
+    setCatRequireAuth(false);
     setCatActive(true);
   };
 
@@ -709,6 +712,7 @@ export function SupportAdminPanel({
     setSubTeamId('');
     setSubRequiredFields([]);
     setSubSortOrder('10');
+    setSubRequireAuth(false);
     setSubActive(true);
   };
 
@@ -765,6 +769,7 @@ export function SupportAdminPanel({
         description: catDesc,
         defaultTeamId: catTeamId || null,
         sortOrder: Number.isFinite(Number(catSortOrder)) ? Number(catSortOrder) : 10,
+        requireAuth: catRequireAuth,
         isActive: editingCatId ? catActive : true,
       }),
     });
@@ -795,6 +800,7 @@ export function SupportAdminPanel({
         defaultTeamId: subTeamId || null,
         requiredFields: subRequiredFields,
         sortOrder: Number.isFinite(Number(subSortOrder)) ? Number(subSortOrder) : 10,
+        requireAuth: subRequireAuth,
         isActive: editingSubId ? subActive : true,
       }),
     });
@@ -1932,6 +1938,14 @@ export function SupportAdminPanel({
                 placeholder="Category description"
                 className="rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs sm:col-span-2 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
               />
+              <label className="inline-flex items-center gap-2 text-xs text-slate-700 sm:col-span-2 dark:text-[#D2CCC6]">
+                <input
+                  type="checkbox"
+                  checked={catRequireAuth}
+                  onChange={(e) => setCatRequireAuth(e.target.checked)}
+                />
+                <span>Require Microsoft sign-in to submit requests</span>
+              </label>
               {editingCatId && (
                 <label className="inline-flex items-center gap-2 text-xs text-slate-700 sm:col-span-2 dark:text-[#D2CCC6]">
                   <input
@@ -1968,6 +1982,11 @@ export function SupportAdminPanel({
                           <span className="font-mono text-[11px] font-normal text-slate-500 dark:text-[#A5A09B]">
                             /{c.slug}
                           </span>
+                          {c.requireAuth && (
+                            <span className="ml-2 text-[11px] font-semibold text-[#C65A24] dark:text-[#F09A5A]">
+                              Sign-in required
+                            </span>
+                          )}
                           {c.isActive === false && (
                             <span className="ml-2 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
                               Archived
@@ -1991,6 +2010,7 @@ export function SupportAdminPanel({
                             setCatDesc(c.description);
                             setCatTeamId(c.defaultTeamId ?? '');
                             setCatSortOrder(String(c.sortOrder ?? 10));
+                            setCatRequireAuth(Boolean(c.requireAuth));
                             setCatActive(c.isActive !== false);
                           }}
                           className="inline-flex items-center gap-1 rounded border border-slate-900/12 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"
@@ -2115,6 +2135,14 @@ export function SupportAdminPanel({
                   </div>
                 </div>
               )}
+              <label className="inline-flex items-center gap-2 text-xs text-slate-700 sm:col-span-2 dark:text-[#D2CCC6]">
+                <input
+                  type="checkbox"
+                  checked={subRequireAuth}
+                  onChange={(e) => setSubRequireAuth(e.target.checked)}
+                />
+                <span>Require Microsoft sign-in to submit requests</span>
+              </label>
               {editingSubId && (
                 <label className="inline-flex items-center gap-2 text-xs text-slate-700 sm:col-span-2 dark:text-[#D2CCC6]">
                   <input
@@ -2154,6 +2182,11 @@ export function SupportAdminPanel({
                           <span className="font-normal text-slate-500 dark:text-[#A5A09B]">
                             ({parentName})
                           </span>
+                          {s.requireAuth && (
+                            <span className="ml-2 text-[11px] font-semibold text-[#C65A24] dark:text-[#F09A5A]">
+                              Sign-in required
+                            </span>
+                          )}
                           {s.isActive === false && (
                             <span className="ml-2 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
                               Archived
@@ -2181,6 +2214,7 @@ export function SupportAdminPanel({
                             setSubTeamId(s.defaultTeamId ?? '');
                             setSubRequiredFields(s.requiredFields ?? []);
                             setSubSortOrder(String(s.sortOrder ?? 10));
+                            setSubRequireAuth(Boolean(s.requireAuth));
                             setSubActive(s.isActive !== false);
                           }}
                           className="inline-flex items-center gap-1 rounded border border-slate-900/12 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#302A27] dark:text-[#D2CCC6] dark:hover:bg-[#202024]"

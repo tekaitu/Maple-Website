@@ -42,6 +42,7 @@ export interface SupportCategoryDto {
   iconName: string;
   defaultTeamId: string | null;
   sortOrder: number;
+  requireAuth?: boolean;
   isActive?: boolean;
 }
 
@@ -55,6 +56,7 @@ export interface SupportSubcategoryDto {
   defaultTeamId: string | null;
   requiredFields: string[];
   sortOrder: number;
+  requireAuth?: boolean;
   isActive?: boolean;
 }
 

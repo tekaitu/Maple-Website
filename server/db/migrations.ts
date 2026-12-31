@@ -2052,6 +2052,14 @@ MIGRATION_REGISTRY.push(
       await ensureOAuthStateNonceSchema(exec);
     },
   },
+  {
+    version: '0055',
+    name: 'support_category_require_auth',
+    transactional: false,
+    async run(exec) {
+      await ensureSupportCategoryRequireAuthSchema(exec);
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -6549,6 +6557,7 @@ async function isDatabaseAlreadyMigratedAndSeeded(
       !appliedSet.has('0052') ||
       !appliedSet.has('0053') ||
       !appliedSet.has('0054') ||
+      !appliedSet.has('0055') ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_daily_streaks')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_dashboard_notification_reads')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_partnership_invitations')) ||
@@ -6609,6 +6618,20 @@ async function ensureOAuthStateNonceSchema(exec: SqlExecutor): Promise<void> {
   await ensureTableColumns(exec, 'oauth_states', [
     {name: 'nonce_hash', ddl: `nonce_hash TEXT`},
   ]);
+}
+
+async function ensureSupportCategoryRequireAuthSchema(exec: SqlExecutor): Promise<void> {
+  await ensureTableColumns(exec, 'support_categories', [
+    {name: 'require_auth', ddl: `require_auth INTEGER NOT NULL DEFAULT 0`},
+  ]);
+  await ensureTableColumns(exec, 'support_subcategories', [
+    {name: 'require_auth', ddl: `require_auth INTEGER NOT NULL DEFAULT 0`},
+  ]);
+  await runSchemaStep(
+    exec,
+    'default_punishment_appeals_require_auth',
+    `UPDATE support_categories SET require_auth = 1 WHERE slug = 'punishment-appeals' AND require_auth = 0`,
+  );
 }
 
 export async function runStartupMigrationsAndSeed(

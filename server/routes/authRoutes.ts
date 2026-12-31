@@ -108,7 +108,7 @@ export function createRequireCompletedMapleAccountMiddleware() {
       res.status(403).json({
         code: 'MAPLE_ACCOUNT_INCOMPLETE',
         error:
-          'Complete your Maple Account (add an email and password in Account Settings) before opening new Support Tickets.',
+          'Complete your Maple Account in Account Settings before opening linked Support Tickets.',
       });
       return;
     }
