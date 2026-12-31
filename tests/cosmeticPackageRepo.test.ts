@@ -60,6 +60,11 @@ function testConfig(): ServerConfig {
 
 const packageR2 = {
   configured: true,
+  getObject: async (key: string) => {
+    const model = key.endsWith('/model-v1.json');
+    const body = Buffer.alloc(model ? 512 : 128, model ? 0x6d : 0x74);
+    return {ok: true as const, body, contentType: model ? 'application/vnd.maple.model+json' : 'image/png', etag: null};
+  },
   headObject: async (key: string) => {
     const model = key.endsWith('/model-v1.json');
     return {
@@ -75,6 +80,8 @@ const packageR2 = {
 
 function packageDraft(position = 0, cosmeticId = 'test_hat', ids = {model: 'model', texture: 'texture-main'}) {
   const hash = 'b'.repeat(64);
+  const modelBytes = Buffer.alloc(512, 0x6d);
+  const textureBytes = Buffer.alloc(128, 0x74);
   return {
     schema: 'maple.cosmetic-package',
     schemaVersion: 1,
@@ -83,8 +90,8 @@ function packageDraft(position = 0, cosmeticId = 'test_hat', ids = {model: 'mode
     category: 'headwear',
     subcategory: 'head_top',
     assets: {
-      model: {id: ids.model, format: 'maple-model-v1', sha256: hash, byteLength: 512, contentType: 'application/vnd.maple.model+json'},
-      textures: [{id: ids.texture, sha256: 'c'.repeat(64), byteLength: 128, contentType: 'image/png', width: 32, height: 32}],
+      model: {id: ids.model, format: 'maple-model-v1', sha256: createHash('sha256').update(modelBytes).digest('hex'), byteLength: 512, contentType: 'application/vnd.maple.model+json'},
+      textures: [{id: ids.texture, sha256: createHash('sha256').update(textureBytes).digest('hex'), byteLength: 128, contentType: 'image/png', width: 32, height: 32}],
     },
     parts: [{
       id: 'main', modelAssetId: ids.model, textureAssetIds: [ids.texture], anchor: 'head_top',
@@ -101,9 +108,11 @@ function packageDraft(position = 0, cosmeticId = 'test_hat', ids = {model: 'mode
 async function registerPackageAssets(db: Awaited<ReturnType<typeof createDatabase>>, cosmeticId: string) {
   const modelKey = `cosmetics/${cosmeticId}/runtime/model-v1.json`;
   const textureKey = `cosmetics/${cosmeticId}/runtime/texture.png`;
+  const modelBytes = Buffer.alloc(512, 0x6d);
+  const textureBytes = Buffer.alloc(128, 0x74);
   await recordR2Objects(db, [
-    {cosmeticId, storageKey: modelKey, objectRole: 'model', sha256: 'b'.repeat(64), byteLength: 512, contentType: 'application/vnd.maple.model+json'},
-    {cosmeticId, storageKey: textureKey, objectRole: 'texture', sha256: 'c'.repeat(64), byteLength: 128, contentType: 'image/png'},
+    {cosmeticId, storageKey: modelKey, objectRole: 'model', sha256: createHash('sha256').update(modelBytes).digest('hex'), byteLength: modelBytes.length, contentType: 'application/vnd.maple.model+json'},
+    {cosmeticId, storageKey: textureKey, objectRole: 'texture', sha256: createHash('sha256').update(textureBytes).digest('hex'), byteLength: textureBytes.length, contentType: 'image/png'},
   ]);
   return {model: cosmeticR2ObjectId(modelKey), texture: cosmeticR2ObjectId(textureKey), modelKey, textureKey};
 }
@@ -122,6 +131,35 @@ test('runtime package publishing is immutable, versioned, readable, and rollback
       ['test_hat', 'test-hat', 'Test Hat', 'hats', 'Test package owner', '{"meta":{"format_version":"4.10","model_format":"free"},"resolution":{"width":16,"height":16},"elements":[],"outliner":[],"textures":[]}', 'test.bbmodel', '1.21.11', now],
     );
     const assets = await registerPackageAssets(db, 'test_hat');
+    const multipart = packageDraft(0, 'test_hat', assets);
+    const extraPart = structuredClone(multipart.parts[0]!);
+    extraPart.id = 'secondary';
+    multipart.parts.push(extraPart);
+    const unsupportedParts = await publishCosmeticRuntimePackage(db, 'test_hat', multipart, 'staff-1', packageR2);
+    assert.equal(unsupportedParts.ok, false);
+    if (!unsupportedParts.ok) assert.match(unsupportedParts.error, /exactly one static package part/);
+
+    const unknownCapability = packageDraft(0, 'test_hat', assets);
+    unknownCapability.compatibility.requiredCapabilities.push('behavior.flying_follower');
+    const unsupportedCapability = await publishCosmeticRuntimePackage(db, 'test_hat', unknownCapability, 'staff-1', packageR2);
+    assert.equal(unsupportedCapability.ok, false);
+    if (!unsupportedCapability.ok) assert.match(unsupportedCapability.error, /does not support required capability behavior.flying_follower/);
+
+    const corruptR2 = {
+      ...packageR2,
+      getObject: async (key: string) => {
+        const model = key.endsWith('/model-v1.json');
+        return {
+          ok: true as const,
+          body: Buffer.alloc(model ? 512 : 128, 0),
+          contentType: model ? 'application/vnd.maple.model+json' : 'image/png',
+          etag: null,
+        };
+      },
+    };
+    const corruptAsset = await publishCosmeticRuntimePackage(db, 'test_hat', packageDraft(0, 'test_hat', assets), 'staff-1', corruptR2);
+    assert.equal(corruptAsset.ok, false);
+    if (!corruptAsset.ok) assert.match(corruptAsset.error, /bytes do not match/);
 
     const first = await publishCosmeticRuntimePackage(db, 'test_hat', packageDraft(0, 'test_hat', assets), 'staff-1', packageR2);
     assert.equal(first.ok, true);
@@ -188,6 +226,7 @@ test('runtime package publication refuses mismatched identities and missing cosm
     const missingR2 = {
       configured: true,
       headObject: async () => ({ok: true as const, exists: false, contentLength: null, contentType: null, cacheControl: null, etag: null}),
+      getObject: async () => ({ok: false as const, notFound: true, error: 'missing'}),
     };
     const unavailable = await publishCosmeticRuntimePackage(db, 'test_hat', packageDraft(2, 'test_hat', assets), 'staff-1', missingR2);
     assert.equal(unavailable.ok, false);
