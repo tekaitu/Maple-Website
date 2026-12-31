@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "functions": {
     "api/index.js": {
-      "includeFiles": ["api/_server.cjs", "api/bin/maple-model-compiler"]
+      "includeFiles": "api/**/*"
     }
   },
   "headers": [
