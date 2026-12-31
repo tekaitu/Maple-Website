@@ -94,7 +94,7 @@ export function MapleSelect<T extends string = string>({
           id={listboxId}
           role="listbox"
           aria-labelledby={id}
-          className="absolute left-0 right-0 z-[90] mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-white/75 bg-white/72 p-1.5 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_18px_44px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-white/[0.16] dark:bg-[#19191D]/78 dark:ring-white/[0.06] dark:shadow-[0_22px_52px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]"
+          className="absolute left-0 right-0 z-[95] mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-white/75 bg-white/72 p-1.5 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_18px_44px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-white/[0.16] dark:bg-[#19191D]/78 dark:ring-white/[0.06] dark:shadow-[0_22px_52px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]"
         >
           {options.map((opt) => {
             const isSelected = opt.value === value;
