@@ -26,6 +26,7 @@ import {
   type PunishmentAppealSnapshot,
 } from '../../shared/punishmentAppeals.ts';
 import {
+  checkSupportBlacklist,
   listOpenAppealsByPunishmentIds,
   listPunishmentsForAccount,
   toPunishmentAppealSnapshot,
@@ -1209,11 +1210,81 @@ export async function appendTicketActivity(
   );
 }
 
+export const GUEST_TICKET_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
+const MAX_GUEST_TICKET_TOKEN_TTL_SECONDS = 365 * 24 * 60 * 60;
+
+/**
+ * Creates a cryptographically random, expiring HMAC-SHA256 access token scoped
+ * to a single guest ticket ID and normalized sender email.
+ * Format: v2.<expEpochSeconds>.<nonceHex>.<hmacBase64Url>
+ */
+export function createGuestTicketAccessToken(
+  sessionSecret: string,
+  ticketId: string,
+  senderEmail: string,
+  options?: {ttlSeconds?: number; nowEpochSeconds?: number},
+): string {
+  const emailLower = senderEmail.trim().toLowerCase();
+  const nowEpoch = options?.nowEpochSeconds ?? Math.floor(Date.now() / 1000);
+  const ttl = Math.max(
+    1,
+    Math.min(
+      MAX_GUEST_TICKET_TOKEN_TTL_SECONDS,
+      Math.floor(options?.ttlSeconds ?? GUEST_TICKET_TOKEN_TTL_SECONDS),
+    ),
+  );
+  const expEpoch = nowEpoch + ttl;
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const mac = crypto
+    .createHmac('sha256', sessionSecret)
+    .update(`maple-guest-support:v2:${ticketId}:${emailLower}:${expEpoch}:${nonce}`, 'utf8')
+    .digest('base64url');
+  return `v2.${expEpoch}.${nonce}.${mac}`;
+}
+
+export function verifyGuestTicketAccessToken(
+  sessionSecret: string,
+  ticketId: string,
+  senderEmail: string,
+  candidateToken: string | null | undefined,
+  options?: {nowEpochSeconds?: number},
+): boolean {
+  if (!candidateToken || typeof candidateToken !== 'string') return false;
+  const trimmed = candidateToken.trim();
+  if (!trimmed || trimmed.length > 256) return false;
+  const parts = trimmed.split('.');
+  if (parts.length !== 4 || parts[0] !== 'v2') return false;
+  const expStr = parts[1] ?? '';
+  const nonce = parts[2] ?? '';
+  const providedSig = parts[3] ?? '';
+  if (!/^\d{1,12}$/.test(expStr) || !/^[0-9a-f]{32}$/.test(nonce) || !providedSig) {
+    return false;
+  }
+  const expEpoch = Number(expStr);
+  const nowEpoch = options?.nowEpochSeconds ?? Math.floor(Date.now() / 1000);
+  if (
+    !Number.isSafeInteger(expEpoch) ||
+    expEpoch <= nowEpoch ||
+    expEpoch > nowEpoch + MAX_GUEST_TICKET_TOKEN_TTL_SECONDS
+  ) {
+    return false;
+  }
+  const emailLower = senderEmail.trim().toLowerCase();
+  const expectedSig = crypto
+    .createHmac('sha256', sessionSecret)
+    .update(`maple-guest-support:v2:${ticketId}:${emailLower}:${expEpoch}:${nonce}`, 'utf8')
+    .digest('base64url');
+  const a = Buffer.from(expectedSig, 'utf8');
+  const b = Buffer.from(providedSig, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
 export async function createFullSupportTicket(
   db: MapleDatabase,
   config: ServerConfig,
   input: {
-    userId: string;
+    userId: string | null;
     senderName: string;
     senderEmail: string;
     categoryIdOrSlug: string;
@@ -1228,7 +1299,7 @@ export async function createFullSupportTicket(
   },
   mailerHooks?: SupportMailerDispatchHooks,
 ): Promise<
-  | {ok: true; ticket: Awaited<ReturnType<typeof getTicketDetailForViewer>>}
+  | {ok: true; ticket: Awaited<ReturnType<typeof getTicketDetailForViewer>>; guestAccessToken?: string | null}
   | {
       ok: false;
       status: number;
@@ -1238,8 +1309,8 @@ export async function createFullSupportTicket(
       existingTicketCode?: string | null;
     }
 > {
-  const account = await getAccountViewByUserId(db, input.userId);
-  if (!account) {
+  const account = input.userId ? await getAccountViewByUserId(db, input.userId) : null;
+  if (input.userId && !account) {
     return {ok: false, status: 401, error: 'Authenticated Maple Account not found.'};
   }
 
@@ -1250,6 +1321,14 @@ export async function createFullSupportTicket(
     '';
   let verifiedAppealSnapshot: PunishmentAppealSnapshot | null = null;
   if (rawAppealRef) {
+    if (!account) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'AUTH_REQUIRED_FOR_APPEAL',
+        error: 'Sign in with Microsoft before submitting a linked punishment appeal.',
+      };
+    }
     const ownedPunishments = await listPunishmentsForAccount(db, account);
     const lowerRef = rawAppealRef.toLowerCase();
     const matchedPunishment = ownedPunishments.find(
@@ -1433,7 +1512,7 @@ export async function createFullSupportTicket(
       `SELECT id, uploader_user_id, ticket_id, original_name, mime_type, extension, size_bytes FROM support_attachments WHERE id = $1`,
       [attId],
     );
-    if (attRow && attRow.uploader_user_id === input.userId && !attRow.ticket_id) {
+    if (input.userId && attRow && attRow.uploader_user_id === input.userId && !attRow.ticket_id) {
       verifiedAttachments.push({
         id: attRow.id,
         originalName: attRow.original_name,
@@ -1540,9 +1619,11 @@ export async function createFullSupportTicket(
     ticketCode = allocated.ticketCode;
 
     const verifiedMcUuid =
-      account.linkedMinecraft?.ownershipVerifiedViaMicrosoft ? account.linkedMinecraft.minecraftUuid : null;
+      account?.linkedMinecraft?.ownershipVerifiedViaMicrosoft ? account.linkedMinecraft.minecraftUuid : null;
     const customerMinecraftUsername =
-      account.linkedMinecraft?.currentUsername ?? verifiedAppealSnapshot?.targetMinecraftUsername ?? null;
+      account?.linkedMinecraft?.currentUsername ?? verifiedAppealSnapshot?.targetMinecraftUsername ?? null;
+    const customerDisplayHandle = account?.handle ?? null;
+    const cleanSenderName = input.senderName.trim().slice(0, 80);
 
     await tx.execute(
       `INSERT INTO support_tickets (
@@ -1566,8 +1647,8 @@ export async function createFullSupportTicket(
         ticketId,
         ticketCode,
         allocated.ticketNumber,
-        account.id,
-        input.senderName.trim().slice(0, 80),
+        account?.id ?? null,
+        cleanSenderName,
         input.senderEmail.trim().slice(0, 200),
         categoryName,
         categorySlug,
@@ -1579,7 +1660,7 @@ export async function createFullSupportTicket(
         assignedTeamId,
         customerMinecraftUsername,
         verifiedMcUuid,
-        account.handle,
+        customerDisplayHandle,
         JSON.stringify(dynamicFields),
         verifiedAppealSnapshot?.id ?? null,
         verifiedAppealSnapshot?.punishmentCode ?? null,
@@ -1600,9 +1681,9 @@ export async function createFullSupportTicket(
       [
         msgId,
         ticketId,
-        account.id,
-        input.senderName.trim().slice(0, 80),
-        account.handle,
+        account?.id ?? null,
+        cleanSenderName,
+        customerDisplayHandle,
         input.description.trim().slice(0, 8000),
         JSON.stringify(verifiedAttachments),
         nowIso,
@@ -1622,14 +1703,15 @@ export async function createFullSupportTicket(
       : '';
     await appendTicketActivity(tx, {
       ticketId,
-      actorUserId: account.id,
-      actorName: stripLeadingAt(account.handle),
+      actorUserId: account?.id ?? null,
+      actorName: stripLeadingAt(account?.handle ?? cleanSenderName),
       activityType: 'ticket_created',
       visibility: 'public',
       summary: `Ticket ${ticketCode} created under ${categoryName}${subRow ? ` · ${subRow.name}` : ''}${appealSuffix}`,
       metadata: {
         priority,
         assignedTeamId,
+        guestSubmission: !account,
         ...(verifiedAppealSnapshot ? {appealPunishmentCode: verifiedAppealSnapshot.punishmentCode} : {}),
       },
       createdAtIso: nowIso,
@@ -1649,6 +1731,9 @@ export async function createFullSupportTicket(
   }
 
   // Send New Ticket Confirmation email (non-blocking if SMTP unconfigured)
+  const guestAccessToken = !account
+    ? createGuestTicketAccessToken(config.sessionSecret, ticketId, input.senderEmail)
+    : null;
   const assignedTeamName = await resolveSupportTeamLabel(db, assignedTeamId);
   const mailRes = await sendSupportTemplateEmail(db, config, {
     templateKey: 'ticket_created',
@@ -1665,7 +1750,11 @@ export async function createFullSupportTicket(
       reply_time: formatEmailReplyTimestamp(nowIso),
       last_comment: input.description.trim().slice(0, 8000),
       reply_message: input.description.trim().slice(0, 8000),
-      ticket_url: `${config.appUrl}/support/requests/${toTicketUrlSlug(ticketCode)}`,
+      ticket_url: account
+        ? `${config.appUrl}/support/requests/${toTicketUrlSlug(ticketCode)}`
+        : `${config.appUrl}/support/guest/requests/${toTicketUrlSlug(ticketCode)}?token=${encodeURIComponent(
+            guestAccessToken!,
+          )}`,
     },
     dedupeKey: `created_${ticketId}`,
     hook: mailerHooks?.onTemplateEmail,
@@ -1675,8 +1764,13 @@ export async function createFullSupportTicket(
     await db.execute(`UPDATE support_tickets SET email_delivered = 1 WHERE id = $1`, [ticketId]);
   }
 
-  const detail = await getTicketDetailForViewer(db, ticketId, {viewerType: 'customer', userId: account.id});
-  return {ok: true, ticket: detail};
+  const detail = account
+    ? await getTicketDetailForViewer(db, ticketId, {viewerType: 'customer', userId: account.id})
+    : await getTicketDetailForViewer(db, ticketId, {
+        viewerType: 'guest',
+        senderEmail: input.senderEmail,
+      });
+  return {ok: true, ticket: detail, guestAccessToken};
 }
 
 export function canStaffAccessTicket(
@@ -1693,12 +1787,21 @@ export function canStaffAccessTicket(
 export async function getTicketDetailForViewer(
   db: MapleDatabase,
   idOrCode: string,
-  viewer: {viewerType: 'customer'; userId: string} | {viewerType: 'agent'; staff: ResolvedSupportStaffContext},
+  viewer:
+    | {viewerType: 'customer'; userId: string}
+    | {viewerType: 'guest'; senderEmail: string}
+    | {viewerType: 'agent'; staff: ResolvedSupportStaffContext},
 ) {
   const row = await findTicketRowByIdOrCode(db, idOrCode);
   if (!row) return null;
 
   if (viewer.viewerType === 'customer' && row.user_id !== viewer.userId) {
+    return null;
+  }
+  if (
+    viewer.viewerType === 'guest' &&
+    row.sender_email.trim().toLowerCase() !== viewer.senderEmail.trim().toLowerCase()
+  ) {
     return null;
   }
   if (viewer.viewerType === 'agent' && !canStaffAccessTicket(viewer.staff, row)) {
@@ -2266,6 +2369,141 @@ export async function postCustomerReply(
   }
 
   const detail = await getTicketDetailForViewer(db, row.id, {viewerType: 'customer', userId: input.userId});
+  return {ok: true, ticket: detail};
+}
+
+export async function getTicketDetailForGuestToken(
+  db: MapleDatabase,
+  sessionSecret: string,
+  idOrCode: string,
+  guestToken: string | null | undefined,
+) {
+  const row = await findTicketRowByIdOrCode(db, idOrCode);
+  if (!row) return null;
+  if (!verifyGuestTicketAccessToken(sessionSecret, row.id, row.sender_email, guestToken)) {
+    return null;
+  }
+  return getTicketDetailForViewer(db, row.id, {
+    viewerType: 'guest',
+    senderEmail: row.sender_email,
+  });
+}
+
+export async function postGuestReply(
+  db: MapleDatabase,
+  config: ServerConfig,
+  input: {
+    idOrCode: string;
+    guestToken: string | null | undefined;
+    body: string;
+  },
+  mailerHooks?: SupportMailerDispatchHooks,
+): Promise<
+  | {ok: true; ticket: Awaited<ReturnType<typeof getTicketDetailForViewer>>}
+  | {ok: false; status: number; error: string}
+> {
+  const row = await findTicketRowByIdOrCode(db, input.idOrCode);
+  if (
+    !row ||
+    !verifyGuestTicketAccessToken(config.sessionSecret, row.id, row.sender_email, input.guestToken)
+  ) {
+    return {ok: false, status: 404, error: 'Support ticket not found.'};
+  }
+
+  const blacklisted = await checkSupportBlacklist(db, {
+    email: row.sender_email,
+  });
+  if (blacklisted) {
+    return {
+      ok: false,
+      status: 403,
+      error: blacklisted.expiresAtIso
+        ? `You are temporarily blacklisted from submitting support replies until ${blacklisted.expiresAtIso}.`
+        : 'You are temporarily blacklisted from submitting support replies.',
+    };
+  }
+
+  const currentStatus = normalizeWorkflowStatus(row.workflow_status ?? row.status);
+  if (currentStatus === 'closed') {
+    return {
+      ok: false,
+      status: 409,
+      error: 'Closed tickets cannot receive replies. Please open a new support request.',
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const wasSolved = currentStatus === 'solved';
+  const nextStatus: TicketWorkflowStatus =
+    currentStatus === 'pending' || currentStatus === 'solved' || currentStatus === 'new'
+      ? 'open'
+      : currentStatus;
+  const senderLabel = stripLeadingAt(row.sender_name);
+
+  await db.transaction(async (tx) => {
+    const msgId = `msg_${crypto.randomUUID().replace(/-/g, '')}`;
+    await tx.execute(
+      `INSERT INTO support_ticket_messages (
+        id, ticket_id, author_user_id, author_name, author_handle, author_type,
+        visibility, body, formatting, attachments_json, is_automated, created_at, updated_at
+      ) VALUES ($1, $2, NULL, $3, NULL, 'customer', 'public', $4, 'plain', '[]', 0, $5, $6)`,
+      [msgId, row.id, row.sender_name, input.body.trim().slice(0, 8000), nowIso, nowIso],
+    );
+
+    await tx.execute(
+      `UPDATE support_tickets
+       SET workflow_status = $1,
+           status = $2,
+           last_customer_reply_at = $3,
+           last_public_activity_at = $3,
+           inactivity_stage = 0,
+           inactivity_next_run_at = NULL,
+           inactivity_stopped_reason = 'customer_replied',
+           csat_due_at = CASE WHEN $4 = 1 THEN NULL ELSE csat_due_at END,
+           csat_cancelled = CASE WHEN $4 = 1 THEN 1 ELSE csat_cancelled END,
+           updated_at = $3
+       WHERE id = $5`,
+      [nextStatus, mapWorkflowToLegacyStatus(nextStatus), nowIso, wasSolved ? 1 : 0, row.id],
+    );
+
+    await appendTicketActivity(tx, {
+      ticketId: row.id,
+      actorUserId: null,
+      actorName: senderLabel,
+      activityType: wasSolved ? 'ticket_reopened' : 'customer_replied',
+      visibility: 'public',
+      summary: wasSolved
+        ? `${senderLabel} replied via email link and reopened the ticket`
+        : `${senderLabel} added a reply via email link`,
+      createdAtIso: nowIso,
+    });
+  });
+
+  if (wasSolved) {
+    const ticketCode = row.ticket_code ?? row.id;
+    const token = createGuestTicketAccessToken(config.sessionSecret, row.id, row.sender_email);
+    await sendSupportTemplateEmail(db, config, {
+      templateKey: 'ticket_reopened',
+      ticketId: ticketCode,
+      toEmail: row.sender_email,
+      recipientName: row.sender_name,
+      variables: {
+        ticket_id: ticketCode,
+        ticket_subject: row.subject,
+        customer_name: row.sender_name,
+        reply_time: formatEmailReplyTimestamp(nowIso),
+        last_comment: input.body.trim().slice(0, 8000),
+        reply_message: input.body.trim().slice(0, 8000),
+        ticket_url: `${config.appUrl}/support/guest/requests/${toTicketUrlSlug(ticketCode)}?token=${encodeURIComponent(token)}`,
+      },
+      hook: mailerHooks?.onTemplateEmail,
+    });
+  }
+
+  const detail = await getTicketDetailForViewer(db, row.id, {
+    viewerType: 'guest',
+    senderEmail: row.sender_email,
+  });
   return {ok: true, ticket: detail};
 }
 

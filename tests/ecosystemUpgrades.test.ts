@@ -9,6 +9,7 @@ import {runMigrations} from '../server/db/migrations.ts';
 import {grantEntitlement} from '../server/services/entitlementsRepo.ts';
 import {ingestPartnerPluginEvent} from '../server/services/partnersRepo.ts';
 import {encodePixelArtPngDataUri} from '../shared/bbmodel.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 
 function buildTestConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
   return {
@@ -242,44 +243,30 @@ test('Maple Ecosystem Upgrades: Roles, Maple Icon, Single-Badge Rule, Cosmetics 
   const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
 
   try {
-    // Seed users via web registration + Microsoft linking
+    // Seed admin & staff users via verified Microsoft identities + Minecraft UUID primary roles
     const adminJar = new CookieJar();
-    const regAdmin = await apiFetch(url, adminJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'RootOwner',
-        email: 'rootadmin@mapleclient.net',
-        password: 'AdminPassword!123',
-      }),
+    const adminUser = await createVerifiedMicrosoftUser(db, {
+      handle: 'RootOwner',
+      email: 'rootadmin@mapleclient.net',
+      minecraftUuid: adminUuid,
+      minecraftUsername: 'RootOwner',
+      microsoftSubject: 'ms-sub-admin',
+      role: 'admin',
     });
-    assert.equal(regAdmin.status, 201);
+    adminJar.capture(new Response(null, {headers: {'set-cookie': adminUser.cookieHeader!}}));
 
-    oauthUser = 'admin';
-    const msAdminStart = await apiFetch(url, adminJar, '/api/v1/oauth/microsoft/start', {
-      method: 'POST',
-      body: JSON.stringify({mode: 'link'}),
-    });
-    const msAdminState = new URL(msAdminStart.json.authorizationUrl as string).searchParams.get('state')!;
-    const msAdminCb = await apiFetch(
-      url,
-      adminJar,
-      `/api/auth/microsoft/callback?code=admin&state=${encodeURIComponent(msAdminState)}`,
-    );
-    assert.equal(msAdminCb.status, 200);
-
-    // Register a non-admin Staff user to test role hierarchy boundaries
+    // Seed a non-admin Staff user to test role hierarchy boundaries
     const staffJar = new CookieJar();
-    const regStaff = await apiFetch(url, staffJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'StaffHelper',
-        email: 'staffhelper@mapleclient.net',
-        password: 'StaffPassword!123',
-      }),
+    const staffUser = await createVerifiedMicrosoftUser(db, {
+      handle: 'StaffHelper',
+      email: 'staffhelper@mapleclient.net',
+      minecraftUuid: modUuid,
+      minecraftUsername: 'ModOperator',
+      microsoftSubject: 'ms-sub-mod',
+      role: 'staff',
     });
-    assert.equal(regStaff.status, 201);
-    const staffUserId = (regStaff.json.account as {id: string}).id;
-    await db.execute(`UPDATE maple_users SET role = 'staff' WHERE id = $1`, [staffUserId]);
+    staffJar.capture(new Response(null, {headers: {'set-cookie': staffUser.cookieHeader!}}));
+    const staffUserId = staffUser.userId;
 
     // Link player via Microsoft OAuth
     oauthUser = 'player';

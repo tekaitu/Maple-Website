@@ -62,6 +62,9 @@ export interface ServerConfig {
     configured: boolean;
     secretFormatLooksLikeId: boolean;
   };
+  auth?: {
+    enableLegacyPasswordAuth: boolean;
+  };
   email: {
     from: string;
     supportInbox: string;
@@ -111,7 +114,7 @@ export function looksLikeProductionBucketName(rawName: string | null | undefined
 
 let devEphemeralSecret: string | null = null;
 const DEFAULT_MAPLE_DISCORD_GUILD_ID = '1569124808476856412';
-export const DEFAULT_MICROSOFT_SCOPE = 'XboxLive.signin';
+export const DEFAULT_MICROSOFT_SCOPE = 'openid XboxLive.signin';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const INSECURE_SECRET_VALUES = new Set([
@@ -650,6 +653,10 @@ export function loadServerConfig(): ServerConfig {
       scope: msScope,
       configured: Boolean(msClientId && msClientSecret),
       secretFormatLooksLikeId: msSecretLooksLikeId,
+    },
+    auth: {
+      enableLegacyPasswordAuth:
+        cleanEnv(process.env.MAPLE_ENABLE_LEGACY_PASSWORD_AUTH)?.toLowerCase() === 'true',
     },
     email: {
       from: emailFrom,

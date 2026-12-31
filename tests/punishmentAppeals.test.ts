@@ -13,6 +13,7 @@ import {
   evaluatePunishmentAppealEligibility,
   isSupportBlacklistPunishment,
 } from '../shared/punishmentAppeals.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 
 function buildTestConfig(): ServerConfig {
   return {
@@ -235,37 +236,29 @@ test('punishment history & appeal integration enforces ownership, blacklist, eli
     const jarB = new CookieJar();
     const jarBl = new CookieJar();
 
-    const regA = await apiJson(baseUrl, jarA, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'appealusera',
-        email: 'appealusera@example.com',
-        password: 'Password!123',
-      }),
+    const userA = await createVerifiedMicrosoftUser(db, {
+      handle: 'appealusera',
+      email: 'appealusera@example.com',
+      minecraftUsername: 'SteveMaple',
+      role: 'player',
     });
-    assert.equal(regA.status, 201);
-    const userAId = regA.data.account.id as string;
+    jarA.capture(new Response(null, {headers: {'set-cookie': userA.cookieHeader!}}));
+    const userAId = userA.userId;
 
-    const regB = await apiJson(baseUrl, jarB, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'appealuserb',
-        email: 'appealuserb@example.com',
-        password: 'Password!123',
-      }),
+    const userB = await createVerifiedMicrosoftUser(db, {
+      handle: 'appealuserb',
+      email: 'appealuserb@example.com',
+      role: 'player',
     });
-    assert.equal(regB.status, 201);
+    jarB.capture(new Response(null, {headers: {'set-cookie': userB.cookieHeader!}}));
 
-    const regBl = await apiJson(baseUrl, jarBl, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'blacklisteduser',
-        email: 'blacklisteduser@example.com',
-        password: 'Password!123',
-      }),
+    const userBl = await createVerifiedMicrosoftUser(db, {
+      handle: 'blacklisteduser',
+      email: 'blacklisteduser@example.com',
+      role: 'player',
     });
-    assert.equal(regBl.status, 201);
-    const userBlId = regBl.data.account.id as string;
+    jarBl.capture(new Response(null, {headers: {'set-cookie': userBl.cookieHeader!}}));
+    const userBlId = userBl.userId;
 
     // 2. Seed punishments via repo
     const activeRes = await createPunishment(

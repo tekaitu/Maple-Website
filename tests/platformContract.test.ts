@@ -10,7 +10,10 @@ import {createDatabase} from '../server/db/client.ts';
 import {runMigrations} from '../server/db/migrations.ts';
 import {getOpenApiSpec} from '../server/docs/openApiSpec.ts';
 import {encodePixelArtPngDataUri, VALID_COSMETIC_CATEGORIES} from '../shared/bbmodel.ts';
+import {createSession} from '../server/services/accountRepo.ts';
+import {SESSION_COOKIE_NAME} from '../server/utils/cookies.ts';
 import {buildPath, normalizeSafeReturnTo, parseLocation} from '../src/lib/router.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 
 function buildPlatformTestConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
   return {
@@ -357,17 +360,14 @@ test('Maple Website Platform Integration Blockers: 500 Fixes, PKCE Handoff, Laun
     const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
 
     try {
-      // A. Register Staff/Admin & publish + unpublish .bbmodel cosmetics, a bundle, and a purchasable badge
+      // A. Seed Staff/Admin (verified UUID primary role) & publish + unpublish .bbmodel cosmetics, a bundle, and a purchasable badge
       const adminJar = new CookieJar();
-      const adminReg = await apiFetch(url, adminJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'PlatformAdmin',
-          email: 'platformadmin@mapleclient.net',
-          password: 'AdminPassword!123',
-        }),
+      const adminUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'PlatformAdmin',
+        email: 'platformadmin@mapleclient.net',
+        role: 'admin',
       });
-      assert.equal(adminReg.status, 201);
+      adminJar.capture(new Response(null, {headers: {'set-cookie': adminUser.cookieHeader!}}));
 
       const pubRes = await apiFetch(url, adminJar, '/api/v1/staff/cosmetics', {
         method: 'POST',
@@ -520,17 +520,16 @@ test('Maple Website Platform Integration Blockers: 500 Fixes, PKCE Handoff, Laun
       });
       assert.equal(unauthPkce.status, 401);
 
-      // Register web user WITHOUT linked Minecraft -> PKCE authorize rejects 403 MINECRAFT_OWNERSHIP_REQUIRED
+      // Seed web user WITHOUT linked Minecraft -> PKCE authorize rejects 403 MINECRAFT_OWNERSHIP_REQUIRED
       const webUserJar = new CookieJar();
-      const regWeb = await apiFetch(url, webUserJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'NoMcYet',
-          email: 'nomcyet@mapleclient.net',
-          password: 'Password!123',
-        }),
-      });
-      assert.equal(regWeb.status, 201);
+      const nomcNow = new Date().toISOString();
+      await db.execute(
+        `INSERT INTO maple_users (id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, role, account_status, created_at, updated_at)
+         VALUES ('usr_nomc_pkce', 'MP-PKCE1', 'NoMcYet', 'nomcyet', 'nomcyet@mapleclient.net', 'nomcyet@mapleclient.net', 1, 1, 'player', 'active', $1, $1)`,
+        [nomcNow],
+      );
+      const nomcSess = await createSession(db, 'usr_nomc_pkce', {userAgent: 'test', ipAddress: '127.0.0.1'});
+      webUserJar.capture(new Response(null, {headers: {'set-cookie': `${SESSION_COOKIE_NAME}=${nomcSess.token}`}}));
 
       const verifier = 'maple_pkce_verifier_sample_0123456789abcdefghijklmnopqrstuvwxyz';
       const challenge = computeS256Challenge(verifier);

@@ -3,13 +3,11 @@ import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase, SqlExecutor, SqlParam} from '../db/client.ts';
 import {
   canActOnRole,
-  canGrantRole,
   cleanupUserReferencesBeforeDelete,
   ensureMinecraftEntitlementRow,
   getAccountViewByUserId,
   isMaplePlusActive,
   isStaffRole,
-  isValidEmail,
   MAPLE_PLUS_PLAN_CONFIG,
   normalizeMaplePlusPlanId,
   type MapleAccountStatus,
@@ -262,20 +260,7 @@ export async function claimStaffAccess(
     return {ok: true, account};
   }
 
-  const isDesignatedEmail = Boolean(
-    user.primary_email_lower && config.staff.emails.includes(user.primary_email_lower),
-  );
-
-  if (isDesignatedEmail) {
-    await db.execute(`UPDATE maple_users SET role = 'admin', updated_at = $1 WHERE id = $2`, [
-      new Date().toISOString(),
-      user.id,
-    ]);
-    const account = await getAccountViewByUserId(db, user.id);
-    if (!account) return {ok: false, status: 404, error: 'Account not found.'};
-    return {ok: true, account};
-  }
-
+  // Email addresses (STAFF_EMAILS) must never grant administrative privileges.
   if (config.staff.adminPasscode) {
     const submitted = (params.passcode ?? '').trim();
     if (!submitted || !timingSafeEqualString(submitted, config.staff.adminPasscode)) {
@@ -2738,8 +2723,8 @@ export async function listPanelAccessEmails(db: MapleDatabase): Promise<PanelAcc
 }
 
 export async function grantPanelAccessByEmail(
-  db: MapleDatabase,
-  config: ServerConfig,
+  _db: MapleDatabase,
+  _config: ServerConfig,
   params: {
     actorUserId: string;
     actorHandle: string;
@@ -2751,80 +2736,17 @@ export async function grantPanelAccessByEmail(
   if (!isStaffRole(params.actorRole)) {
     return {ok: false, status: 403, error: 'Panel permissions are required.'};
   }
-  const emailLower = params.email.trim().toLowerCase();
-  if (!isValidEmail(emailLower)) {
-    return {ok: false, status: 400, error: 'Enter a valid email address.'};
-  }
-  if (params.role === 'admin' && params.actorRole !== 'admin') {
-    return {ok: false, status: 403, error: 'Only admins can grant admin Panel access.'};
-  }
-  if (config.staff.emails.includes(emailLower) && params.role !== 'admin') {
-    return {ok: false, status: 400, error: 'This root admin email is managed via server configuration.'};
-  }
-  if (!canGrantRole(params.actorRole, params.role)) {
-    return {ok: false, status: 403, error: 'You cannot give a role above your own.'};
-  }
-
-  const targetUser = await db.queryOne<{id: string; handle: string; role: string}>(
-    `SELECT id, handle, role FROM maple_users WHERE primary_email_lower = $1`,
-    [emailLower],
-  );
-  const existingGrant = await db.queryOne<{role: string}>(
-    `SELECT role FROM panel_access_emails WHERE email_lower = $1`,
-    [emailLower],
-  );
-  if (params.actorRole !== 'admin') {
-    if (targetUser && targetUser.id === params.actorUserId) {
-      return {ok: false, status: 403, error: 'You cannot change your own Panel access.'};
-    }
-    for (const current of [targetUser?.role, existingGrant?.role]) {
-      if (current && !canActOnRole(params.actorRole, normalizeRole(current))) {
-        return {ok: false, status: 403, error: HIGHER_ROLE_ERROR};
-      }
-    }
-  }
-
-  const nowIso = new Date().toISOString();
-  await db.transaction(async (tx) => {
-    await tx.execute(
-      `INSERT INTO panel_access_emails (email_lower, role, granted_by_user_id, granted_by_handle, created_at)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (email_lower) DO UPDATE SET
-         role = EXCLUDED.role,
-         granted_by_user_id = EXCLUDED.granted_by_user_id,
-         granted_by_handle = EXCLUDED.granted_by_handle,
-         created_at = EXCLUDED.created_at`,
-      [emailLower, params.role, params.actorUserId, params.actorHandle, nowIso],
-    );
-
-    await tx.execute(
-      // In production an unverified address gets the role once it is verified (verifyEmailToken).
-      `UPDATE maple_users
-       SET role = $1, updated_at = $2
-       WHERE primary_email_lower = $3${
-         config.isProduction ? ` AND (email_verified = 1 OR role <> 'player')` : ''
-       }`,
-      [params.role, nowIso, emailLower],
-    );
-
-    await writeAccountAuditLog(tx, {
-      actorUserId: params.actorUserId,
-      actorHandle: params.actorHandle,
-      targetUserId: targetUser?.id ?? emailLower,
-      targetHandle: targetUser?.handle ?? emailLower,
-      actionType: 'panel_access_granted',
-      reason: `Panel access ${params.role} granted to ${emailLower}`,
-      nowIso,
-    });
-  });
-
-  const entries = await listPanelAccessEmails(db);
-  return {ok: true, entries};
+  return {
+    ok: false,
+    status: 410,
+    error:
+      'Email-based panel access grants are disabled. Assign administrative roles to verified Minecraft UUID identities instead.',
+  };
 }
 
 export async function revokePanelAccessByEmail(
-  db: MapleDatabase,
-  config: ServerConfig,
+  _db: MapleDatabase,
+  _config: ServerConfig,
   params: {
     actorUserId: string;
     actorRole: MapleUserRole;
@@ -2834,59 +2756,12 @@ export async function revokePanelAccessByEmail(
   if (!isStaffRole(params.actorRole)) {
     return {ok: false, status: 403, error: 'Panel permissions are required.'};
   }
-  const emailLower = params.email.trim().toLowerCase();
-  if (!isValidEmail(emailLower)) {
-    return {ok: false, status: 400, error: 'Enter a valid email address.'};
-  }
-  if (config.staff.emails.includes(emailLower)) {
-    return {ok: false, status: 400, error: 'Root server administrator emails cannot be revoked here.'};
-  }
-
-  const targetUser = await db.queryOne<{id: string; handle: string; role: string}>(
-    `SELECT id, handle, role FROM maple_users WHERE primary_email_lower = $1`,
-    [emailLower],
-  );
-  if (targetUser && targetUser.id === params.actorUserId) {
-    return {ok: false, status: 400, error: 'You cannot revoke your own Panel access.'};
-  }
-  if (targetUser && normalizeRole(targetUser.role) === 'admin' && params.actorRole !== 'admin') {
-    return {ok: false, status: 403, error: 'Only admins can revoke admin Panel access.'};
-  }
-
-  const existingGrant = await db.queryOne<{role: string}>(
-    `SELECT role FROM panel_access_emails WHERE email_lower = $1`,
-    [emailLower],
-  );
-  if (existingGrant && normalizeRole(existingGrant.role) === 'admin' && params.actorRole !== 'admin') {
-    return {ok: false, status: 403, error: 'Only admins can revoke admin Panel access.'};
-  }
-  for (const current of [targetUser?.role, existingGrant?.role]) {
-    if (current && !canActOnRole(params.actorRole, normalizeRole(current))) {
-      return {ok: false, status: 403, error: HIGHER_ROLE_ERROR};
-    }
-  }
-
-  const nowIso = new Date().toISOString();
-  await db.transaction(async (tx) => {
-    await tx.execute(`DELETE FROM panel_access_emails WHERE email_lower = $1`, [emailLower]);
-    if (targetUser) {
-      await tx.execute(
-        `UPDATE maple_users SET role = 'player', updated_at = $1 WHERE id = $2`,
-        [nowIso, targetUser.id],
-      );
-    }
-    await writeAccountAuditLog(tx, {
-      actorUserId: params.actorUserId,
-      targetUserId: targetUser?.id ?? emailLower,
-      targetHandle: targetUser?.handle ?? emailLower,
-      actionType: 'panel_access_revoked',
-      reason: `Panel access revoked for ${emailLower}`,
-      nowIso,
-    });
-  });
-
-  const entries = await listPanelAccessEmails(db);
-  return {ok: true, entries};
+  return {
+    ok: false,
+    status: 410,
+    error:
+      'Email-based panel access revocation is disabled. Manage administrative roles on verified Minecraft UUID identities instead.',
+  };
 }
 
 

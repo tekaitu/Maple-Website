@@ -14,6 +14,7 @@ import {
   validateEvidenceInput,
   validateMaxOffensePolicy,
 } from '../server/services/punishmentsRepo.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 
 function buildPunishmentTestConfig(): ServerConfig {
   return {
@@ -248,30 +249,23 @@ test('Punishment creation form, 4 platforms search, admin reason escalation (4->
       const agentJar = new CookieJar();
       const customerJar = new CookieJar();
 
-      // 1. Register admin, regular staff agent, and target customer
-      const adminReg = await apiFetch(base, adminJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'RootAdmin',
-          email: 'supportadmin@mapleclient.net',
-          password: 'AdminPassword!123',
-        }),
+      // 1. Seed admin, regular staff agent, and target customer (verified Microsoft UUIDs)
+      const adminUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'RootAdmin',
+        email: 'supportadmin@mapleclient.net',
+        role: 'admin',
       });
-      assert.equal(adminReg.status, 201);
+      adminJar.capture(new Response(null, {headers: {'set-cookie': adminUser.cookieHeader!}}));
 
-      const agentReg = await apiFetch(base, agentJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'ModAgent',
-          email: 'modagent@example.com',
-          password: 'ModPassword!123',
-        }),
+      const agentUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'ModAgent',
+        email: 'modagent@example.com',
+        role: 'staff',
       });
-      assert.equal(agentReg.status, 201);
-      const agentUserId = (agentReg.json.account as {id: string}).id;
+      agentJar.capture(new Response(null, {headers: {'set-cookie': agentUser.cookieHeader!}}));
+      const agentUserId = agentUser.userId;
 
-      // Grant staff role (not admin) & join support team
-      await db.execute(`UPDATE maple_users SET role = 'staff' WHERE id = $1`, [agentUserId]);
+      // Join support team
       const addAgentRes = await apiFetch(base, adminJar, '/api/v1/support/admin/staff', {
         method: 'PUT',
         body: JSON.stringify({
@@ -283,28 +277,19 @@ test('Punishment creation form, 4 platforms search, admin reason escalation (4->
       });
       assert.equal(addAgentRes.status, 200);
 
-      const custReg = await apiFetch(base, customerJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'TargetPlayer',
-          email: 'targetplayer@example.com',
-          password: 'TargetPassword!123',
-        }),
+      const custUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'TargetPlayer',
+        email: 'targetplayer@example.com',
+        role: 'player',
+        discordUserId: '123450987654321098',
+        discordUsername: 'target_dc_tag',
+        minecraftUuid: 'aaaaaaaabbbb4ccc8dddeeeeeeeeeeee',
+        minecraftUsername: 'TargetMcIgn',
+        microsoftSubject: 'msa_p_test',
       });
-      assert.equal(custReg.status, 201);
-      const custUserId = (custReg.json.account as {id: string}).id;
-
+      customerJar.capture(new Response(null, {headers: {'set-cookie': custUser.cookieHeader!}}));
+      const custUserId = custUser.userId;
       const nowIso = new Date().toISOString();
-      await db.execute(
-        `INSERT INTO linked_discord_identities (id, user_id, discord_user_id, username, global_name, avatar_url, linked_at, updated_at)
-         VALUES ('ld_p_test', $1, '123450987654321098', 'target_dc_tag', 'Target DC', NULL, $2, $2)`,
-        [custUserId, nowIso],
-      );
-      await db.execute(
-        `INSERT INTO linked_minecraft_identities (id, user_id, microsoft_subject, minecraft_uuid, current_username, skin_url, skin_variant, ownership_verified, verified_at, updated_at)
-         VALUES ('lm_p_test', $1, 'msa_p_test', 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', 'TargetMcIgn', 'https://example.com/skin.png', 'classic', 1, $2, $2)`,
-        [custUserId, nowIso],
-      );
 
       // 2. Verify resolve-target searches cleanly across all 3 platforms (plus legacy alias normalization)
       for (const [platform, query] of [
@@ -612,16 +597,8 @@ test('Punishment creation form, 4 platforms search, admin reason escalation (4->
       });
       assert.equal(setPfpRes.status, 200);
 
-      // Customer logs back in & submits a ticket -> agent replies -> customer sees agent PFP on ticket detail & thread
-      const custLoginJar = new CookieJar();
-      const loginCust = await apiFetch(base, custLoginJar, '/api/v1/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({
-          email: 'targetplayer@example.com',
-          password: 'TargetPassword!123',
-        }),
-      });
-      assert.equal(loginCust.status, 200);
+      // Customer submits a ticket with their active Microsoft session -> agent replies -> customer sees agent PFP
+      const custLoginJar = customerJar;
 
       const ticketRes = await apiFetch(base, custLoginJar, '/api/v1/support/requests', {
         method: 'POST',
@@ -720,30 +697,20 @@ test('Maple Account IP block allows Support Center, account warning keeps accoun
       const adminJar = new CookieJar();
       const playerJar = new CookieJar();
 
-      assert.equal(
-        (
-          await apiFetch(base, adminJar, '/api/v1/auth/register', {
-            method: 'POST',
-            body: JSON.stringify({
-              handle: 'AdminTwo',
-              email: 'supportadmin@mapleclient.net',
-              password: 'AdminPassword!123',
-            }),
-          })
-        ).status,
-        201,
-      );
-
-      const playerReg = await apiFetch(base, playerJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'PrefPlayer',
-          email: 'prefplayer@example.com',
-          password: 'PlayerPassword!123',
-        }),
+      const adminUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'AdminTwo',
+        email: 'supportadmin@mapleclient.net',
+        role: 'admin',
       });
-      assert.equal(playerReg.status, 201);
-      const playerId = (playerReg.json.account as {id: string}).id;
+      adminJar.capture(new Response(null, {headers: {'set-cookie': adminUser.cookieHeader!}}));
+
+      const playerUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'PrefPlayer',
+        email: 'prefplayer@example.com',
+        role: 'player',
+      });
+      playerJar.capture(new Response(null, {headers: {'set-cookie': playerUser.cookieHeader!}}));
+      const playerId = playerUser.userId;
 
       await db.execute(
         `INSERT INTO linked_discord_identities (id, user_id, discord_user_id, username, global_name, avatar_url, linked_at, updated_at)
@@ -944,29 +911,20 @@ test('Max-offense overflow policy supports repeat_last, custom, multiply_duratio
       const adminJar = new CookieJar();
       const playerJar = new CookieJar();
 
-      assert.equal(
-        (
-          await apiFetch(base, adminJar, '/api/v1/auth/register', {
-            method: 'POST',
-            body: JSON.stringify({
-              handle: 'OverflowAdmin',
-              email: 'supportadmin@mapleclient.net',
-              password: 'AdminPassword!123',
-            }),
-          })
-        ).status,
-        201,
-      );
-      const playerReg = await apiFetch(base, playerJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'OverflowUser',
-          email: 'overflow@example.com',
-          password: 'UserPassword!123',
-        }),
+      const adminUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'OverflowAdmin',
+        email: 'supportadmin@mapleclient.net',
+        role: 'admin',
       });
-      assert.equal(playerReg.status, 201);
-      const playerId = (playerReg.json.account as {id: string}).id;
+      adminJar.capture(new Response(null, {headers: {'set-cookie': adminUser.cookieHeader!}}));
+
+      const playerUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'OverflowUser',
+        email: 'overflow@example.com',
+        role: 'player',
+      });
+      playerJar.capture(new Response(null, {headers: {'set-cookie': playerUser.cookieHeader!}}));
+      const playerId = playerUser.userId;
 
       // Reject disallowed overflow policy on POST
       const badCreate = await apiFetch(base, adminJar, '/api/v1/staff/punishments/reasons', {

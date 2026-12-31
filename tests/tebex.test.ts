@@ -4,9 +4,11 @@ import type {AddressInfo} from 'node:net';
 import test from 'node:test';
 import {createMapleApiApp} from '../server/app.ts';
 import type {ServerConfig} from '../server/config/env.ts';
-import {ensureMinecraftEntitlementRow} from '../server/services/accountRepo.ts';
+import {createSession, ensureMinecraftEntitlementRow} from '../server/services/accountRepo.ts';
 import {computeTebexWebhookSignature} from '../server/services/tebexService.ts';
+import {SESSION_COOKIE_NAME} from '../server/utils/cookies.ts';
 import {encodePixelArtPngDataUri} from '../shared/bbmodel.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 
 function buildTebexTestConfig(): ServerConfig {
   return {
@@ -156,18 +158,17 @@ test('Tebex Headless checkout, HMAC webhook verification, idempotent delivery, M
   const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
 
   try {
-    // 1. Register user
+    // 1. Seed unlinked Microsoft user first so we verify checkout rejects unlinked accounts (403)
     const jar = new CookieJar();
-    const reg = await apiFetch(url, jar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'TebexBuyer',
-        email: 'buyer@mapleclient.net',
-        password: 'BuyerPass!23',
-      }),
-    });
-    assert.equal(reg.status, 201);
-    const userId = (reg.json.account as {id: string}).id;
+    const userId = 'usr_tebex_buyer_1';
+    const buyerNow = new Date().toISOString();
+    await db.execute(
+      `INSERT INTO maple_users (id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, role, account_status, created_at, updated_at)
+       VALUES ($1, 'MP-TBX01', 'TebexBuyer', 'tebexbuyer', 'buyer@mapleclient.net', 'buyer@mapleclient.net', 1, 1, 'player', 'active', $2, $2)`,
+      [userId, buyerNow],
+    );
+    const buyerSess = await createSession(db, userId, {userAgent: 'test', ipAddress: '127.0.0.1'});
+    jar.capture(new Response(null, {headers: {'set-cookie': `${SESSION_COOKIE_NAME}=${buyerSess.token}`}}));
 
     // 2. Store catalog shows configured packages
     const cat = await apiFetch(url, null, '/api/v1/store/catalog');
@@ -453,39 +454,27 @@ test('Store catalog exposes published cosmetics, bundles, purchasable badges, Te
   const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
 
   try {
-    // Admin & Player setup
+    // Admin & Player setup via verified Microsoft/UUID fixtures
     const adminJar = new CookieJar();
-    const regAdmin = await apiFetch(url, adminJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'StoreAdmin',
-        email: 'admin@mapleclient.net',
-        password: 'AdminPass!23',
-      }),
+    const adminUser = await createVerifiedMicrosoftUser(db, {
+      handle: 'StoreAdmin',
+      email: 'admin@mapleclient.net',
+      role: 'admin',
     });
-    assert.equal(regAdmin.status, 201);
-    assert.equal((regAdmin.json.account as {role?: string})?.role, 'admin');
+    adminJar.capture(new Response(null, {headers: {'set-cookie': adminUser.cookieHeader!}}));
+    assert.equal(adminUser.role, 'admin');
 
     const playerJar = new CookieJar();
-    const regPlayer = await apiFetch(url, playerJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'DynBuyer',
-        email: 'dynbuyer@mapleclient.net',
-        password: 'BuyerPass!23',
-      }),
+    const playerUser = await createVerifiedMicrosoftUser(db, {
+      handle: 'DynBuyer',
+      email: 'dynbuyer@mapleclient.net',
+      minecraftUuid: mcUuid,
+      minecraftUsername: 'DynBuyerMC',
+      microsoftSubject: 'msa_dyn_buyer',
+      role: 'player',
     });
-    assert.equal(regPlayer.status, 201);
-    const playerUserId = (regPlayer.json.account as {id: string}).id;
-    const nowIso = new Date().toISOString();
-    await ensureMinecraftEntitlementRow(db, {minecraftUuid: mcUuid, username: 'DynBuyerMC'});
-    await db.execute(
-      `INSERT INTO linked_minecraft_identities (
-         id, user_id, microsoft_subject, minecraft_uuid, current_username,
-         skin_url, skin_variant, ownership_verified, verified_at, updated_at
-       ) VALUES ($1, $2, $3, $4, 'DynBuyerMC', '', 'classic', 1, $5, $5)`,
-      ['mc_dyn_buyer', playerUserId, 'msa_dyn_buyer', mcUuid, nowIso],
-    );
+    playerJar.capture(new Response(null, {headers: {'set-cookie': playerUser.cookieHeader!}}));
+    const playerUserId = playerUser.userId;
 
     // 1. Staff creates a published .bbmodel cosmetic, an active cosmetic bundle, and a purchasable badge
     const bbmodel = {

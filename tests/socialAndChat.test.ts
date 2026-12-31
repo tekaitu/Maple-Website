@@ -6,7 +6,10 @@ import {createMapleApp} from '../server.ts';
 import type {ServerConfig} from '../server/config/env.ts';
 import {createDatabase} from '../server/db/client.ts';
 import {runMigrations} from '../server/db/migrations.ts';
+import {createSession} from '../server/services/accountRepo.ts';
 import {grantEntitlement} from '../server/services/entitlementsRepo.ts';
+import {SESSION_COOKIE_NAME} from '../server/utils/cookies.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 import {
   canSendDirectMessage,
   canViewPresence,
@@ -199,13 +202,10 @@ function createSampleBbmodel(name: string) {
   };
 }
 
-async function createAuthedStaffJar(baseUrl: string, _cfg: ServerConfig, email = 'socialadmin@mapleclient.net') {
+async function createAuthedStaffJar(db: import('../server/db/client.ts').MapleDatabase, email = 'socialadmin@mapleclient.net') {
   const jar = new CookieJar();
-  const reg = await apiFetch(baseUrl, jar, '/api/v1/auth/register', {
-    method: 'POST',
-    body: JSON.stringify({handle: 'SocialAdmin', email, password: 'AdminPassword!99'}),
-  });
-  assert.equal(reg.status, 201, `staff register failed: ${reg.text}`);
+  const admin = await createVerifiedMicrosoftUser(db, {handle: 'SocialAdmin', email, role: 'admin'});
+  jar.capture(new Response(null, {headers: {'set-cookie': admin.cookieHeader!}}));
   return jar;
 }
 
@@ -320,7 +320,7 @@ test('2. Phase 1 compatibility fixes: rank/role normalization, badge equip/fetch
   const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
 
   try {
-    const staffJar = await createAuthedStaffJar(url, cfg);
+    const staffJar = await createAuthedStaffJar(db);
     const alice = await exchangeClientPlayer(url, 'mc_alice');
 
     // Create a published Partner Server, custom published Badge, and published + draft Cosmetics
@@ -616,49 +616,33 @@ test('3. Phase 2 Friends, Presence, 1-to-1 DMs, Delta Events, Privacy, Blocks, U
   const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
 
   try {
-    const staffJar = await createAuthedStaffJar(url, cfg);
+    const staffJar = await createAuthedStaffJar(db);
     const alice = await exchangeClientPlayer(url, 'mc_alice');
     const bob = await exchangeClientPlayer(url, 'mc_bob');
     const carol = await exchangeClientPlayer(url, 'mc_carol');
 
     // Website session WITHOUT linked MC UUID is rejected with 403 MINECRAFT_VERIFICATION_REQUIRED
     const unverifiedWebJar = new CookieJar();
-    const unverifiedReg = await apiFetch(url, unverifiedWebJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'NoMcPlayer',
-        email: 'nomc@mapleclient.net',
-        password: 'Password!123',
-      }),
-    });
-    assert.equal(unverifiedReg.status, 201, `unverified register failed: ${unverifiedReg.text}`);
+    const unverifiedNow = new Date().toISOString();
+    await db.execute(
+      `INSERT INTO maple_users (id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, role, account_status, created_at, updated_at)
+       VALUES ('usr_nomc_social', 'MP-NOMC1', 'NoMcPlayer', 'nomcplayer', 'nomc@mapleclient.net', 'nomc@mapleclient.net', 1, 1, 'player', 'active', $1, $1)`,
+      [unverifiedNow],
+    );
+    const unverifiedSess = await createSession(db, 'usr_nomc_social', {userAgent: 'test', ipAddress: '127.0.0.1'});
+    unverifiedWebJar.capture(new Response(null, {headers: {'set-cookie': `${SESSION_COOKIE_NAME}=${unverifiedSess.token}`}}));
     const unverifiedSocial = await apiFetch(url, unverifiedWebJar, '/api/v1/client/social/friends');
     assert.equal(unverifiedSocial.status, 403);
     assert.equal(unverifiedSocial.json.code, 'MINECRAFT_VERIFICATION_REQUIRED');
 
     // Website session WITH linked verified MC UUID succeeds AND enforces CSRF on mutations
     const verifiedWebJar = new CookieJar();
-    const verifiedReg = await apiFetch(url, verifiedWebJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'AliceWeb',
-        email: 'aliceweb@mapleclient.net',
-        password: 'Password!123',
-      }),
+    const aliceWebUser = await createVerifiedMicrosoftUser(db, {
+      handle: 'AliceWeb',
+      email: 'aliceweb@mapleclient.net',
+      role: 'player',
     });
-    assert.equal(verifiedReg.status, 201);
-    const msStart = await apiFetch(url, verifiedWebJar, '/api/v1/oauth/microsoft/start', {
-      method: 'POST',
-      body: JSON.stringify({mode: 'link'}),
-    });
-    assert.equal(msStart.status, 200);
-    const msState = new URL(String(msStart.json.authorizationUrl)).searchParams.get('state')!;
-    const msCb = await apiFetch(
-      url,
-      verifiedWebJar,
-      `/api/auth/microsoft/callback?code=ms_alice_web&state=${encodeURIComponent(msState)}`,
-    );
-    assert.equal(msCb.status, 200);
+    verifiedWebJar.capture(new Response(null, {headers: {'set-cookie': aliceWebUser.cookieHeader!}}));
     const webSocialRead = await apiFetch(url, verifiedWebJar, '/api/v1/client/social/friends');
     assert.equal(webSocialRead.status, 200);
     const noCsrfRaw = await fetch(`${url}/api/v1/client/social/privacy`, {

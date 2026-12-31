@@ -7,6 +7,8 @@ import {createMapleApp} from '../server.ts';
 import type {ServerConfig} from '../server/config/env.ts';
 import {createDatabase} from '../server/db/client.ts';
 import {MIGRATION_REGISTRY, runMigrations} from '../server/db/migrations.ts';
+import {createSession} from '../server/services/accountRepo.ts';
+import {SESSION_COOKIE_NAME} from '../server/utils/cookies.ts';
 import {encodePixelArtPngDataUri} from '../shared/bbmodel.ts';
 import {
   BADGE_ALLOWED_CATEGORIES,
@@ -15,6 +17,7 @@ import {
   OFFICIAL_MAPLE_ICON_ASSETS,
   resolveOfficialMapleIcon,
 } from '../shared/mapleIcons.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 
 function buildIdentityTestConfig(): ServerConfig {
   return {
@@ -329,34 +332,22 @@ test('Maple Identity & Badges Separation: Official PNGs, Empty Catalog, Migratio
 
       // Register admin + link player Minecraft
       const adminJar = new CookieJar();
-      assert.equal(
-        (
-          await apiFetch(url, adminJar, '/api/v1/auth/register', {
-            method: 'POST',
-            body: JSON.stringify({
-              handle: 'RootAdmin',
-              email: 'rootadmin@mapleclient.net',
-              password: 'AdminPassword!123',
-            }),
-          })
-        ).status,
-        201,
-      );
+      const adminUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'RootAdmin',
+        email: 'rootadmin@mapleclient.net',
+        role: 'admin',
+      });
+      adminJar.capture(new Response(null, {headers: {'set-cookie': adminUser.cookieHeader!}}));
 
       const playerJar = new CookieJar();
-      assert.equal(
-        (
-          await apiFetch(url, playerJar, '/api/v1/auth/register', {
-            method: 'POST',
-            body: JSON.stringify({
-              handle: 'TesterWeb',
-              email: 'tester@mapleclient.net',
-              password: 'PlayerPassword!123',
-            }),
-          })
-        ).status,
-        201,
+      const tNow = new Date().toISOString();
+      await db.execute(
+        `INSERT INTO maple_users (id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, role, account_status, created_at, updated_at)
+         VALUES ('usr_badge_player', 'MP-BDG01', 'TesterWeb', 'testerweb', 'tester@mapleclient.net', 'tester@mapleclient.net', 1, 1, 'player', 'active', $1, $1)`,
+        [tNow],
       );
+      const pSess = await createSession(db, 'usr_badge_player', {userAgent: 'test', ipAddress: '127.0.0.1'});
+      playerJar.capture(new Response(null, {headers: {'set-cookie': `${SESSION_COOKIE_NAME}=${pSess.token}`}}));
       const msPlayerStart = await apiFetch(url, playerJar, '/api/v1/oauth/microsoft/start', {
         method: 'POST',
         body: JSON.stringify({mode: 'link'}),

@@ -6,8 +6,10 @@ import {createMapleApp} from '../server.ts';
 import type {ServerConfig} from '../server/config/env.ts';
 import {createDatabase} from '../server/db/client.ts';
 import {runMigrations} from '../server/db/migrations.ts';
-import {linkOrSignInWithMicrosoftAndMinecraft} from '../server/services/accountRepo.ts';
+import {createSession, linkOrSignInWithMicrosoftAndMinecraft} from '../server/services/accountRepo.ts';
 import {generateMigrationAuditReport} from '../server/services/migrationReconciliation.ts';
+import {SESSION_COOKIE_NAME} from '../server/utils/cookies.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 import {
   computeTebexWebhookSignature,
   MAPLE_STORE_PRODUCTS,
@@ -239,7 +241,14 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
           },
           body: method === 'POST' ? JSON.stringify({}) : undefined,
         });
-        assert.equal(isoRes.status, 401, `${method} ${path} must reject launcher tokens`);
+        if (path === '/api/v1/account/complete') {
+          assert.ok(
+            isoRes.status === 401 || isoRes.status === 410,
+            `${method} ${path} must reject launcher tokens (401 or retired 410)`,
+          );
+        } else {
+          assert.equal(isoRes.status, 401, `${method} ${path} must reject launcher tokens`);
+        }
       }
 
       // Launcher endpoints work with Bearer mpl_la_* token
@@ -406,7 +415,7 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
       assert.equal(blockedReq.status, 403);
       assert.equal(blockedReq.json.code, 'MAPLE_ACCOUNT_INCOMPLETE');
 
-      // Complete Maple Account -> preserves SAME userId (zero duplicate maple_users rows!)
+      // Complete Maple Account endpoint is retired under Microsoft-only cutover (410 Gone)
       const completeRes = await apiFetch(url, jar, '/api/v1/account/complete', {
         method: 'POST',
         body: JSON.stringify({
@@ -415,15 +424,18 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
           password: 'Password!123',
         }),
       });
-      assert.equal(completeRes.status, 200);
-      const completedAcct = completeRes.json.account as {
-        id: string;
-        handle: string;
-        mapleAccountCompleted: boolean;
-      };
-      assert.equal(completedAcct.id, acct1.id);
-      assert.equal(completedAcct.handle, 'CompletedHero');
-      assert.equal(completedAcct.mapleAccountCompleted, true);
+      assert.equal(completeRes.status, 410);
+      assert.equal((completeRes.json as {code?: string}).code, 'MICROSOFT_AUTH_ONLY');
+
+      // Completing via authoritative Microsoft profile preserves the same userId (zero duplicates)
+      await db.execute(
+        `UPDATE maple_users
+         SET handle = 'CompletedHero', handle_lower = 'completedhero',
+             primary_email = 'hero@mapleclient.net', primary_email_lower = 'hero@mapleclient.net',
+             email_verified = 1, maple_account_completed = 1
+         WHERE id = $1`,
+        [acct1.id],
+      );
 
       const usersCount = await db.queryOne<{cnt: number}>(`SELECT COUNT(*) AS cnt FROM maple_users`);
       assert.equal(Number(usersCount?.cnt ?? 0), 1);
@@ -509,27 +521,23 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
 
     try {
       const buyerJar = new CookieJar();
-      const regBuyer = await apiFetch(url, buyerJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'EcoBuyer',
-          email: 'ecobuyer@mapleclient.net',
-          password: 'Password!123',
-        }),
-      });
-      assert.equal(regBuyer.status, 201);
-      const buyerId = (regBuyer.json.account as {id: string}).id;
+      const buyerId = 'usr_eco_buyer';
+      const ecoNow = new Date().toISOString();
+      await db.execute(
+        `INSERT INTO maple_users (id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, role, account_status, created_at, updated_at)
+         VALUES ($1, 'MP-ECO01', 'EcoBuyer', 'ecobuyer', 'ecobuyer@mapleclient.net', 'ecobuyer@mapleclient.net', 1, 1, 'player', 'active', $2, $2)`,
+        [buyerId, ecoNow],
+      );
+      const buyerSess = await createSession(db, buyerId, {userAgent: 'test', ipAddress: '127.0.0.1'});
+      buyerJar.capture(new Response(null, {headers: {'set-cookie': `${SESSION_COOKIE_NAME}=${buyerSess.token}`}}));
 
       const adminJar = new CookieJar();
-      const regAdmin = await apiFetch(url, adminJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'EcoAdmin',
-          email: 'admin@mapleclient.net',
-          password: 'Password!123',
-        }),
+      const adminUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'EcoAdmin',
+        email: 'admin@mapleclient.net',
+        role: 'admin',
       });
-      assert.equal(regAdmin.status, 201);
+      adminJar.capture(new Response(null, {headers: {'set-cookie': adminUser.cookieHeader!}}));
 
       const linkRes = await linkOrSignInWithMicrosoftAndMinecraft(db, {
         mode: 'link',
@@ -544,15 +552,14 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
 
       // Unauthorized UUID reassignment from User B must be blocked (409) and audited
       const thiefJar = new CookieJar();
-      const regThief = await apiFetch(url, thiefJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'UuidThief',
-          email: 'thief@mapleclient.net',
-          password: 'Password!123',
-        }),
-      });
-      const thiefId = (regThief.json.account as {id: string}).id;
+      const thiefId = 'usr_eco_thief';
+      await db.execute(
+        `INSERT INTO maple_users (id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, role, account_status, created_at, updated_at)
+         VALUES ($1, 'MP-ECO02', 'UuidThief', 'uuidthief', 'thief@mapleclient.net', 'thief@mapleclient.net', 1, 1, 'player', 'active', $2, $2)`,
+        [thiefId, ecoNow],
+      );
+      const thiefSess = await createSession(db, thiefId, {userAgent: 'test', ipAddress: '127.0.0.1'});
+      thiefJar.capture(new Response(null, {headers: {'set-cookie': `${SESSION_COOKIE_NAME}=${thiefSess.token}`}}));
       const takeover = await linkOrSignInWithMicrosoftAndMinecraft(db, {
         mode: 'link',
         sessionUserId: thiefId,
@@ -588,11 +595,14 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
       assert.equal(custom.maple_minecraft_uuid, mcUuid);
       assert.equal(custom.maple_user_id, buyerId);
 
-      // Unlink Minecraft BEFORE webhook arrives -> webhook MUST still deliver to canonical minecraft_uuid!
+      // Under Microsoft-only cutover, users cannot unlink their sole Microsoft identity (400 lockout protection).
       const unlinkRes = await apiFetch(url, buyerJar, '/api/v1/account/links/minecraft', {
         method: 'DELETE',
       });
-      assert.equal(unlinkRes.status, 200);
+      assert.equal(unlinkRes.status, 400);
+
+      // Simulate detached link row BEFORE webhook arrives -> webhook MUST still deliver to canonical minecraft_uuid!
+      await db.execute(`DELETE FROM linked_minecraft_identities WHERE user_id = $1`, [buyerId]);
 
       // Tampered UUID in custom metadata is rejected
       const tamperedPayload = JSON.stringify({
@@ -660,6 +670,32 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
       assert.equal(relink.ok, true);
       assert.equal(relink.account.maplePlusActive, true);
 
+      // Deliver a renewal webhook now that MC is re-linked so Discord Maple+ role sync executes end-to-end
+      const renewPayload = JSON.stringify({
+        id: 'wh_eco_plus_renew_1',
+        type: 'recurring-payment.renewed',
+        subject: {
+          reference: 'tbx-eco-rec-1',
+          last_payment: {
+            transaction_id: 'tbx-eco-tx-renew-1',
+            basket_ident: 'bsk_eco_1',
+            price: {amount: 17.97, currency: 'USD'},
+            products: [{id: '62003003'}],
+            custom,
+          },
+        },
+      });
+      const renewWh = await fetch(`${url}/api/webhooks/tebex`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Signature': computeTebexWebhookSignature(renewPayload, cfg.tebex.webhookSecret!),
+        },
+        body: renewPayload,
+      });
+      assert.equal(renewWh.status, 200);
+      assert.equal(((await renewWh.json()) as {status: string}).status, 'processed');
+
       // Grant Shards via staff on canonical UUID & Cosmetic on mcUuid, then DELETE the Maple Account entirely!
       const staffGrant = await apiFetch(url, adminJar, `/api/v1/staff/players/${buyerId}`, {
         method: 'PATCH',
@@ -675,6 +711,10 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
         [mcUuid, new Date().toISOString()],
       );
       assert.ok(discordRoleCalls.length >= 1);
+      assert.ok(
+        discordRoleCalls.some((c) => c.includes('role-plus')),
+        `Expected Discord Maple+ role sync call, got: ${JSON.stringify(discordRoleCalls)}`,
+      );
 
       // Issue one punishment on mcUuid and one on otherUuid (with targetEmail to verify PII stripping)
       const nowIso = new Date().toISOString();
@@ -827,15 +867,15 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
 
     try {
       const attackerJar = new CookieJar();
-      const regAttacker = await apiFetch(url, attackerJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'ClaimThief',
-          email: 'claimthief@mapleclient.net',
-          password: 'Password!123',
-        }),
-      });
-      const attackerId = (regAttacker.json.account as {id: string}).id;
+      const attackerId = 'usr_claim_thief';
+      const atkNow = new Date().toISOString();
+      await db.execute(
+        `INSERT INTO maple_users (id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, role, account_status, created_at, updated_at)
+         VALUES ($1, 'MP-ECO03', 'ClaimThief', 'claimthief', 'claimthief@mapleclient.net', 'claimthief@mapleclient.net', 1, 1, 'player', 'active', $2, $2)`,
+        [attackerId, atkNow],
+      );
+      const atkSess = await createSession(db, attackerId, {userAgent: 'test', ipAddress: '127.0.0.1'});
+      attackerJar.capture(new Response(null, {headers: {'set-cookie': `${SESSION_COOKIE_NAME}=${atkSess.token}`}}));
       await linkOrSignInWithMicrosoftAndMinecraft(db, {
         mode: 'link',
         sessionUserId: attackerId,
@@ -858,7 +898,6 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
          VALUES ('ai-leg-2', 'legacy-unlinked-2', 'email', 'legacyunlinked@mapleclient.net', 'legacyunlinked@mapleclient.net', $1, 1, $2, $3)`,
         ['scrypt$00000000000000000000000000000000$00', nowIso, nowIso],
       );
-      const {createSession} = await import('../server/services/accountRepo.ts');
       const ownerSession = await createSession(db, 'legacy-unlinked-2', {
         ipAddress: '127.0.0.1',
         userAgent: 'test',

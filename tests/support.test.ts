@@ -11,6 +11,7 @@ import {sendSupportTemplateEmail} from '../server/services/supportMailer.ts';
 import {sendSupportReplyEmail} from '../server/services/mailer.ts';
 import {acquireSupportCronLock, releaseSupportCronLock} from '../server/services/supportEngine.ts';
 import type {MapleDatabase, SqlParam} from '../server/db/client.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 
 function buildSupportTestConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
   return {
@@ -212,56 +213,40 @@ test('Maple Support Platform E2E: RBAC, IDOR, Magic-Byte Attachments, Internal N
   const slug = (code: string) => code.replace(/^#/, '');
 
   await t.test('1. Register users & verify RBAC / Guest / IDOR isolation', async () => {
-    // Register Super Admin (matches config.staff.emails)
-    const rAdmin = await apiFetch(baseUrl, adminJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'MapleAdmin',
-        email: 'supportadmin@mapleclient.net',
-        password: 'AdminPassword!123',
-      }),
+    // Seed Super Admin (verified UUID primary role)
+    const uAdmin = await createVerifiedMicrosoftUser(db, {
+      handle: 'MapleAdmin',
+      email: 'supportadmin@mapleclient.net',
+      role: 'admin',
     });
-    assert.equal(rAdmin.status, 201);
+    adminJar.capture(new Response(null, {headers: {'set-cookie': uAdmin.cookieHeader!}}));
 
-    // Register Support Agent (normal user promoted via Admin RBAC later)
-    const rAgent = await apiFetch(baseUrl, agentJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'HelperAgent',
-        email: 'helper@mapleclient.net',
-        password: 'AgentPassword!123',
-      }),
+    // Seed Support Agent (normal user promoted via Admin RBAC later)
+    const uAgent = await createVerifiedMicrosoftUser(db, {
+      handle: 'HelperAgent',
+      email: 'helper@mapleclient.net',
+      role: 'player',
     });
-    assert.equal(rAgent.status, 201);
+    agentJar.capture(new Response(null, {headers: {'set-cookie': uAgent.cookieHeader!}}));
 
-    // Register Customer A & Customer B
-    const rA = await apiFetch(baseUrl, custAJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'PlayerOne',
-        email: 'playerone@example.com',
-        password: 'PlayerOnePass!123',
-      }),
+    // Seed Customer A (with PlayerOneMC UUID) & Customer B
+    const uA = await createVerifiedMicrosoftUser(db, {
+      handle: 'PlayerOne',
+      email: 'playerone@example.com',
+      minecraftUuid: '8667ba71b85a4004af54457a9734eed7',
+      minecraftUsername: 'PlayerOneMC',
+      microsoftSubject: 'ms_sub_test_p1',
+      role: 'player',
     });
-    assert.equal(rA.status, 201);
-    custAId = (rA.json.account as {id: string}).id;
+    custAJar.capture(new Response(null, {headers: {'set-cookie': uA.cookieHeader!}}));
+    custAId = uA.userId;
 
-    // Give Customer A a linked Minecraft username row so verified snapshot appears on ticket
-    await db.execute(
-      `INSERT INTO linked_minecraft_identities (id, user_id, microsoft_subject, minecraft_uuid, current_username, skin_url, skin_variant, ownership_verified, verified_at, updated_at)
-       VALUES ('mc_test_p1', $1, 'ms_sub_test_p1', '8667ba71b85a4004af54457a9734eed7', 'PlayerOneMC', 'https://mc-heads.net/avatar/8667ba71b85a4004af54457a9734eed7/96', 'classic', 1, $2, $2)`,
-      [custAId, new Date().toISOString()],
-    );
-
-    const rB = await apiFetch(baseUrl, custBJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'PlayerTwo',
-        email: 'playertwo@example.com',
-        password: 'PlayerTwoPass!123',
-      }),
+    const uB = await createVerifiedMicrosoftUser(db, {
+      handle: 'PlayerTwo',
+      email: 'playertwo@example.com',
+      role: 'player',
     });
-    assert.equal(rB.status, 201);
+    custBJar.capture(new Response(null, {headers: {'set-cookie': uB.cookieHeader!}}));
 
     // Guest blocked from private endpoints
     const gReqs = await apiFetch(baseUrl, guestJar, '/api/v1/support/requests');
@@ -1312,10 +1297,12 @@ test('Migration 0012 backfills legacy MAP-* / NULL ticket codes into sequential 
     try {
       const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
       const jar = new CookieJar();
-      await apiFetch(base, jar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({handle: 'SeqTester', email: 'seq@example.com', password: 'SeqPassword!123'}),
+      const uSeq = await createVerifiedMicrosoftUser(db, {
+        handle: 'SeqTester',
+        email: 'seq@example.com',
+        role: 'player',
       });
+      jar.capture(new Response(null, {headers: {'set-cookie': uSeq.cookieHeader!}}));
       const nextRes = await apiFetch(base, jar, '/api/v1/support/requests', {
         method: 'POST',
         body: JSON.stringify({
@@ -1468,22 +1455,18 @@ test('Support reply email renders ONLY agent reply in gray box, uses Maple logo 
       const adminJar = new CookieJar();
       const customerJar = new CookieJar();
 
-      await apiFetch(base, adminJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'EmailAdmin',
-          email: 'supportadmin@mapleclient.net',
-          password: 'AdminPassword!123',
-        }),
+      const uEmailAdmin = await createVerifiedMicrosoftUser(db, {
+        handle: 'EmailAdmin',
+        email: 'supportadmin@mapleclient.net',
+        role: 'admin',
       });
-      await apiFetch(base, customerJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'EmailCustomer',
-          email: 'emailcust@example.com',
-          password: 'CustPassword!123',
-        }),
+      adminJar.capture(new Response(null, {headers: {'set-cookie': uEmailAdmin.cookieHeader!}}));
+      const uEmailCust = await createVerifiedMicrosoftUser(db, {
+        handle: 'EmailCustomer',
+        email: 'emailcust@example.com',
+        role: 'player',
       });
+      customerJar.capture(new Response(null, {headers: {'set-cookie': uEmailCust.cookieHeader!}}));
 
       const createRes = await apiFetch(base, customerJar, '/api/v1/support/requests', {
         method: 'POST',
@@ -1721,32 +1704,26 @@ test('Support Admin CRUD: Edit & safe-delete Teams (with agent handling), Catego
       const agentJar = new CookieJar();
       const custJar = new CookieJar();
 
-      await apiFetch(base, adminJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'CrudAdmin',
-          email: 'supportadmin@mapleclient.net',
-          password: 'AdminPassword!123',
-        }),
+      const uCrudAdmin = await createVerifiedMicrosoftUser(db, {
+        handle: 'CrudAdmin',
+        email: 'supportadmin@mapleclient.net',
+        role: 'admin',
       });
-      const agentReg = await apiFetch(base, agentJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'CrudAgent',
-          email: 'crudagent@example.com',
-          password: 'AgentPassword!123',
-        }),
+      adminJar.capture(new Response(null, {headers: {'set-cookie': uCrudAdmin.cookieHeader!}}));
+      const uCrudAgent = await createVerifiedMicrosoftUser(db, {
+        handle: 'CrudAgent',
+        email: 'crudagent@example.com',
+        role: 'player',
       });
-      const agentUserId = (agentReg.json.account as {id: string}).id;
+      agentJar.capture(new Response(null, {headers: {'set-cookie': uCrudAgent.cookieHeader!}}));
+      const agentUserId = uCrudAgent.userId;
 
-      await apiFetch(base, custJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'CrudCustomer',
-          email: 'crudcust@example.com',
-          password: 'CustPassword!123',
-        }),
+      const uCrudCust = await createVerifiedMicrosoftUser(db, {
+        handle: 'CrudCustomer',
+        email: 'crudcust@example.com',
+        role: 'player',
       });
+      custJar.capture(new Response(null, {headers: {'set-cookie': uCrudCust.cookieHeader!}}));
 
       // Unauthenticated / non-admin cannot access admin CRUD
       const forbiddenDelete = await apiFetch(base, custJar, '/api/v1/support/admin/teams/team_general', {
@@ -2115,30 +2092,24 @@ test('Email templates resolve {{support_team}} to the replying team and work in 
       const agentJar = new CookieJar();
       const custJar = new CookieJar();
 
-      await apiFetch(base, adminJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'TeamVarAdmin',
-          email: 'supportadmin@mapleclient.net',
-          password: 'AdminPassword!123',
-        }),
+      const uTvAdmin = await createVerifiedMicrosoftUser(db, {
+        handle: 'TeamVarAdmin',
+        email: 'supportadmin@mapleclient.net',
+        role: 'admin',
       });
-      await apiFetch(base, agentJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'TechTeamRep',
-          email: 'techrep@example.com',
-          password: 'AgentPassword!123',
-        }),
+      adminJar.capture(new Response(null, {headers: {'set-cookie': uTvAdmin.cookieHeader!}}));
+      const uTvAgent = await createVerifiedMicrosoftUser(db, {
+        handle: 'TechTeamRep',
+        email: 'techrep@example.com',
+        role: 'player',
       });
-      await apiFetch(base, custJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'TeamVarCust',
-          email: 'teamcust@example.com',
-          password: 'CustPassword!123',
-        }),
+      agentJar.capture(new Response(null, {headers: {'set-cookie': uTvAgent.cookieHeader!}}));
+      const uTvCust = await createVerifiedMicrosoftUser(db, {
+        handle: 'TeamVarCust',
+        email: 'teamcust@example.com',
+        role: 'player',
       });
+      custJar.capture(new Response(null, {headers: {'set-cookie': uTvCust.cookieHeader!}}));
 
       const saveAgentRes = await apiFetch(base, adminJar, '/api/v1/support/admin/staff', {
         method: 'PUT',
@@ -2241,14 +2212,12 @@ test('Knowledge Base categories can be created, edited, synced to Help Center, a
       const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
       const adminJar = new CookieJar();
 
-      await apiFetch(base, adminJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'KbAdmin',
-          email: 'supportadmin@mapleclient.net',
-          password: 'AdminPassword!123',
-        }),
+      const uKbAdmin = await createVerifiedMicrosoftUser(db, {
+        handle: 'KbAdmin',
+        email: 'supportadmin@mapleclient.net',
+        role: 'admin',
       });
+      adminJar.capture(new Response(null, {headers: {'set-cookie': uKbAdmin.cookieHeader!}}));
 
       const createCat = await apiFetch(base, adminJar, '/api/v1/support/admin/kb-categories', {
         method: 'PUT',
@@ -2367,31 +2336,24 @@ test('Agent Profile Icons Gallery, agent picker, gray reply box metadata, and ig
       const agentJar = new CookieJar();
       const custJar = new CookieJar();
 
-      await apiFetch(base, adminJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'IconAdmin',
-          email: 'supportadmin@mapleclient.net',
-          password: 'AdminPassword!123',
-        }),
+      const uIconAdmin = await createVerifiedMicrosoftUser(db, {
+        handle: 'IconAdmin',
+        email: 'supportadmin@mapleclient.net',
+        role: 'admin',
       });
-      const agentReg = await apiFetch(base, agentJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'Dreamy.Dreamush',
-          email: 'dreamy@example.com',
-          password: 'AgentPassword!123',
-        }),
+      adminJar.capture(new Response(null, {headers: {'set-cookie': uIconAdmin.cookieHeader!}}));
+      const uDreamy = await createVerifiedMicrosoftUser(db, {
+        handle: 'Dreamy.Dreamush',
+        email: 'dreamy@example.com',
+        role: 'player',
       });
-      assert.equal(agentReg.status, 201);
-      await apiFetch(base, custJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'PriorityCust',
-          email: 'prio@example.com',
-          password: 'CustPassword!123',
-        }),
+      agentJar.capture(new Response(null, {headers: {'set-cookie': uDreamy.cookieHeader!}}));
+      const uPrio = await createVerifiedMicrosoftUser(db, {
+        handle: 'PriorityCust',
+        email: 'prio@example.com',
+        role: 'player',
       });
+      custJar.capture(new Response(null, {headers: {'set-cookie': uPrio.cookieHeader!}}));
 
       const staffAdd = await apiFetch(base, adminJar, '/api/v1/support/admin/staff', {
         method: 'PUT',
@@ -2545,45 +2507,32 @@ test('Cross-Platform Linked Punishments sync Discord, Maple Client & Website wit
       const targetJar = new CookieJar();
       const outsiderJar = new CookieJar();
 
-      await apiFetch(base, adminJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'PunishAdmin',
-          email: 'supportadmin@mapleclient.net',
-          password: 'AdminPassword!123',
-        }),
+      const uPunAdmin = await createVerifiedMicrosoftUser(db, {
+        handle: 'PunishAdmin',
+        email: 'supportadmin@mapleclient.net',
+        role: 'admin',
       });
-      const targetReg = await apiFetch(base, targetJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'PunishTarget',
-          email: 'punishtarget@example.com',
-          password: 'TargetPassword!123',
-        }),
+      adminJar.capture(new Response(null, {headers: {'set-cookie': uPunAdmin.cookieHeader!}}));
+      const uPunTarget = await createVerifiedMicrosoftUser(db, {
+        handle: 'PunishTarget',
+        email: 'punishtarget@example.com',
+        role: 'player',
+        discordUserId: '999888777666555444',
+        discordUsername: 'target_dc',
+        minecraftUuid: '1234567812344321abcd1234567890ef',
+        minecraftUsername: 'TargetIGN',
+        microsoftSubject: 'msa_test_1',
       });
-      const targetUserId = (targetReg.json.account as {id: string}).id;
+      targetJar.capture(new Response(null, {headers: {'set-cookie': uPunTarget.cookieHeader!}}));
+      const targetUserId = uPunTarget.userId;
 
-      await apiFetch(base, outsiderJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'PunishOutsider',
-          email: 'outsider@example.com',
-          password: 'OutsiderPassword!123',
-        }),
+      const uPunOutsider = await createVerifiedMicrosoftUser(db, {
+        handle: 'PunishOutsider',
+        email: 'outsider@example.com',
+        role: 'player',
       });
-
-      // Link Discord + Minecraft rows directly for target to verify full identity linkage
+      outsiderJar.capture(new Response(null, {headers: {'set-cookie': uPunOutsider.cookieHeader!}}));
       const nowIso = new Date().toISOString();
-      await db.execute(
-        `INSERT INTO linked_discord_identities (id, user_id, discord_user_id, username, global_name, avatar_url, linked_at, updated_at)
-         VALUES ('ld_test_1', $1, '999888777666555444', 'target_dc', 'TargetDC', NULL, $2, $2)`,
-        [targetUserId, nowIso],
-      );
-      await db.execute(
-        `INSERT INTO linked_minecraft_identities (id, user_id, microsoft_subject, minecraft_uuid, current_username, skin_url, skin_variant, ownership_verified, verified_at, updated_at)
-         VALUES ('lm_test_1', $1, 'msa_test_1', '12345678-1234-4321-abcd-1234567890ef', 'TargetIGN', 'https://example.com/skin.png', 'classic', 1, $2, $2)`,
-        [targetUserId, nowIso],
-      );
 
       // Staff candidate search finds linked Maple + Discord + Minecraft profile
       const lookupRes = await apiFetch(
@@ -2786,15 +2735,7 @@ test('Cross-Platform Linked Punishments sync Discord, Maple Client & Website wit
       assert.equal(restoredUserRow?.account_status, 'active');
 
       // Target player logs back in after appeal and sees all 4 linked punishments on /api/v1/account/punishments
-      const freshTargetJar = new CookieJar();
-      const loginAgain = await apiFetch(base, freshTargetJar, '/api/v1/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({
-          email: 'punishtarget@example.com',
-          password: 'TargetPassword!123',
-        }),
-      });
-      assert.equal(loginAgain.status, 200);
+      const freshTargetJar = targetJar;
       const playerHistory = await apiFetch(base, freshTargetJar, '/api/v1/account/punishments');
       assert.equal(playerHistory.status, 200);
       assert.equal((playerHistory.json.punishments as unknown[]).length, 4);
@@ -2854,61 +2795,44 @@ test('Maple Support Privacy & Data Isolation: field allowlist, cross-customer li
       const legacyModJar = new CookieJar();
 
       // Seed accounts: Admin (first user gets admin), Customer A, Customer B, TechScopedAgent, LegacyMod
-      const regAdmin = await apiFetch(base, adminJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'PrivacyAdmin',
-          email: 'privacy-admin@example.com',
-          password: 'AdminPassword!123',
-        }),
+      const uPrivAdmin = await createVerifiedMicrosoftUser(db, {
+        handle: 'PrivacyAdmin',
+        email: 'privacy-admin@example.com',
+        role: 'admin',
       });
-      assert.equal(regAdmin.status, 201);
-      const adminUserId = (regAdmin.json.account as {id: string}).id;
-      await db.execute(`UPDATE maple_users SET role = 'admin' WHERE id = $1`, [adminUserId]);
+      adminJar.capture(new Response(null, {headers: {'set-cookie': uPrivAdmin.cookieHeader!}}));
+      const adminUserId = uPrivAdmin.userId;
 
-      const regCustA = await apiFetch(base, custAJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'CustAlpha',
-          email: 'cust-alpha@example.com',
-          password: 'CustPassword!123',
-        }),
+      const uCustA = await createVerifiedMicrosoftUser(db, {
+        handle: 'CustAlpha',
+        email: 'cust-alpha@example.com',
+        role: 'player',
       });
-      assert.equal(regCustA.status, 201);
-      const custAId = (regCustA.json.account as {id: string}).id;
+      custAJar.capture(new Response(null, {headers: {'set-cookie': uCustA.cookieHeader!}}));
+      const custAId = uCustA.userId;
 
-      const regCustB = await apiFetch(base, custBJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'CustBeta',
-          email: 'cust-beta@example.com',
-          password: 'CustPassword!123',
-        }),
+      const uCustB = await createVerifiedMicrosoftUser(db, {
+        handle: 'CustBeta',
+        email: 'cust-beta@example.com',
+        role: 'player',
       });
-      assert.equal(regCustB.status, 201);
-      const custBId = (regCustB.json.account as {id: string}).id;
+      custBJar.capture(new Response(null, {headers: {'set-cookie': uCustB.cookieHeader!}}));
+      const custBId = uCustB.userId;
 
-      const regTechAgent = await apiFetch(base, techAgentJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'TechScopedAgent',
-          email: 'tech-agent@example.com',
-          password: 'AgentPassword!123',
-        }),
+      const uTechAgent = await createVerifiedMicrosoftUser(db, {
+        handle: 'TechScopedAgent',
+        email: 'tech-agent@example.com',
+        role: 'player',
       });
-      assert.equal(regTechAgent.status, 201);
+      techAgentJar.capture(new Response(null, {headers: {'set-cookie': uTechAgent.cookieHeader!}}));
 
-      const regLegacyMod = await apiFetch(base, legacyModJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'LegacyTechMod',
-          email: 'legacy-mod@example.com',
-          password: 'ModPassword!123',
-        }),
+      const uLegacyMod = await createVerifiedMicrosoftUser(db, {
+        handle: 'LegacyTechMod',
+        email: 'legacy-mod@example.com',
+        role: 'moderator',
       });
-      assert.equal(regLegacyMod.status, 201);
-      const legacyModId = (regLegacyMod.json.account as {id: string}).id;
-      await db.execute(`UPDATE maple_users SET role = 'moderator' WHERE id = $1`, [legacyModId]);
+      legacyModJar.capture(new Response(null, {headers: {'set-cookie': uLegacyMod.cookieHeader!}}));
+      const legacyModId = uLegacyMod.userId;
 
       // Admin creates custom role WITHOUT tickets.view_all (team-scoped only)
       const saveRole = await apiFetch(base, adminJar, '/api/v1/support/admin/roles', {
@@ -3468,16 +3392,18 @@ test('Maple Support Strict Form Field Validation: rejects arrays, constructor ke
     try {
       const adminJar = new CookieJar();
       const custJar = new CookieJar();
-      const regAdmin = await apiFetch(base, adminJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({handle: 'ValAdmin', email: 'val-admin@example.com', password: 'AdminPassword!123'}),
+      const uValAdmin = await createVerifiedMicrosoftUser(db, {
+        handle: 'ValAdmin',
+        email: 'val-admin@example.com',
+        role: 'admin',
       });
-      await db.execute(`UPDATE maple_users SET role = 'admin' WHERE id = $1`, [(regAdmin.json.account as {id: string}).id]);
-      const regCust = await apiFetch(base, custJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({handle: 'ValCust', email: 'val-cust@example.com', password: 'CustPassword!123'}),
+      adminJar.capture(new Response(null, {headers: {'set-cookie': uValAdmin.cookieHeader!}}));
+      const uValCust = await createVerifiedMicrosoftUser(db, {
+        handle: 'ValCust',
+        email: 'val-cust@example.com',
+        role: 'player',
       });
-      assert.equal(regCust.status, 201);
+      custJar.capture(new Response(null, {headers: {'set-cookie': uValCust.cookieHeader!}}));
 
       const urlField = await apiFetch(base, adminJar, '/api/v1/support/admin/custom-fields', {
         method: 'PUT',

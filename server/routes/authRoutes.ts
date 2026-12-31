@@ -137,6 +137,18 @@ export function registerAuthAndAccountRoutes(
   });
 
   const requireSession = createRequireSessionMiddleware(db);
+  const legacyPasswordAuthEnabled = Boolean(config.auth?.enableLegacyPasswordAuth);
+  const rejectLegacyPasswordAuth = (_req: Request, res: Response, next: NextFunction): void => {
+    if (legacyPasswordAuthEnabled) {
+      next();
+      return;
+    }
+    res.status(410).json({
+      code: 'MICROSOFT_AUTH_ONLY',
+      error:
+        'Maple Account password authentication and registration have been removed. Sign in with Microsoft instead.',
+    });
+  };
 
   app.get('/api/v1/auth/me', async (req: Request, res: Response) => {
     try {
@@ -220,6 +232,9 @@ export function registerAuthAndAccountRoutes(
           microsoftOAuthConfigured: config.microsoft.configured,
           microsoftSecretFormatWarning: config.microsoft.secretFormatLooksLikeId,
           microsoftRedirectUri: config.microsoft.redirectUri,
+          microsoftOnlyAuth: !legacyPasswordAuthEnabled,
+          legacyPasswordAuthEnabled,
+          guestEmailSupportEnabled: true,
           emailDeliveryConfigured: config.email.configured,
           tebexCheckoutConfigured: tebexCapabilities.tebexCheckoutConfigured,
           tebexWebhookConfigured: tebexCapabilities.tebexWebhookConfigured,
@@ -236,6 +251,7 @@ export function registerAuthAndAccountRoutes(
 
   app.post(
     '/api/v1/auth/register',
+    rejectLegacyPasswordAuth,
     csrfMiddleware,
     authRateLimit,
     async (req: Request, res: Response) => {
@@ -249,7 +265,6 @@ export function registerAuthAndAccountRoutes(
           handle: typeof body.handle === 'string' ? body.handle : undefined,
           email: typeof body.email === 'string' ? body.email : '',
           password: typeof body.password === 'string' ? body.password : '',
-          staffEmails: config.staff.emails,
           requireVerifiedStaffEmail: config.isProduction,
         });
 
@@ -290,6 +305,7 @@ export function registerAuthAndAccountRoutes(
 
   app.post(
     '/api/v1/auth/login',
+    rejectLegacyPasswordAuth,
     csrfMiddleware,
     authRateLimit,
     async (req: Request, res: Response) => {
@@ -298,7 +314,6 @@ export function registerAuthAndAccountRoutes(
         const result = await loginWithEmail(db, {
           email: typeof body.email === 'string' ? body.email : '',
           password: typeof body.password === 'string' ? body.password : '',
-          staffEmails: config.staff.emails,
           requireVerifiedStaffEmail: config.isProduction,
           allowBlockedForSupport: isSupportRequest(req, config),
         });
@@ -399,15 +414,14 @@ export function registerAuthAndAccountRoutes(
 
   app.post(
     '/api/v1/auth/verify-email',
+    rejectLegacyPasswordAuth,
     csrfMiddleware,
     authRateLimit,
     async (req: Request, res: Response) => {
       try {
         const body = (req.body ?? {}) as {token?: unknown};
         const token = typeof body.token === 'string' ? body.token : '';
-        const result = await verifyEmailToken(db, token, {
-          staffEmails: config.staff.emails,
-        });
+        const result = await verifyEmailToken(db, token);
         if (!result.ok) {
           res.status(result.status).json({error: result.error});
           return;
@@ -422,6 +436,7 @@ export function registerAuthAndAccountRoutes(
 
   app.post(
     '/api/v1/auth/resend-verification',
+    rejectLegacyPasswordAuth,
     csrfMiddleware,
     authRateLimit,
     requireSession,
@@ -454,6 +469,7 @@ export function registerAuthAndAccountRoutes(
 
   app.post(
     '/api/v1/auth/forgot-password',
+    rejectLegacyPasswordAuth,
     csrfMiddleware,
     authRateLimit,
     async (req: Request, res: Response) => {
@@ -508,6 +524,7 @@ export function registerAuthAndAccountRoutes(
 
   app.post(
     '/api/v1/auth/reset-password',
+    rejectLegacyPasswordAuth,
     csrfMiddleware,
     authRateLimit,
     async (req: Request, res: Response) => {
@@ -555,6 +572,7 @@ export function registerAuthAndAccountRoutes(
 
   app.post(
     '/api/v1/account/password',
+    rejectLegacyPasswordAuth,
     csrfMiddleware,
     requireSession,
     async (req: AuthedRequest, res: Response) => {
@@ -590,6 +608,7 @@ export function registerAuthAndAccountRoutes(
 
   app.patch(
     '/api/v1/account/email',
+    rejectLegacyPasswordAuth,
     csrfMiddleware,
     authRateLimit,
     requireSession,
@@ -693,6 +712,7 @@ export function registerAuthAndAccountRoutes(
 
   app.post(
     '/api/v1/account/complete',
+    rejectLegacyPasswordAuth,
     csrfMiddleware,
     authRateLimit,
     requireSession,
@@ -708,7 +728,6 @@ export function registerAuthAndAccountRoutes(
           handle: typeof body.handle === 'string' ? body.handle : undefined,
           email: typeof body.email === 'string' ? body.email : '',
           password: typeof body.password === 'string' ? body.password : '',
-          staffEmails: config.staff.emails,
           requireVerifiedStaffEmail: config.isProduction,
         });
         if (!result.ok) {

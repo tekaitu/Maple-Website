@@ -52,11 +52,13 @@ import {
   buildStaffTicketScopeWhere,
   canStaffAccessTicket,
   createFullSupportTicket,
+  createGuestTicketAccessToken,
   getAttachmentForDownload,
   getCustomerProfileForAgent,
   getKbArticleBySlug,
   getPublicSupportConfig,
   getSupportAnalytics,
+  getTicketDetailForGuestToken,
   getTicketDetailForViewer,
   listAgentsWithStats,
   listCustomerRequests,
@@ -67,6 +69,7 @@ import {
   normalizeWorkflowStatus,
   postAgentMessage,
   postCustomerReply,
+  postGuestReply,
   reopenTicketByCustomer,
   saveValidatedAttachment,
   setAgentAvatarIcon,
@@ -80,7 +83,6 @@ import {
 import {SESSION_COOKIE_NAME} from '../utils/cookies.ts';
 import {createRateLimiter} from '../utils/rateLimit.ts';
 import {
-  createRequireCompletedMapleAccountMiddleware,
   createRequireSessionMiddleware,
   type AuthedRequest,
 } from './authRoutes.ts';
@@ -117,7 +119,6 @@ export function registerSupportPlatformRoutes(
   const requireCustomerSupportSession = createRequireSessionMiddleware(db, {
     allowBlockedForSupport: true,
   });
-  const requireCompletedMapleAccount = createRequireCompletedMapleAccountMiddleware();
 
   const requireSupportStaff = async (
     req: SupportAuthedRequest,
@@ -393,8 +394,6 @@ export function registerSupportPlatformRoutes(
     '/api/v1/support/requests',
     csrfMiddleware,
     ticketCreateLimit,
-    requireCustomerSupportSession,
-    requireCompletedMapleAccount,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as {
@@ -412,15 +411,37 @@ export function registerSupportPlatformRoutes(
           punishmentId?: unknown;
         };
 
-        const session = req.mapleSession!;
+        // Optional session: authenticated users keep linked history; guests submit by email without a Maple Account.
+        // Never allow launcher/mod Authorization bearer tokens to authenticate or downgrade into guest support submissions.
+        const rawSessionToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+        const session = rawSessionToken
+          ? await resolveSession(db, rawSessionToken, {allowBlockedForSupport: true}).catch(() => null)
+          : null;
+        if (!session && typeof req.headers.authorization === 'string' && req.headers.authorization.trim()) {
+          res.status(401).json({
+            error: 'Launcher and bearer tokens cannot access web support endpoints. Sign in with Microsoft or submit as a guest without Authorization headers.',
+          });
+          return;
+        }
+        if (session && !session.account.mapleAccountCompleted) {
+          res.status(403).json({
+            code: 'MAPLE_ACCOUNT_INCOMPLETE',
+            error: 'Complete your Maple Account before opening linked Support Requests.',
+          });
+          return;
+        }
+
+        const submittedEmail =
+          typeof body.senderEmail === 'string' && body.senderEmail.trim()
+            ? body.senderEmail.trim()
+            : '';
+        const senderEmail = submittedEmail || session?.account.email || '';
+
         const blacklisted = await checkSupportBlacklist(db, {
-          userId: session.userId,
-          discordId: session.account.linkedDiscord?.discordUserId ?? null,
-          minecraftUuid: session.account.linkedMinecraft?.minecraftUuid ?? null,
-          email:
-            typeof body.senderEmail === 'string' && body.senderEmail.trim()
-              ? body.senderEmail.trim()
-              : session.account.email ?? null,
+          userId: session?.userId ?? null,
+          discordId: session?.account.linkedDiscord?.discordUserId ?? null,
+          minecraftUuid: session?.account.linkedMinecraft?.minecraftUuid ?? null,
+          email: senderEmail || null,
           ip: req.ip,
         });
         if (blacklisted) {
@@ -437,15 +458,15 @@ export function registerSupportPlatformRoutes(
         const senderName =
           typeof body.senderName === 'string' && body.senderName.trim()
             ? body.senderName.trim()
-            : session.account.handle;
-        const senderEmail =
-          typeof body.senderEmail === 'string' && body.senderEmail.trim()
-            ? body.senderEmail.trim()
-            : session.account.email ?? '';
+            : session?.account.handle ?? '';
         const subject = typeof body.subject === 'string' ? body.subject.trim() : '';
         const description = typeof body.description === 'string' ? body.description.trim() : '';
         const category = typeof body.category === 'string' ? body.category.trim() : '';
 
+        if (!senderName || senderName.length < 2 || senderName.length > 80) {
+          res.status(400).json({error: 'Enter your name (between 2 and 80 characters).'});
+          return;
+        }
         if (!isValidEmail(senderEmail.toLowerCase())) {
           res.status(400).json({error: 'Enter a valid email address so Maple Support can reach you.'});
           return;
@@ -487,7 +508,7 @@ export function registerSupportPlatformRoutes(
           db,
           config,
           {
-            userId: session.userId,
+            userId: session?.userId ?? null,
             senderName,
             senderEmail,
             categoryIdOrSlug: category,
@@ -498,7 +519,7 @@ export function registerSupportPlatformRoutes(
               body.dynamicFields && typeof body.dynamicFields === 'object' && !Array.isArray(body.dynamicFields)
                 ? (body.dynamicFields as Record<string, unknown>)
                 : {},
-            attachmentIds: Array.isArray(body.attachmentIds)
+            attachmentIds: session && Array.isArray(body.attachmentIds)
               ? body.attachmentIds.filter((id): id is string => typeof id === 'string')
               : [],
             appealPunishmentId,
@@ -521,19 +542,128 @@ export function registerSupportPlatformRoutes(
           await evaluateAutomationRulesForTicket(db, 'ticket_created', created.ticket.id);
         }
         const refreshed = created.ticket
-          ? await getTicketDetailForViewer(db, created.ticket.id, {
-              viewerType: 'customer',
-              userId: session.userId,
-            })
+          ? session
+            ? await getTicketDetailForViewer(db, created.ticket.id, {
+                viewerType: 'customer',
+                userId: session.userId,
+              })
+            : await getTicketDetailForViewer(db, created.ticket.id, {
+                viewerType: 'guest',
+                senderEmail,
+              })
           : null;
+
+        const guestAccessToken =
+          !session && refreshed
+            ? created.guestAccessToken ??
+              createGuestTicketAccessToken(config.sessionSecret, refreshed.id, senderEmail)
+            : null;
 
         res.status(201).json({
           ticket: refreshed,
+          ...(guestAccessToken
+            ? {
+                guestAccessToken,
+                guestLookupUrl: `/api/v1/support/guest/requests/${encodeURIComponent(
+                  refreshed!.ticketCode,
+                )}?token=${encodeURIComponent(guestAccessToken)}`,
+              }
+            : {}),
           message: `Ticket ${refreshed?.ticketCode ?? ''} created and confirmation sent.`,
         });
       } catch (error) {
-        console.error('Customer ticket create error:', error);
+        console.error('Support ticket create error:', error);
         res.status(500).json({error: 'Unable to submit support request.'});
+      }
+    },
+  );
+
+  app.get('/api/v1/support/guest/requests/:ticketId', async (req: Request, res: Response) => {
+    try {
+      const token =
+        (typeof req.query.token === 'string' && req.query.token.trim()) ||
+        (typeof req.headers['x-maple-guest-token'] === 'string'
+          ? req.headers['x-maple-guest-token'].trim()
+          : '');
+      if (!token) {
+        res.status(401).json({error: 'Valid support ticket access token is required.'});
+        return;
+      }
+      const ticket = await getTicketDetailForGuestToken(
+        db,
+        config.sessionSecret,
+        paramStr(req.params.ticketId),
+        token,
+      );
+      if (!ticket) {
+        res.status(404).json({error: 'Support ticket not found.'});
+        return;
+      }
+      res.json({ticket});
+    } catch (error) {
+      console.error('Guest ticket lookup error:', error);
+      res.status(500).json({error: 'Unable to load support ticket.'});
+    }
+  });
+
+  app.post(
+    '/api/v1/support/guest/requests/:ticketId/reply',
+    ticketCreateLimit,
+    async (req: Request, res: Response) => {
+      try {
+        const body = (req.body ?? {}) as {body?: unknown; token?: unknown};
+        const token =
+          (typeof body.token === 'string' && body.token.trim()) ||
+          (typeof req.query.token === 'string' && req.query.token.trim()) ||
+          (typeof req.headers['x-maple-guest-token'] === 'string'
+            ? req.headers['x-maple-guest-token'].trim()
+            : '');
+        if (!token) {
+          res.status(401).json({error: 'Valid support ticket access token is required.'});
+          return;
+        }
+        const text = typeof body.body === 'string' ? body.body.trim() : '';
+        if (text.length < 2 || text.length > 8000) {
+          res.status(400).json({error: 'Reply must be between 2 and 8000 characters.'});
+          return;
+        }
+
+        const ipBlacklisted = await checkSupportBlacklist(db, {
+          ip: req.ip,
+        });
+        if (ipBlacklisted) {
+          res.status(403).json({
+            error: ipBlacklisted.expiresAtIso
+              ? `You are temporarily blacklisted from submitting support replies until ${ipBlacklisted.expiresAtIso}.`
+              : 'You are temporarily blacklisted from submitting support replies.',
+            code: 'SUPPORT_BLACKLISTED',
+            punishmentCode: ipBlacklisted.punishmentCode,
+            expiresAtIso: ipBlacklisted.expiresAtIso,
+          });
+          return;
+        }
+
+        const result = await postGuestReply(
+          db,
+          config,
+          {
+            idOrCode: paramStr(req.params.ticketId),
+            guestToken: token,
+            body: text,
+          },
+          supportTemplateHooks,
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error});
+          return;
+        }
+        if (result.ticket) {
+          await evaluateAutomationRulesForTicket(db, 'customer_reply', result.ticket.id);
+        }
+        res.json({ticket: result.ticket});
+      } catch (error) {
+        console.error('Guest reply error:', error);
+        res.status(500).json({error: 'Unable to send reply.'});
       }
     },
   );

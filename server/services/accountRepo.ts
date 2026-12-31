@@ -233,6 +233,7 @@ interface OAuthStateRow extends Record<string, unknown> {
   user_id: string | null;
   session_binding_hash: string;
   redirect_uri: string;
+  nonce_hash?: string | null;
   expires_at: string;
   consumed_at: string | null;
 }
@@ -328,24 +329,25 @@ export function isMaplePlusActive(
   return Number.isFinite(parsed) && parsed > Date.now();
 }
 
+const MAPLE_USER_ROLE_RANK: Record<MapleUserRole, number> = {
+  player: 0,
+  moderator: 1,
+  staff: 2,
+  admin: 3,
+};
+
+/**
+ * Deprecated: email addresses (STAFF_EMAILS / panel_access_emails) MUST NEVER grant
+ * administrative or staff permissions under Maple's verified Minecraft UUID identity model.
+ * Retained strictly as a no-op returning null so legacy callers cannot escalate privileges.
+ */
 export async function resolveEmailGrantedRole(
-  exec: SqlExecutor,
-  emailLower: string,
-  staffEmails?: string[],
-  options: {requireVerifiedStaffEmail?: boolean; emailVerified?: boolean} = {},
+  _exec: SqlExecutor,
+  _emailLower: string,
+  _staffEmails?: string[],
+  _options: {requireVerifiedStaffEmail?: boolean; emailVerified?: boolean} = {},
 ): Promise<MapleUserRole | null> {
-  // Anyone can type someone else's address, so it proves nothing until it is verified.
-  if (options.requireVerifiedStaffEmail && !options.emailVerified) return null;
-  if (staffEmails && staffEmails.includes(emailLower)) {
-    return 'admin';
-  }
-  const grantRow = await exec.queryOne<{role: string}>(
-    `SELECT role FROM panel_access_emails WHERE email_lower = $1`,
-    [emailLower],
-  );
-  if (!grantRow) return null;
-  const normalized = normalizeRole(grantRow.role);
-  return isStaffRole(normalized) ? normalized : null;
+  return null;
 }
 
 export async function ensureMinecraftEntitlementRow(
@@ -560,26 +562,37 @@ export async function getAccountViewByUserId(
     maplePlusActive && mcEnt ? normalizeMaplePlusPlanId(mcEnt.maple_plus_plan_id) : null;
 
   const hasEmailAuth = authIdentities.some((a) => a.provider === 'email');
-  const resolvedRole = normalizeRole(user.role);
-  const completedFlag =
-    toBool(user.maple_account_completed) || hasEmailAuth || isStaffRole(resolvedRole);
+  const dbRole = normalizeRole(user.role);
 
   const [identityPresentation, badges, teamMemberRow, rawCustomStatus] = await Promise.all([
     verifiedMcUuid
       ? resolvePlayerIdentityPresentation(exec, verifiedMcUuid, {
-          linkedAdminRole: resolvedRole,
+          linkedAdminRole: dbRole,
           maplePlusActive,
         }).catch(() => null)
       : Promise.resolve(null),
     verifiedMcUuid
       ? resolveBadgesForMinecraftUuid(exec, verifiedMcUuid, {
-          linkedRole: resolvedRole,
+          linkedRole: dbRole,
           maplePlusActive,
         }).catch(() => [] as PlayerBadgeDto[])
       : Promise.resolve([] as PlayerBadgeDto[]),
     findLinkedTeamMemberRowForUser(exec, userId).catch(() => null),
     maplePlusActive ? getCustomStatusForUser(exec, userId).catch(() => null) : Promise.resolve(null),
   ]);
+
+  // Resolve staff hierarchy strictly from existing legitimate DB role or verified Minecraft UUID primary role.
+  // Never grant or escalate permissions from email addresses or Discord IDs.
+  let resolvedRole: MapleUserRole = dbRole;
+  const uuidStaffPanelRole = identityPresentation?.primaryRole?.staffPanelRole ?? null;
+  if (verifiedMcUuid && uuidStaffPanelRole) {
+    const normalizedUuidRole = normalizeRole(uuidStaffPanelRole);
+    if (MAPLE_USER_ROLE_RANK[normalizedUuidRole] > MAPLE_USER_ROLE_RANK[resolvedRole]) {
+      resolvedRole = normalizedUuidRole;
+    }
+  }
+  const completedFlag =
+    toBool(user.maple_account_completed) || hasEmailAuth || isStaffRole(resolvedRole);
   const customStatus = maplePlusActive ? rawCustomStatus : null;
   const teamRoleSpec = teamMemberRow ? getTeamRoleSpec(teamMemberRow.role_key) : null;
   const teamRole = teamRoleSpec
@@ -1310,16 +1323,18 @@ export async function createOAuthStateRecord(
     userId: string | null;
     redirectUri: string;
     codeVerifier: string;
+    nonce?: string | null;
   },
 ): Promise<{state: string; bindingCookie: string}> {
   const state = generateRandomToken(32);
   const bindingCookie = generateRandomToken(32);
   const now = new Date();
   const expiresAtIso = new Date(now.getTime() + OAUTH_STATE_TTL_MS).toISOString();
+  const nonceHash = params.nonce ? sha256Hex(params.nonce) : null;
 
   await db.execute(
-    `INSERT INTO oauth_states (state_hash, provider, mode, code_verifier_enc, user_id, session_binding_hash, redirect_uri, expires_at, consumed_at, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9)`,
+    `INSERT INTO oauth_states (state_hash, provider, mode, code_verifier_enc, user_id, session_binding_hash, redirect_uri, nonce_hash, expires_at, consumed_at, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, $10)`,
     [
       sha256Hex(state),
       params.provider,
@@ -1328,6 +1343,7 @@ export async function createOAuthStateRecord(
       params.userId,
       sha256Hex(bindingCookie),
       params.redirectUri,
+      nonceHash,
       expiresAtIso,
       now.toISOString(),
     ],
@@ -1346,7 +1362,14 @@ export async function consumeOAuthStateRecord(
     currentSessionUserId: string | null;
   },
 ): Promise<
-  | {ok: true; mode: 'login' | 'link'; userId: string | null; codeVerifier: string; redirectUri: string}
+  | {
+      ok: true;
+      mode: 'login' | 'link';
+      userId: string | null;
+      codeVerifier: string;
+      redirectUri: string;
+      nonceHash: string | null;
+    }
   | {ok: false; error: string}
 > {
   if (!params.state || !params.bindingCookie) {
@@ -1355,7 +1378,7 @@ export async function consumeOAuthStateRecord(
 
   const stateHash = sha256Hex(params.state);
   const row = await db.queryOne<OAuthStateRow>(
-    `SELECT state_hash, provider, mode, code_verifier_enc, user_id, session_binding_hash, redirect_uri, expires_at, consumed_at
+    `SELECT state_hash, provider, mode, code_verifier_enc, user_id, session_binding_hash, redirect_uri, nonce_hash, expires_at, consumed_at
      FROM oauth_states
      WHERE state_hash = $1`,
     [stateHash],
@@ -1399,6 +1422,7 @@ export async function consumeOAuthStateRecord(
     userId: row.user_id,
     codeVerifier,
     redirectUri: row.redirect_uri,
+    nonceHash: typeof row.nonce_hash === 'string' && row.nonce_hash ? row.nonce_hash : null,
   };
 }
 
@@ -2564,12 +2588,41 @@ export async function revokeMinecraftVerification(
   return updated;
 }
 
+function isMissingRelationError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as {code?: unknown; message?: unknown};
+  const code = String(e.code ?? '');
+  const msg = String(e.message ?? '');
+  return (
+    code === '42P01' ||
+    code === '42703' ||
+    /no such table|no such column|does not exist/i.test(msg)
+  );
+}
+
+async function execCleanupQuery(tx: SqlExecutor, sql: string, params: Parameters<SqlExecutor['execute']>[1]): Promise<void> {
+  try {
+    await tx.execute(sql, params);
+  } catch (err) {
+    if (isMissingRelationError(err)) {
+      return;
+    }
+    throw err;
+  }
+}
+
 export async function cleanupUserReferencesBeforeDelete(
   tx: SqlExecutor,
-  params: {userId: string; primaryEmailLower: string | null},
+  params: {
+    userId: string;
+    primaryEmailLower: string | null;
+    preserveMinecraftUuidData?: boolean;
+  },
 ): Promise<void> {
   const {userId, primaryEmailLower} = params;
+  const preserveMinecraftUuidData = params.preserveMinecraftUuidData !== false;
   const voterKey = `u_${userId}`;
+  const tombstone = `deleted:${sha256Hex(userId).slice(0, 16)}`;
 
   const mcRow = await tx.queryOne<{minecraft_uuid: string; current_username: string}>(
     `SELECT minecraft_uuid, current_username FROM linked_minecraft_identities WHERE user_id = $1`,
@@ -2580,33 +2633,148 @@ export async function cleanupUserReferencesBeforeDelete(
     userId: null,
     minecraftUuid: mcRow?.minecraft_uuid ?? null,
     username: mcRow?.current_username ?? null,
-    details: {deletedUserId: userId, uuidEntitlementsPreserved: Boolean(mcRow)},
+    details: {
+      deletedUserRef: tombstone,
+      uuidEntitlementsPreserved: Boolean(mcRow && preserveMinecraftUuidData),
+    },
   });
 
-  if (mcRow) await deletePlaytime(tx, mcRow.minecraft_uuid);
+  // Preserve Minecraft UUID playtime unless explicitly requested for full UUID purge.
+  if (mcRow && !preserveMinecraftUuidData) {
+    await deletePlaytime(tx, mcRow.minecraft_uuid);
+  }
 
-  await tx.execute(
-    `UPDATE minecraft_shards_ledger SET initiated_by_user_id = NULL WHERE initiated_by_user_id = $1`,
-    [userId],
-  );
-  await tx.execute(
-    `UPDATE minecraft_maple_plus_subscriptions SET initiated_by_user_id = NULL WHERE initiated_by_user_id = $1`,
-    [userId],
-  );
-  await tx.execute(
-    `UPDATE launcher_sessions SET user_id = NULL WHERE user_id = $1`,
-    [userId],
-  );
-  await tx.execute(
-    `UPDATE identity_ownership_audit_logs SET user_id = NULL WHERE user_id = $1`,
-    [userId],
-  );
-  await tx.execute(
-    `UPDATE payment_records SET initiated_by_user_id = NULL WHERE initiated_by_user_id = $1`,
-    [userId],
-  );
-  await tx.execute(
-    `UPDATE tebex_checkout_sessions SET initiated_by_user_id = NULL WHERE initiated_by_user_id = $1`,
+  // Tombstone NOT NULL audit/gift/invitation columns so historical records remain intact with zero orphans.
+  const tombstoneColumns: [string, string][] = [
+    ['admin_audit_logs', 'actor_user_id'],
+    ['admin_audit_logs', 'target_user_id'],
+    ['cosmetic_gift_records', 'sender_user_id'],
+    ['role_assignment_audit_logs', 'actor_user_id'],
+    ['maple_partnership_invitations', 'created_by_user_id'],
+  ];
+  for (const [table, col] of tombstoneColumns) {
+    await execCleanupQuery(tx, `UPDATE ${table} SET ${col} = $1 WHERE ${col} = $2`, [
+      tombstone,
+      userId,
+    ]);
+  }
+
+  // Null nullable user_id references across migrations 0001-0053 while preserving
+  // financial records, purchases, cosmetics, partnerships, moderation history, and support logs.
+  const nullableUserColumns: [string, string][] = [
+    ['badge_ownership_history', 'actor_user_id'],
+    ['client_pkce_codes', 'user_id'],
+    ['community_announcements', 'created_by_user_id'],
+    ['cosmetic_change_history', 'actor_user_id'],
+    ['cosmetic_claim_campaigns', 'created_by_user_id'],
+    ['cosmetic_claim_campaigns', 'updated_by_user_id'],
+    ['cosmetic_claim_logs', 'user_id'],
+    ['cosmetic_gift_records', 'recipient_user_id'],
+    ['daily_reward_blacklist', 'user_id'],
+    ['daily_reward_blacklist', 'created_by_user_id'],
+    ['discord_bot_link_sessions', 'consumed_by_user_id'],
+    ['financial_audit_logs', 'user_id'],
+    ['identity_ownership_audit_logs', 'user_id'],
+    ['identity_ownership_audit_logs', 'actor_user_id'],
+    ['launcher_sessions', 'user_id'],
+    ['maple_partnership_active', 'responsible_rep_user_id'],
+    ['maple_partnership_agreement_acceptances', 'accepted_by_user_id'],
+    ['maple_partnership_agreements', 'maple_approved_by_user_id'],
+    ['maple_partnership_audit_logs', 'actor_user_id'],
+    ['maple_partnership_documents', 'uploaded_by_user_id'],
+    ['maple_partnership_form_submissions', 'reviewed_by_user_id'],
+    ['maple_partnership_form_templates', 'created_by_user_id'],
+    ['maple_partnership_invitations', 'maple_approved_by_user_id'],
+    ['maple_partnership_messages', 'sender_user_id'],
+    ['maple_partnership_negotiations', 'sender_user_id'],
+    ['maple_partnership_notifications', 'recipient_user_id'],
+    ['maple_partnership_organizations', 'assigned_rep_user_id'],
+    ['maple_partnership_organizations', 'linked_partner_user_id'],
+    ['maple_partnership_proposal_templates', 'created_by_user_id'],
+    ['maple_partnership_proposal_versions', 'author_user_id'],
+    ['maple_partnership_proposals', 'maple_approved_by_user_id'],
+    ['maple_partnership_proposals', 'created_by_user_id'],
+    ['maple_partnership_updates', 'author_user_id'],
+    ['maple_punishment_evidences', 'added_by_user_id'],
+    ['maple_punishments', 'target_user_id'],
+    ['maple_punishments', 'issued_by_user_id'],
+    ['maple_punishments', 'revoked_by_user_id'],
+    ['maple_shard_packages', 'updated_by_user_id'],
+    ['maple_social_reports', 'reviewed_by_user_id'],
+    ['maple_team_members', 'user_id'],
+    ['maple_team_members', 'created_by_user_id'],
+    ['minecraft_entitlement_grants', 'granted_by_user_id'],
+    ['minecraft_entitlement_grants', 'revoked_by_user_id'],
+    ['minecraft_maple_plus_subscriptions', 'initiated_by_user_id'],
+    ['minecraft_owned_badges', 'granted_by_user_id'],
+    ['minecraft_owned_badges', 'revoked_by_user_id'],
+    ['minecraft_primary_roles', 'user_id'],
+    ['minecraft_primary_roles', 'assigned_by_user_id'],
+    ['minecraft_secondary_roles', 'user_id'],
+    ['minecraft_secondary_roles', 'assigned_by_user_id'],
+    ['minecraft_secondary_roles', 'revoked_by_user_id'],
+    ['minecraft_shards_ledger', 'initiated_by_user_id'],
+    ['moderation_appeals', 'reviewed_by_user_id'],
+    ['moderation_case_notes', 'author_user_id'],
+    ['moderation_cases', 'moderator_user_id'],
+    ['moderation_config_audit_logs', 'actor_user_id'],
+    ['moderation_guild_configs', 'updated_by_user_id'],
+    ['moderation_incident_actions', 'actor_user_id'],
+    ['moderation_member_reports', 'linked_user_id'],
+    ['moderation_member_reports', 'reviewed_by_user_id'],
+    ['moderation_role_permissions', 'updated_by_user_id'],
+    ['panel_access_emails', 'granted_by_user_id'],
+    ['partner_badge_campaigns', 'created_by_user_id'],
+    ['partner_badge_campaigns', 'updated_by_user_id'],
+    ['partner_server_integrations', 'created_by_user_id'],
+    ['partner_server_integrations', 'revoked_by_user_id'],
+    ['partner_servers', 'created_by_user_id'],
+    ['payment_records', 'user_id'],
+    ['payment_records', 'initiated_by_user_id'],
+    ['payment_records', 'reviewed_by_user_id'],
+    ['platform_feature_flags', 'updated_by_user_id'],
+    ['role_assignment_audit_logs', 'target_user_id'],
+    ['site_homepage_config', 'updated_by_user_id'],
+    ['store_cosmetic_catalog', 'created_by_user_id'],
+    ['support_agent_icons', 'created_by_user_id'],
+    ['support_attachments', 'uploader_user_id'],
+    ['support_audit_logs', 'actor_user_id'],
+    ['support_automation_rules', 'created_by_user_id'],
+    ['support_canned_messages', 'created_by_user_id'],
+    ['support_csat_feedback', 'user_id'],
+    ['support_csat_feedback', 'agent_user_id'],
+    ['support_customer_notes', 'author_user_id'],
+    ['support_email_templates', 'updated_by_user_id'],
+    ['support_kb_articles', 'author_user_id'],
+    ['support_settings', 'updated_by_user_id'],
+    ['support_ticket_activities', 'actor_user_id'],
+    ['support_ticket_links', 'created_by_user_id'],
+    ['support_ticket_messages', 'author_user_id'],
+    ['support_tickets', 'user_id'],
+    ['support_tickets', 'assigned_staff_id'],
+    ['support_tickets', 'assigned_agent_id'],
+    ['tebex_checkout_sessions', 'initiated_by_user_id'],
+    ['tebex_product_mappings', 'updated_by_user_id'],
+    ['tebex_webhook_events', 'user_id'],
+  ];
+  for (const [table, col] of nullableUserColumns) {
+    await execCleanupQuery(tx, `UPDATE ${table} SET ${col} = NULL WHERE ${col} = $1`, [userId]);
+  }
+
+  // Delete personal ephemeral/account-scoped rows without touching financial or MC UUID history.
+  const personalDeleteTables: [string, string][] = [
+    ['maple_custom_statuses', 'user_id'],
+    ['maple_daily_streaks', 'user_id'],
+    ['maple_dashboard_notification_reads', 'user_id'],
+    ['maple_partnership_staff_permissions', 'user_id'],
+    ['user_social_links', 'user_id'],
+  ];
+  for (const [table, col] of personalDeleteTables) {
+    await execCleanupQuery(tx, `DELETE FROM ${table} WHERE ${col} = $1`, [userId]);
+  }
+  await execCleanupQuery(
+    tx,
+    `UPDATE maple_partnership_staff_permissions SET granted_by_user_id = NULL WHERE granted_by_user_id = $1`,
     [userId],
   );
 
@@ -2633,46 +2801,10 @@ export async function cleanupUserReferencesBeforeDelete(
     }
   }
 
-  await tx.execute(`UPDATE support_tickets SET assigned_staff_id = NULL WHERE assigned_staff_id = $1`, [
-    userId,
-  ]);
-  await tx.execute(`UPDATE support_tickets SET assigned_agent_id = NULL WHERE assigned_agent_id = $1`, [
-    userId,
-  ]);
-  await tx.execute(`UPDATE support_csat_feedback SET agent_user_id = NULL WHERE agent_user_id = $1`, [
-    userId,
-  ]);
-  await tx.execute(
-    `UPDATE support_customer_notes SET author_user_id = NULL WHERE author_user_id = $1`,
-    [userId],
-  );
-  await tx.execute(
-    `UPDATE payment_records SET reviewed_by_user_id = NULL WHERE reviewed_by_user_id = $1`,
-    [userId],
-  );
-  await tx.execute(
-    `UPDATE support_kb_articles SET author_user_id = NULL WHERE author_user_id = $1`,
-    [userId],
-  );
-  await tx.execute(
-    `UPDATE support_automation_rules SET created_by_user_id = NULL WHERE created_by_user_id = $1`,
-    [userId],
-  );
-  await tx.execute(
-    `UPDATE support_canned_messages SET created_by_user_id = NULL WHERE created_by_user_id = $1`,
-    [userId],
-  );
-  await tx.execute(
-    `UPDATE support_email_templates SET updated_by_user_id = NULL WHERE updated_by_user_id = $1`,
-    [userId],
-  );
-  await tx.execute(
-    `UPDATE support_settings SET updated_by_user_id = NULL WHERE updated_by_user_id = $1`,
-    [userId],
-  );
-
   if (primaryEmailLower) {
-    await tx.execute(`DELETE FROM panel_access_emails WHERE email_lower = $1`, [primaryEmailLower]);
+    await execCleanupQuery(tx, `DELETE FROM panel_access_emails WHERE email_lower = $1`, [
+      primaryEmailLower,
+    ]);
   }
 }
 

@@ -2046,6 +2046,14 @@ MIGRATION_REGISTRY.push(
   },
   {
     version: '0054',
+    name: 'oauth_state_nonce',
+    transactional: false,
+    async run(exec) {
+      await ensureOAuthStateNonceSchema(exec);
+    },
+  },
+  {
+    version: '0055',
     name: 'versioned_cosmetic_runtime_packages',
     transactional: true,
     async run(exec) {
@@ -2073,7 +2081,7 @@ MIGRATION_REGISTRY.push(
     },
   },
   {
-    version: '0055',
+    version: '0056',
     name: 'cosmetic_r2_object_lifecycle_and_cache_state',
     transactional: true,
     async run(exec) {
@@ -2122,8 +2130,8 @@ MIGRATION_REGISTRY.push(
     },
   },
   {
-    version: '0056',
-    name: 'cosmetic_ownership_expiry',
+    version: '0057',
+    name: 'cosmetic_ownership_expiry_and_oauth_nonce_reconcile',
     transactional: true,
     async run(exec) {
       await ensureStoreCosmeticsAndFeatureFlagsSchema(exec);
@@ -2134,6 +2142,9 @@ MIGRATION_REGISTRY.push(
         `CREATE INDEX IF NOT EXISTS idx_mc_owned_cosmetics_expiry
          ON minecraft_owned_cosmetics(minecraft_uuid, status, expires_at)`,
       );
+      // The previous PR branch also used migration 0054. Recheck this schema so
+      // databases that recorded that version for cosmetics still receive the nonce column.
+      await ensureOAuthStateNonceSchema(exec);
     },
   },
 );
@@ -6638,6 +6649,7 @@ async function isDatabaseAlreadyMigratedAndSeeded(
       !appliedSet.has('0054') ||
       !appliedSet.has('0055') ||
       !appliedSet.has('0056') ||
+      !appliedSet.has('0057') ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_daily_streaks')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_dashboard_notification_reads')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_partnership_invitations')) ||
@@ -6694,6 +6706,12 @@ async function ensureDiscordReportPunishmentLinkSchema(exec: SqlExecutor): Promi
     'create_maple_punishments_source_report_idx',
     `CREATE INDEX IF NOT EXISTS idx_maple_punishments_source_report ON maple_punishments(source_report_id)`,
   );
+}
+
+async function ensureOAuthStateNonceSchema(exec: SqlExecutor): Promise<void> {
+  await ensureTableColumns(exec, 'oauth_states', [
+    {name: 'nonce_hash', ddl: `nonce_hash TEXT`},
+  ]);
 }
 
 export async function runStartupMigrationsAndSeed(
