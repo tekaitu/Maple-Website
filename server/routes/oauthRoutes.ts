@@ -36,7 +36,7 @@ import {
   SESSION_COOKIE_NAME,
   setAuthCookie,
 } from '../utils/cookies.ts';
-import {generatePkcePair} from '../utils/crypto.ts';
+import {generatePkcePair, generateRandomToken} from '../utils/crypto.ts';
 
 export interface OAuthProviderOverrides {
   exchangeDiscord?: (
@@ -53,7 +53,13 @@ export interface OAuthProviderOverrides {
   ) => Promise<VerifiedMinecraftIdentity>;
   authenticateMicrosoft?: (
     config: ServerConfig,
-    params: {code: string; codeVerifier: string; redirectUri: string},
+    params: {
+      code: string;
+      codeVerifier: string;
+      redirectUri: string;
+      expectedNonceHash?: string | null;
+      requireVerifiedIdToken?: boolean;
+    },
   ) => Promise<MicrosoftAuthOutcome>;
 }
 
@@ -159,7 +165,13 @@ export function registerOAuthRoutes(
 
   const resolveMicrosoftOutcome = async (
     cfg: ServerConfig,
-    params: {code: string; codeVerifier: string; redirectUri: string},
+    params: {
+      code: string;
+      codeVerifier: string;
+      redirectUri: string;
+      expectedNonceHash?: string | null;
+      requireVerifiedIdToken?: boolean;
+    },
   ): Promise<MicrosoftAuthOutcome> => {
     if (deps.overrides?.authenticateMicrosoft) {
       return deps.overrides.authenticateMicrosoft(cfg, params);
@@ -465,12 +477,14 @@ export function registerOAuthRoutes(
         '/api/auth/microsoft/callback',
       );
       const {codeVerifier, codeChallenge} = generatePkcePair();
+      const nonce = generateRandomToken(32);
       const {state, bindingCookie} = await createOAuthStateRecord(db, config.sessionSecret, {
         provider: 'microsoft',
         mode,
         userId: mode === 'link' ? session!.userId : null,
         redirectUri,
         codeVerifier,
+        nonce,
       });
 
       setAuthCookie(req, res, config, OAUTH_BIND_COOKIE_NAME, bindingCookie, 600);
@@ -478,6 +492,7 @@ export function registerOAuthRoutes(
         state,
         codeChallenge,
         redirectUri,
+        nonce,
       });
 
       res.json({configured: true, authorizationUrl});
@@ -560,6 +575,8 @@ export function registerOAuthRoutes(
           code,
           codeVerifier: stateCheck.codeVerifier,
           redirectUri: stateCheck.redirectUri,
+          expectedNonceHash: stateCheck.nonceHash ?? null,
+          requireVerifiedIdToken: Boolean(stateCheck.nonceHash),
         });
 
         // Both Microsoft sign-in and linking strictly require verified Minecraft: Java Edition ownership.

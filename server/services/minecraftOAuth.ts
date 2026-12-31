@@ -1,10 +1,73 @@
+import crypto from 'node:crypto';
 import {normalizeMicrosoftScope} from '../config/env.ts';
 import type {ServerConfig} from '../config/env.ts';
+
+export const MSA_CONSUMERS_TENANT_ID = '9188040d-6c67-4c5b-b112-36a304b66dad';
+const JWKS_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+const DEFAULT_CLOCK_SKEW_SECONDS = 60;
+const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface MicrosoftJwk {
+  kty: string;
+  use?: string;
+  kid?: string;
+  alg?: string;
+  n?: string;
+  e?: string;
+  x5c?: string[];
+  [key: string]: unknown;
+}
+
+export interface MicrosoftJwksDocument {
+  keys: MicrosoftJwk[];
+}
+
+export interface VerifiedMicrosoftIdToken {
+  /** Stable Microsoft identity claim (oid preferred, fallback sub; NEVER email). */
+  subject: string;
+  sub: string;
+  oid: string | null;
+  tid: string;
+  iss: string;
+  aud: string;
+  exp: number;
+  nbf: number | null;
+  iat: number;
+  nonce: string | null;
+  /** Display-only label (never used for identity mapping or authorization). */
+  label: string | null;
+}
+
+export interface VerifyMicrosoftIdTokenOptions {
+  clientId: string;
+  tenantId: string;
+  expectedNonceHash?: string | null;
+  requireNonce?: boolean;
+  clockSkewSeconds?: number;
+  nowEpochSeconds?: number;
+  fetchImpl?: typeof fetch;
+  jwksOverride?: MicrosoftJwksDocument;
+  bypassCache?: boolean;
+}
+
+interface CachedJwks {
+  fetchedAt: number;
+  jwksUri: string;
+  keys: MicrosoftJwk[];
+}
+
+const jwksCache = new Map<string, CachedJwks>();
+
+export function clearMicrosoftJwksCache(): void {
+  jwksCache.clear();
+}
 
 export interface MicrosoftIdentityTokenResult {
   microsoftSubject: string | null;
   microsoftLabel: string | null;
   accessToken: string;
+  idTokenVerified: boolean;
+  verifiedClaims: VerifiedMicrosoftIdToken | null;
 }
 
 export interface VerifiedMinecraftProfile {
@@ -30,6 +93,8 @@ export interface MicrosoftAuthOutcome {
   microsoftSubject: string;
   microsoftLabel: string;
   minecraft: MinecraftVerificationOutcome;
+  idTokenVerified?: boolean;
+  verifiedClaims?: VerifiedMicrosoftIdToken | null;
 }
 
 interface MsTokenResponse {
@@ -67,25 +132,247 @@ interface MinecraftProfileResponse {
   errorMessage?: string;
 }
 
-function decodeJwtClaims(idToken: string | undefined): {sub: string | null; label: string | null} {
-  if (!idToken) return {sub: null, label: null};
-  const parts = idToken.split('.');
-  if (parts.length < 2) return {sub: null, label: null};
-  try {
-    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as {
-      oid?: string;
-      sub?: string;
-      preferred_username?: string;
-      email?: string;
-      name?: string;
-    };
-    return {
-      sub: payload.sub ?? payload.oid ?? null,
-      label: payload.preferred_username ?? payload.email ?? payload.name ?? null,
-    };
-  } catch {
-    return {sub: null, label: null};
+function sha256HexLocal(value: string): string {
+  return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+function parseJsonBase64Url<T>(segment: string): T {
+  const decoded = Buffer.from(segment, 'base64url').toString('utf8');
+  return JSON.parse(decoded) as T;
+}
+
+function isTrustedMicrosoftIssuer(iss: string, tid: string, configuredTenant: string): boolean {
+  const tenantNorm = configuredTenant.trim().toLowerCase() || 'consumers';
+  const tidNorm = tid.trim().toLowerCase();
+  if (!GUID_PATTERN.test(tidNorm)) {
+    return false;
   }
+
+  const expectedIssuer = `https://login.microsoftonline.com/${tidNorm}/v2.0`;
+  if (iss !== expectedIssuer) {
+    return false;
+  }
+
+  if (tenantNorm === 'consumers') {
+    return tidNorm === MSA_CONSUMERS_TENANT_ID;
+  }
+  if (tenantNorm === 'organizations') {
+    return tidNorm !== MSA_CONSUMERS_TENANT_ID;
+  }
+  if (tenantNorm === 'common') {
+    return true;
+  }
+  return tidNorm === tenantNorm;
+}
+
+async function fetchMicrosoftJwks(
+  tenantId: string,
+  fetchImpl: typeof fetch,
+  bypassCache = false,
+): Promise<MicrosoftJwk[]> {
+  const tenantKey = (tenantId.trim().toLowerCase() || 'consumers');
+  const cached = jwksCache.get(tenantKey);
+  if (!bypassCache && cached && Date.now() - cached.fetchedAt < JWKS_CACHE_TTL_MS) {
+    return cached.keys;
+  }
+
+  const encodedTenant = encodeURIComponent(tenantId.trim() || 'consumers');
+  const discoveryUrl = `https://login.microsoftonline.com/${encodedTenant}/v2.0/.well-known/openid-configuration`;
+  const discoveryRes = await fetchImpl(discoveryUrl, {
+    headers: {Accept: 'application/json'},
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!discoveryRes.ok) {
+    throw new Error(`Microsoft OpenID discovery failed (${discoveryRes.status}).`);
+  }
+  const discovery = (await discoveryRes.json()) as {jwks_uri?: string};
+  const jwksUri = typeof discovery.jwks_uri === 'string' ? discovery.jwks_uri.trim() : '';
+  let parsedJwksUrl: URL;
+  try {
+    parsedJwksUrl = new URL(jwksUri);
+  } catch {
+    throw new Error('Microsoft OpenID discovery returned an invalid jwks_uri.');
+  }
+  if (
+    parsedJwksUrl.protocol !== 'https:' ||
+    !parsedJwksUrl.hostname.toLowerCase().endsWith('login.microsoftonline.com')
+  ) {
+    throw new Error('Microsoft OpenID discovery returned an untrusted JWKS host.');
+  }
+
+  const jwksRes = await fetchImpl(parsedJwksUrl.toString(), {
+    headers: {Accept: 'application/json'},
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!jwksRes.ok) {
+    throw new Error(`Microsoft JWKS download failed (${jwksRes.status}).`);
+  }
+  const doc = (await jwksRes.json()) as MicrosoftJwksDocument;
+  if (!doc || !Array.isArray(doc.keys) || doc.keys.length === 0) {
+    throw new Error('Microsoft JWKS response contained no signing keys.');
+  }
+
+  jwksCache.set(tenantKey, {
+    fetchedAt: Date.now(),
+    jwksUri: parsedJwksUrl.toString(),
+    keys: doc.keys,
+  });
+  return doc.keys;
+}
+
+/**
+ * Cryptographically verifies a Microsoft Entra / MSA v2.0 OpenID Connect id_token
+ * using trusted JWKS, RS256 signature verification, issuer, audience, expiration,
+ * not-before, issued-at, and constant-time nonce validation.
+ */
+export async function verifyMicrosoftIdToken(
+  idToken: string,
+  options: VerifyMicrosoftIdTokenOptions,
+): Promise<VerifiedMicrosoftIdToken> {
+  const token = idToken.trim();
+  const parts = token.split('.');
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
+    throw new Error('Microsoft ID token is malformed (expected 3 JWT segments).');
+  }
+
+  let header: {alg?: unknown; kid?: unknown; typ?: unknown};
+  let payload: Record<string, unknown>;
+  try {
+    header = parseJsonBase64Url<{alg?: unknown; kid?: unknown; typ?: unknown}>(parts[0]);
+    payload = parseJsonBase64Url<Record<string, unknown>>(parts[1]);
+  } catch {
+    throw new Error('Microsoft ID token header or payload could not be decoded.');
+  }
+
+  if (header.alg !== 'RS256') {
+    throw new Error(`Microsoft ID token uses unsupported signing algorithm: ${String(header.alg)}.`);
+  }
+  if (typeof header.kid !== 'string' || !header.kid.trim()) {
+    throw new Error('Microsoft ID token is missing required key identifier (kid).');
+  }
+  const kid = header.kid.trim();
+
+  const fetchImpl = options.fetchImpl ?? fetch;
+  let keys: MicrosoftJwk[];
+  if (options.jwksOverride) {
+    keys = options.jwksOverride.keys;
+  } else {
+    keys = await fetchMicrosoftJwks(options.tenantId, fetchImpl, options.bypassCache);
+  }
+
+  let matchingKey = keys.find((k) => k.kid === kid && k.kty === 'RSA' && (!k.use || k.use === 'sig'));
+  // Handle key rotation cleanly once by bypassing cache on unknown kid.
+  if (!matchingKey && !options.jwksOverride && !options.bypassCache) {
+    keys = await fetchMicrosoftJwks(options.tenantId, fetchImpl, true);
+    matchingKey = keys.find((k) => k.kid === kid && k.kty === 'RSA' && (!k.use || k.use === 'sig'));
+  }
+  if (!matchingKey) {
+    throw new Error('Microsoft ID token signing key (kid) was not found in trusted JWKS.');
+  }
+
+  let publicKey: crypto.KeyObject;
+  try {
+    publicKey = crypto.createPublicKey({
+      key: matchingKey as crypto.JsonWebKeyInput['key'],
+      format: 'jwk',
+    });
+  } catch {
+    throw new Error('Microsoft JWKS key could not be loaded as an RSA public key.');
+  }
+
+  const signingInput = Buffer.from(`${parts[0]}.${parts[1]}`, 'ascii');
+  let signatureBytes: Buffer;
+  try {
+    signatureBytes = Buffer.from(parts[2], 'base64url');
+  } catch {
+    throw new Error('Microsoft ID token signature is not valid base64url.');
+  }
+
+  const signatureValid = crypto.verify('RSA-SHA256', signingInput, publicKey, signatureBytes);
+  if (!signatureValid) {
+    throw new Error('Microsoft ID token cryptographic signature verification failed.');
+  }
+
+  const nowEpoch = options.nowEpochSeconds ?? Math.floor(Date.now() / 1000);
+  const skew = options.clockSkewSeconds ?? DEFAULT_CLOCK_SKEW_SECONDS;
+
+  const clientId = options.clientId.trim();
+  const audClaim = payload.aud;
+  const audMatches =
+    typeof audClaim === 'string'
+      ? audClaim === clientId
+      : Array.isArray(audClaim) && audClaim.length === 1 && audClaim[0] === clientId;
+  if (!clientId || !audMatches) {
+    throw new Error('Microsoft ID token audience (aud) does not match this application.');
+  }
+
+  const iss = typeof payload.iss === 'string' ? payload.iss.trim() : '';
+  const tid = typeof payload.tid === 'string' ? payload.tid.trim() : '';
+  if (!iss || !tid || !isTrustedMicrosoftIssuer(iss, tid, options.tenantId)) {
+    throw new Error('Microsoft ID token issuer (iss) or tenant (tid) is not trusted.');
+  }
+
+  const exp = typeof payload.exp === 'number' ? payload.exp : Number.NaN;
+  if (!Number.isFinite(exp) || exp + skew <= nowEpoch) {
+    throw new Error('Microsoft ID token has expired.');
+  }
+
+  const iat = typeof payload.iat === 'number' ? payload.iat : Number.NaN;
+  if (!Number.isFinite(iat) || iat - skew > nowEpoch) {
+    throw new Error('Microsoft ID token issued-at (iat) claim is invalid.');
+  }
+
+  let nbf: number | null = null;
+  if (payload.nbf !== undefined && payload.nbf !== null) {
+    const parsedNbf = typeof payload.nbf === 'number' ? payload.nbf : Number.NaN;
+    if (!Number.isFinite(parsedNbf) || parsedNbf - skew > nowEpoch) {
+      throw new Error('Microsoft ID token is not yet valid (nbf).');
+    }
+    nbf = parsedNbf;
+  }
+
+  const nonceClaim = typeof payload.nonce === 'string' ? payload.nonce : null;
+  if (options.expectedNonceHash || options.requireNonce) {
+    if (!options.expectedNonceHash) {
+      throw new Error('Missing expected OIDC nonce for Microsoft ID token verification.');
+    }
+    if (!nonceClaim) {
+      throw new Error('Microsoft ID token is missing required nonce claim.');
+    }
+    const expectedBuf = Buffer.from(options.expectedNonceHash, 'hex');
+    const actualBuf = Buffer.from(sha256HexLocal(nonceClaim), 'hex');
+    if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)) {
+      throw new Error('Microsoft ID token nonce mismatch (possible replay attack).');
+    }
+  }
+
+  const sub = typeof payload.sub === 'string' && payload.sub.trim() ? payload.sub.trim() : null;
+  const oid = typeof payload.oid === 'string' && payload.oid.trim() ? payload.oid.trim() : null;
+  if (!sub && !oid) {
+    throw new Error('Microsoft ID token is missing stable identity claims (oid/sub).');
+  }
+
+  // Use stable non-email Microsoft identity claim (never email or preferred_username).
+  const stableSubject = oid ?? sub!;
+  const label =
+    (typeof payload.preferred_username === 'string' && payload.preferred_username.trim()) ||
+    (typeof payload.name === 'string' && payload.name.trim()) ||
+    (typeof payload.email === 'string' && payload.email.trim()) ||
+    null;
+
+  return {
+    subject: stableSubject,
+    sub: sub ?? oid!,
+    oid,
+    tid,
+    iss,
+    aud: clientId,
+    exp,
+    nbf,
+    iat,
+    nonce: nonceClaim,
+    label,
+  };
 }
 
 function formatXboxError(xerr: number | undefined): string {
@@ -106,7 +393,7 @@ function formatXboxError(xerr: number | undefined): string {
 
 export function buildMicrosoftAuthorizeUrl(
   config: ServerConfig,
-  params: {state: string; codeChallenge: string; redirectUri: string},
+  params: {state: string; codeChallenge: string; redirectUri: string; nonce?: string},
 ): string {
   const clientId = config.microsoft.clientId?.trim();
   if (!clientId) {
@@ -124,18 +411,30 @@ export function buildMicrosoftAuthorizeUrl(
   url.searchParams.set('state', params.state);
   url.searchParams.set('code_challenge', params.codeChallenge);
   url.searchParams.set('code_challenge_method', 'S256');
+  if (params.nonce) {
+    url.searchParams.set('nonce', params.nonce);
+  }
   url.searchParams.set('prompt', 'select_account');
   return url.toString();
 }
 
 export async function exchangeMicrosoftCodeForToken(
   config: ServerConfig,
-  params: {code: string; codeVerifier: string; redirectUri: string},
+  params: {
+    code: string;
+    codeVerifier: string;
+    redirectUri: string;
+    expectedNonceHash?: string | null;
+    requireVerifiedIdToken?: boolean;
+    fetchImpl?: typeof fetch;
+    jwksOverride?: MicrosoftJwksDocument;
+  },
 ): Promise<MicrosoftIdentityTokenResult> {
   if (!config.microsoft.clientId || !config.microsoft.clientSecret) {
     throw new Error('Microsoft OAuth credentials are not configured on this server.');
   }
 
+  const fetchImpl = params.fetchImpl ?? fetch;
   const clientId = config.microsoft.clientId.trim();
   const clientSecret = config.microsoft.clientSecret.trim();
   const rawTenant = (config.microsoft.tenantId || '').trim() || 'consumers';
@@ -151,7 +450,7 @@ export async function exchangeMicrosoftCodeForToken(
     scope,
   });
 
-  const msRes = await fetch(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`, {
+  const msRes = await fetchImpl(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`, {
     method: 'POST',
     headers: {'Content-Type': 'application/x-www-form-urlencoded'},
     body: tokenBody.toString(),
@@ -174,18 +473,44 @@ export async function exchangeMicrosoftCodeForToken(
     }
     if (rawDesc.includes('AADSTS70011') || msData.error === 'invalid_scope') {
       throw new Error(
-        `Microsoft OAuth rejected the configured scope "${scope}" for tenant "${rawTenant}" (AADSTS70011). Use "XboxLive.signin" (or "XboxLive.signin XboxLive.offline_access" if refresh tokens are required) with MICROSOFT_TENANT_ID=consumers for personal Xbox Live accounts.`,
+        `Microsoft OAuth rejected the configured scope "${scope}" for tenant "${rawTenant}" (AADSTS70011). Use "openid XboxLive.signin" (or add "XboxLive.offline_access" if refresh tokens are required) with MICROSOFT_TENANT_ID=consumers for personal Xbox Live accounts.`,
       );
     }
     throw new Error(rawDesc || 'Microsoft token exchange failed.');
   }
 
-  const claims = decodeJwtClaims(msData.id_token);
-  const rawUserId = typeof msData.user_id === 'string' && msData.user_id.trim() ? msData.user_id.trim() : null;
+  const mustVerifyIdToken = Boolean(params.requireVerifiedIdToken || params.expectedNonceHash);
+  if (msData.id_token) {
+    // Always cryptographically verify id_token when present — never fall back on failure.
+    const verified = await verifyMicrosoftIdToken(msData.id_token, {
+      clientId,
+      tenantId: rawTenant,
+      expectedNonceHash: params.expectedNonceHash ?? null,
+      requireNonce: Boolean(params.expectedNonceHash),
+      fetchImpl,
+      jwksOverride: params.jwksOverride,
+    });
+    return {
+      microsoftSubject: verified.subject,
+      microsoftLabel: verified.label,
+      accessToken: msData.access_token,
+      idTokenVerified: true,
+      verifiedClaims: verified,
+    };
+  }
+
+  if (mustVerifyIdToken) {
+    throw new Error('Microsoft OAuth token response did not include a signed OpenID Connect id_token.');
+  }
+
+  const rawUserId =
+    typeof msData.user_id === 'string' && msData.user_id.trim() ? msData.user_id.trim() : null;
   return {
-    microsoftSubject: claims.sub ?? (rawUserId ? `msa:${rawUserId}` : null),
-    microsoftLabel: claims.label,
+    microsoftSubject: rawUserId ? `msa:${rawUserId}` : null,
+    microsoftLabel: null,
     accessToken: msData.access_token,
+    idTokenVerified: false,
+    verifiedClaims: null,
   };
 }
 
@@ -253,9 +578,10 @@ export async function verifyMinecraftAccessTokenWithMojang(
 
 async function verifyMinecraftJavaOwnershipWithContext(
   microsoftAccessToken: string,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<{outcome: MinecraftVerificationOutcome; xblUhs: string | null}> {
   // 1. Xbox Live user authentication
-  const xblRes = await fetch('https://user.auth.xboxlive.com/user/authenticate', {
+  const xblRes = await fetchImpl('https://user.auth.xboxlive.com/user/authenticate', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -287,7 +613,7 @@ async function verifyMinecraftJavaOwnershipWithContext(
   }
 
   // 2. XSTS token for Minecraft Services
-  const xstsRes = await fetch('https://xsts.auth.xboxlive.com/xsts/authorize', {
+  const xstsRes = await fetchImpl('https://xsts.auth.xboxlive.com/xsts/authorize', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -318,7 +644,7 @@ async function verifyMinecraftJavaOwnershipWithContext(
   const xstsUhs = xstsData.DisplayClaims?.xui?.[0]?.uhs ?? xblUhs;
 
   // 3. Authenticate with Minecraft Services (requires Mojang Xbox Title approval)
-  const mcAuthRes = await fetch('https://api.minecraftservices.com/authentication/login_with_xbox', {
+  const mcAuthRes = await fetchImpl('https://api.minecraftservices.com/authentication/login_with_xbox', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -343,7 +669,7 @@ async function verifyMinecraftJavaOwnershipWithContext(
   }
 
   // 4. Verify live Minecraft: Java Edition profile ownership
-  const outcome = await verifyMinecraftAccessTokenWithMojang(mcAuthData.access_token);
+  const outcome = await verifyMinecraftAccessTokenWithMojang(mcAuthData.access_token, fetchImpl);
   return {
     outcome,
     xblUhs: xstsUhs,
@@ -359,22 +685,41 @@ export async function verifyMinecraftJavaOwnership(
 
 export async function authenticateMicrosoftAndCheckMinecraft(
   config: ServerConfig,
-  params: {code: string; codeVerifier: string; redirectUri: string},
+  params: {
+    code: string;
+    codeVerifier: string;
+    redirectUri: string;
+    expectedNonceHash?: string | null;
+    requireVerifiedIdToken?: boolean;
+    fetchImpl?: typeof fetch;
+    jwksOverride?: MicrosoftJwksDocument;
+  },
 ): Promise<MicrosoftAuthOutcome> {
-  const msIdentity = await exchangeMicrosoftCodeForToken(config, params);
+  const msIdentity = await exchangeMicrosoftCodeForToken(config, {
+    code: params.code,
+    codeVerifier: params.codeVerifier,
+    redirectUri: params.redirectUri,
+    expectedNonceHash: params.expectedNonceHash,
+    requireVerifiedIdToken: params.requireVerifiedIdToken ?? Boolean(params.expectedNonceHash),
+    fetchImpl: params.fetchImpl,
+    jwksOverride: params.jwksOverride,
+  });
   const {outcome: minecraft, xblUhs} = await verifyMinecraftJavaOwnershipWithContext(
     msIdentity.accessToken,
+    params.fetchImpl,
   );
-  const resolvedSubject =
-    msIdentity.microsoftSubject ??
-    (xblUhs ? `xbl:${xblUhs}` : null) ??
-    (minecraft.ok ? `mc:${minecraft.profile.minecraftUuid}` : null);
+  // Only fall back to xblUhs/mc UUID when strict ID token verification was not requested.
+  const resolvedSubject = msIdentity.idTokenVerified
+    ? msIdentity.microsoftSubject
+    : msIdentity.microsoftSubject ??
+      (xblUhs ? `xbl:${xblUhs}` : null) ??
+      (minecraft.ok ? `mc:${minecraft.profile.minecraftUuid}` : null);
 
   if (!resolvedSubject) {
     throw new Error(
       !minecraft.ok
         ? minecraft.reason
-        : 'Microsoft identity subject missing from OAuth token response.',
+        : 'Microsoft identity subject missing from verified OIDC token response.',
     );
   }
 
@@ -386,12 +731,22 @@ export async function authenticateMicrosoftAndCheckMinecraft(
     microsoftSubject: resolvedSubject,
     microsoftLabel: resolvedLabel,
     minecraft,
+    idTokenVerified: msIdentity.idTokenVerified,
+    verifiedClaims: msIdentity.verifiedClaims,
   };
 }
 
 export async function verifyMicrosoftAndMinecraftJava(
   config: ServerConfig,
-  params: {code: string; codeVerifier: string; redirectUri: string},
+  params: {
+    code: string;
+    codeVerifier: string;
+    redirectUri: string;
+    expectedNonceHash?: string | null;
+    requireVerifiedIdToken?: boolean;
+    fetchImpl?: typeof fetch;
+    jwksOverride?: MicrosoftJwksDocument;
+  },
 ): Promise<VerifiedMinecraftIdentity> {
   const outcome = await authenticateMicrosoftAndCheckMinecraft(config, params);
   if (!outcome.minecraft.ok) {

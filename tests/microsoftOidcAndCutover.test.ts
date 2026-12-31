@@ -1,0 +1,565 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type {AddressInfo} from 'node:net';
+import test from 'node:test';
+import cookieParser from 'cookie-parser';
+import express from 'express';
+import {loadServerConfig, normalizeMicrosoftScope} from '../server/config/env.ts';
+import {createDatabase} from '../server/db/client.ts';
+import {runMigrations} from '../server/db/migrations.ts';
+import {registerAuthAndAccountRoutes} from '../server/routes/authRoutes.ts';
+import {registerSupportPlatformRoutes} from '../server/routes/supportPlatformRoutes.ts';
+import {
+  cleanupUserReferencesBeforeDelete,
+  getAccountViewByUserId,
+  resolveEmailGrantedRole,
+} from '../server/services/accountRepo.ts';
+import {redactEmailForReport} from '../server/services/identityMigrationPlan.ts';
+import {
+  buildMicrosoftAuthorizeUrl,
+  MSA_CONSUMERS_TENANT_ID,
+  verifyMicrosoftIdToken,
+  type MicrosoftJwksDocument,
+} from '../server/services/minecraftOAuth.ts';
+import {resolvePartnershipStaffAccess} from '../server/services/partnershipsRepo.ts';
+
+function sha256Hex(value: string): string {
+  return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+function createRsaTestKeypair() {
+  const {publicKey, privateKey} = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+  });
+  const pubJwk = publicKey.export({format: 'jwk'}) as Record<string, unknown>;
+  const kid = 'test-ms-kid-1';
+  const jwks: MicrosoftJwksDocument = {
+    keys: [
+      {
+        kty: 'RSA',
+        use: 'sig',
+        alg: 'RS256',
+        kid,
+        n: String(pubJwk.n),
+        e: String(pubJwk.e),
+      },
+    ],
+  };
+
+  const signJwt = (
+    payload: Record<string, unknown>,
+    headerOverrides: Record<string, unknown> = {},
+  ): string => {
+    const header = {alg: 'RS256', typ: 'JWT', kid, ...headerOverrides};
+    const h = Buffer.from(JSON.stringify(header), 'utf8').toString('base64url');
+    const p = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+    if (header.alg === 'none') {
+      return `${h}.${p}.unsigned`;
+    }
+    const sig = crypto
+      .createSign('RSA-SHA256')
+      .update(`${h}.${p}`, 'ascii')
+      .sign(privateKey)
+      .toString('base64url');
+    return `${h}.${p}.${sig}`;
+  };
+
+  return {kid, jwks, signJwt};
+}
+
+async function createTempMigratedDb() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'maple-oidc-cutover-'));
+  const dbPath = path.join(dir, 'test.sqlite');
+  const db = createDatabase({sqlitePath: dbPath, databaseUrl: null, databaseSsl: false});
+  await runMigrations(db);
+  const cleanup = async () => {
+    await db.close();
+    fs.rmSync(dir, {recursive: true, force: true});
+  };
+  return {db, dbPath, cleanup};
+}
+
+test('Microsoft OIDC verification validates JWKS signature, issuer, audience, exp, nbf, nonce, and stable oid', async () => {
+  const {jwks, signJwt} = createRsaTestKeypair();
+  const now = Math.floor(Date.now() / 1000);
+  const clientId = '11111111-2222-3333-4444-555555555555';
+  const nonce = 'nonce-abc-123456';
+  const nonceHash = sha256Hex(nonce);
+
+  const validClaims = {
+    iss: `https://login.microsoftonline.com/${MSA_CONSUMERS_TENANT_ID}/v2.0`,
+    tid: MSA_CONSUMERS_TENANT_ID,
+    aud: clientId,
+    iat: now - 10,
+    nbf: now - 10,
+    exp: now + 600,
+    nonce,
+    oid: '00000000-0000-0000-aaaa-bbbbbbbbbbbb',
+    sub: 'pairwise-sub-xyz',
+    email: 'player@example.com',
+    preferred_username: 'player@example.com',
+  };
+
+  const validToken = signJwt(validClaims);
+  const verified = await verifyMicrosoftIdToken(validToken, {
+    clientId,
+    tenantId: 'consumers',
+    expectedNonceHash: nonceHash,
+    requireNonce: true,
+    nowEpochSeconds: now,
+    jwksOverride: jwks,
+  });
+  assert.equal(verified.subject, validClaims.oid);
+  assert.notEqual(verified.subject, validClaims.email);
+  assert.equal(verified.aud, clientId);
+  assert.equal(verified.tid, MSA_CONSUMERS_TENANT_ID);
+
+  // Tampered payload fails signature verification
+  const parts = validToken.split('.');
+  const forgedPayload = Buffer.from(
+    JSON.stringify({...validClaims, oid: '99999999-9999-9999-9999-999999999999'}),
+    'utf8',
+  ).toString('base64url');
+  await assert.rejects(
+    () =>
+      verifyMicrosoftIdToken(`${parts[0]}.${forgedPayload}.${parts[2]}`, {
+        clientId,
+        tenantId: 'consumers',
+        expectedNonceHash: nonceHash,
+        nowEpochSeconds: now,
+        jwksOverride: jwks,
+      }),
+    /signature/i,
+  );
+
+  // alg: 'none' rejected
+  const noneToken = signJwt(validClaims, {alg: 'none'});
+  await assert.rejects(
+    () =>
+      verifyMicrosoftIdToken(noneToken, {
+        clientId,
+        tenantId: 'consumers',
+        expectedNonceHash: nonceHash,
+        nowEpochSeconds: now,
+        jwksOverride: jwks,
+      }),
+    /unsupported signing algorithm/i,
+  );
+
+  // Unknown kid rejected
+  const unknownKidToken = signJwt(validClaims, {kid: 'unknown-kid'});
+  await assert.rejects(
+    () =>
+      verifyMicrosoftIdToken(unknownKidToken, {
+        clientId,
+        tenantId: 'consumers',
+        expectedNonceHash: nonceHash,
+        nowEpochSeconds: now,
+        jwksOverride: jwks,
+      }),
+    /not found in trusted JWKS/i,
+  );
+
+  // Wrong audience rejected
+  const badAud = signJwt({...validClaims, aud: 'other-client-id'});
+  await assert.rejects(
+    () =>
+      verifyMicrosoftIdToken(badAud, {
+        clientId,
+        tenantId: 'consumers',
+        expectedNonceHash: nonceHash,
+        nowEpochSeconds: now,
+        jwksOverride: jwks,
+      }),
+    /audience/i,
+  );
+
+  // Wrong tenant/issuer rejected for consumers
+  const badIss = signJwt({
+    ...validClaims,
+    tid: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+    iss: 'https://login.microsoftonline.com/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/v2.0',
+  });
+  await assert.rejects(
+    () =>
+      verifyMicrosoftIdToken(badIss, {
+        clientId,
+        tenantId: 'consumers',
+        expectedNonceHash: nonceHash,
+        nowEpochSeconds: now,
+        jwksOverride: jwks,
+      }),
+    /issuer/i,
+  );
+
+  // Expired token rejected
+  const expired = signJwt({...validClaims, iat: now - 1000, exp: now - 120});
+  await assert.rejects(
+    () =>
+      verifyMicrosoftIdToken(expired, {
+        clientId,
+        tenantId: 'consumers',
+        expectedNonceHash: nonceHash,
+        nowEpochSeconds: now,
+        jwksOverride: jwks,
+      }),
+    /expired/i,
+  );
+
+  // Mismatched nonce rejected
+  await assert.rejects(
+    () =>
+      verifyMicrosoftIdToken(validToken, {
+        clientId,
+        tenantId: 'consumers',
+        expectedNonceHash: sha256Hex('different-nonce'),
+        requireNonce: true,
+        nowEpochSeconds: now,
+        jwksOverride: jwks,
+      }),
+    /nonce/i,
+  );
+
+  // Scope and authorize URL always include openid, S256 PKCE, state, and nonce
+  assert.equal(normalizeMicrosoftScope(''), 'openid XboxLive.signin');
+  assert.equal(normalizeMicrosoftScope('XboxLive.offline_access'), 'openid XboxLive.signin XboxLive.offline_access');
+  const config = loadServerConfig();
+  config.microsoft.clientId = clientId;
+  config.microsoft.tenantId = 'consumers';
+  const authUrl = new URL(
+    buildMicrosoftAuthorizeUrl(config, {
+      state: 'state-xyz',
+      codeChallenge: 'challenge-xyz',
+      redirectUri: 'https://example.com/api/auth/microsoft/callback',
+      nonce,
+    }),
+  );
+  assert.equal(authUrl.searchParams.get('scope'), 'openid XboxLive.signin');
+  assert.equal(authUrl.searchParams.get('nonce'), nonce);
+  assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(authUrl.searchParams.get('state'), 'state-xyz');
+});
+
+test('UUID-based authorization disables email grants and resolves staff hierarchy from verified Minecraft UUID', async () => {
+  const {db, cleanup} = await createTempMigratedDb();
+  try {
+    const nowIso = new Date().toISOString();
+    const email = 'owner-claim@example.com';
+
+    await db.execute(
+      `INSERT INTO panel_access_emails (email_lower, role, granted_by_handle, created_at)
+       VALUES ($1, 'admin', 'legacy', $2)`,
+      [email, nowIso],
+    );
+
+    // Email MUST NEVER grant staff/admin privileges.
+    const granted = await resolveEmailGrantedRole(db, email, [email], {
+      requireVerifiedStaffEmail: false,
+      emailVerified: true,
+    });
+    assert.equal(granted, null);
+
+    // Create a player account whose email matches STAFF_EMAILS and panel_access_emails,
+    // and ensure partnership access grants NO owner/admin rights.
+    const config = loadServerConfig();
+    config.staff.emails = [email];
+    const playerUserId = 'usr_email_only_test';
+    await db.execute(
+      `INSERT INTO maple_users (id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, role, account_status, created_at, updated_at)
+       VALUES ($1, 'MP-TEST01', 'EmailOnlyUser', 'emailonlyuser', $2, $2, 1, 1, 'player', 'active', $3, $3)`,
+      [playerUserId, email, nowIso],
+    );
+    const partnerAccess = await resolvePartnershipStaffAccess(db, config, {
+      id: playerUserId,
+      handle: 'EmailOnlyUser',
+      email,
+      role: 'player',
+    });
+    assert.equal(partnerAccess.isOwner, false);
+    assert.equal(partnerAccess.permissions.size, 0);
+
+    // Now create a verified Minecraft-linked user with primary role 'admin' on their UUID.
+    const mcUserId = 'usr_uuid_staff_test';
+    const mcUuid = 'abcdef0123456789abcdef0123456789';
+    await db.execute(
+      `INSERT INTO maple_users (id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, role, account_status, created_at, updated_at)
+       VALUES ($1, 'MP-TEST02', 'UuidAdminUser', 'uuidadminuser', NULL, NULL, 0, 1, 'player', 'active', $2, $2)`,
+      [mcUserId, nowIso],
+    );
+    await db.execute(
+      `INSERT INTO minecraft_entitlements (minecraft_uuid, current_username, created_at, updated_at)
+       VALUES ($1, 'UuidAdminPlayer', $2, $2)`,
+      [mcUuid, nowIso],
+    );
+    await db.execute(
+      `INSERT INTO linked_minecraft_identities (id, user_id, microsoft_subject, minecraft_uuid, current_username, skin_url, skin_variant, ownership_verified, verified_at, updated_at)
+       VALUES ('lmi_uuid_admin', $1, 'oid-uuid-admin', $2, 'UuidAdminPlayer', 'https://mc-heads.net/avatar/test/96', 'classic', 1, $3, $3)`,
+      [mcUserId, mcUuid, nowIso],
+    );
+    const adminRoleRow = await db.queryOne<{id: string}>(
+      `SELECT id FROM maple_identity_roles WHERE staff_panel_role = 'admin' LIMIT 1`,
+    );
+    assert.ok(adminRoleRow, 'Expected seeded admin identity role');
+    await db.execute(
+      `INSERT INTO minecraft_primary_roles (minecraft_uuid, user_id, role_id, assigned_by_handle, reason, assigned_at, updated_at)
+       VALUES ($1, $2, $3, 'system', 'Verified UUID migration', $4, $4)`,
+      [mcUuid, mcUserId, adminRoleRow.id, nowIso],
+    );
+
+    const view = await getAccountViewByUserId(db, mcUserId);
+    assert.ok(view);
+    assert.equal(view.role, 'admin');
+    assert.equal(view.linkedMinecraft?.minecraftUuid, mcUuid);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('Legacy password routes return 410 Gone and guest email support works with HMAC token security', async () => {
+  const {db, cleanup} = await createTempMigratedDb();
+  const config = loadServerConfig();
+  config.auth = {enableLegacyPasswordAuth: false};
+
+  const app = express();
+  app.use(express.json());
+  app.use(cookieParser());
+  const noopCsrf = (_req: express.Request, _res: express.Response, next: express.NextFunction) => next();
+
+  registerAuthAndAccountRoutes(app, {config, db, csrfMiddleware: noopCsrf});
+  registerSupportPlatformRoutes(app, {config, db, csrfMiddleware: noopCsrf});
+
+  const server = app.listen(0);
+  const {port} = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Capabilities reflect Microsoft-only cutover
+    const meRes = await fetch(`${baseUrl}/api/v1/auth/me`);
+    assert.equal(meRes.status, 200);
+    const meJson = (await meRes.json()) as {capabilities: Record<string, unknown>};
+    assert.equal(meJson.capabilities.microsoftOnlyAuth, true);
+    assert.equal(meJson.capabilities.legacyPasswordAuthEnabled, false);
+    assert.equal(meJson.capabilities.guestEmailSupportEnabled, true);
+
+    // 2. All legacy password/registration endpoints return 410 MICROSOFT_AUTH_ONLY
+    for (const ep of [
+      '/api/v1/auth/register',
+      '/api/v1/auth/login',
+      '/api/v1/auth/forgot-password',
+      '/api/v1/auth/reset-password',
+      '/api/v1/auth/verify-email',
+    ]) {
+      const r = await fetch(`${baseUrl}${ep}`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({email: 'x@example.com', password: 'password123', token: 'abc'}),
+      });
+      assert.equal(r.status, 410, `${ep} should return 410 Gone`);
+      const body = (await r.json()) as {code?: string};
+      assert.equal(body.code, 'MICROSOFT_AUTH_ONLY');
+    }
+
+    // 3. Unauthenticated guest email support submission succeeds
+    const nowIso = new Date().toISOString();
+    const catSlug = 'guest-general';
+    await db.execute(
+      `INSERT INTO support_categories (id, slug, name, description, icon_name, sort_order, is_active, created_at, updated_at)
+       VALUES ('cat_guest_general', $1, 'Guest General', 'General email support', 'help', 99, 1, $2, $2)`,
+      [catSlug, nowIso],
+    );
+
+    const appealReject = await fetch(`${baseUrl}/api/v1/support/requests`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        senderName: 'Guest Player',
+        senderEmail: 'guest@example.com',
+        category: catSlug,
+        subject: 'Punishment appeal attempt',
+        description: 'Trying to appeal without signing in with Microsoft.',
+        appealPunishmentCode: 'PUN-999',
+      }),
+    });
+    assert.equal(appealReject.status, 401);
+
+    const createRes = await fetch(`${baseUrl}/api/v1/support/requests`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        senderName: 'Guest Player',
+        senderEmail: 'guest@example.com',
+        category: catSlug,
+        subject: 'Help installing Maple',
+        description: 'I need help configuring my launcher settings on Linux.',
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const created = (await createRes.json()) as {
+      ticket: {id: string; ticketCode: string; userId?: string | null};
+      guestAccessToken?: string;
+    };
+    assert.ok(created.guestAccessToken);
+    assert.equal(created.ticket.userId ?? null, null);
+
+    // 4. Guest lookup enforces signed token
+    const noTokenRes = await fetch(
+      `${baseUrl}/api/v1/support/guest/requests/${encodeURIComponent(created.ticket.ticketCode)}`,
+    );
+    assert.equal(noTokenRes.status, 401);
+
+    const badTokenRes = await fetch(
+      `${baseUrl}/api/v1/support/guest/requests/${encodeURIComponent(created.ticket.ticketCode)}?token=wrong`,
+    );
+    assert.equal(badTokenRes.status, 404);
+
+    const goodGetRes = await fetch(
+      `${baseUrl}/api/v1/support/guest/requests/${encodeURIComponent(created.ticket.ticketCode)}?token=${encodeURIComponent(created.guestAccessToken!)}`,
+    );
+    assert.equal(goodGetRes.status, 200);
+
+    // 5. Guest reply succeeds with valid token and fails with wrong token
+    const badReply = await fetch(
+      `${baseUrl}/api/v1/support/guest/requests/${encodeURIComponent(created.ticket.ticketCode)}/reply`,
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({token: 'bad', body: 'Trying to hijack ticket.'}),
+      },
+    );
+    assert.equal(badReply.status, 404);
+
+    const goodReply = await fetch(
+      `${baseUrl}/api/v1/support/guest/requests/${encodeURIComponent(created.ticket.ticketCode)}/reply`,
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({token: created.guestAccessToken, body: 'Thanks, adding more detail here!'}),
+      },
+    );
+    assert.equal(goodReply.status, 200);
+    const replied = (await goodReply.json()) as {ticket: {messages: unknown[]}};
+    assert.equal(replied.ticket.messages.length, 2);
+
+    // 6. Staff agent routes still strictly require authenticated session
+    const agentRes = await fetch(`${baseUrl}/api/v1/support/agent/overview`);
+    assert.equal(agentRes.status, 401);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await cleanup();
+  }
+});
+
+test('cleanupUserReferencesBeforeDelete preserves playtime, purchases, cosmetics, financial/audit records and keeps FKs clean', async () => {
+  const {db, cleanup} = await createTempMigratedDb();
+  try {
+    const nowIso = new Date().toISOString();
+    const userId = 'usr_cleanup_preserve_test';
+    const mcUuid = '1234567890abcdef1234567890abcdef';
+
+    await db.execute(
+      `INSERT INTO maple_users (id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, role, account_status, created_at, updated_at)
+       VALUES ($1, 'MP-CLEAN1', 'CleanupUser', 'cleanupuser', 'cleanup@example.com', 'cleanup@example.com', 1, 1, 'player', 'active', $2, $2)`,
+      [userId, nowIso],
+    );
+    await db.execute(
+      `INSERT INTO minecraft_entitlements (minecraft_uuid, current_username, shards_balance, created_at, updated_at)
+       VALUES ($1, 'CleanupPlayer', 500, $2, $2)`,
+      [mcUuid, nowIso],
+    );
+    await db.execute(
+      `INSERT INTO linked_minecraft_identities (id, user_id, microsoft_subject, minecraft_uuid, current_username, skin_url, skin_variant, ownership_verified, verified_at, updated_at)
+       VALUES ('lmi_clean', $1, 'oid-clean', $2, 'CleanupPlayer', 'https://mc-heads.net/avatar/test/96', 'classic', 1, $3, $3)`,
+      [userId, mcUuid, nowIso],
+    );
+    await db.execute(
+      `INSERT INTO maple_play_sessions (minecraft_uuid, session_id, minecraft_version, loader, started_at, played_until, played_seconds, counted_seconds, ended, reported_at, created_at)
+       VALUES ($1, 'ps_clean', '1.21.4', 'fabric', $2, $2, 3600, 3600, 1, $2, $2)`,
+      [mcUuid, nowIso],
+    );
+    await db.execute(
+      `INSERT INTO minecraft_owned_cosmetics (id, minecraft_uuid, cosmetic_id, cosmetic_name, kind, equipped, status, granted_at)
+       VALUES ('moc_clean', $1, 'cape_test', 'Test Cape', 'cape', 1, 'active', $2)`,
+      [mcUuid, nowIso],
+    );
+    await db.execute(
+      `INSERT INTO payment_records (id, user_id, player_handle, minecraft_uuid, provider, provider_tx_id, bundle_id, bundle_name, amount_cents, currency, shards_amount, status, created_at, updated_at)
+       VALUES ('pay_clean', $1, 'CleanupUser', $2, 'tebex', 'tbx_1', 'bundle-500', '500 Shards', 499, 'USD', 500, 'completed', $3, $3)`,
+      [userId, mcUuid, nowIso],
+    );
+    await db.execute(
+      `INSERT INTO admin_audit_logs (id, actor_user_id, actor_handle, target_user_id, target_handle, action_type, previous_balance, amount_removed, new_balance, reason, created_at)
+       VALUES ('aal_clean', $1, 'CleanupUser', $1, 'CleanupUser', 'test_action', 500, 0, 500, 'audit test', $2)`,
+      [userId, nowIso],
+    );
+    await db.execute(
+      `INSERT INTO cosmetic_gift_records (id, sender_user_id, sender_minecraft_uuid, sender_username, recipient_minecraft_uuid, recipient_username, cosmetic_id, cosmetic_name, price_shards, status, created_at)
+       VALUES ('cgr_clean', $1, $2, 'CleanupUser', 'fedcba0987654321fedcba0987654321', 'FriendPlayer', 'cape_test', 'Test Cape', 100, 'delivered', $3)`,
+      [userId, mcUuid, nowIso],
+    );
+    await db.execute(
+      `INSERT INTO maple_custom_statuses (user_id, minecraft_uuid, label, color_hex, mute_notifications, updated_at)
+       VALUES ($1, $2, 'Online', '#22c55e', 0, $3)`,
+      [userId, mcUuid, nowIso],
+    );
+
+    await db.transaction(async (tx) => {
+      await cleanupUserReferencesBeforeDelete(tx, {
+        userId,
+        primaryEmailLower: 'cleanup@example.com',
+      });
+      await tx.execute(`DELETE FROM maple_users WHERE id = $1`, [userId]);
+    });
+
+    // Zero foreign key violations
+    const fkViolations = await db.queryAll(`PRAGMA foreign_key_check`);
+    assert.equal(fkViolations.length, 0);
+
+    // Playtime, cosmetics, and payment records preserved!
+    const playCount = await db.queryOne<{cnt: number}>(
+      `SELECT COUNT(*) AS cnt FROM maple_play_sessions WHERE minecraft_uuid = $1`,
+      [mcUuid],
+    );
+    assert.equal(Number(playCount?.cnt ?? 0), 1);
+
+    const cosmeticCount = await db.queryOne<{cnt: number}>(
+      `SELECT COUNT(*) AS cnt FROM minecraft_owned_cosmetics WHERE minecraft_uuid = $1`,
+      [mcUuid],
+    );
+    assert.equal(Number(cosmeticCount?.cnt ?? 0), 1);
+
+    const payRow = await db.queryOne<{user_id: string | null; minecraft_uuid: string | null}>(
+      `SELECT user_id, minecraft_uuid FROM payment_records WHERE id = 'pay_clean'`,
+    );
+    assert.equal(payRow?.user_id, null);
+    assert.equal(payRow?.minecraft_uuid, mcUuid);
+
+    // NOT NULL audit/gift records preserved with deterministic deleted: tombstone!
+    const auditRow = await db.queryOne<{actor_user_id: string; target_user_id: string}>(
+      `SELECT actor_user_id, target_user_id FROM admin_audit_logs WHERE id = 'aal_clean'`,
+    );
+    assert.ok(auditRow?.actor_user_id.startsWith('deleted:'));
+    assert.ok(auditRow?.target_user_id.startsWith('deleted:'));
+
+    const giftRow = await db.queryOne<{sender_user_id: string}>(
+      `SELECT sender_user_id FROM cosmetic_gift_records WHERE id = 'cgr_clean'`,
+    );
+    assert.ok(giftRow?.sender_user_id.startsWith('deleted:'));
+
+    // Ephemeral personal row cleaned up
+    const statusCount = await db.queryOne<{cnt: number}>(
+      `SELECT COUNT(*) AS cnt FROM maple_custom_statuses WHERE user_id = $1`,
+      [userId],
+    );
+    assert.equal(Number(statusCount?.cnt ?? 0), 0);
+
+    // PII redaction check
+    const redacted = redactEmailForReport('sensitive.person@example.com');
+    assert.ok(redacted && redacted.includes('***#') && redacted.endsWith('@example.com'));
+    assert.ok(!redacted!.includes('sensitive.person'));
+  } finally {
+    await cleanup();
+  }
+});

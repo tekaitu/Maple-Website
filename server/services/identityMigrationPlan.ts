@@ -342,6 +342,18 @@ async function safeQueryAll<T extends Record<string, unknown>>(
   }
 }
 
+export function redactEmailForReport(email: string | null | undefined): string | null {
+  if (!email) return null;
+  const trimmed = email.trim();
+  const atIdx = trimmed.indexOf('@');
+  if (atIdx <= 0 || atIdx === trimmed.length - 1) return '[redacted]';
+  const local = trimmed.slice(0, atIdx);
+  const domain = trimmed.slice(atIdx + 1);
+  const visible = local.length <= 2 ? local[0] : local.slice(0, 2);
+  const hash = crypto.createHash('sha256').update(trimmed.toLowerCase(), 'utf8').digest('hex').slice(0, 6);
+  return `${visible}***#${hash}@${domain}`;
+}
+
 async function countForUsers(
   db: SqlExecutor,
   table: string,
@@ -630,7 +642,7 @@ export function classifyAccountsForIdentityMigration(input: {
     return {
       userId: user.id,
       handle: user.handle,
-      email: user.primary_email ?? null,
+      email: redactEmailForReport(user.primary_email ?? null),
       role: user.role,
       accountStatus: user.account_status,
       classification,
@@ -889,11 +901,12 @@ export async function generateIdentityMigrationDryRunReport(
     emailBasedPrivilegeWarnings: {
       panelAccessEmailsCount,
       codeBlockers: [
-        'server/services/minecraftOAuth.ts: decodeJwtClaims() does not cryptographically verify Microsoft ID token signature, issuer (iss), audience (aud), expiry (exp), or nonce; openid scope is not requested.',
-        'server/services/accountRepo.ts & server/services/partnershipsRepo.ts: resolveEmailGrantedRole() and STAFF_EMAILS / panel_access_emails still grant staff/admin/owner privileges by email address.',
-        'server/routes/authRoutes.ts: email/password endpoints (/register, /login, /forgot-password, /reset-password, /account/password, /account/complete, /account/email) are still active pending cutover.',
-        'server/routes/supportPlatformRoutes.ts: POST /api/v1/support/requests still enforces requireCustomerSupportSession and requireCompletedMapleAccount instead of email-based guest support.',
-        'server/services/accountRepo.ts: cleanupUserReferencesBeforeDelete() calls deletePlaytime() even when preserving Minecraft UUID data and omits newer tables from migrations 0026–0053.',
+        'RESOLVED (code): server/services/minecraftOAuth.ts now verifies Microsoft ID tokens via trusted JWKS, RS256 signature, iss, aud, exp, nbf, iat, and constant-time nonce validation (migration 0054 adds oauth_states.nonce_hash).',
+        'RESOLVED (code): server/services/accountRepo.ts & server/services/partnershipsRepo.ts no longer grant admin/staff/owner privileges from STAFF_EMAILS or panel_access_emails; staff hierarchy resolves strictly from verified Minecraft UUID primary roles and existing DB roles.',
+        'RESOLVED (code): server/routes/authRoutes.ts returns 410 Gone (MICROSOFT_AUTH_ONLY) on legacy password/registration endpoints by default unless MAPLE_ENABLE_LEGACY_PASSWORD_AUTH=true is explicitly set.',
+        'RESOLVED (code): server/routes/supportPlatformRoutes.ts accepts unauthenticated email-based guest support submissions with HMAC-SHA256 signed lookup/reply tokens.',
+        'RESOLVED (code): server/services/accountRepo.ts cleanupUserReferencesBeforeDelete() preserves Minecraft UUID playtime by default and cleans up migration 0026–0053 user references.',
+        'OPEN (external/infra): Production PostgreSQL read-only audit requires DATABASE_URL credentials; Maple-Client and Maple-UI repositories must be verified for Microsoft-only OIDC compatibility before live cutover.',
       ],
     },
     accounts,

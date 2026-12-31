@@ -277,13 +277,11 @@ export interface ResolvedPartnershipAccess {
 
 export async function resolvePartnershipStaffAccess(
   db: MapleDatabase,
-  config: ServerConfig,
+  _config: ServerConfig,
   account: {id: string; handle: string; email?: string | null; role: string},
 ): Promise<ResolvedPartnershipAccess> {
-  const emailLower = (account.email ?? '').trim().toLowerCase();
-  const rootEmails = new Set((config.staff?.emails ?? []).map((e) => e.trim().toLowerCase()));
-  const isRootOwner = emailLower !== '' && rootEmails.has(emailLower);
-
+  // Permissions must NEVER be granted from email addresses (STAFF_EMAILS).
+  // Access derives strictly from explicit DB grants or the verified UUID-backed admin role bootstrap.
   const row = await db.queryOne<{
     permissions_json: string;
     is_owner: number | boolean;
@@ -293,7 +291,7 @@ export async function resolvePartnershipStaffAccess(
   );
 
   if (row) {
-    const isOwner = isRootOwner || toBool(row.is_owner);
+    const isOwner = toBool(row.is_owner);
     const parsed = safeJsonParse<string[]>(row.permissions_json, []);
     const perms = new Set<PartnershipPermission>(
       isOwner
@@ -301,16 +299,6 @@ export async function resolvePartnershipStaffAccess(
         : parsed.filter((p): p is PartnershipPermission => VALID_PERMS.has(p)),
     );
     return {userId: account.id, handle: account.handle, isOwner, permissions: perms};
-  }
-
-  // Root emails configured via STAFF_EMAILS are owners automatically.
-  if (isRootOwner) {
-    return {
-      userId: account.id,
-      handle: account.handle,
-      isOwner: true,
-      permissions: new Set(ALL_PARTNERSHIP_PERMISSIONS),
-    };
   }
 
   // First-run bootstrap: if NO explicit partnership permission records exist at all,

@@ -2044,6 +2044,14 @@ MIGRATION_REGISTRY.push(
       await ensureDiscordReportPunishmentLinkSchema(exec);
     },
   },
+  {
+    version: '0054',
+    name: 'oauth_state_nonce',
+    transactional: false,
+    async run(exec) {
+      await ensureOAuthStateNonceSchema(exec);
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -6540,6 +6548,7 @@ async function isDatabaseAlreadyMigratedAndSeeded(
       !appliedSet.has('0047') ||
       !appliedSet.has('0052') ||
       !appliedSet.has('0053') ||
+      !appliedSet.has('0054') ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_daily_streaks')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_dashboard_notification_reads')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_partnership_invitations')) ||
@@ -6594,6 +6603,12 @@ async function ensureDiscordReportPunishmentLinkSchema(exec: SqlExecutor): Promi
     'create_maple_punishments_source_report_idx',
     `CREATE INDEX IF NOT EXISTS idx_maple_punishments_source_report ON maple_punishments(source_report_id)`,
   );
+}
+
+async function ensureOAuthStateNonceSchema(exec: SqlExecutor): Promise<void> {
+  await ensureTableColumns(exec, 'oauth_states', [
+    {name: 'nonce_hash', ddl: `nonce_hash TEXT`},
+  ]);
 }
 
 export async function runStartupMigrationsAndSeed(
