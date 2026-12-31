@@ -13,6 +13,7 @@ import {createSession, SESSION_TTL_SECONDS} from '../server/services/accountRepo
 import {SESSION_COOKIE_NAME} from '../server/utils/cookies.ts';
 import {encodePixelArtPngDataUri} from '../shared/bbmodel.ts';
 import {buildPath, parseLocation} from '../src/lib/router.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 
 function buildVerificationConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
   return {
@@ -266,18 +267,15 @@ test('Maple Ecosystem Cross-Repo Integration & Security Verification Suite', asy
     await db.close();
   });
 
-  // Register root admin for catalog/role seeding
+  // Seed root admin (verified UUID primary role) for catalog/role seeding
   const adminJar = new CookieJar();
-  const adminReg = await apiFetch(baseUrl, adminJar, '/api/v1/auth/register', {
-    method: 'POST',
-    body: JSON.stringify({
-      handle: 'VerifyAdmin',
-      email: 'rootadmin@mapleclient.net',
-      password: 'VerifyAdminPassword!123',
-    }),
+  const adminUser = await createVerifiedMicrosoftUser(db, {
+    handle: 'VerifyAdmin',
+    email: 'rootadmin@mapleclient.net',
+    role: 'admin',
   });
-  assert.equal(adminReg.status, 201);
-  assert.equal((adminReg.json.account as Record<string, unknown>).role, 'admin');
+  adminJar.capture(new Response(null, {headers: {'set-cookie': adminUser.cookieHeader!}}));
+  assert.equal(adminUser.role, 'admin');
 
   // Seed a published 3D cosmetic + unpublished 3D cosmetic + published custom badge
   const cloakRes = await apiFetch(baseUrl, adminJar, '/api/v1/staff/cosmetics', {
@@ -528,32 +526,16 @@ test('Maple Ecosystem Cross-Repo Integration & Security Verification Suite', asy
     const pkceVerifier = 'verifier_cross_repo_0123456789abcdefghijklmnopqrstuvwxyz';
     const pkceChallenge = crypto.createHash('sha256').update(pkceVerifier).digest('base64url');
     const pkceUserJar = new CookieJar();
-    const pkceReg = await apiFetch(baseUrl, pkceUserJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'PkcePlayer',
-        email: 'pkce@mapleclient.net',
-        password: 'PkcePassword!123',
-      }),
+    const pkceUser = await createVerifiedMicrosoftUser(db, {
+      handle: 'PkcePlayer',
+      email: 'pkce@mapleclient.net',
+      minecraftUuid: uuidC,
+      minecraftUsername: 'MapleGamma',
+      microsoftSubject: 'ms_sub_pkce_c',
+      role: 'player',
     });
-    assert.equal(pkceReg.status, 201);
-    const pkceUserId = String((pkceReg.json.account as Record<string, unknown>).id);
-    // Link verified Minecraft UUID C to this web user directly via verified identity row
-    await db.execute(
-      `INSERT INTO linked_minecraft_identities (
-         id, user_id, microsoft_subject, minecraft_uuid, current_username, skin_url, ownership_verified, verified_at, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $7)
-       ON CONFLICT (minecraft_uuid) DO UPDATE SET user_id = EXCLUDED.user_id, ownership_verified = 1`,
-      [
-        'lmi_pkce_c',
-        pkceUserId,
-        'ms_sub_pkce_c',
-        uuidC,
-        'MapleGamma',
-        `https://textures.minecraft.net/texture/${uuidC}`,
-        new Date().toISOString(),
-      ],
-    );
+    pkceUserJar.capture(new Response(null, {headers: {'set-cookie': pkceUser.cookieHeader!}}));
+    const pkceUserId = pkceUser.userId;
 
     const pkceAuthRes = await apiFetch(baseUrl, pkceUserJar, '/api/v1/client/auth/pkce/authorize', {
       method: 'POST',
@@ -1184,15 +1166,13 @@ test('Maple Ecosystem Cross-Repo Integration & Security Verification Suite', asy
 
     // Completed Maple Account CAN create a Support Ticket (contrast with incomplete 403 MAPLE_ACCOUNT_INCOMPLETE above)
     const completedUserJar = new CookieJar();
-    const compReg = await apiFetch(baseUrl, completedUserJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'CompletedTicketUser',
-        email: 'completed-support@mapleclient.net',
-        password: 'CompletedPassword!123',
-      }),
+    const compUser = await createVerifiedMicrosoftUser(db, {
+      handle: 'CompletedTicketUser',
+      email: 'completed-support@mapleclient.net',
+      role: 'player',
+      mapleAccountCompleted: true,
     });
-    assert.equal(compReg.status, 201);
+    completedUserJar.capture(new Response(null, {headers: {'set-cookie': compUser.cookieHeader!}}));
     const compTicketRes = await apiFetch(baseUrl, completedUserJar, '/api/v1/support/requests', {
       method: 'POST',
       body: JSON.stringify({

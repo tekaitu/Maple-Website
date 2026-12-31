@@ -12,6 +12,7 @@ import {
   encodePixelArtPngDataUri,
   parseAndValidateBbmodel,
 } from '../shared/bbmodel.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 
 function createLocalTestCubeModel(name: string, rgba: [number, number, number, number]) {
   const tex = encodePixelArtPngDataUri(8, 8, () => rgba);
@@ -351,29 +352,28 @@ test('Admin-only cosmetics catalog, DB beta feature flag gating & atomic cosmeti
     assert.equal(pubListEmpty.json.betaEnabled, true);
     assert.deepEqual(pubListEmpty.json.cosmetics, []);
 
-    // 2. Register staff admin and normal player
+    // 2. Seed staff admin (verified UUID primary role) and normal player
     const staffJar = new CookieJar();
-    const staffReg = await apiFetch(baseUrl, staffJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'CosmeticAdmin',
-        email: 'cosmeticadmin@mapleclient.net',
-        password: 'StaffPassword!234',
-      }),
+    const staffUser = await createVerifiedMicrosoftUser(db, {
+      handle: 'CosmeticAdmin',
+      email: 'cosmeticadmin@mapleclient.net',
+      role: 'admin',
     });
-    assert.equal(staffReg.status, 201);
+    staffJar.capture(new Response(null, {headers: {'set-cookie': staffUser.cookieHeader!}}));
 
     const playerJar = new CookieJar();
-    const playerReg = await apiFetch(baseUrl, playerJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'BuilderPlayer',
-        email: 'player@example.com',
-        password: 'PlayerPassword!234',
-      }),
+    const mcUuid = '1234567890abcdef1234567890abcdef';
+    const playerUser = await createVerifiedMicrosoftUser(db, {
+      handle: 'BuilderPlayer',
+      email: 'player@example.com',
+      minecraftUuid: mcUuid,
+      minecraftUsername: 'BuilderMC',
+      microsoftSubject: 'msa_sub_1',
+      shardsBalance: 400,
+      role: 'player',
     });
-    assert.equal(playerReg.status, 201);
-    const playerId = (playerReg.json.account as {id: string}).id;
+    playerJar.capture(new Response(null, {headers: {'set-cookie': playerUser.cookieHeader!}}));
+    const playerId = playerUser.userId;
 
     // Non-staff player cannot upload cosmetics or toggle sections/features
     const forbiddenUpload = await apiFetch(baseUrl, playerJar, '/api/v1/staff/cosmetics', {
@@ -429,21 +429,7 @@ test('Admin-only cosmetics catalog, DB beta feature flag gating & atomic cosmeti
     assert.equal(uploadCapeRes.status, 201);
     const capeCosmetic = uploadCapeRes.json.cosmetic as {id: string; slug: string};
 
-    // Link verified Minecraft UUID + credit 400 Maple Leaf's for player
-    const mcUuid = '1234567890abcdef1234567890abcdef';
-    const nowIso = new Date().toISOString();
-    await ensureMinecraftEntitlementRow(db, {minecraftUuid: mcUuid, username: 'BuilderMC'});
-    await db.execute(
-      `INSERT INTO linked_minecraft_identities (
-         id, user_id, microsoft_subject, minecraft_uuid, current_username,
-         skin_url, skin_variant, ownership_verified, verified_at, updated_at
-       ) VALUES ($1, $2, $3, $4, 'BuilderMC', '', 'classic', 1, $5, $5)`,
-      [`mc_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`, playerId, 'msa_sub_1', mcUuid, nowIso],
-    );
-    await db.execute(
-      `UPDATE minecraft_entitlements SET shards_balance = 400, updated_at = $1 WHERE minecraft_uuid = $2`,
-      [nowIso, mcUuid],
-    );
+    // Player's verified Minecraft UUID & 400 Shards balance were seeded by createVerifiedMicrosoftUser above
 
     const pubListVisible = await apiFetch(baseUrl, null, '/api/v1/store/cosmetics');
     assert.equal(pubListVisible.status, 200);

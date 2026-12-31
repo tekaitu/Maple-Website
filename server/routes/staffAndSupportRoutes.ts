@@ -636,7 +636,7 @@ export function registerStaffAndSupportRoutes(
     async (_req: AuthedRequest, res: Response) => {
       try {
         const entries = await listPanelAccessEmails(db);
-        res.json({entries, rootEmails: config.staff.emails});
+        res.json({entries, rootEmails: [], deprecated: true});
       } catch (error) {
         console.error('Panel access list error:', error);
         res.status(500).json({error: 'Unable to load panel access list.'});

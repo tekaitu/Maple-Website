@@ -185,7 +185,28 @@ async function fetchMicrosoftJwks(
   if (!discoveryRes.ok) {
     throw new Error(`Microsoft OpenID discovery failed (${discoveryRes.status}).`);
   }
-  const discovery = (await discoveryRes.json()) as {jwks_uri?: string};
+  const discovery = (await discoveryRes.json()) as {jwks_uri?: string; issuer?: string};
+  const discIssuer = typeof discovery.issuer === 'string' ? discovery.issuer.trim() : '';
+  if (!discIssuer) {
+    throw new Error('Microsoft OpenID discovery omitted the issuer field.');
+  }
+  const discIssuerTenantMatch = discIssuer.match(
+    /^https:\/\/login\.microsoftonline\.com\/([^/]+)\/v2\.0$/,
+  );
+  const tenantNorm = tenantId.trim().toLowerCase() || 'consumers';
+  if (!discIssuerTenantMatch) {
+    throw new Error('Microsoft OpenID discovery returned an untrusted issuer.');
+  }
+  const discTid = discIssuerTenantMatch[1].toLowerCase();
+  const isExpectedDiscTenant =
+    tenantNorm === 'consumers'
+      ? discTid === MSA_CONSUMERS_TENANT_ID
+      : GUID_PATTERN.test(tenantNorm)
+        ? discTid === tenantNorm
+        : discTid === tenantNorm || discTid === '{tenantid}' || GUID_PATTERN.test(discTid);
+  if (!isExpectedDiscTenant) {
+    throw new Error('Microsoft OpenID discovery issuer does not match configured tenant.');
+  }
   const jwksUri = typeof discovery.jwks_uri === 'string' ? discovery.jwks_uri.trim() : '';
   let parsedJwksUrl: URL;
   try {
@@ -195,7 +216,10 @@ async function fetchMicrosoftJwks(
   }
   if (
     parsedJwksUrl.protocol !== 'https:' ||
-    !parsedJwksUrl.hostname.toLowerCase().endsWith('login.microsoftonline.com')
+    parsedJwksUrl.hostname.toLowerCase() !== 'login.microsoftonline.com' ||
+    parsedJwksUrl.username !== '' ||
+    parsedJwksUrl.password !== '' ||
+    (parsedJwksUrl.port !== '' && parsedJwksUrl.port !== '443')
   ) {
     throw new Error('Microsoft OpenID discovery returned an untrusted JWKS host.');
   }

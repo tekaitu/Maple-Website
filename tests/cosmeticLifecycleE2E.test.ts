@@ -12,6 +12,7 @@ import {
 import {computeTebexWebhookSignature} from '../server/services/tebexService.ts';
 import {computeCosmeticDiscountPercent, encodePixelArtPngDataUri} from '../shared/bbmodel.ts';
 import {computeCapeFrameAtTime, resolveCapeFrameConfig} from '../src/lib/capeLoader.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 
 const WEBHOOK_SECRET = 'whsec_lifecycle_test_0123456789abcdef';
 const SENDER_UUID = '11111111222233334444555566667777';
@@ -214,80 +215,57 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
     });
   };
 
-  const {app, db} = await createMapleApiApp(cfg, {fetchImpl: mockTebexFetch});
+  const {app, db} = await createMapleApiApp({config: cfg, tebexFetch: mockTebexFetch});
   const server = app.listen(0);
   await new Promise<void>((resolve) => server.once('listening', resolve));
   const addr = server.address() as AddressInfo;
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
   try {
-    // Seed admin + 3 accounts with verified Minecraft identities
+    // Seed admin + 3 accounts with verified Microsoft identities & Minecraft UUIDs
     const adminJar = new CookieJar();
-    const regAdmin = await apiFetch(baseUrl, adminJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'LifecycleAdmin',
-        email: 'admin@mapleclient.net',
-        password: 'AdminPassword!1',
-      }),
+    const adminUser = await createVerifiedMicrosoftUser(db, {
+      handle: 'LifecycleAdmin',
+      email: 'lifecycle-admin@mapleclient.net',
+      role: 'admin',
     });
-    assert.equal(regAdmin.status, 201);
+    adminJar.capture(new Response(null, {headers: {'set-cookie': adminUser.cookieHeader!}}));
 
     const senderJar = new CookieJar();
-    const regSender = await apiFetch(baseUrl, senderJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'SenderMaple',
-        email: 'sender-secret@mapleclient.net',
-        password: 'SenderPassword!1',
-      }),
+    const senderUser = await createVerifiedMicrosoftUser(db, {
+      handle: 'SenderMaple',
+      email: 'sender-secret@mapleclient.net',
+      minecraftUuid: SENDER_UUID,
+      minecraftUsername: 'SenderMC',
+      microsoftSubject: 'msa_sender',
+      shardsBalance: 2500,
     });
-    assert.equal(regSender.status, 201);
-    const senderUserId = (regSender.json.account as {id: string}).id;
+    senderJar.capture(new Response(null, {headers: {'set-cookie': senderUser.cookieHeader!}}));
+    const senderUserId = senderUser.userId;
 
     const recipientJar = new CookieJar();
-    const regRecipient = await apiFetch(baseUrl, recipientJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'FriendMaple',
-        email: 'friend-private@mapleclient.net',
-        password: 'FriendPassword!1',
-      }),
+    const recipientUser = await createVerifiedMicrosoftUser(db, {
+      handle: 'FriendMaple',
+      email: 'friend-private@mapleclient.net',
+      minecraftUuid: RECIPIENT_UUID,
+      minecraftUsername: 'FriendMC',
+      microsoftSubject: 'msa_recip',
+      shardsBalance: 100,
     });
-    assert.equal(regRecipient.status, 201);
-    const recipientUserId = (regRecipient.json.account as {id: string}).id;
+    recipientJar.capture(new Response(null, {headers: {'set-cookie': recipientUser.cookieHeader!}}));
+    const recipientUserId = recipientUser.userId;
 
     const thirdJar = new CookieJar();
-    const regThird = await apiFetch(baseUrl, thirdJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'ObserverMaple',
-        email: 'observer@mapleclient.net',
-        password: 'ObserverPassword!1',
-      }),
+    const thirdUser = await createVerifiedMicrosoftUser(db, {
+      handle: 'ObserverMaple',
+      email: 'observer@mapleclient.net',
+      minecraftUuid: THIRD_UUID,
+      minecraftUsername: 'ObserverMC',
+      microsoftSubject: 'msa_third',
+      shardsBalance: 0,
     });
-    assert.equal(regThird.status, 201);
-    const thirdUserId = (regThird.json.account as {id: string}).id;
-
-    const nowIso = new Date().toISOString();
-    for (const [id, userId, sub, uuid, username, balance] of [
-      ['mc_sender', senderUserId, 'msa_sender', SENDER_UUID, 'SenderMC', 2500],
-      ['mc_recip', recipientUserId, 'msa_recip', RECIPIENT_UUID, 'FriendMC', 100],
-      ['mc_third', thirdUserId, 'msa_third', THIRD_UUID, 'ObserverMC', 0],
-    ] as const) {
-      await ensureMinecraftEntitlementRow(db, {minecraftUuid: uuid, username});
-      await db.execute(
-        `UPDATE minecraft_entitlements SET shards_balance = $1, updated_at = $2 WHERE minecraft_uuid = $3`,
-        [balance, nowIso, uuid],
-      );
-      await db.execute(
-        `INSERT INTO linked_minecraft_identities (
-           id, user_id, microsoft_subject, minecraft_uuid, current_username,
-           skin_url, skin_variant, ownership_verified, verified_at, updated_at
-         ) VALUES ($1, $2, $3, $4, $5, '', 'classic', 1, $6, $6)`,
-        [id, userId, sub, uuid, username, nowIso],
-      );
-    }
+    thirdJar.capture(new Response(null, {headers: {'set-cookie': thirdUser.cookieHeader!}}));
+    const thirdUserId = thirdUser.userId;
 
     // ------------------------------------------------------------------
     // Scenario 1: Normal .bbmodel cosmetic create, publish, list, detail, asset delivery
@@ -724,19 +702,12 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
     assert.equal(equipAnim.status, 200);
 
     // ------------------------------------------------------------------
-    // Scenario 11: Relog / Launcher restart persistence
+    // Scenario 11: Relog / Launcher restart persistence (via Microsoft session /api/v1/auth/me)
     // ------------------------------------------------------------------
-    const relogJar = new CookieJar();
-    const loginRes = await apiFetch(baseUrl, relogJar, '/api/v1/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({
-        email: 'friend-private@mapleclient.net',
-        password: 'FriendPassword!1',
-      }),
-    });
-    assert.equal(loginRes.status, 200);
+    const relogRes = await apiFetch(baseUrl, recipientJar, '/api/v1/auth/me');
+    assert.equal(relogRes.status, 200);
     const relogOwned = (
-      loginRes.json.account as {ownedCosmetics: Array<{cosmeticId: string; equipped: boolean}>}
+      relogRes.json.account as {ownedCosmetics: Array<{cosmeticId: string; equipped: boolean}>}
     ).ownedCosmetics;
     const relogAnim = relogOwned.find((c) => c.cosmeticId === animCape.id);
     assert.ok(relogAnim);

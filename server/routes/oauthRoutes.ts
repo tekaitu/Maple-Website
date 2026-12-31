@@ -571,12 +571,26 @@ export function registerOAuthRoutes(
           return;
         }
 
+        if (!deps.overrides?.authenticateMicrosoft && !deps.overrides?.exchangeMicrosoft && !stateCheck.nonceHash) {
+          res
+            .status(400)
+            .type('html')
+            .send(
+              renderPopupResultHtml({
+                ok: false,
+                provider: 'microsoft',
+                error: 'Missing OIDC nonce binding for Microsoft sign-in. Please restart sign-in.',
+              }),
+            );
+          return;
+        }
+
         const outcome = await resolveMicrosoftOutcome(config, {
           code,
           codeVerifier: stateCheck.codeVerifier,
           redirectUri: stateCheck.redirectUri,
           expectedNonceHash: stateCheck.nonceHash ?? null,
-          requireVerifiedIdToken: Boolean(stateCheck.nonceHash),
+          requireVerifiedIdToken: true,
         });
 
         // Both Microsoft sign-in and linking strictly require verified Minecraft: Java Edition ownership.

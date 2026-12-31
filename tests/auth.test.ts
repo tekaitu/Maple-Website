@@ -10,7 +10,10 @@ import {loadServerConfig, normalizeMicrosoftScope} from '../server/config/env.ts
 import type {ServerConfig} from '../server/config/env.ts';
 import {createDatabase} from '../server/db/client.ts';
 import {runMigrations} from '../server/db/migrations.ts';
-import {linkOrSignInWithMicrosoftAndMinecraft} from '../server/services/accountRepo.ts';
+import {
+  createSession,
+  linkOrSignInWithMicrosoftAndMinecraft,
+} from '../server/services/accountRepo.ts';
 import {
   DISCORD_SLASH_COMMANDS,
   handleDiscordInteraction,
@@ -41,6 +44,39 @@ import {
   SHARDS_DISCOUNT_LAUNCH_AT_MS,
 } from '../src/data/platformCatalog.ts';
 import {resolveAccountAvatar} from '../src/lib/avatar.ts';
+import {
+  createRsaOidcTestHelper,
+  createVerifiedMicrosoftUser,
+  deterministicUuidHex,
+} from './helpers/microsoftTestAuth.ts';
+import {SESSION_COOKIE_NAME} from '../server/utils/cookies.ts';
+import type {MapleDatabase} from '../server/db/client.ts';
+
+async function createUnlinkedMapleUser(
+  db: MapleDatabase,
+  opts: {handle: string; email: string; role?: 'player' | 'moderator' | 'staff' | 'admin'},
+): Promise<{userId: string; cookieHeader: string}> {
+  const userId = `usr_unlinked_${deterministicUuidHex(`${opts.handle}:${opts.email}`).slice(0, 16)}`;
+  const nowIso = new Date().toISOString();
+  await db.execute(
+    `INSERT INTO maple_users (
+       id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower,
+       email_verified, maple_account_completed, role, account_status, created_at, updated_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, 1, 1, $7, 'active', $8, $8)`,
+    [
+      userId,
+      `MP-${deterministicUuidHex(userId).slice(0, 5).toUpperCase()}`,
+      opts.handle,
+      opts.handle.toLowerCase(),
+      opts.email,
+      opts.email.toLowerCase(),
+      opts.role ?? 'player',
+      nowIso,
+    ],
+  );
+  const sess = await createSession(db, userId, {userAgent: 'test', ipAddress: '127.0.0.1'});
+  return {userId, cookieHeader: `${SESSION_COOKIE_NAME}=${sess.token}`};
+}
 
 function buildTestConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
   return {
@@ -73,7 +109,7 @@ function buildTestConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
       clientSecret: 'test~ms.secret_value_placeholder',
       redirectUri: 'http://127.0.0.1/api/auth/microsoft/callback',
       tenantId: 'consumers',
-      scope: 'XboxLive.signin',
+      scope: 'openid XboxLive.signin',
       configured: true,
       secretFormatLooksLikeId: false,
     },
@@ -260,73 +296,23 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
 
   const jar = new CookieJar();
 
-  await t.test('1. Email account creation enforces special character policy, verifies email, logs in, and resets password', async () => {
+  await t.test('1. Retired email/password registration, login, verify, and reset endpoints return 410 MICROSOFT_AUTH_ONLY', async () => {
     const emailJar = new CookieJar();
 
-    // Missing special character rejected (400)
-    const weakReg = await apiFetch(baseUrl, emailJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        email: 'weak@mapleclient.net',
-        password: 'NoSpecialChars123',
-      }),
-    });
-    assert.equal(weakReg.status, 400);
-    assert.match(String(weakReg.json.error), /special character/i);
-
-    // Valid registration with optional handle omitted (auto-derived) and special char
-    const goodReg = await apiFetch(baseUrl, emailJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        email: 'easyplayer@mapleclient.net',
-        password: 'StrongPassword123!',
-      }),
-    });
-    assert.equal(goodReg.status, 201);
-    const createdAcct = goodReg.json.account as Record<string, unknown>;
-    assert.equal(createdAcct.email, 'easyplayer@mapleclient.net');
-    assert.equal(createdAcct.emailVerified, false);
-    assert.ok(capturedTokens.verifyTokens.length >= 1);
-
-    // Verify email token
-    const vToken = capturedTokens.verifyTokens.pop()!;
-    const verifyRes = await apiFetch(baseUrl, emailJar, '/api/v1/auth/verify-email', {
-      method: 'POST',
-      body: JSON.stringify({token: vToken}),
-    });
-    assert.equal(verifyRes.status, 200);
-    assert.equal((verifyRes.json.account as Record<string, unknown>).emailVerified, true);
-
-    // Logout & sign back in with email + password
-    await apiFetch(baseUrl, emailJar, '/api/v1/auth/logout', {method: 'POST'});
-    const loginOk = await apiFetch(baseUrl, emailJar, '/api/v1/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({
-        email: 'easyplayer@mapleclient.net',
-        password: 'StrongPassword123!',
-      }),
-    });
-    assert.equal(loginOk.status, 200);
-
-    // Forgot + reset password enforces special character rule
-    const forgotRes = await apiFetch(baseUrl, emailJar, '/api/v1/auth/forgot-password', {
-      method: 'POST',
-      body: JSON.stringify({email: 'easyplayer@mapleclient.net'}),
-    });
-    assert.equal(forgotRes.status, 200);
-    const rToken = capturedTokens.resetTokens.pop()!;
-
-    const badReset = await apiFetch(baseUrl, emailJar, '/api/v1/auth/reset-password', {
-      method: 'POST',
-      body: JSON.stringify({token: rToken, newPassword: 'PlainPassword123'}),
-    });
-    assert.equal(badReset.status, 400);
-
-    const goodReset = await apiFetch(baseUrl, emailJar, '/api/v1/auth/reset-password', {
-      method: 'POST',
-      body: JSON.stringify({token: rToken, newPassword: 'UpdatedPassword@99'}),
-    });
-    assert.equal(goodReset.status, 200);
+    for (const [endpoint, body] of [
+      ['/api/v1/auth/register', {email: 'easyplayer@mapleclient.net', password: 'StrongPassword123!'}],
+      ['/api/v1/auth/login', {email: 'easyplayer@mapleclient.net', password: 'StrongPassword123!'}],
+      ['/api/v1/auth/verify-email', {token: 'legacy-token'}],
+      ['/api/v1/auth/forgot-password', {email: 'easyplayer@mapleclient.net'}],
+      ['/api/v1/auth/reset-password', {token: 'legacy-token', newPassword: 'UpdatedPassword@99'}],
+    ] as const) {
+      const res = await apiFetch(baseUrl, emailJar, endpoint, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      assert.equal(res.status, 410, `${endpoint} should return 410 Gone`);
+      assert.equal(res.json.code, 'MICROSOFT_AUTH_ONLY');
+    }
   });
 
   await t.test('2. Direct Discord sign-in and unauthenticated Discord linking are rejected', async () => {
@@ -352,7 +338,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     assert.equal(startRes.status, 200);
     const authUrl = new URL(startRes.json.authorizationUrl as string);
     assert.equal(authUrl.pathname, '/consumers/oauth2/v2.0/authorize');
-    assert.equal(authUrl.searchParams.get('scope'), 'XboxLive.signin');
+    assert.equal(authUrl.searchParams.get('scope'), 'openid XboxLive.signin');
     assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
     const state = authUrl.searchParams.get('state')!;
 
@@ -443,20 +429,13 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     assert.match(failCb.text, /does not own Minecraft: Java Edition/i);
   });
 
-  await t.test('6. Password attachment on authenticated Microsoft account validates special char policy', async () => {
-    const badPw = await apiFetch(baseUrl, jar, '/api/v1/account/password', {
-      method: 'POST',
-      body: JSON.stringify({email: 'ms_attached@mapleclient.net', newPassword: 'NoSpecialChar123'}),
-    });
-    assert.equal(badPw.status, 400);
-
-    const goodPw = await apiFetch(baseUrl, jar, '/api/v1/account/password', {
+  await t.test('6. Password attachment endpoint is retired under Microsoft-only authentication (410)', async () => {
+    const pwRes = await apiFetch(baseUrl, jar, '/api/v1/account/password', {
       method: 'POST',
       body: JSON.stringify({email: 'ms_attached@mapleclient.net', newPassword: 'ValidPassword#1'}),
     });
-    assert.equal(goodPw.status, 200);
-    const providers = ((goodPw.json.account as Record<string, unknown>).authProviders as {provider: string}[]);
-    assert.equal(providers.some((p) => p.provider === 'email'), true);
+    assert.equal(pwRes.status, 410);
+    assert.equal(pwRes.json.code, 'MICROSOFT_AUTH_ONLY');
   });
 
   await t.test('7. Duplicate Discord links are rejected across different Microsoft Maple Accounts', async () => {
@@ -490,27 +469,15 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     assert.equal(dCb.status, 409);
   });
 
-  await t.test('8. Discord unlink succeeds while Microsoft + Email account can unlink Microsoft safely', async () => {
+  await t.test('8. Discord unlink succeeds while sole Microsoft identity unlink is blocked (400)', async () => {
     const unlinkRes = await apiFetch(baseUrl, jar, '/api/v1/account/links/discord', {
       method: 'DELETE',
     });
     assert.equal(unlinkRes.status, 200);
     assert.equal((unlinkRes.json.account as Record<string, unknown>).linkedDiscord, null);
 
-    // Since test 6 attached an email+password login, unlinking Microsoft is allowed; verify on Microsoft-only jar instead
-    const msOnlyJar = new CookieJar();
-    nextMcScenario = 'second_owned';
-    const msStart = await apiFetch(baseUrl, msOnlyJar, '/api/v1/oauth/microsoft/start', {
-      method: 'POST',
-      body: JSON.stringify({mode: 'login'}),
-    });
-    const msState = new URL(msStart.json.authorizationUrl as string).searchParams.get('state')!;
-    await apiFetch(
-      baseUrl,
-      msOnlyJar,
-      `/api/auth/microsoft/callback?code=ms_only_unlink&state=${encodeURIComponent(msState)}`,
-    );
-    const unlinkMsBlocked = await apiFetch(baseUrl, msOnlyJar, '/api/v1/account/links/minecraft', {
+    // Unlinking the sole Microsoft/Minecraft sign-in identity is always blocked to prevent lockout
+    const unlinkMsBlocked = await apiFetch(baseUrl, jar, '/api/v1/account/links/minecraft', {
       method: 'DELETE',
     });
     assert.equal(unlinkMsBlocked.status, 400);
@@ -576,14 +543,29 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     assert.equal(meExpired.json.account, null);
   });
 
-  await t.test('12. Full Microsoft -> Xbox Live -> XSTS -> Minecraft Services HTTP chain test', async () => {
+  await t.test('12. Full Microsoft -> Xbox Live -> XSTS -> Minecraft Services HTTP chain test with RS256 OIDC verification', async () => {
     const originalFetch = globalThis.fetch;
+    const oidc = createRsaOidcTestHelper('auth-test-chain-kid');
+    const expectedNonce = 'chain-nonce-12345';
     let includeIdToken = true;
+    let idTokenNonce = expectedNonce;
     let mcProfileOwned = true;
     let capturedTokenParams: URLSearchParams | null = null;
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 
+      if (url.includes('.well-known/openid-configuration')) {
+        return new Response(JSON.stringify(oidc.buildDiscoveryResponse()), {
+          status: 200,
+          headers: {'Content-Type': 'application/json'},
+        });
+      }
+      if (url.includes('/discovery/v2.0/keys')) {
+        return new Response(JSON.stringify(oidc.jwks), {
+          status: 200,
+          headers: {'Content-Type': 'application/json'},
+        });
+      }
       if (url.includes('login.microsoftonline.com')) {
         capturedTokenParams = new URLSearchParams(String(init?.body ?? ''));
         return new Response(
@@ -591,7 +573,12 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
             access_token: 'ms_tok_123',
             ...(includeIdToken
               ? {
-                  id_token: `hdr.${Buffer.from(JSON.stringify({sub: 'ms_chain_sub_99'})).toString('base64url')}.sig`,
+                  id_token: oidc.signIdToken({
+                    aud: config.microsoft.clientId!,
+                    oid: 'ms_chain_sub_99',
+                    sub: 'ms_chain_sub_99',
+                    nonce: idTokenNonce,
+                  }),
                 }
               : {}),
           }),
@@ -644,35 +631,60 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     }) as typeof fetch;
 
     try {
+      const expectedNonceHash = sha256Hex(expectedNonce);
       const verified = await verifyMicrosoftAndMinecraftJava(config, {
         code: 'auth_code_chain',
         codeVerifier: 'verifier_chain',
         redirectUri: config.microsoft.redirectUri,
+        expectedNonceHash,
+        requireVerifiedIdToken: true,
       });
-      assert.equal(capturedTokenParams?.get('scope'), 'XboxLive.signin');
+      assert.equal(capturedTokenParams?.get('scope'), 'openid XboxLive.signin');
       assert.equal(verified.microsoftSubject, 'ms_chain_sub_99');
       assert.equal(verified.minecraftUuid, '069a79f444e94726a5befca90e38aaf5');
       assert.equal(verified.username, 'NotchTest');
       assert.equal(verified.skinVariant, 'classic');
 
-      // XboxLive.signin without openid omits id_token; subject falls back to xbl:<uhs>
+      // Fail closed when id_token is omitted
       includeIdToken = false;
-      const verifiedNoIdToken = await verifyMicrosoftAndMinecraftJava(config, {
-        code: 'auth_code_no_id_token',
-        codeVerifier: 'verifier_chain',
-        redirectUri: config.microsoft.redirectUri,
-      });
-      assert.equal(verifiedNoIdToken.microsoftSubject, 'xbl:uhs_999');
-      assert.equal(verifiedNoIdToken.minecraftUuid, '069a79f444e94726a5befca90e38aaf5');
+      await assert.rejects(
+        () =>
+          verifyMicrosoftAndMinecraftJava(config, {
+            code: 'auth_code_no_id_token',
+            codeVerifier: 'verifier_chain',
+            redirectUri: config.microsoft.redirectUri,
+            expectedNonceHash,
+            requireVerifiedIdToken: true,
+          }),
+        /id_token/i,
+      );
 
-      // Unowned account without id_token still resolves Xbox Live subject and returns minecraft.ok=false
+      // Fail closed when nonce does not match
+      includeIdToken = true;
+      idTokenNonce = 'wrong-nonce';
+      await assert.rejects(
+        () =>
+          verifyMicrosoftAndMinecraftJava(config, {
+            code: 'auth_code_bad_nonce',
+            codeVerifier: 'verifier_chain',
+            redirectUri: config.microsoft.redirectUri,
+            expectedNonceHash,
+            requireVerifiedIdToken: true,
+          }),
+        /nonce/i,
+      );
+
+      // Unowned account with valid RS256 id_token resolves verified subject and returns minecraft.ok=false
+      idTokenNonce = expectedNonce;
       mcProfileOwned = false;
       const unownedOutcome = await authenticateMicrosoftAndCheckMinecraft(config, {
         code: 'auth_code_unowned',
         codeVerifier: 'verifier_chain',
         redirectUri: config.microsoft.redirectUri,
+        expectedNonceHash,
+        requireVerifiedIdToken: true,
       });
-      assert.equal(unownedOutcome.microsoftSubject, 'xbl:uhs_999');
+      assert.equal(unownedOutcome.microsoftSubject, 'ms_chain_sub_99');
       assert.equal(unownedOutcome.minecraft.ok, false);
     } finally {
       globalThis.fetch = originalFetch;
@@ -970,18 +982,18 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     try {
       const u = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
 
-      // Register regular player & admin
+      // Seed regular verified player
       const playerJar = new CookieJar();
-      const pReg = await apiFetch(u, playerJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'TargetPlayer',
-          email: 'target@mapleclient.net',
-          password: 'PlayerPass!23',
-        }),
+      const targetUser = await createVerifiedMicrosoftUser(opsDb, {
+        handle: 'TargetPlayer',
+        email: 'target@mapleclient.net',
+        role: 'player',
+        minecraftUuid: '11111111111111111111111111111119',
+        minecraftUsername: 'TargetPlayer',
+        microsoftSubject: 'ms-sub-target-19',
       });
-      assert.equal(pReg.status, 201);
-      const targetUserId = (pReg.json.account as {id: string}).id;
+      playerJar.capture(new Response(null, {headers: {'set-cookie': targetUser.cookieHeader!}}));
+      const targetUserId = targetUser.userId;
 
       // Player cannot access staff routes (403)
       const forbiddenStaff = await apiFetch(u, playerJar, '/api/v1/staff/overview');
@@ -1034,30 +1046,14 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       assert.equal(ticketDisplayCode, '#1');
       assert.equal(sentSupportEmails.includes(ticketDisplayCode), true);
 
-      // Admin account signs in via STAFF_EMAILS
+      // Seed verified admin by UUID role (STAFF_EMAILS no longer grants admin)
       const adminJar = new CookieJar();
-      const adminReg = await apiFetch(u, adminJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'MapleAdmin',
-          email: 'admin@mapleclient.net',
-          password: 'AdminPass!23',
-        }),
+      const adminUser = await createVerifiedMicrosoftUser(opsDb, {
+        handle: 'MapleAdmin',
+        email: 'admin@mapleclient.net',
+        role: 'admin',
       });
-      assert.equal(adminReg.status, 201);
-      assert.equal((adminReg.json.account as {role: string}).role, 'admin');
-
-      // Link verified Minecraft identity to TargetPlayer (canonical UUID entitlement owner)
-      const mcLinkTarget = await linkOrSignInWithMicrosoftAndMinecraft(opsDb, {
-        mode: 'link',
-        sessionUserId: targetUserId,
-        microsoftSubject: 'ms-sub-target-19',
-        minecraftUuid: '11111111111111111111111111111119',
-        username: 'TargetPlayer',
-        skinUrl: 'https://mc-heads.net/avatar/11111111111111111111111111111119/96',
-        skinVariant: 'classic',
-      });
-      assert.equal(mcLinkTarget.ok, true);
+      adminJar.capture(new Response(null, {headers: {'set-cookie': adminUser.cookieHeader!}}));
 
       // Staff records payment & verifies balance auto-credited, then refunds & verifies balance restored
       const payCreate = await apiFetch(u, adminJar, '/api/v1/staff/payments', {
@@ -1163,50 +1159,11 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         method: 'POST',
         body: JSON.stringify({email: 'someone@gmail.com'}),
       });
-      assert.equal(r.status, 503);
-      assert.match(String(r.json.error), /not configured/i);
+      assert.equal(r.status, 410);
+      assert.equal(r.json.code, 'MICROSOFT_AUTH_ONLY');
     } finally {
       await new Promise<void>((resolve) => unconfSrv.close(() => resolve()));
       await unconfDb.close();
-    }
-
-    const failingCfg = buildTestConfig();
-    const failDb = createDatabase(failingCfg);
-    await runMigrations(failDb);
-    const failApp = await createMapleApp({
-      config: failingCfg,
-      db: failDb,
-      skipFrontend: true,
-      mailerHooks: {
-        sendPasswordReset: async () => {
-          throw new Error('553 Sender address rejected');
-        },
-      },
-    });
-    const failSrv = await new Promise<ReturnType<typeof failApp.app.listen>>((resolve) => {
-      const s = failApp.app.listen(0, '127.0.0.1', () => resolve(s));
-    });
-    try {
-      const u = `http://127.0.0.1:${(failSrv.address() as AddressInfo).port}`;
-      const regJar = new CookieJar();
-      const reg = await apiFetch(u, regJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          email: 'gmailplayer@gmail.com',
-          password: 'PlayerPass!23',
-        }),
-      });
-      assert.equal(reg.status, 201);
-
-      const resetFail = await apiFetch(u, regJar, '/api/v1/auth/forgot-password', {
-        method: 'POST',
-        body: JSON.stringify({email: 'gmailplayer@gmail.com'}),
-      });
-      assert.equal(resetFail.status, 502);
-      assert.match(String(resetFail.json.error), /Unable to send the password reset email/i);
-    } finally {
-      await new Promise<void>((resolve) => failSrv.close(() => resolve()));
-      await failDb.close();
     }
   });
 
@@ -1346,15 +1303,12 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     try {
       const u = `http://127.0.0.1:${(joinSrv.address() as AddressInfo).port}`;
       const pJar = new CookieJar();
-      const reg = await apiFetch(u, pJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'DiscordAutoUser',
-          email: 'discordauto@mapleclient.net',
-          password: 'AutoJoinPass!1',
-        }),
+      const autoUser = await createVerifiedMicrosoftUser(joinDb, {
+        handle: 'DiscordAutoUser',
+        email: 'discordauto@mapleclient.net',
+        role: 'player',
       });
-      assert.equal(reg.status, 201);
+      pJar.capture(new Response(null, {headers: {'set-cookie': autoUser.cookieHeader!}}));
 
       // 1. Legacy link without guilds.join -> authorization_required
       const s1 = await apiFetch(u, pJar, '/api/v1/oauth/discord/start', {
@@ -1427,7 +1381,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       assert.equal(uuidCfg.microsoft.clientId, 'eacfd73b-93b5-4f1c-81ec-889620103c1f');
       assert.equal(uuidCfg.microsoft.clientSecret, '12345678-1234-1234-1234-1234567890ab');
       assert.equal(uuidCfg.microsoft.tenantId, 'consumers');
-      assert.equal(uuidCfg.microsoft.scope, 'XboxLive.signin');
+      assert.equal(uuidCfg.microsoft.scope, 'openid XboxLive.signin');
       assert.equal(uuidCfg.microsoft.redirectUri, 'https://mapleclient.net/api/auth/microsoft/callback');
       assert.equal(uuidCfg.microsoft.secretFormatLooksLikeId, true);
 
@@ -1436,15 +1390,15 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       process.env.MICROSOFT_SCOPE = '  "XboxLive.signin   offline_access"  ';
       valueCfg = loadServerConfig();
       assert.equal(valueCfg.microsoft.clientSecret, 'vAlId~EnTrA.Secret_Value_9988');
-      assert.equal(valueCfg.microsoft.scope, 'XboxLive.signin');
+      assert.equal(valueCfg.microsoft.scope, 'openid XboxLive.signin');
       assert.equal(valueCfg.microsoft.secretFormatLooksLikeId, false);
 
-      assert.equal(normalizeMicrosoftScope(''), 'XboxLive.signin');
-      assert.equal(normalizeMicrosoftScope('   '), 'XboxLive.signin');
-      assert.equal(normalizeMicrosoftScope('offline_access'), 'XboxLive.signin');
-      assert.equal(normalizeMicrosoftScope('XboxLive.signin offline_access'), 'XboxLive.signin');
-      assert.equal(normalizeMicrosoftScope('XboxLive.signin XboxLive.offline_access'), 'XboxLive.signin XboxLive.offline_access');
-      assert.equal(normalizeMicrosoftScope('xboxlive.offline_access'), 'XboxLive.signin XboxLive.offline_access');
+      assert.equal(normalizeMicrosoftScope(''), 'openid XboxLive.signin');
+      assert.equal(normalizeMicrosoftScope('   '), 'openid XboxLive.signin');
+      assert.equal(normalizeMicrosoftScope('offline_access'), 'openid XboxLive.signin');
+      assert.equal(normalizeMicrosoftScope('XboxLive.signin offline_access'), 'openid XboxLive.signin');
+      assert.equal(normalizeMicrosoftScope('XboxLive.signin XboxLive.offline_access'), 'openid XboxLive.signin XboxLive.offline_access');
+      assert.equal(normalizeMicrosoftScope('xboxlive.offline_access'), 'openid XboxLive.signin XboxLive.offline_access');
 
       const authUrl = new URL(
         buildMicrosoftAuthorizeUrl(
@@ -1461,7 +1415,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       );
       assert.equal(authUrl.origin, 'https://login.microsoftonline.com');
       assert.equal(authUrl.pathname, '/consumers/oauth2/v2.0/authorize');
-      assert.equal(authUrl.searchParams.get('scope'), 'XboxLive.signin');
+      assert.equal(authUrl.searchParams.get('scope'), 'openid XboxLive.signin');
       assert.equal(
         authUrl.searchParams.get('redirect_uri'),
         'https://mapleclient.net/api/auth/microsoft/callback',
@@ -1481,7 +1435,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
           },
         ),
       );
-      assert.equal(strippedAuthUrl.searchParams.get('scope'), 'XboxLive.signin');
+      assert.equal(strippedAuthUrl.searchParams.get('scope'), 'openid XboxLive.signin');
     } finally {
       process.env = prevEnv;
     }
@@ -1516,7 +1470,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
 
       globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
         const sentParams = new URLSearchParams(String(init?.body ?? ''));
-        assert.equal(sentParams.get('scope'), 'XboxLive.signin');
+        assert.equal(sentParams.get('scope'), 'openid XboxLive.signin');
         assert.equal(
           sentParams.get('redirect_uri'),
           'https://mapleclient.net/api/auth/microsoft/callback',
@@ -1816,18 +1770,18 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       });
       assert.equal(csrfMissingComplete.status, 403);
 
-      // Register player + verify email
+      // Seed verified Microsoft player
       const playerJar = new CookieJar();
-      const regRes = await apiFetch(u, playerJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'SlashPlayer',
-          email: 'slash@mapleclient.net',
-          password: 'SlashPassword!1',
-        }),
+      const slashUser = await createVerifiedMicrosoftUser(botDb, {
+        handle: 'SlashPlayer',
+        email: 'slash@mapleclient.net',
+        role: 'player',
+        minecraftUuid: '24242424242424242424242424242424',
+        minecraftUsername: 'SlashPlayer',
+        microsoftSubject: 'ms-sub-slash-24',
       });
-      assert.equal(regRes.status, 201);
-      const playerId = (regRes.json.account as {id: string}).id;
+      playerJar.capture(new Response(null, {headers: {'set-cookie': slashUser.cookieHeader!}}));
+      const playerId = slashUser.userId;
 
       // Inspect preview safely before confirming
       const inspectRes = await apiFetch(
@@ -1878,48 +1832,26 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       const secondToken = url2.searchParams.get('discord_link_session')!;
 
       const secondJar = new CookieJar();
-      await apiFetch(u, secondJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'OtherPlayer',
-          email: 'other@mapleclient.net',
-          password: 'OtherPassword!1',
-        }),
+      const otherUser = await createVerifiedMicrosoftUser(botDb, {
+        handle: 'OtherPlayer',
+        email: 'other@mapleclient.net',
+        role: 'player',
       });
+      secondJar.capture(new Response(null, {headers: {'set-cookie': otherUser.cookieHeader!}}));
       const takeoverAttempt = await apiFetch(u, secondJar, '/api/v1/discord/link-session/complete', {
         method: 'POST',
         body: JSON.stringify({token: secondToken}),
       });
       assert.equal(takeoverAttempt.status, 409);
 
-      // Verify player email & grant verified Shards credit via admin API so /profile, /rewards, /verify reflect real DB state
-      assert.ok(capturedVerifyToken);
-      const verEmailRes = await apiFetch(u, playerJar, '/api/v1/auth/verify-email', {
-        method: 'POST',
-        body: JSON.stringify({token: capturedVerifyToken}),
-      });
-      assert.equal(verEmailRes.status, 200);
-      const slashUserId = (verEmailRes.json.account as {id: string}).id;
-      const mcLinkSlash = await linkOrSignInWithMicrosoftAndMinecraft(botDb, {
-        mode: 'link',
-        sessionUserId: slashUserId,
-        microsoftSubject: 'ms-sub-slash-24',
-        minecraftUuid: '24242424242424242424242424242424',
-        username: 'SlashPlayer',
-        skinUrl: 'https://mc-heads.net/avatar/24242424242424242424242424242424/96',
-        skinVariant: 'classic',
-      });
-      assert.equal(mcLinkSlash.ok, true);
-
+      // Grant verified Shards credit via admin API so /profile, /rewards, /verify reflect real DB state
       const adminJar = new CookieJar();
-      await apiFetch(u, adminJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'BotAdmin',
-          email: 'admin@mapleclient.net',
-          password: 'AdminPassword!1',
-        }),
+      const botAdmin = await createVerifiedMicrosoftUser(botDb, {
+        handle: 'BotAdmin',
+        email: 'admin@mapleclient.net',
+        role: 'admin',
       });
+      adminJar.capture(new Response(null, {headers: {'set-cookie': botAdmin.cookieHeader!}}));
       const grantRes = await apiFetch(u, adminJar, '/api/v1/staff/payments', {
         method: 'POST',
         body: JSON.stringify({
@@ -2455,15 +2387,12 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
 
     try {
       const jar = new CookieJar();
-      const regRes = await apiFetch(u, jar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'RoleTester',
-          email: 'roletester@mapleclient.net',
-          password: 'RolePassword!1',
-        }),
+      const roleUser = await createUnlinkedMapleUser(roleDb, {
+        handle: 'RoleTester',
+        email: 'roletester@mapleclient.net',
+        role: 'player',
       });
-      assert.equal(regRes.status, 201);
+      jar.capture(new Response(null, {headers: {'set-cookie': roleUser.cookieHeader}}));
 
       // A. Already a server member -> skips PUT /members/:id and assigns Discord Linked only
       isGuildMember = true;
@@ -2545,11 +2474,12 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       assert.equal(reverified.status, 200);
       assert.equal(assignedRoles.has(MINECRAFT_ROLE_ID), true);
 
+      // Under Microsoft-only cutover, unlinking the sole verified Microsoft/Minecraft identity is blocked (400)
       const unlinkMc = await apiFetch(u, jar, '/api/v1/account/links/minecraft', {
         method: 'DELETE',
       });
-      assert.equal(unlinkMc.status, 200);
-      assert.equal(assignedRoles.has(MINECRAFT_ROLE_ID), false);
+      assert.equal(unlinkMc.status, 400);
+      assert.equal(assignedRoles.has(MINECRAFT_ROLE_ID), true);
       assert.equal(assignedRoles.has(DISCORD_ROLE_ID), true);
     } finally {
       globalThis.fetch = realFetch;
@@ -2564,18 +2494,17 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     const adminEmail = 'admin@mapleclient.net';
     const adminPass = 'AdminPass!123';
 
-    // Register & login as configured root staff email -> auto-granted admin with 0 Maple Leaf's
-    const adminReg = await apiFetch(baseUrl, adminJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'ClearAdmin',
-        email: adminEmail,
-        password: adminPass,
-      }),
+    // Seed authorized admin by verified UUID role with 0 Maple Shards
+    const clearAdmin = await createVerifiedMicrosoftUser(db, {
+      handle: 'ClearAdmin',
+      email: adminEmail,
+      role: 'admin',
     });
-    assert.equal(adminReg.status, 201);
-    assert.equal((adminReg.json.account as {role: string}).role, 'admin');
-    assert.equal((adminReg.json.account as {shardsBalance: number}).shardsBalance, 0);
+    adminJar.capture(new Response(null, {headers: {'set-cookie': clearAdmin.cookieHeader!}}));
+    const adminMe = await apiFetch(baseUrl, adminJar, '/api/v1/auth/me');
+    assert.equal(adminMe.status, 200);
+    assert.equal((adminMe.json.account as {role: string}).role, 'admin');
+    assert.equal((adminMe.json.account as {shardsBalance: number}).shardsBalance, 0);
 
     // Public staff passcode claim endpoint is disabled and returns 404
     const adminClaim = await apiFetch(baseUrl, adminJar, '/api/v1/staff/claim', {
@@ -2590,35 +2519,29 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     assert.equal((adminStatus.json as {isStaff: boolean}).isStaff, true);
 
     await apiFetch(baseUrl, adminJar, '/api/v1/auth/logout', {method: 'POST'});
-    const adminRelogin = await apiFetch(baseUrl, adminJar, '/api/v1/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({email: adminEmail, password: adminPass}),
+    const freshAdminSess = await createSession(db, clearAdmin.userId, {
+      userAgent: 'test',
+      ipAddress: '127.0.0.1',
     });
+    adminJar.capture(
+      new Response(null, {headers: {'set-cookie': `${SESSION_COOKIE_NAME}=${freshAdminSess.token}`}}),
+    );
+    const adminRelogin = await apiFetch(baseUrl, adminJar, '/api/v1/auth/me');
     assert.equal(adminRelogin.status, 200);
     assert.equal((adminRelogin.json.account as {shardsBalance: number}).shardsBalance, 0);
 
-    // Create ordinary player with 3,500 Maple Shards
+    // Create ordinary player with verified Minecraft UUID
     const playerJar = new CookieJar();
-    const playerReg = await apiFetch(baseUrl, playerJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'TargetWalletUser',
-        email: 'targetwallet@mapleclient.net',
-        password: 'TargetPassword!1',
-      }),
-    });
-    assert.equal(playerReg.status, 201);
-    const targetUserId = (playerReg.json.account as {id: string}).id;
-    const mcLinkWallet = await linkOrSignInWithMicrosoftAndMinecraft(db, {
-      mode: 'link',
-      sessionUserId: targetUserId,
-      microsoftSubject: 'ms-sub-wallet-26',
+    const walletUser = await createVerifiedMicrosoftUser(db, {
+      handle: 'TargetWalletUser',
+      email: 'targetwallet@mapleclient.net',
+      role: 'player',
       minecraftUuid: '26262626262626262626262626262626',
-      username: 'TargetWalletUser',
-      skinUrl: 'https://mc-heads.net/avatar/26262626262626262626262626262626/96',
-      skinVariant: 'classic',
+      minecraftUsername: 'TargetWalletUser',
+      microsoftSubject: 'ms-sub-wallet-26',
     });
-    assert.equal(mcLinkWallet.ok, true);
+    playerJar.capture(new Response(null, {headers: {'set-cookie': walletUser.cookieHeader!}}));
+    const targetUserId = walletUser.userId;
 
     const grantRes = await apiFetch(baseUrl, adminJar, '/api/v1/staff/payments', {
       method: 'POST',
@@ -2798,18 +2721,15 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       });
       assert.equal(guestA11yPut.status, 401);
 
-      // 3. Register ordinary player account
+      // 3. Seed ordinary verified player account
       const playerJar = new CookieJar();
-      const playerReg = await apiFetch(baseUrl, playerJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'RegularPlayer',
-          email: 'regular@example.com',
-          password: 'PlayerPass!1',
-        }),
+      const regPlayer = await createVerifiedMicrosoftUser(db, {
+        handle: 'RegularPlayer',
+        email: 'regular@example.com',
+        role: 'player',
       });
-      assert.equal(playerReg.status, 201);
-      const playerAccount = playerReg.json.account as {id: string; handle: string; role: string};
+      playerJar.capture(new Response(null, {headers: {'set-cookie': regPlayer.cookieHeader!}}));
+      const playerAccount = {id: regPlayer.userId, handle: 'RegularPlayer', role: 'player'};
       assert.equal(playerAccount.role, 'player');
 
       // Player CAN create a support ticket when logged in
@@ -2850,18 +2770,14 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       });
       assert.equal(playerA11yPut.status, 403);
 
-      // 4. Register admin account & test simplified accessibility endpoints
+      // 4. Seed admin account & test simplified accessibility endpoints
       const staffJar = new CookieJar();
-      const staffReg = await apiFetch(baseUrl, staffJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'StaffTester',
-          email: 'admin@mapleclient.net',
-          password: 'StaffPass!1',
-        }),
+      const staffUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'StaffTester',
+        email: 'admin@mapleclient.net',
+        role: 'admin',
       });
-      assert.equal(staffReg.status, 201);
-      assert.equal((staffReg.json.account as {role: string}).role, 'admin');
+      staffJar.capture(new Response(null, {headers: {'set-cookie': staffUser.cookieHeader!}}));
 
       const initialGet = await apiFetch(baseUrl, staffJar, '/api/v1/staff/accessibility');
       assert.equal(initialGet.status, 200);
@@ -2940,31 +2856,26 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
     const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
 
     try {
-      // 1. Register root owner & ordinary player
+      // 1. Seed root admin by verified UUID role & ordinary player
       const rootJar = new CookieJar();
-      const rootReg = await apiFetch(url, rootJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'RootOwner',
-          email: 'rootowner@mapleclient.net',
-          password: 'RootPassword!1',
-        }),
+      const rootUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'RootOwner',
+        email: 'rootowner@mapleclient.net',
+        role: 'admin',
       });
-      assert.equal(rootReg.status, 201);
-      assert.equal((rootReg.json.account as {role: string}).role, 'admin');
+      rootJar.capture(new Response(null, {headers: {'set-cookie': rootUser.cookieHeader!}}));
 
       const playerJar = new CookieJar();
-      const playerReg = await apiFetch(url, playerJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'NormalPlayer',
-          email: 'normalplayer@mapleclient.net',
-          password: 'PlayerPassword!1',
-        }),
+      const normalUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'NormalPlayer',
+        email: 'normalplayer@mapleclient.net',
+        role: 'player',
+        minecraftUuid: '29292929292929292929292929292929',
+        minecraftUsername: 'NormalPlayer',
+        microsoftSubject: 'ms-sub-normal-29',
       });
-      assert.equal(playerReg.status, 201);
-      assert.equal((playerReg.json.account as {role: string}).role, 'player');
-      const playerUserId = (playerReg.json.account as {id: string}).id;
+      playerJar.capture(new Response(null, {headers: {'set-cookie': normalUser.cookieHeader!}}));
+      const playerUserId = normalUser.userId;
 
       // 2. Guest & normal player see 404 on /staff/status and /staff/claim, and 401/403 on /panel-access
       const guestStatus = await fetch(`${url}/api/v1/staff/status`);
@@ -2984,56 +2895,27 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       const playerPanelAccess = await apiFetch(url, playerJar, '/api/v1/staff/panel-access');
       assert.equal(playerPanelAccess.status, 403);
 
-      // 3. Grant Panel access by email to an already-registered player (promotes immediately)
+      // 3. Legacy email-based panel-access grants/revokes are retired (410) and grant no privileges
+      const rootPanelList = await apiFetch(url, rootJar, '/api/v1/staff/panel-access');
+      assert.equal(rootPanelList.status, 200);
+      assert.equal(rootPanelList.json.deprecated, true);
+      assert.deepEqual(rootPanelList.json.rootEmails, []);
+
       const grantExisting = await apiFetch(url, rootJar, '/api/v1/staff/panel-access', {
         method: 'POST',
         body: JSON.stringify({email: 'NormalPlayer@mapleclient.net', role: 'staff'}),
       });
-      assert.equal(grantExisting.status, 201);
+      assert.equal(grantExisting.status, 410);
 
-      const promotedMe = await apiFetch(url, playerJar, '/api/v1/auth/me');
-      assert.equal(promotedMe.status, 200);
-      assert.equal((promotedMe.json.account as {role: string}).role, 'staff');
-
-      // Promoted staff can list panel access, but cannot grant/revoke admin role
-      const staffList = await apiFetch(url, playerJar, '/api/v1/staff/panel-access');
-      assert.equal(staffList.status, 200);
-      const staffGrantAdmin = await apiFetch(url, playerJar, '/api/v1/staff/panel-access', {
-        method: 'POST',
-        body: JSON.stringify({email: 'someoneelse@mapleclient.net', role: 'admin'}),
-      });
-      assert.equal(staffGrantAdmin.status, 403);
-
-      // 4. Grant Panel access by email before user registers -> auto-promoted on signup
-      const grantFuture = await apiFetch(url, rootJar, '/api/v1/staff/panel-access', {
-        method: 'POST',
-        body: JSON.stringify({email: 'futuremod@mapleclient.net', role: 'moderator'}),
-      });
-      assert.equal(grantFuture.status, 201);
-
-      const futureModJar = new CookieJar();
-      const futureReg = await apiFetch(url, futureModJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'FutureMod',
-          email: 'futuremod@mapleclient.net',
-          password: 'FuturePassword!1',
-        }),
-      });
-      assert.equal(futureReg.status, 201);
-      assert.equal((futureReg.json.account as {role: string}).role, 'moderator');
-
-      // 5. Revoke Panel access -> demotes existing user back to player
       const revokeRes = await apiFetch(url, rootJar, '/api/v1/staff/panel-access', {
         method: 'DELETE',
         body: JSON.stringify({email: 'normalplayer@mapleclient.net'}),
       });
-      assert.equal(revokeRes.status, 200);
+      assert.equal(revokeRes.status, 410);
 
-      const demotedMe = await apiFetch(url, playerJar, '/api/v1/auth/me');
-      assert.equal((demotedMe.json.account as {role: string}).role, 'player');
-      const demotedAccess = await apiFetch(url, playerJar, '/api/v1/staff/panel-access');
-      assert.equal(demotedAccess.status, 403);
+      const stillPlayerMe = await apiFetch(url, playerJar, '/api/v1/auth/me');
+      assert.equal(stillPlayerMe.status, 200);
+      assert.equal((stillPlayerMe.json.account as {role: string}).role, 'player');
 
       // 6. Legacy local Maple+ activation endpoint is disabled (410) in favor of verified Tebex checkout
       const guestSub = await fetch(`${url}/api/v1/maple-plus/subscribe`, {
@@ -3061,16 +2943,7 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         completedPaymentsCount: number;
       };
 
-      const mcLink29 = await linkOrSignInWithMicrosoftAndMinecraft(db, {
-        mode: 'link',
-        sessionUserId: playerUserId,
-        microsoftSubject: 'ms-sub-normal-29',
-        minecraftUuid: '29292929292929292929292929292929',
-        username: 'NormalPlayer',
-        skinUrl: 'https://mc-heads.net/avatar/29292929292929292929292929292929/96',
-        skinVariant: 'classic',
-      });
-      assert.equal(mcLink29.ok, true);
+      // NormalPlayer already has verified Minecraft UUID from setup above
 
       const staffGrantPlus = await apiFetch(
         url,
@@ -3265,37 +3138,28 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       const otherJar = new CookieJar();
       const adminJar = new CookieJar();
 
-      // Register buyer, second user, and root admin
-      const buyerReg = await apiFetch(url, buyerJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'TebexBuyer',
-          email: 'buyer@mapleclient.net',
-          password: 'Password!123',
-        }),
+      // Seed unlinked buyer (to test 403 before MC verification), second user, and root admin
+      const buyerUser = await createUnlinkedMapleUser(db, {
+        handle: 'TebexBuyer',
+        email: 'buyer@mapleclient.net',
+        role: 'player',
       });
-      assert.equal(buyerReg.status, 201);
-      const buyerId = (buyerReg.json.account as {id: string}).id;
+      buyerJar.capture(new Response(null, {headers: {'set-cookie': buyerUser.cookieHeader}}));
+      const buyerId = buyerUser.userId;
 
-      const otherReg = await apiFetch(url, otherJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'OtherPlayer',
-          email: 'other@mapleclient.net',
-          password: 'Password!123',
-        }),
+      const otherUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'OtherPlayer',
+        email: 'other@mapleclient.net',
+        role: 'player',
       });
-      assert.equal(otherReg.status, 201);
+      otherJar.capture(new Response(null, {headers: {'set-cookie': otherUser.cookieHeader!}}));
 
-      const adminReg = await apiFetch(url, adminJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'FinanceAdmin',
-          email: 'admin@mapleclient.net',
-          password: 'Password!123',
-        }),
+      const adminUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'FinanceAdmin',
+        email: 'admin@mapleclient.net',
+        role: 'admin',
       });
-      assert.equal(adminReg.status, 201);
+      adminJar.capture(new Response(null, {headers: {'set-cookie': adminUser.cookieHeader!}}));
 
       // 1. Catalog capabilities reflect mapped vs unmapped products accurately
       const catRes = await apiFetch(url, buyerJar, '/api/v1/store/catalog');
@@ -3714,28 +3578,17 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
         assert.equal(unauthRes.status, 401);
       }
 
-      // 2. Register and authenticate buyer
+      // 2. Seed authenticated buyer with verified Minecraft UUID
       const buyerJar = new CookieJar();
-      const regRes = await apiFetch(url, buyerJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'ShardsBuyer4',
-          email: 'shards4@mapleclient.net',
-          password: 'Password!123',
-        }),
-      });
-      assert.equal(regRes.status, 201);
-      const buyer4Id = (regRes.json.account as {id: string}).id;
-      const buyer4McLink = await linkOrSignInWithMicrosoftAndMinecraft(db, {
-        mode: 'link',
-        sessionUserId: buyer4Id,
-        microsoftSubject: 'ms-sub-buyer-31',
+      const buyer4 = await createVerifiedMicrosoftUser(db, {
+        handle: 'ShardsBuyer4',
+        email: 'shards4@mapleclient.net',
+        role: 'player',
         minecraftUuid: '31313131313131313131313131313131',
-        username: 'ShardsBuyer4',
-        skinUrl: 'https://mc-heads.net/avatar/31313131313131313131313131313131/96',
-        skinVariant: 'classic',
+        minecraftUsername: 'ShardsBuyer4',
+        microsoftSubject: 'ms-sub-buyer-31',
       });
-      assert.equal(buyer4McLink.ok, true);
+      buyerJar.capture(new Response(null, {headers: {'set-cookie': buyer4.cookieHeader!}}));
 
       // 3. Each bundle creates a real Tebex checkout URL with the exact mapped package ID and grants 0 shards pre-webhook
       let expectedTotalShards = 0;
@@ -3846,17 +3699,14 @@ test('Maple Account Auth, Verification, Reset, Discord & Microsoft/Minecraft OAu
       const u = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
       const emailJar = new CookieJar();
 
-      // 1. Register an email Maple Account and link Minecraft via Microsoft
-      const regRes = await apiFetch(u, emailJar, '/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          handle: 'ExistingMapleOwner',
-          email: 'owner-linked@mapleclient.net',
-          password: 'LinkedPassword!123',
-        }),
+      // 1. Seed an unlinked Maple Account and link Minecraft via Microsoft OAuth
+      const ownerUser = await createUnlinkedMapleUser(db, {
+        handle: 'ExistingMapleOwner',
+        email: 'owner-linked@mapleclient.net',
+        role: 'player',
       });
-      assert.equal(regRes.status, 201);
-      const originalUserId = (regRes.json.account as {id: string}).id;
+      emailJar.capture(new Response(null, {headers: {'set-cookie': ownerUser.cookieHeader}}));
+      const originalUserId = ownerUser.userId;
 
       const linkStart = await apiFetch(u, emailJar, '/api/v1/oauth/microsoft/start', {
         method: 'POST',

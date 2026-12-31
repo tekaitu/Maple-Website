@@ -24,6 +24,7 @@ import {
   type MapleDatabase,
   type PgPoolLike,
 } from '../server/db/client.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 import {runMigrations} from '../server/db/migrations.ts';
 import {
   getAccountViewByUserId,
@@ -243,47 +244,40 @@ function webPost(url: string, body: unknown, cookie?: string) {
 // Staff access
 // ---------------------------------------------------------------------------
 
-test('A. In production a staff email gives no role until the address is verified', async () => {
-  const tokens: string[] = [];
+test('A. In production a staff email never grants a role and legacy password routes return 410', async () => {
   await withServer(
     buildConfig({isProduction: true}),
-    {
-      mailerHooks: {
-        sendVerification: async (_c, params) => {
-          tokens.push(params.token);
-          return {sent: true, provider: 'smtp'} as never;
-        },
-      },
-    },
+    {},
     async (url, db) => {
-      const reg = await webPost(`${url}/api/v1/auth/register`, {
+      for (const [ep, payload] of [
+        ['/api/v1/auth/register', {handle: 'NotTheOwner', email: 'owner@mapleclient.net', password: PASSWORD}],
+        ['/api/v1/auth/login', {email: 'owner@mapleclient.net', password: PASSWORD}],
+        ['/api/v1/auth/verify-email', {token: 'unused-legacy-token'}],
+      ] as const) {
+        const res = await webPost(`${url}${ep}`, payload);
+        assert.equal(res.status, 410, `${ep} must return 410 MICROSOFT_AUTH_ONLY`);
+        assert.equal(((await res.json()) as {code?: string}).code, 'MICROSOFT_AUTH_ONLY');
+      }
+
+      // Even with a verified email matching STAFF_EMAILS, player MUST NOT receive admin role.
+      const user = await createVerifiedMicrosoftUser(db, {
         handle: 'NotTheOwner',
         email: 'owner@mapleclient.net',
-        password: PASSWORD,
+        emailVerified: true,
+        role: 'player',
       });
-      assert.equal(reg.status, 201);
-      assert.equal(((await reg.json()) as {account: {role: string}}).account.role, 'player');
+      const meRes = await fetch(`${url}/api/v1/auth/me`, {headers: {Cookie: user.cookieHeader!}});
+      assert.equal(meRes.status, 200);
+      assert.equal(((await meRes.json()) as {account: {role: string}}).account.role, 'player');
 
-      const login = await webPost(`${url}/api/v1/auth/login`, {
-        email: 'owner@mapleclient.net',
-        password: PASSWORD,
-      });
-      assert.equal(login.status, 200);
-      assert.equal(((await login.json()) as {account: {role: string}}).account.role, 'player');
-      const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
-      const players = await fetch(`${url}/api/v1/staff/players`, {headers: {Cookie: cookie}});
+      const players = await fetch(`${url}/api/v1/staff/players`, {headers: {Cookie: user.cookieHeader!}});
       assert.equal(players.status, 403);
-
-      // The real owner of the mailbox confirms the address and gets the role.
-      const verify = await webPost(`${url}/api/v1/auth/verify-email`, {token: tokens[0]});
-      assert.equal(verify.status, 200);
-      assert.equal(((await verify.json()) as {account: {role: string}}).account.role, 'admin');
-      assert.equal(await countRows(db, `SELECT COUNT(*) AS cnt FROM maple_users WHERE role = 'admin'`), 1);
+      assert.equal(await countRows(db, `SELECT COUNT(*) AS cnt FROM maple_users WHERE role = 'admin'`), 0);
     },
   );
 });
 
-test('A2. In production panel access waits for a verified address, and existing staff keep their role', async () => {
+test('A2. Email-based panel access grants are permanently disabled (410) and existing staff keep their role', async () => {
   const db = await openSqlite();
   try {
     const config = buildConfig({isProduction: true});
@@ -298,29 +292,21 @@ test('A2. In production panel access waits for a verified address, and existing 
         email: target.email,
         role: 'staff',
       });
-      assert.equal(res.ok, true);
+      assert.equal(res.ok, false);
+      if (!res.ok) assert.equal(res.status, 410);
     }
     assert.equal(await roleOf(db, unverified.userId), 'player');
-    assert.equal(await roleOf(db, verified.userId), 'staff');
+    assert.equal(await roleOf(db, verified.userId), 'player');
 
-    // An account that already has a role is not demoted by signing in.
-    const reg = await registerWithEmail(db, {email: 'oldstaff@example.com', password: PASSWORD});
-    assert.ok(reg.ok);
-    await db.execute(`UPDATE maple_users SET role = 'admin' WHERE id = $1`, [reg.account.id]);
-    const login = await loginWithEmail(db, {
-      email: 'oldstaff@example.com',
-      password: PASSWORD,
-      staffEmails: ['oldstaff@example.com'],
-      requireVerifiedStaffEmail: true,
-    });
-    assert.ok(login.ok);
-    assert.equal(login.account.role, 'admin');
+    // Existing admin keeps their role in DB without email lookup.
+    const existingAdmin = await addPlayer(db, {role: 'admin'});
+    assert.equal(await roleOf(db, existingAdmin.userId), 'admin');
   } finally {
     await db.close();
   }
 });
 
-test('B. Panel access: nobody grants above their own role, to themselves, or over a higher role', async () => {
+test('B. Email-based panel access mutations fail closed for all roles (410 Gone)', async () => {
   const db = await openSqlite();
   try {
     const config = buildConfig();
@@ -357,17 +343,11 @@ test('B. Panel access: nobody grants above their own role, to themselves, or ove
     assert.equal(revoked.ok, false);
     assert.equal(await roleOf(db, staff.userId), 'staff');
 
-    // Allowed: staff may still bring in a moderator, and it is recorded.
-    assert.equal((await grant(staff, 'staff', player.email, 'moderator')).ok, true);
-    assert.equal(await roleOf(db, player.userId), 'moderator');
-    assert.equal(
-      await countRows(
-        db,
-        `SELECT COUNT(*) AS cnt FROM admin_audit_logs WHERE action_type = 'panel_access_granted' AND actor_user_id = $1`,
-        [staff.userId],
-      ),
-      1,
-    );
+    // Even staff/admin cannot grant roles by email anymore; must use verified Minecraft UUIDs.
+    const staffGrant = await grant(staff, 'staff', player.email, 'moderator');
+    assert.equal(staffGrant.ok, false);
+    if (!staffGrant.ok) assert.equal(staffGrant.status, 410);
+    assert.equal(await roleOf(db, player.userId), 'player');
   } finally {
     await db.close();
   }
@@ -704,12 +684,12 @@ test('M. The read-only game token cannot sign out every launcher', async () => {
 
 test('N and U. Players cannot attach files to help articles, and answers carry basic security headers', async () => {
   await withServer(buildConfig(), {}, async (url, db) => {
-    const reg = await webPost(`${url}/api/v1/auth/register`, {
+    const uploader = await createVerifiedMicrosoftUser(db, {
       handle: 'Uploader',
       email: 'uploader@example.com',
-      password: PASSWORD,
+      role: 'player',
     });
-    const cookie = reg.headers.get('set-cookie')!.split(';')[0]!;
+    const cookie = uploader.cookieHeader!;
     const article = await db.queryOne<{id: string}>(`SELECT id FROM support_kb_articles LIMIT 1`);
     assert.ok(article);
     const upload = await webPost(

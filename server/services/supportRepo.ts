@@ -26,6 +26,7 @@ import {
   type PunishmentAppealSnapshot,
 } from '../../shared/punishmentAppeals.ts';
 import {
+  checkSupportBlacklist,
   listOpenAppealsByPunishmentIds,
   listPunishmentsForAccount,
   toPunishmentAppealSnapshot,
@@ -1209,21 +1210,36 @@ export async function appendTicketActivity(
   );
 }
 
+export const GUEST_TICKET_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
+const MAX_GUEST_TICKET_TOKEN_TTL_SECONDS = 365 * 24 * 60 * 60;
+
 /**
- * Creates a deterministic HMAC-SHA256 access token scoped to a single guest ticket ID
- * and normalized sender email. Allows email-based support lookup/reply without requiring
- * a Maple Account or exposing other users' tickets.
+ * Creates a cryptographically random, expiring HMAC-SHA256 access token scoped
+ * to a single guest ticket ID and normalized sender email.
+ * Format: v2.<expEpochSeconds>.<nonceHex>.<hmacBase64Url>
  */
 export function createGuestTicketAccessToken(
   sessionSecret: string,
   ticketId: string,
   senderEmail: string,
+  options?: {ttlSeconds?: number; nowEpochSeconds?: number},
 ): string {
   const emailLower = senderEmail.trim().toLowerCase();
-  return crypto
+  const nowEpoch = options?.nowEpochSeconds ?? Math.floor(Date.now() / 1000);
+  const ttl = Math.max(
+    1,
+    Math.min(
+      MAX_GUEST_TICKET_TOKEN_TTL_SECONDS,
+      Math.floor(options?.ttlSeconds ?? GUEST_TICKET_TOKEN_TTL_SECONDS),
+    ),
+  );
+  const expEpoch = nowEpoch + ttl;
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const mac = crypto
     .createHmac('sha256', sessionSecret)
-    .update(`maple-guest-support:${ticketId}:${emailLower}`, 'utf8')
+    .update(`maple-guest-support:v2:${ticketId}:${emailLower}:${expEpoch}:${nonce}`, 'utf8')
     .digest('base64url');
+  return `v2.${expEpoch}.${nonce}.${mac}`;
 }
 
 export function verifyGuestTicketAccessToken(
@@ -1231,13 +1247,35 @@ export function verifyGuestTicketAccessToken(
   ticketId: string,
   senderEmail: string,
   candidateToken: string | null | undefined,
+  options?: {nowEpochSeconds?: number},
 ): boolean {
   if (!candidateToken || typeof candidateToken !== 'string') return false;
   const trimmed = candidateToken.trim();
   if (!trimmed || trimmed.length > 256) return false;
-  const expected = createGuestTicketAccessToken(sessionSecret, ticketId, senderEmail);
-  const a = Buffer.from(expected, 'utf8');
-  const b = Buffer.from(trimmed, 'utf8');
+  const parts = trimmed.split('.');
+  if (parts.length !== 4 || parts[0] !== 'v2') return false;
+  const expStr = parts[1] ?? '';
+  const nonce = parts[2] ?? '';
+  const providedSig = parts[3] ?? '';
+  if (!/^\d{1,12}$/.test(expStr) || !/^[0-9a-f]{32}$/.test(nonce) || !providedSig) {
+    return false;
+  }
+  const expEpoch = Number(expStr);
+  const nowEpoch = options?.nowEpochSeconds ?? Math.floor(Date.now() / 1000);
+  if (
+    !Number.isSafeInteger(expEpoch) ||
+    expEpoch <= nowEpoch ||
+    expEpoch > nowEpoch + MAX_GUEST_TICKET_TOKEN_TTL_SECONDS
+  ) {
+    return false;
+  }
+  const emailLower = senderEmail.trim().toLowerCase();
+  const expectedSig = crypto
+    .createHmac('sha256', sessionSecret)
+    .update(`maple-guest-support:v2:${ticketId}:${emailLower}:${expEpoch}:${nonce}`, 'utf8')
+    .digest('base64url');
+  const a = Buffer.from(expectedSig, 'utf8');
+  const b = Buffer.from(providedSig, 'utf8');
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
 }
@@ -1261,7 +1299,7 @@ export async function createFullSupportTicket(
   },
   mailerHooks?: SupportMailerDispatchHooks,
 ): Promise<
-  | {ok: true; ticket: Awaited<ReturnType<typeof getTicketDetailForViewer>>}
+  | {ok: true; ticket: Awaited<ReturnType<typeof getTicketDetailForViewer>>; guestAccessToken?: string | null}
   | {
       ok: false;
       status: number;
@@ -1693,6 +1731,9 @@ export async function createFullSupportTicket(
   }
 
   // Send New Ticket Confirmation email (non-blocking if SMTP unconfigured)
+  const guestAccessToken = !account
+    ? createGuestTicketAccessToken(config.sessionSecret, ticketId, input.senderEmail)
+    : null;
   const assignedTeamName = await resolveSupportTeamLabel(db, assignedTeamId);
   const mailRes = await sendSupportTemplateEmail(db, config, {
     templateKey: 'ticket_created',
@@ -1712,7 +1753,7 @@ export async function createFullSupportTicket(
       ticket_url: account
         ? `${config.appUrl}/support/requests/${toTicketUrlSlug(ticketCode)}`
         : `${config.appUrl}/support/guest/requests/${toTicketUrlSlug(ticketCode)}?token=${encodeURIComponent(
-            createGuestTicketAccessToken(config.sessionSecret, ticketId, input.senderEmail),
+            guestAccessToken!,
           )}`,
     },
     dedupeKey: `created_${ticketId}`,
@@ -1729,7 +1770,7 @@ export async function createFullSupportTicket(
         viewerType: 'guest',
         senderEmail: input.senderEmail,
       });
-  return {ok: true, ticket: detail};
+  return {ok: true, ticket: detail, guestAccessToken};
 }
 
 export function canStaffAccessTicket(
@@ -2367,6 +2408,19 @@ export async function postGuestReply(
     !verifyGuestTicketAccessToken(config.sessionSecret, row.id, row.sender_email, input.guestToken)
   ) {
     return {ok: false, status: 404, error: 'Support ticket not found.'};
+  }
+
+  const blacklisted = await checkSupportBlacklist(db, {
+    email: row.sender_email,
+  });
+  if (blacklisted) {
+    return {
+      ok: false,
+      status: 403,
+      error: blacklisted.expiresAtIso
+        ? `You are temporarily blacklisted from submitting support replies until ${blacklisted.expiresAtIso}.`
+        : 'You are temporarily blacklisted from submitting support replies.',
+    };
   }
 
   const currentStatus = normalizeWorkflowStatus(row.workflow_status ?? row.status);

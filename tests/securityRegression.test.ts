@@ -207,7 +207,8 @@ test('Security regression: Host header poisoning does not alter password-reset e
         password: 'StrongPassword!123',
       }),
     });
-    assert.equal(reg.status, 201);
+    assert.equal(reg.status, 410);
+    assert.equal(((await reg.json()) as {code?: string}).code, 'MICROSOFT_AUTH_ONLY');
 
     const httpMod = await import('node:http');
     const port = (srv.address() as AddressInfo).port;
@@ -248,9 +249,9 @@ test('Security regression: Host header poisoning does not alter password-reset e
         'X-Forwarded-Host': 'evil.attacker.example',
       },
     );
-    assert.equal(forgot.status, 200);
-    assert.equal(capturedResetBaseUrls.length, 1);
-    assert.equal(capturedResetBaseUrls[0], 'https://mapleclient.net');
+    assert.equal(forgot.status, 410);
+    assert.equal((JSON.parse(forgot.text) as {code?: string}).code, 'MICROSOFT_AUTH_ONLY');
+    assert.equal(capturedResetBaseUrls.length, 0);
 
     const oauthStart = await rawPost(
       '/api/v1/oauth/microsoft/start',

@@ -13,6 +13,7 @@ import {resolveOfficialMapleIcon} from '../shared/mapleIcons.ts';
 import {UNINSTALL_FEEDBACK_REASONS} from '../shared/uninstallFeedback.ts';
 import {resolveLinkPreviewForPath} from '../src/config/linkPreview.ts';
 import {buildPath, parseLocation} from '../src/lib/router.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 
 function buildTestConfig(): ServerConfig {
   return {
@@ -289,36 +290,22 @@ test('Maple Unified Identity, Role Presentation, UUID Auth & Uninstall Feedback'
       const unauthedIdentity = await fetch(`${url}/api/v1/client/identity?minecraftUuid=${uuidOnlyPlayerUuid}`);
       assert.equal(unauthedIdentity.status, 401);
 
-      // Register regular player account and admin account on website for RBAC verification
+      // Seed regular player account and admin account (verified UUID primary role) for RBAC verification
       const adminJar = new CookieJar();
-      assert.equal(
-        (
-          await apiFetch(url, adminJar, '/api/v1/auth/register', {
-            method: 'POST',
-            body: JSON.stringify({
-              handle: 'RootAdmin',
-              email: 'rootadmin@mapleclient.net',
-              password: 'AdminPassword!123',
-            }),
-          })
-        ).status,
-        201,
-      );
+      const adminUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'RootAdmin',
+        email: 'rootadmin@mapleclient.net',
+        role: 'admin',
+      });
+      adminJar.capture(new Response(null, {headers: {'set-cookie': adminUser.cookieHeader!}}));
 
       const playerJar = new CookieJar();
-      assert.equal(
-        (
-          await apiFetch(url, playerJar, '/api/v1/auth/register', {
-            method: 'POST',
-            body: JSON.stringify({
-              handle: 'OrdinaryUser',
-              email: 'ordinary@example.com',
-              password: 'PlayerPassword!123',
-            }),
-          })
-        ).status,
-        201,
-      );
+      const playerUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'OrdinaryUser',
+        email: 'ordinary@example.com',
+        role: 'player',
+      });
+      playerJar.capture(new Response(null, {headers: {'set-cookie': playerUser.cookieHeader!}}));
 
       // Staff endpoints enforce 401/403 RBAC server-side
       assert.equal((await fetch(`${url}/api/v1/staff/feedback/uninstall`)).status, 401);
@@ -488,21 +475,14 @@ test('Maple Unified Identity, Role Presentation, UUID Auth & Uninstall Feedback'
       assert.deepEqual(skipJson.reasons, []);
       assert.equal(skipJson.primaryReason, 'skipped');
 
-      // 5. Register Admin & verify analytics payload contains counts and zero PII
+      // 5. Seed Admin & verify analytics payload contains counts and zero PII
       const adminJar = new CookieJar();
-      assert.equal(
-        (
-          await apiFetch(url, adminJar, '/api/v1/auth/register', {
-            method: 'POST',
-            body: JSON.stringify({
-              handle: 'RootAdmin',
-              email: 'rootadmin@mapleclient.net',
-              password: 'AdminPassword!123',
-            }),
-          })
-        ).status,
-        201,
-      );
+      const adminUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'RootAdmin',
+        email: 'rootadmin@mapleclient.net',
+        role: 'admin',
+      });
+      adminJar.capture(new Response(null, {headers: {'set-cookie': adminUser.cookieHeader!}}));
 
       const analytics = await apiFetch(url, adminJar, '/api/v1/staff/feedback/uninstall');
       assert.equal(analytics.status, 200);

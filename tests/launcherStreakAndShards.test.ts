@@ -20,6 +20,7 @@ import {
   evaluateShardsClaimState,
   formatCooldownRemaining,
 } from '../shared/streakRules.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 
 function buildTestConfig(): ServerConfig {
   return {
@@ -276,31 +277,19 @@ test('24h rolling Shards claim cooldown and launcher-only streak end-to-end', as
   const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
-    // 1. Register user on website & link verified Minecraft identity
+    // 1. Seed verified Microsoft user with linked Minecraft identity
     const jar = new CookieJar();
-    const reg = await apiFetch(baseUrl, jar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'MapleTester',
-        email: 'tester@mapleclient.net',
-        password: 'StrongPassword!42',
-      }),
+    const user1 = await createVerifiedMicrosoftUser(db, {
+      handle: 'MapleTester',
+      email: 'tester@mapleclient.net',
+      minecraftUuid: mcUuid,
+      minecraftUsername: 'MapleTester',
+      microsoftSubject: `ms_${mcUuid}`,
+      role: 'player',
     });
-    assert.equal(reg.status, 201, reg.text);
-    const userId = (reg.json.account as {id: string}).id;
-
+    jar.capture(new Response(null, {headers: {'set-cookie': user1.cookieHeader!}}));
+    const userId = user1.userId;
     const nowIso = new Date().toISOString();
-    await db.execute(
-      `INSERT INTO minecraft_entitlements (minecraft_uuid, current_username, created_at, updated_at)
-       VALUES ($1, 'MapleTester', $2, $2)`,
-      [mcUuid, nowIso],
-    );
-    await db.execute(
-      `INSERT INTO linked_minecraft_identities (
-         id, user_id, microsoft_subject, minecraft_uuid, current_username, skin_url, ownership_verified, verified_at, updated_at
-       ) VALUES ($1, $2, $3, $4, 'MapleTester', 'https://textures.minecraft.net/skin/test', 1, $5, $5)`,
-      [`lmi_${crypto.randomUUID().slice(0, 8)}`, userId, `ms_${mcUuid}`, mcUuid, nowIso],
-    );
 
     // 2. Loading website dashboard overview does NOT start a streak
     const ov1 = await apiFetch(baseUrl, jar, '/api/v1/dashboard/overview');
@@ -461,27 +450,16 @@ test('24h rolling Shards claim cooldown and launcher-only streak end-to-end', as
     });
     assert.equal(preLinkOpen?.currentStreak, 1);
 
-    const reg2 = await apiFetch(baseUrl, new CookieJar(), '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        handle: 'PreLinkUser',
-        email: 'prelink@mapleclient.net',
-        password: 'StrongPassword!42',
-      }),
+    const user2 = await createVerifiedMicrosoftUser(db, {
+      handle: 'PreLinkUser',
+      email: 'prelink@mapleclient.net',
+      minecraftUuid: unlinkedUuid,
+      minecraftUsername: 'PreLinkUser',
+      microsoftSubject: `ms_${unlinkedUuid}`,
+      role: 'player',
+      createSession: false,
     });
-    assert.equal(reg2.status, 201, reg2.text);
-    const user2Id = (reg2.json.account as {id: string}).id;
-    await db.execute(
-      `INSERT INTO minecraft_entitlements (minecraft_uuid, current_username, created_at, updated_at)
-       VALUES ($1, 'PreLinkUser', $2, $2)`,
-      [unlinkedUuid, nowIso],
-    );
-    await db.execute(
-      `INSERT INTO linked_minecraft_identities (
-         id, user_id, microsoft_subject, minecraft_uuid, current_username, skin_url, ownership_verified, verified_at, updated_at
-       ) VALUES ($1, $2, $3, $4, 'PreLinkUser', 'https://textures.minecraft.net/skin/test2', 1, $5, $5)`,
-      [`lmi_${crypto.randomUUID().slice(0, 8)}`, user2Id, `ms_${unlinkedUuid}`, unlinkedUuid, nowIso],
-    );
+    const user2Id = user2.userId;
     const user2Account = await getAccountViewByUserId(db, user2Id);
     assert.ok(user2Account);
     const ovMerged = await getDashboardOverview(db, user2Account);

@@ -412,10 +412,24 @@ export function registerSupportPlatformRoutes(
         };
 
         // Optional session: authenticated users keep linked history; guests submit by email without a Maple Account.
+        // Never allow launcher/mod Authorization bearer tokens to authenticate or downgrade into guest support submissions.
         const rawSessionToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
         const session = rawSessionToken
           ? await resolveSession(db, rawSessionToken, {allowBlockedForSupport: true}).catch(() => null)
           : null;
+        if (!session && typeof req.headers.authorization === 'string' && req.headers.authorization.trim()) {
+          res.status(401).json({
+            error: 'Launcher and bearer tokens cannot access web support endpoints. Sign in with Microsoft or submit as a guest without Authorization headers.',
+          });
+          return;
+        }
+        if (session && !session.account.mapleAccountCompleted) {
+          res.status(403).json({
+            code: 'MAPLE_ACCOUNT_INCOMPLETE',
+            error: 'Complete your Maple Account before opening linked Support Requests.',
+          });
+          return;
+        }
 
         const submittedEmail =
           typeof body.senderEmail === 'string' && body.senderEmail.trim()
@@ -541,7 +555,8 @@ export function registerSupportPlatformRoutes(
 
         const guestAccessToken =
           !session && refreshed
-            ? createGuestTicketAccessToken(config.sessionSecret, refreshed.id, senderEmail)
+            ? created.guestAccessToken ??
+              createGuestTicketAccessToken(config.sessionSecret, refreshed.id, senderEmail)
             : null;
 
         res.status(201).json({
@@ -610,6 +625,21 @@ export function registerSupportPlatformRoutes(
         const text = typeof body.body === 'string' ? body.body.trim() : '';
         if (text.length < 2 || text.length > 8000) {
           res.status(400).json({error: 'Reply must be between 2 and 8000 characters.'});
+          return;
+        }
+
+        const ipBlacklisted = await checkSupportBlacklist(db, {
+          ip: req.ip,
+        });
+        if (ipBlacklisted) {
+          res.status(403).json({
+            error: ipBlacklisted.expiresAtIso
+              ? `You are temporarily blacklisted from submitting support replies until ${ipBlacklisted.expiresAtIso}.`
+              : 'You are temporarily blacklisted from submitting support replies.',
+            code: 'SUPPORT_BLACKLISTED',
+            punishmentCode: ipBlacklisted.punishmentCode,
+            expiresAtIso: ipBlacklisted.expiresAtIso,
+          });
           return;
         }
 

@@ -13,6 +13,7 @@ import {
   isSafeHttpUrl,
   validateReportImageEvidence,
 } from '../shared/discordReports.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 
 // Valid 1x1 transparent PNG
 const SAMPLE_PNG_BASE64 =
@@ -204,52 +205,30 @@ test('Discord report review, evidence preservation, Not a Violation, punishment 
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
   try {
-    // 1. Register Admin Staff & Linked Player & Regular Non-Staff User
+    // 1. Seed Admin Staff (verified UUID primary role) & Linked Player
     const adminJar = new CookieJar();
-    const adminReg = await apiReq(baseUrl, adminJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        email: 'modadmin@mapleclient.net',
-        handle: 'ModAdmin',
-        password: 'StrongPassword123!',
-      }),
+    const adminUser = await createVerifiedMicrosoftUser(db, {
+      email: 'modadmin@mapleclient.net',
+      handle: 'ModAdmin',
+      role: 'admin',
     });
-    assert.equal(adminReg.status, 201);
-    const adminUserId = (adminReg.json.account as {id: string}).id;
-    await db.execute(`UPDATE maple_users SET role = 'admin' WHERE id = $1`, [adminUserId]);
+    adminJar.capture(new Response(null, {headers: {'set-cookie': adminUser.cookieHeader!}}));
+    const adminUserId = adminUser.userId;
 
     const playerJar = new CookieJar();
-    const playerReg = await apiReq(baseUrl, playerJar, '/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        email: 'linkedplayer@example.com',
-        handle: 'LinkedPlayer',
-        password: 'StrongPassword123!',
-      }),
+    const playerUser = await createVerifiedMicrosoftUser(db, {
+      email: 'linkedplayer@example.com',
+      handle: 'LinkedPlayer',
+      role: 'player',
+      discordUserId: '222333444555666777',
+      discordUsername: 'linked_dc_user',
+      minecraftUuid: '123e4567e89b12d3a456426614174000',
+      minecraftUsername: 'LinkedMcIGN',
+      microsoftSubject: 'ms_sub_test_1',
     });
-    assert.equal(playerReg.status, 201);
-    const playerUserId = (playerReg.json.account as {id: string}).id;
-
-    // Link Discord + Minecraft authoritatively for player
+    playerJar.capture(new Response(null, {headers: {'set-cookie': playerUser.cookieHeader!}}));
+    const playerUserId = playerUser.userId;
     const nowIso = new Date().toISOString();
-    await db.execute(
-      `INSERT INTO linked_discord_identities (id, user_id, discord_user_id, username, global_name, linked_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $6)`,
-      ['ldi_test_1', playerUserId, '222333444555666777', 'linked_dc_user', 'Linked DC', nowIso],
-    );
-    await db.execute(
-      `INSERT INTO linked_minecraft_identities (id, user_id, microsoft_subject, minecraft_uuid, current_username, skin_url, verified_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $7)`,
-      [
-        'lmi_test_1',
-        playerUserId,
-        'ms_sub_test_1',
-        '123e4567-e89b-12d3-a456-426614174000',
-        'LinkedMcIGN',
-        'https://crafatar.com/skins/123e4567e89b12d3a456426614174000',
-        nowIso,
-      ],
-    );
 
     // 2. Reject bot report submission with wrong secret
     const badBot = await apiReq(baseUrl, null, '/api/v1/discord/bot/moderation/reports', {

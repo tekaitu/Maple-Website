@@ -25,6 +25,15 @@ import {
   type MicrosoftJwksDocument,
 } from '../server/services/minecraftOAuth.ts';
 import {resolvePartnershipStaffAccess} from '../server/services/partnershipsRepo.ts';
+import {
+  claimStaffAccess,
+  grantPanelAccessByEmail,
+  revokePanelAccessByEmail,
+} from '../server/services/staffRepo.ts';
+import {
+  createGuestTicketAccessToken,
+  verifyGuestTicketAccessToken,
+} from '../server/services/supportRepo.ts';
 
 function sha256Hex(value: string): string {
   return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
@@ -563,3 +572,207 @@ test('cleanupUserReferencesBeforeDelete preserves playtime, purchases, cosmetics
     await cleanup();
   }
 });
+
+test('Security hardening: discovery/JWKS spoofing rejected, v2 guest tokens expire with unique nonces, email grants stay 410, and guest reply honors blacklists', async () => {
+  const {jwks, signJwt} = createRsaTestKeypair();
+  const now = Math.floor(Date.now() / 1000);
+  const clientId = '11111111-2222-3333-4444-555555555555';
+  const nonce = 'nonce-hardening-test-1';
+  const nonceHash = sha256Hex(nonce);
+  const idToken = signJwt({
+    iss: `https://login.microsoftonline.com/${MSA_CONSUMERS_TENANT_ID}/v2.0`,
+    tid: MSA_CONSUMERS_TENANT_ID,
+    aud: clientId,
+    iat: now - 5,
+    nbf: now - 5,
+    exp: now + 600,
+    nonce,
+    oid: '00000000-0000-0000-aaaa-000000000001',
+    sub: 'sub-hardening-1',
+  });
+
+  // 1. Spoofed JWKS host (endsWith bypass attempt) must be rejected
+  const spoofedHostFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.includes('openid-configuration')) {
+      return new Response(
+        JSON.stringify({
+          issuer: `https://login.microsoftonline.com/${MSA_CONSUMERS_TENANT_ID}/v2.0`,
+          jwks_uri: `https://evillogin.microsoftonline.com/${MSA_CONSUMERS_TENANT_ID}/discovery/v2.0/keys`,
+        }),
+        {status: 200, headers: {'Content-Type': 'application/json'}},
+      );
+    }
+    return new Response(JSON.stringify(jwks), {status: 200});
+  };
+  await assert.rejects(
+    () =>
+      verifyMicrosoftIdToken(idToken, {
+        clientId,
+        tenantId: 'consumers',
+        expectedNonceHash: nonceHash,
+        requireNonce: true,
+        nowEpochSeconds: now,
+        fetchImpl: spoofedHostFetch,
+      }),
+    /untrusted JWKS host/i,
+  );
+
+  // 2. Discovery issuer mismatch & missing issuer must be rejected (fail closed)
+  const mismatchedIssuerFetch: typeof fetch = async () =>
+    new Response(
+      JSON.stringify({
+        issuer: 'https://login.microsoftonline.com/99999999-9999-9999-9999-999999999999/v2.0',
+        jwks_uri: `https://login.microsoftonline.com/${MSA_CONSUMERS_TENANT_ID}/discovery/v2.0/keys`,
+      }),
+      {status: 200, headers: {'Content-Type': 'application/json'}},
+    );
+  await assert.rejects(
+    () =>
+      verifyMicrosoftIdToken(idToken, {
+        clientId,
+        tenantId: 'consumers',
+        expectedNonceHash: nonceHash,
+        requireNonce: true,
+        nowEpochSeconds: now,
+        fetchImpl: mismatchedIssuerFetch,
+      }),
+    /issuer does not match/i,
+  );
+
+  const missingIssuerFetch: typeof fetch = async () =>
+    new Response(
+      JSON.stringify({
+        jwks_uri: `https://login.microsoftonline.com/${MSA_CONSUMERS_TENANT_ID}/discovery/v2.0/keys`,
+      }),
+      {status: 200, headers: {'Content-Type': 'application/json'}},
+    );
+  await assert.rejects(
+    () =>
+      verifyMicrosoftIdToken(idToken, {
+        clientId,
+        tenantId: 'consumers',
+        expectedNonceHash: nonceHash,
+        requireNonce: true,
+        nowEpochSeconds: now,
+        fetchImpl: missingIssuerFetch,
+      }),
+    /omitted the issuer/i,
+  );
+
+  // 3. v2 guest access tokens are random per call, HMAC-bound, and expire strictly
+  const secret = 'test-guest-hmac-secret-value-0123456789';
+  const t1 = createGuestTicketAccessToken(secret, 'tkt_1', 'guest@example.com', {
+    ttlSeconds: 60,
+    nowEpochSeconds: now,
+  });
+  const t2 = createGuestTicketAccessToken(secret, 'tkt_1', 'guest@example.com', {
+    ttlSeconds: 60,
+    nowEpochSeconds: now,
+  });
+  assert.ok(t1.startsWith('v2.'));
+  assert.notEqual(t1, t2, 'Guest access tokens must include a unique CSPRNG nonce');
+  assert.equal(verifyGuestTicketAccessToken(secret, 'tkt_1', 'guest@example.com', t1, {nowEpochSeconds: now + 30}), true);
+  assert.equal(verifyGuestTicketAccessToken(secret, 'tkt_1', 'guest@example.com', t1, {nowEpochSeconds: now + 61}), false);
+  assert.equal(verifyGuestTicketAccessToken(secret, 'tkt_2', 'guest@example.com', t1, {nowEpochSeconds: now + 10}), false);
+  assert.equal(verifyGuestTicketAccessToken(secret, 'tkt_1', 'other@example.com', t1, {nowEpochSeconds: now + 10}), false);
+
+  // 4. claimStaffAccess, grantPanelAccessByEmail, and revokePanelAccessByEmail refuse email-based elevation
+  const {db, cleanup} = await createTempMigratedDb();
+  const config = loadServerConfig();
+  config.staff.emails = ['designated-owner@example.com'];
+  config.auth = {enableLegacyPasswordAuth: false};
+
+  const app = express();
+  app.use(express.json());
+  app.use(cookieParser());
+  const noopCsrf = (_req: express.Request, _res: express.Response, next: express.NextFunction) => next();
+  registerSupportPlatformRoutes(app, {config, db, csrfMiddleware: noopCsrf});
+  const server = app.listen(0);
+  const {port} = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const nowIso = new Date().toISOString();
+    // Seed an existing verified admin so first-run bootstrap does not apply;
+    // verify that STAFF_EMAILS matching NEVER elevates another player.
+    await db.execute(
+      `INSERT INTO maple_users (id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, role, account_status, created_at, updated_at)
+       VALUES ('usr_existing_admin', 'MP-ADM01', 'ExistingAdmin', 'existingadmin', NULL, NULL, 0, 1, 'admin', 'active', $1, $1)`,
+      [nowIso],
+    );
+    await db.execute(
+      `INSERT INTO maple_users (id, maple_short_id, handle, handle_lower, primary_email, primary_email_lower, email_verified, maple_account_completed, role, account_status, created_at, updated_at)
+       VALUES ('usr_claim_test', 'MP-CLM01', 'ClaimPlayer', 'claimplayer', 'designated-owner@example.com', 'designated-owner@example.com', 1, 1, 'player', 'active', $1, $1)`,
+      [nowIso],
+    );
+    const claimRes = await claimStaffAccess(db, config, {userId: 'usr_claim_test'});
+    assert.equal(claimRes.ok, false);
+    if (!claimRes.ok) assert.equal(claimRes.status, 403);
+
+    const grantRes = await grantPanelAccessByEmail(db, config, {
+      actorUserId: 'usr_admin',
+      actorHandle: 'Admin',
+      actorRole: 'admin',
+      email: 'target@example.com',
+      role: 'admin',
+    });
+    assert.equal(grantRes.ok, false);
+    if (!grantRes.ok) assert.equal(grantRes.status, 410);
+
+    const revokeRes = await revokePanelAccessByEmail(db, config, {
+      actorUserId: 'usr_admin',
+      actorRole: 'admin',
+      email: 'target@example.com',
+    });
+    assert.equal(revokeRes.ok, false);
+    if (!revokeRes.ok) assert.equal(revokeRes.status, 410);
+
+    // 5. Guest reply enforces email blacklist
+    await db.execute(
+      `INSERT INTO support_categories (id, slug, name, description, icon_name, sort_order, is_active, created_at, updated_at)
+       VALUES ('cat_bl_test', 'bl-general', 'General', 'General support', 'help', 1, 1, $1, $1)`,
+      [nowIso],
+    );
+    const createRes = await fetch(`${baseUrl}/api/v1/support/requests`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        senderName: 'Blocked Later',
+        senderEmail: 'blocked-reply@example.com',
+        category: 'bl-general',
+        subject: 'Initial question',
+        description: 'Asking a normal support question before being blacklisted.',
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const created = (await createRes.json()) as {
+      ticket: {ticketCode: string};
+      guestAccessToken: string;
+    };
+
+    await db.execute(
+      `INSERT INTO maple_punishments (
+         id, link_group_id, target_email, punishment_type, platform, offense_number, reasons_json,
+         reason_text, status, issued_by_handle, created_at, updated_at
+       ) VALUES ('pun_sbl_1', 'grp_sbl_1', 'blocked-reply@example.com', 'blacklist', 'support', 1, '[]', 'Abuse', 'active', 'Admin', $1, $1)`,
+      [nowIso],
+    );
+    const blockedReplyRes = await fetch(
+      `${baseUrl}/api/v1/support/guest/requests/${encodeURIComponent(created.ticket.ticketCode)}/reply`,
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          token: created.guestAccessToken,
+          body: 'Trying to reply while email is blacklisted.',
+        }),
+      },
+    );
+    assert.equal(blockedReplyRes.status, 403);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await cleanup();
+  }
+});
+
