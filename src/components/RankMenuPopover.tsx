@@ -20,6 +20,7 @@ import {
   getMainSiteAbsoluteUrl,
   getPanelAbsoluteUrl,
   getSupportAbsoluteUrl,
+  openMaplePlusSection,
 } from '../lib/surface';
 import {MaplePlusBadge} from './MaplePlusBadge';
 
@@ -241,7 +242,10 @@ export function RankMenuPopover({
             <button
               type="button"
               role="menuitem"
-              onClick={handleOpenMaplePlus}
+              onClick={() => {
+                onClose();
+                openMaplePlusSection(navigate, {isSupportSurface, isPanelSurface});
+              }}
               className={rowClass}
             >
               <MaplePlusBadge sizeClassName="h-4 w-4 shrink-0" />

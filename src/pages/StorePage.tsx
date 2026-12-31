@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  CreditCard,
   ExternalLink,
   Gift,
   Loader2,
@@ -177,7 +178,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
     refreshSession,
     equipCosmetic,
   } = usePlatform();
-  const {addItem: addCartItem, isInCart, openCart} = useStoreCart();
+  const {addItem: addCartItem, isInCart, openCart, totalCount} = useStoreCart();
 
   const onDedicatedDomain = isStoreSurface || isCurrentSurfaceStore();
   const activeCategory: StoreCategorySlug = route.storeCategory ?? 'all';
@@ -1743,8 +1744,8 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                 )}
               </div>
 
-              {/* Right Utilities: Total Shards (signed-in) + Currency Flag Switcher */}
-              <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
+              {/* Right Utilities: Total Shards (signed-in) + Currency Flag Switcher + Cart + Checkout */}
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 sm:justify-end">
                 {account && (
                   <div className="flex items-center gap-2 rounded-xl border border-slate-900/[0.08] bg-white/[0.7] px-3 py-1.5 dark:border-white/[0.09] dark:bg-[#17171B]/[0.75]">
                     <MapleShardIcon className="h-5 w-5 shrink-0" />
@@ -1760,6 +1761,31 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                 )}
 
                 <CurrencySwitcherPopover variant="toolbar" />
+
+                <button
+                  type="button"
+                  onClick={() => openCart('cart')}
+                  aria-label={totalCount > 0 ? `Open cart (${totalCount} items)` : 'Open cart'}
+                  className="relative inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-900/[0.12] bg-white/[0.95] px-3 text-xs font-semibold text-slate-800 transition-colors hover:border-slate-900/20 hover:bg-slate-50 dark:border-white/[0.12] dark:bg-[#17171B]/[0.95] dark:text-[#F0ECE7] dark:hover:border-white/22 dark:hover:bg-[#1F1F25] dark:hover:text-white"
+                >
+                  <ShoppingCart className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Cart</span>
+                  {totalCount > 0 && (
+                    <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-md bg-[#E25303] px-1 font-mono text-[10px] font-bold leading-none tabular-nums text-white">
+                      {totalCount > 99 ? '99+' : totalCount}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openCart('checkout')}
+                  aria-label="Open checkout"
+                  className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-900/[0.12] bg-slate-900/[0.04] px-3.5 text-xs font-semibold text-slate-900 transition-colors hover:border-slate-900/22 hover:bg-slate-900/[0.08] dark:border-white/[0.14] dark:bg-white/[0.07] dark:text-[#F5F3F1] dark:hover:border-white/24 dark:hover:bg-white/[0.13] dark:hover:text-white"
+                >
+                  <CreditCard className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Checkout</span>
+                </button>
               </div>
             </div>
           </div>

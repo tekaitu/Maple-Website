@@ -36,6 +36,7 @@ import {
   getMainSiteAbsoluteUrl,
   getStoreAbsoluteUrl,
   getSupportAbsoluteUrl,
+  openMaplePlusSection,
 } from '../lib/surface';
 import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
 import {PageRoute} from '../lib/router';
@@ -267,7 +268,6 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
     isPanelSurface,
     account,
     isLoadingAuth,
-    openMaplePlusModal,
   } = usePlatform();
   const isMainSite = !isStoreSurface && !isSupportSurface && !isPanelSurface;
   const isHomeActive = isMainSite && route.page === 'home';
@@ -1135,7 +1135,7 @@ export function Navbar({onExternalAction: _onExternalAction, isDark, onToggleThe
                   setDesktopHomeOpen(false);
                   setDesktopSupportOpen(false);
                   setDesktopProfileOpen(false);
-                  openMaplePlusModal();
+                  openMaplePlusSection(navigate, {isSupportSurface, isPanelSurface});
                 }}
                 aria-label="Subscribe to Maple+"
                 title="Unlock perks with Maple+"

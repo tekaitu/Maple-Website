@@ -4,6 +4,7 @@ import {createPortal} from 'react-dom';
 import {usePlatform} from '../context/PlatformContext';
 import {dashboardApiFetch} from '../lib/dashboardApi';
 import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
+import {openMaplePlusSection} from '../lib/surface';
 import {AccountAvatar} from './AccountAvatar';
 import {MaplePlusBadge} from './MaplePlusBadge';
 
@@ -28,7 +29,9 @@ export function CustomStatusModal() {
     account,
     customStatusModalOpen,
     closeCustomStatusModal,
-    openMaplePlusModal,
+    navigate,
+    isSupportSurface,
+    isPanelSurface,
     refreshSession,
   } = usePlatform();
 
@@ -220,7 +223,7 @@ export function CustomStatusModal() {
               type="button"
               onClick={() => {
                 closeCustomStatusModal();
-                openMaplePlusModal();
+                openMaplePlusSection(navigate, {isSupportSurface, isPanelSurface});
               }}
               className="mt-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#E25303] to-[#C74602] px-4 py-2 text-xs font-bold text-white shadow-sm transition-all hover:brightness-110"
             >

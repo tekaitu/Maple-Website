@@ -28,6 +28,7 @@ import {
   getPanelAbsoluteUrl,
   getStoreAbsoluteUrl,
   getSupportAbsoluteUrl,
+  openMaplePlusSection,
 } from '../lib/surface';
 import {announceOverlayOpen, subscribeOverlayClose} from '../lib/overlayCoordination';
 import {MapleShardIcon} from './MapleShardIcon';
@@ -55,7 +56,7 @@ interface MenuItem {
 }
 
 export function MapleContextMenu({isDark, onToggleTheme}: MapleContextMenuProps) {
-  const {account, navigate, openMaplePlusModal} = usePlatform();
+  const {account, navigate, openMaplePlusModal, isSupportSurface, isPanelSurface} = usePlatform();
   const [menu, setMenu] = useState<ContextState | null>(null);
   const [position, setPosition] = useState<{left: number; top: number}>({left: 0, top: 0});
   const [toast, setToast] = useState<string | null>(null);
@@ -268,7 +269,13 @@ export function MapleContextMenu({isDark, onToggleTheme}: MapleContextMenuProps)
         label: (account?.maplePlus || account?.maplePlusActive) ? 'Manage Maple+' : 'Maple+',
         icon: Sparkles,
         accent: true,
-        onSelect: () => openMaplePlusModal(),
+        onSelect: () => {
+          if (account?.maplePlus || account?.maplePlusActive) {
+            openMaplePlusModal();
+          } else {
+            openMaplePlusSection(navigate, {isSupportSurface, isPanelSurface});
+          }
+        },
       },
       {
         id: 'nav-support',

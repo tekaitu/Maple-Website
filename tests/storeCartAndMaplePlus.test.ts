@@ -80,11 +80,19 @@ test('router and domain helpers route /maple-plus to dedicated empty store secti
   );
 });
 
-test('StoreHeader removes old middle nav and adds Cart & Checkout next to Currency', () => {
+test('StoreHeader removes duplicate Currency, Cart, and Checkout and StorePage toolbar hosts them', () => {
   const headerSrc = fs.readFileSync(path.resolve('src/components/store/StoreHeader.tsx'), 'utf8');
   assert.equal(headerSrc.includes('Maple+ Subscription'), false);
   assert.equal(headerSrc.includes('All Categories'), false);
-  assert.ok(headerSrc.includes('CurrencySwitcherPopover'));
-  assert.ok(headerSrc.includes('Cart'));
-  assert.ok(headerSrc.includes('Checkout'));
+  assert.equal(headerSrc.includes('CurrencySwitcherPopover'), false);
+  assert.equal(headerSrc.includes('Checkout'), false);
+  assert.equal(headerSrc.includes('ShoppingCart'), false);
+
+  const storePageSrc = fs.readFileSync(path.resolve('src/pages/StorePage.tsx'), 'utf8');
+  const currencyIdx = storePageSrc.indexOf('<CurrencySwitcherPopover variant="toolbar" />');
+  const cartIdx = storePageSrc.indexOf("openCart('cart')", currencyIdx);
+  const checkoutIdx = storePageSrc.indexOf("openCart('checkout')", cartIdx);
+  assert.ok(currencyIdx > 0);
+  assert.ok(cartIdx > currencyIdx);
+  assert.ok(checkoutIdx > cartIdx);
 });

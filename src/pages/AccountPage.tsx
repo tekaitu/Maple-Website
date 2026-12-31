@@ -476,7 +476,11 @@ export function AccountPage() {
           window.location.pathname + (params.toString() ? `?${params.toString()}` : '');
         window.history.replaceState(null, '', nextUrl);
       }
-      openMaplePlusModal();
+      if (account.maplePlus || account.maplePlusActive) {
+        openMaplePlusModal();
+      } else {
+        navigate('maple_plus');
+      }
     }
   }, [
     isLoadingAuth,

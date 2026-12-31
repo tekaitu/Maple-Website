@@ -515,7 +515,7 @@ export function OverviewTab({onNavigateDashboardTab, onDataMutated}: OverviewTab
             </div>
             <button
               type="button"
-              onClick={() => openMaplePlusModal()}
+              onClick={() => (isMaplePlus ? openMaplePlusModal() : navigate('maple_plus'))}
               className="relative z-10 mt-4 inline-flex w-fit items-center gap-1.5 rounded-xl bg-[#E25303] px-4 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
             >
               <span>{isMaplePlus ? 'Manage Perks' : 'Get it now'}</span>

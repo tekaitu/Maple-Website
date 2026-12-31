@@ -147,3 +147,15 @@ export function getSupportAccountSignInUrl(returnPathOnSupport = '/'): string {
   const returnAbs = buildSupportPageUrl(window.location.origin, safeReturn);
   return getMainSiteAbsoluteUrl(`/account?returnTo=${encodeURIComponent(returnAbs)}`);
 }
+
+export function openMaplePlusSection(
+  navigate: (page: 'maple_plus') => void,
+  options: {isSupportSurface?: boolean; isPanelSurface?: boolean} = {},
+): void {
+  if (options.isSupportSurface || options.isPanelSurface) {
+    window.location.assign(getStoreAbsoluteUrl('/maple-plus'));
+    return;
+  }
+  navigate('maple_plus');
+}
+
