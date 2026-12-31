@@ -2095,6 +2095,42 @@ MIGRATION_REGISTRY.push(
       await reconcileSupportAndCosmeticMigrationHistory(exec);
     },
   },
+  {
+    version: '0060',
+    name: 'cosmetic_runtime_package_drafts_and_history',
+    transactional: true,
+    repeatable: true,
+    statements: () => [
+      `CREATE TABLE IF NOT EXISTS store_cosmetic_runtime_package_drafts (
+        cosmetic_id TEXT PRIMARY KEY REFERENCES store_cosmetic_catalog(id) ON DELETE CASCADE,
+        source_asset_id TEXT NOT NULL,
+        draft_json TEXT NOT NULL,
+        updated_by_user_id TEXT,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS store_cosmetic_runtime_package_events (
+        id TEXT PRIMARY KEY,
+        cosmetic_id TEXT NOT NULL,
+        event_type TEXT NOT NULL CHECK (event_type IN ('published', 'rollback')),
+        package_version TEXT NOT NULL,
+        previous_package_version TEXT,
+        actor_user_id TEXT,
+        created_at TEXT NOT NULL,
+        details_json TEXT NOT NULL DEFAULT '{}'
+      )`,
+      `INSERT INTO store_cosmetic_runtime_package_events
+       (id, cosmetic_id, event_type, package_version, previous_package_version, actor_user_id, created_at, details_json)
+       SELECT 'published:' || p.cosmetic_id || ':' || p.package_version,
+              p.cosmetic_id, 'published', p.package_version, NULL, p.created_by_user_id, p.created_at, '{}'
+       FROM store_cosmetic_runtime_packages p
+       WHERE NOT EXISTS (
+         SELECT 1 FROM store_cosmetic_runtime_package_events e
+         WHERE e.cosmetic_id = p.cosmetic_id AND e.event_type = 'published' AND e.package_version = p.package_version
+       )`,
+      `CREATE INDEX IF NOT EXISTS idx_cosmetic_runtime_package_events_created
+       ON store_cosmetic_runtime_package_events(cosmetic_id, created_at DESC)`,
+    ],
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -6611,6 +6647,10 @@ async function isDatabaseAlreadyMigratedAndSeeded(
       !appliedSet.has('0057') ||
       !appliedSet.has('0058') ||
       !appliedSet.has('0059') ||
+      !appliedSet.has('0060') ||
+      !(await tableExistsOrMockedPostgresColumns(db, 'store_cosmetic_runtime_package_drafts')) ||
+      !(await tableExistsOrMockedPostgresColumns(db, 'store_cosmetic_runtime_package_events')) ||
+      !(await hasIndex(db, 'idx_cosmetic_runtime_package_events_created')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_daily_streaks')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_dashboard_notification_reads')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_partnership_invitations')) ||

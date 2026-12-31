@@ -151,7 +151,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
       'reconcile_support_platform_schema',
     );
     assert.deepEqual(
-      ['0055', '0056', '0057', '0058', '0059'].map((version) => {
+      ['0055', '0056', '0057', '0058', '0059', '0060'].map((version) => {
         const migration = MIGRATION_REGISTRY.find((m) => m.version === version);
         return [migration?.version, migration?.name];
       }),
@@ -161,6 +161,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
         ['0057', 'cosmetic_r2_object_lifecycle_and_cache_state'],
         ['0058', 'cosmetic_ownership_expiry'],
         ['0059', 'reconcile_support_and_cosmetic_migration_history'],
+        ['0060', 'cosmetic_runtime_package_drafts_and_history'],
       ],
     );
 
@@ -223,6 +224,8 @@ test('Maple Database Migration Safety Suite', async (t) => {
         'support_staff_members',
         'support_ticket_seq',
         'client_uninstall_feedback',
+        'store_cosmetic_runtime_package_drafts',
+        'store_cosmetic_runtime_package_events',
       ]) {
         assert.ok(tableSet.has(requiredTable), `Missing expected table ${requiredTable}`);
       }

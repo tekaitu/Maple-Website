@@ -7,10 +7,16 @@ import {runMigrations} from '../server/db/migrations.ts';
 import {
   getPublishedCosmeticRuntimeAsset,
   getPublishedCosmeticRuntimePackage,
+  getCosmeticRuntimePackageDraft,
+  getCosmeticRuntimePackageVersionDetails,
+  listActiveCosmeticRuntimePackageStatuses,
+  listCosmeticRuntimePackageEvents,
   listCosmeticRuntimePackageVersions,
   compileAndPublishCosmeticRuntimePackage,
+  previewCosmeticRuntimePackageDraft,
   publishCosmeticRuntimePackage,
   rollbackCosmeticRuntimePackage,
+  saveCosmeticRuntimePackageDraft,
 } from '../server/services/cosmeticPackageRepo.ts';
 import type {ServerConfig} from '../server/config/env.ts';
 import type {R2StorageClient} from '../server/services/r2Storage.ts';
@@ -148,14 +154,59 @@ test('runtime package publishing is immutable, versioned, readable, and rollback
     const versions = await listCosmeticRuntimePackageVersions(db, 'test_hat');
     assert.equal(versions.length, 2);
     assert.equal(versions.filter((version) => version.active).length, 1);
+    assert.equal(versions.find((version) => version.packageVersion === first.version.packageVersion)?.createdByUserId, 'staff-1');
 
-    const rollback = await rollbackCosmeticRuntimePackage(db, 'test_hat', first.version.packageVersion);
+    const unavailableRollback = await rollbackCosmeticRuntimePackage(db, 'test_hat', first.version.packageVersion, 'staff-rollback', {
+      configured: true,
+      headObject: async () => ({ok: true as const, exists: false, contentLength: null, contentType: null, cacheControl: null, etag: null}),
+    });
+    assert.equal(unavailableRollback.ok, false, 'rollback refuses a package with missing R2 dependencies');
+    assert.equal((await getPublishedCosmeticRuntimePackage(db, 'test_hat'))?.package.packageVersion, second.version.packageVersion, 'failed rollback preserves the active package pointer');
+
+    const rollback = await rollbackCosmeticRuntimePackage(db, 'test_hat', first.version.packageVersion, 'staff-rollback', packageR2);
     assert.deepEqual(rollback, {ok: true});
     assert.equal(await readCosmeticCatalogCacheVersion(db), 4, 'rolling back the active package invalidates shared catalog caches');
     assert.equal((await getPublishedCosmeticRuntimePackage(db, 'test_hat'))?.package.packageVersion, first.version.packageVersion);
     assert.ok(await getPublishedCosmeticRuntimeAsset(db, 'test_hat', first.version.packageVersion, assets.model));
     assert.equal(await getPublishedCosmeticRuntimeAsset(db, 'test_hat', first.version.packageVersion, 'r2obj_00000000000000000000'), null);
     assert.equal(await isR2KeyReferencedByCatalog(db, assets.modelKey), true, 'R2 cleanup keeps assets referenced by historical immutable packages');
+    const details = await getCosmeticRuntimePackageVersionDetails(db, 'test_hat', first.version.packageVersion, packageR2);
+    assert.equal(details?.validationStatus, 'valid');
+    assert.ok(details?.assets.every((asset) => asset.availability === 'available'));
+    const statuses = await listActiveCosmeticRuntimePackageStatuses(db, packageR2);
+    assert.deepEqual(statuses.find((status) => status.cosmeticId === 'test_hat'), {
+      cosmeticId: 'test_hat',
+      activePackageVersion: first.version.packageVersion,
+      activePublishedAtIso: versions.find((version) => version.packageVersion === first.version.packageVersion)?.createdAtIso ?? null,
+      validationStatus: 'valid',
+      assetAvailability: 'available',
+    });
+    const events = await listCosmeticRuntimePackageEvents(db, 'test_hat');
+    assert.equal(events.filter((event) => event.eventType === 'published').length, 2, 'each new immutable package is recorded once');
+    assert.equal(events.filter((event) => event.eventType === 'rollback').length, 1, 'successful pointer rollback is recorded');
+    const rollbackEvent = events.find((event) => event.eventType === 'rollback');
+    assert.equal(rollbackEvent?.packageVersion, first.version.packageVersion);
+    assert.equal(rollbackEvent?.previousPackageVersion, second.version.packageVersion);
+
+    const draftSourceKey = 'cosmetics/test_hat/models/source-draft.bbmodel';
+    await recordR2Objects(db, [{
+      cosmeticId: 'test_hat', storageKey: draftSourceKey, objectRole: 'model', sha256: 'f'.repeat(64),
+      byteLength: 64, contentType: 'application/json',
+    }]);
+    const draftSourceId = cosmeticR2ObjectId(draftSourceKey);
+    const savedDraft = await saveCosmeticRuntimePackageDraft(db, 'test_hat', {
+      sourceAssetId: draftSourceId, catalogCategory: 'hats', position: [1, 2, 3], rotationDegrees: [0, 10, 0],
+      scale: [1, 1, 1], renderLayer: 'cutout', armorPolicy: 'allow_under_armor',
+    }, 'staff-drafter');
+    assert.equal(savedDraft.ok, true);
+    const loadedDraft = await getCosmeticRuntimePackageDraft(db, 'test_hat');
+    assert.deepEqual(loadedDraft?.draft.position, [1, 2, 3]);
+    assert.equal(loadedDraft?.updatedByUserId, 'staff-drafter');
+    const unsupportedDraft = await saveCosmeticRuntimePackageDraft(db, 'test_hat', {
+      sourceAssetId: draftSourceId, catalogCategory: 'pets', position: [0, 0, 0], rotationDegrees: [0, 0, 0],
+      scale: [1, 1, 1], renderLayer: 'cutout', armorPolicy: 'allow_under_armor',
+    }, 'staff-drafter');
+    assert.equal(unsupportedDraft.ok, false, 'unsupported cosmetic types cannot create package drafts');
   } finally {
     await db.close();
   }
@@ -192,6 +243,52 @@ test('runtime package publication refuses mismatched identities and missing cosm
     const unavailable = await publishCosmeticRuntimePackage(db, 'test_hat', packageDraft(2, 'test_hat', assets), 'staff-1', missingR2);
     assert.equal(unavailable.ok, false);
     if (!unavailable.ok) assert.equal(unavailable.code, 'RUNTIME_ASSET_NOT_PUBLISHED');
+  } finally {
+    await db.close();
+  }
+});
+
+test('package history migration backfills existing immutable versions without changing package or active references', async () => {
+  const db = createDatabase(testConfig());
+  try {
+    await runMigrations(db);
+    const now = '2026-01-02T03:04:05.000Z';
+    const packageVersion = `sha256:${'a'.repeat(64)}`;
+    const packageJson = '{"schema":"existing-version-fixture"}';
+    await db.execute(
+      `INSERT INTO store_cosmetic_catalog
+       (id, slug, name, category, description, price_shards, price_usd_cents, bbmodel_json,
+        bbmodel_filename, cube_count, texture_count, compatibility, tebex_package_id,
+        is_published, sort_order, runtime_package_version, created_at, updated_at)
+       VALUES ($1, $2, $3, 'hats', '', 0, NULL, '{}', 'existing.bbmodel', 1, 1, '', NULL, 1, 1, $4, $5, $5)`,
+      ['existing_hat', 'existing-hat', 'Existing Hat', packageVersion, now],
+    );
+    await db.execute(
+      `INSERT INTO store_cosmetic_runtime_packages
+       (cosmetic_id, package_version, schema_version, package_json, package_sha256, source_sha256, created_by_user_id, created_at)
+       VALUES ($1, $2, 1, $3, $4, $5, $6, $7)`,
+      ['existing_hat', packageVersion, packageJson, 'd'.repeat(64), 'e'.repeat(64), 'legacy-staff', now],
+    );
+    await db.execute(`DROP INDEX IF EXISTS idx_cosmetic_runtime_package_events_created`);
+    await db.execute(`DROP TABLE store_cosmetic_runtime_package_events`);
+    await db.execute(`DROP TABLE store_cosmetic_runtime_package_drafts`);
+
+    await runMigrations(db);
+    const preservedPackage = await db.queryOne<{package_json: string; package_sha256: string; created_at: string}>(
+      `SELECT package_json, package_sha256, created_at FROM store_cosmetic_runtime_packages WHERE cosmetic_id = $1 AND package_version = $2`,
+      ['existing_hat', packageVersion],
+    );
+    assert.deepEqual({...preservedPackage}, {package_json: packageJson, package_sha256: 'd'.repeat(64), created_at: now});
+    const active = await db.queryOne<{runtime_package_version: string}>(`SELECT runtime_package_version FROM store_cosmetic_catalog WHERE id = $1`, ['existing_hat']);
+    assert.equal(active?.runtime_package_version, packageVersion);
+    const history = await db.queryAll<{event_type: string; package_version: string; actor_user_id: string | null; created_at: string}>(
+      `SELECT event_type, package_version, actor_user_id, created_at FROM store_cosmetic_runtime_package_events WHERE cosmetic_id = $1`,
+      ['existing_hat'],
+    );
+    assert.deepEqual(history.map((row) => ({...row})), [{event_type: 'published', package_version: packageVersion, actor_user_id: 'legacy-staff', created_at: now}]);
+    assert.ok(await db.queryOne<{name: string}>(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_cosmetic_runtime_package_events_created'`));
+    await runMigrations(db);
+    assert.equal((await db.queryAll(`SELECT id FROM store_cosmetic_runtime_package_events WHERE cosmetic_id = $1`, ['existing_hat'])).length, 1);
   } finally {
     await db.close();
   }
@@ -250,6 +347,16 @@ test('Maple-UI compiler publishes the actual hat source as immutable model and t
       byteLength: source.length, contentType: 'application/json', bucketName: localR2.bucketName,
     }]);
     const sourceId = cosmeticR2ObjectId(sourceKey);
+    const preview = await previewCosmeticRuntimePackageDraft(db, 'test_hat', {
+      sourceAssetId: sourceId, catalogCategory: 'hats', position: [0, 0, 0], rotationDegrees: [0, 0, 0],
+      scale: [1, 1, 1], renderLayer: 'cutout', armorPolicy: 'allow_under_armor',
+    }, localR2, mapleCompilerPath);
+    assert.equal(preview.ok, true);
+    if (preview.ok) {
+      assert.equal(preview.assetUploadPerformed, false);
+      assert.equal(preview.visualPreview, 'approximation');
+    }
+    assert.equal(objects.size, 1, 'side-effect-free compiler preview does not upload R2 assets');
     const published = await compileAndPublishCosmeticRuntimePackage(
       db, 'test_hat', sourceId, packageDraft(0, 'test_hat'), 'staff-compiler-test', localR2, mapleCompilerPath,
     );

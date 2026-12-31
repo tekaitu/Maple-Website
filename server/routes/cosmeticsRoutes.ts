@@ -27,9 +27,17 @@ import {
 } from '../services/cosmeticsRepo.ts';
 import {
   compileAndPublishCosmeticRuntimePackage,
+  getCosmeticRuntimePackageDraft,
+  getCosmeticRuntimePackageVersionDetails,
+  listActiveCosmeticRuntimePackageStatuses,
+  listCosmeticRuntimePackageEvents,
   listCosmeticRuntimePackageVersions,
+  listCosmeticRuntimeSourceAssets,
+  previewCosmeticRuntimePackageDraft,
+  publishCosmeticRuntimePackageDraft,
   publishCosmeticRuntimePackage,
   rollbackCosmeticRuntimePackage,
+  saveCosmeticRuntimePackageDraft,
 } from '../services/cosmeticPackageRepo.ts';
 import {
   createClaimCampaign,
@@ -1877,6 +1885,21 @@ export function registerCosmeticsRoutes(
   );
 
   app.get(
+    '/api/v1/staff/cosmetics/runtime-package-status',
+    requireSession,
+    requireStaff,
+    async (_req: AuthedRequest, res: Response) => {
+      try {
+        const statuses = await listActiveCosmeticRuntimePackageStatuses(db, r2Client);
+        res.json({statuses});
+      } catch (error) {
+        console.error('Staff cosmetic runtime package status error:', error);
+        res.status(500).json({error: 'Unable to inspect active runtime package status.'});
+      }
+    },
+  );
+
+  app.get(
     '/api/v1/staff/cosmetics/:id/runtime-packages',
     requireSession,
     requireStaff,
@@ -1887,6 +1910,132 @@ export function registerCosmeticsRoutes(
       } catch (error) {
         console.error('Staff cosmetic package versions error:', error);
         res.status(500).json({error: 'Unable to load runtime package versions.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/staff/cosmetics/:id/runtime-packages/workspace',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const cosmeticId = paramStr(req.params.id);
+        const [draft, sourceAssets, versions, events] = await Promise.all([
+          getCosmeticRuntimePackageDraft(db, cosmeticId),
+          listCosmeticRuntimeSourceAssets(db, cosmeticId),
+          listCosmeticRuntimePackageVersions(db, cosmeticId),
+          listCosmeticRuntimePackageEvents(db, cosmeticId),
+        ]);
+        res.json({draft, sourceAssets, versions, events});
+      } catch (error) {
+        console.error('Staff cosmetic runtime package workspace error:', error);
+        res.status(500).json({error: 'Unable to load runtime package workspace.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/staff/cosmetics/:id/runtime-packages/versions/:packageVersion',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const details = await getCosmeticRuntimePackageVersionDetails(
+          db,
+          paramStr(req.params.id),
+          paramStr(req.params.packageVersion),
+          r2Client,
+        );
+        if (!details) {
+          res.status(404).json({error: 'Runtime package version was not found or could not be read.'});
+          return;
+        }
+        res.json({version: details});
+      } catch (error) {
+        console.error('Staff cosmetic runtime package details error:', error);
+        res.status(500).json({error: 'Unable to inspect runtime package version.'});
+      }
+    },
+  );
+
+  app.put(
+    '/api/v1/staff/cosmetics/:id/runtime-packages/draft',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = typeof req.body === 'object' && req.body !== null && !Array.isArray(req.body)
+          ? req.body as Record<string, unknown>
+          : {};
+        const result = await saveCosmeticRuntimePackageDraft(
+          db,
+          paramStr(req.params.id),
+          body.draft,
+          req.mapleSession?.userId ?? null,
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error, code: result.code});
+          return;
+        }
+        res.json({draft: result.draft, updatedAtIso: result.updatedAtIso});
+      } catch (error) {
+        console.error('Staff cosmetic runtime package draft save error:', error);
+        res.status(500).json({error: 'Unable to save runtime package draft.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/cosmetics/:id/runtime-packages/preview',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = typeof req.body === 'object' && req.body !== null && !Array.isArray(req.body)
+          ? req.body as Record<string, unknown>
+          : {};
+        const result = await previewCosmeticRuntimePackageDraft(db, paramStr(req.params.id), body.draft, r2Client);
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error, code: result.code});
+          return;
+        }
+        res.json(result);
+      } catch (error) {
+        console.error('Staff cosmetic runtime package preview compile error:', error);
+        res.status(500).json({error: 'Unable to compile runtime package preview.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/cosmetics/:id/runtime-packages/publish-draft',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = typeof req.body === 'object' && req.body !== null && !Array.isArray(req.body)
+          ? req.body as Record<string, unknown>
+          : {};
+        const result = await publishCosmeticRuntimePackageDraft(
+          db,
+          paramStr(req.params.id),
+          body.draft,
+          req.mapleSession?.userId ?? null,
+          r2Client,
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error, code: result.code});
+          return;
+        }
+        invalidateStoreCosmeticCache(db);
+        res.status(201).json({ok: true, version: result.version, compiledAssets: {modelSha256: result.modelSha256, textureSha256: result.textureSha256}});
+      } catch (error) {
+        console.error('Staff cosmetic runtime package draft publication error:', error);
+        res.status(500).json({error: 'Unable to publish runtime package draft.'});
       }
     },
   );
@@ -1967,6 +2116,8 @@ export function registerCosmeticsRoutes(
           db,
           paramStr(req.params.id),
           paramStr(req.params.packageVersion),
+          req.mapleSession?.userId ?? null,
+          r2Client,
         );
         if (!result.ok) {
           res.status(result.status).json({error: result.error, code: result.code});

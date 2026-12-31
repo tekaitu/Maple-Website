@@ -17,6 +17,7 @@ import {
   PackageCheck,
   Plus,
   Power,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -60,6 +61,8 @@ import {StaffCosmeticGrantsPanel} from './StaffCosmeticGrantsPanel';
 import {CosmeticAnalyticsTab} from './cosmetics/CosmeticAnalyticsTab';
 import {CosmeticCampaignsTab} from './cosmetics/CosmeticCampaignsTab';
 import {CosmeticEditorModal} from './cosmetics/CosmeticEditorModal';
+import {CosmeticRuntimePackageWorkspace} from './cosmetics/CosmeticRuntimePackageWorkspace';
+import {runtimeDraftTypeMapping} from '../../../shared/cosmeticPackageDraft';
 import {CosmeticHistoryTab} from './cosmetics/CosmeticHistoryTab';
 import {CosmeticInventoryTab} from './cosmetics/CosmeticInventoryTab';
 
@@ -96,7 +99,16 @@ export function StaffCosmeticsSection({
     mode: 'create' | 'edit';
     cosmetic: StoreCosmeticDto | null;
   } | null>(null);
-  const [archiveFilter, setArchiveFilter] = useState<'all' | 'active' | 'archived'>('all');
+  const [runtimeWorkspaceTarget, setRuntimeWorkspaceTarget] = useState<StoreCosmeticDto | null>(null);
+  const [searchInput, setSearchInput] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | CosmeticCategory>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'draft' | 'published' | 'disabled' | 'archived'>('all');
+  const [runtimeStatuses, setRuntimeStatuses] = useState(new Map<string, {
+    activePackageVersion: string | null;
+    activePublishedAtIso: string | null;
+    validationStatus: 'not_published' | 'valid' | 'invalid';
+    assetAvailability: 'not_applicable' | 'available' | 'missing' | 'unverified';
+  }>());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [togglingBeta, setTogglingBeta] = useState(false);
@@ -157,17 +169,27 @@ export function StaffCosmeticsSection({
   const loadCosmetics = useCallback(async () => {
     setLoading(true);
     try {
-      const [cosRes, bunRes] = await Promise.all([
+      const [cosRes, bunRes, packageRes] = await Promise.all([
         mapleApiRequest<{cosmetics: StoreCosmeticDto[]}>(
           '/api/v1/staff/cosmetics?includeArchived=true',
         ),
         mapleApiRequest<{bundles: StoreCosmeticBundleItem[]}>('/api/v1/staff/cosmetic-bundles'),
+        mapleApiRequest<{statuses: Array<{
+          cosmeticId: string;
+          activePackageVersion: string | null;
+          activePublishedAtIso: string | null;
+          validationStatus: 'not_published' | 'valid' | 'invalid';
+          assetAvailability: 'not_applicable' | 'available' | 'missing' | 'unverified';
+        }>}>('/api/v1/staff/cosmetics/runtime-package-status'),
       ]);
       if (cosRes.ok) {
         setCosmetics(cosRes.data.cosmetics ?? []);
       }
       if (bunRes.ok && Array.isArray(bunRes.data.bundles)) {
         setBundles(bunRes.data.bundles);
+      }
+      if (packageRes.ok && Array.isArray(packageRes.data.statuses)) {
+        setRuntimeStatuses(new Map(packageRes.data.statuses.map((status) => [status.cosmeticId, status])));
       }
     } finally {
       setLoading(false);
@@ -877,9 +899,16 @@ export function StaffCosmeticsSection({
     }
   };
 
-  const visibleCosmetics = cosmetics.filter((c) => {
-    if (archiveFilter === 'active') return !c.isArchived;
-    if (archiveFilter === 'archived') return Boolean(c.isArchived);
+  const getCatalogStatus = (cosmetic: StoreCosmeticDto): 'draft' | 'published' | 'disabled' | 'archived' => {
+    if (cosmetic.isArchived) return 'archived';
+    if (cosmetic.manuallyDisabled) return 'disabled';
+    return cosmetic.isPublished ? 'published' : 'draft';
+  };
+  const normalizedSearch = searchInput.trim().toLowerCase();
+  const visibleCosmetics = cosmetics.filter((cosmetic) => {
+    if (categoryFilter !== 'all' && cosmetic.category !== categoryFilter) return false;
+    if (statusFilter !== 'all' && getCatalogStatus(cosmetic) !== statusFilter) return false;
+    if (normalizedSearch && ![cosmetic.name, cosmetic.slug, cosmetic.id, cosmetic.description].some((value) => value.toLowerCase().includes(normalizedSearch))) return false;
     return true;
   });
 
@@ -1029,15 +1058,37 @@ export function StaffCosmeticsSection({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <label className="relative block">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <input
+              type="search"
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              aria-label="Search cosmetics"
+              placeholder="Search cosmetics…"
+              className="rounded-lg border border-slate-900/12 bg-white py-2 pl-8 pr-2.5 text-xs text-slate-800 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
+            />
+          </label>
           <select
-            value={archiveFilter}
-            onChange={(e) => setArchiveFilter(e.target.value as 'all' | 'active' | 'archived')}
-            aria-label="Filter cosmetics by archive status"
+            value={categoryFilter}
+            onChange={(event) => setCategoryFilter(event.target.value as 'all' | CosmeticCategory)}
+            aria-label="Filter cosmetics by type"
             className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
           >
-            <option value="all">All Cosmetics</option>
-            <option value="active">Active Only</option>
-            <option value="archived">Archived Only</option>
+            <option value="all">All Types</option>
+            {Object.entries(COSMETIC_CATEGORY_LABELS).map(([category, categoryLabel]) => <option key={category} value={category}>{categoryLabel}</option>)}
+          </select>
+          <select
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}
+            aria-label="Filter cosmetics by status"
+            className="rounded-lg border border-slate-900/12 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 dark:border-white/15 dark:bg-[#19191D] dark:text-white"
+          >
+            <option value="all">All Statuses</option>
+            <option value="draft">Draft</option>
+            <option value="published">Published</option>
+            <option value="disabled">Disabled</option>
+            <option value="archived">Archived</option>
           </select>
 
           <button
@@ -1642,13 +1693,17 @@ export function StaffCosmeticsSection({
                     className={`absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
                       cos.isArchived
                         ? 'bg-amber-600 text-white'
-                        : cos.isPublished
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-slate-700 text-white'
+                        : cos.manuallyDisabled
+                          ? 'bg-rose-600 text-white'
+                          : cos.isPublished
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-700 text-white'
                     }`}
                   >
                     {cos.isArchived ? (
                       <span>Archived</span>
+                    ) : cos.manuallyDisabled ? (
+                      <span>Disabled</span>
                     ) : cos.isPublished ? (
                       <>
                         <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
@@ -1733,6 +1788,25 @@ export function StaffCosmeticsSection({
                   <p className="mt-2 font-mono text-[10px] text-slate-500 dark:text-[#A5A09B]">
                     {cos.bbmodelFilename} · {cos.cubeCount} elements · {cos.textureCount} textures
                   </p>
+                  <div className="mt-2 rounded-lg border border-slate-900/8 bg-slate-50 px-2.5 py-2 text-[10px] dark:border-white/8 dark:bg-[#141416]">
+                    {(() => {
+                      const packageStatus = runtimeStatuses.get(cos.id);
+                      const typeSupported = runtimeDraftTypeMapping(cos.category) !== null;
+                      const packageRenderable = typeSupported && packageStatus?.validationStatus === 'valid' && packageStatus.assetAvailability === 'available';
+                      return <>
+                        <p className={packageRenderable ? 'font-semibold text-emerald-700 dark:text-emerald-300' : 'font-semibold text-amber-800 dark:text-amber-300'}>
+                          {packageRenderable ? 'Pinned client package verified' : typeSupported ? 'Not verified renderable by pinned client' : 'Type not supported by pinned client package v1'}
+                        </p>
+                        <p className="mt-1 text-slate-600 dark:text-[#A5A09B]">
+                          Active package: {packageStatus?.activePackageVersion ? <code className="font-mono">{packageStatus.activePackageVersion.slice(0, 22)}{packageStatus.activePackageVersion.length > 22 ? '…' : ''}</code> : 'none'}
+                          {' · '}validation: {packageStatus?.validationStatus ?? 'unknown'}
+                          {' · '}R2 assets: {packageStatus?.assetAvailability ?? 'not checked'}
+                        </p>
+                        {packageStatus?.activePublishedAtIso && <p className="mt-1 text-slate-500 dark:text-[#A5A09B]">Package published {new Date(packageStatus.activePublishedAtIso).toLocaleString()}</p>}
+                        <p className="mt-1 text-slate-500 dark:text-[#A5A09B]">Catalog updated {new Date(cos.updatedAtIso).toLocaleString()}</p>
+                      </>;
+                    })()}
+                  </div>
                   {cos.compatibilityWarnings && cos.compatibilityWarnings.length > 0 && (
                     <div
                       title={cos.compatibilityWarnings.map((w) => w.message).join(' | ')}
@@ -1770,6 +1844,16 @@ export function StaffCosmeticsSection({
                   </button>
 
                   <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setRuntimeWorkspaceTarget(cos)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-sky-600/30 bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-800 hover:bg-sky-100 dark:bg-sky-950/30 dark:text-sky-300"
+                      title="Inspect package versions, dependencies, history, and compatibility"
+                    >
+                      <PackageCheck className="h-3 w-3" />
+                      <span>Runtime Package</span>
+                    </button>
                     <button
                       type="button"
                       disabled={busy}
@@ -2120,6 +2204,15 @@ export function StaffCosmeticsSection({
             });
             await loadCosmetics();
           }}
+        />
+      )}
+
+      {runtimeWorkspaceTarget && (
+        <CosmeticRuntimePackageWorkspace
+          cosmetic={runtimeWorkspaceTarget}
+          onClose={() => setRuntimeWorkspaceTarget(null)}
+          onNotice={onFeedback}
+          onChanged={() => { void loadCosmetics(); }}
         />
       )}
     </div>
