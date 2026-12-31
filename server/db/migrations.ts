@@ -6696,6 +6696,7 @@ async function ensureSupportCategoryRequireAuthSchema(exec: SqlExecutor): Promis
     exec,
     'default_punishment_appeals_require_auth',
     `UPDATE support_categories SET require_auth = 1 WHERE slug = 'punishment-appeals' AND require_auth = 0`,
+    {fatal: true},
   );
 }
 
