@@ -2036,6 +2036,98 @@ MIGRATION_REGISTRY.push(
       await ensureMapleModerationSchema(exec);
     },
   },
+  {
+    version: '0053',
+    name: 'versioned_cosmetic_runtime_packages',
+    transactional: true,
+    async run(exec) {
+      await ensureStoreCosmeticsAndFeatureFlagsSchema(exec);
+      await ensureTableColumns(exec, 'store_cosmetic_catalog', [
+        {name: 'runtime_package_version', ddl: 'runtime_package_version TEXT'},
+      ]);
+      await exec.execute(
+        `CREATE TABLE IF NOT EXISTS store_cosmetic_runtime_packages (
+          cosmetic_id TEXT NOT NULL REFERENCES store_cosmetic_catalog(id) ON DELETE CASCADE,
+          package_version TEXT NOT NULL,
+          schema_version INTEGER NOT NULL,
+          package_json TEXT NOT NULL,
+          package_sha256 TEXT NOT NULL,
+          source_sha256 TEXT NOT NULL,
+          created_by_user_id TEXT,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (cosmetic_id, package_version)
+        )`,
+      );
+      await exec.execute(
+        `CREATE INDEX IF NOT EXISTS idx_cosmetic_runtime_packages_created
+         ON store_cosmetic_runtime_packages(cosmetic_id, created_at DESC)`,
+      );
+    },
+  },
+  {
+    version: '0054',
+    name: 'cosmetic_r2_object_lifecycle_and_cache_state',
+    transactional: true,
+    async run(exec) {
+      await ensureR2CosmeticAssetMetadataSchema(exec);
+      await exec.execute(
+        `CREATE TABLE IF NOT EXISTS cosmetic_r2_objects (
+          id TEXT PRIMARY KEY,
+          cosmetic_id TEXT NOT NULL,
+          storage_key TEXT NOT NULL UNIQUE,
+          object_role TEXT NOT NULL CHECK (object_role IN ('model', 'texture', 'sprite', 'preview', 'thumbnail')),
+          public_url TEXT,
+          sha256 TEXT,
+          byte_length INTEGER,
+          content_type TEXT,
+          bucket_name TEXT,
+          status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'superseded', 'pending_cleanup', 'delete_failed', 'deleted', 'rollback_orphan')),
+          cleanup_reason TEXT CHECK (cleanup_reason IS NULL OR cleanup_reason IN ('unpublish', 'archive', 'delete', 'replaced', 'tx_rollback', 'migration_conflict')),
+          attempts INTEGER NOT NULL DEFAULT 0,
+          last_error TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT
+        )`,
+      );
+      await exec.execute(
+        `CREATE INDEX IF NOT EXISTS idx_cosmetic_r2_objects_cosmetic_status
+         ON cosmetic_r2_objects(cosmetic_id, status, created_at)`,
+      );
+      await exec.execute(
+        `CREATE INDEX IF NOT EXISTS idx_cosmetic_r2_objects_cleanup
+         ON cosmetic_r2_objects(status, updated_at)`,
+      );
+      await exec.execute(
+        `CREATE TABLE IF NOT EXISTS cosmetic_catalog_state (
+          state_key TEXT PRIMARY KEY,
+          version INTEGER NOT NULL DEFAULT 1,
+          updated_at TEXT NOT NULL
+        )`,
+      );
+      await exec.execute(
+        `INSERT INTO cosmetic_catalog_state (state_key, version, updated_at)
+         VALUES ('cosmetics', 1, $1)
+         ON CONFLICT (state_key) DO NOTHING`,
+        [new Date().toISOString()],
+      );
+    },
+  },
+  {
+    version: '0055',
+    name: 'cosmetic_ownership_expiry',
+    transactional: true,
+    async run(exec) {
+      await ensureStoreCosmeticsAndFeatureFlagsSchema(exec);
+      await ensureTableColumns(exec, 'minecraft_owned_cosmetics', [
+        {name: 'expires_at', ddl: 'expires_at TEXT'},
+      ]);
+      await exec.execute(
+        `CREATE INDEX IF NOT EXISTS idx_mc_owned_cosmetics_expiry
+         ON minecraft_owned_cosmetics(minecraft_uuid, status, expires_at)`,
+      );
+    },
+  },
 );
 
 const SUPPORT_STAFF_EXTRA_COLUMNS = [
@@ -5532,13 +5624,16 @@ async function ensureR2CosmeticAssetMetadataSchema(exec: SqlExecutor): Promise<v
     {name: 'preview_storage_key', ddl: `preview_storage_key TEXT`},
     {name: 'preview_url', ddl: `preview_url TEXT`},
     {name: 'preview_sha256', ddl: `preview_sha256 TEXT`},
+    {name: 'preview_byte_length', ddl: `preview_byte_length INTEGER`},
     {name: 'thumbnail_storage_key', ddl: `thumbnail_storage_key TEXT`},
     {name: 'thumbnail_url', ddl: `thumbnail_url TEXT`},
     {name: 'thumbnail_sha256', ddl: `thumbnail_sha256 TEXT`},
+    {name: 'thumbnail_byte_length', ddl: `thumbnail_byte_length INTEGER`},
     {name: 'is_animated', ddl: `is_animated INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
     {name: 'animation_sprite_storage_key', ddl: `animation_sprite_storage_key TEXT`},
     {name: 'animation_sprite_url', ddl: `animation_sprite_url TEXT`},
     {name: 'animation_sprite_sha256', ddl: `animation_sprite_sha256 TEXT`},
+    {name: 'animation_sprite_byte_length', ddl: `animation_sprite_byte_length INTEGER`},
     {name: 'animation_metadata_json', ddl: `animation_metadata_json TEXT`},
     {name: 'r2_synced_at', ddl: `r2_synced_at TEXT`},
   ]);
@@ -6521,6 +6616,7 @@ async function isDatabaseAlreadyMigratedAndSeeded(
       !appliedSet.has('0045') ||
       !appliedSet.has('0047') ||
       !appliedSet.has('0052') ||
+      !appliedSet.has('0054') ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_daily_streaks')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_dashboard_notification_reads')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_partnership_invitations')) ||
@@ -6530,7 +6626,9 @@ async function isDatabaseAlreadyMigratedAndSeeded(
       !(await tableExistsOrMockedPostgresColumns(db, 'user_social_links')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'site_homepage_config')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'moderation_guild_configs')) ||
-      !(await tableExistsOrMockedPostgresColumns(db, 'moderation_cases'))
+      !(await tableExistsOrMockedPostgresColumns(db, 'moderation_cases')) ||
+      !(await tableExistsOrMockedPostgresColumns(db, 'cosmetic_r2_objects')) ||
+      !(await tableExistsOrMockedPostgresColumns(db, 'cosmetic_catalog_state'))
     ) {
       return false;
     }

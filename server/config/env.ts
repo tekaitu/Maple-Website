@@ -103,6 +103,12 @@ export interface ServerConfig {
   };
 }
 
+/** Returns true when an R2 bucket name clearly identifies a production environment. */
+export function looksLikeProductionBucketName(rawName: string | null | undefined): boolean {
+  const name = typeof rawName === 'string' ? rawName.trim().toLowerCase() : '';
+  return /(?:^|[._-])(?:prod|production)(?:$|[._-])/.test(name);
+}
+
 let devEphemeralSecret: string | null = null;
 const DEFAULT_MAPLE_DISCORD_GUILD_ID = '1569124808476856412';
 export const DEFAULT_MICROSOFT_SCOPE = 'XboxLive.signin';

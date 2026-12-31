@@ -32,6 +32,7 @@
         "@types/react-dom": "^19.1.2",
         "@types/three": "^0.183.1",
         "@vitejs/plugin-react": "^4.4.1",
+        "esbuild": "^0.25.12",
         "tailwindcss": "^4.1.4",
         "typescript": "^5.8.3",
         "vite": "^6.3.5",

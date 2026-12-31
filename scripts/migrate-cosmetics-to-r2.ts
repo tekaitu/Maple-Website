@@ -9,6 +9,7 @@ import {
   invalidateCosmeticAssetCache,
   serializeBbmodelAsset,
   uploadCosmeticAssetsToR2,
+  type UploadedCosmeticR2Result,
 } from '../server/services/cosmeticAssets.ts';
 import {invalidateStoreCosmeticCache} from '../server/services/cosmeticsRepo.ts';
 import {
@@ -137,6 +138,62 @@ interface TextureManifestEntry {
   url?: string | null;
   sha256?: string | null;
   byteLength?: number | null;
+  contentType?: string | null;
+  animated?: boolean;
+}
+
+function runtimeObjectRecords(
+  row: CatalogMigrationRow,
+  uploaded: UploadedCosmeticR2Result,
+  bucketName: string,
+  newlyUploadedOnly = false,
+): R2ObjectRecordInput[] {
+  const newKeys = new Set(uploaded.uploadedKeys);
+  const records = new Map<string, R2ObjectRecordInput>();
+  const add = (
+    storageKey: string | null | undefined,
+    objectRole: R2ObjectRecordInput['objectRole'],
+    publicUrl: string | null | undefined,
+    sha256: string | null | undefined,
+    byteLength: number | null | undefined,
+    contentType: string | null | undefined,
+  ) => {
+    if (!storageKey || (newlyUploadedOnly && !newKeys.has(storageKey))) return;
+    records.set(storageKey, {
+      cosmeticId: row.id,
+      storageKey,
+      objectRole,
+      publicUrl: publicUrl ?? null,
+      sha256: sha256 ?? null,
+      byteLength: byteLength ?? null,
+      contentType: contentType ?? null,
+      bucketName,
+    });
+  };
+
+  add(uploaded.modelStorageKey, 'model', uploaded.modelUrl, uploaded.modelSha256, uploaded.modelByteLength, 'application/json');
+  try {
+    const textures = JSON.parse(uploaded.texturesManifestJson) as TextureManifestEntry[];
+    if (Array.isArray(textures)) {
+      for (const texture of textures) {
+        add(
+          texture.storageKey,
+          texture.animated ? 'sprite' : 'texture',
+          texture.url,
+          texture.sha256,
+          texture.byteLength,
+          texture.contentType,
+        );
+      }
+    }
+  } catch {
+    // uploadCosmeticAssetsToR2 always emits JSON, but an invalid manifest is not tracked.
+  }
+  const imageContentType = (data: string | null | undefined) => data?.match(/^data:([^;,]+)/i)?.[1] ?? null;
+  add(uploaded.previewStorageKey, 'preview', uploaded.previewUrl, uploaded.previewSha256, row.preview_byte_length, imageContentType(row.preview_image_data));
+  add(uploaded.thumbnailStorageKey, 'thumbnail', uploaded.thumbnailUrl, uploaded.thumbnailSha256, row.thumbnail_byte_length, imageContentType(row.preview_image_data));
+  add(uploaded.animationSpriteStorageKey, 'sprite', uploaded.animationSpriteUrl, uploaded.animationSpriteSha256, row.animation_sprite_byte_length, null);
+  return [...records.values()];
 }
 
 function toBool(v: unknown): boolean {
@@ -762,27 +819,27 @@ export async function migrateCosmeticsToR2(
           nextModelKey,
           nextModelUrl,
           uploaded.modelSha256,
-          nextModelBytes,
+          nextModelBytes ?? null,
           uploaded.assetVersion,
           nextPrimaryTexKey,
           nextPrimaryTexUrl,
           nextPrimaryTexSha,
           nextPrimaryTexType,
-          nextPrimaryTexBytes,
+          nextPrimaryTexBytes ?? null,
           nextTexturesManifestJson,
           nextPreviewKey,
           nextPreviewUrl,
           uploaded.previewSha256,
-          nextPreviewBytes,
+          nextPreviewBytes ?? null,
           nextThumbKey,
           nextThumbUrl,
           nextThumbSha,
-          nextThumbBytes,
+          nextThumbBytes ?? null,
           uploaded.isAnimated ? 1 : 0,
           nextSpriteKey,
           nextSpriteUrl,
           uploaded.animationSpriteSha256,
-          nextSpriteBytes,
+          nextSpriteBytes ?? null,
           nextAnimMetaJson,
           uploaded.r2SyncedAt,
           row.id,
@@ -792,7 +849,7 @@ export async function migrateCosmeticsToR2(
 
       if (updateRes.rowCount === 0) {
         // Record any newly uploaded keys as orphans so they are tracked for later cleanup.
-        const orphans: R2ObjectRecordInput[] = uploaded.uploadedRecords.map((rec) => ({
+        const orphans = runtimeObjectRecords(row, uploaded, r2Client.bucketName, true).map((rec) => ({
           ...rec,
           status: 'rollback_orphan',
           cleanupReason: 'migration_conflict',
@@ -801,7 +858,7 @@ export async function migrateCosmeticsToR2(
         return true;
       }
 
-      await recordR2Objects(tx, uploaded.uploadedRecords);
+      await recordR2Objects(tx, runtimeObjectRecords(row, uploaded, r2Client.bucketName));
       await bumpCosmeticCatalogCacheVersion(tx);
       return false;
     });

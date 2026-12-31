@@ -18,12 +18,19 @@ import {
   listStoreCosmetics,
   listStoreCosmeticSummaries,
   lookupGiftRecipient,
+  invalidateStoreCosmeticCache,
   purchaseCosmeticBundleWithShards,
   purchaseStoreCosmeticWithShards,
   updateStoreCosmetic,
   updateStoreCosmeticPreviewImage,
   updateStoreCosmeticTexture,
 } from '../services/cosmeticsRepo.ts';
+import {
+  compileAndPublishCosmeticRuntimePackage,
+  listCosmeticRuntimePackageVersions,
+  publishCosmeticRuntimePackage,
+  rollbackCosmeticRuntimePackage,
+} from '../services/cosmeticPackageRepo.ts';
 import {
   createClaimCampaign,
   getCosmeticsAnalytics,
@@ -251,8 +258,9 @@ export function registerCosmeticsRoutes(
       const ownedRows = viewerMcUuid
         ? await db.queryAll<{cosmetic_id: string}>(
             `SELECT cosmetic_id FROM minecraft_owned_cosmetics
-             WHERE minecraft_uuid = $1 AND status = 'active' AND revoked_at IS NULL`,
-            [viewerMcUuid],
+             WHERE minecraft_uuid = $1 AND status = 'active' AND revoked_at IS NULL
+               AND (expires_at IS NULL OR expires_at > $2)`,
+            [viewerMcUuid, new Date().toISOString()],
           ).catch(() => [])
         : [];
       const ownedIds = new Set(ownedRows.map((r) => r.cosmetic_id));
@@ -400,8 +408,9 @@ export function registerCosmeticsRoutes(
       const ownedRows = viewerMcUuid
         ? await db.queryAll<{cosmetic_id: string}>(
             `SELECT cosmetic_id FROM minecraft_owned_cosmetics
-             WHERE minecraft_uuid = $1 AND status = 'active' AND revoked_at IS NULL`,
-            [viewerMcUuid],
+             WHERE minecraft_uuid = $1 AND status = 'active' AND revoked_at IS NULL
+               AND (expires_at IS NULL OR expires_at > $2)`,
+            [viewerMcUuid, new Date().toISOString()],
           ).catch(() => [])
         : [];
       const ownedIds = new Set(ownedRows.map((r) => r.cosmetic_id));
@@ -1863,6 +1872,111 @@ export function registerCosmeticsRoutes(
       } catch (error) {
         console.error('Staff update cosmetic error:', error);
         res.status(500).json({error: 'Unable to update store cosmetic.'});
+      }
+    },
+  );
+
+  app.get(
+    '/api/v1/staff/cosmetics/:id/runtime-packages',
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const versions = await listCosmeticRuntimePackageVersions(db, paramStr(req.params.id));
+        res.json({versions});
+      } catch (error) {
+        console.error('Staff cosmetic package versions error:', error);
+        res.status(500).json({error: 'Unable to load runtime package versions.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/cosmetics/:id/runtime-packages',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = typeof req.body === 'object' && req.body !== null && !Array.isArray(req.body)
+          ? req.body as Record<string, unknown>
+          : {};
+        const result = await publishCosmeticRuntimePackage(
+          db,
+          paramStr(req.params.id),
+          body.package,
+          req.mapleSession?.userId ?? null,
+          r2Client,
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error, code: result.code});
+          return;
+        }
+        invalidateStoreCosmeticCache(db);
+        res.status(201).json({ok: true, version: result.version});
+      } catch (error) {
+        console.error('Staff cosmetic runtime package publish error:', error);
+        res.status(500).json({error: 'Unable to publish runtime package.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/cosmetics/:id/runtime-packages/compile',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const body = typeof req.body === 'object' && req.body !== null && !Array.isArray(req.body)
+          ? req.body as Record<string, unknown>
+          : {};
+        const result = await compileAndPublishCosmeticRuntimePackage(
+          db,
+          paramStr(req.params.id),
+          typeof body.sourceAssetId === 'string' ? body.sourceAssetId : '',
+          body.package,
+          req.mapleSession?.userId ?? null,
+          r2Client,
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error, code: result.code});
+          return;
+        }
+        invalidateStoreCosmeticCache(db);
+        res.status(201).json({
+          ok: true,
+          version: result.version,
+          compiledAssets: {modelSha256: result.modelSha256, textureSha256: result.textureSha256},
+        });
+      } catch (error) {
+        console.error('Staff cosmetic runtime compile and publish error:', error);
+        res.status(500).json({error: 'Unable to compile and publish runtime package.'});
+      }
+    },
+  );
+
+  app.post(
+    '/api/v1/staff/cosmetics/:id/runtime-packages/:packageVersion/rollback',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    async (req: AuthedRequest, res: Response) => {
+      try {
+        const result = await rollbackCosmeticRuntimePackage(
+          db,
+          paramStr(req.params.id),
+          paramStr(req.params.packageVersion),
+        );
+        if (!result.ok) {
+          res.status(result.status).json({error: result.error, code: result.code});
+          return;
+        }
+        invalidateStoreCosmeticCache(db);
+        res.json({ok: true, activePackageVersion: paramStr(req.params.packageVersion)});
+      } catch (error) {
+        console.error('Staff cosmetic runtime package rollback error:', error);
+        res.status(500).json({error: 'Unable to roll back runtime package.'});
       }
     },
   );

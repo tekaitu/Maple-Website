@@ -10,6 +10,7 @@ import {ensureMinecraftEntitlementRow} from '../server/services/accountRepo.ts';
 import {
   computeBoxUvFaces,
   encodePixelArtPngDataUri,
+  inspectBbmodelCompatibilityWarnings,
   parseAndValidateBbmodel,
 } from '../shared/bbmodel.ts';
 
@@ -312,6 +313,93 @@ test('Pure .bbmodel parser supports box_uv/uv_offset, mesh elements, hex colors,
     assert.ok(meshRes.summary.dimensions.width > 0);
     assert.ok(meshRes.summary.dimensions.height > 0);
   }
+});
+
+test('Pure .bbmodel parser preserves bounded Blockbench keyframes for capable clients', () => {
+  const animation = {
+    name: 'idle',
+    length: 1,
+    loop: 'loop',
+    animators: {
+      group_1: {
+        keyframes: [
+          {channel: 'rotation', time: 0, data_points: [{x: 0, y: 0, z: 0}]},
+          {channel: 'rotation', time: 1, data_points: [{x: 0, y: 12, z: 0}]},
+        ],
+      },
+    },
+  };
+  const parsed = parseAndValidateBbmodel({
+    ...createLocalTestCubeModel('Animated pet', [120, 190, 120, 255]),
+    animations: [animation],
+  });
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) assert.deepEqual(parsed.model.animations, [animation]);
+
+  const warnings = inspectBbmodelCompatibilityWarnings({animations: [animation]}, parsed.ok ? parsed.model : undefined);
+  assert.equal(warnings[0]?.code, 'animations_partial');
+  assert.match(warnings[0]?.message ?? '', /pet model keyframes/);
+
+  const tooMany = parseAndValidateBbmodel({
+    ...createLocalTestCubeModel('Too many keyframes', [120, 190, 120, 255]),
+    animations: [{animators: {group_1: {keyframes: new Array(20_001).fill({channel: 'position'})}}}],
+  });
+  assert.equal(tooMany.ok, false);
+
+  const malformedTime = parseAndValidateBbmodel({
+    ...createLocalTestCubeModel('Malformed keyframe', [120, 190, 120, 255]),
+    animations: [{
+      animators: {
+        group_1: {
+          keyframes: [{channel: 'rotation', time: 'not-a-time', data_points: [{x: 0, y: 0, z: 0}]}],
+        },
+      },
+    }],
+  });
+  assert.equal(malformedTime.ok, false);
+  if (!malformedTime.ok) assert.match(malformedTime.error, /invalid time/);
+
+  const malformedKeyframes = parseAndValidateBbmodel({
+    ...createLocalTestCubeModel('Malformed keyframes', [120, 190, 120, 255]),
+    animations: [{animators: {group_1: {keyframes: {time: 0}}}}],
+  });
+  assert.equal(malformedKeyframes.ok, false);
+  if (!malformedKeyframes.ok) assert.match(malformedKeyframes.error, /keyframes must be an array/);
+
+  const malformedAnimator = parseAndValidateBbmodel({
+    ...createLocalTestCubeModel('Malformed animator', [120, 190, 120, 255]),
+    animations: [{animators: {group_1: null}}],
+  });
+  assert.equal(malformedAnimator.ok, false);
+  if (!malformedAnimator.ok) assert.match(malformedAnimator.error, /animator entries must be objects/);
+
+  const malformedAnimationList = parseAndValidateBbmodel({
+    ...createLocalTestCubeModel('Malformed animation list', [120, 190, 120, 255]),
+    animations: {idle: {}},
+  });
+  assert.equal(malformedAnimationList.ok, false);
+  if (!malformedAnimationList.ok) assert.match(malformedAnimationList.error, /animations must be an array/);
+
+  const tooDeep: Record<string, unknown> = {};
+  let nested: Record<string, unknown> = tooDeep;
+  for (let i = 0; i < 66; i += 1) {
+    const child: Record<string, unknown> = {};
+    nested.next = child;
+    nested = child;
+  }
+  const deepAnimation = parseAndValidateBbmodel({
+    ...createLocalTestCubeModel('Deep animation data', [120, 190, 120, 255]),
+    animations: [{metadata: tooDeep}],
+  });
+  assert.equal(deepAnimation.ok, false);
+  if (!deepAnimation.ok) assert.match(deepAnimation.error, /nested too deeply/);
+
+  const oversizedObject = parseAndValidateBbmodel({
+    ...createLocalTestCubeModel('Oversized animation data', [120, 190, 120, 255]),
+    animations: [{metadata: 'x'.repeat(8_000_001)}],
+  });
+  assert.equal(oversizedObject.ok, false);
+  if (!oversizedObject.ok) assert.match(oversizedObject.error, /8 MB/);
 });
 
 test('Admin-only cosmetics catalog, DB beta feature flag gating & atomic cosmetic unlock flow', async () => {

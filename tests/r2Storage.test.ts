@@ -597,7 +597,7 @@ test('End-to-end R2 upload, private draft protection, CDN delivery, fallback, ca
     // 3. Summary storefront endpoint omits heavy bbmodel payload and sends cache headers
     const summaryRes = await fetch(`${server.baseUrl}/api/v1/store/cosmetics?summary=true`);
     assert.equal(summaryRes.status, 200);
-    assert.ok(summaryRes.headers.get('cache-control')?.includes('max-age=60'));
+    assert.ok(summaryRes.headers.get('cache-control')?.includes('max-age=30'));
     const summaryBody = (await summaryRes.json()) as {
       summary: boolean;
       cosmetics: Array<Record<string, unknown>>;

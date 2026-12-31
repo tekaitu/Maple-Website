@@ -51,6 +51,10 @@ export interface R2ObjectRecordRow extends Record<string, unknown> {
   deleted_at: string | null;
 }
 
+export function cosmeticR2ObjectId(storageKey: string): string {
+  return `r2obj_${crypto.createHash('sha256').update(storageKey).digest('hex').slice(0, 20)}`;
+}
+
 export interface RetryR2CleanupReport {
   dryRun: boolean;
   scanned: number;
@@ -128,7 +132,7 @@ export async function recordR2Objects(
   for (const item of items) {
     const nowIso = item.nowIso ?? new Date().toISOString();
     const status = item.status ?? 'active';
-    const id = `r2obj_${crypto.createHash('sha256').update(item.storageKey).digest('hex').slice(0, 20)}`;
+    const id = cosmeticR2ObjectId(item.storageKey);
     try {
       await exec.execute(
         `INSERT INTO cosmetic_r2_objects (
@@ -256,6 +260,16 @@ export async function isR2KeyReferencedByCatalog(
         return true;
       }
     }
+    const assetId = cosmeticR2ObjectId(key);
+    const runtimePackages = await exec.queryAll<{package_json: string}>(
+      `SELECT package_json FROM store_cosmetic_runtime_packages WHERE package_json LIKE $1`,
+      [`%${assetId}%`],
+    );
+    for (const row of runtimePackages) {
+      // Historical package versions are immutable references. Keep their R2 objects alive even
+      // after a catalog replacement until a separate version-retention policy removes the package.
+      if (typeof row.package_json === 'string' && row.package_json.includes(JSON.stringify(assetId))) return true;
+    }
     return false;
   } catch (err) {
     if (isMissingSchemaObjectError(err)) return false;
@@ -276,7 +290,7 @@ export async function deleteTrackedR2Key(
         `UPDATE cosmetic_r2_objects
          SET status = 'active',
              cleanup_reason = NULL,
-             last_error = 'Skipped deletion: still referenced by store_cosmetic_catalog.',
+             last_error = 'Skipped deletion: still referenced by a catalog row or immutable runtime package.',
              updated_at = $1
          WHERE storage_key = $2`,
         [nowIso, storageKey],
@@ -287,7 +301,7 @@ export async function deleteTrackedR2Key(
     return {
       ok: false,
       skippedReferenced: true,
-      error: 'Refused to delete R2 object still referenced by store_cosmetic_catalog.',
+      error: 'Refused to delete R2 object still referenced by the catalog or an immutable runtime package.',
     };
   }
 

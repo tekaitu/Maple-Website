@@ -101,6 +101,8 @@ export interface NormalizedBbmodel {
   elements: BbmodelElement[];
   outliner: Array<string | BbmodelOutlinerNode>;
   textures: BbmodelTexture[];
+  /** Kept intact for clients that support Blockbench keyframes. */
+  animations?: Array<Record<string, unknown>>;
 }
 
 export interface BbmodelSummary {
@@ -140,7 +142,7 @@ export interface CosmeticTextureAssetDto {
 
 export interface BbmodelCompatibilityWarning {
   code:
-    | 'animations_unsupported'
+    | 'animations_partial'
     | 'non_cube_helpers_skipped'
     | 'mesh_elements_partial'
     | 'missing_texture_source'
@@ -187,6 +189,8 @@ export interface StoreCosmeticDto {
   assetVersion?: string;
   modelUrl?: string;
   modelSha256?: string;
+  /** Active immutable Maple runtime package revision, when one has been published. */
+  runtimePackageVersion?: string | null;
   textureUrl?: string | null;
   textureSha256?: string | null;
   textures?: CosmeticTextureAssetDto[];
@@ -310,6 +314,8 @@ export function computeCosmeticDiscountPercent(params: {
 }
 
 const MAX_BBMODEL_JSON_CHARS = 8_000_000;
+const MAX_ANIMATION_SECONDS = 86_400;
+const MAX_ANIMATION_NODES = 100_000;
 const MAX_ELEMENTS = 1500;
 const MAX_TEXTURES = 48;
 const MAX_TEXTURE_DATA_CHARS = 4_000_000;
@@ -439,17 +445,23 @@ function sanitizeOutlinerList(raw: unknown, depth = 0): Array<string | BbmodelOu
 export function parseAndValidateBbmodel(
   rawInput: unknown,
 ): {ok: true; model: NormalizedBbmodel; summary: BbmodelSummary} | {ok: false; error: string} {
-  let parsed: unknown = rawInput;
-  if (typeof rawInput === 'string') {
-    const cleanedInput = rawInput.replace(/^\uFEFF/, '').trim();
-    if (cleanedInput.length > MAX_BBMODEL_JSON_CHARS) {
-      return {ok: false, error: 'Model file exceeds 8 MB maximum .bbmodel JSON size.'};
-    }
-    try {
-      parsed = JSON.parse(cleanedInput);
-    } catch {
-      return {ok: false, error: 'Invalid .bbmodel file: unable to parse JSON.'};
-    }
+  let inputJson: string | undefined;
+  try {
+    inputJson = typeof rawInput === 'string' ? rawInput.replace(/^\uFEFF/, '').trim() : JSON.stringify(rawInput);
+  } catch {
+    return {ok: false, error: 'Invalid .bbmodel file: model data must be JSON-safe.'};
+  }
+  if (!inputJson) return {ok: false, error: 'Invalid .bbmodel file: unable to parse JSON.'};
+  if (inputJson.length > MAX_BBMODEL_JSON_CHARS) {
+    return {ok: false, error: 'Model file exceeds 8 MB maximum .bbmodel JSON size.'};
+  }
+
+  let parsed: unknown;
+  try {
+    // Object inputs pass through the same bounded JSON representation as uploaded strings.
+    parsed = JSON.parse(inputJson);
+  } catch {
+    return {ok: false, error: 'Invalid .bbmodel file: unable to parse JSON.'};
   }
 
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -515,6 +527,117 @@ export function parseAndValidateBbmodel(
       uv_height: Number.isFinite(uvh) && uvh > 0 && uvh <= 8192 ? uvh : undefined,
       visible: tObj.visible === false ? false : true,
     });
+  }
+
+  if (obj.animations !== undefined && !Array.isArray(obj.animations)) {
+    return {ok: false, error: 'Blockbench animations must be an array.'};
+  }
+  const rawAnimations = Array.isArray(obj.animations) ? obj.animations : [];
+  if (rawAnimations.length > 128) {
+    return {ok: false, error: 'Model cannot contain more than 128 Blockbench animations.'};
+  }
+  const animations: Array<Record<string, unknown>> = [];
+  let animationKeyframes = 0;
+  let animationNodes = 0;
+  for (const candidate of rawAnimations) {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+      return {ok: false, error: 'Blockbench animation entries must be objects.'};
+    }
+    const animation = candidate as Record<string, unknown>;
+    if (
+      animation.length !== undefined &&
+      (typeof animation.length !== 'number' ||
+        !Number.isFinite(animation.length) ||
+        animation.length < 0 ||
+        animation.length > MAX_ANIMATION_SECONDS)
+    ) {
+      return {ok: false, error: 'Blockbench animation length must be a finite value between 0 and 24 hours.'};
+    }
+    if (
+      animation.loop !== undefined &&
+      animation.loop !== true &&
+      animation.loop !== false &&
+      animation.loop !== 'once' &&
+      animation.loop !== 'loop' &&
+      animation.loop !== 'hold'
+    ) {
+      return {ok: false, error: 'Blockbench animation loop mode is invalid.'};
+    }
+    if (animation.animators !== undefined && (!animation.animators || typeof animation.animators !== 'object' || Array.isArray(animation.animators))) {
+      return {ok: false, error: 'Blockbench animation animators must be an object.'};
+    }
+    if (
+      animation.animators &&
+      Object.values(animation.animators as Record<string, unknown>).some(
+        (animator) => !animator || typeof animator !== 'object' || Array.isArray(animator),
+      )
+    ) {
+      return {ok: false, error: 'Blockbench animation animator entries must be objects.'};
+    }
+    if (animation.effects !== undefined && (!animation.effects || typeof animation.effects !== 'object' || Array.isArray(animation.effects))) {
+      return {ok: false, error: 'Blockbench animation effects must be an object.'};
+    }
+    // Walk iteratively: input is already capped at 8 MB, and this also avoids recursion on hostile JSON.
+    const pending: Array<{value: unknown; depth: number}> = [{value: candidate, depth: 0}];
+    while (pending.length) {
+      const current = pending.pop()!;
+      animationNodes += 1;
+      if (animationNodes > MAX_ANIMATION_NODES) {
+        return {ok: false, error: 'Blockbench animation data contains too many values.'};
+      }
+      if (current.depth > 64) return {ok: false, error: 'Blockbench animation data is nested too deeply.'};
+      if (Array.isArray(current.value)) {
+        for (const value of current.value) {
+          if (value && typeof value === 'object') pending.push({value, depth: current.depth + 1});
+        }
+      } else if (current.value && typeof current.value === 'object') {
+        const currentObject = current.value as Record<string, unknown>;
+        for (const [key, value] of Object.entries(currentObject)) {
+          if (key === 'keyframes') {
+            if (!Array.isArray(value)) return {ok: false, error: 'Blockbench keyframes must be an array.'};
+            animationKeyframes += value.length;
+            if (animationKeyframes > 20_000) {
+              return {ok: false, error: 'Model cannot contain more than 20,000 Blockbench animation keyframes.'};
+            }
+            for (const [index, keyframe] of value.entries()) {
+              if (!keyframe || typeof keyframe !== 'object' || Array.isArray(keyframe)) {
+                return {ok: false, error: `Blockbench keyframe #${index + 1} must be an object.`};
+              }
+              const frame = keyframe as Record<string, unknown>;
+              if (
+                typeof frame.time !== 'number' ||
+                !Number.isFinite(frame.time) ||
+                frame.time < 0 ||
+                frame.time > MAX_ANIMATION_SECONDS
+              ) {
+                return {ok: false, error: `Blockbench keyframe #${index + 1} has an invalid time.`};
+              }
+              if (
+                frame.channel !== undefined &&
+                (typeof frame.channel !== 'string' || frame.channel.length > 64)
+              ) {
+                return {ok: false, error: `Blockbench keyframe #${index + 1} has an invalid channel.`};
+              }
+              if (
+                frame.interpolation !== undefined &&
+                (typeof frame.interpolation !== 'string' || frame.interpolation.length > 64)
+              ) {
+                return {ok: false, error: `Blockbench keyframe #${index + 1} has an invalid interpolation.`};
+              }
+              if (
+                !Array.isArray(frame.data_points) ||
+                frame.data_points.length > 16 ||
+                frame.data_points.some((point) => !point || typeof point !== 'object' || Array.isArray(point))
+              ) {
+                return {ok: false, error: `Blockbench keyframe #${index + 1} has invalid data points.`};
+              }
+            }
+          }
+          if (value && typeof value === 'object') pending.push({value, depth: current.depth + 1});
+        }
+      }
+    }
+    animations.push(animation);
   }
 
   const elements: BbmodelElement[] = [];
@@ -699,6 +822,7 @@ export function parseAndValidateBbmodel(
     elements,
     outliner,
     textures,
+    ...(animations.length ? {animations} : {}),
   };
 
   const serialized = JSON.stringify(model);
@@ -748,9 +872,9 @@ export function inspectBbmodelCompatibilityWarnings(
 
   if (rawObj && Array.isArray(rawObj.animations) && rawObj.animations.length > 0) {
     warnings.push({
-      code: 'animations_unsupported',
+      code: 'animations_partial',
       severity: 'warning',
-      message: `Contains ${rawObj.animations.length} Blockbench keyframe animation(s). The web preview renders static base geometry only.`,
+      message: `Contains ${rawObj.animations.length} Blockbench keyframe animation(s). Launcher previews can play pet model keyframes; the Website viewer, other launcher categories and current in-game renderer show static geometry.`,
     });
   }
 

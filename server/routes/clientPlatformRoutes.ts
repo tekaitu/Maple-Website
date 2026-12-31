@@ -27,6 +27,10 @@ import {
   listStoreCosmetics,
   listStoreCosmeticSummaries,
 } from '../services/cosmeticsRepo.ts';
+import {
+  getPublishedCosmeticRuntimeAsset,
+  getPublishedCosmeticRuntimePackage,
+} from '../services/cosmeticPackageRepo.ts';
 import {listPublicClaimCampaignsByCosmetic} from '../services/cosmeticCampaignsRepo.ts';
 import {
   claimFreeCosmetic,
@@ -634,8 +638,9 @@ export function registerClientPlatformRoutes(
       const owned = await db.queryOne<{id: string}>(
         `SELECT id FROM minecraft_owned_cosmetics
          WHERE minecraft_uuid = $1 AND (cosmetic_id = $2 OR cosmetic_id = $3) AND status = 'active'
+           AND (expires_at IS NULL OR expires_at > $4)
          LIMIT 1`,
-        [mcUuid, cosmetic.id, cosmetic.slug],
+        [mcUuid, cosmetic.id, cosmetic.slug, new Date().toISOString()],
       );
       if (owned) {
         return {ok: true};
@@ -1076,6 +1081,95 @@ export function registerClientPlatformRoutes(
       res.status(500).json({error: 'Unable to load cosmetic 3D model.', code: 'INTERNAL_ERROR', status: 500});
     }
   });
+
+  app.get('/api/v1/client/cosmetics/:id/package', readRateLimit, requireLauncherAuth, async (req: Request, res: Response) => {
+    try {
+      const id = paramStr(req.params.id).trim();
+      if (!id || id.length > 96) {
+        res.status(400).json({error: 'Invalid cosmetic identifier.', code: 'VALIDATION_ERROR', status: 400});
+        return;
+      }
+      const stored = await getPublishedCosmeticRuntimePackage(db, id);
+      if (!stored) {
+        res.status(404).json({error: 'Published runtime package not found.', code: 'PACKAGE_NOT_FOUND', status: 404});
+        return;
+      }
+      sendJsonWithEtag(
+        req,
+        res,
+        {
+          cosmeticId: stored.package.cosmeticId,
+          packageVersion: stored.package.packageVersion,
+          packageSha256: stored.packageSha256,
+          package: stored.package,
+          assetUrls: Object.fromEntries(
+            [stored.package.assets.model, ...stored.package.assets.textures, ...(stored.package.assets.preview ? [stored.package.assets.preview] : [])]
+              .map((asset) => [
+                asset.id,
+                `${config.appUrl.replace(/\/$/, '')}/api/v1/client/cosmetics/${encodeURIComponent(stored.package.cosmeticId)}/package/${encodeURIComponent(stored.package.packageVersion)}/assets/${encodeURIComponent(asset.id)}`,
+              ]),
+          ),
+        },
+        'public, max-age=60, stale-while-revalidate=300',
+        {'X-Maple-Cosmetic-Package-Version': stored.package.packageVersion},
+        stored.packageSha256,
+      );
+    } catch (error) {
+      console.error('Client cosmetic runtime package error:', error);
+      res.status(500).json({error: 'Unable to load cosmetic runtime package.', code: 'INTERNAL_ERROR', status: 500});
+    }
+  });
+
+  app.get(
+    '/api/v1/client/cosmetics/:id/package/:packageVersion/assets/:assetId',
+    readRateLimit,
+    requireLauncherAuth,
+    async (req: Request, res: Response) => {
+      try {
+        const id = paramStr(req.params.id).trim();
+        const packageVersion = paramStr(req.params.packageVersion).trim();
+        const assetId = paramStr(req.params.assetId).trim();
+        if (!id || id.length > 96 || !/^sha256:[a-f0-9]{64}$/.test(packageVersion) || !/^r2obj_[a-f0-9]{20}$/.test(assetId)) {
+          res.status(400).json({error: 'Invalid runtime package asset reference.', code: 'VALIDATION_ERROR', status: 400});
+          return;
+        }
+        const asset = await getPublishedCosmeticRuntimeAsset(db, id, packageVersion, assetId);
+        if (!asset) {
+          res.status(404).json({error: 'Published runtime package asset not found.', code: 'PACKAGE_ASSET_NOT_FOUND', status: 404});
+          return;
+        }
+        if (!r2Client.configured) {
+          res.status(503).json({error: 'Runtime asset storage is temporarily unavailable.', code: 'ASSET_STORAGE_UNAVAILABLE', status: 503});
+          return;
+        }
+        const fetched = await r2Client.getObject(asset.storageKey);
+        if (!fetched.ok) {
+          res.status(fetched.notFound ? 404 : 502).json({error: 'Runtime package asset could not be loaded.', code: 'ASSET_LOAD_FAILED', status: fetched.notFound ? 404 : 502});
+          return;
+        }
+        const digest = crypto.createHash('sha256').update(fetched.body).digest('hex');
+        if (digest !== asset.sha256 || fetched.body.byteLength !== asset.byteLength) {
+          res.status(502).json({error: 'Runtime package asset failed integrity verification.', code: 'ASSET_INTEGRITY_FAILED', status: 502});
+          return;
+        }
+        const etag = `"${digest}"`;
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.setHeader('ETag', etag);
+        res.setHeader('X-Maple-Asset-Sha256', digest);
+        res.setHeader('X-Maple-Asset-Version', digest);
+        res.setHeader('X-Maple-Cosmetic-Package-Version', asset.packageVersion);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        if (req.header('If-None-Match')?.split(',').map((value) => value.trim()).includes(etag)) {
+          res.status(304).end();
+          return;
+        }
+        res.status(200).type(asset.contentType).send(fetched.body);
+      } catch (error) {
+        console.error('Client cosmetic runtime asset error:', error);
+        res.status(500).json({error: 'Unable to load cosmetic runtime asset.', code: 'INTERNAL_ERROR', status: 500});
+      }
+    },
+  );
 
   app.get(
     '/api/v1/client/cosmetics/:id/textures/:textureIndex',

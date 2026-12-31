@@ -214,7 +214,7 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
     });
   };
 
-  const {app, db} = await createMapleApiApp(cfg, {fetchImpl: mockTebexFetch});
+  const {app, db} = await createMapleApiApp({config: cfg, tebexFetch: mockTebexFetch});
   const server = app.listen(0);
   await new Promise<void>((resolve) => server.once('listening', resolve));
   const addr = server.address() as AddressInfo;
@@ -231,7 +231,7 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
         password: 'AdminPassword!1',
       }),
     });
-    assert.equal(regAdmin.status, 201);
+    assert.equal(regAdmin.status, 201, `admin registration failed: ${JSON.stringify(regAdmin.json)}`);
 
     const senderJar = new CookieJar();
     const regSender = await apiFetch(baseUrl, senderJar, '/api/v1/auth/register', {
@@ -242,7 +242,7 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
         password: 'SenderPassword!1',
       }),
     });
-    assert.equal(regSender.status, 201);
+    assert.equal(regSender.status, 201, `sender registration failed: ${JSON.stringify(regSender.json)}`);
     const senderUserId = (regSender.json.account as {id: string}).id;
 
     const recipientJar = new CookieJar();
@@ -324,11 +324,11 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
         priceShards: 300,
         priceUsdCents: 499,
         tebexPackageId: '880001',
-        capeTextureDataUri: makeStaticCapePng(),
+        capeImageData: makeStaticCapePng(),
         isPublished: true,
       }),
     });
-    assert.equal(staticCapeCreate.status, 201);
+    assert.equal(staticCapeCreate.status, 201, `static cape create failed: ${JSON.stringify(staticCapeCreate.json)}`);
     const staticCape = staticCapeCreate.json.cosmetic as {id: string; slug: string};
     const staticTexRes = await fetch(
       `${baseUrl}/api/v1/store/cosmetics/${staticCape.id}/assets/textures/0`,
@@ -350,7 +350,7 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
         priceUsdCents: 875,
         originalPriceUsdCents: 1250,
         tebexPackageId: '880002',
-        capeTextureDataUri: makeAnimatedCapeSpritePng(4),
+        capeImageData: makeAnimatedCapeSpritePng(4),
         animationMetadata: {
           frameWidth: 64,
           frameHeight: 32,
@@ -372,7 +372,7 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
       animationMetadata: {frameCount: number; frameTimeMs: number} | null;
     };
     assert.equal(animCape.isAnimated, true);
-    assert.equal(animCape.animationMetadata?.frameCount, 4);
+    assert.equal(animCape.animationMetadata?.frameCount, 4, `animation metadata missing: ${JSON.stringify(animCape)}`);
 
     // Frame slicing helper verification
     const frameCfg = resolveCapeFrameConfig(64, 128, animCape.animationMetadata as never);
@@ -393,7 +393,7 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
     assert.equal(animCape.originalPriceUsdCents, 1250);
     assert.equal(animCape.originalPriceShards, 1000);
     assert.equal(animCape.discountPercent, 30);
-    assert.equal(computeCosmeticDiscountPercent(875, 1250, 700, 1000), 30);
+    assert.equal(computeCosmeticDiscountPercent({priceUsdCents: 875, originalPriceUsdCents: 1250, priceShards: 700, originalPriceShards: 1000}), 30);
 
     const catalogList = await apiFetch(baseUrl, null, '/api/v1/store/cosmetics?summary=1');
     assert.equal(catalogList.status, 200);
@@ -421,7 +421,7 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
         priceShards: 0,
         priceUsdCents: 699,
         tebexPackageId: '880003',
-        capeTextureDataUri: makeStaticCapePng(),
+        capeImageData: makeStaticCapePng(),
         isPublished: true,
       }),
     });
@@ -462,7 +462,7 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
       body: JSON.stringify({productId: usdOnly.id}),
     });
     assert.equal(chk.status, 201);
-    assert.ok(lastCheckoutCustom?.mapleSessionId);
+    assert.ok(lastCheckoutCustom?.maple_checkout_id, 'Tebex must receive the signed Maple checkout association');
 
     const whPayload = JSON.stringify({
       id: 'wh_life_tebex_1',
@@ -477,7 +477,7 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
       },
     });
     const sig = computeTebexWebhookSignature(whPayload, WEBHOOK_SECRET);
-    const wh1 = await fetch(`${baseUrl}/api/v1/webhooks/tebex`, {
+    const wh1 = await fetch(`${baseUrl}/api/webhooks/tebex`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json', 'X-Signature': sig},
       body: whPayload,
@@ -485,14 +485,14 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
     assert.equal(wh1.status, 200);
 
     // Replay same webhook -> idempotent, zero duplicate rows
-    const wh2 = await fetch(`${baseUrl}/api/v1/webhooks/tebex`, {
+    const wh2 = await fetch(`${baseUrl}/api/webhooks/tebex`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json', 'X-Signature': sig},
       body: whPayload,
     });
     assert.equal(wh2.status, 200);
     const ownedRows = await db.queryAll<{id: string}>(
-      `SELECT id FROM user_owned_cosmetics WHERE minecraft_uuid = $1 AND cosmetic_id = $2`,
+      `SELECT id FROM minecraft_owned_cosmetics WHERE minecraft_uuid = $1 AND cosmetic_id = $2`,
       [SENDER_UUID, usdOnly.id],
     );
     assert.equal(ownedRows.length, 1);
@@ -515,7 +515,7 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
     );
     assert.equal(brokeAttempt.status, 400);
     const recipOwnedCheck = await db.queryAll<{id: string}>(
-      `SELECT id FROM user_owned_cosmetics WHERE minecraft_uuid = $1`,
+      `SELECT id FROM minecraft_owned_cosmetics WHERE minecraft_uuid = $1`,
       [RECIPIENT_UUID],
     );
     assert.equal(recipOwnedCheck.length, 0);
@@ -562,7 +562,8 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
         }),
       },
     );
-    assert.equal(giftRes.status, 200);
+    // A newly created gift returns 201; an idempotent replay returns 200.
+    assert.equal(giftRes.status, 201);
     assert.equal(giftRes.json.newBalance, 1400); // 2100 - 700
 
     // Replay same idempotency key -> zero double debit
@@ -580,7 +581,7 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
       },
     );
     assert.equal(giftReplay.status, 200);
-    assert.equal(giftReplay.json.idempotentReplay, true);
+    assert.equal(giftReplay.json.duplicate, true);
     assert.equal(giftReplay.json.newBalance, 1400);
 
     // Already-owned gift rejected
@@ -597,11 +598,11 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
 
     // Verify ownership strictly on recipient, NOT sender
     const senderOwnsAnim = await db.queryOne<{id: string}>(
-      `SELECT id FROM user_owned_cosmetics WHERE minecraft_uuid = $1 AND cosmetic_id = $2`,
+      `SELECT id FROM minecraft_owned_cosmetics WHERE minecraft_uuid = $1 AND cosmetic_id = $2`,
       [SENDER_UUID, animCape.id],
     );
     const recipientOwnsAnim = await db.queryOne<{id: string}>(
-      `SELECT id FROM user_owned_cosmetics WHERE minecraft_uuid = $1 AND cosmetic_id = $2`,
+      `SELECT id FROM minecraft_owned_cosmetics WHERE minecraft_uuid = $1 AND cosmetic_id = $2`,
       [RECIPIENT_UUID, animCape.id],
     );
     assert.equal(senderOwnsAnim, null);
@@ -609,11 +610,13 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
 
     const senderGifts = await apiFetch(baseUrl, senderJar, '/api/v1/account/gifts');
     assert.equal(senderGifts.status, 200);
-    assert.equal((senderGifts.json.sent as unknown[]).length, 1);
+    const senderGiftHistory = senderGifts.json.gifts as Array<{direction: string}>;
+    assert.equal(senderGiftHistory.filter((gift) => gift.direction === 'sent').length, 1);
 
     const recipGifts = await apiFetch(baseUrl, recipientJar, '/api/v1/account/gifts');
     assert.equal(recipGifts.status, 200);
-    assert.equal((recipGifts.json.received as unknown[]).length, 1);
+    const recipientGiftHistory = recipGifts.json.gifts as Array<{direction: string}>;
+    assert.equal(recipientGiftHistory.filter((gift) => gift.direction === 'received').length, 1);
 
     // ------------------------------------------------------------------
     // Scenario 9: Free staff grants (RBAC, catalog validation, duplicate block, audit, paid/gift protection)
@@ -653,7 +656,7 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
       }),
     });
     assert.equal(validGrant.status, 201);
-    const grantId = (validGrant.json.grant as {id: string}).id;
+    const grantId = (validGrant.json.entitlement as {id: string}).id;
 
     // Duplicate active admin grant rejected
     const dupGrant = await apiFetch(baseUrl, adminJar, '/api/v1/staff/entitlements/grant', {
@@ -676,13 +679,13 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
     assert.equal(revokeAdmin.status, 200);
 
     const auditLogs = await db.queryAll<{action: string}>(
-      `SELECT action FROM admin_audit_logs WHERE action IN ('grant_cosmetic', 'revoke_cosmetic')`,
+      `SELECT action_type AS action FROM admin_audit_logs WHERE action_type IN ('grant_cosmetic', 'revoke_cosmetic')`,
     );
     assert.equal(auditLogs.length, 2);
 
     // Attempting to revoke a paid gift entitlement MUST fail with 409
     const giftEntRow = await db.queryOne<{id: string}>(
-      `SELECT id FROM entitlement_grants WHERE minecraft_uuid = $1 AND item_key = $2 AND source = 'gift'`,
+      `SELECT id FROM minecraft_entitlement_grants WHERE minecraft_uuid = $1 AND item_key = $2 AND source = 'gift'`,
       [RECIPIENT_UUID, animCape.id],
     );
     assert.ok(giftEntRow);
@@ -696,7 +699,7 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
 
     // Attempting to revoke a Tebex-purchased entitlement MUST fail with 409
     const tebexEntRow = await db.queryOne<{id: string}>(
-      `SELECT id FROM entitlement_grants WHERE minecraft_uuid = $1 AND item_key = $2 AND source = 'tebex'`,
+      `SELECT id FROM minecraft_entitlement_grants WHERE minecraft_uuid = $1 AND item_key = $2 AND source = 'tebex'`,
       [SENDER_UUID, usdOnly.id],
     );
     assert.ok(tebexEntRow);
@@ -715,7 +718,7 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
       method: 'PATCH',
       body: JSON.stringify({cosmeticId: animCape.id, equipped: true}),
     });
-    assert.equal(unownedEquip.status, 403);
+    assert.equal(unownedEquip.status, 404);
 
     const equipAnim = await apiFetch(baseUrl, recipientJar, '/api/v1/account/cosmetics/equip', {
       method: 'PATCH',
@@ -744,7 +747,7 @@ test('full cosmetic lifecycle E2E: publish, animated capes, discounts, Leaf\'s, 
 
     const snapshot = await getLauncherSnapshot(db, RECIPIENT_UUID, baseUrl, null, baseUrl);
     assert.ok(snapshot);
-    const snapEquipped = snapshot.equippedCosmetics.find((c) => c.id === animCape.id);
+    const snapEquipped = snapshot.cosmetics.find((c) => c.cosmeticId === animCape.id && c.equipped);
     assert.ok(snapEquipped);
     assert.equal(snapEquipped.isAnimated, true);
 

@@ -17,6 +17,11 @@ import {
 } from '../server/db/migrations.ts';
 import {ensureSupportSeeded} from '../server/services/supportSeed.ts';
 import {getAccountViewByUserId} from '../server/services/accountRepo.ts';
+
+const registeredMigrationNamesFrom = (version: string): string[] =>
+  MIGRATION_REGISTRY.filter((migration) => migration.version >= version).map(
+    (migration) => `${migration.version}_${migration.name}`,
+  );
 import {
   createFullSupportTicket,
   getAllSupportSettings,
@@ -442,31 +447,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
       const newlyApplied = await runStartupMigrationsAndSeed(db, (lockedDb) =>
         ensureSupportSeeded(lockedDb),
       );
-      assert.deepEqual(newlyApplied, [
-        '0008_maple_plus_flag',
-        '0009_tebex_checkout_webhooks_and_ledger',
-        '0010_maple_support_platform',
-        '0011_support_cron_reliability',
-        '0012_sequential_ticket_numbers',
-        '0013_reconcile_support_platform_schema',
-        '0014_support_custom_field_validation',
-        '0015_cleanup_agent_public_reply_email_template',
-        '0016_agent_icons_and_cross_platform_punishments',
-        '0017_uuid_centric_ecosystem_architecture',
-        '0018_punishment_escalation_and_agent_pfps',
-        '0019_store_cosmetics_and_feature_flags',
-        '0020_unified_entitlements_badges_client_api',
-        '0021_reconcile_client_platform_schema',
-        '0022_expand_tebex_product_types',
-        '0023_ecosystem_roles_badges_cosmetics_partners',
-        '0024_partner_badge_campaigns',
-        '0025_separate_maple_icons_and_empty_badges',
-        '0026_friends_presence_chat',
-        '0027_uninstall_feedback',
-        '0028_r2_cosmetic_asset_metadata',
-        '0029_cosmetic_discounts_and_gifting',
-        '0030_punishment_types_ip_and_notifications',
-      ]);
+      assert.deepEqual(newlyApplied, registeredMigrationNamesFrom('0008'));
 
       // Historical 0006/0007 migration records were NOT rewritten
       const stamped0006 = await db.queryOne<{name: string}>(
@@ -757,30 +738,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
       // Retry without fault -> succeeds from 0009 onward
       injectFault = false;
       const retryApplied = await runMigrations(faultyDb);
-      assert.deepEqual(retryApplied, [
-        '0009_tebex_checkout_webhooks_and_ledger',
-        '0010_maple_support_platform',
-        '0011_support_cron_reliability',
-        '0012_sequential_ticket_numbers',
-        '0013_reconcile_support_platform_schema',
-        '0014_support_custom_field_validation',
-        '0015_cleanup_agent_public_reply_email_template',
-        '0016_agent_icons_and_cross_platform_punishments',
-        '0017_uuid_centric_ecosystem_architecture',
-        '0018_punishment_escalation_and_agent_pfps',
-        '0019_store_cosmetics_and_feature_flags',
-        '0020_unified_entitlements_badges_client_api',
-        '0021_reconcile_client_platform_schema',
-        '0022_expand_tebex_product_types',
-        '0023_ecosystem_roles_badges_cosmetics_partners',
-        '0024_partner_badge_campaigns',
-        '0025_separate_maple_icons_and_empty_badges',
-        '0026_friends_presence_chat',
-        '0027_uninstall_feedback',
-        '0028_r2_cosmetic_asset_metadata',
-        '0029_cosmetic_discounts_and_gifting',
-        '0030_punishment_types_ip_and_notifications',
-      ]);
+      assert.deepEqual(retryApplied, registeredMigrationNamesFrom('0009'));
     } finally {
       await db.close();
     }
@@ -1629,16 +1587,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
     assert.ok(res1.existingTables.has('maple_badge_catalog'));
     assert.ok(res1.existingTables.has('partner_servers'));
     assert.ok(res1.existingTables.has('partner_badge_campaigns'));
-    assert.deepEqual(res1.applied, [
-      '0023_ecosystem_roles_badges_cosmetics_partners',
-      '0024_partner_badge_campaigns',
-      '0025_separate_maple_icons_and_empty_badges',
-      '0026_friends_presence_chat',
-      '0027_uninstall_feedback',
-      '0028_r2_cosmetic_asset_metadata',
-      '0029_cosmetic_discounts_and_gifting',
-      '0030_punishment_types_ip_and_notifications',
-    ]);
+    assert.deepEqual(res1.applied, registeredMigrationNamesFrom('0023'));
 
     // Case 2: All 0001..0027 stamped while maple_badge_catalog is missing
     const allVersions = MIGRATION_REGISTRY.map((m) => m.version);
