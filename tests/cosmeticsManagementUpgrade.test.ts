@@ -39,9 +39,37 @@ import {
   computeEffectivePrice,
   evaluateClaimEligibility,
   isCosmeticPurchaseAvailable,
+  serializeCosmeticEditorDistributionDraft,
   validateAnimationMetadataDraft,
   validateSchedulePair,
 } from '../shared/cosmeticManagement.ts';
+
+test('cosmetic editor distribution changes produce a distinct unsaved snapshot', () => {
+  const initial = {
+    publicClaimEnabled: false,
+    storeListed: true,
+    autoGrantOnEligible: false,
+    claimVisibility: 'public' as const,
+    claimAllowedRolesText: '',
+    claimAllowedUuidsText: '',
+    claimRequireVerifiedMc: true,
+    claimRequireMaplePlus: false,
+  };
+  const baseline = serializeCosmeticEditorDistributionDraft(initial);
+
+  for (const changed of [
+    {...initial, publicClaimEnabled: true},
+    {...initial, storeListed: false},
+    {...initial, autoGrantOnEligible: true},
+    {...initial, claimVisibility: 'targeted' as const},
+    {...initial, claimAllowedRolesText: 'staff'},
+    {...initial, claimAllowedUuidsText: '1234'},
+    {...initial, claimRequireVerifiedMc: false},
+    {...initial, claimRequireMaplePlus: true},
+  ]) {
+    assert.notEqual(serializeCosmeticEditorDistributionDraft(changed), baseline);
+  }
+});
 
 function makePngDataUri(width: number, height: number, seed = 0): string {
   const ihdr = Buffer.alloc(13);

@@ -22,6 +22,7 @@ import {
   type StoreCosmeticDto,
 } from '../../../../shared/bbmodel';
 import {
+  serializeCosmeticEditorDistributionDraft,
   validateAnimationMetadataDraft,
   type CosmeticAvailabilityMode,
   type CosmeticFieldErrorMap,
@@ -280,6 +281,16 @@ export function CosmeticEditorModal({
         ownershipDurationType,
         ownershipDurationDays,
         retainAfterCampaignEnd,
+        distribution: serializeCosmeticEditorDistributionDraft({
+          publicClaimEnabled,
+          storeListed,
+          autoGrantOnEligible,
+          claimVisibility,
+          claimAllowedRolesText,
+          claimAllowedUuidsText,
+          claimRequireVerifiedMc,
+          claimRequireMaplePlus,
+        }),
         staffNotes,
         hasNewCape: Boolean(capeImageData),
         hasNewBbmodel: Boolean(bbmodelJson),
@@ -300,6 +311,9 @@ export function CosmeticEditorModal({
       publishStartsAt, publishEndsAt, claimStartsAt, claimEndsAt,
       equippable, allowDuplicateOwnership, ownershipDurationType,
       ownershipDurationDays, retainAfterCampaignEnd, staffNotes,
+      publicClaimEnabled, storeListed, autoGrantOnEligible, claimVisibility,
+      claimAllowedRolesText, claimAllowedUuidsText, claimRequireVerifiedMc,
+      claimRequireMaplePlus,
       capeImageData, bbmodelJson, previewImageData, thumbnailImageData,
       animationTouched, frameWidth, frameHeight, frameCount, frameTimeMs,
     ],
@@ -419,7 +433,7 @@ export function CosmeticEditorModal({
     }
 
     let resolvedAnimMeta: ReturnType<typeof validateAnimationMetadataDraft> | null = null;
-    if (animationTouched || (!isEdit && (frameWidth || frameHeight || frameCount))) {
+    if (category === 'cloaks' && uploadMode === 'cape' && (animationTouched || (!isEdit && (frameWidth || frameHeight || frameCount)))) {
       resolvedAnimMeta = validateAnimationMetadataDraft({
         frameWidth,
         frameHeight,
@@ -520,7 +534,7 @@ export function CosmeticEditorModal({
     };
 
     // Only include heavy model/texture payloads when actually uploaded/replaced!
-    if (uploadMode === 'cape' && capeImageData) {
+    if (category === 'cloaks' && uploadMode === 'cape' && capeImageData) {
       payload.capeImageData = capeImageData;
       payload.capeFilename = capeFilename || `${cleanName}.png`;
       payload.capeMode = capeMode;
@@ -535,7 +549,7 @@ export function CosmeticEditorModal({
     if (thumbnailImageData !== undefined) {
       payload.thumbnailImageData = thumbnailImageData;
     }
-    if (resolvedAnimMeta && resolvedAnimMeta.ok) {
+    if (category === 'cloaks' && uploadMode === 'cape' && resolvedAnimMeta && resolvedAnimMeta.ok) {
       payload.animationMetadata = resolvedAnimMeta.value;
     }
 
@@ -605,6 +619,24 @@ export function CosmeticEditorModal({
     }
     return {src: '', fallbackSrcs: [] as string[]};
   }, [capeImageData, initialCosmetic]);
+
+  const draftBbmodel = useMemo(() => {
+    if (uploadMode === 'bbmodel' && bbmodelJson.trim()) {
+      const parsed = parseAndValidateBbmodel(bbmodelJson);
+      return parsed.ok ? parsed.model : null;
+    }
+    return uploadMode === 'keep' ? initialCosmetic?.bbmodel ?? null : null;
+  }, [bbmodelJson, initialCosmetic, uploadMode]);
+
+  const previewAnimationMetadata = useMemo(() => {
+    if (category !== 'cloaks' || uploadMode === 'bbmodel') return null;
+    if (uploadMode === 'keep' || (!animationTouched && isEdit)) return initialCosmetic?.animationMetadata ?? null;
+    const parsed = validateAnimationMetadataDraft({frameWidth, frameHeight, frameCount, frameTimeMs});
+    return parsed.ok ? parsed.value : null;
+  }, [animationTouched, category, frameCount, frameHeight, frameTimeMs, frameWidth, initialCosmetic, isEdit, uploadMode]);
+
+  const showCapePreview = category === 'cloaks' && uploadMode !== 'bbmodel' && Boolean(previewSources.src);
+  const showModelPreview = !showCapePreview && Boolean(draftBbmodel);
 
   const inputClass = (key?: string) =>
     `w-full rounded-xl border bg-slate-50 px-3 py-2 text-xs text-slate-900 transition-colors focus:border-[#E25303] focus:outline-none dark:bg-[#0F0F13] dark:text-white ${
@@ -752,7 +784,11 @@ export function CosmeticEditorModal({
                   </label>
                   <select
                     value={category}
-                    onChange={(e) => setCategory(e.target.value as CosmeticCategory)}
+                    onChange={(e) => {
+                      const nextCategory = e.target.value as CosmeticCategory;
+                      setCategory(nextCategory);
+                      if (nextCategory !== 'cloaks' && uploadMode === 'cape') setUploadMode('bbmodel');
+                    }}
                     className={inputClass('category')}
                   >
                     {CATEGORIES.map((c) => (
@@ -852,17 +888,19 @@ export function CosmeticEditorModal({
                         Keep Existing
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setUploadMode('cape')}
-                      className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                        uploadMode === 'cape'
-                          ? 'bg-[#E25303] text-white'
-                          : 'text-slate-600 dark:text-[#A5A09B]'
-                      }`}
-                    >
-                      Cape PNG
-                    </button>
+                    {category === 'cloaks' && (
+                      <button
+                        type="button"
+                        onClick={() => setUploadMode('cape')}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                          uploadMode === 'cape'
+                            ? 'bg-[#E25303] text-white'
+                            : 'text-slate-600 dark:text-[#A5A09B]'
+                        }`}
+                      >
+                        Cape PNG
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setUploadMode('bbmodel')}
@@ -962,7 +1000,8 @@ export function CosmeticEditorModal({
                   </label>
                 </div>
 
-                {/* Animation metadata (clearable!) */}
+                {/* Cape sprite metadata applies only to cape PNG uploads. */}
+                {category === 'cloaks' && uploadMode === 'cape' && (
                 <div className="mt-4 border-t border-slate-900/10 pt-3 dark:border-white/10">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-[#C7C2BC]">
@@ -1042,6 +1081,45 @@ export function CosmeticEditorModal({
                       )}
                     </div>
                   </div>
+                </div>
+                )}
+
+                <div className="mt-4 overflow-hidden rounded-xl border border-slate-900/10 bg-[#121217] p-3 dark:border-white/10">
+                  <p className="mb-2 text-[11px] font-semibold text-[#C7C2BC]">Draft player preview</p>
+                  {showCapePreview ? (
+                    <Cape3DViewer
+                      mode="cape"
+                      src={previewSources.src}
+                      fallbackSrcs={previewSources.fallbackSrcs}
+                      title={name || 'Draft Cape'}
+                      animationMetadata={previewAnimationMetadata}
+                      initialAngle="back"
+                      autoPlay={true}
+                      showFlatSheetToggle={true}
+                      showDiagnostics={true}
+                    />
+                  ) : showModelPreview ? (
+                    <Cape3DViewer
+                      mode="bbmodel"
+                      src=""
+                      bbmodel={draftBbmodel}
+                      cosmeticCategory={category}
+                      title={name || 'Draft Cosmetic'}
+                      initialAngle={category === 'hats' || category === 'nametags' ? 'front' : 'back'}
+                      autoPlay={true}
+                      showDiagnostics={true}
+                      enableSkinSelector={true}
+                    />
+                  ) : (
+                    <p className="flex min-h-28 items-center justify-center text-center text-[11px] text-[#A5A09B]">
+                      Upload a supported asset to preview this cosmetic on a Minecraft player.
+                    </p>
+                  )}
+                  {initialCosmetic?.runtimePackageVersion && uploadMode !== 'cape' && (
+                    <p className="mt-2 rounded-lg border border-amber-400/25 bg-amber-400/10 px-3 py-2 text-[10px] leading-relaxed text-amber-200">
+                      Active runtime package {initialCosmetic.runtimePackageVersion}. This preview uses the catalog .bbmodel and does not verify the published Maple-UI package; changing this asset does not publish a new package revision.
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -1568,23 +1646,6 @@ export function CosmeticEditorModal({
                 />
               </div>
 
-              {category === 'cloaks' && previewSources.src && (
-                <div className="rounded-xl border border-slate-900/10 bg-[#121217] p-3 dark:border-white/10">
-                  <p className="mb-2 text-[11px] font-semibold text-[#C7C2BC]">
-                    Draft 3D Cape Preview (staff-only)
-                  </p>
-                  <Cape3DViewer
-                    src={previewSources.src}
-                    fallbackSrcs={previewSources.fallbackSrcs}
-                    title={name || 'Draft Cape'}
-                    animationMetadata={initialCosmetic?.animationMetadata ?? null}
-                    initialAngle="back"
-                    autoPlay={true}
-                    showFlatSheetToggle={true}
-                    showDiagnostics={true}
-                  />
-                </div>
-              )}
             </div>
           )}
         </div>

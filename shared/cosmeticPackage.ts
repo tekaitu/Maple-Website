@@ -648,3 +648,44 @@ export function validateCosmeticRuntimePackage(raw: unknown): CosmeticPackageVal
   // Return a detached JSON value so a caller cannot mutate an already validated draft in place.
   return {ok: true, value: JSON.parse(encoded) as CosmeticRuntimePackage};
 }
+
+/**
+ * The pinned Maple-UI v1 renderer currently consumes one static attachment, one atlas, and no
+ * first-person or per-player variants. Keep the broader schema validator available for future
+ * versions, but refuse to publish v1 packages whose extra fields the shipped renderer ignores.
+ */
+export function validateCosmeticRuntimePackageForMapleUiV1(raw: unknown): CosmeticPackageValidationResult {
+  const parsed = validateCosmeticRuntimePackage(raw);
+  if (!parsed.ok) return parsed;
+
+  const {value} = parsed;
+  const issues: CosmeticPackageValidationIssue[] = [];
+  if (value.assets.textures.length !== 1) {
+    issues.push({path: '$.assets.textures', code: 'invariant', message: 'Maple-UI runtime v1 requires exactly one texture atlas.'});
+  }
+  if (value.parts.length !== 1) {
+    issues.push({path: '$.parts', code: 'invariant', message: 'Maple-UI runtime v1 requires exactly one configured attachment part.'});
+  }
+  for (const [index, part] of value.parts.entries()) {
+    if (part.behavior.type !== 'static_attachment') {
+      issues.push({path: `$.parts[${index}].behavior`, code: 'invariant', message: 'Maple-UI runtime v1 only renders static attachments.'});
+    }
+    if (part.animation !== undefined) {
+      issues.push({path: `$.parts[${index}].animation`, code: 'invariant', message: 'Maple-UI runtime v1 does not apply package animation mappings.'});
+    }
+    if (part.render.firstPerson) {
+      issues.push({path: `$.parts[${index}].render.firstPerson`, code: 'invariant', message: 'Maple-UI runtime v1 does not render cosmetics in first person.'});
+    }
+    if (part.render.priority !== 0 || part.render.conflictGroup !== undefined) {
+      issues.push({path: `$.parts[${index}].render`, code: 'invariant', message: 'Maple-UI runtime v1 does not apply render priority or conflict groups.'});
+    }
+  }
+  if (value.variants.supportedPlayerModels.length !== 2 ||
+    !value.variants.supportedPlayerModels.includes('classic') ||
+    !value.variants.supportedPlayerModels.includes('slim') ||
+    value.variants.classic !== undefined || value.variants.slim !== undefined) {
+    issues.push({path: '$.variants', code: 'invariant', message: 'Maple-UI runtime v1 uses one shared model for Classic and Slim players and does not apply variant overrides.'});
+  }
+
+  return issues.length > 0 ? {ok: false, issues} : parsed;
+}

@@ -5,6 +5,22 @@ export type CosmeticOwnershipDurationType = 'permanent' | 'time_limited';
 export type CosmeticPriceCurrency = 'LEAF' | 'USD' | 'FREE';
 export type CosmeticLifecycleStatus = 'draft' | 'scheduled' | 'published' | 'ended' | 'archived';
 
+/** Editable free-claim and store distribution fields that participate in the staff editor's dirty state. */
+export interface CosmeticEditorDistributionDraft {
+  publicClaimEnabled: boolean;
+  storeListed: boolean;
+  autoGrantOnEligible: boolean;
+  claimVisibility: CampaignVisibility;
+  claimAllowedRolesText: string;
+  claimAllowedUuidsText: string;
+  claimRequireVerifiedMc: boolean;
+  claimRequireMaplePlus: boolean;
+}
+
+export function serializeCosmeticEditorDistributionDraft(draft: CosmeticEditorDistributionDraft): string {
+  return JSON.stringify(draft);
+}
+
 export type CampaignStatus = 'draft' | 'active' | 'paused' | 'closed' | 'ended';
 export type CampaignVisibility = 'public' | 'targeted';
 

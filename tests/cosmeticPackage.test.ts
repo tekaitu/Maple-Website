@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {validateCosmeticRuntimePackage} from '../shared/cosmeticPackage.ts';
+import {validateCosmeticRuntimePackage, validateCosmeticRuntimePackageForMapleUiV1} from '../shared/cosmeticPackage.ts';
 
 const hash = 'a'.repeat(64);
 
@@ -52,6 +52,53 @@ test('accepts a complete, typed static attachment package', () => {
     assert.equal(result.value.parts[0]?.anchor, 'head_top');
     assert.equal(result.value.parts[0]?.behavior.type, 'static_attachment');
   }
+});
+
+test('published runtime v1 packages reject settings that the pinned Maple-UI renderer ignores', () => {
+  const animated = packageDraft();
+  animated.parts[0].behavior = {type: 'animated_attachment'};
+  animated.parts[0].animation = {stateToClip: {idle: 'idle'}, fallback: 'static'};
+  const animatedResult = validateCosmeticRuntimePackageForMapleUiV1(animated);
+  assert.equal(animatedResult.ok, false);
+  if (!animatedResult.ok) assert.ok(animatedResult.issues.some((issue) => issue.path === '$.parts[0].behavior'));
+
+  const multipleParts = packageDraft();
+  multipleParts.parts.push({...multipleParts.parts[0], id: 'second'});
+  const multiPartResult = validateCosmeticRuntimePackageForMapleUiV1(multipleParts);
+  assert.equal(multiPartResult.ok, false);
+  if (!multiPartResult.ok) assert.ok(multiPartResult.issues.some((issue) => issue.path === '$.parts'));
+
+  const multipleTextures = packageDraft();
+  multipleTextures.assets.textures.push({...multipleTextures.assets.textures[0], id: 'second-texture'});
+  const textureResult = validateCosmeticRuntimePackageForMapleUiV1(multipleTextures);
+  assert.equal(textureResult.ok, false);
+  if (!textureResult.ok) assert.ok(textureResult.issues.some((issue) => issue.path === '$.assets.textures'));
+
+  const animation = packageDraft();
+  animation.parts[0].animation = {stateToClip: {idle: 'idle'}, fallback: 'static'};
+  const animationResult = validateCosmeticRuntimePackageForMapleUiV1(animation);
+  assert.equal(animationResult.ok, false);
+  if (!animationResult.ok) assert.ok(animationResult.issues.some((issue) => issue.path === '$.parts[0].animation'));
+
+  const firstPerson = packageDraft();
+  firstPerson.parts[0].render.firstPerson = true;
+  const firstPersonResult = validateCosmeticRuntimePackageForMapleUiV1(firstPerson);
+  assert.equal(firstPersonResult.ok, false);
+  if (!firstPersonResult.ok) assert.ok(firstPersonResult.issues.some((issue) => issue.path === '$.parts[0].render.firstPerson'));
+
+  const variants = packageDraft();
+  variants.variants.classic = {transform: {scale: [0.9, 0.9, 0.9]}};
+  const variantResult = validateCosmeticRuntimePackageForMapleUiV1(variants);
+  assert.equal(variantResult.ok, false);
+  if (!variantResult.ok) assert.ok(variantResult.issues.some((issue) => issue.path === '$.variants'));
+
+  const priority = packageDraft();
+  priority.parts[0].render.priority = 1;
+  const priorityResult = validateCosmeticRuntimePackageForMapleUiV1(priority);
+  assert.equal(priorityResult.ok, false);
+  if (!priorityResult.ok) assert.ok(priorityResult.issues.some((issue) => issue.path === '$.parts[0].render'));
+
+  assert.equal(validateCosmeticRuntimePackage(animated).ok, true);
 });
 
 test('rejects unknown fields so clients cannot silently disagree about package meaning', () => {

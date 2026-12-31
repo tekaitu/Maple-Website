@@ -4,6 +4,7 @@ import type {R2StorageClient} from './r2Storage.ts';
 import {
   COSMETIC_PACKAGE_SCHEMA_VERSION,
   validateCosmeticRuntimePackage,
+  validateCosmeticRuntimePackageForMapleUiV1,
   type CosmeticAssetReference,
   type CosmeticRuntimePackage,
 } from '../../shared/cosmeticPackage.ts';
@@ -93,7 +94,7 @@ async function validatePublishedAssetReferences(
 }
 
 function preparePackage(raw: unknown, cosmeticId: string): {ok: true; value: CosmeticRuntimePackage; packageJson: string; packageSha256: string} | {ok: false; error: string} {
-  const initial = validateCosmeticRuntimePackage(raw);
+  const initial = validateCosmeticRuntimePackageForMapleUiV1(raw);
   if (!initial.ok) return {ok: false, error: initial.issues.map((issue) => `${issue.path}: ${issue.message}`).join('; ')};
   if (initial.value.cosmeticId !== cosmeticId) return {ok: false, error: 'Package cosmeticId must match the catalog record.'};
 
@@ -102,7 +103,7 @@ function preparePackage(raw: unknown, cosmeticId: string): {ok: true; value: Cos
   const revisionInput = {...initial.value, packageVersion: 'pending'};
   const packageVersion = `sha256:${sha256(canonicalJson(revisionInput))}`;
   const versioned = {...initial.value, packageVersion};
-  const checked = validateCosmeticRuntimePackage(versioned);
+  const checked = validateCosmeticRuntimePackageForMapleUiV1(versioned);
   if (!checked.ok) return {ok: false, error: checked.issues.map((issue) => `${issue.path}: ${issue.message}`).join('; ')};
   const packageJson = canonicalJson(checked.value);
   return {ok: true, value: checked.value, packageJson, packageSha256: sha256(packageJson)};
