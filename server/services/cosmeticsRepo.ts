@@ -80,6 +80,7 @@ interface StoreCosmeticRow extends StoredAssetMetadataRow, Record<string, unknow
   is_published: number | boolean;
   is_archived?: number | boolean;
   archived_at?: string | null;
+  runtime_package_version?: string | null;
   preview_image_data?: string | null;
   sort_order: number;
   created_at: string;
@@ -593,6 +594,7 @@ function mapCosmeticRow(row: StoreCosmeticRow, assetBaseUrl = ''): StoreCosmetic
       tebexPackageId: row.tebex_package_id ?? null,
       isPublished,
       isArchived: toBool(row.is_archived),
+      runtimePackageVersion: row.runtime_package_version ?? null,
       archivedAtIso: row.archived_at ?? null,
       sortOrder: Number(row.sort_order ?? 50),
       ...mapManagementFieldsFromRow(row),
@@ -2114,8 +2116,15 @@ export async function purchaseStoreCosmeticWithShards(
 
   const normalizedUuid = normalizeMinecraftUuid(account.linkedMinecraft.minecraftUuid);
   const lockClause = db.dialect === 'postgres' ? ' FOR UPDATE' : '';
+  if (cosmetic.ownershipDurationType === 'time_limited' && (!cosmetic.ownershipDurationDays || cosmetic.ownershipDurationDays < 1)) {
+    return {ok: false, status: 409, error: 'This cosmetic has an invalid ownership duration and cannot be purchased.'};
+  }
 
   const outcome = await db.transaction(async (tx) => {
+    const nowIso = new Date().toISOString();
+    const expiresAtIso = cosmetic.ownershipDurationType === 'time_limited'
+      ? new Date(Date.parse(nowIso) + cosmetic.ownershipDurationDays! * 86_400_000).toISOString()
+      : null;
     const mcUuid = await ensureMinecraftEntitlementRow(tx, {
       minecraftUuid: normalizedUuid,
       username: account.linkedMinecraft?.currentUsername,
@@ -2127,8 +2136,9 @@ export async function purchaseStoreCosmeticWithShards(
       `SELECT id FROM minecraft_owned_cosmetics
        WHERE minecraft_uuid = $1
          AND (cosmetic_id = $2 OR cosmetic_id = $3)
-         AND status = 'active'`,
-      [mcUuid, cosmetic.id, cosmetic.slug],
+         AND status = 'active'
+         AND (expires_at IS NULL OR expires_at > $4)`,
+      [mcUuid, cosmetic.id, cosmetic.slug, nowIso],
     );
     if (owned) {
       return {
@@ -2137,8 +2147,6 @@ export async function purchaseStoreCosmeticWithShards(
         error: `You already own ${cosmetic.name}.`,
       };
     }
-
-    const nowIso = new Date().toISOString();
 
     // Atomic purchase limit check
     const reserveSlot = await tx.execute(
@@ -2210,14 +2218,15 @@ export async function purchaseStoreCosmeticWithShards(
       `INSERT INTO minecraft_owned_cosmetics (
          id, minecraft_uuid, cosmetic_id, cosmetic_name, kind, equipped,
          texture_url, source_payment_id, tebex_transaction_id, status,
-         granted_at, revoked_at
-       ) VALUES ($1, $2, $3, $4, $5, 0, $6, NULL, NULL, 'active', $7, NULL)
+         granted_at, revoked_at, expires_at
+       ) VALUES ($1, $2, $3, $4, $5, 0, $6, NULL, NULL, 'active', $7, NULL, $8)
        ON CONFLICT (minecraft_uuid, cosmetic_id) DO UPDATE SET
          cosmetic_name = EXCLUDED.cosmetic_name,
          kind = EXCLUDED.kind,
          texture_url = COALESCE(EXCLUDED.texture_url, minecraft_owned_cosmetics.texture_url),
          status = 'active',
-         revoked_at = NULL`,
+         revoked_at = NULL,
+         expires_at = EXCLUDED.expires_at`,
       [
         ownedRowId,
         mcUuid,
@@ -2226,6 +2235,7 @@ export async function purchaseStoreCosmeticWithShards(
         cosmetic.category,
         httpTextureUrl,
         nowIso,
+        expiresAtIso,
       ],
     );
 
@@ -2240,6 +2250,7 @@ export async function purchaseStoreCosmeticWithShards(
         priceShards: cosmetic.priceShards,
         ledgerId,
       },
+      expiresAtIso,
       nowIso,
     });
 
@@ -2499,8 +2510,9 @@ export async function lookupGiftRecipient(
        WHERE minecraft_uuid = $1
          AND (cosmetic_id = $2 OR cosmetic_id = $3)
          AND status = 'active'
+         AND (expires_at IS NULL OR expires_at > $4)
        LIMIT 1`,
-      [targetUuid, cat?.id ?? key, cat?.slug ?? key],
+      [targetUuid, cat?.id ?? key, cat?.slug ?? key, new Date().toISOString()],
     );
     alreadyOwnsCosmetic = Boolean(owned);
   }
@@ -2667,8 +2679,9 @@ export async function giftStoreCosmeticWithShards(
        WHERE minecraft_uuid = $1
          AND (cosmetic_id = $2 OR cosmetic_id = $3)
          AND status = 'active'
+         AND (expires_at IS NULL OR expires_at > $4)
        LIMIT 1`,
-      [recipientUuid, cosmetic.id, cosmetic.slug],
+      [recipientUuid, cosmetic.id, cosmetic.slug, new Date().toISOString()],
     );
     if (recipientOwned) {
       return {

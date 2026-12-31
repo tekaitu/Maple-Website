@@ -1,3 +1,115 @@
+type PartnershipOpenApiOperation = {
+  method: 'get' | 'post' | 'put' | 'patch';
+  path: string;
+  summary: string;
+  auth?: 'invite-token' | 'partner-or-session' | 'session';
+  body?: boolean;
+  created?: boolean;
+  binary?: boolean;
+};
+
+const PARTNERSHIP_OPENAPI_OPERATIONS: PartnershipOpenApiOperation[] = [
+  {method: 'get', path: '/api/v1/partners', summary: 'Load public partner-server overview with optional authenticated player participation'},
+  {method: 'get', path: '/api/v1/partnerships/invite/:token', summary: 'Load a private partnership invitation and its portal payload'},
+  {method: 'post', path: '/api/v1/partnerships/invite/form', summary: 'Save or draft a partner application form response', auth: 'invite-token', body: true},
+  {method: 'post', path: '/api/v1/partnerships/invite/respond', summary: 'Respond to a proposal with an accept, decline, change request, or question', auth: 'invite-token', body: true},
+  {method: 'post', path: '/api/v1/partnerships/invite/upload', summary: 'Upload a shared document to a partnership invitation', auth: 'invite-token', body: true, created: true},
+  {method: 'post', path: '/api/v1/partnerships/invite/agreement/accept', summary: 'Record a partner-side agreement acceptance', auth: 'invite-token', body: true},
+  {method: 'get', path: '/api/v1/partnerships/workspace', summary: 'Load the active partner workspace', auth: 'partner-or-session'},
+  {method: 'post', path: '/api/v1/partnerships/workspace/deliverables/:id/status', summary: 'Update a partner deliverable status', auth: 'partner-or-session', body: true},
+  {method: 'post', path: '/api/v1/partnerships/workspace/messages', summary: 'Send a message from a partner workspace', auth: 'partner-or-session', body: true, created: true},
+  {method: 'post', path: '/api/v1/partnerships/workspace/support', summary: 'Create a support request from a partner workspace', auth: 'partner-or-session', body: true, created: true},
+  {method: 'post', path: '/api/v1/partnerships/workspace/documents', summary: 'Upload a shared or permitted workspace document', auth: 'partner-or-session', body: true, created: true},
+  {method: 'get', path: '/api/v1/partnerships/documents/:docId/download', summary: 'Download a partnership document after organization and visibility checks', auth: 'partner-or-session', binary: true},
+  {method: 'get', path: '/api/v1/partnerships/admin/me', summary: 'Load the current staff member partnership permissions', auth: 'session'},
+  {method: 'get', path: '/api/v1/partnerships/admin/overview', summary: 'Load the partnership administration overview', auth: 'session'},
+  {method: 'get', path: '/api/v1/partnerships/admin/org-types', summary: 'List partnership organization types', auth: 'session'},
+  {method: 'post', path: '/api/v1/partnerships/admin/org-types', summary: 'Create or update a partnership organization type', auth: 'session', body: true},
+  {method: 'get', path: '/api/v1/partnerships/admin/organizations', summary: 'List partner organizations', auth: 'session'},
+  {method: 'patch', path: '/api/v1/partnerships/admin/organizations/:id', summary: 'Update a partner organization', auth: 'session', body: true},
+  {method: 'get', path: '/api/v1/partnerships/admin/form-templates', summary: 'List partnership form templates', auth: 'session'},
+  {method: 'post', path: '/api/v1/partnerships/admin/form-templates', summary: 'Create or update a partnership form template', auth: 'session', body: true},
+  {method: 'get', path: '/api/v1/partnerships/admin/proposal-templates', summary: 'List partnership proposal templates', auth: 'session'},
+  {method: 'post', path: '/api/v1/partnerships/admin/proposal-templates', summary: 'Create or update a partnership proposal template', auth: 'session', body: true},
+  {method: 'get', path: '/api/v1/partnerships/admin/invitations', summary: 'List partnership invitations', auth: 'session'},
+  {method: 'post', path: '/api/v1/partnerships/admin/invitations', summary: 'Create a partnership invitation', auth: 'session', body: true, created: true},
+  {method: 'get', path: '/api/v1/partnerships/admin/invitations/:id', summary: 'Load a partnership invitation and its administrative detail', auth: 'session'},
+  {method: 'post', path: '/api/v1/partnerships/admin/invitations/:id/revoke', summary: 'Revoke a partnership invitation', auth: 'session'},
+  {method: 'post', path: '/api/v1/partnerships/admin/invitations/:id/extend', summary: 'Extend a partnership invitation', auth: 'session', body: true},
+  {method: 'post', path: '/api/v1/partnerships/admin/invitations/:id/regenerate', summary: 'Regenerate a partnership invitation token', auth: 'session'},
+  {method: 'post', path: '/api/v1/partnerships/admin/invitations/:id/approve', summary: 'Approve a partnership invitation', auth: 'session', body: true},
+  {method: 'post', path: '/api/v1/partnerships/admin/invitations/:id/reject', summary: 'Reject a partnership invitation', auth: 'session', body: true},
+  {method: 'get', path: '/api/v1/partnerships/admin/proposals', summary: 'List partnership proposals', auth: 'session'},
+  {method: 'get', path: '/api/v1/partnerships/admin/proposals/:id/versions', summary: 'List immutable versions of a partnership proposal', auth: 'session'},
+  {method: 'put', path: '/api/v1/partnerships/admin/proposals/:id', summary: 'Save a partnership proposal version', auth: 'session', body: true},
+  {method: 'get', path: '/api/v1/partnerships/admin/negotiations', summary: 'List partnership negotiations', auth: 'session'},
+  {method: 'post', path: '/api/v1/partnerships/admin/negotiations/respond', summary: 'Respond to a partnership negotiation', auth: 'session', body: true, created: true},
+  {method: 'get', path: '/api/v1/partnerships/admin/agreements', summary: 'List partnership agreements', auth: 'session'},
+  {method: 'post', path: '/api/v1/partnerships/admin/agreements/:id/accept', summary: 'Record a Maple-side agreement acceptance', auth: 'session', body: true},
+  {method: 'get', path: '/api/v1/partnerships/admin/active', summary: 'List active partnerships', auth: 'session'},
+  {method: 'get', path: '/api/v1/partnerships/admin/organizations/:id/workspace', summary: 'Load the staff view of a partner workspace', auth: 'session'},
+  {method: 'get', path: '/api/v1/partnerships/admin/deliverables', summary: 'List partnership deliverables', auth: 'session'},
+  {method: 'post', path: '/api/v1/partnerships/admin/deliverables', summary: 'Create a partnership deliverable', auth: 'session', body: true, created: true},
+  {method: 'patch', path: '/api/v1/partnerships/admin/deliverables/:id', summary: 'Update a partnership deliverable', auth: 'session', body: true},
+  {method: 'get', path: '/api/v1/partnerships/admin/documents', summary: 'List partnership documents', auth: 'session'},
+  {method: 'post', path: '/api/v1/partnerships/admin/documents', summary: 'Upload a partnership document', auth: 'session', body: true, created: true},
+  {method: 'post', path: '/api/v1/partnerships/admin/updates', summary: 'Publish a partnership workspace update', auth: 'session', body: true, created: true},
+  {method: 'get', path: '/api/v1/partnerships/admin/messages', summary: 'List partnership workspace messages', auth: 'session'},
+  {method: 'post', path: '/api/v1/partnerships/admin/messages', summary: 'Send a partnership workspace message', auth: 'session', body: true, created: true},
+  {method: 'get', path: '/api/v1/partnerships/admin/audit-logs', summary: 'List partnership audit events', auth: 'session'},
+  {method: 'get', path: '/api/v1/partnerships/admin/settings', summary: 'Load partnership hub settings and staff permissions', auth: 'session'},
+  {method: 'put', path: '/api/v1/partnerships/admin/settings', summary: 'Update partnership hub settings', auth: 'session', body: true},
+  {method: 'post', path: '/api/v1/partnerships/admin/permissions', summary: 'Update staff permissions for the partnership hub', auth: 'session', body: true},
+];
+
+function buildPartnershipOpenApiPaths(): Record<string, Record<string, unknown>> {
+  const paths: Record<string, Record<string, unknown>> = {};
+  for (const operation of PARTNERSHIP_OPENAPI_OPERATIONS) {
+    const path = operation.path.replace(/:([^/]+)/g, '{$1}');
+    const pathItem = paths[path] ?? {};
+    const parameters = Array.from(operation.path.matchAll(/:([^/]+)/g), (match) => ({
+      name: match[1],
+      in: 'path',
+      required: true,
+      schema: {type: 'string'},
+    }));
+    const security = operation.auth === 'session'
+      ? [{CookieAuth: []}]
+      : operation.auth === 'invite-token'
+        ? [{PartnershipToken: []}]
+        : operation.auth === 'partner-or-session'
+          ? [{PartnershipToken: []}, {CookieAuth: []}]
+          : undefined;
+    pathItem[operation.method] = {
+      tags: ['Partnerships'],
+      summary: operation.summary,
+      ...(security ? {security} : {}),
+      ...(operation.body
+        ? {
+            requestBody: {
+              required: true,
+              content: {'application/json': {schema: {type: 'object', additionalProperties: true}}},
+            },
+          }
+        : {}),
+      responses: {
+        [operation.created ? '201' : '200']: {
+          description: operation.binary
+            ? 'Authorized document bytes are returned with Content-Disposition.'
+            : 'Successful route-specific JSON response.',
+          ...(operation.binary
+            ? {content: {'application/octet-stream': {schema: {type: 'string', format: 'binary'}}}}
+            : {}),
+        },
+        default: {description: 'Route-specific validation, authorization, rate-limit, or server error response.'},
+      },
+    };
+    if (parameters.length > 0) pathItem.parameters = parameters;
+    paths[path] = pathItem;
+  }
+  return paths;
+}
+
 export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<string, unknown> {
   const errorResponse = (description: string) => ({
     description,
@@ -86,6 +198,11 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
         description:
           'Maple Account session auth, storefront cosmetics, Tebex Headless checkout, Tebex webhooks, feature flags, and admin entitlement management.',
       },
+      {
+        name: 'Partnerships',
+        description:
+          'Private partner invitations and workspace operations plus permission-gated Maple staff administration. Partner portal writes use X-Partnership-Token; staff operations use the Maple session cookie and CSRF protection.',
+      },
     ],
     components: {
       securitySchemes: {
@@ -101,6 +218,12 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           in: 'cookie',
           name: 'maple_session',
           description: 'Website HttpOnly session cookie (requires X-Requested-With: maple-web on mutations).',
+        },
+        PartnershipToken: {
+          type: 'apiKey',
+          in: 'header',
+          name: 'X-Partnership-Token',
+          description: 'Private partner invitation token used for partner portal and workspace operations.',
         },
         TebexSignature: {
           type: 'apiKey',
@@ -978,6 +1101,60 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           },
         },
       },
+      '/api/v1/client/cosmetics/{id}/package': {
+        get: {
+          tags: ['Client Cosmetics & Badges'],
+          summary: 'Read the validated, immutable runtime package for a published cosmetic',
+          security: [{BearerAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {
+            '200': {description: 'Versioned runtime package and package SHA-256'},
+            '404': errorResponse('Published runtime package not found'),
+          },
+        },
+      },
+      '/api/v1/client/cosmetics/{id}/package/{packageVersion}/assets/{assetId}': {
+        get: {
+          tags: ['Client Cosmetics & Badges'],
+          summary: 'Read an immutable R2 asset referenced by a published runtime package version',
+          security: [{BearerAuth: []}],
+          parameters: [
+            {name: 'id', in: 'path', required: true, schema: {type: 'string'}},
+            {name: 'packageVersion', in: 'path', required: true, schema: {type: 'string', pattern: '^sha256:[a-f0-9]{64}$'}},
+            {name: 'assetId', in: 'path', required: true, schema: {type: 'string', pattern: '^r2obj_[a-f0-9]{20}$'}},
+          ],
+          responses: {
+            '200': {description: 'SHA-256 verified immutable runtime asset'},
+            '304': {description: 'Not modified'},
+            '404': errorResponse('Asset is not referenced by this published package version'),
+            '502': errorResponse('Asset failed integrity verification'),
+            '503': errorResponse('R2 storage is unavailable'),
+          },
+        },
+      },
+      '/api/v1/client/cosmetics/{id}/claim': {
+        post: {
+          tags: ['Client Cosmetics & Badges'],
+          summary: 'Claim an available free cosmetic for the authenticated launcher Minecraft identity',
+          security: [{BearerAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          requestBody: {
+            required: false,
+            content: {
+              'application/json': {
+                schema: {type: 'object', properties: {campaignId: {type: 'string'}}},
+              },
+            },
+          },
+          responses: {
+            '200': {description: 'Cosmetic claimed; updated owned inventory is returned'},
+            '401': errorResponse('A linked Maple account is required'),
+            '403': errorResponse('Launcher authorization or scope is invalid'),
+            '404': errorResponse('Cosmetic not found or not claimable'),
+            '409': errorResponse('Claim limit or eligibility restriction'),
+          },
+        },
+      },
       '/api/v1/client/cosmetics/{id}/textures/{textureIndex}': {
         get: {
           tags: ['Client Cosmetics & Badges'],
@@ -1840,6 +2017,74 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           responses: {'200': {description: 'Cosmetics showcase payload'}},
         },
       },
+      '/api/v1/store/cosmetics/{idOrSlug}': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Read one published cosmetic and its versioned asset metadata',
+          parameters: [{name: 'idOrSlug', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Published cosmetic detail'}, '404': errorResponse('Cosmetic not found')},
+        },
+      },
+      '/api/v1/store/cosmetics/{idOrSlug}/assets/model': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Download the published cosmetic model with ETag and SHA-256 verification',
+          parameters: [{name: 'idOrSlug', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Model JSON'}, '304': {description: 'Not modified'}, '404': errorResponse('Model not found')},
+        },
+      },
+      '/api/v1/store/cosmetics/{idOrSlug}/assets/preview': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Download the published cosmetic preview image',
+          parameters: [{name: 'idOrSlug', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Preview image'}, '404': errorResponse('Preview not found')},
+        },
+      },
+      '/api/v1/store/cosmetics/{idOrSlug}/assets/thumbnail': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Download the published cosmetic thumbnail image',
+          parameters: [{name: 'idOrSlug', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Thumbnail image'}, '404': errorResponse('Thumbnail not found')},
+        },
+      },
+      '/api/v1/store/cosmetics/{idOrSlug}/assets/sprite': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Download the published cosmetic animation sprite sheet',
+          parameters: [{name: 'idOrSlug', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Animation sprite sheet'}, '404': errorResponse('Sprite sheet not found')},
+        },
+      },
+      '/api/v1/store/cosmetics/{idOrSlug}/assets/textures/{textureIndex}': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Download one published cosmetic texture by index',
+          parameters: [
+            {name: 'idOrSlug', in: 'path', required: true, schema: {type: 'string'}},
+            {name: 'textureIndex', in: 'path', required: true, schema: {type: 'integer', minimum: 0}},
+          ],
+          responses: {'200': {description: 'Cosmetic texture'}, '404': errorResponse('Texture not found')},
+        },
+      },
+      '/api/v1/store/gift/recipient': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Resolve a verified gift recipient and current cosmetic ownership state',
+          security: [{CookieAuth: []}],
+          responses: {'200': {description: 'Recipient identity and ownership status'}, '401': errorResponse('Website session required')},
+        },
+      },
+      '/api/v1/store/cosmetics/{id}/gift': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Gift a cosmetic to another verified Minecraft UUID using Maple Shards',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'201': {description: 'Gift delivered'}, '200': {description: 'Idempotent replay'}, '400': errorResponse('Gift request invalid'), '401': errorResponse('Website session required'), '409': errorResponse('Recipient already owns the cosmetic')},
+        },
+      },
       '/api/v1/store/cosmetics/{id}/purchase': {
         post: {
           tags: ['Website & Store Authority'],
@@ -1923,6 +2168,14 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             '401': errorResponse('Authentication required'),
             '403': errorResponse('Staff authorization required'),
           },
+        },
+      },
+      '/api/v1/staff/entitlements/lookup': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'Search a player and their unified entitlements by UUID or username (Staff)',
+          security: [{CookieAuth: []}],
+          responses: {'200': {description: 'Matching player entitlement summary'}, '403': errorResponse('Staff authorization required')},
         },
       },
       '/api/v1/staff/entitlements/player/{uuid}': {
@@ -2064,6 +2317,45 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           responses: {'200': {description: 'Cosmetic archive status updated'}},
         },
       },
+      '/api/v1/staff/cosmetics/{id}/runtime-packages': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'List immutable runtime package versions for a cosmetic (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Runtime package history'}, '403': errorResponse('Staff authorization required')},
+        },
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Validate and publish a versioned runtime package (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          requestBody: {required: true, content: {'application/json': {schema: {type: 'object', required: ['package'], properties: {package: {type: 'object'}}}}}},
+          responses: {'201': {description: 'Immutable runtime package published'}, '400': errorResponse('Package failed validation'), '403': errorResponse('Staff authorization required')},
+        },
+      },
+      '/api/v1/staff/cosmetics/{id}/runtime-packages/compile': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Compile an authorized Blockbench R2 source through Maple-UI and publish immutable runtime assets (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          requestBody: {required: true, content: {'application/json': {schema: {type: 'object', required: ['sourceAssetId', 'package'], properties: {sourceAssetId: {type: 'string'}, package: {type: 'object'}}}}}},
+          responses: {'201': {description: 'Compiled assets and immutable runtime package published'}, '400': errorResponse('Package or source reference failed validation'), '403': errorResponse('Staff authorization required'), '422': errorResponse('Blockbench compilation or source integrity failed'), '502': errorResponse('R2 source retrieval or runtime asset upload failed'), '503': errorResponse('Runtime storage unavailable')},
+        },
+      },
+      '/api/v1/staff/cosmetics/{id}/runtime-packages/{packageVersion}/rollback': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Point a cosmetic at an earlier immutable runtime package version (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          parameters: [
+            {name: 'id', in: 'path', required: true, schema: {type: 'string'}},
+            {name: 'packageVersion', in: 'path', required: true, schema: {type: 'string'}},
+          ],
+          responses: {'200': {description: 'Active package version changed'}, '404': errorResponse('Package version not found'), '403': errorResponse('Staff authorization required')},
+        },
+      },
       '/api/v1/staff/cosmetics/{id}/texture': {
         post: {
           tags: ['Website & Store Authority'],
@@ -2071,6 +2363,39 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           security: [{CookieAuth: []}],
           parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
           responses: {'200': {description: 'Cosmetic texture updated'}},
+        },
+      },
+      '/api/v1/staff/cosmetics/{id}/make-free-public': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Make an existing cosmetic free and publicly claimable (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          parameters: [{name: 'id', in: 'path', required: true, schema: {type: 'string'}}],
+          responses: {'200': {description: 'Cosmetic changed to free public claim'}, '403': errorResponse('Staff authorization required'), '404': errorResponse('Cosmetic not found')},
+        },
+      },
+      '/api/v1/staff/cosmetics/grants/groups': {
+        get: {
+          tags: ['Website & Store Authority'],
+          summary: 'List eligible staff bulk-grant recipient groups',
+          security: [{CookieAuth: []}],
+          responses: {'200': {description: 'Verified and role-based player groups'}, '403': errorResponse('Staff authorization required')},
+        },
+      },
+      '/api/v1/staff/cosmetics/grants/bulk': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Grant a cosmetic to selected verified players or groups (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          responses: {'200': {description: 'Bulk grant result'}, '400': errorResponse('Grant request invalid'), '403': errorResponse('Staff authorization required')},
+        },
+      },
+      '/api/v1/staff/cosmetics/grants/revoke-bulk': {
+        post: {
+          tags: ['Website & Store Authority'],
+          summary: 'Revoke eligible cosmetic grants from selected verified players (Staff/Admin)',
+          security: [{CookieAuth: []}],
+          responses: {'200': {description: 'Bulk revoke result'}, '400': errorResponse('Revoke request invalid'), '403': errorResponse('Staff authorization required')},
         },
       },
       '/api/v1/staff/cosmetics/storage-status': {
@@ -2245,6 +2570,40 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
             '400': errorResponse('Query must be at least 2 characters'),
             '401': errorResponse('Authentication required'),
             '403': errorResponse('Verified Minecraft account required'),
+          },
+        },
+      },
+      '/api/v1/client/social/custom-status': {
+        get: {
+          tags: ['Client Social'],
+          summary: 'Read the authenticated player custom social status',
+          security: [{BearerAuth: []}],
+          responses: {
+            '200': {description: 'Current custom status or an empty status'},
+            '401': errorResponse('Authentication required'),
+          },
+        },
+        put: {
+          tags: ['Client Social'],
+          summary: 'Set or clear the authenticated player custom social status',
+          security: [{BearerAuth: []}],
+          requestBody: {
+            required: true,
+            content: {'application/json': {schema: {type: 'object', properties: {status: {type: ['string', 'null'], maxLength: 80}}}}},
+          },
+          responses: {
+            '200': {description: 'Updated custom status'},
+            '400': errorResponse('Status is invalid'),
+            '401': errorResponse('Authentication required'),
+          },
+        },
+        delete: {
+          tags: ['Client Social'],
+          summary: 'Clear the authenticated player custom social status',
+          security: [{BearerAuth: []}],
+          responses: {
+            '200': {description: 'Custom status cleared'},
+            '401': errorResponse('Authentication required'),
           },
         },
       },
@@ -2695,6 +3054,7 @@ export function getOpenApiSpec(serverUrl = 'https://mapleclient.net'): Record<st
           },
         },
       },
+      ...buildPartnershipOpenApiPaths(),
     },
   };
 }

@@ -44,6 +44,10 @@
     {
       "name": "Website & Store Authority",
       "description": "Maple Account session auth, storefront cosmetics, Tebex Headless checkout, Tebex webhooks, feature flags, and admin entitlement management."
+    },
+    {
+      "name": "Partnerships",
+      "description": "Private partner invitations and workspace operations plus permission-gated Maple staff administration. Partner portal writes use X-Partnership-Token; staff operations use the Maple session cookie and CSRF protection."
     }
   ],
   "components": {
@@ -59,6 +63,12 @@
         "in": "cookie",
         "name": "maple_session",
         "description": "Website HttpOnly session cookie (requires X-Requested-With: maple-web on mutations)."
+      },
+      "PartnershipToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Partnership-Token",
+        "description": "Private partner invitation token used for partner portal and workspace operations."
       },
       "TebexSignature": {
         "type": "apiKey",
@@ -2790,6 +2800,206 @@
         }
       }
     },
+    "/api/v1/client/cosmetics/{id}/package": {
+      "get": {
+        "tags": [
+          "Client Cosmetics & Badges"
+        ],
+        "summary": "Read the validated, immutable runtime package for a published cosmetic",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Versioned runtime package and package SHA-256"
+          },
+          "404": {
+            "description": "Published runtime package not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/client/cosmetics/{id}/package/{packageVersion}/assets/{assetId}": {
+      "get": {
+        "tags": [
+          "Client Cosmetics & Badges"
+        ],
+        "summary": "Read an immutable R2 asset referenced by a published runtime package version",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "packageVersion",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            }
+          },
+          {
+            "name": "assetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^r2obj_[a-f0-9]{20}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SHA-256 verified immutable runtime asset"
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "404": {
+            "description": "Asset is not referenced by this published package version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Asset failed integrity verification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "R2 storage is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/client/cosmetics/{id}/claim": {
+      "post": {
+        "tags": [
+          "Client Cosmetics & Badges"
+        ],
+        "summary": "Claim an available free cosmetic for the authenticated launcher Minecraft identity",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "campaignId": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cosmetic claimed; updated owned inventory is returned"
+          },
+          "401": {
+            "description": "A linked Maple account is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Launcher authorization or scope is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Cosmetic not found or not claimable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Claim limit or eligibility restriction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/client/cosmetics/{id}/textures/{textureIndex}": {
       "get": {
         "tags": [
@@ -5389,6 +5599,305 @@
         }
       }
     },
+    "/api/v1/store/cosmetics/{idOrSlug}": {
+      "get": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Read one published cosmetic and its versioned asset metadata",
+        "parameters": [
+          {
+            "name": "idOrSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Published cosmetic detail"
+          },
+          "404": {
+            "description": "Cosmetic not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/store/cosmetics/{idOrSlug}/assets/model": {
+      "get": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Download the published cosmetic model with ETag and SHA-256 verification",
+        "parameters": [
+          {
+            "name": "idOrSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Model JSON"
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "404": {
+            "description": "Model not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/store/cosmetics/{idOrSlug}/assets/preview": {
+      "get": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Download the published cosmetic preview image",
+        "parameters": [
+          {
+            "name": "idOrSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Preview image"
+          },
+          "404": {
+            "description": "Preview not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/store/cosmetics/{idOrSlug}/assets/thumbnail": {
+      "get": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Download the published cosmetic thumbnail image",
+        "parameters": [
+          {
+            "name": "idOrSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thumbnail image"
+          },
+          "404": {
+            "description": "Thumbnail not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/store/cosmetics/{idOrSlug}/assets/sprite": {
+      "get": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Download the published cosmetic animation sprite sheet",
+        "parameters": [
+          {
+            "name": "idOrSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Animation sprite sheet"
+          },
+          "404": {
+            "description": "Sprite sheet not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/store/cosmetics/{idOrSlug}/assets/textures/{textureIndex}": {
+      "get": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Download one published cosmetic texture by index",
+        "parameters": [
+          {
+            "name": "idOrSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "textureIndex",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cosmetic texture"
+          },
+          "404": {
+            "description": "Texture not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/store/gift/recipient": {
+      "get": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Resolve a verified gift recipient and current cosmetic ownership state",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recipient identity and ownership status"
+          },
+          "401": {
+            "description": "Website session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/store/cosmetics/{id}/gift": {
+      "post": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Gift a cosmetic to another verified Minecraft UUID using Maple Shards",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Idempotent replay"
+          },
+          "201": {
+            "description": "Gift delivered"
+          },
+          "400": {
+            "description": "Gift request invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Website session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Recipient already owns the cosmetic",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/store/cosmetics/{id}/purchase": {
       "post": {
         "tags": [
@@ -5687,6 +6196,34 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Staff authorization required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/entitlements/lookup": {
+      "get": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Search a player and their unified entitlements by UUID or username (Staff)",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching player entitlement summary"
           },
           "403": {
             "description": "Staff authorization required",
@@ -6132,6 +6669,264 @@
         }
       }
     },
+    "/api/v1/staff/cosmetics/{id}/runtime-packages": {
+      "get": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "List immutable runtime package versions for a cosmetic (Staff/Admin)",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Runtime package history"
+          },
+          "403": {
+            "description": "Staff authorization required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Validate and publish a versioned runtime package (Staff/Admin)",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "package"
+                ],
+                "properties": {
+                  "package": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Immutable runtime package published"
+          },
+          "400": {
+            "description": "Package failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Staff authorization required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/cosmetics/{id}/runtime-packages/compile": {
+      "post": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Compile an authorized Blockbench R2 source through Maple-UI and publish immutable runtime assets (Staff/Admin)",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "sourceAssetId",
+                  "package"
+                ],
+                "properties": {
+                  "sourceAssetId": {
+                    "type": "string"
+                  },
+                  "package": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Compiled assets and immutable runtime package published"
+          },
+          "400": {
+            "description": "Package or source reference failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Staff authorization required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Blockbench compilation or source integrity failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "R2 source retrieval or runtime asset upload failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Runtime storage unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/cosmetics/{id}/runtime-packages/{packageVersion}/rollback": {
+      "post": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Point a cosmetic at an earlier immutable runtime package version (Staff/Admin)",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "packageVersion",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active package version changed"
+          },
+          "403": {
+            "description": "Staff authorization required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Package version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staff/cosmetics/{id}/texture": {
       "post": {
         "tags": [
@@ -6156,6 +6951,158 @@
         "responses": {
           "200": {
             "description": "Cosmetic texture updated"
+          }
+        }
+      }
+    },
+    "/api/v1/staff/cosmetics/{id}/make-free-public": {
+      "post": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Make an existing cosmetic free and publicly claimable (Staff/Admin)",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cosmetic changed to free public claim"
+          },
+          "403": {
+            "description": "Staff authorization required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Cosmetic not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/cosmetics/grants/groups": {
+      "get": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "List eligible staff bulk-grant recipient groups",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified and role-based player groups"
+          },
+          "403": {
+            "description": "Staff authorization required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/cosmetics/grants/bulk": {
+      "post": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Grant a cosmetic to selected verified players or groups (Staff/Admin)",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bulk grant result"
+          },
+          "400": {
+            "description": "Grant request invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Staff authorization required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/cosmetics/grants/revoke-bulk": {
+      "post": {
+        "tags": [
+          "Website & Store Authority"
+        ],
+        "summary": "Revoke eligible cosmetic grants from selected verified players (Staff/Admin)",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bulk revoke result"
+          },
+          "400": {
+            "description": "Revoke request invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Staff authorization required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           }
         }
       }
@@ -6631,6 +7578,115 @@
           },
           "403": {
             "description": "Verified Minecraft account required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/client/social/custom-status": {
+      "get": {
+        "tags": [
+          "Client Social"
+        ],
+        "summary": "Read the authenticated player custom social status",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current custom status or an empty status"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Client Social"
+        ],
+        "summary": "Set or clear the authenticated player custom social status",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 80
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated custom status"
+          },
+          "400": {
+            "description": "Status is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Client Social"
+        ],
+        "summary": "Clear the authenticated player custom social status",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Custom status cleared"
+          },
+          "401": {
+            "description": "Authentication required",
             "content": {
               "application/json": {
                 "schema": {
@@ -8132,6 +9188,1513 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/partners": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Load public partner-server overview with optional authenticated player participation",
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/invite/{token}": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Load a private partnership invitation and its portal payload",
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "token",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/v1/partnerships/invite/form": {
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Save or draft a partner application form response",
+        "security": [
+          {
+            "PartnershipToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/invite/respond": {
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Respond to a proposal with an accept, decline, change request, or question",
+        "security": [
+          {
+            "PartnershipToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/invite/upload": {
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Upload a shared document to a partnership invitation",
+        "security": [
+          {
+            "PartnershipToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/invite/agreement/accept": {
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Record a partner-side agreement acceptance",
+        "security": [
+          {
+            "PartnershipToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/workspace": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Load the active partner workspace",
+        "security": [
+          {
+            "PartnershipToken": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/workspace/deliverables/{id}/status": {
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Update a partner deliverable status",
+        "security": [
+          {
+            "PartnershipToken": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/v1/partnerships/workspace/messages": {
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Send a message from a partner workspace",
+        "security": [
+          {
+            "PartnershipToken": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/workspace/support": {
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Create a support request from a partner workspace",
+        "security": [
+          {
+            "PartnershipToken": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/workspace/documents": {
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Upload a shared or permitted workspace document",
+        "security": [
+          {
+            "PartnershipToken": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/documents/{docId}/download": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Download a partnership document after organization and visibility checks",
+        "security": [
+          {
+            "PartnershipToken": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized document bytes are returned with Content-Disposition.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "docId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/v1/partnerships/admin/me": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Load the current staff member partnership permissions",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/overview": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Load the partnership administration overview",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/org-types": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "List partnership organization types",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Create or update a partnership organization type",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/organizations": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "List partner organizations",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/organizations/{id}": {
+      "patch": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Update a partner organization",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/v1/partnerships/admin/form-templates": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "List partnership form templates",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Create or update a partnership form template",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/proposal-templates": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "List partnership proposal templates",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Create or update a partnership proposal template",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/invitations": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "List partnership invitations",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Create a partnership invitation",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/invitations/{id}": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Load a partnership invitation and its administrative detail",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/v1/partnerships/admin/invitations/{id}/revoke": {
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Revoke a partnership invitation",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/v1/partnerships/admin/invitations/{id}/extend": {
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Extend a partnership invitation",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/v1/partnerships/admin/invitations/{id}/regenerate": {
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Regenerate a partnership invitation token",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/v1/partnerships/admin/invitations/{id}/approve": {
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Approve a partnership invitation",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/v1/partnerships/admin/invitations/{id}/reject": {
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Reject a partnership invitation",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/v1/partnerships/admin/proposals": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "List partnership proposals",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/proposals/{id}/versions": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "List immutable versions of a partnership proposal",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/v1/partnerships/admin/proposals/{id}": {
+      "put": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Save a partnership proposal version",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/v1/partnerships/admin/negotiations": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "List partnership negotiations",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/negotiations/respond": {
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Respond to a partnership negotiation",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/agreements": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "List partnership agreements",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/agreements/{id}/accept": {
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Record a Maple-side agreement acceptance",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/v1/partnerships/admin/active": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "List active partnerships",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/organizations/{id}/workspace": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Load the staff view of a partner workspace",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/v1/partnerships/admin/deliverables": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "List partnership deliverables",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Create a partnership deliverable",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/deliverables/{id}": {
+      "patch": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Update a partnership deliverable",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/v1/partnerships/admin/documents": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "List partnership documents",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Upload a partnership document",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/updates": {
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Publish a partnership workspace update",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/messages": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "List partnership workspace messages",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Send a partnership workspace message",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/audit-logs": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "List partnership audit events",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/settings": {
+      "get": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Load partnership hub settings and staff permissions",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Update partnership hub settings",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
+          }
+        }
+      }
+    },
+    "/api/v1/partnerships/admin/permissions": {
+      "post": {
+        "tags": [
+          "Partnerships"
+        ],
+        "summary": "Update staff permissions for the partnership hub",
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful route-specific JSON response."
+          },
+          "default": {
+            "description": "Route-specific validation, authorization, rate-limit, or server error response."
           }
         }
       }

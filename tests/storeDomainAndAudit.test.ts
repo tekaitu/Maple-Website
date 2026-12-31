@@ -373,8 +373,9 @@ test('Store domain API isolates Staff/Admin/Bot/Webhook routes, serves item deta
     const storeModelRes = await fetch(`${baseUrl}/api/v1/store/cosmetics/aurora-cape/assets/model`, {
       headers: {'x-forwarded-host': 'store.mapleclient.net', 'x-forwarded-proto': 'https'},
     });
-    assert.equal(storeModelRes.status, 200);
-    assert.match(storeModelRes.headers.get('content-type') ?? '', /^application\/json/i);
+    assert.equal(storeModelRes.status, 404);
+    const storeModelError = (await storeModelRes.json()) as {code?: string};
+    assert.equal(storeModelError.code, 'CAPE_MODEL_NOT_EXPOSED');
 
     const draftSpriteRes = await fetch(`${baseUrl}/api/v1/store/cosmetics/secret-draft/assets/sprite`, {
       headers: {'x-forwarded-host': 'store.mapleclient.net', 'x-forwarded-proto': 'https'},

@@ -32,6 +32,7 @@ import {
 } from '../server/services/accountRepo.ts';
 import {migrateCosmeticsToR2} from '../scripts/migrate-cosmetics-to-r2.ts';
 import {SESSION_COOKIE_NAME} from '../server/utils/cookies.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 
 // Minimal valid 1x1 PNG
 const TINY_PNG_BASE64 =
@@ -597,7 +598,7 @@ test('End-to-end R2 upload, private draft protection, CDN delivery, fallback, ca
     // 3. Summary storefront endpoint omits heavy bbmodel payload and sends cache headers
     const summaryRes = await fetch(`${server.baseUrl}/api/v1/store/cosmetics?summary=true`);
     assert.equal(summaryRes.status, 200);
-    assert.ok(summaryRes.headers.get('cache-control')?.includes('max-age=60'));
+    assert.ok(summaryRes.headers.get('cache-control')?.includes('max-age=30'));
     const summaryBody = (await summaryRes.json()) as {
       summary: boolean;
       cosmetics: Array<Record<string, unknown>>;
@@ -1071,21 +1072,11 @@ test('Upload routes enforce auth/staff permissions and existing Neon-backed asse
     assert.equal(mockR2.objects.size, 0);
 
     // 3. Non-staff authenticated user MUST return 403 and perform zero R2 writes
-    const memberRes = await fetch(`${server.baseUrl}/api/v1/auth/register`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Origin: server.baseUrl,
-        'X-Requested-With': 'maple-web',
-      },
-      body: JSON.stringify({
-        email: 'member-no-upload@mapleclient.net',
-        handle: 'RegularMember',
-        password: 'StrongPassword123!',
-      }),
+    const member = await createVerifiedMicrosoftUser(db, {
+      email: 'member-no-upload@mapleclient.net',
+      handle: 'RegularMember',
     });
-    assert.equal(memberRes.status, 201);
-    const cookieHeader = memberRes.headers.get('set-cookie')?.split(';')[0] ?? '';
+    const cookieHeader = member.cookieHeader ?? '';
     assert.ok(cookieHeader.includes(SESSION_COOKIE_NAME));
 
     const forbiddenRes = await fetch(`${server.baseUrl}/api/v1/staff/cosmetics`, {

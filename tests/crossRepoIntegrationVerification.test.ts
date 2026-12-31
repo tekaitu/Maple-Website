@@ -1302,6 +1302,8 @@ test('Maple Ecosystem Cross-Repo Integration & Security Verification Suite', asy
       ['GET', '/api/v1/client/identity'],
       ['GET', '/api/v1/client/player'],
       ['GET', '/api/v1/client/entitlements'],
+      ['GET', '/api/v1/client/cosmetics/fixture/package'],
+      ['GET', `/api/v1/client/cosmetics/fixture/package/${'sha256:' + 'a'.repeat(64)}/assets/r2obj_${'b'.repeat(20)}`],
       ['GET', '/api/v1/client/maple-plus'],
       ['GET', '/api/v1/client/badges/equipped'],
       ['GET', '/api/v1/client/mod/bootstrap'],
@@ -1318,6 +1320,7 @@ test('Maple Ecosystem Cross-Repo Integration & Security Verification Suite', asy
     }
 
     const routes: string[] = [];
+    const partnershipRoutes: string[] = [];
     const stack = ((app as unknown as {router?: {stack?: unknown[]}; _router?: {stack?: unknown[]}}).router ||
       (app as unknown as {_router?: {stack?: unknown[]}})._router)?.stack ?? [];
     for (const layer of stack as Array<{
@@ -1327,9 +1330,9 @@ test('Maple Ecosystem Cross-Repo Integration & Security Verification Suite', asy
       const paths = Array.isArray(layer.route.path) ? layer.route.path : [layer.route.path];
       for (const p of paths) {
         for (const m of Object.keys(layer.route.methods)) {
-          if (/^\/api\/v1\/(client|launcher|feedback|partners|players)/.test(p)) {
-            routes.push(`${m.toUpperCase()} ${p.replace(/:[^/]+/g, ':param')}`);
-          }
+          const route = `${m.toUpperCase()} ${p.replace(/:[^/]+/g, ':param')}`;
+          if (/^\/api\/v1\/(?:client|launcher|feedback|partners|players)(?:\/|$)/.test(p)) routes.push(route);
+          if (/^\/api\/v1\/partnerships(?:\/|$)/.test(p)) partnershipRoutes.push(route);
         }
       }
     }
@@ -1345,7 +1348,8 @@ test('Maple Ecosystem Cross-Repo Integration & Security Verification Suite', asy
     }
 
     const missingFromOpenApi = Array.from(new Set(routes)).filter((r) => !specOps.has(r));
-    // Documented finding: only root alias GET /api/v1/partners is omitted from openApiSpec.ts
-    assert.deepEqual(missingFromOpenApi, ['GET /api/v1/partners']);
+    assert.deepEqual(missingFromOpenApi, []);
+    const missingPartnershipRoutes = Array.from(new Set(partnershipRoutes)).filter((route) => !specOps.has(route));
+    assert.deepEqual(missingPartnershipRoutes, []);
   });
 });

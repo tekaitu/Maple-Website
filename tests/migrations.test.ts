@@ -17,6 +17,11 @@ import {
 } from '../server/db/migrations.ts';
 import {ensureSupportSeeded} from '../server/services/supportSeed.ts';
 import {getAccountViewByUserId} from '../server/services/accountRepo.ts';
+
+const registeredMigrationNamesFrom = (version: string): string[] =>
+  MIGRATION_REGISTRY.filter((migration) => migration.version >= version).map(
+    (migration) => `${migration.version}_${migration.name}`,
+  );
 import {
   createFullSupportTicket,
   getAllSupportSettings,
@@ -102,6 +107,12 @@ function buildMigrationTestConfig(overrides: Partial<ServerConfig> = {}): Server
   };
 }
 
+async function createLatestMigrationTestDb(): Promise<MapleDatabase> {
+  const db = createDatabase(buildMigrationTestConfig());
+  await runMigrations(db);
+  return db;
+}
+
 test('Maple Database Migration Safety Suite', async (t) => {
   await t.test('A. Migration registry is unique, ordered, and executes at most once per run', async () => {
     const versions = MIGRATION_REGISTRY.map((m) => m.version);
@@ -138,6 +149,19 @@ test('Maple Database Migration Safety Suite', async (t) => {
     assert.equal(
       MIGRATION_REGISTRY.find((m) => m.version === '0013')?.name,
       'reconcile_support_platform_schema',
+    );
+    assert.deepEqual(
+      ['0055', '0056', '0057', '0058', '0059'].map((version) => {
+        const migration = MIGRATION_REGISTRY.find((m) => m.version === version);
+        return [migration?.version, migration?.name];
+      }),
+      [
+        ['0055', 'support_category_require_auth'],
+        ['0056', 'versioned_cosmetic_runtime_packages'],
+        ['0057', 'cosmetic_r2_object_lifecycle_and_cache_state'],
+        ['0058', 'cosmetic_ownership_expiry'],
+        ['0059', 'reconcile_support_and_cosmetic_migration_history'],
+      ],
     );
 
     const db = createDatabase(buildMigrationTestConfig());
@@ -203,6 +227,25 @@ test('Maple Database Migration Safety Suite', async (t) => {
         assert.ok(tableSet.has(requiredTable), `Missing expected table ${requiredTable}`);
       }
 
+      const supportCategoryCols = new Set(
+        (await db.queryAll<{name: string}>(`PRAGMA table_info(support_categories)`)).map((row) => row.name),
+      );
+      const cosmeticCatalogCols = new Set(
+        (await db.queryAll<{name: string}>(`PRAGMA table_info(store_cosmetic_catalog)`)).map((row) => row.name),
+      );
+      const ownedCosmeticCols = new Set(
+        (await db.queryAll<{name: string}>(`PRAGMA table_info(minecraft_owned_cosmetics)`)).map((row) => row.name),
+      );
+      assert.ok(supportCategoryCols.has('require_auth'));
+      assert.ok(cosmeticCatalogCols.has('runtime_package_version'));
+      assert.ok(cosmeticCatalogCols.has('storage_backend'));
+      assert.ok(ownedCosmeticCols.has('expires_at'));
+      assert.ok(
+        await db.queryOne<{version: string}>(
+          `SELECT version FROM schema_migrations WHERE version = '0059'`,
+        ),
+      );
+
       // Verify maple_users has 0007 and 0008 columns
       const userCols = await db.queryAll<{name: string}>(`PRAGMA table_info(maple_users)`);
       const userColSet = new Set(userCols.map((c) => c.name));
@@ -253,6 +296,167 @@ test('Maple Database Migration Safety Suite', async (t) => {
       assert.equal(deletedArticle, null, 'Admin deletions must remain preserved after re-seeding check');
     } finally {
       console.error = originalConsoleError;
+      await db.close();
+    }
+  });
+
+  await t.test('B1. Main support 0055 history receives missing cosmetic migrations', async () => {
+    const db = await createLatestMigrationTestDb();
+    try {
+      const supportMigration = await db.queryOne<{name: string}>(
+        `SELECT name FROM schema_migrations WHERE version = '0055'`,
+      );
+      assert.equal(supportMigration?.name, 'support_category_require_auth');
+
+      // Model a main-only database: keep support 0055, remove cosmetic objects/columns and later stamps.
+      await db.execute(`DROP INDEX IF EXISTS idx_store_cosmetic_catalog_storage`);
+      await db.execute(`ALTER TABLE store_cosmetic_catalog DROP COLUMN storage_backend`);
+      await db.execute(`ALTER TABLE store_cosmetic_catalog DROP COLUMN runtime_package_version`);
+      await db.execute(`DROP TABLE store_cosmetic_runtime_packages`);
+      await db.execute(`DROP TABLE cosmetic_r2_objects`);
+      await db.execute(`DROP TABLE cosmetic_catalog_state`);
+      await db.execute(`DROP INDEX IF EXISTS idx_mc_owned_cosmetics_expiry`);
+      await db.execute(`ALTER TABLE minecraft_owned_cosmetics DROP COLUMN expires_at`);
+      await db.execute(`DELETE FROM schema_migrations WHERE version IN ('0056', '0057', '0058', '0059')`);
+
+      const newlyApplied = await runMigrations(db);
+      assert.deepEqual(newlyApplied, [
+        '0056_versioned_cosmetic_runtime_packages',
+        '0057_cosmetic_r2_object_lifecycle_and_cache_state',
+        '0058_cosmetic_ownership_expiry',
+        '0059_reconcile_support_and_cosmetic_migration_history',
+      ]);
+      assert.ok(await db.queryOne(`SELECT version FROM cosmetic_catalog_state WHERE state_key = 'cosmetics'`));
+      assert.ok(await db.queryOne(`SELECT version FROM schema_migrations WHERE version = '0055'`));
+      assert.ok(await db.queryOne(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'store_cosmetic_runtime_packages'`));
+    } finally {
+      await db.close();
+    }
+  });
+
+  await t.test('B2. Legacy PR migration stamps repair partial schemas and preserve cosmetic/R2 data on repeat runs', async () => {
+    const db = await createLatestMigrationTestDb();
+    try {
+      await db.execute(
+        `INSERT INTO support_categories (id, slug, name, description, created_at, updated_at)
+         VALUES ('cat_appeals_repair', 'punishment-appeals', 'Appeals', 'Appeal category', 'before', 'before')`,
+      );
+      await db.execute(
+        `INSERT INTO store_cosmetic_catalog (
+           id, slug, name, category, description, bbmodel_json, bbmodel_filename, created_at, updated_at
+         ) VALUES ('cosmetic_repair', 'repair-cosmetic', 'Preserved Cosmetic', 'hat', 'Existing row', '{}', 'repair.bbmodel', 'before', 'before')`,
+      );
+      await db.execute(
+        `INSERT INTO store_cosmetic_runtime_packages (
+           cosmetic_id, package_version, schema_version, package_json, package_sha256, source_sha256, created_at
+         ) VALUES ('cosmetic_repair', 'v1', 1, '{"kept":true}', 'package-hash', 'source-hash', 'before')`,
+      );
+      await db.execute(
+        `INSERT INTO cosmetic_r2_objects (id, cosmetic_id, storage_key, object_role, sha256, created_at, updated_at)
+         VALUES ('r2_repair', 'cosmetic_repair', 'cosmetics/repair/model.bbmodel', 'model', 'r2-hash', 'before', 'before')`,
+      );
+      await db.execute(
+        `UPDATE cosmetic_catalog_state SET version = 17, updated_at = 'existing-state' WHERE state_key = 'cosmetics'`,
+      );
+      await db.execute(
+        `UPDATE schema_migrations SET name = 'versioned_cosmetic_runtime_packages' WHERE version = '0055'`,
+      );
+      await db.execute(
+        `UPDATE schema_migrations SET name = 'cosmetic_r2_object_lifecycle_and_cache_state' WHERE version = '0056'`,
+      );
+      await db.execute(
+        `UPDATE schema_migrations SET name = 'cosmetic_ownership_expiry_and_oauth_nonce_reconcile' WHERE version = '0057'`,
+      );
+      await db.execute(`DELETE FROM schema_migrations WHERE version IN ('0058', '0059')`);
+
+      // Simulate objects missing from a database whose migration ledger says the old PR ran.
+      await db.execute(`ALTER TABLE support_categories DROP COLUMN require_auth`);
+      await db.execute(`ALTER TABLE support_subcategories DROP COLUMN require_auth`);
+      await db.execute(`ALTER TABLE store_cosmetic_catalog DROP COLUMN runtime_package_version`);
+      await db.execute(`DROP INDEX IF EXISTS idx_cosmetic_runtime_packages_created`);
+      await db.execute(`ALTER TABLE cosmetic_r2_objects DROP COLUMN deleted_at`);
+      await db.execute(`DROP INDEX IF EXISTS idx_cosmetic_r2_objects_cleanup`);
+      await db.execute(`DROP INDEX IF EXISTS idx_mc_owned_cosmetics_expiry`);
+      await db.execute(`ALTER TABLE minecraft_owned_cosmetics DROP COLUMN expires_at`);
+
+      const applied = await runMigrations(db);
+      assert.deepEqual(applied, [
+        '0058_cosmetic_ownership_expiry',
+        '0059_reconcile_support_and_cosmetic_migration_history',
+      ]);
+
+      const category = await db.queryOne<{require_auth: number}>(
+        `SELECT require_auth FROM support_categories WHERE id = 'cat_appeals_repair'`,
+      );
+      assert.equal(category?.require_auth, 1);
+      const packageRow = await db.queryOne<{package_json: string; package_sha256: string}>(
+        `SELECT package_json, package_sha256 FROM store_cosmetic_runtime_packages
+         WHERE cosmetic_id = 'cosmetic_repair' AND package_version = 'v1'`,
+      );
+      assert.equal(packageRow?.package_json, '{"kept":true}');
+      assert.equal(packageRow?.package_sha256, 'package-hash');
+      const r2Row = await db.queryOne<{storage_key: string; sha256: string}>(
+        `SELECT storage_key, sha256 FROM cosmetic_r2_objects WHERE id = 'r2_repair'`,
+      );
+      assert.equal(r2Row?.storage_key, 'cosmetics/repair/model.bbmodel');
+      assert.equal(r2Row?.sha256, 'r2-hash');
+      const catalogRow = await db.queryOne<{name: string; bbmodel_filename: string}>(
+        `SELECT name, bbmodel_filename FROM store_cosmetic_catalog WHERE id = 'cosmetic_repair'`,
+      );
+      assert.equal(catalogRow?.name, 'Preserved Cosmetic');
+      assert.equal(catalogRow?.bbmodel_filename, 'repair.bbmodel');
+      const stateRow = await db.queryOne<{version: number; updated_at: string}>(
+        `SELECT version, updated_at FROM cosmetic_catalog_state WHERE state_key = 'cosmetics'`,
+      );
+      assert.equal(stateRow?.version, 17);
+      assert.equal(stateRow?.updated_at, 'existing-state');
+
+      assert.deepEqual(await runMigrations(db), [], 'Repeated repair must not add migration history rows');
+      assert.equal(
+        (await db.queryOne<{count: number}>(`SELECT COUNT(*) AS count FROM cosmetic_catalog_state WHERE state_key = 'cosmetics'`))?.count,
+        1,
+      );
+      assert.equal(
+        (await db.queryOne<{count: number}>(`SELECT COUNT(*) AS count FROM cosmetic_r2_objects WHERE id = 'r2_repair'`))?.count,
+        1,
+      );
+      assert.equal(
+        (await db.queryOne<{count: number}>(
+          `SELECT COUNT(*) AS count FROM store_cosmetic_runtime_packages
+           WHERE cosmetic_id = 'cosmetic_repair' AND package_version = 'v1'`,
+        ))?.count,
+        1,
+      );
+    } finally {
+      await db.close();
+    }
+  });
+
+  await t.test('B3. Mixed main and legacy PR migration history restores missing objects from live schema state', async () => {
+    const db = await createLatestMigrationTestDb();
+    try {
+      await db.execute(
+        `UPDATE schema_migrations SET name = 'cosmetic_r2_object_lifecycle_and_cache_state' WHERE version = '0056'`,
+      );
+      await db.execute(
+        `UPDATE schema_migrations SET name = 'cosmetic_ownership_expiry_and_oauth_nonce_reconcile' WHERE version = '0057'`,
+      );
+      await db.execute(`DELETE FROM schema_migrations WHERE version IN ('0058', '0059')`);
+      await db.execute(`DROP TABLE store_cosmetic_runtime_packages`);
+      await db.execute(`DROP TABLE cosmetic_catalog_state`);
+
+      const applied = await runMigrations(db);
+      assert.deepEqual(applied, [
+        '0058_cosmetic_ownership_expiry',
+        '0059_reconcile_support_and_cosmetic_migration_history',
+      ]);
+      assert.equal(
+        (await db.queryOne<{name: string}>(`SELECT name FROM schema_migrations WHERE version = '0055'`))?.name,
+        'support_category_require_auth',
+      );
+      assert.ok(await db.queryOne(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'store_cosmetic_runtime_packages'`));
+      assert.ok(await db.queryOne(`SELECT state_key FROM cosmetic_catalog_state WHERE state_key = 'cosmetics'`));
+    } finally {
       await db.close();
     }
   });
@@ -442,31 +646,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
       const newlyApplied = await runStartupMigrationsAndSeed(db, (lockedDb) =>
         ensureSupportSeeded(lockedDb),
       );
-      assert.deepEqual(newlyApplied, [
-        '0008_maple_plus_flag',
-        '0009_tebex_checkout_webhooks_and_ledger',
-        '0010_maple_support_platform',
-        '0011_support_cron_reliability',
-        '0012_sequential_ticket_numbers',
-        '0013_reconcile_support_platform_schema',
-        '0014_support_custom_field_validation',
-        '0015_cleanup_agent_public_reply_email_template',
-        '0016_agent_icons_and_cross_platform_punishments',
-        '0017_uuid_centric_ecosystem_architecture',
-        '0018_punishment_escalation_and_agent_pfps',
-        '0019_store_cosmetics_and_feature_flags',
-        '0020_unified_entitlements_badges_client_api',
-        '0021_reconcile_client_platform_schema',
-        '0022_expand_tebex_product_types',
-        '0023_ecosystem_roles_badges_cosmetics_partners',
-        '0024_partner_badge_campaigns',
-        '0025_separate_maple_icons_and_empty_badges',
-        '0026_friends_presence_chat',
-        '0027_uninstall_feedback',
-        '0028_r2_cosmetic_asset_metadata',
-        '0029_cosmetic_discounts_and_gifting',
-        '0030_punishment_types_ip_and_notifications',
-      ]);
+      assert.deepEqual(newlyApplied, registeredMigrationNamesFrom('0008'));
 
       // Historical 0006/0007 migration records were NOT rewritten
       const stamped0006 = await db.queryOne<{name: string}>(
@@ -757,30 +937,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
       // Retry without fault -> succeeds from 0009 onward
       injectFault = false;
       const retryApplied = await runMigrations(faultyDb);
-      assert.deepEqual(retryApplied, [
-        '0009_tebex_checkout_webhooks_and_ledger',
-        '0010_maple_support_platform',
-        '0011_support_cron_reliability',
-        '0012_sequential_ticket_numbers',
-        '0013_reconcile_support_platform_schema',
-        '0014_support_custom_field_validation',
-        '0015_cleanup_agent_public_reply_email_template',
-        '0016_agent_icons_and_cross_platform_punishments',
-        '0017_uuid_centric_ecosystem_architecture',
-        '0018_punishment_escalation_and_agent_pfps',
-        '0019_store_cosmetics_and_feature_flags',
-        '0020_unified_entitlements_badges_client_api',
-        '0021_reconcile_client_platform_schema',
-        '0022_expand_tebex_product_types',
-        '0023_ecosystem_roles_badges_cosmetics_partners',
-        '0024_partner_badge_campaigns',
-        '0025_separate_maple_icons_and_empty_badges',
-        '0026_friends_presence_chat',
-        '0027_uninstall_feedback',
-        '0028_r2_cosmetic_asset_metadata',
-        '0029_cosmetic_discounts_and_gifting',
-        '0030_punishment_types_ip_and_notifications',
-      ]);
+      assert.deepEqual(retryApplied, registeredMigrationNamesFrom('0009'));
     } finally {
       await db.close();
     }
@@ -1629,16 +1786,7 @@ test('Maple Database Migration Safety Suite', async (t) => {
     assert.ok(res1.existingTables.has('maple_badge_catalog'));
     assert.ok(res1.existingTables.has('partner_servers'));
     assert.ok(res1.existingTables.has('partner_badge_campaigns'));
-    assert.deepEqual(res1.applied, [
-      '0023_ecosystem_roles_badges_cosmetics_partners',
-      '0024_partner_badge_campaigns',
-      '0025_separate_maple_icons_and_empty_badges',
-      '0026_friends_presence_chat',
-      '0027_uninstall_feedback',
-      '0028_r2_cosmetic_asset_metadata',
-      '0029_cosmetic_discounts_and_gifting',
-      '0030_punishment_types_ip_and_notifications',
-    ]);
+    assert.deepEqual(res1.applied, registeredMigrationNamesFrom('0023'));
 
     // Case 2: All 0001..0027 stamped while maple_badge_catalog is missing
     const allVersions = MIGRATION_REGISTRY.map((m) => m.version);

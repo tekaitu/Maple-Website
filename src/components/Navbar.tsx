@@ -207,24 +207,6 @@ function resolveNavbarRoleBadge(
     };
   }
 
-  const secondary = account.secondaryRoles?.find((sr) => {
-    const id = (sr.roleId || sr.id || '').trim().toLowerCase();
-    const slug = (sr.slug || '').trim().toLowerCase();
-    return Boolean(sr.name) && !REGULAR_ROLE_IDS.has(id) && !REGULAR_ROLE_IDS.has(slug);
-  });
-  if (secondary) {
-    const secId = (secondary.roleId || secondary.id || '').trim().toLowerCase();
-    const fallbackSpec =
-      secId in MAPLE_ICON_SPECS
-        ? MAPLE_ICON_SPECS[secId as OfficialMapleRoleIconKey].colorHex
-        : '#E25303';
-    const rawColor = secondary.iconColorHex?.trim() || fallbackSpec;
-    return {
-      label: secondary.name,
-      colorHex: parseHexRgb(rawColor) ? rawColor : fallbackSpec,
-    };
-  }
-
   if (account.role === 'admin') {
     return {label: 'Admin', colorHex: '#EF4444'};
   }

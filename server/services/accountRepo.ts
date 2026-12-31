@@ -522,8 +522,9 @@ export async function getAccountViewByUserId(
             `SELECT cosmetic_id, cosmetic_name, kind, equipped, texture_url, granted_at
              FROM minecraft_owned_cosmetics
              WHERE minecraft_uuid = $1 AND status = 'active'
+               AND (expires_at IS NULL OR expires_at > $2)
              ORDER BY granted_at DESC`,
-            [verifiedMcUuid],
+            [verifiedMcUuid, new Date().toISOString()],
           )
           .catch(() => []),
       ])
@@ -2353,11 +2354,13 @@ export async function equipCosmeticForMinecraftUuid(
 ): Promise<{ok: true} | {ok: false; status: number; error: string}> {
   const normalizedUuid = normalizeMinecraftUuid(minecraftUuid);
   const cleanKey = cosmeticId.trim();
+  const nowIso = new Date().toISOString();
   let target = await db.queryOne<{id: string; kind: string; status: string}>(
     `SELECT id, kind, status
      FROM minecraft_owned_cosmetics
-     WHERE minecraft_uuid = $1 AND cosmetic_id = $2`,
-    [normalizedUuid, cleanKey],
+     WHERE minecraft_uuid = $1 AND cosmetic_id = $2
+       AND (expires_at IS NULL OR expires_at > $3)`,
+    [normalizedUuid, cleanKey, nowIso],
   );
   if (!target && cleanKey) {
     const catalogMatch = await db.queryOne<{id: string}>(
@@ -2368,8 +2371,9 @@ export async function equipCosmeticForMinecraftUuid(
       target = await db.queryOne<{id: string; kind: string; status: string}>(
         `SELECT id, kind, status
          FROM minecraft_owned_cosmetics
-         WHERE minecraft_uuid = $1 AND cosmetic_id = $2`,
-        [normalizedUuid, catalogMatch.id],
+         WHERE minecraft_uuid = $1 AND cosmetic_id = $2
+           AND (expires_at IS NULL OR expires_at > $3)`,
+        [normalizedUuid, catalogMatch.id, nowIso],
       );
     }
   }
@@ -2386,15 +2390,17 @@ export async function equipCosmeticForMinecraftUuid(
       await tx.execute(
         `UPDATE minecraft_owned_cosmetics
          SET equipped = 0
-         WHERE minecraft_uuid = $1 AND kind = $2 AND status = 'active'`,
-        [normalizedUuid, target.kind],
+         WHERE minecraft_uuid = $1 AND kind = $2 AND status = 'active'
+           AND (expires_at IS NULL OR expires_at > $3)`,
+        [normalizedUuid, target.kind, nowIso],
       );
     }
     await tx.execute(
       `UPDATE minecraft_owned_cosmetics
        SET equipped = $1
-       WHERE id = $2`,
-      [equipped ? 1 : 0, target.id],
+       WHERE id = $2 AND status = 'active'
+         AND (expires_at IS NULL OR expires_at > $3)`,
+      [equipped ? 1 : 0, target.id, nowIso],
     );
   });
 

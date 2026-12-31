@@ -1153,8 +1153,8 @@ test('Maple Support Cron Engine: PostgreSQL dialect compatibility, strict $1..$n
   };
 
   try {
-    await runMigrations(pgDialectDb);
-    await ensureSupportSeeded(pgDialectDb);
+    await runMigrations(backingDb);
+    await ensureSupportSeeded(backingDb);
 
     // Seed ticket & test full inactivity + CSAT timelines under dialect === 'postgres'
     const t0 = new Date('2026-12-15T00:00:00.000Z');

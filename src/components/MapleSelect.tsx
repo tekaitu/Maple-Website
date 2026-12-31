@@ -38,12 +38,27 @@ export function MapleSelect<T extends string = string>({
   'aria-label': ariaLabelAttr,
 }: MapleSelectProps<T>) {
   const [open, setOpen] = useState(false);
+  const [openUpward, setOpenUpward] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const listboxId = useId();
 
   const selected = options.find((opt) => opt.value === value) ?? null;
   const computedAriaLabel = ariaLabelAttr ?? ariaLabel;
   const sizeClass = size === 'sm' ? 'px-2.5 py-1.5 text-[11.5px]' : 'px-3 py-2 text-xs';
+
+  const toggleOpen = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+
+    const bounds = rootRef.current?.getBoundingClientRect();
+    const estimatedHeight = Math.min(options.length * 44, 240);
+    const spaceBelow = bounds ? window.innerHeight - bounds.bottom : window.innerHeight;
+    const spaceAbove = bounds?.top ?? 0;
+    setOpenUpward(spaceBelow < estimatedHeight + 6 && spaceAbove > spaceBelow);
+    setOpen(true);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -75,7 +90,7 @@ export function MapleSelect<T extends string = string>({
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
         aria-label={computedAriaLabel}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={toggleOpen}
         className={`flex w-full items-center justify-between gap-2 rounded-lg border border-slate-900/12 bg-white text-left font-medium text-slate-900 transition-colors hover:border-slate-900/22 focus:border-slate-900/35 focus:outline-none disabled:cursor-not-allowed disabled:opacity-55 dark:border-white/12 dark:bg-[#141416] dark:text-white dark:hover:border-white/25 dark:focus:border-white/35 ${sizeClass} ${buttonClassName}`}
       >
         <span className={selected ? 'truncate' : 'truncate text-slate-400 dark:text-[#7D7771]'}>
@@ -94,7 +109,9 @@ export function MapleSelect<T extends string = string>({
           id={listboxId}
           role="listbox"
           aria-labelledby={id}
-          className="absolute left-0 right-0 z-[90] mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-white/75 bg-white/72 p-1.5 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_18px_44px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-white/[0.16] dark:bg-[#19191D]/78 dark:ring-white/[0.06] dark:shadow-[0_22px_52px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)]"
+          className={`absolute left-0 right-0 z-[95] max-h-60 overflow-y-auto rounded-xl border border-white/75 bg-white/72 p-1.5 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_18px_44px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] dark:border-white/[0.16] dark:bg-[#19191D]/78 dark:ring-white/[0.06] dark:shadow-[0_22px_52px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)] ${
+            openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+          }`}
         >
           {options.map((opt) => {
             const isSelected = opt.value === value;

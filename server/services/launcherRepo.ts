@@ -363,8 +363,9 @@ export async function getLauncherSnapshot(
       `SELECT cosmetic_id, cosmetic_name, kind, equipped, texture_url, granted_at
        FROM minecraft_owned_cosmetics
        WHERE minecraft_uuid = $1 AND status = 'active'
+         AND (expires_at IS NULL OR expires_at > $2)
        ORDER BY granted_at DESC`,
-      [normalizedUuid],
+      [normalizedUuid, new Date().toISOString()],
     ),
     db.queryOne<{
       user_id: string;
@@ -1738,8 +1739,9 @@ export async function lookupVerifiedPlayersForMod(
     }>(
       `SELECT minecraft_uuid, cosmetic_id, cosmetic_name, kind, equipped, texture_url
        FROM minecraft_owned_cosmetics
-       WHERE minecraft_uuid IN (${placeholders}) AND status = 'active'`,
-      params,
+       WHERE minecraft_uuid IN (${placeholders}) AND status = 'active'
+         AND (expires_at IS NULL OR expires_at > $${params.length + 1})`,
+      [...params, new Date().toISOString()],
     ),
     resolveCatalogCosmeticAssetMap(db, assetBaseUrl),
   ]);

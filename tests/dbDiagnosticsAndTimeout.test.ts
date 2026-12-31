@@ -215,9 +215,23 @@ test('runStartupMigrationsAndSeed skips advisory lock on ready fast path and loc
       }
       return [] as T[];
     },
-    async queryOne<T extends Record<string, unknown>>(sql: string) {
+    async queryOne<T extends Record<string, unknown>>(sql: string, params?: SqlParam[]) {
+      if (sql.includes('information_schema.tables')) {
+        const tableName = String(params?.[0] ?? '');
+        if (tableName === 'maple_badge_catalog' && !badgeTableExists) return null;
+        return {ok: 1} as unknown as T;
+      }
       if (sql.includes('information_schema.columns')) {
         return (badgeTableExists ? {column_name: 'id'} : null) as unknown as T | null;
+      }
+      if (sql.includes('FROM pg_indexes')) {
+        return (badgeTableExists ? {indexname: String(params?.[0] ?? 'ready_index')} : null) as unknown as T | null;
+      }
+      if (sql.includes('FROM support_categories')) {
+        return {require_auth: 1} as unknown as T;
+      }
+      if (sql.includes('FROM cosmetic_catalog_state')) {
+        return {state_key: 'cosmetics'} as unknown as T;
       }
       return null;
     },

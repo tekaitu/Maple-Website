@@ -392,6 +392,7 @@ export async function grantEntitlement(
       cosmeticKey: itemKey,
       paymentRecordId: input.paymentRecordId ?? null,
       tebexTransactionId: input.tebexTransactionId ?? null,
+      expiresAtIso: input.expiresAtIso ?? null,
       nowIso,
     });
   } else if (input.entitlementType === 'cosmetic_bundle') {
@@ -430,6 +431,7 @@ export async function grantEntitlement(
         cosmeticKey: item.cosmetic_id,
         paymentRecordId: input.paymentRecordId ?? null,
         tebexTransactionId: input.tebexTransactionId ?? null,
+        expiresAtIso: input.expiresAtIso ?? null,
         nowIso,
       });
     }
@@ -461,6 +463,7 @@ async function activateOwnedCosmeticRow(
     cosmeticKey: string;
     paymentRecordId: string | null;
     tebexTransactionId: string | null;
+    expiresAtIso: string | null;
     nowIso: string;
   },
 ): Promise<void> {
@@ -548,8 +551,8 @@ async function activateOwnedCosmeticRow(
   await exec.execute(
     `INSERT INTO minecraft_owned_cosmetics (
        id, minecraft_uuid, cosmetic_id, cosmetic_name, kind, equipped,
-       texture_url, source_payment_id, tebex_transaction_id, status, granted_at, revoked_at
-     ) VALUES ($1, $2, $3, $4, $5, 0, $6, $7, $8, 'active', $9, NULL)
+       texture_url, source_payment_id, tebex_transaction_id, status, granted_at, revoked_at, expires_at
+     ) VALUES ($1, $2, $3, $4, $5, 0, $6, $7, $8, 'active', $9, NULL, $10)
      ON CONFLICT (minecraft_uuid, cosmetic_id) DO UPDATE SET
        cosmetic_name = EXCLUDED.cosmetic_name,
        kind = EXCLUDED.kind,
@@ -557,7 +560,8 @@ async function activateOwnedCosmeticRow(
        source_payment_id = COALESCE(EXCLUDED.source_payment_id, minecraft_owned_cosmetics.source_payment_id),
        tebex_transaction_id = COALESCE(EXCLUDED.tebex_transaction_id, minecraft_owned_cosmetics.tebex_transaction_id),
        status = 'active',
-       revoked_at = NULL`,
+       revoked_at = NULL,
+       expires_at = EXCLUDED.expires_at`,
     [
       `mcos_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
       params.minecraftUuid,
@@ -568,6 +572,7 @@ async function activateOwnedCosmeticRow(
       params.paymentRecordId,
       params.tebexTransactionId,
       params.nowIso,
+      params.expiresAtIso,
     ],
   );
 }
@@ -965,6 +970,7 @@ export async function restoreTebexEntitlementsForTransaction(
         cosmeticKey: r.item_key,
         paymentRecordId: r.payment_record_id,
         tebexTransactionId: r.tebex_transaction_id,
+        expiresAtIso: r.expires_at,
         nowIso,
       });
     } else if (r.entitlement_type === 'badge') {

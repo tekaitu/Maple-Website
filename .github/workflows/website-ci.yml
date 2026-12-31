@@ -1,0 +1,51 @@
+name: Maple Website CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  website:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: maple_support_test
+          POSTGRES_USER: maple_test
+          POSTGRES_PASSWORD: maple_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U maple_test -d maple_support_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - name: Fetch and verify the pinned Maple-UI runtime compiler
+        env:
+          VERCEL: "1"
+          MAPLE_UI_COSMETICS_REVISION: 13dd8648230c5e9785fc32b7d656c48062117c7c
+          MAPLE_MODEL_COMPILER_SHA256: 8a275de91e95b8cc7f1e32e35bacfec832ded03d6a47b66f1586caed647b0053
+        run: node scripts/package-maple-model-compiler.mjs
+      - name: Run Website tests, including the PostgreSQL support integration
+        env:
+          MAPLE_TEST_DATABASE_URL: postgresql://maple_test:maple_test_only@127.0.0.1:5432/maple_support_test
+          MAPLE_SUPPORT_TEST_DATABASE_URL: postgresql://maple_test:maple_test_only@127.0.0.1:5432/maple_support_test
+          MAPLE_MODEL_COMPILER_PATH: api/bin/maple-model-compiler
+          MAPLE_HAT_FIXTURE_PATH: tests/fixtures/cosmetics/hat.bbmodel
+        run: bun run test
+      - run: bun run build
+      - name: Bundle the Vercel Node API
+        run: node scripts/build-vercel-api.mjs
