@@ -3,6 +3,16 @@ import type {MapleDatabase, SqlExecutor, SqlParam} from '../db/client.ts';
 import {SEEDED_PUNISHMENT_REASONS} from '../db/migrations.ts';
 import {canActOnRole, normalizeRole, type AccountView, type MapleUserRole} from './accountRepo.ts';
 import {stripLeadingAt} from './mailer.ts';
+import {
+  APPEAL_SUBCATEGORY_BY_PLATFORM,
+  buildPunishmentAppealSuggestedSubject,
+  evaluatePunishmentAppealEligibility,
+  formatPunishmentTypeLabel,
+  isSupportBlacklistPunishment,
+  PUNISHMENT_APPEALS_CATEGORY_SLUG,
+  type PunishmentAppealEligibility,
+  type PunishmentAppealSnapshot,
+} from '../../shared/punishmentAppeals.ts';
 
 export type PunishmentType =
   | 'warning'
@@ -140,6 +150,9 @@ export interface PunishmentRecordDto {
   updatedAtIso: string;
   evidences: PunishmentEvidenceDto[];
   linkedRecordsCount: number;
+  sourceType: string | null;
+  sourceReportId: string | null;
+  appealEligibility?: PunishmentAppealEligibility;
 }
 
 export interface PunishmentTargetCandidate {
@@ -1569,6 +1582,8 @@ interface RawPunishmentRow extends Record<string, unknown> {
   revoked_by_handle: string | null;
   revoked_reason: string | null;
   revoked_at: string | null;
+  source_type?: string | null;
+  source_report_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -1688,6 +1703,8 @@ async function hydratePunishmentRows(
     updatedAtIso: r.updated_at,
     evidences: evByPunishment.get(r.id) ?? [],
     linkedRecordsCount: groupCountMap.get(r.link_group_id) ?? 1,
+    sourceType: r.source_type ?? null,
+    sourceReportId: r.source_report_id ?? null,
   }));
 }
 
@@ -2011,6 +2028,8 @@ export async function createPunishment(
     reasonText?: string;
     durationMinutes?: number | null;
     evidences?: EvidenceInput[];
+    sourceType?: string | null;
+    sourceReportId?: string | null;
   },
 ): Promise<
   | {ok: true; punishment: PunishmentRecordDto; linkedPunishments: PunishmentRecordDto[]}
@@ -2206,6 +2225,7 @@ export async function createPunishment(
         duration_minutes, expires_at, status,
         issued_by_user_id, issued_by_handle,
         revoked_by_user_id, revoked_by_handle, revoked_reason, revoked_at,
+        source_type, source_report_id,
         created_at, updated_at
       ) VALUES (
         $1, $2, $3, $4,
@@ -2217,7 +2237,8 @@ export async function createPunishment(
         $19, $20, 'active',
         $21, $22,
         NULL, NULL, NULL, NULL,
-        $23, $24
+        $23, $24,
+        $25, $26
       )`,
       [
         createdId,
@@ -2242,6 +2263,8 @@ export async function createPunishment(
         expiresAtIso,
         actor.userId,
         cleanActorHandle,
+        input.sourceType?.trim() ? input.sourceType.trim().slice(0, 60) : null,
+        input.sourceReportId?.trim() ? input.sourceReportId.trim().slice(0, 80) : null,
         nowIso,
         nowIso,
       ],
@@ -2534,6 +2557,163 @@ export async function listPunishmentsForAccount(
     ...item,
     targetIp: null,
   }));
+}
+
+export function toPunishmentAppealSnapshot(pun: PunishmentRecordDto): PunishmentAppealSnapshot {
+  return {
+    id: pun.id,
+    punishmentCode: pun.punishmentCode,
+    platform: pun.platform,
+    punishmentType: pun.punishmentType,
+    punishmentTypeLabel: formatPunishmentTypeLabel(pun.punishmentType),
+    offenseNumber: pun.offenseNumber,
+    reasons: [...pun.reasons],
+    reasonText: pun.reasonText,
+    status: pun.status,
+    issuedAtIso: pun.createdAtIso,
+    expiresAtIso: pun.expiresAtIso,
+    durationMinutes: pun.durationMinutes,
+    issuedByHandle: pun.issuedByHandle ?? null,
+    targetMinecraftUsername: pun.targetMinecraftUsername ?? null,
+    targetDiscordUsername: pun.targetDiscordUsername ?? null,
+  };
+}
+
+export async function listOpenAppealsByPunishmentIds(
+  exec: SqlExecutor,
+  punishmentIds: string[],
+): Promise<Map<string, {id: string; ticketCode: string}>> {
+  const result = new Map<string, {id: string; ticketCode: string}>();
+  const uniqueIds = Array.from(new Set(punishmentIds.filter((id) => typeof id === 'string' && id.trim())));
+  if (uniqueIds.length === 0) return result;
+  const placeholders = uniqueIds.map((_, idx) => `$${idx + 1}`).join(', ');
+  const rows = await exec.queryAll<{
+    id: string;
+    ticket_code: string;
+    appeal_punishment_id: string;
+  }>(
+    `SELECT id, ticket_code, appeal_punishment_id
+     FROM support_tickets
+     WHERE appeal_punishment_id IN (${placeholders})
+       AND COALESCE(workflow_status, 'new') NOT IN ('solved', 'closed')
+     ORDER BY created_at DESC`,
+    uniqueIds,
+  );
+  for (const row of rows) {
+    if (row.appeal_punishment_id && !result.has(row.appeal_punishment_id)) {
+      result.set(row.appeal_punishment_id, {
+        id: row.id,
+        ticketCode: row.ticket_code,
+      });
+    }
+  }
+  return result;
+}
+
+export async function enrichPunishmentsWithAppealEligibility(
+  db: MapleDatabase,
+  punishments: PunishmentRecordDto[],
+): Promise<PunishmentRecordDto[]> {
+  if (punishments.length === 0) return [];
+  const openMap = await listOpenAppealsByPunishmentIds(
+    db,
+    punishments.map((p) => p.id),
+  );
+  return punishments.map((pun) => ({
+    ...pun,
+    appealEligibility: evaluatePunishmentAppealEligibility(pun, openMap.get(pun.id) ?? null),
+  }));
+}
+
+export type PunishmentAppealContextResult =
+  | {
+      ok: true;
+      punishment: PunishmentAppealSnapshot;
+      recommendedCategorySlug: string;
+      recommendedSubcategoryId: string | null;
+      recommendedSubcategorySlug: string | null;
+      suggestedSubject: string;
+      eligibility: PunishmentAppealEligibility;
+    }
+  | {
+      ok: false;
+      status: number;
+      code: 'PUNISHMENT_NOT_FOUND' | 'SUPPORT_BLACKLIST_NOT_APPEALABLE' | 'DUPLICATE_APPEAL' | 'PUNISHMENT_NOT_ELIGIBLE';
+      error: string;
+      existingTicketId?: string | null;
+      existingTicketCode?: string | null;
+    };
+
+export async function getAccountPunishmentAppealContext(
+  db: MapleDatabase,
+  account: AccountView,
+  punishmentRef: string,
+): Promise<PunishmentAppealContextResult> {
+  const ref = punishmentRef.trim();
+  if (!ref) {
+    return {
+      ok: false,
+      status: 404,
+      code: 'PUNISHMENT_NOT_FOUND',
+      error: 'Punishment record not found.',
+    };
+  }
+  const owned = await listPunishmentsForAccount(db, account);
+  const lowerRef = ref.toLowerCase();
+  const match = owned.find(
+    (p) => p.id === ref || p.punishmentCode.toLowerCase() === lowerRef,
+  );
+  if (!match) {
+    return {
+      ok: false,
+      status: 404,
+      code: 'PUNISHMENT_NOT_FOUND',
+      error: 'Punishment record not found on your account.',
+    };
+  }
+
+  if (isSupportBlacklistPunishment(match)) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'SUPPORT_BLACKLIST_NOT_APPEALABLE',
+      error: 'Support Blacklist punishments cannot be appealed through the Support Center.',
+    };
+  }
+
+  const openMap = await listOpenAppealsByPunishmentIds(db, [match.id]);
+  const existing = openMap.get(match.id) ?? null;
+  const eligibility = evaluatePunishmentAppealEligibility(match, existing);
+
+  if (!eligibility.eligible) {
+    if (eligibility.code === 'DUPLICATE_APPEAL') {
+      return {
+        ok: false,
+        status: 409,
+        code: 'DUPLICATE_APPEAL',
+        error: eligibility.reason ?? 'An open appeal already exists for this punishment.',
+        existingTicketId: eligibility.existingTicketId,
+        existingTicketCode: eligibility.existingTicketCode,
+      };
+    }
+    return {
+      ok: false,
+      status: 400,
+      code: 'PUNISHMENT_NOT_ELIGIBLE',
+      error: eligibility.reason ?? 'This punishment is not eligible for appeal.',
+    };
+  }
+
+  const sub = APPEAL_SUBCATEGORY_BY_PLATFORM[match.platform];
+  return {
+    ok: true,
+    punishment: toPunishmentAppealSnapshot(match),
+    recommendedCategorySlug: PUNISHMENT_APPEALS_CATEGORY_SLUG,
+    recommendedSubcategoryId: sub?.id ?? null,
+    recommendedSubcategorySlug: sub?.slug ?? null,
+    suggestedSubject: buildPunishmentAppealSuggestedSubject(match),
+    eligibility,
+  };
 }
 
 export async function listPunishmentsByMinecraftUuid(

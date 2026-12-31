@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  CreditCard,
   ExternalLink,
   Gift,
   Loader2,
@@ -13,6 +14,7 @@ import {
   Search,
   Share2,
   ShoppingBag,
+  ShoppingCart,
   Tag,
   X,
 } from 'lucide-react';
@@ -41,6 +43,7 @@ import type {StoreHeaderNavItem} from '../components/store/StoreHeader';
 import {StoreProductImage} from '../components/store/StoreProductImage';
 import {ExternalLinkType} from '../config/site';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
+import {useStoreCart} from '../context/StoreCartContext';
 import {useStoreCurrency} from '../context/StoreCurrencyContext';
 import {
   DEFAULT_STORE_FILTERS,
@@ -170,12 +173,12 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
     capabilities,
     navigate,
     navigateStore,
-    openMaplePlusModal,
     startStoreCheckout,
     getCheckoutSessionStatus,
     refreshSession,
     equipCosmetic,
   } = usePlatform();
+  const {addItem: addCartItem, isInCart, openCart, totalCount} = useStoreCart();
 
   const onDedicatedDomain = isStoreSurface || isCurrentSurfaceStore();
   const activeCategory: StoreCategorySlug = route.storeCategory ?? 'all';
@@ -1575,30 +1578,90 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                         <span>{isBusyUnlock ? 'Claiming…' : dist.actionLabel}</span>
                       </button>
                     ) : detailItem.priceShards > 0 ? (
-                      <button
-                        type="button"
-                        disabled={busyUnlockId !== null || busyCheckoutId !== null}
-                        onClick={() => void handleBalanceUnlock('cosmetic', detailItem.id)}
-                        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#E25303] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-60"
-                      >
-                        <MapleShardIcon className="h-3.5 w-3.5" />
-                        <span>
-                          {isBusyUnlock ? 'Unlocking…' : detailItem.priceShards.toLocaleString()}
-                        </span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={busyUnlockId !== null || busyCheckoutId !== null}
+                          onClick={() => void handleBalanceUnlock('cosmetic', detailItem.id)}
+                          className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#E25303] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-60"
+                        >
+                          <MapleShardIcon className="h-3.5 w-3.5" />
+                          <span>
+                            {isBusyUnlock ? 'Unlocking…' : detailItem.priceShards.toLocaleString()}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={isInCart(detailItem.id) ? 'View in cart' : `Add ${detailItem.name} to cart`}
+                          onClick={() => {
+                            if (isInCart(detailItem.id)) {
+                              openCart('cart');
+                              return;
+                            }
+                            addCartItem({
+                              id: detailItem.id,
+                              slug: detailItem.slug,
+                              name: detailItem.name,
+                              kind: 'cosmetic',
+                              categoryLabel: COSMETIC_CATEGORY_LABELS[detailItem.category],
+                              priceUsdCents: detailItem.priceUsdCents ?? null,
+                              priceShards: detailItem.priceShards,
+                              thumbnailUrl: getStaticCardImage(detailItem),
+                              tebexReady,
+                            });
+                          }}
+                          className="inline-flex h-[38px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-900/15 bg-white text-slate-800 transition-colors hover:bg-slate-100 dark:border-white/15 dark:bg-[#202026] dark:text-white dark:hover:bg-[#2A2A32]"
+                        >
+                          {isInCart(detailItem.id) ? (
+                            <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                          ) : (
+                            <ShoppingCart className="h-4 w-4" aria-hidden="true" />
+                          )}
+                        </button>
+                      </>
                     ) : tebexReady ? (
-                      <button
-                        type="button"
-                        disabled={busyUnlockId !== null || busyCheckoutId !== null}
-                        onClick={() => void handleProductCheckout(detailItem.id, detailItem.name)}
-                        className="shrink-0 whitespace-nowrap rounded-xl bg-[#E25303] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-60"
-                      >
-                        {isBusyCheckout
-                          ? 'Opening…'
-                          : detailItem.priceUsdCents
-                            ? `Buy ${formatUsdCents(detailItem.priceUsdCents)}`
-                            : 'Buy'}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={busyUnlockId !== null || busyCheckoutId !== null}
+                          onClick={() => void handleProductCheckout(detailItem.id, detailItem.name)}
+                          className="shrink-0 whitespace-nowrap rounded-xl bg-[#E25303] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-60"
+                        >
+                          {isBusyCheckout
+                            ? 'Opening…'
+                            : detailItem.priceUsdCents
+                              ? `Buy ${formatUsdCents(detailItem.priceUsdCents)}`
+                              : 'Buy'}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={isInCart(detailItem.id) ? 'View in cart' : `Add ${detailItem.name} to cart`}
+                          onClick={() => {
+                            if (isInCart(detailItem.id)) {
+                              openCart('cart');
+                              return;
+                            }
+                            addCartItem({
+                              id: detailItem.id,
+                              slug: detailItem.slug,
+                              name: detailItem.name,
+                              kind: 'cosmetic',
+                              categoryLabel: COSMETIC_CATEGORY_LABELS[detailItem.category],
+                              priceUsdCents: detailItem.priceUsdCents ?? null,
+                              priceShards: detailItem.priceShards,
+                              thumbnailUrl: getStaticCardImage(detailItem),
+                              tebexReady,
+                            });
+                          }}
+                          className="inline-flex h-[38px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-900/15 bg-white text-slate-800 transition-colors hover:bg-slate-100 dark:border-white/15 dark:bg-[#202026] dark:text-white dark:hover:bg-[#2A2A32]"
+                        >
+                          {isInCart(detailItem.id) ? (
+                            <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                          ) : (
+                            <ShoppingCart className="h-4 w-4" aria-hidden="true" />
+                          )}
+                        </button>
+                      </>
                     ) : null}
                   </div>
                 </div>
@@ -1681,8 +1744,8 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                 )}
               </div>
 
-              {/* Right Utilities: Total Shards (signed-in) + Currency Flag Switcher */}
-              <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
+              {/* Right Utilities: Total Shards (signed-in) + Currency Flag Switcher + Cart + Checkout */}
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 sm:justify-end">
                 {account && (
                   <div className="flex items-center gap-2 rounded-xl border border-slate-900/[0.08] bg-white/[0.7] px-3 py-1.5 dark:border-white/[0.09] dark:bg-[#17171B]/[0.75]">
                     <MapleShardIcon className="h-5 w-5 shrink-0" />
@@ -1698,6 +1761,31 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                 )}
 
                 <CurrencySwitcherPopover variant="toolbar" />
+
+                <button
+                  type="button"
+                  onClick={() => openCart('cart')}
+                  aria-label={totalCount > 0 ? `Open cart (${totalCount} items)` : 'Open cart'}
+                  className="relative inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-900/[0.12] bg-white/[0.95] px-3 text-xs font-semibold text-slate-800 transition-colors hover:border-slate-900/20 hover:bg-slate-50 dark:border-white/[0.12] dark:bg-[#17171B]/[0.95] dark:text-[#F0ECE7] dark:hover:border-white/22 dark:hover:bg-[#1F1F25] dark:hover:text-white"
+                >
+                  <ShoppingCart className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Cart</span>
+                  {totalCount > 0 && (
+                    <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-md bg-[#E25303] px-1 font-mono text-[10px] font-bold leading-none tabular-nums text-white">
+                      {totalCount > 99 ? '99+' : totalCount}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openCart('checkout')}
+                  aria-label="Open checkout"
+                  className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-900/[0.12] bg-slate-900/[0.04] px-3.5 text-xs font-semibold text-slate-900 transition-colors hover:border-slate-900/22 hover:bg-slate-900/[0.08] dark:border-white/[0.14] dark:bg-white/[0.07] dark:text-[#F5F3F1] dark:hover:border-white/24 dark:hover:bg-white/[0.13] dark:hover:text-white"
+                >
+                  <CreditCard className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Checkout</span>
+                </button>
               </div>
             </div>
           </div>
@@ -1707,7 +1795,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
               activeCategory={effectiveCategory}
               categories={storeBarCategories}
               onSelectCategory={(category) => navigateStore(category)}
-              onOpenMaplePlus={openMaplePlusModal}
+              onOpenMaplePlus={() => navigate('maple_plus')}
               onOpenShards={() => navigate('shards')}
             />
           </div>
@@ -2177,6 +2265,35 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               </span>
                             </button>
                           )}
+                          <button
+                            type="button"
+                            title={isInCart(item.id) ? 'In cart' : 'Add to cart'}
+                            aria-label={isInCart(item.id) ? `View ${item.name} in cart` : `Add ${item.name} to cart`}
+                            onClick={() => {
+                              if (isInCart(item.id)) {
+                                openCart('cart');
+                                return;
+                              }
+                              addCartItem({
+                                id: item.id,
+                                slug: item.slug,
+                                name: item.name,
+                                kind: 'cosmetic',
+                                categoryLabel: COSMETIC_CATEGORY_LABELS[item.category],
+                                priceUsdCents: item.priceUsdCents ?? null,
+                                priceShards: item.priceShards,
+                                thumbnailUrl: getStaticCardImage(item),
+                                tebexReady,
+                              });
+                            }}
+                            className="inline-flex min-h-[38px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-900/15 bg-slate-50 text-slate-800 transition-colors hover:bg-slate-100 dark:border-white/15 dark:bg-[#202026] dark:text-white dark:hover:bg-[#2A2A32]"
+                          >
+                            {isInCart(item.id) ? (
+                              <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                            ) : (
+                              <ShoppingCart className="h-4 w-4" aria-hidden="true" />
+                            )}
+                          </button>
                         </>
                       ) : (
                         <a
@@ -2289,6 +2406,34 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                               </span>
                             </button>
                           )}
+                          <button
+                            type="button"
+                            title={isInCart(bundle.id) ? 'In cart' : 'Add to cart'}
+                            aria-label={isInCart(bundle.id) ? `View ${bundle.name} in cart` : `Add ${bundle.name} to cart`}
+                            onClick={() => {
+                              if (isInCart(bundle.id)) {
+                                openCart('cart');
+                                return;
+                              }
+                              addCartItem({
+                                id: bundle.id,
+                                name: bundle.name,
+                                kind: 'bundle',
+                                categoryLabel: 'Bundle',
+                                priceUsdCents: bundle.priceUsdCents ?? null,
+                                priceShards: bundle.priceShards,
+                                thumbnailUrl: null,
+                                tebexReady,
+                              });
+                            }}
+                            className="inline-flex min-h-[38px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-900/15 bg-slate-50 text-slate-800 transition-colors hover:bg-slate-100 dark:border-white/15 dark:bg-[#202026] dark:text-white dark:hover:bg-[#2A2A32]"
+                          >
+                            {isInCart(bundle.id) ? (
+                              <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                            ) : (
+                              <ShoppingCart className="h-4 w-4" aria-hidden="true" />
+                            )}
+                          </button>
                         </>
                       )}
                     </div>
@@ -2364,15 +2509,45 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                             <span>Owned</span>
                           </span>
                         ) : (
-                          <button
-                            type="button"
-                            disabled={busyCheckoutId !== null}
-                            onClick={() => void handleProductCheckout(badge.id, `${badge.name} Badge`)}
-                            className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#E25303] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60"
-                          >
-                            <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{isBusyCheckout ? 'Opening…' : 'Buy Badge'}</span>
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={busyCheckoutId !== null}
+                              onClick={() => void handleProductCheckout(badge.id, `${badge.name} Badge`)}
+                              className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#E25303] px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-[#C74602] disabled:opacity-60"
+                            >
+                              <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{isBusyCheckout ? 'Opening…' : 'Buy Badge'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              title={isInCart(badge.id) ? 'In cart' : 'Add to cart'}
+                              aria-label={isInCart(badge.id) ? `View ${badge.name} Badge in cart` : `Add ${badge.name} Badge to cart`}
+                              onClick={() => {
+                                if (isInCart(badge.id)) {
+                                  openCart('cart');
+                                  return;
+                                }
+                                addCartItem({
+                                  id: badge.id,
+                                  name: `${badge.name} Badge`,
+                                  kind: 'badge',
+                                  categoryLabel: 'Badge',
+                                  priceUsdCents: badge.priceUsdCents > 0 ? badge.priceUsdCents : null,
+                                  priceShards: badge.priceShards,
+                                  thumbnailUrl: badge.previewImageUrl ?? badge.iconAssetUrl ?? null,
+                                  tebexReady,
+                                });
+                              }}
+                              className="inline-flex min-h-[38px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-900/15 bg-slate-50 text-slate-800 transition-colors hover:bg-slate-100 dark:border-white/15 dark:bg-[#202026] dark:text-white dark:hover:bg-[#2A2A32]"
+                            >
+                              {isInCart(badge.id) ? (
+                                <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                              ) : (
+                                <ShoppingCart className="h-4 w-4" aria-hidden="true" />
+                              )}
+                            </button>
+                          </div>
                         )}
                       </div>
                     )}

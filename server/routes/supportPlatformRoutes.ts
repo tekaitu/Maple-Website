@@ -407,6 +407,9 @@ export function registerSupportPlatformRoutes(
           priority?: unknown;
           dynamicFields?: unknown;
           attachmentIds?: unknown;
+          appealPunishmentId?: unknown;
+          appealPunishmentCode?: unknown;
+          punishmentId?: unknown;
         };
 
         const session = req.mapleSession!;
@@ -469,6 +472,17 @@ export function registerSupportPlatformRoutes(
           return;
         }
 
+        const appealPunishmentId =
+          typeof body.appealPunishmentId === 'string' && body.appealPunishmentId.trim()
+            ? body.appealPunishmentId.trim()
+            : typeof body.punishmentId === 'string' && body.punishmentId.trim()
+              ? body.punishmentId.trim()
+              : null;
+        const appealPunishmentCode =
+          typeof body.appealPunishmentCode === 'string' && body.appealPunishmentCode.trim()
+            ? body.appealPunishmentCode.trim()
+            : null;
+
         const created = await createFullSupportTicket(
           db,
           config,
@@ -487,12 +501,19 @@ export function registerSupportPlatformRoutes(
             attachmentIds: Array.isArray(body.attachmentIds)
               ? body.attachmentIds.filter((id): id is string => typeof id === 'string')
               : [],
+            appealPunishmentId,
+            appealPunishmentCode,
           },
           supportTemplateHooks,
         );
 
         if (!created.ok) {
-          res.status(created.status).json({error: created.error});
+          res.status(created.status).json({
+            error: created.error,
+            ...(created.code ? {code: created.code} : {}),
+            ...(created.existingTicketId ? {existingTicketId: created.existingTicketId} : {}),
+            ...(created.existingTicketCode ? {existingTicketCode: created.existingTicketCode} : {}),
+          });
           return;
         }
 

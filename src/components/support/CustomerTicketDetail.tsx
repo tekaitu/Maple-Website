@@ -14,6 +14,7 @@ import {FormEvent, useCallback, useEffect, useRef, useState} from 'react';
 import {mapleApiRequest, usePlatform} from '../../context/PlatformContext';
 import {getSupportAccountSignInUrl} from '../../lib/surface';
 import type {SupportAttachmentDto, SupportTicketDetailDto} from '../../types/support';
+import {LinkedPunishmentAppealCard} from './LinkedPunishmentAppealCard';
 import {SafeArticleContent} from './SafeArticleContent';
 import {
   AgentIconAvatar,
@@ -274,6 +275,13 @@ export function CustomerTicketDetail({ticketId}: {ticketId: string}) {
               {formatShortDateTime(ticket.createdAtIso)}
             </p>
           </div>
+
+          {ticket.appealPunishment && (
+            <LinkedPunishmentAppealCard
+              punishment={ticket.appealPunishment}
+              heading="Appealed Punishment Record"
+            />
+          )}
 
           {/* Public Message Thread */}
           <div className="space-y-4">

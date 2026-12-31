@@ -40,6 +40,7 @@ import {AccountPage} from './pages/AccountPage';
 import {DashboardPage} from './pages/DashboardPage';
 import {HomePage} from './pages/HomePage';
 import {LauncherHandoffPage} from './pages/LauncherHandoffPage';
+import {MaplePlusPage} from './pages/MaplePlusPage';
 import {ShardsPage} from './pages/ShardsPage';
 import {StaffPage} from './pages/StaffPage';
 import {StorePage} from './pages/StorePage';
@@ -307,7 +308,12 @@ function PlatformShell() {
   }
 
   if (isStoreSurface) {
-    const activeStorePage = route.page === 'shards' ? 'shards' : 'store';
+    const activeStorePage =
+      route.page === 'shards'
+        ? 'shards'
+        : route.page === 'maple_plus'
+          ? 'maple_plus'
+          : 'store';
     return (
       <MotionConfig reducedMotion={settings.reducedMotion ? 'always' : 'user'}>
         <StoreShell
@@ -324,6 +330,8 @@ function PlatformShell() {
         >
           {activeStorePage === 'shards' ? (
             <ShardsPage />
+          ) : activeStorePage === 'maple_plus' ? (
+            <MaplePlusPage />
           ) : (
             <StorePage
               onNavItemsChange={setStoreNavItems}
@@ -439,6 +447,7 @@ function PlatformShell() {
             </section>
           )}
           {route.page === 'shards' && <ShardsPage />}
+          {route.page === 'maple_plus' && <MaplePlusPage />}
           {route.page === 'account' && <AccountPage />}
           {route.page === 'dashboard' && <DashboardPage />}
           {route.page === 'launcher_handoff' && <LauncherHandoffPage />}

@@ -40,6 +40,7 @@ import type {
 } from '../../types/support';
 import {MapleSelect} from '../MapleSelect';
 import {AgentReplyEditor} from './AgentReplyEditor';
+import {LinkedPunishmentAppealCard} from './LinkedPunishmentAppealCard';
 import {SafeArticleContent} from './SafeArticleContent';
 import {
   AgentIconAvatar,
@@ -1378,6 +1379,13 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
               <div className="min-w-0 space-y-4">
                 {selectedTicket && (
                   <>
+                    {selectedTicket.appealPunishment && (
+                      <LinkedPunishmentAppealCard
+                        punishment={selectedTicket.appealPunishment}
+                        heading="Linked Punishment Appeal"
+                        compact
+                      />
+                    )}
                     {(() => {
                       const entries = Object.entries(selectedTicket.dynamicFields ?? {}).filter(
                         ([, val]) => val !== '' && val !== null && val !== undefined,

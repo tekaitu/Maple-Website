@@ -13,6 +13,7 @@ export type PageRoute =
   | 'home'
   | 'store'
   | 'shards'
+  | 'maple_plus'
   | 'account'
   | 'dashboard'
   | 'support'
@@ -124,7 +125,7 @@ export function normalizeSafeReturnTo(rawReturnTo: string | null | undefined): s
     trimmed.startsWith('/store/') ||
     trimmed.startsWith('/store?') ||
     trimmed === '/shards' ||
-    trimmed === 'maple-plus'
+    trimmed === '/maple-plus'
   ) {
     return trimmed;
   }
@@ -371,6 +372,10 @@ export function parseLocation(
       return {page: 'shards', accountTab: 'overview', supportView: 'home', hash};
     }
 
+    if (root === 'maple-plus' || root === 'mapleplus') {
+      return {page: 'maple_plus', accountTab: 'overview', supportView: 'home', hash};
+    }
+
     const classification = classifyStoreDomainPagePath(cleanPath);
     if (classification === 'not_found') {
       return {
@@ -397,6 +402,9 @@ export function parseLocation(
       const sub0 = (segments[1] ?? '').toLowerCase();
       if (sub0 === 'shards' || sub0 === 'canopy') {
         return {page: 'shards', accountTab: 'overview', supportView: 'home', hash};
+      }
+      if (sub0 === 'maple-plus' || sub0 === 'mapleplus') {
+        return {page: 'maple_plus', accountTab: 'overview', supportView: 'home', hash};
       }
       return parseStoreSubSegments(segments.slice(1), hash);
     }
@@ -431,6 +439,10 @@ export function parseLocation(
 
   if (root === 'shards' || root === 'canopy') {
     return {page: 'shards', accountTab: 'overview', supportView: 'home', hash};
+  }
+
+  if (root === 'maple-plus' || root === 'mapleplus') {
+    return {page: 'maple_plus', accountTab: 'overview', supportView: 'home', hash};
   }
 
   if (root === 'support') {
@@ -559,6 +571,7 @@ export function buildPath(
   if (page === 'home') return '/';
   if (page === 'store') return buildStorePath('all', undefined, Boolean(options.isStoreSurface));
   if (page === 'shards') return '/shards';
+  if (page === 'maple_plus') return '/maple-plus';
   if (page === 'dashboard') return buildDashboardPath(options.dashboardTab ?? 'overview');
   if (page === 'launcher_handoff') return '/auth/launcher-handoff';
   if (page === 'support') {

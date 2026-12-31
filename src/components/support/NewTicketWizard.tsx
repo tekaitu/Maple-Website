@@ -17,9 +17,26 @@ import type {
   SupportAttachmentDto,
   SupportTicketDetailDto,
 } from '../../types/support';
+import {
+  PUNISHMENT_APPEALS_CATEGORY_SLUG,
+  type PunishmentAppealSnapshot,
+} from '../../../shared/punishmentAppeals';
 import {MapleSelect} from '../MapleSelect';
+import {LinkedPunishmentAppealCard} from './LinkedPunishmentAppealCard';
 import {formatBytes, uploadSupportAttachment} from './SupportBadges';
 import {SupportBreadcrumbs} from './SupportBreadcrumbs';
+
+interface AppealContextResponse {
+  punishment?: PunishmentAppealSnapshot;
+  recommendedCategorySlug?: string;
+  recommendedSubcategoryId?: string | null;
+  recommendedSubcategorySlug?: string | null;
+  suggestedSubject?: string;
+  error?: string;
+  code?: string;
+  existingTicketId?: string | null;
+  existingTicketCode?: string | null;
+}
 
 interface NewTicketWizardProps {
   config: PublicSupportConfig | null;
@@ -37,8 +54,19 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
     }
   }, []);
 
+  const initialPunishmentFromQuery = useMemo(() => {
+    try {
+      const p = new URLSearchParams(window.location.search).get('punishment');
+      return p?.trim() ?? '';
+    } catch {
+      return '';
+    }
+  }, []);
+
   const [step, setStep] = useState<1 | 2>(1);
-  const [selectedCategorySlug, setSelectedCategorySlug] = useState<string>(initialCategoryFromQuery);
+  const [selectedCategorySlug, setSelectedCategorySlug] = useState<string>(
+    initialCategoryFromQuery || (initialPunishmentFromQuery ? PUNISHMENT_APPEALS_CATEGORY_SLUG : ''),
+  );
   const [selectedSubcategoryId, setSelectedSubcategoryId] = useState<string>('');
   const [senderName, setSenderName] = useState('');
   const [senderEmail, setSenderEmail] = useState('');
@@ -49,6 +77,18 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorTicketCode, setErrorTicketCode] = useState<string | null>(null);
+  const [appealLoading, setAppealLoading] = useState(Boolean(initialPunishmentFromQuery));
+  const [appealContext, setAppealContext] = useState<{
+    punishment: PunishmentAppealSnapshot;
+    recommendedCategorySlug: string;
+    recommendedSubcategoryId: string | null;
+  } | null>(null);
+  const [appealBlocked, setAppealBlocked] = useState<{
+    message: string;
+    code: string | null;
+    existingTicketCode: string | null;
+  } | null>(null);
   const [completeHandle, setCompleteHandle] = useState('');
   const [completeEmail, setCompleteEmail] = useState('');
   const [completePassword, setCompletePassword] = useState('');
@@ -62,6 +102,7 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
     setDynamicFields({});
     setAttachments([]);
     setError(null);
+    setErrorTicketCode(null);
     setCompleteError(null);
     setCompletePassword('');
     if (account) {
@@ -76,6 +117,58 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
       setCompleteEmail('');
     }
   }, [account?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!initialPunishmentFromQuery || !account) {
+      setAppealLoading(false);
+      setAppealContext(null);
+      setAppealBlocked(null);
+      return;
+    }
+
+    let cancelled = false;
+    setAppealLoading(true);
+    setAppealBlocked(null);
+    setError(null);
+    setErrorTicketCode(null);
+
+    void mapleApiRequest<AppealContextResponse>(
+      `/api/v1/account/punishments/${encodeURIComponent(initialPunishmentFromQuery)}/appeal-context`,
+    ).then((res) => {
+      if (cancelled) return;
+      setAppealLoading(false);
+      if (!res.ok || !res.data.punishment) {
+        setAppealContext(null);
+        setAppealBlocked({
+          message:
+            res.data.error ??
+            'This punishment cannot be appealed or was not found on your account.',
+          code: res.data.code ?? null,
+          existingTicketCode: res.data.existingTicketCode ?? null,
+        });
+        return;
+      }
+      const nextCategorySlug =
+        res.data.recommendedCategorySlug || PUNISHMENT_APPEALS_CATEGORY_SLUG;
+      setAppealContext({
+        punishment: res.data.punishment,
+        recommendedCategorySlug: nextCategorySlug,
+        recommendedSubcategoryId: res.data.recommendedSubcategoryId ?? null,
+      });
+      setSelectedCategorySlug(nextCategorySlug);
+      if (res.data.recommendedSubcategoryId) {
+        setSelectedSubcategoryId(res.data.recommendedSubcategoryId);
+      }
+      if (res.data.suggestedSubject) {
+        setSubject(res.data.suggestedSubject);
+      }
+      setStep(2);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [account?.id, initialPunishmentFromQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (config && !selectedCategorySlug && config.categories.length > 0) {
@@ -98,14 +191,21 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
 
   useEffect(() => {
     if (availableSubcategories.length > 0) {
+      const preferred =
+        appealContext?.recommendedSubcategoryId &&
+        availableSubcategories.some((s) => s.id === appealContext.recommendedSubcategoryId)
+          ? appealContext.recommendedSubcategoryId
+          : null;
       const exists = availableSubcategories.some((s) => s.id === selectedSubcategoryId);
-      if (!exists) {
+      if (preferred && selectedSubcategoryId !== preferred) {
+        setSelectedSubcategoryId(preferred);
+      } else if (!exists) {
         setSelectedSubcategoryId(availableSubcategories[0].id);
       }
     } else {
       setSelectedSubcategoryId('');
     }
-  }, [availableSubcategories, selectedSubcategoryId]);
+  }, [availableSubcategories, selectedSubcategoryId, appealContext?.recommendedSubcategoryId]);
 
   const activeSubcategory = useMemo(
     () => availableSubcategories.find((s) => s.id === selectedSubcategoryId) ?? null,
@@ -166,7 +266,13 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
           <div className="mt-5 flex flex-wrap justify-center gap-2.5">
             <button
               type="button"
-              onClick={() => window.location.assign(getSupportAccountSignInUrl('/requests/new'))}
+              onClick={() =>
+                window.location.assign(
+                  getSupportAccountSignInUrl(
+                    `/requests/new${window.location.search || ''}`,
+                  ),
+                )
+              }
               className="inline-flex items-center gap-2 rounded-xl bg-[#E25303] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
             >
               <span>Sign In with Maple Account</span>
@@ -319,6 +425,13 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    setErrorTicketCode(null);
+
+    if (appealBlocked) {
+      setError(appealBlocked.message);
+      setErrorTicketCode(appealBlocked.existingTicketCode);
+      return;
+    }
 
     if (!activeCategory) {
       setError('Select a support category.');
@@ -336,6 +449,8 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
     const res = await mapleApiRequest<{
       ticket?: SupportTicketDetailDto;
       message?: string;
+      code?: string;
+      existingTicketCode?: string | null;
     }>('/api/v1/support/requests', {
       method: 'POST',
       body: JSON.stringify({
@@ -347,12 +462,14 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
         description,
         dynamicFields: scopedDynamicFields,
         attachmentIds: attachments.map((a) => a.id),
+        ...(appealContext ? {appealPunishmentId: appealContext.punishment.id} : {}),
       }),
     });
     setSubmitting(false);
 
     if (!res.ok || !res.data.ticket) {
       setError(res.data.error ?? 'Unable to create support request.');
+      setErrorTicketCode(res.data.existingTicketCode ?? null);
       return;
     }
 
@@ -427,21 +544,82 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
       >
         <div>
           <h1 className="font-display text-2xl font-extrabold text-slate-950 dark:text-[#F5F3F1]">
-            Submit a Support Request
+            {appealContext ? 'Appeal a Punishment' : 'Submit a Support Request'}
           </h1>
           <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
-            Complete both steps to generate a tracked Maple Support ticket (#1, #2, ...).
+            {appealContext
+              ? 'Your punishment record and account details are attached automatically. Explain why your appeal should be reviewed.'
+              : 'Complete both steps to generate a tracked Maple Support ticket (#1, #2, ...).'}
           </p>
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-xl border border-red-500/35 bg-red-50 px-4 py-3 text-xs font-medium text-red-700 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{error}</span>
+        {appealLoading && (
+          <div className="rounded-xl border border-slate-900/10 bg-slate-50 px-4 py-3 text-xs text-slate-600 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#A5A09B]">
+            Loading punishment record details…
           </div>
         )}
 
-        {step === 1 ? (
+        {appealBlocked && (
+          <div className="space-y-3 rounded-xl border border-red-500/35 bg-red-50 px-4 py-3.5 text-xs text-red-700 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300">
+            <div className="flex items-start gap-2 font-medium">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{appealBlocked.message}</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {appealBlocked.existingTicketCode && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigateSupport(
+                      `requests/${encodeURIComponent(
+                        appealBlocked.existingTicketCode!.replace(/^#/, ''),
+                      )}`,
+                    )
+                  }
+                  className="rounded-lg bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-800"
+                >
+                  View Existing Appeal {appealBlocked.existingTicketCode}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => navigateSupport('requests/new', '')}
+                className="rounded-lg border border-slate-900/15 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-[#302A27] dark:bg-[#202024] dark:text-[#D2CCC6]"
+              >
+                Submit a General Support Request
+              </button>
+            </div>
+          </div>
+        )}
+
+        {appealContext && (
+          <LinkedPunishmentAppealCard
+            punishment={appealContext.punishment}
+            heading="Appealing Punishment"
+          />
+        )}
+
+        {error && (
+          <div className="space-y-2 rounded-xl border border-red-500/35 bg-red-50 px-4 py-3 text-xs font-medium text-red-700 dark:border-red-500/35 dark:bg-red-950/45 dark:text-red-300">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+            {errorTicketCode && (
+              <button
+                type="button"
+                onClick={() =>
+                  navigateSupport(`requests/${encodeURIComponent(errorTicketCode.replace(/^#/, ''))}`)
+                }
+                className="rounded-lg bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-800"
+              >
+                View Appeal {errorTicketCode}
+              </button>
+            )}
+          </div>
+        )}
+
+        {appealBlocked ? null : step === 1 ? (
           <div className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
@@ -451,7 +629,10 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
                 <div className="mt-1.5">
                   <MapleSelect
                     value={selectedCategorySlug}
-                    onChange={(val) => setSelectedCategorySlug(val)}
+                    onChange={(val) => {
+                      if (!appealContext) setSelectedCategorySlug(val);
+                    }}
+                    disabled={Boolean(appealContext)}
                     aria-label="Support category"
                     options={(config?.categories ?? []).map((c) => ({
                       value: c.slug,
@@ -468,7 +649,10 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
                 <div className="mt-1.5">
                   <MapleSelect
                     value={selectedSubcategoryId}
-                    onChange={(val) => setSelectedSubcategoryId(val)}
+                    onChange={(val) => {
+                      if (!appealContext) setSelectedSubcategoryId(val);
+                    }}
+                    disabled={Boolean(appealContext)}
                     aria-label="Support subcategory"
                     options={availableSubcategories.map((s) => ({
                       value: s.id,
@@ -687,7 +871,7 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
-                Full Description
+                {appealContext ? 'Your Explanation & Appeal Details' : 'Full Description'}
               </label>
               <textarea
                 required
@@ -696,7 +880,11 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
                 rows={6}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Include steps to reproduce, what happened vs. what you expected, or payment receipt details…"
+                placeholder={
+                  appealContext
+                    ? 'Explain what happened, why you believe this punishment should be reviewed or lifted, and attach any supporting evidence…'
+                    : 'Include steps to reproduce, what happened vs. what you expected, or payment receipt details…'
+                }
                 className="mt-1.5 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2.5 text-sm text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1] dark:focus:border-[#E47735]"
               />
             </div>

@@ -1,3 +1,7 @@
+import type {PunishmentAppealSnapshot} from '../../shared/punishmentAppeals';
+
+export type {PunishmentAppealSnapshot};
+
 export type TicketWorkflowStatus =
   | 'new'
   | 'open'
@@ -222,6 +226,9 @@ export interface SupportTicketSummaryDto {
 }
 
 export interface SupportTicketDetailDto extends SupportTicketSummaryDto {
+  appealPunishmentId?: string | null;
+  appealPunishmentCode?: string | null;
+  appealPunishment?: PunishmentAppealSnapshot | null;
   dynamicFields: Record<string, unknown>;
   escalationReason: string | null;
   inactivityReminderStage: number;
