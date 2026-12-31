@@ -32,6 +32,7 @@ import {
 } from '../server/services/accountRepo.ts';
 import {migrateCosmeticsToR2} from '../scripts/migrate-cosmetics-to-r2.ts';
 import {SESSION_COOKIE_NAME} from '../server/utils/cookies.ts';
+import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
 
 // Minimal valid 1x1 PNG
 const TINY_PNG_BASE64 =
@@ -1071,21 +1072,11 @@ test('Upload routes enforce auth/staff permissions and existing Neon-backed asse
     assert.equal(mockR2.objects.size, 0);
 
     // 3. Non-staff authenticated user MUST return 403 and perform zero R2 writes
-    const memberRes = await fetch(`${server.baseUrl}/api/v1/auth/register`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Origin: server.baseUrl,
-        'X-Requested-With': 'maple-web',
-      },
-      body: JSON.stringify({
-        email: 'member-no-upload@mapleclient.net',
-        handle: 'RegularMember',
-        password: 'StrongPassword123!',
-      }),
+    const member = await createVerifiedMicrosoftUser(db, {
+      email: 'member-no-upload@mapleclient.net',
+      handle: 'RegularMember',
     });
-    assert.equal(memberRes.status, 201);
-    const cookieHeader = memberRes.headers.get('set-cookie')?.split(';')[0] ?? '';
+    const cookieHeader = member.cookieHeader ?? '';
     assert.ok(cookieHeader.includes(SESSION_COOKIE_NAME));
 
     const forbiddenRes = await fetch(`${server.baseUrl}/api/v1/staff/cosmetics`, {
