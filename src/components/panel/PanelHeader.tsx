@@ -66,7 +66,7 @@ export function PanelHeader({isDark, onToggleTheme}: PanelHeaderProps) {
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-900/10 bg-[#FFF8F4]/90 backdrop-blur-md dark:border-white/10 dark:bg-[#0D0D0F]/90">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         <a
           href="/"
           onClick={(e) => {

@@ -2,18 +2,14 @@ import {FormEvent, useCallback, useEffect, useRef, useState} from 'react';
 import {
   AlertTriangle,
   Ban,
-  Bell,
   CheckCircle2,
-  ClipboardList,
   Coins,
-  CreditCard,
   Crown,
   ExternalLink,
   FileText,
   FolderKanban,
   Gavel,
   ImagePlus,
-  LayoutTemplate,
   Link2,
   Lock,
   Paperclip,
@@ -21,16 +17,11 @@ import {
   RefreshCw,
   Search,
   Send,
-  Server,
   Settings2,
   Shield,
   ShieldAlert,
-  Sliders,
-  Sparkles,
-  Tag,
   Trash2,
   UserPlus,
-  Users,
   Video,
   X,
 } from 'lucide-react';
@@ -51,6 +42,8 @@ import {StaffPartnersSection} from '../components/staff/StaffPartnersSection';
 import {PunishmentReasonConfigModal} from '../components/staff/PunishmentReasonConfigModal';
 import {StaffRolesSection} from '../components/staff/StaffRolesSection';
 import {StaffShardsPackagesSection} from '../components/staff/StaffShardsPackagesSection';
+import {StaffOverviewBento} from '../components/staff/StaffOverviewBento';
+import {StaffSidebarNav, type StaffNavSection} from '../components/staff/StaffSidebarNav';
 import {StaffTeamSection} from '../components/staff/StaffTeamSection';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {getMainSiteAbsoluteUrl, getSupportAbsoluteUrl} from '../lib/surface';
@@ -87,25 +80,7 @@ import {
 } from '../types/platform';
 import type {DiscordReportPunishmentPrefill} from '../../shared/discordReports';
 
-type StaffSection =
-  | 'payments'
-  | 'webhooks'
-  | 'financial'
-  | 'players'
-  | 'roles'
-  | 'badges'
-  | 'partners'
-  | 'cosmetics'
-  | 'homepage'
-  | 'features'
-  | 'punishments'
-  | 'moderation'
-  | 'shards'
-  | 'support'
-  | 'team'
-  | 'announcements'
-  | 'audit'
-  | 'access';
+type StaffSection = StaffNavSection | 'support';
 
 type ActivePunishmentEvidenceType = 'image' | 'file' | 'video' | 'text' | 'link';
 
@@ -178,13 +153,16 @@ function formatPaymentAmount(
 export function StaffPage() {
   const {account, supportAccess, isLoadingAuth, refreshSession} = usePlatform();
 
-  const [section, setSection] = useState<StaffSection>('payments');
+  const [section, setSection] = useState<StaffSection>('overview');
   const [panelAccessEntries, setPanelAccessEntries] = useState<PanelAccessEmailRecord[]>([]);
   const [rootAccessEmails, setRootAccessEmails] = useState<string[]>([]);
   const [accessEmailInput, setAccessEmailInput] = useState('');
   const [accessRoleInput, setAccessRoleInput] = useState<'moderator' | 'staff' | 'admin'>('staff');
 
   const [overview, setOverview] = useState<StaffOverviewStats | null>(null);
+  const [isLoadingDashboard, setIsLoadingDashboard] = useState(false);
+  const [dashboardLoadError, setDashboardLoadError] = useState<string | null>(null);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
 
   // Payments state
   const [payments, setPayments] = useState<StaffPaymentRecord[]>([]);
@@ -331,7 +309,13 @@ export function StaffPage() {
 
   const loadOverview = useCallback(async () => {
     const res = await mapleApiRequest<{stats: StaffOverviewStats}>('/api/v1/staff/overview');
-    if (res.ok) setOverview(res.data.stats);
+    if (res.ok) {
+      setOverview(res.data.stats);
+      setDashboardLoadError(null);
+      return true;
+    }
+    setDashboardLoadError(res.data.error ?? 'Could not refresh dashboard overview metrics.');
+    return false;
   }, []);
 
   const loadPayments = useCallback(async () => {
@@ -1049,17 +1033,23 @@ export function StaffPage() {
 
   const loadAllStaffData = useCallback(async () => {
     if (!isStaff) return;
-    await Promise.all([
-      loadOverview(),
-      loadPayments(),
-      loadPlayers(),
-      loadPunishments(),
-      loadTickets(),
-      loadAuditLogs(),
-      loadWebhookEvents(),
-      loadFinancialLogs(),
-      loadPanelAccess(),
-    ]);
+    setIsLoadingDashboard(true);
+    try {
+      await Promise.all([
+        loadOverview(),
+        loadPayments(),
+        loadPlayers(),
+        loadPunishments(),
+        loadTickets(),
+        loadAuditLogs(),
+        loadWebhookEvents(),
+        loadFinancialLogs(),
+        loadPanelAccess(),
+      ]);
+      setLastRefreshedAt(new Date());
+    } finally {
+      setIsLoadingDashboard(false);
+    }
   }, [
     isStaff,
     loadOverview,
@@ -1477,14 +1467,30 @@ export function StaffPage() {
     <section className="py-8 sm:py-10">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         {/* Top Ops Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-900/10 pb-5 dark:border-white/10">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[color:var(--maple-web-light-border)] pb-5 dark:border-[color:var(--maple-web-dark-border)]">
           <div>
-            <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#E25303] dark:text-[#F09A5A]">
-              <Shield className="h-3.5 w-3.5" />
-              <span>Maple Operations · {account.handle} · {account.role.toUpperCase()}</span>
+            <p className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-[#A5A09B]">
+              <Shield className="h-3.5 w-3.5 text-[#E25303] dark:text-[#F09A5A]" />
+              <span className="font-bold text-[#E25303] dark:text-[#F09A5A]">Maple Operations</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono">{account.handle}</span>
+              <span aria-hidden="true">·</span>
+              <span className="uppercase tracking-wide">{account.role}</span>
+              {lastRefreshedAt && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums text-[11px]">
+                    Updated{' '}
+                    {lastRefreshedAt.toLocaleTimeString(undefined, {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                </>
+              )}
             </p>
-            <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white">
-              Panel
+            <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-slate-950 sm:text-[28px] dark:text-[#F5F3F1]">
+              {section === 'overview' ? 'Panel Dashboard' : 'Maple Panel'}
             </h1>
           </div>
 
@@ -1493,7 +1499,7 @@ export function StaffPage() {
               <button
                 type="button"
                 onClick={() => window.location.assign(getSupportAbsoluteUrl('/agent'))}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
+                className="inline-flex h-9 items-center gap-1.5 rounded-[var(--maple-web-radius-control)] bg-[#E25303] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303]/45 focus-visible:ring-offset-2 motion-reduce:transition-none dark:bg-[#C65A24] dark:hover:bg-[#8F3518] dark:focus-visible:ring-offset-[#0D0D0F]"
               >
                 <FolderKanban className="h-3.5 w-3.5" />
                 <span>Agent Workspace</span>
@@ -1503,7 +1509,7 @@ export function StaffPage() {
               <button
                 type="button"
                 onClick={() => window.location.assign(getSupportAbsoluteUrl('/admin'))}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#232329] dark:border-white/15 dark:bg-[#19191D] dark:text-[#D2CCC6]"
+                className="inline-flex h-9 items-center gap-1.5 rounded-[var(--maple-web-radius-control)] border border-[color:var(--maple-web-light-border)] bg-[color:var(--maple-web-light-surface)] px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:border-[#E25303]/35 hover:text-[#E25303] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303]/45 focus-visible:ring-offset-2 motion-reduce:transition-none dark:border-[color:var(--maple-web-dark-border)] dark:bg-[color:var(--maple-web-dark-surface)] dark:text-[#D2CCC6] dark:hover:border-[#E47735]/45 dark:hover:text-[#F09A5A] dark:focus-visible:ring-offset-[#0D0D0F]"
               >
                 <Settings2 className="h-3.5 w-3.5" />
                 <span>Support Admin</span>
@@ -1511,62 +1517,65 @@ export function StaffPage() {
             )}
             <button
               type="button"
+              disabled={isLoadingDashboard}
               onClick={() => void loadAllStaffData()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#232329] dark:border-white/15 dark:bg-[#19191D] dark:text-[#D2CCC6]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-[var(--maple-web-radius-control)] border border-[color:var(--maple-web-light-border)] bg-[color:var(--maple-web-light-surface)] px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:border-[#E25303]/35 hover:text-[#E25303] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303]/45 focus-visible:ring-offset-2 disabled:opacity-60 motion-reduce:transition-none dark:border-[color:var(--maple-web-dark-border)] dark:bg-[color:var(--maple-web-dark-surface)] dark:text-[#D2CCC6] dark:hover:border-[#E47735]/45 dark:hover:text-[#F09A5A] dark:focus-visible:ring-offset-[#0D0D0F]"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>Refresh Data</span>
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${isLoadingDashboard ? 'animate-spin motion-reduce:animate-none' : ''}`}
+              />
+              <span>{isLoadingDashboard ? 'Refreshing…' : 'Refresh Data'}</span>
             </button>
           </div>
         </div>
 
-        {/* KPI Overview Strip */}
-        {overview && (
+        {/* Compact KPI Strip (sub-sections only; Overview displays full Bento Grid) */}
+        {section !== 'overview' && overview && (
           <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#19191D]/90">
+            <div className="rounded-[var(--maple-web-radius-card)] border border-[color:var(--maple-web-light-border)] bg-[color:var(--maple-web-light-surface)]/95 p-3.5 dark:border-[color:var(--maple-web-dark-border)] dark:bg-[color:var(--maple-web-dark-surface)]/95">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
                 Completed Tebex Revenue
               </p>
-              <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+              <p className="mt-1 font-mono text-lg font-extrabold tabular-nums text-slate-950 dark:text-white">
                 {formatMoney(overview.completedRevenueCents, 'USD')}
               </p>
-              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+              <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#A5A09B]">
                 {overview.completedPaymentsCount} completed · {overview.pendingPaymentsCount} pending
               </p>
             </div>
 
-            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#19191D]/90">
+            <div className="rounded-[var(--maple-web-radius-card)] border border-[color:var(--maple-web-light-border)] bg-[color:var(--maple-web-light-surface)]/95 p-3.5 dark:border-[color:var(--maple-web-dark-border)] dark:bg-[color:var(--maple-web-dark-surface)]/95">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
                 Players
               </p>
-              <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+              <p className="mt-1 font-mono text-lg font-extrabold tabular-nums text-slate-950 dark:text-white">
                 {overview.totalPlayers.toLocaleString()}
               </p>
-              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+              <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#A5A09B]">
                 {overview.betaTesters} beta · {overview.maplePlusSubscribersCount} Maple+ · {overview.suspendedPlayers + overview.bannedPlayers} restricted
               </p>
             </div>
 
-            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#19191D]/90">
+            <div className="rounded-[var(--maple-web-radius-card)] border border-[color:var(--maple-web-light-border)] bg-[color:var(--maple-web-light-surface)]/95 p-3.5 dark:border-[color:var(--maple-web-dark-border)] dark:bg-[color:var(--maple-web-dark-surface)]/95">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
                 Maple Shards in Circulation
               </p>
-              <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
+              <p className="mt-1 font-mono text-lg font-extrabold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
                 {overview.totalShardsIssued.toLocaleString()}
               </p>
-              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+              <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#A5A09B]">
                 {overview.discordLinkedCount} Discord · {overview.minecraftLinkedCount} Minecraft
               </p>
             </div>
 
-            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#19191D]/90">
+            <div className="rounded-[var(--maple-web-radius-card)] border border-[color:var(--maple-web-light-border)] bg-[color:var(--maple-web-light-surface)]/95 p-3.5 dark:border-[color:var(--maple-web-dark-border)] dark:bg-[color:var(--maple-web-dark-surface)]/95">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
                 Support Queue
               </p>
-              <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+              <p className="mt-1 font-mono text-lg font-extrabold tabular-nums text-slate-950 dark:text-white">
                 {overview.openTicketsCount} open
               </p>
-              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+              <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#A5A09B]">
                 {overview.inProgressTicketsCount} in progress
               </p>
             </div>
@@ -1586,51 +1595,39 @@ export function StaffPage() {
         )}
 
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Sidebar Navigation */}
-          <aside className="lg:col-span-2">
-            <nav className="flex flex-row gap-1 overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 p-1.5 lg:flex-col dark:border-white/12 dark:bg-[#19191D]/90">
-              {[
-                {id: 'payments' as const, label: 'Payments', icon: CreditCard},
-                {id: 'webhooks' as const, label: 'Tebex Webhooks', icon: RefreshCw},
-                {id: 'financial' as const, label: 'Financial Audit', icon: Coins},
-                {id: 'players' as const, label: 'Players', icon: Users},
-                {id: 'roles' as const, label: 'Roles & Icons', icon: Crown},
-                {id: 'badges' as const, label: 'Badges', icon: Tag},
-                {id: 'partners' as const, label: 'Partner Servers', icon: Server},
-                {id: 'cosmetics' as const, label: 'Cosmetics', icon: Sparkles},
-                {id: 'homepage' as const, label: 'Homepage', icon: LayoutTemplate},
-                {id: 'features' as const, label: 'Sections & Beta', icon: Sliders},
-                {id: 'punishments' as const, label: 'Punishments', icon: Gavel},
-                {id: 'moderation' as const, label: 'Maple Moderation', icon: ShieldAlert},
-                {id: 'shards' as const, label: 'Shard Packages', icon: Coins},
-                {id: 'team' as const, label: 'Team Page', icon: Users},
-                {id: 'announcements' as const, label: 'Notifications', icon: Bell},
-                {id: 'audit' as const, label: 'Balance Audit', icon: ClipboardList},
-                {id: 'access' as const, label: 'Panel Access', icon: UserPlus},
-              ].map((item) => {
-                const Icon = item.icon;
-                const active = section === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setSection(item.id)}
-                    className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors ${
-                      active
-                        ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
-                        : 'text-slate-700 hover:bg-slate-100 dark:text-[#D2CCC6] dark:hover:bg-[#202024]'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5 shrink-0" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
+          {/* Categorized Sidebar Navigation */}
+          <aside className="lg:col-span-3 xl:col-span-2">
+            <StaffSidebarNav activeSection={section} onSelect={setSection} />
           </aside>
 
           {/* Main Workspace */}
-          <div className="lg:col-span-10">
+          <div className="lg:col-span-9 xl:col-span-10">
+            {section === 'overview' && (
+              <StaffOverviewBento
+                overview={overview}
+                payments={payments}
+                punishments={punishments}
+                webhookEvents={webhookEvents}
+                auditLogs={auditLogs}
+                financialLogs={financialLogs}
+                panelAccessEntries={panelAccessEntries}
+                rootAccessEmails={rootAccessEmails}
+                canAccessSupportAgent={supportAccess.isSupportStaff || isStaff}
+                canAccessSupportAdmin={supportAccess.isAdminPanelEligible || account.role === 'admin'}
+                isLoading={isLoadingDashboard}
+                loadError={dashboardLoadError}
+                lastRefreshedAt={lastRefreshedAt}
+                onSelectSection={setSection}
+                onRefresh={() => void loadAllStaffData()}
+                onOpenSupportAgent={() => window.location.assign(getSupportAbsoluteUrl('/agent'))}
+                onOpenSupportAdmin={() => window.location.assign(getSupportAbsoluteUrl('/admin'))}
+                onOpenPartnershipsAdmin={() => {
+                  window.history.pushState({}, '', '/partnerships/admin');
+                  window.dispatchEvent(new PopStateEvent('popstate'));
+                }}
+                formatPaymentLabel={formatPaymentAmount}
+              />
+            )}
             {section === 'payments' && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
