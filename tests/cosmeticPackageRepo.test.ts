@@ -340,6 +340,93 @@ test('Maple-UI compiler publishes the actual hat source as immutable model and t
   }
 });
 
+test('Maple-UI compiler publishes distinct hat, wing, backpack, and cloak fixtures with their runtime attachments', {skip: !mapleCompilerPath}, async () => {
+  const db = createDatabase(testConfig());
+  const objects = new Map<string, {body: Buffer; contentType: string; cacheControl: string | null}>();
+  const localR2: R2StorageClient = {
+    configured: true,
+    publicDeliveryConfigured: true,
+    bucketName: 'maple-category-fixtures-test',
+    publicBaseUrl: 'https://assets.example.test',
+    getPublicUrl: (key) => `https://assets.example.test/${key}`,
+    async putObject({key, body, contentType, cacheControl, sha256Hex}) {
+      const bytes = Buffer.isBuffer(body) ? body : Buffer.from(body);
+      const actualSha = createHash('sha256').update(bytes).digest('hex');
+      if (sha256Hex && actualSha !== sha256Hex) return {ok: false as const, error: 'hash mismatch'};
+      objects.set(key, {body: bytes, contentType, cacheControl: cacheControl ?? null});
+      return {ok: true as const, key, url: `https://assets.example.test/${key}`, etag: null, sha256: actualSha};
+    },
+    async headObject(key) {
+      const object = objects.get(key);
+      return {ok: true as const, exists: Boolean(object), contentLength: object?.body.length ?? null,
+        contentType: object?.contentType ?? null, cacheControl: object?.cacheControl ?? null, etag: null};
+    },
+    async getObject(key) {
+      const object = objects.get(key);
+      return object ? {ok: true as const, body: object.body, contentType: object.contentType, etag: null}
+        : {ok: false as const, notFound: true, error: 'missing'};
+    },
+    async deleteObject(key) { objects.delete(key); return {ok: true as const}; },
+    createPresignedPutUrl: () => null,
+  };
+  const cases = [
+    {id: 'fixture_hat', file: 'hat.bbmodel', catalogCategory: 'hats', category: 'headwear', subcategory: 'head_top', anchor: 'head_top'},
+    {id: 'fixture_wings', file: 'wings.bbmodel', catalogCategory: 'back_items', category: 'back', subcategory: 'wings', anchor: 'back'},
+    {id: 'fixture_backpack', file: 'backpack.bbmodel', catalogCategory: 'back_items', category: 'back', subcategory: 'backpack', anchor: 'back'},
+    {id: 'fixture_cloak', file: 'cloak.bbmodel', catalogCategory: 'back_items', category: 'back', subcategory: 'cape', anchor: 'back'},
+  ];
+  const modelHashes = new Set<string>();
+  const textureHashes = new Set<string>();
+  try {
+    await runMigrations(db);
+    const now = new Date().toISOString();
+    for (const item of cases) {
+      await db.execute(
+        `INSERT INTO store_cosmetic_catalog
+         (id, slug, name, category, description, price_shards, price_usd_cents, bbmodel_json,
+          bbmodel_filename, cube_count, texture_count, compatibility, tebex_package_id,
+          is_published, sort_order, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, 0, NULL, $6, $7, 1, 1, $8, NULL, 1, 1, $9, $9)`,
+        [item.id, item.id, item.id, item.catalogCategory, 'Category compiler fixture', '{}', item.file, '1.21.11', now],
+      );
+      const source = await readFile(new URL(`./fixtures/cosmetics/${item.file}`, import.meta.url));
+      const sourceSha = createHash('sha256').update(source).digest('hex');
+      const sourceKey = `cosmetics/${item.id}/source/${item.file}`;
+      objects.set(sourceKey, {body: source, contentType: 'application/json', cacheControl: null});
+      await recordR2Objects(db, [{cosmeticId: item.id, storageKey: sourceKey, objectRole: 'model', sha256: sourceSha,
+        byteLength: source.length, contentType: 'application/json', bucketName: localR2.bucketName}]);
+
+      const draft = packageDraft(0, item.id);
+      draft.category = item.category;
+      draft.subcategory = item.subcategory;
+      draft.parts[0]!.anchor = item.anchor;
+      draft.parts[0]!.render.layer = 'translucent';
+      draft.compatibility.requiredCapabilities = [`anchor.${item.anchor}`, 'behavior.static_attachment'];
+      const published = await compileAndPublishCosmeticRuntimePackage(
+        db, item.id, cosmeticR2ObjectId(sourceKey), draft, 'staff-category-test', localR2, mapleCompilerPath!,
+      );
+      assert.equal(published.ok, true, `${item.id} compiles and publishes through the Website package service`);
+      if (!published.ok) continue;
+      modelHashes.add(published.modelSha256);
+      textureHashes.add(published.textureSha256);
+      const stored = await getPublishedCosmeticRuntimePackage(db, item.id);
+      assert.ok(stored, `${item.id} has a discoverable immutable package`);
+      assert.equal(stored.package.category, item.category);
+      assert.equal(stored.package.subcategory, item.subcategory);
+      assert.equal(stored.package.parts[0]?.anchor, item.anchor);
+      assert.equal(stored.package.parts[0]?.render.layer, 'translucent');
+      assert.deepEqual(stored.package.variants.supportedPlayerModels, ['classic', 'slim']);
+      assert.match(stored.package.packageVersion, /^sha256:[a-f0-9]{64}$/);
+      assert.ok(await getPublishedCosmeticRuntimeAsset(db, item.id, stored.package.packageVersion, stored.package.assets.model.id));
+    }
+    assert.equal(modelHashes.size, cases.length, 'each category fixture compiled to distinct geometry');
+    assert.equal(textureHashes.size, cases.length, 'each category fixture compiled to a distinct texture atlas');
+    assert.equal(objects.size, cases.length * 3, 'the local R2 boundary received source, model, and texture for every fixture');
+  } finally {
+    await db.close();
+  }
+});
+
 test('R2 lifecycle tables and shared cosmetic cache state are migrated', async () => {
   const db = createDatabase(testConfig());
   try {
