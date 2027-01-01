@@ -7,6 +7,13 @@ import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
 import {invalidateStoreCosmeticCache, recordCosmeticChangeHistory} from './cosmeticsRepo.ts';
 import {claimFreeCosmeticFromCampaign} from './cosmeticCampaignsRepo.ts';
 import {
+  ADMIN_ONLY_BULK_COSMETIC_ACTIONS,
+  canNonPricingAdminPublishCosmetic,
+  getPermissionErrorMessage,
+  hasPanelPermission,
+  type PanelActor,
+} from './panelRbac.ts';
+import {
   CLAIM_REJECTION_LABELS,
   evaluateDirectClaimEligibility,
   parseIsoDateOrNull,
@@ -481,9 +488,12 @@ export async function syncAutoGrantedCosmeticsForPlayer(
  */
 export async function makeCosmeticFreeForEveryone(
   db: MapleDatabase,
-  actor: {userId: string; handle: string},
+  actor: PanelActor,
   idOrSlug: string,
 ): Promise<{ok: true; cosmeticId: string; name: string} | {ok: false; status: number; error: string}> {
+  if (!hasPanelPermission(actor.role, 'cosmetics.pricing.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('cosmetics.pricing.manage')};
+  }
   const row = await db.queryOne<{id: string; name: string}>(
     `SELECT id, name FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
     [idOrSlug.trim()],
@@ -553,7 +563,7 @@ export async function makeCosmeticFreeForEveryone(
 
 export async function bulkUpdateStoreCosmetics(
   db: MapleDatabase,
-  actor: {userId: string; handle: string},
+  actor: PanelActor,
   input: {
     ids: string[];
     action:
@@ -571,9 +581,56 @@ export async function bulkUpdateStoreCosmetics(
     management?: Partial<CosmeticManagementFields>;
   },
 ): Promise<{ok: true; updatedCount: number; updatedIds: string[]} | {ok: false; status: number; error: string}> {
+  if (!hasPanelPermission(actor.role, 'cosmetics.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('cosmetics.manage')};
+  }
+  const canManagePricing = hasPanelPermission(actor.role, 'cosmetics.pricing.manage');
+  if (ADMIN_ONLY_BULK_COSMETIC_ACTIONS.has(input.action) && !canManagePricing) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('cosmetics.pricing.manage')};
+  }
   const uniqueIds = Array.from(new Set(input.ids.map((i) => String(i ?? '').trim()).filter(Boolean))).slice(0, 100);
   if (uniqueIds.length === 0) {
     return {ok: false, status: 400, error: 'Select at least one cosmetic.'};
+  }
+  // Atomically validate the persisted state of every target cosmetic before a non-pricing-admin may bulk publish.
+  if (input.action === 'publish' && !canManagePricing) {
+    for (const id of uniqueIds) {
+      const row = await db.queryOne<{
+        id: string;
+        price_shards: number | string | null;
+        price_usd_cents: number | string | null;
+        tebex_package_id: string | null;
+        is_free: number | boolean | null;
+        public_claim_enabled: number | boolean | null;
+        auto_grant_on_eligible: number | boolean | null;
+        store_listed: number | boolean | null;
+        purchase_enabled: number | boolean | null;
+        manually_disabled: number | boolean | null;
+      }>(
+        `SELECT id, price_shards, price_usd_cents, tebex_package_id, is_free,
+                public_claim_enabled, auto_grant_on_eligible, store_listed,
+                purchase_enabled, manually_disabled
+         FROM store_cosmetic_catalog
+         WHERE id = $1
+         LIMIT 1`,
+        [id],
+      );
+      if (!row) continue;
+      const check = canNonPricingAdminPublishCosmetic({
+        priceShards: Number(row.price_shards ?? 0),
+        priceUsdCents: row.price_usd_cents == null ? null : Number(row.price_usd_cents),
+        tebexPackageId: row.tebex_package_id ?? null,
+        isFree: toBool(row.is_free),
+        publicClaimEnabled: toBool(row.public_claim_enabled),
+        autoGrantOnEligible: toBool(row.auto_grant_on_eligible),
+        storeListed: toBool(row.store_listed),
+        purchaseEnabled: toBool(row.purchase_enabled),
+        manuallyDisabled: toBool(row.manually_disabled),
+      });
+      if (!check.ok) {
+        return {ok: false, status: 403, error: check.error};
+      }
+    }
   }
   const nowIso = new Date().toISOString();
   const updatedIds: string[] = [];
@@ -679,9 +736,13 @@ export async function bulkUpdateStoreCosmetics(
 
 export async function duplicateStoreCosmetic(
   db: MapleDatabase,
-  actor: {userId: string; handle: string},
+  actor: PanelActor,
   idOrSlug: string,
 ): Promise<{ok: true; cosmeticId: string; name: string} | {ok: false; status: number; error: string}> {
+  if (!hasPanelPermission(actor.role, 'cosmetics.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('cosmetics.manage')};
+  }
+  const canManagePricing = hasPanelPermission(actor.role, 'cosmetics.pricing.manage');
   const row = await db.queryOne<Record<string, unknown>>(
     `SELECT * FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
     [idOrSlug.trim()],
@@ -733,9 +794,15 @@ export async function duplicateStoreCosmetic(
         Number(row.sort_order ?? 50) + 1,
         actor.userId,
         nowIso,
-        toBool(row.is_free) ? 1 : 0,
+        canManagePricing ? (toBool(row.is_free) ? 1 : 0) : 0,
         String(row.price_currency ?? 'LEAF'),
-        row.purchase_enabled === undefined ? 1 : toBool(row.purchase_enabled) ? 1 : 0,
+        canManagePricing
+          ? row.purchase_enabled === undefined
+            ? 1
+            : toBool(row.purchase_enabled)
+              ? 1
+              : 0
+          : 0,
         row.giftable === undefined ? 1 : toBool(row.giftable) ? 1 : 0,
         String(row.availability_mode ?? 'unlimited'),
         row.equippable === undefined ? 1 : toBool(row.equippable) ? 1 : 0,
@@ -763,10 +830,16 @@ export interface BulkGrantGroupSummary {
   kind: 'special' | 'role';
 }
 
-export async function getBulkGrantGroupSummaries(db: MapleDatabase): Promise<{
-  totalVerifiedPlayers: number;
-  groups: BulkGrantGroupSummary[];
-}> {
+export async function getBulkGrantGroupSummaries(
+  db: MapleDatabase,
+  actor: PanelActor,
+): Promise<
+  | {ok: true; totalVerifiedPlayers: number; groups: BulkGrantGroupSummary[]}
+  | {ok: false; status: number; error: string}
+> {
+  if (!hasPanelPermission(actor.role, 'cosmetics.grants.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('cosmetics.grants.manage')};
+  }
   const verifiedRow = await db.queryOne<{cnt: number | string}>(
     `SELECT COUNT(*) AS cnt FROM minecraft_entitlements`,
   );
@@ -807,6 +880,7 @@ export async function getBulkGrantGroupSummaries(db: MapleDatabase): Promise<{
     });
   }
   return {
+    ok: true,
     totalVerifiedPlayers: Number(verifiedRow?.cnt ?? 0),
     groups,
   };
@@ -814,7 +888,7 @@ export async function getBulkGrantGroupSummaries(db: MapleDatabase): Promise<{
 
 export async function bulkGrantCosmetic(
   db: MapleDatabase,
-  actor: {userId: string; handle: string},
+  actor: PanelActor,
   input: {
     cosmeticId: string;
     targetMode: 'all' | 'users' | 'groups';
@@ -835,6 +909,9 @@ export async function bulkGrantCosmetic(
     }
   | {ok: false; status: number; error: string}
 > {
+  if (!hasPanelPermission(actor.role, 'cosmetics.grants.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('cosmetics.grants.manage')};
+  }
   const cosmetic = await db.queryOne<{id: string; slug: string; name: string; primary_texture_url?: string | null}>(
     `SELECT id, slug, name, primary_texture_url FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
     [input.cosmeticId.trim()],
@@ -883,7 +960,10 @@ export async function bulkGrantCosmetic(
           found = {minecraft_uuid: ent.minecraft_uuid, username: ent.current_username};
         } else {
           const usr = await db.queryOne<{minecraft_uuid: string; minecraft_username: string | null}>(
-            `SELECT minecraft_uuid, minecraft_username FROM maple_users WHERE minecraft_uuid = $1 LIMIT 1`,
+            `SELECT lmi.minecraft_uuid, lmi.current_username AS minecraft_username
+             FROM linked_minecraft_identities lmi
+             WHERE lmi.minecraft_uuid = $1 AND lmi.ownership_verified = 1
+             LIMIT 1`,
             [normUuid],
           );
           if (usr?.minecraft_uuid) {
@@ -901,9 +981,11 @@ export async function bulkGrantCosmetic(
           found = {minecraft_uuid: entByName.minecraft_uuid, username: entByName.current_username};
         } else {
           const usrByIdentity = await db.queryOne<{minecraft_uuid: string; minecraft_username: string | null}>(
-            `SELECT minecraft_uuid, minecraft_username FROM maple_users
-             WHERE minecraft_uuid IS NOT NULL AND minecraft_uuid <> ''
-               AND (LOWER(handle) = $1 OR LOWER(email) = $1 OR LOWER(minecraft_username) = $1)
+            `SELECT lmi.minecraft_uuid, lmi.current_username AS minecraft_username
+             FROM maple_users u
+             INNER JOIN linked_minecraft_identities lmi ON lmi.user_id = u.id
+             WHERE lmi.ownership_verified = 1
+               AND (u.handle_lower = $1 OR LOWER(COALESCE(u.primary_email_lower, '')) = $1 OR LOWER(COALESCE(lmi.current_username, '')) = $1)
              LIMIT 1`,
             [lower],
           );
@@ -1052,7 +1134,7 @@ export async function bulkGrantCosmetic(
 
 export async function bulkRevokeCosmetic(
   db: MapleDatabase,
-  actor: {userId: string; handle: string},
+  actor: PanelActor,
   input: {
     cosmeticId: string;
     targetMode: 'selected' | 'all_grants';
@@ -1070,6 +1152,9 @@ export async function bulkRevokeCosmetic(
     }
   | {ok: false; status: number; error: string}
 > {
+  if (!hasPanelPermission(actor.role, 'cosmetics.grants.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('cosmetics.grants.manage')};
+  }
   const cosmetic = await db.queryOne<{id: string; name: string}>(
     `SELECT id, name FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
     [input.cosmeticId.trim()],

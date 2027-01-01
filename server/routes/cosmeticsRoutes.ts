@@ -85,6 +85,13 @@ import {
   updateFeatureFlag,
 } from '../services/featureFlagsRepo.ts';
 import {ECOSYSTEM_FEATURE_KEYS} from '../../shared/ecosystemFeatures.ts';
+import {
+  ADMIN_ONLY_BULK_COSMETIC_ACTIONS,
+  createRequirePanelPermission,
+  findRestrictedCosmeticPricingField,
+  getPermissionErrorMessage,
+  hasPanelPermission,
+} from '../services/panelRbac.ts';
 import type {AuthedRequest} from './authRoutes.ts';
 
 function paramStr(value: string | string[] | undefined): string {
@@ -215,6 +222,21 @@ export function registerCosmeticsRoutes(
       return;
     }
     next();
+  }
+
+  const requireCosmeticEditor = createRequirePanelPermission('cosmetics.manage');
+  const requireCosmeticPricingAdmin = createRequirePanelPermission('cosmetics.pricing.manage');
+  const requireCampaignAdmin = createRequirePanelPermission('cosmetics.campaigns.manage');
+  const requireCosmeticGrantsAdmin = createRequirePanelPermission('cosmetics.grants.manage');
+  const requireCosmeticDeleteAdmin = createRequirePanelPermission('cosmetics.delete');
+  const requireRewardsBlacklistManager = createRequirePanelPermission('rewards.blacklist.manage');
+
+  function getPanelActor(req: AuthedRequest) {
+    return {
+      userId: req.mapleSession!.userId,
+      handle: req.mapleSession!.account.handle,
+      role: req.mapleSession!.account.role,
+    };
   }
 
   // Public feature visibility & section beta state for all guests & logged-in players
@@ -1208,17 +1230,13 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/rewards/blacklist',
     csrfMiddleware,
     requireSession,
-    requireFeatureAdmin,
+    requireRewardsBlacklistManager,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as Record<string, unknown>;
         const query = typeof body.query === 'string' ? body.query : '';
         const reason = typeof body.reason === 'string' ? body.reason : '';
-        const result = await blacklistUserFromDailyRewards(
-          db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
-          {query, reason},
-        );
+        const result = await blacklistUserFromDailyRewards(db, getPanelActor(req), {query, reason});
         if (!result.ok) {
           res.status(result.status).json({error: result.error});
           return;
@@ -1235,10 +1253,14 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/rewards/blacklist/:userId',
     csrfMiddleware,
     requireSession,
-    requireFeatureAdmin,
+    requireRewardsBlacklistManager,
     async (req: AuthedRequest, res: Response) => {
       try {
-        const result = await unblacklistUserFromDailyRewards(db, paramStr(req.params.userId));
+        const result = await unblacklistUserFromDailyRewards(
+          db,
+          getPanelActor(req),
+          paramStr(req.params.userId),
+        );
         if (!result.ok) {
           res.status(result.status).json({error: result.error});
           return;
@@ -1344,7 +1366,7 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics/bulk',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireCosmeticEditor,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as Record<string, unknown>;
@@ -1367,9 +1389,18 @@ export function registerCosmeticsRoutes(
           res.status(400).json({error: 'Unsupported bulk cosmetic action.'});
           return;
         }
+        if (
+          ADMIN_ONLY_BULK_COSMETIC_ACTIONS.has(action) &&
+          !hasPanelPermission(req.mapleSession!.account.role, 'cosmetics.pricing.manage')
+        ) {
+          res
+            .status(403)
+            .json({error: getPermissionErrorMessage('cosmetics.pricing.manage')});
+          return;
+        }
         const result = await bulkUpdateStoreCosmetics(
           db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          getPanelActor(req),
           {
             ids,
             action: action as Parameters<typeof bulkUpdateStoreCosmetics>[2]['action'],
@@ -1407,15 +1438,11 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics/campaigns',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireCampaignAdmin,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as Record<string, unknown>;
-        const result = await createClaimCampaign(
-          db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
-          body,
-        );
+        const result = await createClaimCampaign(db, getPanelActor(req), body);
         if (!result.ok) {
           res.status(result.status).json({
             error: result.error,
@@ -1435,13 +1462,13 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics/campaigns/:campaignId',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireCampaignAdmin,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as Record<string, unknown>;
         const result = await updateClaimCampaign(
           db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          getPanelActor(req),
           paramStr(req.params.campaignId),
           body,
         );
@@ -1464,13 +1491,13 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics/campaigns/:campaignId/pause',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireCampaignAdmin,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as Record<string, unknown>;
         const result = await setCampaignPauseState(
           db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          getPanelActor(req),
           paramStr(req.params.campaignId),
           {
             paused: Boolean(body.paused),
@@ -1494,11 +1521,15 @@ export function registerCosmeticsRoutes(
   app.get(
     '/api/v1/staff/cosmetics/grants/groups',
     requireSession,
-    requireFeatureAdmin,
-    async (_req: AuthedRequest, res: Response) => {
+    requireCosmeticGrantsAdmin,
+    async (req: AuthedRequest, res: Response) => {
       try {
-        const summary = await getBulkGrantGroupSummaries(db);
-        res.json(summary);
+        const summary = await getBulkGrantGroupSummaries(db, getPanelActor(req));
+        if (!summary.ok) {
+          res.status(summary.status).json({error: summary.error});
+          return;
+        }
+        res.json({totalVerifiedPlayers: summary.totalVerifiedPlayers, groups: summary.groups});
       } catch (error) {
         console.error('Staff bulk grant groups error:', error);
         res.status(500).json({error: 'Unable to load player group counts.'});
@@ -1510,7 +1541,7 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics/grants/bulk',
     csrfMiddleware,
     requireSession,
-    requireFeatureAdmin,
+    requireCosmeticGrantsAdmin,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as Record<string, unknown>;
@@ -1529,7 +1560,7 @@ export function registerCosmeticsRoutes(
         }
         const result = await bulkGrantCosmetic(
           db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          getPanelActor(req),
           {
             cosmeticId,
             targetMode,
@@ -1557,7 +1588,7 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics/grants/revoke-bulk',
     csrfMiddleware,
     requireSession,
-    requireFeatureAdmin,
+    requireCosmeticGrantsAdmin,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as Record<string, unknown>;
@@ -1569,7 +1600,7 @@ export function registerCosmeticsRoutes(
         }
         const result = await bulkRevokeCosmetic(
           db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          getPanelActor(req),
           {
             cosmeticId,
             targetMode,
@@ -1596,10 +1627,22 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireCosmeticEditor,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as Record<string, unknown>;
+        if (!hasPanelPermission(req.mapleSession!.account.role, 'cosmetics.pricing.manage')) {
+          const restrictedField = findRestrictedCosmeticPricingField(body, {
+            requireDraftOnCreate: true,
+          });
+          if (restrictedField) {
+            res.status(403).json({
+              error: getPermissionErrorMessage('cosmetics.pricing.manage'),
+              field: restrictedField,
+            });
+            return;
+          }
+        }
         const parsedAnim = parseAnimationMetaInput(body.animationMetadata);
         if (!parsedAnim.ok) {
           res.status(400).json({error: parsedAnim.error});
@@ -1611,28 +1654,36 @@ export function registerCosmeticsRoutes(
             : undefined;
         const result = await createStoreCosmetic(
           db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          getPanelActor(req),
           {
             name: typeof body.name === 'string' ? body.name : '',
             category: body.category,
             description: typeof body.description === 'string' ? body.description : '',
-            priceShards: Number(body.priceShards ?? 0),
-            originalPriceShards:
-              body.originalPriceShards === null ||
-              body.originalPriceShards === undefined ||
-              body.originalPriceShards === ''
-                ? null
-                : Number(body.originalPriceShards),
-            priceUsdCents:
-              body.priceUsdCents === null || body.priceUsdCents === undefined || body.priceUsdCents === ''
-                ? null
-                : Number(body.priceUsdCents),
-            originalPriceUsdCents:
-              body.originalPriceUsdCents === null ||
-              body.originalPriceUsdCents === undefined ||
-              body.originalPriceUsdCents === ''
-                ? null
-                : Number(body.originalPriceUsdCents),
+            ...(body.priceShards !== undefined ? {priceShards: Number(body.priceShards)} : {}),
+            ...(body.originalPriceShards !== undefined
+              ? {
+                  originalPriceShards:
+                    body.originalPriceShards === null || body.originalPriceShards === ''
+                      ? null
+                      : Number(body.originalPriceShards),
+                }
+              : {}),
+            ...(body.priceUsdCents !== undefined
+              ? {
+                  priceUsdCents:
+                    body.priceUsdCents === null || body.priceUsdCents === ''
+                      ? null
+                      : Number(body.priceUsdCents),
+                }
+              : {}),
+            ...(body.originalPriceUsdCents !== undefined
+              ? {
+                  originalPriceUsdCents:
+                    body.originalPriceUsdCents === null || body.originalPriceUsdCents === ''
+                      ? null
+                      : Number(body.originalPriceUsdCents),
+                }
+              : {}),
             bbmodel: body.bbmodel ?? body.bbmodelJson,
             bbmodelFilename:
               typeof body.bbmodelFilename === 'string' ? body.bbmodelFilename : 'model.bbmodel',
@@ -1654,7 +1705,12 @@ export function registerCosmeticsRoutes(
             animationMetadata: parsedAnim.value,
             compatibility:
               typeof body.compatibility === 'string' ? body.compatibility : '1.8.9 – 1.21.4+',
-            tebexPackageId: typeof body.tebexPackageId === 'string' ? body.tebexPackageId : null,
+            ...(body.tebexPackageId !== undefined
+              ? {
+                  tebexPackageId:
+                    typeof body.tebexPackageId === 'string' ? body.tebexPackageId : null,
+                }
+              : {}),
             isPublished: body.isPublished !== false,
             sortOrder: body.sortOrder !== undefined ? Number(body.sortOrder) : 50,
             management,
@@ -1685,12 +1741,12 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics/:id/make-free-public',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireCosmeticPricingAdmin,
     async (req: AuthedRequest, res: Response) => {
       try {
         const result = await makeCosmeticFreeForEveryone(
           db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          getPanelActor(req),
           paramStr(req.params.id),
         );
         if (!result.ok) {
@@ -1715,12 +1771,12 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics/:id/duplicate',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireCosmeticEditor,
     async (req: AuthedRequest, res: Response) => {
       try {
         const result = await duplicateStoreCosmetic(
           db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          getPanelActor(req),
           paramStr(req.params.id),
         );
         if (!result.ok) {
@@ -1744,10 +1800,20 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics/:id',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireCosmeticEditor,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as Record<string, unknown>;
+        if (!hasPanelPermission(req.mapleSession!.account.role, 'cosmetics.pricing.manage')) {
+          const restrictedField = findRestrictedCosmeticPricingField(body);
+          if (restrictedField) {
+            res.status(403).json({
+              error: getPermissionErrorMessage('cosmetics.pricing.manage'),
+              field: restrictedField,
+            });
+            return;
+          }
+        }
         const parsedAnim = parseAnimationMetaInput(body.animationMetadata);
         if (!parsedAnim.ok) {
           res.status(400).json({error: parsedAnim.error});
@@ -1777,7 +1843,7 @@ export function registerCosmeticsRoutes(
         }
         const result = await updateStoreCosmetic(
           db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          getPanelActor(req),
           paramStr(req.params.id),
           {
             ...(typeof body.name === 'string' ? {name: body.name} : {}),
@@ -1895,7 +1961,7 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics/:id/runtime-packages',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireCosmeticEditor,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = typeof req.body === 'object' && req.body !== null && !Array.isArray(req.body)
@@ -1925,7 +1991,7 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics/:id/runtime-packages/compile',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireCosmeticEditor,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = typeof req.body === 'object' && req.body !== null && !Array.isArray(req.body)
@@ -1960,7 +2026,7 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics/:id/runtime-packages/:packageVersion/rollback',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireCosmeticEditor,
     async (req: AuthedRequest, res: Response) => {
       try {
         const result = await rollbackCosmeticRuntimePackage(
@@ -1985,13 +2051,13 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics/:id/archive',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireCosmeticEditor,
     async (req: AuthedRequest, res: Response) => {
       try {
         const archive = req.body?.archive !== false;
         const result = await archiveStoreCosmetic(
           db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          getPanelActor(req),
           paramStr(req.params.id),
           archive,
           resolveAssetBaseUrl(config),
@@ -2016,7 +2082,7 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics/:id/texture',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireCosmeticEditor,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as {
@@ -2033,7 +2099,7 @@ export function registerCosmeticsRoutes(
         }
         const result = await updateStoreCosmeticTexture(
           db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          getPanelActor(req),
           paramStr(req.params.id),
           {
             textureIndex:
@@ -2065,13 +2131,13 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics/:id/preview',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireCosmeticEditor,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as {dataUri?: unknown; thumbnailDataUri?: unknown};
         const result = await updateStoreCosmeticPreviewImage(
           db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          getPanelActor(req),
           paramStr(req.params.id),
           {
             dataUri: typeof body.dataUri === 'string' ? body.dataUri : null,
@@ -2102,13 +2168,13 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics/:id/thumbnail',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireCosmeticEditor,
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as {dataUri?: unknown};
         const result = await updateStoreCosmetic(
           db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          getPanelActor(req),
           paramStr(req.params.id),
           {
             thumbnailImageData: typeof body.dataUri === 'string' ? body.dataUri : null,
@@ -2135,12 +2201,12 @@ export function registerCosmeticsRoutes(
     '/api/v1/staff/cosmetics/:id',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireCosmeticDeleteAdmin,
     async (req: AuthedRequest, res: Response) => {
       try {
         const result = await deleteStoreCosmetic(
           db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+          getPanelActor(req),
           paramStr(req.params.id),
           r2Client,
         );

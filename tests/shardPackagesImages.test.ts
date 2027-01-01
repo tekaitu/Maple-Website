@@ -144,7 +144,7 @@ test('shard package image upload, preserve-on-edit, replace, external URL, and r
     // 1. Upload PNG image on an existing default package
     const uploaded = await upsertShardPackage(
       db,
-      'staff-1',
+      {userId: 'staff-1', role: 'admin'},
       {
         name: '1,200 Shards Pack',
         description: 'Custom PNG artwork',
@@ -172,7 +172,7 @@ test('shard package image upload, preserve-on-edit, replace, external URL, and r
     // 2. Edit price/name while echoing back the DTO's own imageUrl -> preserves original image bytes!
     const edited = await upsertShardPackage(
       db,
-      'staff-1',
+      {userId: 'staff-1', role: 'admin'},
       {
         name: '1,200 Shards Starter',
         description: 'Updated text',
@@ -196,7 +196,7 @@ test('shard package image upload, preserve-on-edit, replace, external URL, and r
     // 3. Reject reusing another package's internal image URL
     const crossRef = await upsertShardPackage(
       db,
-      'staff-1',
+      {userId: 'staff-1', role: 'admin'},
       {
         name: '3,000 Shards Pack',
         shardsAmount: 3000,
@@ -210,7 +210,7 @@ test('shard package image upload, preserve-on-edit, replace, external URL, and r
     // 4. Replace image with WebP -> updates bytes and cache-busting query version
     const replaced = await upsertShardPackage(
       db,
-      'staff-1',
+      {userId: 'staff-1', role: 'admin'},
       {
         name: '1,200 Shards Starter',
         shardsAmount: 1200,
@@ -231,7 +231,7 @@ test('shard package image upload, preserve-on-edit, replace, external URL, and r
     // 5. Switch to external URL
     const ext = await upsertShardPackage(
       db,
-      'staff-1',
+      {userId: 'staff-1', role: 'admin'},
       {
         name: '1,200 Shards Starter',
         shardsAmount: 1200,
@@ -249,7 +249,7 @@ test('shard package image upload, preserve-on-edit, replace, external URL, and r
     // 6. Reset to default artwork (null)
     const cleared = await upsertShardPackage(
       db,
-      'staff-1',
+      {userId: 'staff-1', role: 'admin'},
       {
         name: '1,200 Shards Starter',
         shardsAmount: 1200,
@@ -273,7 +273,7 @@ test('public HTTP routes serve shard package image bytes and keep catalog JSON c
   const {db, config} = await createTestDb();
   const saved = await upsertShardPackage(
     db,
-    'staff-1',
+    {userId: 'staff-1', role: 'admin'},
     {
       name: '1,200 Shards Pack',
       shardsAmount: 1200,

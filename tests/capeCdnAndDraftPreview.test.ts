@@ -482,7 +482,7 @@ test('End-to-end: unpublished animated capes stay auth-protected for staff while
     // 1. Unpublished animated cape
     const draftRes = await createStoreCosmetic(
       db,
-      {userId: adminReg.account.id, handle: adminReg.account.handle},
+      {userId: adminReg.account.id, handle: adminReg.account.handle, role: 'admin'},
       {
         name: 'Unpublished Ember Cape',
         category: 'cloaks',
@@ -543,7 +543,7 @@ test('End-to-end: unpublished animated capes stay auth-protected for staff while
     // 2. Published animated cape -> uploaded to R2 & served with public R2 URL
     const pubRes = await createStoreCosmetic(
       db,
-      {userId: adminReg.account.id, handle: adminReg.account.handle},
+      {userId: adminReg.account.id, handle: adminReg.account.handle, role: 'admin'},
       {
         name: 'Published Frost Cape',
         category: 'cloaks',

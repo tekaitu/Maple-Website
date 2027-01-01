@@ -538,7 +538,7 @@ test('End-to-end R2 upload, private draft protection, CDN delivery, fallback, ca
     // 1. Unpublished cosmetic MUST NOT be uploaded to public R2
     const draftRes = await createStoreCosmetic(
       db,
-      {userId: reg.account.id, handle: 'R2Staff'},
+      {userId: reg.account.id, handle: 'R2Staff', role: 'admin'},
       {
         name: 'Secret Draft Cape',
         category: 'cloaks',
@@ -564,7 +564,7 @@ test('End-to-end R2 upload, private draft protection, CDN delivery, fallback, ca
     const animatedStripUri = makePngDataUriWithDimensions(64, 128);
     const pubRes = await createStoreCosmetic(
       db,
-      {userId: reg.account.id, handle: 'R2Staff'},
+      {userId: reg.account.id, handle: 'R2Staff', role: 'admin'},
       {
         name: 'Aurora Animated Cape',
         category: 'cloaks',
@@ -670,7 +670,7 @@ test('End-to-end R2 upload, private draft protection, CDN delivery, fallback, ca
     const failingClient = createR2StorageClient(config.r2, {fetchImpl: failingMock.fetchImpl});
     const fallbackUpload = await createStoreCosmetic(
       db,
-      {userId: reg.account.id, handle: 'R2Staff'},
+      {userId: reg.account.id, handle: 'R2Staff', role: 'admin'},
       {
         name: 'Fallback Wings',
         category: 'wings',
@@ -717,7 +717,7 @@ test('End-to-end R2 upload, private draft protection, CDN delivery, fallback, ca
     // 8. Updating cosmetic to unpublished keeps draft safe; asset delivery descriptor advertises R2
     const unpub = await updateStoreCosmetic(
       db,
-      {userId: reg.account.id, handle: 'R2Staff'},
+      {userId: reg.account.id, handle: 'R2Staff', role: 'admin'},
       pub.id,
       {isPublished: false, r2Client},
     );
@@ -771,7 +771,7 @@ test('R2 read outage transparently falls back to Neon PostgreSQL', async () => {
   if (!reg.ok) return;
   const created = await createStoreCosmetic(
     readyDb,
-    {userId: reg.account.id, handle: 'FbStaff'},
+    {userId: reg.account.id, handle: 'FbStaff', role: 'admin'},
     {
       name: 'Outage Test Hat',
       category: 'hats',
@@ -835,7 +835,7 @@ test('Failed metadata persistence cleans up newly uploaded R2 objects and preser
       () =>
         createStoreCosmetic(
           failingCreateDb,
-          {userId: reg.account.id, handle: 'CleanupStaff'},
+          {userId: reg.account.id, handle: 'CleanupStaff', role: 'admin'},
           {
             name: 'Orphaned Create Cape',
             category: 'cloaks',
@@ -865,7 +865,7 @@ test('Failed metadata persistence cleans up newly uploaded R2 objects and preser
     // 2. Create a valid published cosmetic and verify persisted metadata + public URLs
     const created = await createStoreCosmetic(
       db,
-      {userId: reg.account.id, handle: 'CleanupStaff'},
+      {userId: reg.account.id, handle: 'CleanupStaff', role: 'admin'},
       {
         name: 'Persisted Live Cape',
         category: 'cloaks',
@@ -914,7 +914,7 @@ test('Failed metadata persistence cleans up newly uploaded R2 objects and preser
     // 3. Re-saving unchanged content reuses existing immutable R2 keys without overwriting
     const unchanged = await updateStoreCosmetic(
       db,
-      {userId: reg.account.id, handle: 'CleanupStaff'},
+      {userId: reg.account.id, handle: 'CleanupStaff', role: 'admin'},
       created.cosmetic.id,
       {
         bbmodel: makeBbmodel(TINY_PNG_URI, 'Persisted Live Cape'),
@@ -939,7 +939,7 @@ test('Failed metadata persistence cleans up newly uploaded R2 objects and preser
       () =>
         updateStoreCosmetic(
           failingUpdateDb,
-          {userId: reg.account.id, handle: 'CleanupStaff'},
+          {userId: reg.account.id, handle: 'CleanupStaff', role: 'admin'},
           created.cosmetic.id,
           {
             bbmodel: updatedModel,
@@ -959,7 +959,7 @@ test('Failed metadata persistence cleans up newly uploaded R2 objects and preser
     const putsBeforeValidation = mockR2.requests.filter((r) => r.method === 'PUT').length;
     const spoofedPreview = await createStoreCosmetic(
       db,
-      {userId: reg.account.id, handle: 'CleanupStaff'},
+      {userId: reg.account.id, handle: 'CleanupStaff', role: 'admin'},
       {
         name: 'Spoofed Preview Cape',
         category: 'cloaks',
@@ -979,7 +979,7 @@ test('Failed metadata persistence cleans up newly uploaded R2 objects and preser
     const bmpUri = `data:image/bmp;base64,${bmpHeader.toString('base64')}`;
     const disallowedThumb = await createStoreCosmetic(
       db,
-      {userId: reg.account.id, handle: 'CleanupStaff'},
+      {userId: reg.account.id, handle: 'CleanupStaff', role: 'admin'},
       {
         name: 'BMP Thumb Cape',
         category: 'cloaks',
@@ -1001,7 +1001,7 @@ test('Failed metadata persistence cleans up newly uploaded R2 objects and preser
     ]);
     const oversizedThumb = await createStoreCosmetic(
       db,
-      {userId: reg.account.id, handle: 'CleanupStaff'},
+      {userId: reg.account.id, handle: 'CleanupStaff', role: 'admin'},
       {
         name: 'Huge Thumb Cape',
         category: 'cloaks',

@@ -1,5 +1,10 @@
 import crypto from 'node:crypto';
 import type {MapleDatabase} from '../db/client.ts';
+import {
+  getPermissionErrorMessage,
+  hasPanelPermission,
+  type PanelActor,
+} from './panelRbac.ts';
 
 export const COSMETICS_SHOWCASE_FLAG_KEY = 'beta_cosmetics_showcase';
 
@@ -242,12 +247,15 @@ export async function listDailyRewardBlacklist(
 
 export async function blacklistUserFromDailyRewards(
   db: MapleDatabase,
-  actor: {userId: string; handle: string},
+  actor: PanelActor,
   input: {query: string; reason?: string},
 ): Promise<
   | {ok: true; entry: DailyRewardBlacklistEntryDto}
   | {ok: false; status: number; error: string}
 > {
+  if (!hasPanelPermission(actor.role, 'rewards.blacklist.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('rewards.blacklist.manage')};
+  }
   const rawQuery = input.query.trim();
   if (rawQuery.length < 2 || rawQuery.length > 120) {
     return {ok: false, status: 400, error: 'Enter a valid Maple ID, username, email, or Minecraft name.'};
@@ -314,8 +322,12 @@ export async function blacklistUserFromDailyRewards(
 
 export async function unblacklistUserFromDailyRewards(
   db: MapleDatabase,
+  actor: PanelActor,
   userId: string,
 ): Promise<{ok: true} | {ok: false; status: number; error: string}> {
+  if (!hasPanelPermission(actor.role, 'rewards.blacklist.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('rewards.blacklist.manage')};
+  }
   const cleanId = userId.trim();
   if (!cleanId) {
     return {ok: false, status: 400, error: 'User ID is required.'};

@@ -6,6 +6,11 @@ import {grantEntitlement} from './entitlementsRepo.ts';
 import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
 import {invalidateStoreCosmeticCache, recordCosmeticChangeHistory} from './cosmeticsRepo.ts';
 import {
+  getPermissionErrorMessage,
+  hasPanelPermission,
+  type PanelActor,
+} from './panelRbac.ts';
+import {
   buildCosmeticChangeDiff,
   CLAIM_REJECTION_LABELS,
   computeEffectiveCampaignStatus,
@@ -275,12 +280,15 @@ export async function getStaffCampaignById(
 
 export async function createClaimCampaign(
   db: MapleDatabase,
-  actor: {userId: string; handle: string},
+  actor: PanelActor,
   input: CampaignInput,
 ): Promise<
   | {ok: true; campaign: StaffCampaignDto}
   | {ok: false; status: number; error: string; fieldErrors?: CosmeticFieldErrorMap}
 > {
+  if (!hasPanelPermission(actor.role, 'cosmetics.campaigns.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('cosmetics.campaigns.manage')};
+  }
   const fieldErrors: CosmeticFieldErrorMap = {};
   const cosmeticId = (input.cosmeticId ?? '').trim();
   if (!cosmeticId) {
@@ -396,13 +404,16 @@ export async function createClaimCampaign(
 
 export async function updateClaimCampaign(
   db: MapleDatabase,
-  actor: {userId: string; handle: string},
+  actor: PanelActor,
   campaignId: string,
   input: CampaignInput,
 ): Promise<
   | {ok: true; campaign: StaffCampaignDto}
   | {ok: false; status: number; error: string; fieldErrors?: CosmeticFieldErrorMap}
 > {
+  if (!hasPanelPermission(actor.role, 'cosmetics.campaigns.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('cosmetics.campaigns.manage')};
+  }
   const existing = await getStaffCampaignById(db, campaignId);
   if (!existing) {
     return {ok: false, status: 404, error: 'Campaign not found.'};
@@ -574,10 +585,13 @@ export async function updateClaimCampaign(
 
 export async function setCampaignPauseState(
   db: MapleDatabase,
-  actor: {userId: string; handle: string},
+  actor: PanelActor,
   campaignId: string,
   options: {paused: boolean; emergency?: boolean; reason?: string | null},
 ): Promise<{ok: true; campaign: StaffCampaignDto} | {ok: false; status: number; error: string}> {
+  if (!hasPanelPermission(actor.role, 'cosmetics.campaigns.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('cosmetics.campaigns.manage')};
+  }
   const existing = await getStaffCampaignById(db, campaignId);
   if (!existing) {
     return {ok: false, status: 404, error: 'Campaign not found.'};

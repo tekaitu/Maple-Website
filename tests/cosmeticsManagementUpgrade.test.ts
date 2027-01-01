@@ -495,7 +495,7 @@ test('End-to-end: save reliability, Phase 2 controls, atomic free-claim race, pr
     // 1. Create animated cape with custom thumbnail
     const createRes = await createStoreCosmetic(
       db,
-      {userId: admin.userId, handle: admin.handle},
+      {userId: admin.userId, handle: admin.handle, role: 'admin'},
       {
         name: 'Winter Frost Cape',
         category: 'cloaks',
@@ -537,7 +537,7 @@ test('End-to-end: save reliability, Phase 2 controls, atomic free-claim race, pr
     // Phase 1 regression: publishing without re-sending thumbnail must preserve custom thumbnail!
     const publishRes = await updateStoreCosmetic(
       db,
-      {userId: admin.userId, handle: admin.handle},
+      {userId: admin.userId, handle: admin.handle, role: 'admin'},
       capeId,
       {isPublished: true},
     );
@@ -553,7 +553,7 @@ test('End-to-end: save reliability, Phase 2 controls, atomic free-claim race, pr
     // Phase 1 regression: clearing animationMetadata: null persists as static
     const staticRes = await updateStoreCosmetic(
       db,
-      {userId: admin.userId, handle: admin.handle},
+      {userId: admin.userId, handle: admin.handle, role: 'admin'},
       capeId,
       {animationMetadata: null},
     );
@@ -616,7 +616,7 @@ test('End-to-end: save reliability, Phase 2 controls, atomic free-claim race, pr
     if (!buy2.ok) assert.equal(buy2.status, 409);
 
     // Phase 5: Duplicate creates safe draft copy without cloning tebexPackageId
-    const dupRes = await duplicateStoreCosmetic(db, {userId: admin.userId, handle: admin.handle}, capeId);
+    const dupRes = await duplicateStoreCosmetic(db, {userId: admin.userId, handle: admin.handle, role: 'admin'}, capeId);
     assert.equal(dupRes.ok, true);
     if (!dupRes.ok) return;
     const duplicatedRow = await db.queryOne<{is_published: number; tebex_package_id: string | null}>(
@@ -629,7 +629,7 @@ test('End-to-end: save reliability, Phase 2 controls, atomic free-claim race, pr
     // Phase 5: Bulk publish/archive works
     const bulkRes = await bulkUpdateStoreCosmetics(
       db,
-      {userId: admin.userId, handle: admin.handle},
+      {userId: admin.userId, handle: admin.handle, role: 'admin'},
       {ids: [dupRes.cosmeticId], action: 'archive'},
     );
     assert.equal(bulkRes.ok, true);
@@ -638,7 +638,7 @@ test('End-to-end: save reliability, Phase 2 controls, atomic free-claim race, pr
     // Phase 3: Create free claim campaign with maxTotalClaims = 1 and autoCloseAtLimit = true
     const freeCapeRes = await createStoreCosmetic(
       db,
-      {userId: admin.userId, handle: admin.handle},
+      {userId: admin.userId, handle: admin.handle, role: 'admin'},
       {
         name: 'Launch Celebration Cape',
         category: 'cloaks',
@@ -659,7 +659,7 @@ test('End-to-end: save reliability, Phase 2 controls, atomic free-claim race, pr
 
     const campRes = await createClaimCampaign(
       db,
-      {userId: admin.userId, handle: admin.handle},
+      {userId: admin.userId, handle: admin.handle, role: 'admin'},
       {
         cosmeticId: freeCapeId,
         name: 'One-Slot Giveaway',
@@ -711,7 +711,7 @@ test('End-to-end: save reliability, Phase 2 controls, atomic free-claim race, pr
     // Pause / resume logs emergency pause
     const pauseRes = await setCampaignPauseState(
       db,
-      {userId: admin.userId, handle: admin.handle},
+      {userId: admin.userId, handle: admin.handle, role: 'admin'},
       campId,
       {paused: true, emergency: true, reason: 'Manual audit'},
     );

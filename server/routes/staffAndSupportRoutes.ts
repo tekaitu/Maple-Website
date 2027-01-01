@@ -13,6 +13,11 @@ import {
   hasSupportPermission,
   resolveSupportStaffContext,
 } from '../services/supportRbac.ts';
+import {
+  createRequirePanelPermission,
+  getPermissionErrorMessage,
+  hasPanelPermission,
+} from '../services/panelRbac.ts';
 import {canStaffAccessTicket} from '../services/supportRepo.ts';
 import {
   archiveBadgeCatalogItem,
@@ -464,21 +469,53 @@ export function registerStaffAndSupportRoutes(
             ? (body.maplePlusAction as (typeof allowedMaplePlusActions)[number])
             : undefined;
 
+        const actorRole = req.mapleSession!.account.role;
+        const betaAccess = typeof body.betaAccess === 'boolean' ? body.betaAccess : undefined;
+
+        if (role !== undefined && !hasPanelPermission(actorRole, 'players.role.manage')) {
+          res.status(403).json({error: getPermissionErrorMessage('players.role.manage')});
+          return;
+        }
+        if (body.shardsDelta !== undefined) {
+          if (!hasPanelPermission(actorRole, 'players.economy.adjust')) {
+            res.status(403).json({error: getPermissionErrorMessage('players.economy.adjust')});
+            return;
+          }
+          if (
+            typeof body.shardsDelta !== 'number' ||
+            !Number.isFinite(body.shardsDelta) ||
+            !Number.isInteger(body.shardsDelta)
+          ) {
+            res.status(400).json({error: 'Maple Shards adjustment must be a finite integer.'});
+            return;
+          }
+        }
+        const shardsDelta = typeof body.shardsDelta === 'number' ? body.shardsDelta : undefined;
+        if (
+          (betaAccess !== undefined || maplePlusAction !== undefined) &&
+          !hasPanelPermission(actorRole, 'players.entitlements.manage')
+        ) {
+          res
+            .status(403)
+            .json({error: getPermissionErrorMessage('players.entitlements.manage')});
+          return;
+        }
+
         const result = await updatePlayerByStaff(db, {
           actorUserId: req.mapleSession!.userId,
-          actorRole: req.mapleSession!.account.role,
+          actorRole,
           targetUserId: paramStr(req.params.userId),
           targetMinecraftUuid:
             typeof body.targetMinecraftUuid === 'string' ? body.targetMinecraftUuid : undefined,
           role,
           accountStatus,
-          betaAccess: typeof body.betaAccess === 'boolean' ? body.betaAccess : undefined,
+          betaAccess,
           maplePlusAction,
           staffNote:
             body.staffNote === null || typeof body.staffNote === 'string'
               ? body.staffNote
               : undefined,
-          shardsDelta: typeof body.shardsDelta === 'number' ? body.shardsDelta : undefined,
+          shardsDelta,
           shardsReason: typeof body.shardsReason === 'string' ? body.shardsReason : undefined,
         });
 
@@ -511,7 +548,7 @@ export function registerStaffAndSupportRoutes(
     '/api/v1/staff/players/:userId/clear-shards',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    createRequirePanelPermission('players.economy.clear'),
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as {reason?: unknown};
@@ -714,7 +751,7 @@ export function registerStaffAndSupportRoutes(
   app.get(
     '/api/v1/staff/payments',
     requireSession,
-    requireStaff,
+    createRequirePanelPermission('payments.read'),
     async (req: AuthedRequest, res: Response) => {
       try {
         const payments = await listPaymentsForStaff(db, {
@@ -732,7 +769,7 @@ export function registerStaffAndSupportRoutes(
   app.get(
     '/api/v1/staff/payments/:paymentId',
     requireSession,
-    requireStaff,
+    createRequirePanelPermission('payments.read'),
     async (req: AuthedRequest, res: Response) => {
       try {
         const payment = await getPaymentDetailForStaff(db, paramStr(req.params.paymentId));
@@ -752,7 +789,7 @@ export function registerStaffAndSupportRoutes(
     '/api/v1/staff/payments',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    createRequirePanelPermission('payments.manage'),
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as {
@@ -814,7 +851,7 @@ export function registerStaffAndSupportRoutes(
     '/api/v1/staff/payments/:paymentId',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    createRequirePanelPermission('payments.manage'),
     async (req: AuthedRequest, res: Response) => {
       try {
         const body = (req.body ?? {}) as {status?: unknown; notes?: unknown};
@@ -851,7 +888,7 @@ export function registerStaffAndSupportRoutes(
   app.get(
     '/api/v1/staff/tebex/webhooks',
     requireSession,
-    requireStaff,
+    createRequirePanelPermission('payments.read'),
     async (req: AuthedRequest, res: Response) => {
       try {
         const events = await listTebexWebhookEventsForStaff(db, {
@@ -868,7 +905,7 @@ export function registerStaffAndSupportRoutes(
   app.get(
     '/api/v1/staff/financial-audit',
     requireSession,
-    requireStaff,
+    createRequirePanelPermission('payments.read'),
     async (req: AuthedRequest, res: Response) => {
       try {
         const logs = await listFinancialAuditLogsForStaff(db, {

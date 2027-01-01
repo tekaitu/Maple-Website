@@ -32,6 +32,13 @@ import {
 } from './accountRepo.ts';
 import {getCosmeticBundleById, grantEntitlement} from './entitlementsRepo.ts';
 import {
+  canNonPricingAdminPublishCosmetic,
+  findRestrictedCosmeticPricingField,
+  getPermissionErrorMessage,
+  hasPanelPermission,
+  type PanelActor,
+} from './panelRbac.ts';
+import {
   buildCosmeticAssetMetadata,
   buildCosmeticAssetMetadataFromStoredRow,
   cleanupUploadedR2Keys,
@@ -1140,14 +1147,14 @@ async function persistR2MetadataColumns(
 
 export async function createStoreCosmetic(
   db: MapleDatabase,
-  actor: {userId: string; handle: string},
+  actor: PanelActor,
   input: {
     name: string;
     category: unknown;
     description: string;
-    priceShards: number;
+    priceShards?: number;
     originalPriceShards?: number | null;
-    priceUsdCents: number | null;
+    priceUsdCents?: number | null;
     originalPriceUsdCents?: number | null;
     bbmodel?: unknown;
     bbmodelFilename?: string;
@@ -1166,6 +1173,19 @@ export async function createStoreCosmetic(
     r2Client?: R2StorageClient | null;
   },
 ): Promise<{ok: true; cosmetic: StoreCosmeticDto; assetWarnings?: string[]} | {ok: false; status: number; error: string; fieldErrors?: CosmeticFieldErrorMap}> {
+  if (!hasPanelPermission(actor.role, 'cosmetics.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('cosmetics.manage')};
+  }
+  const canManagePricing = hasPanelPermission(actor.role, 'cosmetics.pricing.manage');
+  if (!canManagePricing) {
+    const restrictedField = findRestrictedCosmeticPricingField(
+      input as unknown as Record<string, unknown>,
+      {requireDraftOnCreate: true},
+    );
+    if (restrictedField) {
+      return {ok: false, status: 403, error: getPermissionErrorMessage('cosmetics.pricing.manage')};
+    }
+  }
   const name = input.name.trim();
   if (name.length < 2 || name.length > 80) {
     return {ok: false, status: 400, error: 'Cosmetic name must be between 2 and 80 characters.'};
@@ -1178,10 +1198,11 @@ export async function createStoreCosmetic(
       error: 'Cosmetic description must be between 4 and 600 characters.',
     };
   }
-  if (!Number.isFinite(input.priceShards) || input.priceShards < 0 || input.priceShards > 10_000_000) {
+  const rawPriceShards = input.priceShards ?? 0;
+  if (!Number.isFinite(rawPriceShards) || rawPriceShards < 0 || rawPriceShards > 10_000_000) {
     return {ok: false, status: 400, error: "Price in Maple Shards must be a valid non-negative integer."};
   }
-  const priceShards = Math.round(input.priceShards);
+  const priceShards = Math.round(rawPriceShards);
   let priceUsdCents: number | null = null;
   if (input.priceUsdCents !== null && input.priceUsdCents !== undefined) {
     if (!Number.isFinite(input.priceUsdCents) || input.priceUsdCents < 0 || input.priceUsdCents > 10_000_000) {
@@ -1333,23 +1354,48 @@ export async function createStoreCosmetic(
     uploadedAssets.warnings.push(...capeWarnings);
   }
 
-  const defaultFree = priceShards <= 0 && (priceUsdCents === null || priceUsdCents <= 0) && !tebexPackageId;
-  const mgmtCheck = normalizeManagementPatch(input.management, {
-    isFree: defaultFree,
-    priceCurrency: defaultFree ? 'FREE' : priceUsdCents && priceShards <= 0 ? 'USD' : 'LEAF',
-    purchaseEnabled: !defaultFree,
-    giftable: true,
-    availabilityMode: 'unlimited',
-    publicClaimEnabled: defaultFree,
-    claimVisibility: 'public',
-    claimRequireVerifiedMc: true,
-    claimRequireMaplePlus: false,
-    autoGrantOnEligible: false,
-    storeListed: true,
-    equippable: true,
-    ownershipDurationType: 'permanent',
-    retainAfterCampaignEnd: true,
-  });
+  // Non-pricing-admin drafts must NEVER default to free, publicly claimable, or store-listed.
+  const defaultFree =
+    canManagePricing &&
+    priceShards <= 0 &&
+    (priceUsdCents === null || priceUsdCents <= 0) &&
+    !tebexPackageId;
+  const mgmtCheck = normalizeManagementPatch(
+    input.management,
+    canManagePricing
+      ? {
+          isFree: defaultFree,
+          priceCurrency: defaultFree ? 'FREE' : priceUsdCents && priceShards <= 0 ? 'USD' : 'LEAF',
+          purchaseEnabled: !defaultFree,
+          giftable: true,
+          availabilityMode: 'unlimited',
+          publicClaimEnabled: defaultFree,
+          claimVisibility: 'public',
+          claimRequireVerifiedMc: true,
+          claimRequireMaplePlus: false,
+          autoGrantOnEligible: false,
+          storeListed: true,
+          equippable: true,
+          ownershipDurationType: 'permanent',
+          retainAfterCampaignEnd: true,
+        }
+      : {
+          isFree: false,
+          priceCurrency: 'LEAF',
+          purchaseEnabled: false,
+          giftable: false,
+          availabilityMode: 'unlimited',
+          publicClaimEnabled: false,
+          claimVisibility: 'targeted',
+          claimRequireVerifiedMc: true,
+          claimRequireMaplePlus: false,
+          autoGrantOnEligible: false,
+          storeListed: false,
+          equippable: true,
+          ownershipDurationType: 'permanent',
+          retainAfterCampaignEnd: true,
+        },
+  );
   if (!mgmtCheck.ok) {
     return {ok: false, status: 400, error: mgmtCheck.error, fieldErrors: mgmtCheck.fieldErrors};
   }
@@ -1462,7 +1508,7 @@ export async function createStoreCosmetic(
 
 export async function updateStoreCosmetic(
   db: MapleDatabase,
-  actor: {userId: string; handle: string},
+  actor: PanelActor,
   idOrSlug: string,
   patch: {
     name?: string;
@@ -1490,6 +1536,18 @@ export async function updateStoreCosmetic(
     r2Client?: R2StorageClient | null;
   },
 ): Promise<{ok: true; cosmetic: StoreCosmeticDto; assetWarnings?: string[]} | {ok: false; status: number; error: string; fieldErrors?: CosmeticFieldErrorMap}> {
+  if (!hasPanelPermission(actor.role, 'cosmetics.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('cosmetics.manage')};
+  }
+  const canManagePricing = hasPanelPermission(actor.role, 'cosmetics.pricing.manage');
+  if (!canManagePricing) {
+    const restrictedField = findRestrictedCosmeticPricingField(
+      patch as unknown as Record<string, unknown>,
+    );
+    if (restrictedField) {
+      return {ok: false, status: 403, error: getPermissionErrorMessage('cosmetics.pricing.manage')};
+    }
+  }
   const existingRow = await db.queryOne<StoreCosmeticRow>(
     `SELECT * FROM store_cosmetic_catalog WHERE id = $1 OR slug = $1 LIMIT 1`,
     [idOrSlug.trim()],
@@ -1745,6 +1803,24 @@ export async function updateStoreCosmetic(
   const effectiveNextPriceShards = normalizedMgmt.isFree ? 0 : nextPriceShards;
   const effectiveNextPriceUsdCents = normalizedMgmt.isFree ? null : nextPriceUsdCents;
 
+  // Validate the final persisted state before allowing non-pricing-admins to publish.
+  if (!canManagePricing && nextPublished && !existing.isPublished) {
+    const publishCheck = canNonPricingAdminPublishCosmetic({
+      priceShards: effectiveNextPriceShards,
+      priceUsdCents: effectiveNextPriceUsdCents,
+      tebexPackageId: nextTebexId,
+      isFree: Boolean(normalizedMgmt.isFree),
+      publicClaimEnabled: Boolean(normalizedMgmt.publicClaimEnabled),
+      autoGrantOnEligible: Boolean(normalizedMgmt.autoGrantOnEligible),
+      storeListed: Boolean(normalizedMgmt.storeListed),
+      purchaseEnabled: Boolean(normalizedMgmt.purchaseEnabled),
+      manuallyDisabled: Boolean(normalizedMgmt.manuallyDisabled),
+    });
+    if (!publishCheck.ok) {
+      return {ok: false, status: 403, error: publishCheck.error};
+    }
+  }
+
   try {
     await db.transaction(async (tx) => {
       await tx.execute(
@@ -1887,7 +1963,7 @@ export async function updateStoreCosmetic(
 
 export async function archiveStoreCosmetic(
   db: MapleDatabase,
-  actor: {userId: string; handle: string},
+  actor: PanelActor,
   idOrSlug: string,
   archived: boolean,
   assetBaseUrl = '',
@@ -1903,7 +1979,7 @@ export async function archiveStoreCosmetic(
 
 export async function updateStoreCosmeticTexture(
   db: MapleDatabase,
-  actor: {userId: string; handle: string},
+  actor: PanelActor,
   idOrSlug: string,
   input: {
     textureIndex?: number;
@@ -1915,6 +1991,9 @@ export async function updateStoreCosmeticTexture(
     r2Client?: R2StorageClient | null;
   },
 ): Promise<{ok: true; cosmetic: StoreCosmeticDto; assetWarnings?: string[]} | {ok: false; status: number; error: string}> {
+  if (!hasPanelPermission(actor.role, 'cosmetics.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('cosmetics.manage')};
+  }
   const existing = await getStoreCosmeticById(db, idOrSlug, {
     includeUnpublished: true,
     includeArchived: true,
@@ -1986,7 +2065,7 @@ export async function updateStoreCosmeticTexture(
 
 export async function updateStoreCosmeticPreviewImage(
   db: MapleDatabase,
-  actor: {userId: string; handle: string},
+  actor: PanelActor,
   idOrSlug: string,
   input: {
     dataUri: string | null;
@@ -2005,10 +2084,13 @@ export async function updateStoreCosmeticPreviewImage(
 
 export async function deleteStoreCosmetic(
   db: MapleDatabase,
-  actor: {userId: string; handle: string},
+  actor: PanelActor,
   idOrSlug: string,
   r2Client?: R2StorageClient | null,
 ): Promise<{ok: true} | {ok: false; status: number; error: string}> {
+  if (!hasPanelPermission(actor.role, 'cosmetics.delete')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('cosmetics.delete')};
+  }
   const existing = await getStoreCosmeticById(db, idOrSlug, {
     includeUnpublished: true,
     includeArchived: true,

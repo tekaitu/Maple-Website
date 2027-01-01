@@ -425,15 +425,22 @@ test('C. A moderator cannot act on admins, or give themselves Shards, Maple+ or 
   }
 });
 
-test('D. Manual payments: capped, and not for the own account unless admin', async () => {
+test('D. Manual payments: restricted to admins and capped', async () => {
   const db = await openSqlite();
   try {
+    const admin = await addPlayer(db, {role: 'admin'});
+    const staff = await addPlayer(db, {role: 'staff'});
     const moderator = await addPlayer(db, {role: 'moderator'});
     const player = await addPlayer(db);
-    const create = (playerIdentifier: string, shardsAmount: number, actorRole = 'moderator') =>
+    const create = (
+      actor: TestPlayer,
+      actorRole: 'moderator' | 'staff' | 'admin',
+      playerIdentifier: string,
+      shardsAmount: number,
+    ) =>
       createPaymentRecordByStaff(db, {
-        actorUserId: moderator.userId,
-        actorRole: actorRole as 'moderator',
+        actorUserId: actor.userId,
+        actorRole,
         playerIdentifier,
         bundleId: 'custom',
         bundleName: 'Custom',
@@ -443,11 +450,15 @@ test('D. Manual payments: capped, and not for the own account unless admin', asy
         provider: 'manual_grant',
         status: 'completed',
       });
-    assert.equal((await create(moderator.handle, 5000)).ok, false);
-    assert.equal((await create(moderator.uuid, 5000)).ok, false);
-    assert.equal((await create(player.handle, 900_000_000)).ok, false);
+    assert.equal((await create(moderator, 'moderator', moderator.handle, 5000)).ok, false);
+    assert.equal((await create(moderator, 'moderator', moderator.uuid, 5000)).ok, false);
+    assert.equal((await create(moderator, 'moderator', player.handle, 1200)).ok, false);
+    assert.equal((await create(staff, 'staff', player.handle, 1200)).ok, false);
     assert.equal(await balanceOf(db, moderator.uuid), 0);
-    assert.equal((await create(player.handle, 1200)).ok, true);
+    assert.equal(await balanceOf(db, player.uuid), 0);
+
+    assert.equal((await create(admin, 'admin', player.handle, 900_000_000)).ok, false);
+    assert.equal((await create(admin, 'admin', player.handle, 1200)).ok, true);
     assert.equal(await balanceOf(db, player.uuid), 1200);
   } finally {
     await db.close();

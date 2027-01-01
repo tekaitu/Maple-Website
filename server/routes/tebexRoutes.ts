@@ -8,6 +8,7 @@ import {
 } from '../services/discordOAuth.ts';
 import {listCosmeticBundles} from '../services/entitlementsRepo.ts';
 import {isStaffRole} from '../services/accountRepo.ts';
+import {createRequirePanelPermission} from '../services/panelRbac.ts';
 import {isEcosystemFeatureEnabled} from '../services/featureFlagsRepo.ts';
 import {ECOSYSTEM_FEATURE_KEYS} from '../../shared/ecosystemFeatures.ts';
 import {
@@ -74,6 +75,8 @@ export function registerTebexRoutes(
     }
     next();
   };
+
+  const requirePackageManager = createRequirePanelPermission('store.packages.manage');
 
   app.get('/api/v1/store/catalog', async (_req: Request, res: Response) => {
     try {
@@ -180,12 +183,12 @@ export function registerTebexRoutes(
     '/api/v1/staff/shards-packages',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requirePackageManager,
     async (req: AuthedRequest, res: Response) => {
       try {
         const actor = req.mapleSession!.account;
         const body = (req.body ?? {}) as Record<string, unknown>;
-        const result = await upsertShardPackage(db, actor.id, {
+        const result = await upsertShardPackage(db, {userId: actor.id, role: actor.role}, {
           id: typeof body.id === 'string' ? body.id : undefined,
           name: typeof body.name === 'string' ? body.name : '',
           description: typeof body.description === 'string' ? body.description : '',
@@ -215,7 +218,7 @@ export function registerTebexRoutes(
     '/api/v1/staff/shards-packages/:id',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requirePackageManager,
     async (req: AuthedRequest, res: Response) => {
       try {
         const actor = req.mapleSession!.account;
@@ -223,7 +226,7 @@ export function registerTebexRoutes(
         const body = (req.body ?? {}) as Record<string, unknown>;
         const result = await upsertShardPackage(
           db,
-          actor.id,
+          {userId: actor.id, role: actor.role},
           {
             name: typeof body.name === 'string' ? body.name : '',
             description: typeof body.description === 'string' ? body.description : '',
@@ -255,13 +258,16 @@ export function registerTebexRoutes(
     '/api/v1/staff/shards-packages/:id/publish',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requirePackageManager,
     async (req: AuthedRequest, res: Response) => {
       try {
         const actor = req.mapleSession!.account;
         const id = Array.isArray(req.params.id) ? req.params.id[0] ?? '' : req.params.id ?? '';
         const body = (req.body ?? {}) as {isPublished?: unknown};
-        const result = await setShardPackagePublished(db, id, Boolean(body.isPublished), actor.id);
+        const result = await setShardPackagePublished(db, id, Boolean(body.isPublished), {
+          userId: actor.id,
+          role: actor.role,
+        });
         if (!result.ok) {
           res.status(result.status).json({error: result.error});
           return;
@@ -279,11 +285,12 @@ export function registerTebexRoutes(
     '/api/v1/staff/shards-packages/:id',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requirePackageManager,
     async (req: AuthedRequest, res: Response) => {
       try {
+        const actor = req.mapleSession!.account;
         const id = Array.isArray(req.params.id) ? req.params.id[0] ?? '' : req.params.id ?? '';
-        const result = await deleteShardPackage(db, id);
+        const result = await deleteShardPackage(db, {userId: actor.id, role: actor.role}, id);
         if (!result.ok) {
           res.status(result.status).json({error: result.error});
           return;

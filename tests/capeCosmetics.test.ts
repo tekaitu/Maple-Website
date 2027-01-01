@@ -496,7 +496,7 @@ test('End-to-end cape upload (PNG & automatic GIF conversion) -> R2 -> DB -> Sto
   const mockR2 = buildMockR2();
 
   try {
-    const actor = {userId: 'usr_staff_1', handle: 'staffadmin'};
+    const actor = {userId: 'usr_staff_1', handle: 'staffadmin', role: 'admin' as const};
     const staticPngBuf = buildTestPngBuffer(64, 32, {colorType: 6});
     const staticPngSha = crypto.createHash('sha256').update(staticPngBuf).digest('hex');
 

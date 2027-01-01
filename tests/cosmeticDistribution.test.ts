@@ -307,7 +307,7 @@ test('E2E DB: direct free claim, duplicate protection, capacity limit, bulk gran
     // 1. Create a non-store-listed, free, public-claim cosmetic with cap = 1
     const created = await createStoreCosmetic(
       db,
-      {userId: admin.id, handle: admin.handle},
+      {userId: admin.id, handle: admin.handle, role: 'admin'},
       {
         name: 'Community Thank You Cape',
         category: 'cloaks',
@@ -347,7 +347,7 @@ test('E2E DB: direct free claim, duplicate protection, capacity limit, bulk gran
     // 5. One-click "Make Free for Everyone" clears cap and opens to all
     const opened = await makeCosmeticFreeForEveryone(
       db,
-      {userId: admin.id, handle: admin.handle},
+      {userId: admin.id, handle: admin.handle, role: 'admin'},
       freeCosmeticId,
     );
     assert.equal(opened.ok, true);
@@ -355,7 +355,7 @@ test('E2E DB: direct free claim, duplicate protection, capacity limit, bulk gran
     // Shards purchase on a published free cosmetic rejects with clear Claim Free guidance
     const pubFree = await createStoreCosmetic(
       db,
-      {userId: admin.id, handle: admin.handle},
+      {userId: admin.id, handle: admin.handle, role: 'admin'},
       {
         name: 'Published Free Cape',
         category: 'cloaks',
@@ -386,7 +386,7 @@ test('E2E DB: direct free claim, duplicate protection, capacity limit, bulk gran
     // 7. Create a second paid cosmetic and test bulk grant + paid-protected bulk revoke
     const paid = await createStoreCosmetic(
       db,
-      {userId: admin.id, handle: admin.handle},
+      {userId: admin.id, handle: admin.handle, role: 'admin'},
       {
         name: 'Ember Crown Cape',
         category: 'cloaks',
@@ -413,7 +413,7 @@ test('E2E DB: direct free claim, duplicate protection, capacity limit, bulk gran
     // Bulk grant to ALL players (skips p1 idempotently, grants admin & p2)
     const grantedAll = await bulkGrantCosmetic(
       db,
-      {userId: admin.id, handle: admin.handle},
+      {userId: admin.id, handle: admin.handle, role: 'admin'},
       {
         cosmeticId: paid.cosmetic.id,
         targetMode: 'all',
@@ -429,7 +429,7 @@ test('E2E DB: direct free claim, duplicate protection, capacity limit, bulk gran
     // Bulk revoke with default allowPaidRevoke=false protects Player 1's Tebex grant
     const revokedSafe = await bulkRevokeCosmetic(
       db,
-      {userId: admin.id, handle: admin.handle},
+      {userId: admin.id, handle: admin.handle, role: 'admin'},
       {
         cosmeticId: paid.cosmetic.id,
         targetMode: 'all',
@@ -454,7 +454,7 @@ test('E2E DB: direct free claim, duplicate protection, capacity limit, bulk gran
     // 8. Auto-grant sync automatically grants eligible players without manual click
     const autoCos = await createStoreCosmetic(
       db,
-      {userId: admin.id, handle: admin.handle},
+      {userId: admin.id, handle: admin.handle, role: 'admin'},
       {
         name: 'Auto Welcome Cape',
         category: 'cloaks',

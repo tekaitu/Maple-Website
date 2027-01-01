@@ -3,6 +3,7 @@ import {validateAnnouncementInput} from '../../shared/announcements.ts';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
 import {isStaffRole} from '../services/accountRepo.ts';
+import {createRequirePanelPermission} from '../services/panelRbac.ts';
 import {
   createAnnouncement,
   deleteAnnouncement,
@@ -38,6 +39,8 @@ export function registerAnnouncementsRoutes(
     next();
   };
 
+  const requireAnnouncementManager = createRequirePanelPermission('announcements.manage');
+
   // Public community notifications endpoint (only active, non-expired entries)
   app.get('/api/v1/announcements', async (_req: Request, res: Response) => {
     try {
@@ -71,7 +74,7 @@ export function registerAnnouncementsRoutes(
     '/api/v1/staff/announcements',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireAnnouncementManager,
     async (req: AuthedRequest, res: Response) => {
       const validation = validateAnnouncementInput(req.body);
       if (!validation.ok || !validation.data) {
@@ -97,7 +100,7 @@ export function registerAnnouncementsRoutes(
     '/api/v1/staff/announcements/:id',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireAnnouncementManager,
     async (req: AuthedRequest, res: Response) => {
       const id = paramStr(req.params.id).trim();
       if (!id) {
@@ -142,7 +145,7 @@ export function registerAnnouncementsRoutes(
     '/api/v1/staff/announcements/:id',
     csrfMiddleware,
     requireSession,
-    requireStaff,
+    requireAnnouncementManager,
     async (req: AuthedRequest, res: Response) => {
       const id = paramStr(req.params.id).trim();
       if (!id) {

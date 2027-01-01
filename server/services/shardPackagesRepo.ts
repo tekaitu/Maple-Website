@@ -1,6 +1,13 @@
 import crypto from 'node:crypto';
 import {detectAllowedImageMimeFromBytes} from '../../shared/homepageConfig.ts';
 import type {SqlExecutor} from '../db/client.ts';
+import type {MapleUserRole} from './accountRepo.ts';
+import {getPermissionErrorMessage, hasPanelPermission} from './panelRbac.ts';
+
+export interface ShardPackageActor {
+  userId: string | null;
+  role: MapleUserRole;
+}
 
 export interface ShardPackageDto {
   id: string;
@@ -324,10 +331,14 @@ export async function getShardPackageById(
 
 export async function upsertShardPackage(
   exec: SqlExecutor,
-  actorUserId: string | null,
+  actor: ShardPackageActor,
   input: ShardPackageUpsertInput,
   explicitId?: string,
 ): Promise<{ok: true; pkg: ShardPackageDto} | {ok: false; status: number; error: string}> {
+  if (!hasPanelPermission(actor.role, 'store.packages.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('store.packages.manage')};
+  }
+  const actorUserId = actor.userId;
   await ensureDefaultShardPackagesSeeded(exec);
   const name = typeof input.name === 'string' ? input.name.trim() : '';
   if (!name || name.length > 80) {
@@ -478,8 +489,11 @@ export async function setShardPackagePublished(
   exec: SqlExecutor,
   id: string,
   isPublished: boolean,
-  actorUserId: string | null,
+  actor: ShardPackageActor,
 ): Promise<{ok: true; pkg: ShardPackageDto} | {ok: false; status: number; error: string}> {
+  if (!hasPanelPermission(actor.role, 'store.packages.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('store.packages.manage')};
+  }
   await ensureDefaultShardPackagesSeeded(exec);
   const cleanId = id.trim().toLowerCase();
   const existing = await getShardPackageById(exec, cleanId);
@@ -492,7 +506,7 @@ export async function setShardPackagePublished(
          updated_by_user_id = $2,
          updated_at = $3
      WHERE id = $4`,
-    [isPublished ? 1 : 0, actorUserId, new Date().toISOString(), cleanId],
+    [isPublished ? 1 : 0, actor.userId, new Date().toISOString(), cleanId],
   );
   const saved = await getShardPackageById(exec, cleanId);
   return {ok: true, pkg: saved!};
@@ -500,8 +514,12 @@ export async function setShardPackagePublished(
 
 export async function deleteShardPackage(
   exec: SqlExecutor,
+  actor: ShardPackageActor,
   id: string,
 ): Promise<{ok: true} | {ok: false; status: number; error: string}> {
+  if (!hasPanelPermission(actor.role, 'store.packages.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('store.packages.manage')};
+  }
   await ensureDefaultShardPackagesSeeded(exec);
   const cleanId = id.trim().toLowerCase();
   const res = await exec.execute(`DELETE FROM maple_shard_packages WHERE id = $1`, [cleanId]);

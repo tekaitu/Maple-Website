@@ -20,6 +20,7 @@ import {
   revokeAdminGrantsForMinecraftUuid,
 } from './entitlementsRepo.ts';
 import {normalizeMinecraftUuid} from './minecraftOAuth.ts';
+import {getPermissionErrorMessage, hasPanelPermission} from './panelRbac.ts';
 import {
   buildStaffTicketScopeWhere,
   canStaffAccessTicket,
@@ -736,22 +737,57 @@ async function writeAccountAuditLog(
 const HIGHER_ROLE_ERROR = 'You can only do this for accounts below your own staff role.';
 const OWN_BENEFIT_ERROR = 'Ask an admin to change Shards, Maple+ or beta access on your own account.';
 
-/** Non-admin staff may not give value to themselves, or to accounts at or above their own role. */
-async function checkMayChangeMinecraftValue(
+/** Non-admin staff may not give value to themselves, alternate accounts sharing email/Discord, or accounts at or above their own role. */
+export async function checkMayChangeMinecraftValue(
   exec: SqlExecutor,
   actor: {userId: string; role: MapleUserRole},
   minecraftUuid: string | null,
 ): Promise<{ok: true} | {ok: false; status: number; error: string}> {
   if (actor.role === 'admin' || !minecraftUuid) return {ok: true};
-  const owner = await exec.queryOne<{id: string; role: string}>(
-    `SELECT u.id, u.role
+  const owner = await exec.queryOne<{
+    id: string;
+    role: string;
+    primary_email_lower: string | null;
+    discord_user_id: string | null;
+  }>(
+    `SELECT u.id, u.role, u.primary_email_lower, d.discord_user_id
      FROM linked_minecraft_identities m
      INNER JOIN maple_users u ON u.id = m.user_id
-     WHERE m.minecraft_uuid = $1`,
+     LEFT JOIN linked_discord_identities d ON d.user_id = u.id
+     WHERE m.minecraft_uuid = $1 AND m.ownership_verified = 1`,
     [minecraftUuid],
   );
-  if (!owner) return {ok: true};
+  if (!owner) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Target Minecraft UUID must be verified and linked to a lower-role account.',
+    };
+  }
   if (owner.id === actor.userId) return {ok: false, status: 403, error: OWN_BENEFIT_ERROR};
+
+  const actorIdentity = await exec.queryOne<{
+    primary_email_lower: string | null;
+    discord_user_id: string | null;
+  }>(
+    `SELECT u.primary_email_lower, d.discord_user_id
+     FROM maple_users u
+     LEFT JOIN linked_discord_identities d ON d.user_id = u.id
+     WHERE u.id = $1`,
+    [actor.userId],
+  );
+  if (
+    actorIdentity &&
+    ((actorIdentity.primary_email_lower &&
+      owner.primary_email_lower &&
+      actorIdentity.primary_email_lower === owner.primary_email_lower) ||
+      (actorIdentity.discord_user_id &&
+        owner.discord_user_id &&
+        actorIdentity.discord_user_id === owner.discord_user_id))
+  ) {
+    return {ok: false, status: 403, error: OWN_BENEFIT_ERROR};
+  }
+
   if (!canActOnRole(actor.role, normalizeRole(owner.role))) {
     return {ok: false, status: 403, error: HIGHER_ROLE_ERROR};
   }
@@ -796,11 +832,17 @@ export async function updatePlayerByStaff(
   }
 
   if (params.role !== undefined) {
-    if (params.actorRole !== 'admin') {
-      return {ok: false, status: 403, error: 'Only admins can change player staff roles.'};
+    if (!hasPanelPermission(params.actorRole, 'players.role.manage')) {
+      return {ok: false, status: 403, error: getPermissionErrorMessage('players.role.manage')};
     }
     if (params.targetUserId === params.actorUserId && params.role !== 'admin') {
       return {ok: false, status: 400, error: 'You cannot demote your own admin role.'};
+    }
+  }
+
+  if (params.accountStatus !== undefined || params.staffNote !== undefined) {
+    if (!hasPanelPermission(params.actorRole, 'players.moderate')) {
+      return {ok: false, status: 403, error: getPermissionErrorMessage('players.moderate')};
     }
   }
 
@@ -812,15 +854,33 @@ export async function updatePlayerByStaff(
     return {ok: false, status: 400, error: 'You cannot suspend or ban your own account.'};
   }
 
-  const delta = typeof params.shardsDelta === 'number' && Number.isFinite(params.shardsDelta)
-    ? Math.trunc(params.shardsDelta)
-    : 0;
+  if (params.shardsDelta !== undefined && !hasPanelPermission(params.actorRole, 'players.economy.adjust')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('players.economy.adjust')};
+  }
+  if (
+    params.shardsDelta !== undefined &&
+    (typeof params.shardsDelta !== 'number' ||
+      !Number.isFinite(params.shardsDelta) ||
+      !Number.isInteger(params.shardsDelta))
+  ) {
+    return {ok: false, status: 400, error: 'Maple Shards adjustment must be a finite integer.'};
+  }
+  const delta = params.shardsDelta ?? 0;
   if (Math.abs(delta) > 1_000_000) {
     return {ok: false, status: 400, error: "Maple Shards adjustment cannot exceed 1,000,000 per action."};
   }
 
-  const touchesMcEntitlements =
-    params.betaAccess !== undefined || params.maplePlusAction !== undefined || delta !== 0;
+  const touchesEntitlements =
+    params.betaAccess !== undefined || params.maplePlusAction !== undefined;
+  if (touchesEntitlements && !hasPanelPermission(params.actorRole, 'players.entitlements.manage')) {
+    return {
+      ok: false,
+      status: 403,
+      error: getPermissionErrorMessage('players.entitlements.manage'),
+    };
+  }
+
+  const touchesMcEntitlements = touchesEntitlements || delta !== 0;
 
   let targetMcUuid: string | null = null;
   if (params.targetMinecraftUuid?.trim()) {
@@ -829,6 +889,23 @@ export async function updatePlayerByStaff(
       return {ok: false, status: 400, error: 'Invalid target Minecraft UUID format.'};
     }
     targetMcUuid = candidate;
+    if (params.actorRole !== 'admin') {
+      const explicitOwner = await db.queryOne<{user_id: string; ownership_verified: number | boolean}>(
+        `SELECT user_id, ownership_verified FROM linked_minecraft_identities WHERE minecraft_uuid = $1`,
+        [candidate],
+      );
+      if (
+        !explicitOwner ||
+        !toBool(explicitOwner.ownership_verified) ||
+        explicitOwner.user_id !== target.id
+      ) {
+        return {
+          ok: false,
+          status: 403,
+          error: 'Target Minecraft UUID must be verified and owned by the specified player account.',
+        };
+      }
+    }
   } else {
     const linkedMc = await db.queryOne<{minecraft_uuid: string; ownership_verified: number | boolean}>(
       `SELECT minecraft_uuid, ownership_verified FROM linked_minecraft_identities WHERE user_id = $1`,
@@ -1173,8 +1250,8 @@ export async function clearPlayerShardsByStaff(
   | {ok: true; player: StaffPlayerDetail; auditLog: AdminAuditLogRecord}
   | {ok: false; status: number; error: string}
 > {
-  if (!isStaffRole(params.actorRole)) {
-    return {ok: false, status: 403, error: 'Staff permissions are required for this action.'};
+  if (!hasPanelPermission(params.actorRole, 'players.economy.clear')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('players.economy.clear')};
   }
 
   const lockClause = db.dialect === 'postgres' ? ' FOR UPDATE' : '';
@@ -1588,6 +1665,10 @@ export async function createPaymentRecordByStaff(
     notes?: string;
   },
 ): Promise<{ok: true; payment: StaffPaymentRecord} | {ok: false; status: number; error: string}> {
+  if (!hasPanelPermission(params.actorRole, 'payments.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('payments.manage')};
+  }
+
   const rawIdent = params.playerIdentifier.trim();
   const ident = rawIdent.replace(/^@+/, '').toLowerCase();
   if (!ident) {
@@ -1820,6 +1901,10 @@ export async function updatePaymentStatusByStaff(
     notes?: string;
   },
 ): Promise<{ok: true; payment: StaffPaymentRecord} | {ok: false; status: number; error: string}> {
+  if (!hasPanelPermission(params.actorRole, 'payments.manage')) {
+    return {ok: false, status: 403, error: getPermissionErrorMessage('payments.manage')};
+  }
+
   const existing = await db.queryOne<PaymentRecordRow>(
     `SELECT * FROM payment_records WHERE id = $1`,
     [params.paymentId],
