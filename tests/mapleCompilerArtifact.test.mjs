@@ -25,6 +25,18 @@ test('recognizes only little-endian Linux x64 ELF compiler artifacts', () => {
   assert.equal(isLinuxX64Elf(Buffer.from('not an executable')), false);
 });
 
+test('Vercel build command stays within its schema limit and delegates to the pinned build script', async () => {
+  const vercel = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
+  const buildScript = await readFile(new URL('../scripts/vercel-build.mjs', import.meta.url), 'utf8');
+  assert.ok(vercel.buildCommand.length <= 256, `Vercel buildCommand is ${vercel.buildCommand.length} characters`);
+  assert.equal(vercel.buildCommand, 'node scripts/vercel-build.mjs');
+  assert.match(buildScript, /MAPLE_UI_COSMETICS_REVISION = '13dd8648230c5e9785fc32b7d656c48062117c7c'/);
+  assert.match(buildScript, /MAPLE_MODEL_COMPILER_SHA256 = '8a275de91e95b8cc7f1e32e35bacfec832ded03d6a47b66f1586caed647b0053'/);
+  assert.match(buildScript, /scripts\/package-maple-model-compiler\.mjs/);
+  assert.match(buildScript, /node_modules\/vite\/bin\/vite\.js/);
+  assert.match(buildScript, /scripts\/build-vercel-api\.mjs/);
+});
+
 test('packages a checksum-pinned compiler and checks its embedded Maple-UI revision', async () => {
   const bytes = elfFixture();
   const sha = createHash('sha256').update(bytes).digest('hex');
