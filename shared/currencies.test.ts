@@ -2,23 +2,25 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ALL_STORE_CURRENCIES,
-  STORE_CURRENCY_LEFT_COLUMN,
-  STORE_CURRENCY_RIGHT_COLUMN,
+  OTHER_STORE_CURRENCIES,
+  POPULAR_STORE_CURRENCIES,
   convertUsdCentsToCurrency,
   formatCurrencyFromUsdCents,
   normalizeStoreCurrency,
 } from './currencies';
 
-test('includes all 17 shop currencies in expected two-column order', () => {
+test('groups all 17 shop currencies into POPULAR and alphabetical ALL CURRENCIES', () => {
   assert.equal(ALL_STORE_CURRENCIES.length, 17);
   assert.deepEqual(
-    STORE_CURRENCY_LEFT_COLUMN.map((c) => c.code),
-    ['NOK', 'NZD', 'TRY', 'AED', 'AUD', 'EUR', 'GBP', 'HKD', 'USD'],
+    POPULAR_STORE_CURRENCIES.map((c) => c.code),
+    ['USD', 'EUR', 'GBP', 'JPY'],
   );
   assert.deepEqual(
-    STORE_CURRENCY_RIGHT_COLUMN.map((c) => c.code),
-    ['BRL', 'CAD', 'CHF', 'CNY', 'DKK', 'JPY', 'PLN', 'SEK'],
+    OTHER_STORE_CURRENCIES.map((c) => c.code),
+    ['AED', 'AUD', 'BRL', 'CAD', 'CHF', 'CNY', 'DKK', 'HKD', 'NOK', 'NZD', 'PLN', 'SEK', 'TRY'],
   );
+  const allSortedCodes = ALL_STORE_CURRENCIES.map((c) => c.code);
+  assert.deepEqual(allSortedCodes, [...allSortedCodes].sort());
 });
 
 test('normalizeStoreCurrency handles casing, whitespace, and invalid values', () => {

@@ -11,8 +11,8 @@ import {
 } from 'react';
 import {createPortal} from 'react-dom';
 import {
-  STORE_CURRENCY_LEFT_COLUMN,
-  STORE_CURRENCY_RIGHT_COLUMN,
+  OTHER_STORE_CURRENCIES,
+  POPULAR_STORE_CURRENCIES,
   type StoreCurrencyInfo,
 } from '../../../shared/currencies';
 import {useStoreCurrency} from '../../context/StoreCurrencyContext';
@@ -149,12 +149,21 @@ export function CurrencySwitcherPopover({
             }
             className="maple-popover-in z-[90] rounded-2xl border border-white/80 bg-white/95 p-2 text-slate-900 ring-1 ring-slate-900/[0.08] backdrop-blur-2xl backdrop-saturate-150 shadow-[0_22px_54px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.95)] dark:border-white/[0.16] dark:bg-[#19191D]/95 dark:text-[#F5F3F1] dark:ring-white/[0.06] dark:shadow-[0_24px_60px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.14)]"
           >
-            <div className="grid grid-cols-2 gap-1">
-              <div className="flex flex-col gap-0.5">
-                {STORE_CURRENCY_LEFT_COLUMN.map(renderItem)}
+            <div role="group" aria-label="Popular currencies">
+              <p className="px-2.5 pb-1 pt-0.5 text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:text-[#9A948E]">
+                Popular
+              </p>
+              <div className="grid grid-cols-2 gap-0.5">
+                {POPULAR_STORE_CURRENCIES.map(renderItem)}
               </div>
-              <div className="flex flex-col gap-0.5">
-                {STORE_CURRENCY_RIGHT_COLUMN.map(renderItem)}
+            </div>
+            <div className="my-2 border-t border-slate-900/[0.08] dark:border-white/[0.1]" />
+            <div role="group" aria-label="All currencies">
+              <p className="px-2.5 pb-1 text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:text-[#9A948E]">
+                All Currencies
+              </p>
+              <div className="grid grid-cols-2 gap-0.5">
+                {OTHER_STORE_CURRENCIES.map(renderItem)}
               </div>
             </div>
           </div>,

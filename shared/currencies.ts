@@ -29,41 +29,47 @@ export interface StoreCurrencyInfo {
 export const STORE_CURRENCY_STORAGE_KEY = 'maple.store.currency';
 export const DEFAULT_STORE_CURRENCY: StoreCurrencyCode = 'USD';
 
-/**
- * Currencies arranged to match the 2-column switcher order:
- * Left:  NOK, NZD, TRY, AED, AUD, EUR, GBP, HKD, USD
- * Right: BRL, CAD, CHF, CNY, DKK, JPY, PLN, SEK
- */
-export const STORE_CURRENCY_LEFT_COLUMN: readonly StoreCurrencyInfo[] = [
-  {code: 'NOK', flagCode: 'NO', label: 'Norwegian Krone', ratePerUsd: 10.95, decimals: 2},
-  {code: 'NZD', flagCode: 'NZ', label: 'New Zealand Dollar', ratePerUsd: 1.72, decimals: 2},
-  {code: 'TRY', flagCode: 'TR', label: 'Turkish Lira', ratePerUsd: 35.15, decimals: 2},
-  {code: 'AED', flagCode: 'AE', label: 'UAE Dirham', ratePerUsd: 3.6725, decimals: 2},
-  {code: 'AUD', flagCode: 'AU', label: 'Australian Dollar', ratePerUsd: 1.59, decimals: 2},
-  {code: 'EUR', flagCode: 'EU', label: 'Euro', ratePerUsd: 0.95, decimals: 2},
-  {code: 'GBP', flagCode: 'GB', label: 'British Pound', ratePerUsd: 0.79, decimals: 2},
-  {code: 'HKD', flagCode: 'HK', label: 'Hong Kong Dollar', ratePerUsd: 7.78, decimals: 2},
-  {code: 'USD', flagCode: 'US', label: 'US Dollar', ratePerUsd: 1, decimals: 2},
+export const POPULAR_STORE_CURRENCY_CODES: readonly StoreCurrencyCode[] = [
+  'USD',
+  'EUR',
+  'GBP',
+  'JPY',
 ];
 
-export const STORE_CURRENCY_RIGHT_COLUMN: readonly StoreCurrencyInfo[] = [
+/**
+ * All supported store currencies sorted alphabetically by ISO code.
+ */
+export const ALL_STORE_CURRENCIES: readonly StoreCurrencyInfo[] = [
+  {code: 'AED', flagCode: 'AE', label: 'UAE Dirham', ratePerUsd: 3.6725, decimals: 2},
+  {code: 'AUD', flagCode: 'AU', label: 'Australian Dollar', ratePerUsd: 1.59, decimals: 2},
   {code: 'BRL', flagCode: 'BR', label: 'Brazilian Real', ratePerUsd: 6.08, decimals: 2},
   {code: 'CAD', flagCode: 'CA', label: 'Canadian Dollar', ratePerUsd: 1.43, decimals: 2},
   {code: 'CHF', flagCode: 'CH', label: 'Swiss Franc', ratePerUsd: 0.89, decimals: 2},
   {code: 'CNY', flagCode: 'CN', label: 'Chinese Yuan', ratePerUsd: 7.29, decimals: 2},
   {code: 'DKK', flagCode: 'DK', label: 'Danish Krone', ratePerUsd: 7.09, decimals: 2},
+  {code: 'EUR', flagCode: 'EU', label: 'Euro', ratePerUsd: 0.95, decimals: 2},
+  {code: 'GBP', flagCode: 'GB', label: 'British Pound', ratePerUsd: 0.79, decimals: 2},
+  {code: 'HKD', flagCode: 'HK', label: 'Hong Kong Dollar', ratePerUsd: 7.78, decimals: 2},
   {code: 'JPY', flagCode: 'JP', label: 'Japanese Yen', ratePerUsd: 156.5, decimals: 0},
+  {code: 'NOK', flagCode: 'NO', label: 'Norwegian Krone', ratePerUsd: 10.95, decimals: 2},
+  {code: 'NZD', flagCode: 'NZ', label: 'New Zealand Dollar', ratePerUsd: 1.72, decimals: 2},
   {code: 'PLN', flagCode: 'PL', label: 'Polish Zloty', ratePerUsd: 4.08, decimals: 2},
   {code: 'SEK', flagCode: 'SE', label: 'Swedish Krona', ratePerUsd: 11.02, decimals: 2},
-];
-
-export const ALL_STORE_CURRENCIES: readonly StoreCurrencyInfo[] = [
-  ...STORE_CURRENCY_LEFT_COLUMN,
-  ...STORE_CURRENCY_RIGHT_COLUMN,
+  {code: 'TRY', flagCode: 'TR', label: 'Turkish Lira', ratePerUsd: 35.15, decimals: 2},
+  {code: 'USD', flagCode: 'US', label: 'US Dollar', ratePerUsd: 1, decimals: 2},
 ];
 
 const CURRENCY_MAP = new Map<StoreCurrencyCode, StoreCurrencyInfo>(
   ALL_STORE_CURRENCIES.map((c) => [c.code, c]),
+);
+
+const POPULAR_CURRENCY_SET = new Set<StoreCurrencyCode>(POPULAR_STORE_CURRENCY_CODES);
+
+export const POPULAR_STORE_CURRENCIES: readonly StoreCurrencyInfo[] =
+  POPULAR_STORE_CURRENCY_CODES.map((code) => CURRENCY_MAP.get(code)!);
+
+export const OTHER_STORE_CURRENCIES: readonly StoreCurrencyInfo[] = ALL_STORE_CURRENCIES.filter(
+  (currency) => !POPULAR_CURRENCY_SET.has(currency.code),
 );
 
 export function isValidStoreCurrency(value: unknown): value is StoreCurrencyCode {
