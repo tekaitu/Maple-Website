@@ -79,7 +79,10 @@ import {
   resolveModerationActorContext,
   type ClaimedReportHandle,
 } from '../services/moderationRepo.ts';
-import {formatReportEvidenceSummary} from '../../shared/discordReports.ts';
+import {
+  buildReportPunishmentContextNote,
+  formatReportEvidenceSummary,
+} from '../../shared/discordReports.ts';
 import {
   clearPlayerShardsByStaff,
   createPaymentRecordByStaff,
@@ -1382,7 +1385,17 @@ export function registerStaffAndSupportRoutes(
           sourceType?: unknown;
         };
 
-        const platform = normalizePunishmentPlatform(body.platform);
+        const sourceReportId =
+          typeof body.sourceReportId === 'string' && body.sourceReportId.trim()
+            ? body.sourceReportId.trim()
+            : null;
+        const rawPlatformProvided =
+          body.platform !== undefined && body.platform !== null && String(body.platform).trim() !== '';
+        const platform = rawPlatformProvided
+          ? normalizePunishmentPlatform(body.platform)
+          : sourceReportId
+            ? 'discord'
+            : null;
         const reasonId = typeof body.reasonId === 'string' && body.reasonId.trim() ? body.reasonId.trim() : null;
         if (!reasonId) {
           res.status(400).json({
@@ -1396,11 +1409,12 @@ export function registerStaffAndSupportRoutes(
           });
           return;
         }
-
-        const sourceReportId =
-          typeof body.sourceReportId === 'string' && body.sourceReportId.trim()
-            ? body.sourceReportId.trim()
-            : null;
+        if (sourceReportId && platform !== 'discord') {
+          res.status(400).json({
+            error: 'Discord report punishments must use the discord platform.',
+          });
+          return;
+        }
         let reportClaim: ClaimedReportHandle | null = null;
         let modActorHandle = req.mapleSession!.account.handle;
 
@@ -1428,7 +1442,26 @@ export function registerStaffAndSupportRoutes(
           const reasons = Array.isArray(body.reasons)
             ? body.reasons.filter((r): r is string => typeof r === 'string')
             : [];
-          const reasonText = typeof body.reasonText === 'string' ? body.reasonText : '';
+          const rawReasonText = typeof body.reasonText === 'string' ? body.reasonText : '';
+          const reasonText =
+            rawReasonText.trim() ||
+            (reportClaim
+              ? buildReportPunishmentContextNote({
+                  id: reportClaim.evidenceRecord.report.id,
+                  source: reportClaim.evidenceRecord.report.source,
+                  targetDiscordId: reportClaim.evidenceRecord.report.targetDiscordId,
+                  targetUsername: reportClaim.evidenceRecord.report.targetUsername,
+                  linkedMinecraftUsername: reportClaim.evidenceRecord.report.linkedMinecraftUsername,
+                  linkedMinecraftUuid: reportClaim.evidenceRecord.report.linkedMinecraftUuid,
+                  channelName: reportClaim.evidenceRecord.report.channelName,
+                  channelId: reportClaim.evidenceRecord.report.channelId,
+                  messageId: reportClaim.evidenceRecord.report.messageId,
+                  messageTimestampIso: reportClaim.evidenceRecord.report.messageTimestampIso,
+                  messageContent: reportClaim.evidenceRecord.report.messageContent,
+                  evidenceText: reportClaim.evidenceRecord.report.evidenceText,
+                  reason: reportClaim.evidenceRecord.report.reason,
+                })
+              : '');
           const parsedEvidences = parseEvidenceList(body.evidences);
           const combinedEvidences: EvidenceInput[] = [...parsedEvidences];
 
@@ -1483,7 +1516,10 @@ export function registerStaffAndSupportRoutes(
             {
               targetIdentifier:
                 typeof body.targetIdentifier === 'string' ? body.targetIdentifier : undefined,
-              targetUserId: typeof body.targetUserId === 'string' ? body.targetUserId : null,
+              targetUserId:
+                typeof body.targetUserId === 'string' && body.targetUserId.trim()
+                  ? body.targetUserId
+                  : reportClaim?.evidenceRecord.report.linkedUserId ?? null,
               targetEmail: typeof body.targetEmail === 'string' ? body.targetEmail : null,
               targetDiscordId:
                 typeof body.targetDiscordId === 'string' && body.targetDiscordId.trim()
@@ -1494,9 +1530,13 @@ export function registerStaffAndSupportRoutes(
                   ? body.targetDiscordUsername
                   : reportClaim?.evidenceRecord.report.targetUsername ?? null,
               targetMinecraftUuid:
-                typeof body.targetMinecraftUuid === 'string' ? body.targetMinecraftUuid : null,
+                typeof body.targetMinecraftUuid === 'string' && body.targetMinecraftUuid.trim()
+                  ? body.targetMinecraftUuid
+                  : reportClaim?.evidenceRecord.report.linkedMinecraftUuid ?? null,
               targetMinecraftUsername:
-                typeof body.targetMinecraftUsername === 'string' ? body.targetMinecraftUsername : null,
+                typeof body.targetMinecraftUsername === 'string' && body.targetMinecraftUsername.trim()
+                  ? body.targetMinecraftUsername
+                  : reportClaim?.evidenceRecord.report.linkedMinecraftUsername ?? null,
               targetIp: typeof body.targetIp === 'string' ? body.targetIp : null,
               punishmentType: null,
               platform,

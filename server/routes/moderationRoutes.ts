@@ -1073,6 +1073,20 @@ function paramStr(raw: string | string[] | undefined): string {
           isBot: Boolean(b.isBot),
           content: String(b.content ?? ''),
           timestampMs: typeof b.timestampMs === 'number' ? b.timestampMs : undefined,
+          evidenceImageBase64:
+            typeof b.evidenceImageBase64 === 'string'
+              ? b.evidenceImageBase64
+              : typeof b.screenshotDataUrl === 'string'
+                ? b.screenshotDataUrl
+                : null,
+          evidenceImageMime: typeof b.evidenceImageMime === 'string' ? b.evidenceImageMime : null,
+          evidenceImageName: typeof b.evidenceImageName === 'string' ? b.evidenceImageName : null,
+          evidenceImageUrl:
+            typeof b.evidenceImageUrl === 'string'
+              ? b.evidenceImageUrl
+              : typeof b.screenshotUrl === 'string'
+                ? b.screenshotUrl
+                : null,
         },
         fetchImpl,
       });

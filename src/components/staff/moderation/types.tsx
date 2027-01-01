@@ -178,6 +178,7 @@ export interface WorkflowsPayload {
 
 export type ModerationTabId =
   | 'overview'
+  | 'reports'
   | 'filters'
   | 'escalations'
   | 'protections'

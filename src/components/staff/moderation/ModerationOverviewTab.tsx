@@ -22,6 +22,7 @@ interface Props {
   overview: ModerationOverviewResponse;
   onRefresh: () => Promise<void>;
   onOpenCases: (caseId?: string) => void;
+  onOpenReports?: () => void;
   onFeedback: (fb: {ok: boolean; text: string} | null) => void;
 }
 
@@ -32,7 +33,13 @@ const GROUP_LABELS: Record<'protection' | 'automation' | 'community' | 'logging'
   logging: 'Logging & Notifications',
 };
 
-export function ModerationOverviewTab({overview, onRefresh, onOpenCases, onFeedback}: Props) {
+export function ModerationOverviewTab({
+  overview,
+  onRefresh,
+  onOpenCases,
+  onOpenReports,
+  onFeedback,
+}: Props) {
   const {config, actor, botStatus, queueCounts, analytics7d} = overview;
   const canManage = hasModPerm(actor, 'mod.manage_modules');
   const canRaid = hasModPerm(actor, 'mod.toggle_raid_mode');
@@ -205,25 +212,41 @@ export function ModerationOverviewTab({overview, onRefresh, onOpenCases, onFeedb
       {/* KPI Summary Strip */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {[
-          {label: '7d Incidents', value: analytics7d.totals.totalCases},
-          {label: 'Open Cases', value: queueCounts.openCases},
-          {label: 'Escalated', value: queueCounts.escalatedCases},
-          {label: 'Open Reports', value: queueCounts.openReports},
-          {label: 'Pending Appeals', value: queueCounts.pendingAppeals},
-          {label: 'Role Failures', value: queueCounts.autoRoleFailures},
-        ].map((stat) => (
-          <div
-            key={stat.label}
-            className="rounded-xl border border-slate-900/10 bg-white/95 p-3.5 dark:border-white/12 dark:bg-[#19191D]/90"
-          >
-            <p className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#8E8780]">
-              {stat.label}
-            </p>
-            <p className="mt-1 font-mono text-xl font-bold tabular-nums text-slate-900 dark:text-white">
-              {stat.value}
-            </p>
-          </div>
-        ))}
+          {label: '7d Incidents', value: analytics7d.totals.totalCases, onClick: undefined},
+          {label: 'Open Cases', value: queueCounts.openCases, onClick: () => onOpenCases()},
+          {label: 'Escalated', value: queueCounts.escalatedCases, onClick: () => onOpenCases()},
+          {label: 'Open Reports', value: queueCounts.openReports, onClick: onOpenReports},
+          {label: 'Pending Appeals', value: queueCounts.pendingAppeals, onClick: undefined},
+          {label: 'Role Failures', value: queueCounts.autoRoleFailures, onClick: undefined},
+        ].map((stat) =>
+          stat.onClick ? (
+            <button
+              key={stat.label}
+              type="button"
+              onClick={stat.onClick}
+              className="rounded-xl border border-slate-900/10 bg-white/95 p-3.5 text-left transition-colors hover:border-[#E25303]/45 dark:border-white/12 dark:bg-[#19191D]/90 dark:hover:border-[#F09A5A]/45"
+            >
+              <p className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#8E8780]">
+                {stat.label}
+              </p>
+              <p className="mt-1 font-mono text-xl font-bold tabular-nums text-slate-900 dark:text-white">
+                {stat.value}
+              </p>
+            </button>
+          ) : (
+            <div
+              key={stat.label}
+              className="rounded-xl border border-slate-900/10 bg-white/95 p-3.5 dark:border-white/12 dark:bg-[#19191D]/90"
+            >
+              <p className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#8E8780]">
+                {stat.label}
+              </p>
+              <p className="mt-1 font-mono text-xl font-bold tabular-nums text-slate-900 dark:text-white">
+                {stat.value}
+              </p>
+            </div>
+          ),
+        )}
       </div>
 
       {/* Bot Connection Readiness + Sandbox */}

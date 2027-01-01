@@ -3,6 +3,7 @@ import {
   BarChart3,
   FileWarning,
   Filter,
+  Flag,
   GitBranch,
   KeyRound,
   LayoutDashboard,
@@ -18,6 +19,7 @@ import {ModerationProtectionsTab} from './moderation/ModerationProtectionsTab';
 import {ModerationCasesTab} from './moderation/ModerationCasesTab';
 import {ModerationAnalyticsTab} from './moderation/ModerationAnalyticsTab';
 import {ModerationWorkflowsTab} from './moderation/ModerationWorkflowsTab';
+import {ModerationReportsTab} from './moderation/ModerationReportsTab';
 import {ModerationPermissionsTab} from './moderation/ModerationPermissionsTab';
 import type {DiscordReportPunishmentPrefill} from '../../../shared/discordReports';
 import type {ModerationOverviewResponse, ModerationTabId} from './moderation/types';
@@ -31,6 +33,7 @@ interface StaffModerationSectionProps {
 
 const TABS: ReadonlyArray<{id: ModerationTabId; label: string; icon: typeof LayoutDashboard}> = [
   {id: 'overview', label: 'Overview', icon: LayoutDashboard},
+  {id: 'reports', label: 'Reports', icon: Flag},
   {id: 'filters', label: 'Word Filters', icon: Filter},
   {id: 'escalations', label: 'Escalations', icon: GitBranch},
   {id: 'protections', label: 'Protections & Auto Role', icon: Shield},
@@ -147,6 +150,17 @@ export function StaffModerationSection({
             >
               <Icon className="h-3.5 w-3.5 shrink-0" />
               <span>{tab.label}</span>
+              {tab.id === 'reports' && overview.queueCounts.openReports > 0 && (
+                <span
+                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none tabular-nums ${
+                    active
+                      ? 'bg-white/25 text-white dark:bg-black/15 dark:text-black'
+                      : 'bg-[#E25303] text-white'
+                  }`}
+                >
+                  {overview.queueCounts.openReports}
+                </span>
+              )}
             </button>
           );
         })}
@@ -158,7 +172,19 @@ export function StaffModerationSection({
           overview={overview}
           onRefresh={loadOverview}
           onOpenCases={openCases}
+          onOpenReports={() => setActiveTab('reports')}
           onFeedback={onFeedback}
+        />
+      )}
+      {activeTab === 'reports' && (
+        <ModerationReportsTab
+          actor={overview.actor}
+          onRefresh={loadOverview}
+          onOpenCases={openCases}
+          onFeedback={onFeedback}
+          onIssuePunishmentFromReport={onIssuePunishmentFromReport}
+          onOpenPunishment={onOpenPunishment}
+          reportsRefreshTick={reportsRefreshTick}
         />
       )}
       {activeTab === 'filters' && (
@@ -188,11 +214,7 @@ export function StaffModerationSection({
           config={overview.config}
           actor={overview.actor}
           onRefresh={loadOverview}
-          onOpenCases={openCases}
           onFeedback={onFeedback}
-          onIssuePunishmentFromReport={onIssuePunishmentFromReport}
-          onOpenPunishment={onOpenPunishment}
-          reportsRefreshTick={reportsRefreshTick}
         />
       )}
       {activeTab === 'permissions' && (

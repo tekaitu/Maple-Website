@@ -468,6 +468,121 @@ test('Discord report review, evidence preservation, Not a Violation, punishment 
       {method: 'POST', body: JSON.stringify({})},
     );
     assert.equal(postPunDismiss.status, 409);
+
+    // 14. Pure reason-only issuance from a Discord report (omits platform, target IDs, reasonText, evidences)
+    const reasonOnlyIngest = await fetch(`${baseUrl}/api/v1/discord/bot/moderation/reports`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${BOT_SECRET}`,
+      },
+      body: JSON.stringify({
+        source: 'auto_detection',
+        reporterDiscordId: 'auto-detector',
+        reporterUsername: 'Maple Bot (Auto)',
+        targetDiscordId: '222333444555666777',
+        targetUsername: 'LinkedPlayerDC',
+        channelId: '100000000000000010',
+        channelName: 'general',
+        messageId: '900000000000000999',
+        messageContent: 'Suspicious flagged message text',
+        messageTimestampIso: '2026-06-02T12:00:00.000Z',
+        reason: 'Auto-detected profanity',
+        evidenceImageBase64: SAMPLE_PNG_BASE64,
+        evidenceImageMime: 'image/png',
+        evidenceImageName: 'auto-flag.png',
+      }),
+    });
+    assert.equal(reasonOnlyIngest.status, 201);
+    const reasonOnlyReportId = ((await reasonOnlyIngest.json()) as {report: {id: string}}).report.id;
+
+    // Wrong platform must be rejected with 400 and leave report open
+    const badPlatformPun = await apiReq(baseUrl, adminJar, '/api/v1/staff/punishments', {
+      method: 'POST',
+      body: JSON.stringify({
+        platform: 'support',
+        reasonId,
+        sourceReportId: reasonOnlyReportId,
+      }),
+    });
+    assert.equal(badPlatformPun.status, 400);
+
+    // Pure reason-only request: ONLY reasonId and sourceReportId!
+    const reasonOnlyPun = await apiReq(baseUrl, adminJar, '/api/v1/staff/punishments', {
+      method: 'POST',
+      body: JSON.stringify({
+        reasonId,
+        sourceReportId: reasonOnlyReportId,
+      }),
+    });
+    assert.equal(reasonOnlyPun.status, 201);
+    const roPun = reasonOnlyPun.json.punishment as {
+      platform: string;
+      targetUserId: string | null;
+      targetDiscordId: string | null;
+      targetMinecraftUuid: string | null;
+      targetMinecraftUsername: string | null;
+      reasonText: string;
+      sourceReportId: string;
+      evidences: Array<{evidenceType: string; title: string; mimeType: string | null}>;
+    };
+    assert.equal(roPun.platform, 'discord');
+    assert.equal(roPun.targetUserId, playerUserId);
+    assert.equal(roPun.targetDiscordId, '222333444555666777');
+    assert.equal(roPun.targetMinecraftUuid, '123e4567e89b12d3a456426614174000');
+    assert.equal(roPun.targetMinecraftUsername, 'LinkedMcIGN');
+    assert.equal(roPun.sourceReportId, reasonOnlyReportId);
+    assert.ok(roPun.reasonText.includes(reasonOnlyReportId));
+    assert.ok(roPun.evidences.some((e) => e.evidenceType === 'image' && e.mimeType === 'image/png'));
+    assert.ok(roPun.evidences.some((e) => e.evidenceType === 'text' && e.title.includes(reasonOnlyReportId)));
+
+    // 15. Auto-detection message event creates a reviewable report with attached screenshot evidence
+    const createRuleRes = await apiReq(baseUrl, adminJar, '/api/v1/staff/moderation/filters', {
+      method: 'POST',
+      body: JSON.stringify({
+        category: 'profanity',
+        term: 'badwordxyz',
+        matchMode: 'exact',
+        severity: 'medium',
+        actions: ['staff_review'],
+        notes: 'Swearing detected',
+      }),
+    });
+    assert.equal(createRuleRes.status, 201);
+
+    const msgEventRes = await fetch(`${baseUrl}/api/v1/discord/bot/moderation/events/message`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${BOT_SECRET}`,
+      },
+      body: JSON.stringify({
+        channelId: '100000000000000010',
+        channelName: 'general',
+        messageId: '900000000000001234',
+        memberId: '222333444555666777',
+        memberUsername: 'LinkedPlayerDC',
+        content: 'this contains badwordxyz here',
+        evidenceImageBase64: SAMPLE_PNG_BASE64,
+        evidenceImageMime: 'image/png',
+        evidenceImageName: 'swear-capture.png',
+      }),
+    });
+    assert.equal(msgEventRes.status, 200);
+    const msgEventJson = (await msgEventRes.json()) as {triggered: boolean};
+    assert.equal(msgEventJson.triggered, true);
+
+    const workflowsAfterAuto = await apiReq(baseUrl, adminJar, '/api/v1/staff/moderation/workflows');
+    assert.equal(workflowsAfterAuto.status, 200);
+    const autoReports = (workflowsAfterAuto.json.reports as Array<{
+      source: string;
+      messageId: string | null;
+      hasEvidenceImage: boolean;
+      messageContent: string | null;
+    }>).filter((r) => r.source === 'auto_detection' && r.messageId === '900000000000001234');
+    assert.equal(autoReports.length, 1);
+    assert.equal(autoReports[0].hasEvidenceImage, true);
+    assert.ok(autoReports[0].messageContent?.includes('badwordxyz'));
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

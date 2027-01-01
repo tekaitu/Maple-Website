@@ -46,6 +46,7 @@ import {StaffCosmeticsSection} from '../components/staff/StaffCosmeticsSection';
 import {StaffFeaturesSection} from '../components/staff/StaffFeaturesSection';
 import {StaffHomepageSection} from '../components/staff/StaffHomepageSection';
 import {StaffModerationSection} from '../components/staff/StaffModerationSection';
+import {ReportPunishmentModal} from '../components/staff/moderation/ReportPunishmentModal';
 import {StaffPartnersSection} from '../components/staff/StaffPartnersSection';
 import {PunishmentReasonConfigModal} from '../components/staff/PunishmentReasonConfigModal';
 import {StaffRolesSection} from '../components/staff/StaffRolesSection';
@@ -285,6 +286,7 @@ export function StaffPage() {
   const [punishModalError, setPunishModalError] = useState<string | null>(null);
   const [punishSourceReport, setPunishSourceReport] =
     useState<DiscordReportPunishmentPrefill | null>(null);
+  const [reportReasonsLoading, setReportReasonsLoading] = useState(false);
   const [moderationRefreshTick, setModerationRefreshTick] = useState(0);
 
   // Admin Reason & Escalation Editor Modal state
@@ -544,7 +546,6 @@ export function StaffPage() {
 
   const openNewPunishmentModalFromReport = (prefill: DiscordReportPunishmentPrefill) => {
     const defaultPlatform: PunishmentPlatform = 'discord';
-    const firstReason = reasonsList.find((r) => r.platform === defaultPlatform && r.isActive);
     const verifiedCandidate =
       prefill.identityLinkStatus === 'linked' ? prefill.candidate : null;
 
@@ -562,7 +563,8 @@ export function StaffPage() {
     setPunishManualMinecraftUuid(verifiedCandidate?.minecraftUuid ?? '');
     setPunishManualEmail(verifiedCandidate?.email ?? '');
     setPunishPlatform(defaultPlatform);
-    setPunishSelectedReasonId(firstReason?.id ?? null);
+    // Start unselected so staff explicitly choose the violation reason
+    setPunishSelectedReasonId(null);
     setPunishEscalationPreview(null);
     setPunishReasonText(prefill.suggestedNote);
     setPunishDraftEvidences([]);
@@ -573,15 +575,24 @@ export function StaffPage() {
     setDraftEvDataUrl('');
     setDraftEvFileName('');
     setNewPunishModalOpen(true);
-    if (firstReason) {
-      void fetchEscalationPreview({
-        reasonId: firstReason.id,
-        candidate: verifiedCandidate,
-        discordId: prefill.targetDiscordId,
-        mcUuid: verifiedCandidate?.minecraftUuid ?? '',
-        email: verifiedCandidate?.email ?? '',
-        ident: verifiedCandidate?.handle ?? '',
-      });
+
+    const hasDiscordReasons = reasonsList.some((r) => r.platform === 'discord' && r.isActive);
+    if (!hasDiscordReasons) {
+      setReportReasonsLoading(true);
+      void mapleApiRequest<{reasons: PunishmentReasonDto[]}>(
+        '/api/v1/staff/punishments/reasons?platform=discord',
+      )
+        .then((res) => {
+          if (res.ok && Array.isArray(res.data.reasons)) {
+            setReasonsList((prev) => {
+              const others = prev.filter((item) => item.platform !== 'discord');
+              return [...res.data.reasons, ...others];
+            });
+          }
+        })
+        .finally(() => {
+          setReportReasonsLoading(false);
+        });
     }
   };
 
@@ -777,37 +788,41 @@ export function StaffPage() {
     setBusy(true);
     try {
       const selectedReasonObj = reasonsList.find((r) => r.id === punishSelectedReasonId);
+      const payload = punishSourceReport
+        ? {
+            platform: 'discord' as const,
+            reasonId: punishSelectedReasonId,
+            reasons: selectedReasonObj ? [selectedReasonObj.label] : [],
+            sourceReportId: punishSourceReport.reportId,
+            sourceType: 'discord_report' as const,
+          }
+        : {
+            targetUserId: punishSelectedCandidate?.userId ?? null,
+            targetIdentifier: targetIdent || undefined,
+            targetEmail: emailTarget,
+            targetDiscordId: discordId,
+            targetDiscordUsername: punishSelectedCandidate?.discordUsername ?? null,
+            targetMinecraftUuid: mcUuid,
+            targetMinecraftUsername: punishSelectedCandidate?.minecraftUsername ?? null,
+            platform: punishPlatform,
+            reasonId: punishSelectedReasonId,
+            reasons: selectedReasonObj ? [selectedReasonObj.label] : [],
+            reasonText: punishReasonText.trim(),
+            evidences: punishDraftEvidences.map((ev) => ({
+              evidenceType: ev.evidenceType,
+              title: ev.title,
+              url: ev.url,
+              note: ev.note,
+              dataUrl: ev.dataUrl,
+              originalName: ev.originalName,
+            })),
+          };
       const res = await mapleApiRequest<{
         punishment: PunishmentRecordDto;
         linkedPunishments: PunishmentRecordDto[];
       }>('/api/v1/staff/punishments', {
         method: 'POST',
-        body: JSON.stringify({
-          targetUserId: punishSelectedCandidate?.userId ?? null,
-          targetIdentifier: targetIdent || undefined,
-          targetEmail: emailTarget,
-          targetDiscordId: discordId,
-          targetDiscordUsername:
-            punishSelectedCandidate?.discordUsername ??
-            punishSourceReport?.targetDiscordUsername ??
-            null,
-          targetMinecraftUuid: mcUuid,
-          targetMinecraftUsername: punishSelectedCandidate?.minecraftUsername ?? null,
-          platform: punishPlatform,
-          reasonId: punishSelectedReasonId,
-          reasons: selectedReasonObj ? [selectedReasonObj.label] : [],
-          reasonText: punishReasonText.trim(),
-          sourceReportId: punishSourceReport?.reportId ?? null,
-          sourceType: punishSourceReport ? 'discord_report' : null,
-          evidences: punishDraftEvidences.map((ev) => ({
-            evidenceType: ev.evidenceType,
-            title: ev.title,
-            url: ev.url,
-            note: ev.note,
-            dataUrl: ev.dataUrl,
-            originalName: ev.originalName,
-          })),
-        }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) {
         setPunishModalError(res.data.error ?? 'Could not issue punishment.');
@@ -3984,7 +3999,37 @@ export function StaffPage() {
         </div>
       )}
 
-      {newPunishModalOpen && (
+      {newPunishModalOpen && punishSourceReport && (
+        <ReportPunishmentModal
+          report={punishSourceReport}
+          reasons={reasonsList}
+          reasonsLoading={reportReasonsLoading}
+          selectedReasonId={punishSelectedReasonId}
+          escalationPreview={punishEscalationPreview}
+          error={punishModalError}
+          busy={busy}
+          onSelectReason={(reasonId) => {
+            setPunishSelectedReasonId(reasonId);
+            setPunishModalError(null);
+            void fetchEscalationPreview({
+              reasonId,
+              candidate: punishSelectedCandidate,
+              discordId: punishSourceReport.targetDiscordId,
+              mcUuid: punishSelectedCandidate?.minecraftUuid ?? '',
+              email: punishSelectedCandidate?.email ?? '',
+              ident: punishSelectedCandidate?.handle ?? '',
+            });
+          }}
+          onSubmit={(e) => void handleCreatePunishment(e)}
+          onClose={() => {
+            setNewPunishModalOpen(false);
+            setPunishSourceReport(null);
+            setPunishEscalationPreview(null);
+          }}
+        />
+      )}
+
+      {newPunishModalOpen && !punishSourceReport && (
         <div
           className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-slate-950/65 p-4 backdrop-blur-xs"
           role="presentation"
@@ -4043,73 +4088,6 @@ export function StaffPage() {
               className="flex min-h-0 flex-1 flex-col"
             >
               <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-6 py-4">
-              {punishSourceReport && (
-                <div className="space-y-2.5 rounded-xl border border-[#E25303]/35 bg-[#FFF3EC]/85 p-3.5 text-xs dark:border-[#F09A5A]/35 dark:bg-[#2A1407]/55">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded bg-[#E25303] px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-white">
-                        Source: Discord Report
-                      </span>
-                      <span className="font-mono text-[11px] font-bold text-[#C74602] dark:text-[#F09A5A]">
-                        {punishSourceReport.reportId}
-                      </span>
-                    </div>
-                    <span className="font-mono text-[10.5px] text-slate-600 dark:text-[#D2CCC6]">
-                      DC: {punishSourceReport.targetDiscordUsername} ({punishSourceReport.targetDiscordId})
-                    </span>
-                  </div>
-
-                  {punishSourceReport.identityLinkStatus !== 'linked' && punishSourceReport.identityWarning && (
-                    <div className="rounded-lg border border-amber-500/45 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900 dark:border-amber-400/35 dark:bg-amber-950/60 dark:text-amber-100">
-                      {punishSourceReport.identityWarning}
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto]">
-                    <div className="min-w-0 space-y-1">
-                      <p className="text-[11px] font-semibold text-slate-800 dark:text-white">
-                        Reported Reason: <span className="font-normal">{punishSourceReport.reason}</span>
-                      </p>
-                      {(punishSourceReport.channelName || punishSourceReport.channelId || punishSourceReport.messageId) && (
-                        <p className="font-mono text-[10.5px] text-slate-600 dark:text-[#D2CCC6]">
-                          {punishSourceReport.channelName
-                            ? `#${punishSourceReport.channelName}`
-                            : punishSourceReport.channelId
-                              ? `Channel ${punishSourceReport.channelId}`
-                              : ''}
-                          {punishSourceReport.messageId ? ` · Msg ${punishSourceReport.messageId}` : ''}
-                          {punishSourceReport.messageTimestampIso
-                            ? ` · ${new Date(punishSourceReport.messageTimestampIso).toLocaleString()}`
-                            : ''}
-                        </p>
-                      )}
-                      {(punishSourceReport.messageContent || punishSourceReport.evidenceText) && (
-                        <blockquote className="rounded-lg border border-slate-900/10 bg-white/95 px-2.5 py-2 text-[11px] whitespace-pre-wrap text-slate-800 dark:border-white/10 dark:bg-[#0D0D0F] dark:text-[#EAE5E0]">
-                          {punishSourceReport.messageContent ?? punishSourceReport.evidenceText}
-                        </blockquote>
-                      )}
-                      <p className="text-[10.5px] text-slate-600 dark:text-[#D2CCC6]">
-                        Original report transcript{punishSourceReport.hasEvidenceImage ? ' and screenshot' : ''} will be attached and preserved automatically on this punishment.
-                      </p>
-                    </div>
-                    {punishSourceReport.hasEvidenceImage && punishSourceReport.evidenceImageUrl && (
-                      <a
-                        href={punishSourceReport.evidenceImageUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="shrink-0 self-start overflow-hidden rounded-lg border border-slate-900/15 bg-black/10 dark:border-white/15"
-                      >
-                        <img
-                          src={punishSourceReport.evidenceImageUrl}
-                          alt={`Screenshot evidence for report ${punishSourceReport.reportId}`}
-                          className="h-20 w-32 object-cover"
-                        />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              )}
-
               {/* 1. Punishment Platform */}
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-slate-950 dark:text-white">
@@ -4118,12 +4096,10 @@ export function StaffPage() {
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   {PUNISHMENT_PLATFORM_ORDER.map((plat) => {
                     const active = punishPlatform === plat;
-                    const lockedByReport = Boolean(punishSourceReport && plat !== 'discord');
                     return (
                       <button
                         key={plat}
                         type="button"
-                        disabled={lockedByReport}
                         onClick={() => {
                           setPunishPlatform(plat);
                           const firstForPlat = reasonsList.find(

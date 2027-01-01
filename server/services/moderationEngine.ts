@@ -22,6 +22,7 @@ import {
   addModerationCaseNote,
   attachIncidentMessageRef,
   countPriorViolationsForMember,
+  createMemberReport,
   createModerationCase,
   getEscalationPolicyByCategory,
   getIncidentActionByIdempotencyKey,
@@ -77,6 +78,10 @@ export interface IncomingMessageEvent {
   content: string;
   timestampMs?: number;
   dryRun?: boolean;
+  evidenceImageBase64?: string | null;
+  evidenceImageMime?: string | null;
+  evidenceImageName?: string | null;
+  evidenceImageUrl?: string | null;
 }
 
 export interface ProcessMessageResult {
@@ -463,6 +468,32 @@ export async function processDiscordMessageEvent(deps: {
       await attachIncidentMessageRef(db, caseRecord.id, modConfig.workflows.modLogChannelId, postRes.data.id);
     } else if (!postRes.ok) {
       discordFailures.push(`mod_log_embed: ${postRes.error || postRes.status}`);
+    }
+  }
+
+  if (!skipDiscord) {
+    try {
+      await createMemberReport(db, {
+        guildId: event.guildId,
+        source: 'auto_detection',
+        reporterDiscordId: 'auto-detector',
+        reporterUsername: 'Maple Bot (Auto)',
+        targetDiscordId: event.memberId,
+        targetUsername: event.memberUsername,
+        channelId: event.channelId,
+        channelName: event.channelName ?? null,
+        messageId: event.messageId ?? null,
+        messageContent: event.content,
+        messageTimestampIso: new Date(nowMs).toISOString(),
+        reason: matchedReason,
+        evidenceText: event.content,
+        evidenceImageBase64: event.evidenceImageBase64 ?? null,
+        evidenceImageMime: event.evidenceImageMime ?? null,
+        evidenceImageName: event.evidenceImageName ?? null,
+        evidenceImageUrl: event.evidenceImageUrl ?? null,
+      });
+    } catch (reportErr) {
+      console.error('Auto-detection report creation failed:', reportErr);
     }
   }
 
