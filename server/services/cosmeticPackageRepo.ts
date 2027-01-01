@@ -35,7 +35,7 @@ function canonicalJson(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function sha256(value: string): string {
+function sha256(value: string | Buffer): string {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
 
@@ -51,7 +51,7 @@ async function validatePublishedAssetReferences(
   tx: SqlExecutor,
   cosmeticId: string,
   value: CosmeticRuntimePackage,
-  r2Client: Pick<R2StorageClient, 'configured' | 'headObject'>,
+  r2Client: Pick<R2StorageClient, 'configured' | 'headObject' | 'getObject'>,
 ): Promise<{ok: true} | {ok: false; error: string}> {
   if (!r2Client.configured) return {ok: false, error: 'Runtime asset storage is unavailable.'};
   for (const {asset, role} of packageAssets(value)) {
@@ -82,6 +82,10 @@ async function validatePublishedAssetReferences(
     if (!head.ok || !head.exists || head.contentLength !== asset.byteLength || head.contentType?.split(';')[0]?.trim().toLowerCase() !== asset.contentType.toLowerCase()) {
       return {ok: false, error: `Asset ${asset.id} is missing from R2 or its stored metadata does not match.`};
     }
+    const object = await r2Client.getObject(record.storage_key);
+    if (!object.ok || object.body.length !== asset.byteLength || sha256(object.body) !== asset.sha256) {
+      return {ok: false, error: `Asset ${asset.id} bytes do not match the immutable package reference.`};
+    }
     if (role === 'model' && asset.contentType.toLowerCase() !== 'application/vnd.maple.model+json') {
       return {ok: false, error: `Asset ${asset.id} is not a compiled maple-model-v1 runtime model.`};
     }
@@ -96,6 +100,8 @@ function preparePackage(raw: unknown, cosmeticId: string): {ok: true; value: Cos
   const initial = validateCosmeticRuntimePackage(raw);
   if (!initial.ok) return {ok: false, error: initial.issues.map((issue) => `${issue.path}: ${issue.message}`).join('; ')};
   if (initial.value.cosmeticId !== cosmeticId) return {ok: false, error: 'Package cosmeticId must match the catalog record.'};
+  const runtimeError = validateRuntimeV1Compatibility(initial.value);
+  if (runtimeError) return {ok: false, error: runtimeError};
 
   // The server, not the caller, owns the immutable revision identifier. Excluding the version
   // field from its input avoids a self-referential digest and makes identical drafts idempotent.
@@ -108,12 +114,54 @@ function preparePackage(raw: unknown, cosmeticId: string): {ok: true; value: Cos
   return {ok: true, value: checked.value, packageJson, packageSha256: sha256(packageJson)};
 }
 
+/** Keep Website publication inside the exact package subset interpreted by Maple-UI runtime v1. */
+function validateRuntimeV1Compatibility(value: CosmeticRuntimePackage): string | null {
+  if (!value.compatibility.supportedMinecraftVersions.includes('1.21.11')) {
+    return 'Maple-UI runtime v1 publication requires Minecraft 1.21.11 compatibility.';
+  }
+  if (value.parts.length !== 1) return 'Maple-UI runtime v1 supports exactly one static package part.';
+  if (value.assets.textures.length !== 1) return 'Maple-UI runtime v1 supports exactly one PNG texture atlas.';
+  if (value.assets.textures[0]?.contentType.toLowerCase() !== 'image/png') return 'Maple-UI runtime v1 requires a PNG texture atlas.';
+  if (value.variants.classic || value.variants.slim) return 'Maple-UI runtime v1 does not support classic or slim package overrides.';
+  if (!value.variants.supportedPlayerModels.includes('classic') || !value.variants.supportedPlayerModels.includes('slim')) {
+    return 'Maple-UI runtime v1 requires compatibility with both classic and slim player models.';
+  }
+
+  const part = value.parts[0]!;
+  const supportedAnchorsByCategory: Record<string, ReadonlySet<string>> = {
+    headwear: new Set(['head', 'head_top']),
+    facewear: new Set(['face', 'head']),
+    back: new Set(['back', 'body', 'chest']),
+  };
+  const allowedSubcategoriesByCategory: Record<string, ReadonlySet<string>> = {
+    headwear: new Set(['fitted_hat', 'head_top', 'side_headpiece', 'floating_halo']),
+    facewear: new Set(['glasses', 'mask']),
+    back: new Set(['cape', 'wings', 'backpack']),
+  };
+  if (!supportedAnchorsByCategory[value.category]?.has(part.anchor) || !allowedSubcategoriesByCategory[value.category]?.has(value.subcategory)) {
+    return `Maple-UI runtime v1 does not support ${value.category}/${value.subcategory} at anchor ${part.anchor}.`;
+  }
+  if (part.behavior.type !== 'static_attachment' || part.animation || part.bodyRegion) {
+    return 'Maple-UI runtime v1 supports static attachments without animation or body-region overrides.';
+  }
+  if (part.textureAssetIds.length !== 1 || part.textureAssetIds[0] !== value.assets.textures[0]?.id) {
+    return 'Maple-UI runtime v1 requires the package part to reference its single texture atlas.';
+  }
+  if (part.render.firstPerson || !part.render.thirdPerson) return 'Maple-UI runtime v1 supports third-person attachments only.';
+  if (part.render.layer === 'opaque') return 'Maple-UI runtime v1 does not distinguish opaque rendering from cutout rendering.';
+  if (part.render.armorPolicy === 'draw_over_armor') return 'Maple-UI runtime v1 does not distinguish draw_over_armor from under-armor rendering.';
+  if (part.render.conflictGroup) return 'Maple-UI runtime v1 does not resolve conflict groups.';
+  const supportedCapabilities = new Set([`anchor.${part.anchor}`, 'behavior.static_attachment']);
+  const unsupported = value.compatibility.requiredCapabilities.find((capability) => !supportedCapabilities.has(capability));
+  return unsupported ? `Maple-UI runtime v1 does not support required capability ${unsupported}.` : null;
+}
+
 export async function publishCosmeticRuntimePackage(
   db: MapleDatabase,
   cosmeticId: string,
   rawPackage: unknown,
   createdByUserId: string | null,
-  r2Client: Pick<R2StorageClient, 'configured' | 'headObject'>,
+  r2Client: Pick<R2StorageClient, 'configured' | 'headObject' | 'getObject'>,
 ): Promise<{ok: true; version: CosmeticRuntimePackageVersionDto} | {ok: false; status: number; code: string; error: string}> {
   const prepared = preparePackage(rawPackage, cosmeticId);
   if (!prepared.ok) return {ok: false, status: 400, code: 'INVALID_RUNTIME_PACKAGE', error: prepared.error};

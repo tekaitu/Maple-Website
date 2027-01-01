@@ -40,7 +40,7 @@ test('Embed image asset exists in public directory and matches template dimensio
 });
 
 test('Static index.html and server link preview injection expose the social embed image across all routes', () => {
-  const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+  const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(
     indexHtml.includes(`<meta\n      property="og:image"\n      content="https://mapleclient.net${EXPECTED_IMAGE_PATH}"`),
   );
