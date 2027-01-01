@@ -201,3 +201,22 @@ export function formatAuditActionLabel(actionType: string): string {
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (char) => char.toUpperCase());
 }
+
+export function computeSharePercent(part: number, total: number): number {
+  if (!Number.isFinite(part) || !Number.isFinite(total) || total <= 0 || part <= 0) {
+    return 0;
+  }
+  return Math.min(100, Math.round((part / total) * 100));
+}
+
+export function formatBalanceDelta(previousBalance: number, newBalance: number): {
+  label: string;
+  direction: 'up' | 'down' | 'flat';
+} {
+  const safePrev = Number.isFinite(previousBalance) ? previousBalance : 0;
+  const safeNext = Number.isFinite(newBalance) ? newBalance : 0;
+  const delta = safeNext - safePrev;
+  if (delta > 0) return {label: `+${delta.toLocaleString()}`, direction: 'up'};
+  if (delta < 0) return {label: delta.toLocaleString(), direction: 'down'};
+  return {label: '0', direction: 'flat'};
+}

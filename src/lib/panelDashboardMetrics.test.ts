@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  computeSharePercent,
   formatAuditActionLabel,
+  formatBalanceDelta,
   formatPanelMoney,
   formatRelativeTimestamp,
   summarizeFinancialLogs,
@@ -163,4 +165,14 @@ test('formatRelativeTimestamp and formatAuditActionLabel handle edge cases', () 
   assert.equal(formatRelativeTimestamp('2026-12-29T12:00:00.000Z', now), '3d ago');
   assert.equal(formatRelativeTimestamp('2027-01-01T12:05:00.000Z', now), 'Just now');
   assert.equal(formatAuditActionLabel('clear_player_shards'), 'Clear Player Shards');
+});
+
+test('computeSharePercent and formatBalanceDelta clamp and format accurately', () => {
+  assert.equal(computeSharePercent(4296, 4820), 89);
+  assert.equal(computeSharePercent(0, 100), 0);
+  assert.equal(computeSharePercent(50, 0), 0);
+  assert.equal(computeSharePercent(150, 100), 100);
+  assert.deepEqual(formatBalanceDelta(1200, 1700), {label: '+500', direction: 'up'});
+  assert.deepEqual(formatBalanceDelta(650, 150), {label: '-500', direction: 'down'});
+  assert.deepEqual(formatBalanceDelta(400, 400), {label: '0', direction: 'flat'});
 });

@@ -52,7 +52,7 @@ export interface StaffNavGroup {
 
 /**
  * Organized Maple Panel navigation preserving all 17 existing management sections
- * plus the new Bento Overview entry point. Support inbox remains intentionally omitted.
+ * plus the Dashboard overview entry point. Support inbox remains intentionally omitted.
  */
 export const STAFF_NAV_GROUPS: readonly StaffNavGroup[] = [
   {
@@ -62,10 +62,10 @@ export const STAFF_NAV_GROUPS: readonly StaffNavGroup[] = [
   },
   {
     id: 'store-economy',
-    title: 'Store & Economy',
+    title: 'Store',
     items: [
       {id: 'payments', label: 'Payments', icon: CreditCard},
-      {id: 'webhooks', label: 'Tebex Webhooks', icon: RefreshCw},
+      {id: 'webhooks', label: 'Webhooks', icon: RefreshCw},
       {id: 'financial', label: 'Financial Audit', icon: Coins},
       {id: 'shards', label: 'Shard Packages', icon: Coins},
       {id: 'cosmetics', label: 'Cosmetics', icon: Sparkles},
@@ -73,7 +73,7 @@ export const STAFF_NAV_GROUPS: readonly StaffNavGroup[] = [
   },
   {
     id: 'users-community',
-    title: 'Users & Community',
+    title: 'Community',
     items: [
       {id: 'players', label: 'Players', icon: Users},
       {id: 'roles', label: 'Roles & Icons', icon: Crown},
@@ -84,10 +84,10 @@ export const STAFF_NAV_GROUPS: readonly StaffNavGroup[] = [
   },
   {
     id: 'moderation-security',
-    title: 'Moderation & Security',
+    title: 'Safety',
     items: [
       {id: 'punishments', label: 'Punishments', icon: Gavel},
-      {id: 'moderation', label: 'Maple Moderation', icon: ShieldAlert},
+      {id: 'moderation', label: 'Moderation', icon: ShieldAlert},
       {id: 'audit', label: 'Balance Audit', icon: ClipboardList},
       {id: 'access', label: 'Panel Access', icon: UserPlus},
     ],
@@ -102,10 +102,19 @@ export const STAFF_NAV_GROUPS: readonly StaffNavGroup[] = [
   },
   {
     id: 'partnerships',
-    title: 'Partnerships',
+    title: 'Partners',
     items: [{id: 'partners', label: 'Partner Servers', icon: Server}],
   },
 ];
+
+export function getStaffNavSectionLabel(section: StaffNavSection | 'support'): string {
+  if (section === 'support') return 'Support';
+  for (const group of STAFF_NAV_GROUPS) {
+    const match = group.items.find((item) => item.id === section);
+    if (match) return match.label;
+  }
+  return 'Dashboard';
+}
 
 interface StaffSidebarNavProps {
   activeSection: StaffNavSection | 'support';
@@ -116,49 +125,45 @@ export function StaffSidebarNav({activeSection, onSelect}: StaffSidebarNavProps)
   return (
     <nav
       aria-label="Maple Panel sections"
-      className="rounded-[var(--maple-web-radius-panel)] border border-[color:var(--maple-web-light-border)] bg-[color:var(--maple-web-light-surface)]/95 p-2 lg:sticky lg:top-20 lg:p-3 dark:border-[color:var(--maple-web-dark-border)] dark:bg-[color:var(--maple-web-dark-surface)]/95"
+      className="lg:sticky lg:top-[84px] lg:border-r lg:border-slate-900/[0.08] lg:pr-5 dark:lg:border-white/[0.08]"
     >
-      {/* Mobile / Tablet horizontal scrollable strip */}
-      <div className="flex flex-row items-center gap-1 overflow-x-auto pb-0.5 lg:hidden">
-        {STAFF_NAV_GROUPS.map((group, groupIndex) => (
-          <div key={group.id} className="flex shrink-0 items-center gap-1">
-            {groupIndex > 0 && (
-              <span
-                aria-hidden="true"
-                className="mx-1 h-4 w-px shrink-0 bg-slate-900/12 dark:bg-white/12"
+      {/* Mobile / Tablet horizontal underline tab bar */}
+      <div className="flex flex-row items-center gap-1 overflow-x-auto border-b border-slate-900/[0.08] pb-2 lg:hidden dark:border-white/[0.08]">
+        {STAFF_NAV_GROUPS.flatMap((group) => group.items).map((item) => {
+          const Icon = item.icon;
+          const active = activeSection === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onSelect(item.id)}
+              aria-current={active ? 'page' : undefined}
+              className={`relative flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303]/45 motion-reduce:transition-none ${
+                active
+                  ? 'bg-slate-900/[0.06] font-semibold text-slate-950 dark:bg-white/[0.09] dark:text-[#F5F3F1]'
+                  : 'font-medium text-slate-600 hover:bg-slate-900/[0.03] hover:text-slate-950 dark:text-[#A5A09B] dark:hover:bg-white/[0.05] dark:hover:text-[#F5F3F1]'
+              }`}
+            >
+              <Icon
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  active ? 'text-[#E25303] dark:text-[#F09A5A]' : 'text-slate-400 dark:text-[#7E7872]'
+                }`}
               />
-            )}
-            {group.items.map((item) => {
-              const Icon = item.icon;
-              const active = activeSection === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onSelect(item.id)}
-                  aria-current={active ? 'page' : undefined}
-                  className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] px-2.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303]/45 motion-reduce:transition-none ${
-                    active
-                      ? 'bg-[#E25303] text-white dark:bg-[#C65A24] dark:text-white'
-                      : 'text-slate-700 hover:bg-[color:var(--maple-web-light-surface-elevated)] hover:text-slate-950 dark:text-[#D2CCC6] dark:hover:bg-[color:var(--maple-web-dark-surface-elevated)] dark:hover:text-white'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        ))}
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Desktop categorized vertical rail */}
-      <div className="hidden flex-col gap-4 lg:flex">
+      {/* Desktop unboxed editorial rail */}
+      <div className="hidden flex-col gap-5 lg:flex">
         {STAFF_NAV_GROUPS.map((group) => (
           <div key={group.id} className="space-y-1">
-            <p className="px-2.5 text-[10px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-[#9A948E]">
-              {group.title}
-            </p>
+            {group.id !== 'overview' && (
+              <p className="px-2.5 pb-0.5 text-[11px] font-medium text-slate-500 dark:text-[#8E8882]">
+                {group.title}
+              </p>
+            )}
             <div className="flex flex-col gap-0.5">
               {group.items.map((item) => {
                 const Icon = item.icon;
@@ -169,15 +174,15 @@ export function StaffSidebarNav({activeSection, onSelect}: StaffSidebarNavProps)
                     type="button"
                     onClick={() => onSelect(item.id)}
                     aria-current={active ? 'page' : undefined}
-                    className={`flex w-full items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-left text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303]/45 motion-reduce:transition-none ${
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303]/45 motion-reduce:transition-none ${
                       active
-                        ? 'bg-[#E25303] text-white dark:bg-[#C65A24] dark:text-white'
-                        : 'text-slate-700 hover:bg-[color:var(--maple-web-light-surface-elevated)] hover:text-slate-950 dark:text-[#D2CCC6] dark:hover:bg-[color:var(--maple-web-dark-surface-elevated)] dark:hover:text-white'
+                        ? 'bg-slate-900/[0.06] font-semibold text-slate-950 dark:bg-white/[0.08] dark:text-[#F5F3F1]'
+                        : 'font-medium text-slate-600 hover:bg-slate-900/[0.035] hover:text-slate-950 dark:text-[#A5A09B] dark:hover:bg-white/[0.05] dark:hover:text-[#F5F3F1]'
                     }`}
                   >
                     <Icon
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        active ? 'text-white' : 'text-slate-400 dark:text-[#8E8882]'
+                      className={`h-4 w-4 shrink-0 ${
+                        active ? 'text-[#E25303] dark:text-[#F09A5A]' : 'text-slate-400 dark:text-[#7E7872]'
                       }`}
                     />
                     <span className="truncate">{item.label}</span>

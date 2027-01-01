@@ -65,7 +65,7 @@ export function PanelHeader({isDark, onToggleTheme}: PanelHeaderProps) {
   const canAccessSupportAgent = supportAccess.isSupportStaff || supportAccess.isAdminPanelEligible;
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-900/10 bg-[#FFF8F4]/90 backdrop-blur-md dark:border-white/10 dark:bg-[#0D0D0F]/90">
+    <header className="sticky top-0 z-40 border-b border-slate-900/[0.08] bg-[#FCFBFA]/92 backdrop-blur-md dark:border-white/[0.08] dark:bg-[#0D0D0F]/92">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         <a
           href="/"
@@ -82,7 +82,7 @@ export function PanelHeader({isDark, onToggleTheme}: PanelHeaderProps) {
           </span>
         </a>
 
-        <nav aria-label="Panel navigation" className="hidden items-center gap-5 md:flex">
+        <nav aria-label="Panel navigation" className="hidden items-center gap-5 lg:flex">
           <a
             href="/"
             onClick={(e) => {
@@ -134,7 +134,7 @@ export function PanelHeader({isDark, onToggleTheme}: PanelHeaderProps) {
           </a>
         </nav>
 
-        <div className="hidden items-center gap-1 md:flex">
+        <div className="hidden items-center gap-1 lg:flex">
           <button
             type="button"
             onClick={onToggleTheme}
@@ -194,7 +194,7 @@ export function PanelHeader({isDark, onToggleTheme}: PanelHeaderProps) {
           )}
         </div>
 
-        <div className="flex items-center gap-1 md:hidden">
+        <div className="flex items-center gap-1 lg:hidden">
           <button
             type="button"
             onClick={onToggleTheme}
@@ -216,7 +216,7 @@ export function PanelHeader({isDark, onToggleTheme}: PanelHeaderProps) {
       </div>
 
       {mobileOpen && (
-        <div className="border-t border-slate-900/10 bg-[#FFF8F4] px-4 py-4 md:hidden dark:border-white/10 dark:bg-[#0D0D0F]">
+        <div className="border-t border-slate-900/[0.08] bg-[#FCFBFA] px-4 py-4 lg:hidden dark:border-white/[0.08] dark:bg-[#0D0D0F]">
           <nav aria-label="Mobile panel navigation" className="flex flex-col gap-1">
             <a
               href="/"
