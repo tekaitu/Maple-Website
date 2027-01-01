@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "buildCommand": "MAPLE_UI_COSMETICS_REVISION=13dd8648230c5e9785fc32b7d656c48062117c7c MAPLE_MODEL_COMPILER_SHA256=8a275de91e95b8cc7f1e32e35bacfec832ded03d6a47b66f1586caed647b0053 node scripts/package-maple-model-compiler.mjs && vite build && node scripts/build-vercel-api.mjs",
+  "buildCommand": "node scripts/vercel-build.mjs",
   "outputDirectory": "dist",
   "functions": {
     "api/index.js": {
