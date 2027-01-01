@@ -58,16 +58,16 @@ export function StoreShell({
           isDark={isDark}
           onToggleTheme={onToggleTheme}
         />
-        <main className="relative z-10 flex-1 pb-6">{children}</main>
+        <main className="relative z-10 flex-1 pb-24">{children}</main>
         <StoreFooter onSelectShards={onSelectShards} />
         <a
           href={getSupportAbsoluteUrl('/')}
           aria-label="Need help? Visit Maple Support"
-          className="group fixed right-4 bottom-4 z-40 inline-flex items-center gap-2 rounded-full border border-slate-900/10 bg-white/95 py-2 pr-3.5 pl-2.5 text-[13px] font-medium text-slate-700 shadow-[0_8px_24px_rgba(15,23,42,0.14)] backdrop-blur-md transition-all duration-150 hover:-translate-y-0.5 hover:bg-white hover:text-slate-950 hover:shadow-[0_12px_28px_rgba(15,23,42,0.2)] sm:right-5 sm:bottom-5 dark:border-white/10 dark:bg-[#222227]/95 dark:text-[#C5C3CB] dark:shadow-[0_10px_28px_rgba(0,0,0,0.52)] dark:hover:border-white/20 dark:hover:bg-[#2B2B32] dark:hover:text-white"
+          className="fixed right-4 bottom-4 z-40 inline-flex items-center gap-1.5 rounded-full border border-slate-900/10 bg-white/95 py-1.5 pr-2.5 pl-2 text-[11.5px] font-medium text-slate-600 shadow-sm backdrop-blur-md transition-colors duration-150 hover:border-slate-900/20 hover:bg-white hover:text-slate-900 sm:right-5 sm:bottom-5 dark:border-white/10 dark:bg-[#1E1E23]/95 dark:text-[#B8B5BF] dark:hover:border-white/20 dark:hover:bg-[#24242A] dark:hover:text-[#F5F3F1]"
         >
           <span
             aria-hidden="true"
-            className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-slate-500 text-[11px] font-extrabold leading-none text-white transition-colors group-hover:bg-[#E25303] dark:bg-[#B4B2BC] dark:text-[#222227] dark:group-hover:bg-white dark:group-hover:text-[#18181B]"
+            className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-slate-500 text-[10px] font-bold leading-none text-white dark:bg-[#9C99A6] dark:text-[#1E1E23]"
           >
             ?
           </span>

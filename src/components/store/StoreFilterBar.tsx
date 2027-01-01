@@ -1,8 +1,19 @@
-import {ArrowUpDown, Check, ChevronDown, X} from 'lucide-react';
+import {
+  ArrowUpDown,
+  Check,
+  ChevronDown,
+  Flower2,
+  Leaf,
+  Snowflake,
+  Sun,
+  X,
+} from 'lucide-react';
 import {
   type CSSProperties,
+  type ComponentType,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -14,9 +25,21 @@ import {
   STORE_SEASON_OPTIONS,
   countActiveStoreFilters,
   hasAnyActiveStoreFilter,
+  isStoreEventActive,
   type StoreCatalogFilterState,
+  type StoreSeasonOption,
   type StoreSortOption,
 } from '../../lib/storeCatalogFilters';
+
+const SEASON_ICON_MAP: Record<
+  StoreSeasonOption['id'],
+  ComponentType<{className?: string; 'aria-hidden'?: boolean | 'true' | 'false'}>
+> = {
+  spring: Flower2,
+  summer: Sun,
+  autumn: Leaf,
+  winter: Snowflake,
+};
 
 interface StoreFilterBarProps {
   filters: StoreCatalogFilterState;
@@ -46,8 +69,8 @@ const POPOVER_SURFACE_CLASS =
   'maple-popover-in z-[85] rounded-2xl border border-slate-900/[0.1] bg-white/[0.97] p-1.5 text-slate-900 shadow-[0_20px_48px_rgba(15,23,42,0.16)] backdrop-blur-xl dark:border-white/[0.14] dark:bg-[#17171B]/[0.98] dark:text-[#F5F3F1] dark:shadow-[0_22px_54px_rgba(0,0,0,0.72)]';
 
 const POPOVER_WIDTHS: Record<Exclude<PopoverKey, null>, number> = {
-  season: 168,
-  event: 184,
+  season: 192,
+  event: 236,
   filter: 224,
   colour: 168,
   sort: 192,
@@ -74,6 +97,14 @@ export function StoreFilterBar({
   const selectedSeason = STORE_SEASON_OPTIONS.find((s) => s.id === filters.season) ?? null;
   const selectedEvent = STORE_EVENT_OPTIONS.find((e) => e.id === filters.event) ?? null;
   const selectedColour = STORE_COLOUR_OPTIONS.find((c) => c.id === filters.colour) ?? null;
+  const eventAvailabilityMap = useMemo(() => {
+    const now = new Date();
+    const map = new Map<string, boolean>();
+    for (const evt of STORE_EVENT_OPTIONS) {
+      map.set(evt.id, isStoreEventActive(evt, now));
+    }
+    return map;
+  }, []);
 
   useLayoutEffect(() => {
     if (!openMenu) return;
@@ -165,7 +196,7 @@ export function StoreFilterBar({
     if (openMenu === 'season') {
       ariaLabel = 'Filter by season';
       body = (
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-1">
           <button
             type="button"
             role="option"
@@ -185,6 +216,7 @@ export function StoreFilterBar({
           </button>
           {STORE_SEASON_OPTIONS.map((season) => {
             const active = filters.season === season.id;
+            const SeasonIcon = SEASON_ICON_MAP[season.id];
             return (
               <button
                 key={season.id}
@@ -195,14 +227,23 @@ export function StoreFilterBar({
                   onChange({...filters, season: active ? null : season.id});
                   setOpenMenu(null);
                 }}
-                className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium transition-colors ${
-                  active
-                    ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-[#E25303]/22 dark:text-[#F09A5A]'
-                    : 'text-slate-700 hover:bg-slate-900/[0.06] dark:text-[#DDD6CE] dark:hover:bg-white/[0.08]'
+                className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-semibold transition-all ${season.optionClass} ${
+                  active ? season.optionActiveClass : ''
                 }`}
               >
-                <span>{season.label}</span>
-                {active && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+                <span className="flex items-center gap-2">
+                  <SeasonIcon
+                    className={`h-3.5 w-3.5 shrink-0 ${season.accentTextClass}`}
+                    aria-hidden="true"
+                  />
+                  <span>{season.label}</span>
+                </span>
+                {active && (
+                  <Check
+                    className={`h-3.5 w-3.5 shrink-0 ${season.accentTextClass}`}
+                    aria-hidden="true"
+                  />
+                )}
               </button>
             );
           })}
@@ -231,24 +272,42 @@ export function StoreFilterBar({
           </button>
           {STORE_EVENT_OPTIONS.map((evt) => {
             const active = filters.event === evt.id;
+            const isEventLive = eventAvailabilityMap.get(evt.id) ?? false;
+            const disabled = !isEventLive && !active;
             return (
               <button
                 key={evt.id}
                 type="button"
                 role="option"
                 aria-selected={active}
+                aria-disabled={disabled}
+                disabled={disabled}
+                title={
+                  disabled
+                    ? `${evt.label} is not active right now (${evt.windowLabel})`
+                    : `${evt.label} (${evt.windowLabel})`
+                }
                 onClick={() => {
+                  if (disabled) return;
                   onChange({...filters, event: active ? null : evt.id});
                   setOpenMenu(null);
                 }}
-                className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium transition-colors ${
-                  active
-                    ? 'bg-[#E25303]/12 text-[#E25303] dark:bg-[#E25303]/22 dark:text-[#F09A5A]'
-                    : 'text-slate-700 hover:bg-slate-900/[0.06] dark:text-[#DDD6CE] dark:hover:bg-white/[0.08]'
+                className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13px] font-medium transition-colors ${
+                  disabled
+                    ? 'cursor-not-allowed text-slate-400 opacity-60 dark:text-[#6E6862]'
+                    : active
+                      ? 'cursor-pointer bg-[#E25303]/12 text-[#E25303] dark:bg-[#E25303]/22 dark:text-[#F09A5A]'
+                      : 'cursor-pointer text-slate-700 hover:bg-slate-900/[0.06] dark:text-[#DDD6CE] dark:hover:bg-white/[0.08]'
                 }`}
               >
-                <span>{evt.label}</span>
-                {active && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+                <span className="truncate">{evt.label}</span>
+                {active ? (
+                  <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                ) : disabled ? (
+                  <span className="shrink-0 whitespace-nowrap text-[10px] font-medium text-slate-400 dark:text-[#6E6862]">
+                    {evt.windowLabel}
+                  </span>
+                ) : null}
               </button>
             );
           })}
@@ -383,8 +442,21 @@ export function StoreFilterBar({
           aria-expanded={openMenu === 'season'}
           aria-haspopup="listbox"
           onClick={() => toggleMenu('season')}
-          className={chipClass(openMenu === 'season' || selectedSeason !== null)}
+          className={
+            selectedSeason
+              ? `inline-flex h-9 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl border px-3 text-xs font-semibold transition-all ${selectedSeason.triggerClass}`
+              : chipClass(openMenu === 'season')
+          }
         >
+          {selectedSeason && (() => {
+            const SelectedSeasonIcon = SEASON_ICON_MAP[selectedSeason.id];
+            return (
+              <SelectedSeasonIcon
+                className={`h-3.5 w-3.5 shrink-0 ${selectedSeason.accentTextClass}`}
+                aria-hidden="true"
+              />
+            );
+          })()}
           <span>{selectedSeason ? selectedSeason.label : 'Season'}</span>
           <ChevronDown
             className={`h-3.5 w-3.5 opacity-70 transition-transform ${

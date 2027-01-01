@@ -16,6 +16,10 @@ import {
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {ShardsBundleArtwork} from '../components/store/ShardsBundleArtwork';
+import {
+  DEFAULT_STORE_BAR_CATEGORIES,
+  StoreCategoryBar,
+} from '../components/store/StoreCategoryBar';
 import {DashboardSnowLayer} from '../components/dashboard/DashboardSnowLayer';
 import {usePlatform} from '../context/PlatformContext';
 import {useStoreCurrency} from '../context/StoreCurrencyContext';
@@ -271,27 +275,39 @@ export function ShardsPage() {
   );
 
   return (
-    <div
+    <section
+      aria-label="Shards"
       className={
         isStoreSurface
-          ? 'min-h-[75vh] px-4 py-10 sm:px-6 lg:px-8'
+          ? 'min-h-[calc(100vh-4rem)] w-full pb-24'
           : 'relative isolate min-h-[75vh] overflow-x-clip bg-gradient-to-b from-[#FFF3EC] via-[#FFF8F4] to-[#FFE6D8]/60 px-4 py-10 dark:bg-gradient-to-b dark:from-[#0D0D0F] dark:via-[#111114] dark:to-[#0D0D0F] sm:px-6 lg:px-8'
       }
     >
       {!isStoreSurface && <DashboardSnowLayer />}
-      <div className="relative z-10 w-full">
-        {/* Top Navigation Row */}
-        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-          {isStoreSurface ? (
-            <button
-              type="button"
-              onClick={() => navigateStore('all')}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-600 transition-colors hover:text-[#E25303] dark:text-[#A5A09B] dark:hover:text-[#F5F3F1]"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Back to Cosmetics</span>
-            </button>
-          ) : (
+      {isStoreSurface && (
+        <div className="border-b border-slate-900/[0.08] bg-gradient-to-br from-[#FFF3EC] via-[#FFF8F4] to-[#FFE6D8]/80 dark:border-white/[0.08] dark:bg-gradient-to-br dark:from-[#161210] dark:via-[#141416] dark:to-[#0D0D0F]">
+          <div className="w-full px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+            <StoreCategoryBar
+              activeCategory="all"
+              isShardsActive
+              categories={DEFAULT_STORE_BAR_CATEGORIES}
+              onSelectCategory={(category) => navigateStore(category)}
+              onOpenMaplePlus={() => navigate('maple_plus')}
+              onOpenShards={() => navigate('shards')}
+            />
+          </div>
+        </div>
+      )}
+      <div
+        className={
+          isStoreSurface
+            ? 'relative z-10 w-full px-4 pt-8 sm:px-6 lg:px-8'
+            : 'relative z-10 w-full'
+        }
+      >
+        {/* Top Navigation Row (standalone page only; Store uses inline category bar above) */}
+        {!isStoreSurface && (
+          <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
             <button
               type="button"
               onClick={() => navigate('home')}
@@ -300,9 +316,7 @@ export function ShardsPage() {
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Back to Home</span>
             </button>
-          )}
 
-          {!isStoreSurface && (
             <a
               href="https://store.mapleclient.net/"
               className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-[#E25303] transition-colors hover:text-[#C74602] dark:text-[#F09A5A] dark:hover:text-amber-200"
@@ -310,8 +324,8 @@ export function ShardsPage() {
               <span>Browse Cosmetics Store</span>
               <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* Branded Header */}
         <div className="flex flex-col gap-5 border-b border-slate-900/10 pb-8 md:flex-row md:items-end md:justify-between dark:border-white/10">
@@ -665,6 +679,6 @@ export function ShardsPage() {
           </span>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

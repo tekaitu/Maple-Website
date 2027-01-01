@@ -3,9 +3,12 @@ import test from 'node:test';
 import {
   DEFAULT_STORE_FILTERS,
   STORE_COLOUR_OPTIONS,
+  STORE_EVENT_OPTIONS,
+  STORE_SEASON_OPTIONS,
   countActiveStoreFilters,
   filterAndSortStoreCosmetics,
   hasAnyActiveStoreFilter,
+  isStoreEventActive,
   matchesStoreSearchQuery,
   type FilterableStoreItem,
 } from './storeCatalogFilters';
@@ -200,3 +203,36 @@ test('countActiveStoreFilters and hasAnyActiveStoreFilter behave accurately', ()
     true,
   );
 });
+
+test('isStoreEventActive respects regular windows, wrap-around windows, and boundaries', () => {
+  const halloween = STORE_EVENT_OPTIONS.find((e) => e.id === 'halloween')!;
+  const newYear = STORE_EVENT_OPTIONS.find((e) => e.id === 'new_year')!;
+  const valentines = STORE_EVENT_OPTIONS.find((e) => e.id === 'valentines')!;
+
+  assert.equal(isStoreEventActive(halloween, new Date(2027, 9, 1)), true);
+  assert.equal(isStoreEventActive(halloween, new Date(2027, 10, 2)), true);
+  assert.equal(isStoreEventActive(halloween, new Date(2027, 8, 30)), false);
+  assert.equal(isStoreEventActive(halloween, new Date(2027, 10, 3)), false);
+
+  assert.equal(isStoreEventActive(newYear, new Date(2026, 11, 29)), true);
+  assert.equal(isStoreEventActive(newYear, new Date(2027, 0, 1)), true);
+  assert.equal(isStoreEventActive(newYear, new Date(2027, 0, 10)), true);
+  assert.equal(isStoreEventActive(newYear, new Date(2027, 0, 11)), false);
+  assert.equal(isStoreEventActive(newYear, new Date(2026, 11, 28)), false);
+
+  assert.equal(isStoreEventActive(valentines, new Date(2027, 0, 1)), false);
+  assert.equal(isStoreEventActive(valentines, new Date(2027, 1, 14)), true);
+});
+
+test('STORE_SEASON_OPTIONS includes themed styles for all four seasons', () => {
+  assert.deepEqual(
+    STORE_SEASON_OPTIONS.map((s) => s.id),
+    ['spring', 'summer', 'autumn', 'winter'],
+  );
+  for (const season of STORE_SEASON_OPTIONS) {
+    assert.ok(season.triggerClass.length > 0);
+    assert.ok(season.optionClass.length > 0);
+    assert.ok(season.optionActiveClass.length > 0);
+  }
+});
+

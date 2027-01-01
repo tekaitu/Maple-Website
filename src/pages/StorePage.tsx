@@ -1674,7 +1674,7 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
   }
 
   return (
-    <section className="min-h-[calc(100vh-8rem)] pb-14">
+    <section className="min-h-[calc(100vh-4rem)] pb-24">
       {/* Warm Dashboard & Partnerships-aligned Hero Band */}
       <div className="relative overflow-hidden border-b border-slate-900/[0.08] bg-gradient-to-br from-[#FFF3EC] via-[#FFF8F4] to-[#FFE6D8]/80 dark:border-white/[0.08] dark:bg-gradient-to-br dark:from-[#161210] dark:via-[#141416] dark:to-[#0D0D0F]">
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
@@ -1682,35 +1682,24 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
           <div className="maple-plane-drift absolute -bottom-16 left-[6%] h-[140%] w-[260px] bg-gradient-to-t from-[#E25303]/8 to-transparent [animation-delay:-4s] dark:from-white/[0.02] dark:to-transparent" />
         </div>
         <div className="relative z-10 w-full px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-          {!onDedicatedDomain && (
-            <button
-              type="button"
-              onClick={() => navigate('home')}
-              className="mb-4 inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-600 transition-colors hover:text-[#E25303] dark:text-[#A5A09B] dark:hover:text-white"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Back to Home</span>
-            </button>
-          )}
-
-          {/* Top Toolbar Row matching Store layout: Heading · Search · Shards & Flag Currency Switcher */}
+          {/* Top Toolbar Row: Heading + Search (left) · Shards, Currency, Cart & Checkout (right) */}
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
-            <div className="shrink-0">
-              <h1 className="font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl dark:text-white">
-                {effectiveCategory === 'all'
-                  ? 'Store'
-                  : STORE_CATEGORY_BAR_LABELS[effectiveCategory] ??
-                    categoryTabs.find((t) => t.id === effectiveCategory)?.label ??
-                    'Store'}
-              </h1>
-              <p className="mt-1 max-w-md text-xs text-slate-600 sm:text-sm dark:text-[#A5A09B]">
-                Capes, cosmetics, and bundles for your Maple Client character.
-              </p>
-            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-3 lg:flex-row lg:items-center lg:gap-6">
+              <div className="shrink-0">
+                <h1 className="font-display text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl dark:text-white">
+                  {effectiveCategory === 'all'
+                    ? 'Store'
+                    : STORE_CATEGORY_BAR_LABELS[effectiveCategory] ??
+                      categoryTabs.find((t) => t.id === effectiveCategory)?.label ??
+                      'Store'}
+                </h1>
+                <p className="mt-1 max-w-md text-xs text-slate-600 sm:text-sm dark:text-[#A5A09B]">
+                  Capes, cosmetics, and bundles for your Maple Client character.
+                </p>
+              </div>
 
-            <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center lg:justify-end">
-              {/* Search Bar */}
-              <div className="relative w-full sm:max-w-md lg:max-w-sm xl:max-w-md">
+              {/* Search Bar positioned immediately beside the Store title */}
+              <div className="relative w-full lg:max-w-sm xl:max-w-md">
                 <Search
                   className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-[#8E8882]"
                   aria-hidden="true"
@@ -1743,50 +1732,50 @@ export function StorePage({onNavItemsChange, onActiveCategoryChange}: StorePageP
                   </span>
                 )}
               </div>
+            </div>
 
-              {/* Right Utilities: Total Shards (signed-in) + Currency Flag Switcher + Cart + Checkout */}
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 sm:justify-end">
-                {account && (
-                  <div className="flex items-center gap-2 rounded-xl border border-slate-900/[0.08] bg-white/[0.7] px-3 py-1.5 dark:border-white/[0.09] dark:bg-[#17171B]/[0.75]">
-                    <MapleShardIcon className="h-5 w-5 shrink-0" />
-                    <div className="leading-tight">
-                      <p className="text-[10px] font-medium text-slate-500 dark:text-[#9A948E]">
-                        Total Shards:
-                      </p>
-                      <p className="font-mono text-xs font-bold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
-                        {(account.shardsBalance ?? 0).toLocaleString()}
-                      </p>
-                    </div>
+            {/* Right Utilities: Total Shards (signed-in) + Currency Flag Switcher + Cart + Checkout */}
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 sm:justify-end">
+              {account && (
+                <div className="flex items-center gap-2 rounded-xl border border-slate-900/[0.08] bg-white/[0.7] px-3 py-1.5 dark:border-white/[0.09] dark:bg-[#17171B]/[0.75]">
+                  <MapleShardIcon className="h-5 w-5 shrink-0" />
+                  <div className="leading-tight">
+                    <p className="text-[10px] font-medium text-slate-500 dark:text-[#9A948E]">
+                      Total Shards:
+                    </p>
+                    <p className="font-mono text-xs font-bold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
+                      {(account.shardsBalance ?? 0).toLocaleString()}
+                    </p>
                   </div>
+                </div>
+              )}
+
+              <CurrencySwitcherPopover variant="toolbar" />
+
+              <button
+                type="button"
+                onClick={() => openCart('cart')}
+                aria-label={totalCount > 0 ? `Open cart (${totalCount} items)` : 'Open cart'}
+                className="relative inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-900/[0.12] bg-white/[0.95] px-3 text-xs font-semibold text-slate-800 transition-colors hover:border-slate-900/20 hover:bg-slate-50 dark:border-white/[0.12] dark:bg-[#17171B]/[0.95] dark:text-[#F0ECE7] dark:hover:border-white/22 dark:hover:bg-[#1F1F25] dark:hover:text-white"
+              >
+                <ShoppingCart className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Cart</span>
+                {totalCount > 0 && (
+                  <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-md bg-[#E25303] px-1 font-mono text-[10px] font-bold leading-none tabular-nums text-white">
+                    {totalCount > 99 ? '99+' : totalCount}
+                  </span>
                 )}
+              </button>
 
-                <CurrencySwitcherPopover variant="toolbar" />
-
-                <button
-                  type="button"
-                  onClick={() => openCart('cart')}
-                  aria-label={totalCount > 0 ? `Open cart (${totalCount} items)` : 'Open cart'}
-                  className="relative inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-900/[0.12] bg-white/[0.95] px-3 text-xs font-semibold text-slate-800 transition-colors hover:border-slate-900/20 hover:bg-slate-50 dark:border-white/[0.12] dark:bg-[#17171B]/[0.95] dark:text-[#F0ECE7] dark:hover:border-white/22 dark:hover:bg-[#1F1F25] dark:hover:text-white"
-                >
-                  <ShoppingCart className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>Cart</span>
-                  {totalCount > 0 && (
-                    <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-md bg-[#E25303] px-1 font-mono text-[10px] font-bold leading-none tabular-nums text-white">
-                      {totalCount > 99 ? '99+' : totalCount}
-                    </span>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openCart('checkout')}
-                  aria-label="Open checkout"
-                  className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-900/[0.12] bg-slate-900/[0.04] px-3.5 text-xs font-semibold text-slate-900 transition-colors hover:border-slate-900/22 hover:bg-slate-900/[0.08] dark:border-white/[0.14] dark:bg-white/[0.07] dark:text-[#F5F3F1] dark:hover:border-white/24 dark:hover:bg-white/[0.13] dark:hover:text-white"
-                >
-                  <CreditCard className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Checkout</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => openCart('checkout')}
+                aria-label="Open checkout"
+                className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-900/[0.12] bg-slate-900/[0.04] px-3.5 text-xs font-semibold text-slate-900 transition-colors hover:border-slate-900/22 hover:bg-slate-900/[0.08] dark:border-white/[0.14] dark:bg-white/[0.07] dark:text-[#F5F3F1] dark:hover:border-white/24 dark:hover:bg-white/[0.13] dark:hover:text-white"
+              >
+                <CreditCard className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Checkout</span>
+              </button>
             </div>
           </div>
 

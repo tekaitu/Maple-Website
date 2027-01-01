@@ -97,6 +97,8 @@ interface HomeMenuPopoverProps {
   onClose: () => void;
   anchorRef?: RefObject<HTMLElement | null>;
   className?: string;
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
 }
 
 const POPOVER_WIDTH = 264;
@@ -106,6 +108,8 @@ export function HomeMenuPopover({
   onClose,
   anchorRef,
   className = '',
+  onMouseEnter,
+  onMouseLeave,
 }: HomeMenuPopoverProps) {
   const [portalStyle, setPortalStyle] = useState<CSSProperties | null>(null);
 
@@ -145,6 +149,8 @@ export function HomeMenuPopover({
       role="menu"
       aria-label="Home sections menu"
       data-maple-popover="true"
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       style={
         anchorRef
           ? (portalStyle ?? {visibility: 'hidden', position: 'fixed', top: 0, left: 0})

@@ -98,6 +98,8 @@ interface SupportMenuPopoverProps {
   onClose: () => void;
   anchorRef?: RefObject<HTMLElement | null>;
   className?: string;
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
 }
 
 const POPOVER_WIDTH = 304;
@@ -107,6 +109,8 @@ export function SupportMenuPopover({
   onClose,
   anchorRef,
   className = '',
+  onMouseEnter,
+  onMouseLeave,
 }: SupportMenuPopoverProps) {
   const [portalStyle, setPortalStyle] = useState<CSSProperties | null>(null);
 
@@ -146,6 +150,8 @@ export function SupportMenuPopover({
       role="menu"
       aria-label="Support menu"
       data-maple-popover="true"
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       style={
         anchorRef
           ? (portalStyle ?? {visibility: 'hidden', position: 'fixed', top: 0, left: 0})
