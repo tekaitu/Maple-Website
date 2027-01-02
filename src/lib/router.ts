@@ -25,7 +25,7 @@ export type PageRoute =
   | 'partnership_workspace'
   | 'partnership_admin';
 
-export type AccountSubPage = 'overview' | 'wallet' | 'minecraft' | 'discord' | 'security';
+export type AccountSubPage = 'overview' | 'wallet' | 'minecraft' | 'discord' | 'security' | 'todos';
 
 export type DashboardTab =
   | 'overview'
@@ -74,6 +74,7 @@ const VALID_ACCOUNT_TABS: AccountSubPage[] = [
   'minecraft',
   'discord',
   'security',
+  'todos',
 ];
 
 const VALID_DASHBOARD_TABS: DashboardTab[] = [

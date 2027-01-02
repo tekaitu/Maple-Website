@@ -118,7 +118,7 @@ export function StaffCosmeticGrantsPanel({
     e.preventDefault();
     const trimmed = query.trim();
     if (trimmed.length < 2) {
-      onFeedback({ok: false, text: 'Enter a Minecraft username, UUID, Maple handle, or email.'});
+      onFeedback({ok: false, text: 'Enter a Minecraft username, UUID, or email.'});
       return;
     }
     setSearching(true);
@@ -352,7 +352,7 @@ export function StaffCosmeticGrantsPanel({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Minecraft username, UUID, Maple handle, or email…"
+              placeholder="Minecraft username, UUID, or email…"
               className="min-w-[220px] flex-1 rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#111114] dark:text-white"
             />
             <button
@@ -370,9 +370,6 @@ export function StaffCosmeticGrantsPanel({
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div>
                   <span className="font-bold text-slate-950 dark:text-white">{player.username}</span>
-                  {player.handle && (
-                    <span className="ml-2 text-slate-500 dark:text-[#9A948E]">@{player.handle}</span>
-                  )}
                   <span className="ml-2 font-mono text-[11px] text-slate-400">{player.minecraftUuid}</span>
                 </div>
               </div>
@@ -589,7 +586,7 @@ export function StaffCosmeticGrantsPanel({
           {mode === 'users' && (
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-[#A5A09B]">
-                Players (usernames, UUIDs, Maple handles, or emails — comma or newline separated)
+                Players (Minecraft usernames, UUIDs, or emails — comma or newline separated)
               </label>
               <textarea
                 rows={4}

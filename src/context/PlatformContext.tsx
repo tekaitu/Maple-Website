@@ -123,7 +123,14 @@ interface PlatformContextValue {
   signOutOtherSessions: () => Promise<AuthResult>;
   updateAccountHandle: (nextHandle: string) => Promise<AuthResult>;
   changeAccountEmail: (input: {newEmail: string; currentPassword?: string}) => Promise<AuthResult>;
-  deleteOwnAccount: (input: {confirmText: string; currentPassword?: string}) => Promise<AuthResult>;
+  deleteOwnAccount: (input: {
+    confirmText: string;
+    currentPassword?: string;
+    reauthToken?: string;
+  }) => Promise<AuthResult>;
+  startDeleteReauthFlow: () => Promise<
+    {ok: true; reauthToken: string; expiresAtIso: string} | {ok: false; error: string}
+  >;
   completeMapleAccount: (input: {
     handle?: string;
     email?: string;
@@ -616,7 +623,11 @@ export function PlatformProvider({children}: {children: ReactNode}) {
   );
 
   const deleteOwnAccount = useCallback(
-    async (input: {confirmText: string; currentPassword?: string}): Promise<AuthResult> => {
+    async (input: {
+      confirmText: string;
+      currentPassword?: string;
+      reauthToken?: string;
+    }): Promise<AuthResult> => {
       const res = await mapleApiRequest<{ok: boolean; message?: string}>('/api/v1/account', {
         method: 'DELETE',
         body: JSON.stringify(input),
@@ -631,6 +642,130 @@ export function PlatformProvider({children}: {children: ReactNode}) {
         ok: true,
         message: res.data.message ?? 'Your Maple Account has been permanently deleted.',
       };
+    },
+    [],
+  );
+
+  const startDeleteReauthFlow = useCallback(
+    async (): Promise<
+      {ok: true; reauthToken: string; expiresAtIso: string} | {ok: false; error: string}
+    > => {
+      let startRes: {
+        status: number;
+        ok: boolean;
+        data: {configured?: boolean; authorizationUrl?: string; error?: string};
+      };
+      try {
+        startRes = await mapleApiRequest<{configured?: boolean; authorizationUrl?: string}>(
+          '/api/v1/account/delete/reauth/start',
+          {method: 'POST', body: JSON.stringify({})},
+        );
+      } catch {
+        return {
+          ok: false,
+          error: 'Could not reach the Maple authentication server. Please try again.',
+        };
+      }
+
+      if (!startRes.ok || !startRes.data.authorizationUrl) {
+        return {
+          ok: false,
+          error:
+            startRes.data.error ??
+            `Could not start Microsoft verification (HTTP ${startRes.status}).`,
+        };
+      }
+
+      const popup = window.open(
+        startRes.data.authorizationUrl,
+        'maple_microsoft_delete_reauth',
+        'width=540,height=720,resizable=yes,scrollbars=yes',
+      );
+      if (!popup) {
+        return {
+          ok: false,
+          error: 'Browser blocked the Microsoft verification popup. Allow popups and try again.',
+        };
+      }
+
+      return new Promise((resolve) => {
+        let settled = false;
+        let pollTimer: number | null = null;
+        let closeFallbackTimer: number | null = null;
+
+        const cleanup = () => {
+          window.removeEventListener('message', onMessage);
+          if (pollTimer !== null) {
+            window.clearInterval(pollTimer);
+            pollTimer = null;
+          }
+          if (closeFallbackTimer !== null) {
+            window.clearTimeout(closeFallbackTimer);
+            closeFallbackTimer = null;
+          }
+        };
+
+        const finish = (
+          res: {ok: true; reauthToken: string; expiresAtIso: string} | {ok: false; error: string},
+        ) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(res);
+        };
+
+        const onMessage = (event: MessageEvent) => {
+          if (!isAllowedOAuthOrigin(event.origin)) return;
+          const payload = event.data as {
+            type?: string;
+            ok?: boolean;
+            provider?: string;
+            mode?: string;
+            reauthToken?: string;
+            expiresAtIso?: string;
+            error?: string | null;
+          } | null;
+          if (
+            !payload ||
+            payload.type !== 'MAPLE_OAUTH_RESULT' ||
+            payload.provider !== 'microsoft' ||
+            payload.mode !== 'delete_reauth'
+          ) {
+            return;
+          }
+          if (payload.ok && payload.reauthToken && payload.expiresAtIso) {
+            finish({
+              ok: true,
+              reauthToken: payload.reauthToken,
+              expiresAtIso: payload.expiresAtIso,
+            });
+          } else {
+            finish({
+              ok: false,
+              error: payload.error ?? 'Microsoft verification did not succeed. Please try again.',
+            });
+          }
+        };
+
+        window.addEventListener('message', onMessage);
+
+        pollTimer = window.setInterval(() => {
+          if (popup.closed && !settled) {
+            if (pollTimer !== null) {
+              window.clearInterval(pollTimer);
+              pollTimer = null;
+            }
+            closeFallbackTimer = window.setTimeout(() => {
+              if (!settled) {
+                finish({
+                  ok: false,
+                  error: 'Microsoft verification was cancelled before completing.',
+                });
+              }
+            }, 600);
+          }
+        }, 400);
+      });
     },
     [],
   );
@@ -1113,6 +1248,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       updateAccountHandle,
       changeAccountEmail,
       deleteOwnAccount,
+      startDeleteReauthFlow,
       completeMapleAccount,
       claimLegacyEntitlements,
       equipCosmetic,
@@ -1174,6 +1310,7 @@ export function PlatformProvider({children}: {children: ReactNode}) {
       updateAccountHandle,
       changeAccountEmail,
       deleteOwnAccount,
+      startDeleteReauthFlow,
       completeMapleAccount,
       claimLegacyEntitlements,
       equipCosmetic,

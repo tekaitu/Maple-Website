@@ -667,8 +667,10 @@ export function SupportAdminWorkspace({
                   {selectedDetail.requesterAccount && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-900/10 bg-slate-50 px-3 py-2 text-[11px] dark:border-white/10 dark:bg-[#160701]">
                       <span className="font-semibold text-slate-900 dark:text-white">
-                        Maple Account: @{selectedDetail.requesterAccount.handle} ·{' '}
-                        {selectedDetail.requesterAccount.shardsBalance.toLocaleString()} Shards
+                        Player:{' '}
+                        {selectedDetail.requesterAccount.minecraftUsername ??
+                          selectedDetail.ticket.senderEmail}{' '}
+                        · {selectedDetail.requesterAccount.shardsBalance.toLocaleString()} Shards
                       </span>
                       <span className="font-mono text-slate-600 dark:text-[#C99B83]">
                         DC: {selectedDetail.requesterAccount.discordUsername ?? '—'} · MC:{' '}

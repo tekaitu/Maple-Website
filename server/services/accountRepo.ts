@@ -2955,11 +2955,171 @@ export async function changeAccountEmail(
   };
 }
 
+export const ACCOUNT_DELETE_REAUTH_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+function timingSafeSubjectEqual(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const hashB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+export async function getLinkedMicrosoftSubjectForUser(
+  exec: SqlExecutor,
+  userId: string,
+): Promise<string | null> {
+  const authRow = await exec.queryOne<{provider_subject: string}>(
+    `SELECT provider_subject FROM auth_identities WHERE user_id = $1 AND provider = 'microsoft' LIMIT 1`,
+    [userId],
+  );
+  if (authRow?.provider_subject?.trim()) {
+    return authRow.provider_subject.trim();
+  }
+  const mcRow = await exec.queryOne<{microsoft_subject: string}>(
+    `SELECT microsoft_subject FROM linked_minecraft_identities WHERE user_id = $1 LIMIT 1`,
+    [userId],
+  );
+  return mcRow?.microsoft_subject?.trim() || null;
+}
+
+export async function createDeleteReauthIntent(
+  db: MapleDatabase,
+  params: {
+    userId: string;
+    state: string;
+    expectedMicrosoftSubject: string;
+  },
+): Promise<{intentId: string; expiresAtIso: string}> {
+  const intentId = `delreauth_${crypto.randomUUID().replace(/-/g, '')}`;
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const expiresAtIso = new Date(now.getTime() + ACCOUNT_DELETE_REAUTH_TTL_MS).toISOString();
+  const stateHash = sha256Hex(params.state);
+
+  await db.transaction(async (tx) => {
+    // Invalidate previous unconsumed deletion reauth intents for this user.
+    await tx.execute(
+      `UPDATE account_delete_reauth_intents SET consumed_at = $1 WHERE user_id = $2 AND consumed_at IS NULL`,
+      [nowIso, params.userId],
+    );
+    await tx.execute(
+      `INSERT INTO account_delete_reauth_intents (
+         id, state_hash, user_id, expected_microsoft_subject,
+         verification_token_hash, verified_microsoft_subject, verified_at,
+         expires_at, consumed_at, created_at
+       ) VALUES ($1, $2, $3, $4, NULL, NULL, NULL, $5, NULL, $6)`,
+      [intentId, stateHash, params.userId, params.expectedMicrosoftSubject, expiresAtIso, nowIso],
+    );
+  });
+
+  return {intentId, expiresAtIso};
+}
+
+export async function findDeleteReauthIntentByStateHash(
+  db: MapleDatabase,
+  rawState: string,
+): Promise<{
+  id: string;
+  userId: string;
+  expectedMicrosoftSubject: string;
+  expiresAtIso: string;
+  consumedAtIso: string | null;
+} | null> {
+  if (!rawState) return null;
+  const row = await db.queryOne<{
+    id: string;
+    user_id: string;
+    expected_microsoft_subject: string;
+    expires_at: string;
+    consumed_at: string | null;
+  }>(
+    `SELECT id, user_id, expected_microsoft_subject, expires_at, consumed_at
+     FROM account_delete_reauth_intents
+     WHERE state_hash = $1`,
+    [sha256Hex(rawState)],
+  );
+  if (!row) return null;
+  return {
+    id: row.id,
+    userId: row.user_id,
+    expectedMicrosoftSubject: row.expected_microsoft_subject,
+    expiresAtIso: row.expires_at,
+    consumedAtIso: row.consumed_at ?? null,
+  };
+}
+
+export async function completeDeleteReauthIntent(
+  db: MapleDatabase,
+  params: {
+    intentId: string;
+    expectedUserId: string;
+    verifiedMicrosoftSubject: string;
+  },
+): Promise<
+  | {ok: true; reauthToken: string; expiresAtIso: string}
+  | {ok: false; status: number; error: string}
+> {
+  const row = await db.queryOne<{
+    id: string;
+    user_id: string;
+    expected_microsoft_subject: string;
+    verified_at: string | null;
+    expires_at: string;
+    consumed_at: string | null;
+  }>(
+    `SELECT id, user_id, expected_microsoft_subject, verified_at, expires_at, consumed_at
+     FROM account_delete_reauth_intents
+     WHERE id = $1`,
+    [params.intentId],
+  );
+  if (!row || row.consumed_at || row.verified_at) {
+    return {ok: false, status: 400, error: 'Deletion verification request is invalid or already used.'};
+  }
+  if (row.user_id !== params.expectedUserId) {
+    return {ok: false, status: 403, error: 'Authenticated Maple Account changed before reauthentication finished.'};
+  }
+  if (Date.parse(row.expires_at) <= Date.now()) {
+    return {ok: false, status: 400, error: 'Deletion verification expired. Please try again.'};
+  }
+  if (!timingSafeSubjectEqual(row.expected_microsoft_subject, params.verifiedMicrosoftSubject.trim())) {
+    await db.execute(
+      `UPDATE account_delete_reauth_intents SET consumed_at = $1 WHERE id = $2 AND consumed_at IS NULL`,
+      [new Date().toISOString(), row.id],
+    );
+    return {
+      ok: false,
+      status: 403,
+      error:
+        'The Microsoft account you signed in with does not match the Microsoft account linked to this Maple profile.',
+    };
+  }
+
+  const reauthToken = generateRandomToken(32);
+  const reauthTokenHash = sha256Hex(reauthToken);
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const tokenExpiresIso = new Date(now.getTime() + ACCOUNT_DELETE_REAUTH_TTL_MS).toISOString();
+
+  const updated = await db.execute(
+    `UPDATE account_delete_reauth_intents
+     SET verification_token_hash = $1,
+         verified_microsoft_subject = $2,
+         verified_at = $3,
+         expires_at = $4
+     WHERE id = $5 AND consumed_at IS NULL AND verified_at IS NULL`,
+    [reauthTokenHash, params.verifiedMicrosoftSubject.trim(), nowIso, tokenExpiresIso, row.id],
+  );
+  if (updated.rowCount !== 1) {
+    return {ok: false, status: 400, error: 'Deletion verification request was already processed.'};
+  }
+  return {ok: true, reauthToken, expiresAtIso: tokenExpiresIso};
+}
+
 export async function deleteOwnAccount(
   db: MapleDatabase,
   input: {
     userId: string;
     currentPassword?: string;
+    reauthToken?: string;
     confirmText: string;
   },
 ): Promise<
@@ -2974,24 +3134,44 @@ export async function deleteOwnAccount(
     };
   }
 
-  const emailIdentity = await db.queryOne<AuthIdentityRow>(
-    `SELECT id, user_id, provider, provider_subject, provider_label, password_hash, verified, created_at
-     FROM auth_identities
-     WHERE user_id = $1 AND provider = 'email'`,
-    [input.userId],
-  );
+  const [linkedMsSubject, emailIdentity] = await Promise.all([
+    getLinkedMicrosoftSubjectForUser(db, input.userId),
+    db.queryOne<AuthIdentityRow>(
+      `SELECT id, user_id, provider, provider_subject, provider_label, password_hash, verified, created_at
+       FROM auth_identities
+       WHERE user_id = $1 AND provider = 'email'`,
+      [input.userId],
+    ),
+  ]);
 
-  if (emailIdentity && emailIdentity.password_hash) {
-    if (!input.currentPassword) {
+  if (!linkedMsSubject) {
+    if (emailIdentity && emailIdentity.password_hash) {
+      if (!input.currentPassword) {
+        return {
+          ok: false,
+          status: 400,
+          error: 'Enter your current password to confirm deleting your account.',
+        };
+      }
+      const valid = await verifyPassword(input.currentPassword, emailIdentity.password_hash);
+      if (!valid) {
+        return {ok: false, status: 401, error: 'Current password is incorrect.'};
+      }
+    } else {
       return {
         ok: false,
-        status: 400,
-        error: 'Enter your current password to confirm deleting your account.',
+        status: 403,
+        error: 'A linked Microsoft identity is required to reauthenticate before deleting this account.',
       };
     }
-    const valid = await verifyPassword(input.currentPassword, emailIdentity.password_hash);
-    if (!valid) {
-      return {ok: false, status: 401, error: 'Current password is incorrect.'};
+  } else {
+    const rawToken = typeof input.reauthToken === 'string' ? input.reauthToken.trim() : '';
+    if (!rawToken || rawToken.length < 24) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Fresh Microsoft verification is required before permanently deleting your account.',
+      };
     }
   }
 
@@ -3023,6 +3203,85 @@ export async function deleteOwnAccount(
           status: 400,
           error:
             'You are the last administrator account. Assign another admin before deleting your account.',
+        };
+      }
+    }
+
+    // Re-check and atomically consume the single-use Microsoft reauthentication token inside the deletion transaction.
+    if (linkedMsSubject) {
+      const currentMsSubject = await getLinkedMicrosoftSubjectForUser(tx, user.id);
+      if (!currentMsSubject || !timingSafeSubjectEqual(currentMsSubject, linkedMsSubject)) {
+        return {
+          ok: false as const,
+          status: 409,
+          error: 'Linked Microsoft identity changed. Please reauthenticate and try again.',
+        };
+      }
+      const tokenHash = sha256Hex(input.reauthToken!.trim());
+      const intent = await tx.queryOne<{
+        id: string;
+        user_id: string;
+        expected_microsoft_subject: string;
+        verified_microsoft_subject: string | null;
+        verified_at: string | null;
+        expires_at: string;
+        consumed_at: string | null;
+      }>(
+        `SELECT id, user_id, expected_microsoft_subject, verified_microsoft_subject,
+                verified_at, expires_at, consumed_at
+         FROM account_delete_reauth_intents
+         WHERE verification_token_hash = $1${lockClause}`,
+        [tokenHash],
+      );
+      if (!intent || intent.user_id !== user.id) {
+        return {
+          ok: false as const,
+          status: 403,
+          error: 'Invalid Microsoft deletion verification. Please verify your Microsoft account again.',
+        };
+      }
+      if (intent.consumed_at) {
+        return {
+          ok: false as const,
+          status: 403,
+          error: 'This Microsoft deletion verification has already been used. Please verify again.',
+        };
+      }
+      if (!intent.verified_at || !intent.verified_microsoft_subject) {
+        return {
+          ok: false as const,
+          status: 403,
+          error: 'Microsoft verification has not completed yet.',
+        };
+      }
+      if (Date.parse(intent.expires_at) <= Date.now()) {
+        return {
+          ok: false as const,
+          status: 403,
+          error: 'Microsoft deletion verification has expired. Please verify your Microsoft account again.',
+        };
+      }
+      if (
+        !timingSafeSubjectEqual(intent.expected_microsoft_subject, currentMsSubject) ||
+        !timingSafeSubjectEqual(intent.verified_microsoft_subject, currentMsSubject)
+      ) {
+        return {
+          ok: false as const,
+          status: 403,
+          error: 'Verified Microsoft identity does not match the account being deleted.',
+        };
+      }
+      const consumeRes = await tx.execute(
+        `UPDATE account_delete_reauth_intents
+         SET consumed_at = $1
+         WHERE id = $2 AND consumed_at IS NULL`,
+        [new Date().toISOString(), intent.id],
+      );
+      if (consumeRes.rowCount !== 1) {
+        return {
+          ok: false as const,
+          status: 403,
+          error: 'This Microsoft deletion verification has already been used.',
         };
       }
     }

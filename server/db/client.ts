@@ -14,6 +14,30 @@ import {
 
 export type SqlParam = string | number | boolean | null;
 
+export interface DbErrorReportEvent {
+  event: 'db_connect' | 'db_query' | 'db_pool_error';
+  op?: string;
+  pgCode?: string | null;
+  timeoutCategory?: string | null;
+  message: string;
+}
+
+type DbErrorReporter = (event: DbErrorReportEvent) => void;
+let registeredDbErrorReporter: DbErrorReporter | null = null;
+
+export function setDbErrorReporter(reporter: DbErrorReporter | null): void {
+  registeredDbErrorReporter = reporter;
+}
+
+function notifyDbErrorReporter(event: DbErrorReportEvent): void {
+  if (!registeredDbErrorReporter) return;
+  try {
+    registeredDbErrorReporter(event);
+  } catch {
+    // Monitoring hook must never interfere with database error propagation.
+  }
+}
+
 export interface SqlExecutor {
   readonly dialect: 'sqlite' | 'postgres';
   queryAll<T extends Record<string, unknown>>(sql: string, params?: SqlParam[]): Promise<T[]>;
@@ -89,6 +113,13 @@ async function connectWithDiagnostics(
       pgCode: classified.pgCode,
       timeoutCategory: classified.timeoutCategory,
       pool: getPoolSnapshot(pool),
+      message: classified.message,
+    });
+    notifyDbErrorReporter({
+      event: 'db_connect',
+      op,
+      pgCode: classified.pgCode,
+      timeoutCategory: classified.timeoutCategory,
       message: classified.message,
     });
     throw err;
@@ -218,6 +249,21 @@ function createPostgresExecutor(
           pgCode: classified.pgCode,
           timeoutCategory: classified.timeoutCategory,
           pool: poolForMetrics ? getPoolSnapshot(poolForMetrics) : undefined,
+          message: classified.message,
+        });
+      }
+      // Never recursively report failures from bug-tracker tables or routine unique/check violations.
+      const isExpectedConstraintError =
+        classified.pgCode === '23505' ||
+        classified.pgCode === '23503' ||
+        classified.pgCode === '23514' ||
+        classified.pgCode === '22P02';
+      if (!isExpectedConstraintError && !/maple_bug_/i.test(sql)) {
+        notifyDbErrorReporter({
+          event: 'db_query',
+          op: extractSafeSqlLabel(sql),
+          pgCode: classified.pgCode,
+          timeoutCategory: classified.timeoutCategory,
           message: classified.message,
         });
       }
@@ -512,6 +558,12 @@ export function createDatabase(config: ServerConfig): MapleDatabase {
           idle: pool.idleCount,
           waiting: pool.waitingCount,
         },
+        message: classified.message,
+      });
+      notifyDbErrorReporter({
+        event: 'db_pool_error',
+        pgCode: classified.pgCode,
+        timeoutCategory: classified.timeoutCategory,
         message: classified.message,
       });
     });

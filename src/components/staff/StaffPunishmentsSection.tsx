@@ -194,6 +194,11 @@ export function StaffPunishmentsSection({
   // Admin Reason Manager state (create & edit dynamic offense tiers)
   const [showReasonsManager, setShowReasonsManager] = useState(false);
   const [editingReasonId, setEditingReasonId] = useState<string | null>(null);
+  const [editingReasonIsActive, setEditingReasonIsActive] = useState(true);
+  const [editingReasonSortOrder, setEditingReasonSortOrder] = useState(10);
+  const [editingReasonMaxOffensePolicy, setEditingReasonMaxOffensePolicy] = useState<
+    PunishmentReasonDto['maxOffensePolicy']
+  >({mode: 'repeat_last'});
   const [newReasonPlatform, setNewReasonPlatform] = useState<PunishmentPlatform>('discord');
   const [newReasonLabel, setNewReasonLabel] = useState('');
   const [newReasonDesc, setNewReasonDesc] = useState('');
@@ -509,6 +514,9 @@ export function StaffPunishmentsSection({
 
   const resetReasonEditor = (platform: PunishmentPlatform = newReasonPlatform) => {
     setEditingReasonId(null);
+    setEditingReasonIsActive(true);
+    setEditingReasonSortOrder(10);
+    setEditingReasonMaxOffensePolicy({mode: 'repeat_last'});
     setNewReasonPlatform(platform);
     setNewReasonLabel('');
     setNewReasonDesc('');
@@ -521,6 +529,11 @@ export function StaffPunishmentsSection({
 
   const startEditingReason = (reason: PunishmentReasonDto) => {
     setEditingReasonId(reason.id);
+    setEditingReasonIsActive(reason.isActive);
+    setEditingReasonSortOrder(reason.sortOrder);
+    setEditingReasonMaxOffensePolicy(
+      reason.maxOffensePolicy ? {...reason.maxOffensePolicy} : {mode: 'repeat_last'},
+    );
     setNewReasonPlatform(reason.platform);
     setNewReasonLabel(reason.label);
     setNewReasonDesc(reason.description);
@@ -578,8 +591,10 @@ export function StaffPunishmentsSection({
           platform: newReasonPlatform,
           label: newReasonLabel.trim(),
           description: newReasonDesc.trim() || `${newReasonLabel.trim()} violation policy`,
+          sortOrder: editingReasonSortOrder,
           escalationSteps: steps,
-          isActive: true,
+          maxOffensePolicy: editingReasonMaxOffensePolicy,
+          isActive: editingReasonIsActive,
         }),
       });
       if (!res.ok) {

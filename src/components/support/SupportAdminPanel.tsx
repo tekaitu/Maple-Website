@@ -1391,13 +1391,13 @@ export function SupportAdminPanel({
               </h2>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
-                  Maple Handle, User ID, or Email
+                  Minecraft IGN, Email, or User ID
                 </label>
                 <input
                   required
                   value={staffIdentifier}
                   onChange={(e) => setStaffIdentifier(e.target.value)}
-                  placeholder="handle or user@example.com"
+                  placeholder="Steve or user@example.com"
                   className="mt-1 w-full rounded-lg border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#C65A24] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
                 />
               </div>

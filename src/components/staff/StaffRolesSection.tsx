@@ -401,7 +401,6 @@ export function StaffRolesSection({actorRole, onFeedback}: StaffRolesSectionProp
                   </div>
                   <p className="mt-1 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
                     UUID: {selectedPlayer.minecraftUuid}
-                    {selectedPlayer.mapleHandle ? ` · Maple Handle: @${selectedPlayer.mapleHandle}` : ''}
                     {selectedPlayer.adminPermissionRole
                       ? ` · Panel Access: ${selectedPlayer.adminPermissionRole.toUpperCase()}`
                       : ''}

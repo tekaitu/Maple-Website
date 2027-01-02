@@ -10,8 +10,6 @@ export interface MigrationDefinition {
   version: string;
   name: string;
   transactional: boolean;
-  /** Idempotent schema repair migrations are rechecked even after their ledger stamp exists. */
-  repeatable?: boolean;
   statements?: (dialect: 'sqlite' | 'postgres') => string[];
   run?: (tx: SqlExecutor) => Promise<void>;
 }
@@ -2064,35 +2062,34 @@ MIGRATION_REGISTRY.push(
   },
   {
     version: '0056',
-    name: 'versioned_cosmetic_runtime_packages',
-    transactional: true,
+    name: 'punishment_reasons_integrity',
+    transactional: false,
     async run(exec) {
-      await ensureVersionedCosmeticRuntimePackagesSchema(exec);
+      await ensurePunishmentReasonsIntegritySchema(exec);
     },
   },
   {
     version: '0057',
-    name: 'cosmetic_r2_object_lifecycle_and_cache_state',
-    transactional: true,
+    name: 'internal_bug_tracker',
+    transactional: false,
     async run(exec) {
-      await ensureCosmeticR2LifecycleSchema(exec);
+      await ensureInternalBugTrackerSchema(exec);
     },
   },
   {
     version: '0058',
-    name: 'cosmetic_ownership_expiry',
-    transactional: true,
+    name: 'internal_todo_system',
+    transactional: false,
     async run(exec) {
-      await ensureCosmeticOwnershipExpirySchema(exec);
+      await ensureInternalTodoSystemSchema(exec);
     },
   },
   {
     version: '0059',
-    name: 'reconcile_support_and_cosmetic_migration_history',
-    transactional: true,
-    repeatable: true,
+    name: 'account_delete_reauth',
+    transactional: false,
     async run(exec) {
-      await reconcileSupportAndCosmeticMigrationHistory(exec);
+      await ensureAccountDeleteReauthSchema(exec);
     },
   },
 );
@@ -2141,7 +2138,6 @@ async function ensureTableColumns(
   exec: SqlExecutor,
   tableName: string,
   columns: {name: string; ddl: string; isIntBool?: boolean; defaultVal?: string}[],
-  options: {fatal?: boolean} = {},
 ): Promise<void> {
   if (exec.dialect === 'postgres') {
     try {
@@ -2159,7 +2155,6 @@ async function ensureTableColumns(
             exec,
             `add_${tableName}_${col.name}`,
             `ALTER TABLE ${tableName} ADD COLUMN IF NOT EXISTS ${col.ddl}`,
-            options,
           );
         } else if (col.isIntBool && existingType.toLowerCase() === 'boolean') {
           const def = col.defaultVal ?? '0';
@@ -2170,7 +2165,6 @@ async function ensureTableColumns(
              ALTER COLUMN ${col.name} DROP DEFAULT,
              ALTER COLUMN ${col.name} TYPE INTEGER USING (CASE WHEN ${col.name} THEN 1 ELSE 0 END),
              ALTER COLUMN ${col.name} SET DEFAULT ${def}`,
-            options,
           );
         }
       }
@@ -2192,7 +2186,6 @@ async function ensureTableColumns(
         exec,
         `add_${tableName}_${col.name}`,
         `ALTER TABLE ${tableName} ADD COLUMN ${col.ddl}`,
-        options,
       );
     }
   }
@@ -5595,19 +5588,16 @@ async function ensureR2CosmeticAssetMetadataSchema(exec: SqlExecutor): Promise<v
     {name: 'preview_storage_key', ddl: `preview_storage_key TEXT`},
     {name: 'preview_url', ddl: `preview_url TEXT`},
     {name: 'preview_sha256', ddl: `preview_sha256 TEXT`},
-    {name: 'preview_byte_length', ddl: `preview_byte_length INTEGER`},
     {name: 'thumbnail_storage_key', ddl: `thumbnail_storage_key TEXT`},
     {name: 'thumbnail_url', ddl: `thumbnail_url TEXT`},
     {name: 'thumbnail_sha256', ddl: `thumbnail_sha256 TEXT`},
-    {name: 'thumbnail_byte_length', ddl: `thumbnail_byte_length INTEGER`},
     {name: 'is_animated', ddl: `is_animated INTEGER NOT NULL DEFAULT 0`, isIntBool: true, defaultVal: '0'},
     {name: 'animation_sprite_storage_key', ddl: `animation_sprite_storage_key TEXT`},
     {name: 'animation_sprite_url', ddl: `animation_sprite_url TEXT`},
     {name: 'animation_sprite_sha256', ddl: `animation_sprite_sha256 TEXT`},
-    {name: 'animation_sprite_byte_length', ddl: `animation_sprite_byte_length INTEGER`},
     {name: 'animation_metadata_json', ddl: `animation_metadata_json TEXT`},
     {name: 'r2_synced_at', ddl: `r2_synced_at TEXT`},
-  ], {fatal: true});
+  ]);
   await exec.execute(
     `CREATE INDEX IF NOT EXISTS idx_store_cosmetic_catalog_storage
      ON store_cosmetic_catalog(storage_backend, is_published, is_archived)`,
@@ -6503,8 +6493,7 @@ async function runMigrationsUnlocked(db: MapleDatabase): Promise<string[]> {
   const newlyApplied: string[] = [];
 
   for (const migration of MIGRATION_REGISTRY) {
-    const wasApplied = appliedSet.has(migration.version);
-    if (wasApplied && !migration.repeatable) continue;
+    if (appliedSet.has(migration.version)) continue;
     if (!migration.transactional) {
       if (migration.run) {
         await migration.run(db);
@@ -6514,12 +6503,10 @@ async function runMigrationsUnlocked(db: MapleDatabase): Promise<string[]> {
           await db.execute(sql);
         }
       }
-      if (!wasApplied) {
-        await db.execute(
-          `INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING`,
-          [migration.version, migration.name, new Date().toISOString()],
-        );
-      }
+      await db.execute(
+        `INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING`,
+        [migration.version, migration.name, new Date().toISOString()],
+      );
     } else {
       await db.transaction(async (tx) => {
         if (migration.run) {
@@ -6530,18 +6517,14 @@ async function runMigrationsUnlocked(db: MapleDatabase): Promise<string[]> {
             await tx.execute(sql);
           }
         }
-        if (!wasApplied) {
-          await tx.execute(
-            `INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3)`,
-            [migration.version, migration.name, new Date().toISOString()],
-          );
-        }
+        await tx.execute(
+          `INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3)`,
+          [migration.version, migration.name, new Date().toISOString()],
+        );
       });
     }
-    if (!wasApplied) {
-      appliedSet.add(migration.version);
-      newlyApplied.push(`${migration.version}_${migration.name}`);
-    }
+    appliedSet.add(migration.version);
+    newlyApplied.push(`${migration.version}_${migration.name}`);
   }
 
   return newlyApplied;
@@ -6607,10 +6590,6 @@ async function isDatabaseAlreadyMigratedAndSeeded(
       !appliedSet.has('0053') ||
       !appliedSet.has('0054') ||
       !appliedSet.has('0055') ||
-      !appliedSet.has('0056') ||
-      !appliedSet.has('0057') ||
-      !appliedSet.has('0058') ||
-      !appliedSet.has('0059') ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_daily_streaks')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_dashboard_notification_reads')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'maple_partnership_invitations')) ||
@@ -6620,10 +6599,7 @@ async function isDatabaseAlreadyMigratedAndSeeded(
       !(await tableExistsOrMockedPostgresColumns(db, 'user_social_links')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'site_homepage_config')) ||
       !(await tableExistsOrMockedPostgresColumns(db, 'moderation_guild_configs')) ||
-      !(await tableExistsOrMockedPostgresColumns(db, 'moderation_cases')) ||
-      !(await tableExistsOrMockedPostgresColumns(db, 'cosmetic_r2_objects')) ||
-      !(await tableExistsOrMockedPostgresColumns(db, 'cosmetic_catalog_state')) ||
-      !(await isSupportAndCosmeticMigrationSchemaReady(db))
+      !(await tableExistsOrMockedPostgresColumns(db, 'moderation_cases'))
     ) {
       return false;
     }
@@ -6677,313 +6653,213 @@ async function ensureOAuthStateNonceSchema(exec: SqlExecutor): Promise<void> {
 }
 
 async function ensureSupportCategoryRequireAuthSchema(exec: SqlExecutor): Promise<void> {
-  for (const tableName of ['support_categories', 'support_subcategories']) {
-    if (!(await tableExists(exec, tableName))) {
-      const createSql = SUPPORT_0010_STATEMENTS.find((sql) =>
-        sql.includes(`CREATE TABLE IF NOT EXISTS ${tableName} (`),
-      );
-      if (!createSql) throw new Error(`Unable to find base schema for ${tableName}`);
-      await exec.execute(createSql);
-    }
-  }
   await ensureTableColumns(exec, 'support_categories', [
     {name: 'require_auth', ddl: `require_auth INTEGER NOT NULL DEFAULT 0`},
-  ], {fatal: true});
+  ]);
   await ensureTableColumns(exec, 'support_subcategories', [
     {name: 'require_auth', ddl: `require_auth INTEGER NOT NULL DEFAULT 0`},
-  ], {fatal: true});
+  ]);
   await runSchemaStep(
     exec,
     'default_punishment_appeals_require_auth',
     `UPDATE support_categories SET require_auth = 1 WHERE slug = 'punishment-appeals' AND require_auth = 0`,
-    {fatal: true},
   );
 }
 
-const COSMETIC_RUNTIME_PACKAGE_COLUMNS = [
-  {name: 'cosmetic_id', ddl: 'cosmetic_id TEXT'},
-  {name: 'package_version', ddl: 'package_version TEXT'},
-  {name: 'schema_version', ddl: 'schema_version INTEGER'},
-  {name: 'package_json', ddl: 'package_json TEXT'},
-  {name: 'package_sha256', ddl: 'package_sha256 TEXT'},
-  {name: 'source_sha256', ddl: 'source_sha256 TEXT'},
-  {name: 'created_by_user_id', ddl: 'created_by_user_id TEXT'},
-  {name: 'created_at', ddl: 'created_at TEXT'},
-];
-
-const COSMETIC_R2_OBJECT_COLUMNS = [
-  {name: 'id', ddl: 'id TEXT'},
-  {name: 'cosmetic_id', ddl: 'cosmetic_id TEXT'},
-  {name: 'storage_key', ddl: 'storage_key TEXT'},
-  {name: 'object_role', ddl: 'object_role TEXT'},
-  {name: 'public_url', ddl: 'public_url TEXT'},
-  {name: 'sha256', ddl: 'sha256 TEXT'},
-  {name: 'byte_length', ddl: 'byte_length INTEGER'},
-  {name: 'content_type', ddl: 'content_type TEXT'},
-  {name: 'bucket_name', ddl: 'bucket_name TEXT'},
-  {name: 'status', ddl: "status TEXT NOT NULL DEFAULT 'active'"},
-  {name: 'cleanup_reason', ddl: 'cleanup_reason TEXT'},
-  {name: 'attempts', ddl: 'attempts INTEGER NOT NULL DEFAULT 0'},
-  {name: 'last_error', ddl: 'last_error TEXT'},
-  {name: 'created_at', ddl: 'created_at TEXT'},
-  {name: 'updated_at', ddl: 'updated_at TEXT'},
-  {name: 'deleted_at', ddl: 'deleted_at TEXT'},
-];
-
-async function tableHasColumns(exec: SqlExecutor, tableName: string, columns: string[]): Promise<boolean> {
-  if (!(await tableExistsOrMockedPostgresColumns(exec, tableName))) return false;
-  const existing = await getExistingColumnSet(exec, tableName);
-  // Lightweight PostgreSQL test executors model table existence but do not expose
-  // information_schema columns. A real PostgreSQL table always reports at least one.
-  if (exec.dialect === 'postgres' && existing.size === 0) return true;
-  return columns.every((column) => existing.has(column));
-}
-
-async function hasIndex(exec: SqlExecutor, indexName: string): Promise<boolean> {
-  if (exec.dialect === 'postgres') {
-    try {
-      const row = await exec.queryOne<{indexname: string}>(
-        `SELECT indexname FROM pg_indexes
-         WHERE schemaname = current_schema() AND indexname = $1`,
-        [indexName],
-      );
-      return Boolean(row);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (!msg.includes('pg_indexes')) throw err;
-    }
+async function ensurePunishmentReasonsIntegritySchema(exec: SqlExecutor): Promise<void> {
+  if (!(await tableExists(exec, 'maple_punishment_reasons'))) {
+    await ensureExtendedIconsAndPunishmentsSchema(exec);
+    return;
   }
-  const row = await exec.queryOne<{name: string}>(
-    `SELECT name FROM sqlite_master WHERE type = 'index' AND name = $1`,
-    [indexName],
+  // Guarantee max_offense_policy_json exists even on DBs that applied migration 0030 earlier.
+  await ensureTableColumns(exec, 'maple_punishment_reasons', [
+    {
+      name: 'max_offense_policy_json',
+      ddl: `max_offense_policy_json TEXT NOT NULL DEFAULT '{"mode":"repeat_last"}'`,
+    },
+    {
+      name: 'description',
+      ddl: `description TEXT`,
+    },
+    {
+      name: 'sort_order',
+      ddl: `sort_order INTEGER NOT NULL DEFAULT 10`,
+    },
+    {
+      name: 'is_active',
+      ddl: `is_active INTEGER NOT NULL DEFAULT 1`,
+    },
+  ]);
+  await runSchemaStep(
+    exec,
+    'backfill_punishment_reason_max_offense_policy',
+    `UPDATE maple_punishment_reasons
+     SET max_offense_policy_json = '{"mode":"repeat_last"}'
+     WHERE max_offense_policy_json IS NULL OR TRIM(max_offense_policy_json) = ''`,
   );
-  return Boolean(row);
 }
 
-async function isSupportAndCosmeticMigrationSchemaReady(exec: SqlExecutor): Promise<boolean> {
-  if (
-    !(await tableHasColumns(exec, 'support_categories', ['require_auth'])) ||
-    !(await tableHasColumns(exec, 'support_subcategories', ['require_auth'])) ||
-    !(await tableHasColumns(exec, 'store_cosmetic_catalog', [
-      'runtime_package_version', 'storage_backend', 'model_storage_key', 'model_url', 'model_sha256',
-      'model_byte_length', 'asset_version', 'primary_texture_storage_key', 'primary_texture_url',
-      'primary_texture_sha256', 'primary_texture_content_type', 'primary_texture_byte_length',
-      'textures_manifest_json', 'preview_storage_key', 'preview_url', 'preview_sha256', 'preview_byte_length',
-      'thumbnail_storage_key', 'thumbnail_url', 'thumbnail_sha256', 'thumbnail_byte_length', 'is_animated',
-      'animation_sprite_storage_key', 'animation_sprite_url', 'animation_sprite_sha256',
-      'animation_sprite_byte_length', 'animation_metadata_json', 'r2_synced_at',
-    ])) ||
-    !(await tableHasColumns(exec, 'store_cosmetic_runtime_packages', COSMETIC_RUNTIME_PACKAGE_COLUMNS.map((col) => col.name))) ||
-    !(await tableHasColumns(exec, 'cosmetic_r2_objects', COSMETIC_R2_OBJECT_COLUMNS.map((col) => col.name))) ||
-    !(await tableHasColumns(exec, 'cosmetic_catalog_state', ['state_key', 'version', 'updated_at'])) ||
-    !(await tableHasColumns(exec, 'minecraft_owned_cosmetics', ['expires_at'])) ||
-    !(await tableHasColumns(exec, 'oauth_states', ['nonce_hash'])) ||
-    !(await hasIndex(exec, 'idx_cosmetic_runtime_packages_created')) ||
-    !(await hasIndex(exec, 'idx_store_cosmetic_catalog_storage')) ||
-    !(await hasIndex(exec, 'idx_cosmetic_r2_objects_cosmetic_status')) ||
-    !(await hasIndex(exec, 'idx_cosmetic_r2_objects_cleanup')) ||
-    !(await hasIndex(exec, 'idx_mc_owned_cosmetics_expiry'))
-  ) {
-    return false;
-  }
-  const appealsCategory = await exec.queryOne<{require_auth: unknown}>(
-    `SELECT require_auth FROM support_categories WHERE slug = 'punishment-appeals'`,
-  );
-  if (appealsCategory && appealsCategory.require_auth !== 1 && appealsCategory.require_auth !== true && appealsCategory.require_auth !== '1') {
-    return false;
-  }
-  const catalogState = await exec.queryOne<{state_key: string}>(
-    `SELECT state_key FROM cosmetic_catalog_state WHERE state_key = 'cosmetics'`,
-  );
-  return Boolean(catalogState);
-}
-
-async function ensureVersionedCosmeticRuntimePackagesSchema(exec: SqlExecutor): Promise<void> {
-  await ensureStoreCosmeticsAndFeatureFlagsSchema(exec);
-  await ensureTableColumns(exec, 'store_cosmetic_catalog', [
-    {name: 'runtime_package_version', ddl: 'runtime_package_version TEXT'},
-  ], {fatal: true});
-  await exec.execute(
-    `CREATE TABLE IF NOT EXISTS store_cosmetic_runtime_packages (
-      cosmetic_id TEXT NOT NULL REFERENCES store_cosmetic_catalog(id) ON DELETE CASCADE,
-      package_version TEXT NOT NULL,
-      schema_version INTEGER NOT NULL,
-      package_json TEXT NOT NULL,
-      package_sha256 TEXT NOT NULL,
-      source_sha256 TEXT NOT NULL,
-      created_by_user_id TEXT,
-      created_at TEXT NOT NULL,
-      PRIMARY KEY (cosmetic_id, package_version)
-    )`,
-  );
-  await ensureTableColumns(exec, 'store_cosmetic_runtime_packages', COSMETIC_RUNTIME_PACKAGE_COLUMNS, {fatal: true});
-  await exec.execute(
-    `CREATE INDEX IF NOT EXISTS idx_cosmetic_runtime_packages_created
-     ON store_cosmetic_runtime_packages(cosmetic_id, created_at DESC)`,
-  );
-  if (exec.dialect !== 'postgres' && (
-    !(await tableHasColumns(exec, 'store_cosmetic_catalog', ['runtime_package_version'])) ||
-    !(await tableHasColumns(exec, 'store_cosmetic_runtime_packages', COSMETIC_RUNTIME_PACKAGE_COLUMNS.map((col) => col.name)))
-  )) {
-    throw new Error('Cosmetic runtime package schema repair did not create all required columns');
-  }
-}
-
-async function ensureCosmeticR2LifecycleSchema(exec: SqlExecutor): Promise<void> {
-  await ensureR2CosmeticAssetMetadataSchema(exec);
-  await exec.execute(
-    `CREATE TABLE IF NOT EXISTS cosmetic_r2_objects (
+async function ensureInternalBugTrackerSchema(exec: SqlExecutor): Promise<void> {
+  await runSchemaStep(
+    exec,
+    'create_maple_bug_issues',
+    `CREATE TABLE IF NOT EXISTS maple_bug_issues (
       id TEXT PRIMARY KEY,
-      cosmetic_id TEXT NOT NULL,
-      storage_key TEXT NOT NULL UNIQUE,
-      object_role TEXT NOT NULL CHECK (object_role IN ('model', 'texture', 'sprite', 'preview', 'thumbnail')),
-      public_url TEXT,
-      sha256 TEXT,
-      byte_length INTEGER,
-      content_type TEXT,
-      bucket_name TEXT,
-      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'superseded', 'pending_cleanup', 'delete_failed', 'deleted', 'rollback_orphan')),
-      cleanup_reason TEXT CHECK (cleanup_reason IS NULL OR cleanup_reason IN ('unpublish', 'archive', 'delete', 'replaced', 'tx_rollback', 'migration_conflict')),
-      attempts INTEGER NOT NULL DEFAULT 0,
-      last_error TEXT,
+      fingerprint TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL,
+      severity TEXT NOT NULL CHECK (severity IN ('critical', 'high', 'medium', 'low', 'informational')),
+      status TEXT NOT NULL DEFAULT 'detected' CHECK (status IN ('detected', 'investigating', 'confirmed', 'fix_in_progress', 'resolved', 'reopened', 'ignored')),
+      service TEXT NOT NULL,
+      component TEXT,
+      environment TEXT NOT NULL,
+      release_version TEXT,
+      http_method TEXT,
+      http_path TEXT,
+      http_status INTEGER,
+      error_name TEXT,
+      sanitized_message TEXT NOT NULL DEFAULT '',
+      sanitized_stack TEXT,
+      context_json TEXT NOT NULL DEFAULT '{}',
+      occurrence_count INTEGER NOT NULL DEFAULT 1,
+      first_seen_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      resolved_at TEXT,
+      reopened_count INTEGER NOT NULL DEFAULT 0,
+      assigned_to_user_id TEXT REFERENCES maple_users(id) ON DELETE SET NULL,
+      assigned_to_handle TEXT,
+      last_notified_at TEXT,
+      last_notified_severity TEXT,
       created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      deleted_at TEXT
-    )`,
-  );
-  await ensureTableColumns(exec, 'cosmetic_r2_objects', COSMETIC_R2_OBJECT_COLUMNS, {fatal: true});
-  await exec.execute(
-    `CREATE INDEX IF NOT EXISTS idx_cosmetic_r2_objects_cosmetic_status
-     ON cosmetic_r2_objects(cosmetic_id, status, created_at)`,
-  );
-  await exec.execute(
-    `CREATE INDEX IF NOT EXISTS idx_cosmetic_r2_objects_cleanup
-     ON cosmetic_r2_objects(status, updated_at)`,
-  );
-  await exec.execute(
-    `CREATE TABLE IF NOT EXISTS cosmetic_catalog_state (
-      state_key TEXT PRIMARY KEY,
-      version INTEGER NOT NULL DEFAULT 1,
       updated_at TEXT NOT NULL
     )`,
+    {fatal: true},
   );
-  await ensureTableColumns(exec, 'cosmetic_catalog_state', [
-    {name: 'state_key', ddl: 'state_key TEXT'},
-    {name: 'version', ddl: 'version INTEGER NOT NULL DEFAULT 1'},
-    {name: 'updated_at', ddl: 'updated_at TEXT'},
-  ], {fatal: true});
-  const stateRow = await exec.queryOne<{state_key: string}>(
-    `SELECT state_key FROM cosmetic_catalog_state WHERE state_key = 'cosmetics'`,
+  await runSchemaStep(
+    exec,
+    'create_maple_bug_occurrences',
+    `CREATE TABLE IF NOT EXISTS maple_bug_occurrences (
+      id TEXT PRIMARY KEY,
+      issue_id TEXT NOT NULL REFERENCES maple_bug_issues(id) ON DELETE CASCADE,
+      severity TEXT NOT NULL CHECK (severity IN ('critical', 'high', 'medium', 'low', 'informational')),
+      http_method TEXT,
+      http_path TEXT,
+      http_status INTEGER,
+      sanitized_message TEXT NOT NULL DEFAULT '',
+      sanitized_stack TEXT,
+      context_json TEXT NOT NULL DEFAULT '{}',
+      environment TEXT NOT NULL,
+      release_version TEXT,
+      created_at TEXT NOT NULL
+    )`,
+    {fatal: true},
   );
-  if (!stateRow) {
-    await exec.execute(
-      `INSERT INTO cosmetic_catalog_state (state_key, version, updated_at)
-       VALUES ('cosmetics', 1, $1)`,
-      [new Date().toISOString()],
-    );
-  }
-  if (exec.dialect !== 'postgres' && (
-    !(await tableHasColumns(exec, 'cosmetic_r2_objects', COSMETIC_R2_OBJECT_COLUMNS.map((col) => col.name))) ||
-    !(await tableHasColumns(exec, 'cosmetic_catalog_state', ['state_key', 'version', 'updated_at']))
-  )) {
-    throw new Error('Cosmetic R2 lifecycle schema repair did not create all required columns');
-  }
+  await runSchemaStep(
+    exec,
+    'create_maple_bug_notes',
+    `CREATE TABLE IF NOT EXISTS maple_bug_notes (
+      id TEXT PRIMARY KEY,
+      issue_id TEXT NOT NULL REFERENCES maple_bug_issues(id) ON DELETE CASCADE,
+      author_user_id TEXT REFERENCES maple_users(id) ON DELETE SET NULL,
+      author_handle TEXT NOT NULL,
+      body TEXT NOT NULL,
+      note_type TEXT NOT NULL DEFAULT 'note' CHECK (note_type IN ('note', 'status_change', 'assignment', 'auto_reopen', 'auto_alert')),
+      created_at TEXT NOT NULL
+    )`,
+    {fatal: true},
+  );
+  await runSchemaStep(
+    exec,
+    'create_maple_bug_alerts',
+    `CREATE TABLE IF NOT EXISTS maple_bug_alerts (
+      id TEXT PRIMARY KEY,
+      issue_id TEXT NOT NULL REFERENCES maple_bug_issues(id) ON DELETE CASCADE,
+      recipient_user_id TEXT NOT NULL REFERENCES maple_users(id) ON DELETE CASCADE,
+      severity TEXT NOT NULL CHECK (severity IN ('critical', 'high', 'medium', 'low', 'informational')),
+      title TEXT NOT NULL,
+      message TEXT NOT NULL,
+      is_read INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    )`,
+    {fatal: true},
+  );
+  await exec.execute(`CREATE INDEX IF NOT EXISTS idx_bug_issues_status_sev ON maple_bug_issues(status, severity)`);
+  await exec.execute(`CREATE INDEX IF NOT EXISTS idx_bug_issues_last_seen ON maple_bug_issues(last_seen_at)`);
+  await exec.execute(`CREATE INDEX IF NOT EXISTS idx_bug_issues_source ON maple_bug_issues(source)`);
+  await exec.execute(`CREATE INDEX IF NOT EXISTS idx_bug_issues_assignee ON maple_bug_issues(assigned_to_user_id)`);
+  await exec.execute(`CREATE INDEX IF NOT EXISTS idx_bug_occ_issue_created ON maple_bug_occurrences(issue_id, created_at)`);
+  await exec.execute(`CREATE INDEX IF NOT EXISTS idx_bug_occ_created ON maple_bug_occurrences(created_at)`);
+  await exec.execute(`CREATE INDEX IF NOT EXISTS idx_bug_notes_issue_created ON maple_bug_notes(issue_id, created_at)`);
+  await exec.execute(`CREATE INDEX IF NOT EXISTS idx_bug_alerts_recipient ON maple_bug_alerts(recipient_user_id, is_read, created_at)`);
+  await exec.execute(`CREATE INDEX IF NOT EXISTS idx_bug_alerts_issue ON maple_bug_alerts(issue_id, created_at)`);
 }
 
-async function ensureCosmeticOwnershipExpirySchema(exec: SqlExecutor): Promise<void> {
-  await ensureStoreCosmeticsAndFeatureFlagsSchema(exec);
-  if (!(await tableExists(exec, 'minecraft_owned_cosmetics'))) {
-    await exec.execute(
-      `CREATE TABLE IF NOT EXISTS minecraft_owned_cosmetics (
-        id TEXT PRIMARY KEY,
-        minecraft_uuid TEXT NOT NULL REFERENCES minecraft_entitlements(minecraft_uuid),
-        cosmetic_id TEXT NOT NULL,
-        cosmetic_name TEXT NOT NULL,
-        kind TEXT NOT NULL DEFAULT 'cosmetic',
-        equipped INTEGER NOT NULL DEFAULT 0,
-        texture_url TEXT,
-        source_payment_id TEXT,
-        tebex_transaction_id TEXT,
-        status TEXT NOT NULL DEFAULT 'active',
-        granted_at TEXT NOT NULL,
-        revoked_at TEXT,
-        UNIQUE (minecraft_uuid, cosmetic_id)
-      )`,
-    );
-  }
-  await ensureTableColumns(exec, 'minecraft_owned_cosmetics', [
-    {name: 'expires_at', ddl: 'expires_at TEXT'},
-  ], {fatal: true});
+async function ensureInternalTodoSystemSchema(exec: SqlExecutor): Promise<void> {
+  await runSchemaStep(
+    exec,
+    'create_maple_todos',
+    `CREATE TABLE IF NOT EXISTS maple_todos (
+      id TEXT PRIMARY KEY,
+      scope TEXT NOT NULL CHECK (scope IN ('personal', 'staff')),
+      owner_user_id TEXT NOT NULL REFERENCES maple_users(id) ON DELETE CASCADE,
+      assigned_to_user_id TEXT REFERENCES maple_users(id) ON DELETE SET NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'in_progress', 'blocked', 'completed')),
+      priority TEXT NOT NULL DEFAULT 'medium' CHECK (priority IN ('low', 'medium', 'high', 'urgent')),
+      due_at TEXT,
+      completed_at TEXT,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    {fatal: true},
+  );
+  await runSchemaStep(
+    exec,
+    'create_maple_todo_notes',
+    `CREATE TABLE IF NOT EXISTS maple_todo_notes (
+      id TEXT PRIMARY KEY,
+      todo_id TEXT NOT NULL REFERENCES maple_todos(id) ON DELETE CASCADE,
+      author_user_id TEXT NOT NULL REFERENCES maple_users(id) ON DELETE CASCADE,
+      author_handle TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`,
+    {fatal: true},
+  );
+  await exec.execute(`CREATE INDEX IF NOT EXISTS idx_maple_todos_personal ON maple_todos(scope, owner_user_id, status)`);
+  await exec.execute(`CREATE INDEX IF NOT EXISTS idx_maple_todos_staff_assignee ON maple_todos(scope, assigned_to_user_id, status)`);
+  await exec.execute(`CREATE INDEX IF NOT EXISTS idx_maple_todos_due ON maple_todos(due_at)`);
+  await exec.execute(`CREATE INDEX IF NOT EXISTS idx_maple_todos_priority ON maple_todos(priority)`);
+  await exec.execute(`CREATE INDEX IF NOT EXISTS idx_maple_todo_notes_todo ON maple_todo_notes(todo_id, created_at)`);
+}
+
+async function ensureAccountDeleteReauthSchema(exec: SqlExecutor): Promise<void> {
+  await runSchemaStep(
+    exec,
+    'create_account_delete_reauth_intents',
+    `CREATE TABLE IF NOT EXISTS account_delete_reauth_intents (
+      id TEXT PRIMARY KEY,
+      state_hash TEXT NOT NULL UNIQUE,
+      user_id TEXT NOT NULL REFERENCES maple_users(id) ON DELETE CASCADE,
+      expected_microsoft_subject TEXT NOT NULL,
+      verification_token_hash TEXT UNIQUE,
+      verified_microsoft_subject TEXT,
+      verified_at TEXT,
+      expires_at TEXT NOT NULL,
+      consumed_at TEXT,
+      created_at TEXT NOT NULL
+    )`,
+    {fatal: true},
+  );
   await exec.execute(
-    `CREATE INDEX IF NOT EXISTS idx_mc_owned_cosmetics_expiry
-     ON minecraft_owned_cosmetics(minecraft_uuid, status, expires_at)`,
+    `CREATE INDEX IF NOT EXISTS idx_delete_reauth_user_expires ON account_delete_reauth_intents(user_id, expires_at)`,
   );
-  if (exec.dialect !== 'postgres' && !(await tableHasColumns(exec, 'minecraft_owned_cosmetics', ['expires_at']))) {
-    throw new Error('Cosmetic ownership expiry schema repair did not create expires_at');
-  }
-}
-
-async function reconcileSupportAndCosmeticMigrationHistory(exec: SqlExecutor): Promise<void> {
-  // The 0055-0057 rows can refer to either branch's historical SQL. Read names for lineage
-  // context, then use live schema inspection below to decide what actually needs repair.
-  const history = await exec.queryAll<{version: string; name: string}>(
-    `SELECT version, name FROM schema_migrations WHERE version >= '0055' AND version <= '0058'`,
+  await exec.execute(
+    `CREATE INDEX IF NOT EXISTS idx_delete_reauth_token_hash ON account_delete_reauth_intents(verification_token_hash)`,
   );
-  const historicalNames = new Map(history.map((row) => [row.version, row.name]));
-  const hasLegacyCollisionHistory = [
-    ['0055', 'versioned_cosmetic_runtime_packages'],
-    ['0056', 'cosmetic_r2_object_lifecycle_and_cache_state'],
-    ['0057', 'cosmetic_ownership_expiry_and_oauth_nonce_reconcile'],
-  ].some(([version, name]) => historicalNames.get(version) === name);
-
-  const supportCategoriesReady = await tableHasColumns(exec, 'support_categories', ['require_auth']);
-  const supportSubcategoriesReady = await tableHasColumns(exec, 'support_subcategories', ['require_auth']);
-  const supportAppealsCategory = supportCategoriesReady
-    ? await exec.queryOne<{require_auth: unknown}>(
-        `SELECT require_auth FROM support_categories WHERE slug = 'punishment-appeals'`,
-      )
-    : null;
-  const supportReady = supportCategoriesReady && supportSubcategoriesReady &&
-    (!supportAppealsCategory || supportAppealsCategory.require_auth === 1 || supportAppealsCategory.require_auth === true || supportAppealsCategory.require_auth === '1');
-  const runtimeReady =
-    (await tableHasColumns(exec, 'store_cosmetic_catalog', ['runtime_package_version'])) &&
-    (await tableHasColumns(exec, 'store_cosmetic_runtime_packages', COSMETIC_RUNTIME_PACKAGE_COLUMNS.map((col) => col.name))) &&
-    (await hasIndex(exec, 'idx_cosmetic_runtime_packages_created'));
-  const r2Ready =
-    (await tableHasColumns(exec, 'store_cosmetic_catalog', [
-      'storage_backend', 'model_storage_key', 'model_url', 'model_sha256', 'model_byte_length', 'asset_version',
-      'primary_texture_storage_key', 'primary_texture_url', 'primary_texture_sha256', 'primary_texture_content_type',
-      'primary_texture_byte_length', 'textures_manifest_json', 'preview_storage_key', 'preview_url', 'preview_sha256',
-      'preview_byte_length', 'thumbnail_storage_key', 'thumbnail_url', 'thumbnail_sha256', 'thumbnail_byte_length',
-      'is_animated', 'animation_sprite_storage_key', 'animation_sprite_url', 'animation_sprite_sha256',
-      'animation_sprite_byte_length', 'animation_metadata_json', 'r2_synced_at',
-    ])) &&
-    (await tableHasColumns(exec, 'cosmetic_r2_objects', COSMETIC_R2_OBJECT_COLUMNS.map((col) => col.name))) &&
-    (await tableHasColumns(exec, 'cosmetic_catalog_state', ['state_key', 'version', 'updated_at'])) &&
-    (await hasIndex(exec, 'idx_store_cosmetic_catalog_storage')) &&
-    (await hasIndex(exec, 'idx_cosmetic_r2_objects_cosmetic_status')) &&
-    (await hasIndex(exec, 'idx_cosmetic_r2_objects_cleanup'));
-  const catalogStateReady = await tableHasColumns(exec, 'cosmetic_catalog_state', ['state_key']);
-  const catalogState = catalogStateReady
-    ? await exec.queryOne<{state_key: string}>(
-        `SELECT state_key FROM cosmetic_catalog_state WHERE state_key = 'cosmetics'`,
-      )
-    : null;
-  const completeR2Ready = r2Ready && Boolean(catalogState);
-  const expiryReady =
-    (await tableHasColumns(exec, 'minecraft_owned_cosmetics', ['expires_at'])) &&
-    (await hasIndex(exec, 'idx_mc_owned_cosmetics_expiry'));
-  const supportMigrationRecorded = historicalNames.get('0055') === 'support_category_require_auth';
-
-  if (!supportReady || !supportMigrationRecorded) await ensureSupportCategoryRequireAuthSchema(exec);
-  if (!runtimeReady || hasLegacyCollisionHistory) await ensureVersionedCosmeticRuntimePackagesSchema(exec);
-  if (!completeR2Ready || hasLegacyCollisionHistory) await ensureCosmeticR2LifecycleSchema(exec);
-  if (!expiryReady || hasLegacyCollisionHistory) await ensureCosmeticOwnershipExpirySchema(exec);
-
-  // Older cosmetic lineages used 0054 as an OAuth nonce reconciliation step as well.
-  if (!(await tableHasColumns(exec, 'oauth_states', ['nonce_hash']))) {
-    await ensureOAuthStateNonceSchema(exec);
-  }
 }
 
 export async function runStartupMigrationsAndSeed(

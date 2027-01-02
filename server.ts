@@ -23,6 +23,7 @@ import type {MapleDatabase} from './server/db/client.ts';
 import type {MailerHooks} from './server/routes/authRoutes.ts';
 import type {OAuthProviderOverrides} from './server/routes/oauthRoutes.ts';
 import type {SupportMailerHooks} from './server/routes/staffAndSupportRoutes.ts';
+import {reportBugSafe} from './server/services/bugTrackerRepo.ts';
 import {processScheduledSupportWorkflows} from './server/services/supportEngine.ts';
 import type {SupportMailerDispatchHooks} from './server/services/supportRepo.ts';
 
@@ -148,6 +149,30 @@ const isEntryPoint =
 if (isEntryPoint) {
   createMapleApp()
     .then(({app, config, db}) => {
+      process.on('uncaughtExceptionMonitor', (err) => {
+        reportBugSafe(db, {
+          source: 'backend_runtime',
+          service: 'maple-server',
+          component: 'uncaughtExceptionMonitor',
+          errorName: err?.name || 'UncaughtException',
+          message: err?.message || String(err),
+          stack: err?.stack ?? null,
+          severityHint: 'critical',
+        });
+      });
+      process.on('unhandledRejection', (reason) => {
+        const err = reason instanceof Error ? reason : null;
+        reportBugSafe(db, {
+          source: 'backend_runtime',
+          service: 'maple-server',
+          component: 'unhandledRejection',
+          errorName: err?.name || 'UnhandledRejection',
+          message: err?.message || String(reason),
+          stack: err?.stack ?? null,
+          severityHint: 'high',
+        });
+      });
+
       app.listen(config.port, '0.0.0.0', () => {
         console.info(`Maple server listening on http://0.0.0.0:${config.port} (${config.nodeEnv})`);
       });
@@ -156,6 +181,14 @@ if (isEntryPoint) {
           triggerSource: 'local_interval',
         }).catch((err) => {
           console.warn('[Maple Support Scheduler] Tick error:', err);
+          reportBugSafe(db, {
+            source: 'scheduled_job',
+            service: 'maple-scheduler',
+            component: 'support_workflows',
+            errorName: err instanceof Error ? err.name : 'SchedulerError',
+            message: err instanceof Error ? err.message : String(err),
+            stack: err instanceof Error ? err.stack : null,
+          });
         });
       }, 5 * 60 * 1000);
       interval.unref();

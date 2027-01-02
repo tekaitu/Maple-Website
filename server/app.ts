@@ -4,13 +4,14 @@ import type {Express} from 'express';
 import minecraftSkinHandler from '../api/minecraft-skin.ts';
 import {loadServerConfig} from './config/env.ts';
 import type {ServerConfig} from './config/env.ts';
-import {createDatabase} from './db/client.ts';
+import {createDatabase, setDbErrorReporter} from './db/client.ts';
 import type {MapleDatabase} from './db/client.ts';
 import {withTimeout} from './db/dbDiagnostics.ts';
 import {runStartupMigrationsAndSeed} from './db/migrations.ts';
 import {registerAnnouncementsRoutes} from './routes/announcementsRoutes.ts';
 import {registerAuthAndAccountRoutes} from './routes/authRoutes.ts';
 import type {MailerHooks} from './routes/authRoutes.ts';
+import {registerBugTrackerRoutes} from './routes/bugTrackerRoutes.ts';
 import {registerClientPlatformRoutes} from './routes/clientPlatformRoutes.ts';
 import {registerCosmeticsRoutes} from './routes/cosmeticsRoutes.ts';
 import {registerDashboardOverviewRoutes} from './routes/dashboardOverviewRoutes.ts';
@@ -37,6 +38,8 @@ import {registerSupportPlatformRoutes} from './routes/supportPlatformRoutes.ts';
 import {registerTeamRoutes} from './routes/teamRoutes.ts';
 import {registerTebexRoutes} from './routes/tebexRoutes.ts';
 import type {TebexRawBodyRequest} from './routes/tebexRoutes.ts';
+import {registerTodosRoutes} from './routes/todosRoutes.ts';
+import {reportBugSafe} from './services/bugTrackerRepo.ts';
 import type {SupportMailerDispatchHooks} from './services/supportRepo.ts';
 import {ensureSupportSeeded, isSupportSeeded} from './services/supportSeed.ts';
 import {createR2StorageClient, getSharedR2Client, type R2StorageClient} from './services/r2Storage.ts';
@@ -177,9 +180,49 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use((_req, res, next) => {
+  setDbErrorReporter((ev) => {
+    reportBugSafe(db, {
+      source: 'database',
+      service: 'maple-db',
+      component: ev.event,
+      errorName: ev.pgCode ? `PG_${ev.pgCode}` : ev.timeoutCategory || 'DatabaseError',
+      message: ev.message,
+      context: {
+        dbEvent: ev.event,
+        op: ev.op ?? null,
+        pgCode: ev.pgCode ?? null,
+        timeoutCategory: ev.timeoutCategory ?? null,
+      },
+    });
+  });
+
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    // Intercept unexpected 5xx API responses (excluding bug tracker/telemetry endpoints to avoid loops).
+    if (
+      req.path.startsWith('/api/') &&
+      !req.path.startsWith('/api/v1/staff/bugs') &&
+      !req.path.startsWith('/api/v1/telemetry/client-error')
+    ) {
+      res.on('finish', () => {
+        if (res.statusCode >= 500) {
+          const alreadyReported = Boolean((res.locals as {__bugReported?: boolean}).__bugReported);
+          if (!alreadyReported) {
+            reportBugSafe(db, {
+              source: 'api_error',
+              service: 'maple-api',
+              component: 'http_5xx',
+              httpMethod: req.method,
+              httpPath: req.path,
+              httpStatus: res.statusCode,
+              errorName: `HTTP_${res.statusCode}`,
+              message: `API endpoint returned HTTP ${res.statusCode} on ${req.method} ${req.path}`,
+            });
+          }
+        }
+      });
+    }
     next();
   });
   const largeUploadParser = express.json({
@@ -459,6 +502,14 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
     db,
     csrfMiddleware,
   });
+  registerBugTrackerRoutes(app, {
+    db,
+    csrfMiddleware,
+  });
+  registerTodosRoutes(app, {
+    db,
+    csrfMiddleware,
+  });
 
   app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
     const errObj = err as {type?: string; status?: number; statusCode?: number; message?: string};
@@ -482,6 +533,23 @@ export async function createMapleApiApp(options: CreateMapleApiOptions = {}): Pr
       return;
     }
     console.error('Unhandled API error:', err);
+    if (
+      !req.path.startsWith('/api/v1/staff/bugs') &&
+      !req.path.startsWith('/api/v1/telemetry/client-error')
+    ) {
+      (res.locals as {__bugReported?: boolean}).__bugReported = true;
+      reportBugSafe(db, {
+        source: 'api_error',
+        service: 'maple-api',
+        component: 'express_error_middleware',
+        httpMethod: req.method,
+        httpPath: req.path,
+        httpStatus: 500,
+        errorName: err instanceof Error ? err.name : 'UnhandledError',
+        message: err instanceof Error ? err.message : String(err),
+        stack: err instanceof Error ? err.stack : null,
+      });
+    }
     if (res.headersSent) {
       next(err);
       return;

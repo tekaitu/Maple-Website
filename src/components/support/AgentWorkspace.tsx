@@ -1420,9 +1420,11 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                       </h3>
                       <dl className="mt-3 space-y-2 text-xs">
                         <div className="flex justify-between gap-2">
-                          <dt className="text-slate-500 dark:text-[#A5A09B]">Maple Handle</dt>
+                          <dt className="text-slate-500 dark:text-[#A5A09B]">Player</dt>
                           <dd className="font-semibold text-slate-950 dark:text-[#F5F3F1]">
-                            {(customerProfile ? customerProfile.handle : selectedTicket.senderName).replace(/^@+/, '')}
+                            {customerProfile?.minecraftUsername ??
+                              selectedTicket.customerMinecraftUsername ??
+                              (customerProfile ? customerProfile.handle : selectedTicket.senderName).replace(/^@+/, '')}
                           </dd>
                         </div>
                         <div className="flex justify-between gap-2">
@@ -1639,7 +1641,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                   type="search"
                   value={customerSearch}
                   onChange={(e) => setCustomerSearch(e.target.value)}
-                  placeholder="Search handle, email, or Minecraft IGN…"
+                  placeholder="Search name, email, or Minecraft IGN…"
                   className="w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs sm:w-72 dark:border-[#302A27] dark:bg-[#141416]"
                 />
               </div>
@@ -1647,7 +1649,7 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                 <table className="min-w-full divide-y divide-slate-900/8 text-left text-xs dark:divide-[#302A27]">
                   <thead className="bg-slate-50 text-[11px] font-semibold uppercase text-slate-500 dark:bg-[#141416] dark:text-[#A5A09B]">
                     <tr>
-                      <th className="px-3 py-2.5">Maple Handle</th>
+                      <th className="px-3 py-2.5">Player</th>
                       <th className="px-3 py-2.5">Email</th>
                       <th className="px-3 py-2.5">Minecraft</th>
                       <th className="px-3 py-2.5">Maple+</th>
@@ -1657,7 +1659,9 @@ export function AgentWorkspace({config}: {config: PublicSupportConfig | null}) {
                   <tbody className="divide-y divide-slate-900/6 dark:divide-[#302A27]">
                     {customers.map((c) => (
                       <tr key={c.userId} className="hover:bg-slate-50 dark:hover:bg-[#202024]">
-                        <td className="px-3 py-2.5 font-semibold">{c.handle.replace(/^@+/, '')}</td>
+                        <td className="px-3 py-2.5 font-semibold">
+                          {c.minecraftUsername ?? c.email ?? c.handle.replace(/^@+/, '')}
+                        </td>
                         <td className="px-3 py-2.5 font-mono text-[11px]">{c.email ?? '—'}</td>
                         <td className="px-3 py-2.5 font-mono">{c.minecraftUsername ?? '—'}</td>
                         <td className="px-3 py-2.5">{c.maplePlus ? 'Active' : 'Standard'}</td>

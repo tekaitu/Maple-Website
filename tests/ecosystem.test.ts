@@ -6,7 +6,12 @@ import {createMapleApp} from '../server.ts';
 import type {ServerConfig} from '../server/config/env.ts';
 import {createDatabase} from '../server/db/client.ts';
 import {runMigrations} from '../server/db/migrations.ts';
-import {createSession, linkOrSignInWithMicrosoftAndMinecraft} from '../server/services/accountRepo.ts';
+import {
+  completeDeleteReauthIntent,
+  createDeleteReauthIntent,
+  createSession,
+  linkOrSignInWithMicrosoftAndMinecraft,
+} from '../server/services/accountRepo.ts';
 import {generateMigrationAuditReport} from '../server/services/migrationReconciliation.ts';
 import {SESSION_COOKIE_NAME} from '../server/utils/cookies.ts';
 import {createVerifiedMicrosoftUser} from './helpers/microsoftTestAuth.ts';
@@ -729,10 +734,28 @@ test('Maple Full Ecosystem Integration: UUID Ownership, Account Completion Gate,
         [buyerId, mcUuid, otherUuid, nowIso],
       );
 
-      // Delete the Maple Account!
-      const delRes = await apiFetch(url, buyerJar, '/api/v1/account', {
+      // Legacy password-only deletion MUST be rejected for a Microsoft-linked account.
+      const legacyDelAttempt = await apiFetch(url, buyerJar, '/api/v1/account', {
         method: 'DELETE',
         body: JSON.stringify({confirmText: 'DELETE', currentPassword: 'Password!123'}),
+      });
+      assert.equal(legacyDelAttempt.status, 403);
+
+      // Delete the Maple Account with a fresh verified Microsoft reauthentication token!
+      const reauthIntent = await createDeleteReauthIntent(db, {
+        userId: buyerId,
+        state: crypto.randomBytes(24).toString('hex'),
+        expectedMicrosoftSubject: 'ms-sub-survivor',
+      });
+      const reauthRes = await completeDeleteReauthIntent(db, {
+        intentId: reauthIntent.intentId,
+        expectedUserId: buyerId,
+        verifiedMicrosoftSubject: 'ms-sub-survivor',
+      });
+      assert.equal(reauthRes.ok, true);
+      const delRes = await apiFetch(url, buyerJar, '/api/v1/account', {
+        method: 'DELETE',
+        body: JSON.stringify({confirmText: 'DELETE', reauthToken: reauthRes.reauthToken}),
       });
       assert.equal(delRes.status, 200);
 

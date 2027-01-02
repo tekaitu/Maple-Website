@@ -5,6 +5,7 @@ import {
   Bell,
   Check,
   CheckCircle2,
+  CheckSquare,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -32,6 +33,7 @@ import {
 } from '../components/MaplePlusBadge';
 import {MapleShardIcon} from '../components/MapleShardIcon';
 import {StaffCountryFlagCard} from '../components/StaffCountryFlagCard';
+import {PersonalTodoPanel} from '../components/account/PersonalTodoPanel';
 import {DashboardSnowLayer} from '../components/dashboard/DashboardSnowLayer';
 import {ProfileBadgesModal} from '../components/dashboard/ProfileBadgesModal';
 import {SocialLinksModal} from '../components/dashboard/SocialLinksModal';
@@ -60,6 +62,7 @@ import {
 
 const ACCOUNT_TABS: {id: AccountSubPage; label: string; icon: typeof LayoutDashboard}[] = [
   {id: 'overview', label: 'My Profile', icon: LayoutDashboard},
+  {id: 'todos', label: 'To-Do', icon: CheckSquare},
   {id: 'security', label: 'Settings', icon: Shield},
 ];
 
@@ -83,9 +86,9 @@ export function AccountPage() {
     verifyEmail,
     resendVerification,
     signOutOtherSessions,
-    updateAccountHandle,
     changeAccountEmail,
     deleteOwnAccount,
+    startDeleteReauthFlow,
     completeMapleAccount,
     claimLegacyEntitlements,
     startOAuthFlow,
@@ -107,8 +110,6 @@ export function AccountPage() {
     null,
   );
 
-  const [editHandle, setEditHandle] = useState('');
-  const [handleFeedback, setHandleFeedback] = useState<{ok: boolean; text: string} | null>(null);
   const [securityFeedback, setSecurityFeedback] = useState<{ok: boolean; text: string} | null>(
     null,
   );
@@ -119,6 +120,10 @@ export function AccountPage() {
 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleteConfirmInput, setDeleteConfirmInput] = useState('');
+  const [deleteReauthToken, setDeleteReauthToken] = useState<string | null>(null);
+  const [deleteReauthExpiresAt, setDeleteReauthExpiresAt] = useState<string | null>(null);
+  const [deleteReauthBusy, setDeleteReauthBusy] = useState(false);
+  const [deleteReauthNowMs, setDeleteReauthNowMs] = useState(() => Date.now());
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
@@ -145,14 +150,13 @@ export function AccountPage() {
   const [mcLookupError, setMcLookupError] = useState<string | null>(null);
   const [mcLookupLoading, setMcLookupLoading] = useState(false);
 
-  const [completeHandleInput, setCompleteHandleInput] = useState('');
   const [completeEmailInput, setCompleteEmailInput] = useState('');
   const [completeBusy, setCompleteBusy] = useState(false);
   const [claimBusy, setClaimBusy] = useState(false);
   const [connectionModal, setConnectionModal] = useState<'minecraft' | 'discord' | null>(null);
   const [connectionsMenuOpen, setConnectionsMenuOpen] = useState(false);
   const connectionsMenuRef = useRef<HTMLDivElement | null>(null);
-  const [copiedMapleId, setCopiedMapleId] = useState(false);
+  const [copiedMcUuid, setCopiedMcUuid] = useState(false);
   const [socialModalOpen, setSocialModalOpen] = useState(false);
   const [socialCount, setSocialCount] = useState<number | null>(null);
   const [badgesModalOpen, setBadgesModalOpen] = useState(false);
@@ -514,18 +518,6 @@ export function AccountPage() {
     }
   };
 
-  const handleUpdateHandle = async (event: FormEvent) => {
-    event.preventDefault();
-    setHandleFeedback(null);
-    const res = await updateAccountHandle(editHandle);
-    if (!res.ok) {
-      setHandleFeedback({ok: false, text: res.error ?? 'Could not update username.'});
-    } else {
-      setHandleFeedback({ok: true, text: 'Maple username updated.'});
-      setEditHandle('');
-    }
-  };
-
   const handleEmailChangeSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setEmailFeedback(null);
@@ -545,20 +537,79 @@ export function AccountPage() {
     }
   };
 
+  const hasLinkedMicrosoftProvider = Boolean(
+    account?.authProviders.some((p) => p.provider === 'microsoft') || account?.linkedMinecraft,
+  );
+  const deleteReauthRemainingSec = deleteReauthExpiresAt
+    ? Math.max(0, Math.floor((Date.parse(deleteReauthExpiresAt) - deleteReauthNowMs) / 1000))
+    : 0;
+  const deleteReauthVerified = Boolean(deleteReauthToken && deleteReauthRemainingSec > 0);
+
+  useEffect(() => {
+    if (!deleteModalOpen || !deleteReauthExpiresAt) return;
+    setDeleteReauthNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setDeleteReauthNowMs(now);
+      if (Date.parse(deleteReauthExpiresAt) <= now) {
+        setDeleteReauthToken(null);
+        setDeleteReauthExpiresAt(null);
+        setDeleteError('Microsoft verification expired. Verify your identity again to delete your account.');
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [deleteModalOpen, deleteReauthExpiresAt]);
+
+  const closeDeleteModal = () => {
+    setDeleteModalOpen(false);
+    setDeleteConfirmInput('');
+    setDeleteError(null);
+    setDeleteReauthToken(null);
+    setDeleteReauthExpiresAt(null);
+    setDeleteReauthBusy(false);
+  };
+
+  const handleStartDeleteReauth = async () => {
+    setDeleteError(null);
+    setDeleteReauthBusy(true);
+    try {
+      const res = await startDeleteReauthFlow();
+      if (!res.ok) {
+        setDeleteReauthToken(null);
+        setDeleteReauthExpiresAt(null);
+        setDeleteError(res.error);
+        return;
+      }
+      setDeleteReauthToken(res.reauthToken);
+      setDeleteReauthExpiresAt(res.expiresAtIso);
+      setDeleteReauthNowMs(Date.now());
+    } finally {
+      setDeleteReauthBusy(false);
+    }
+  };
+
   const handleDeleteOwnAccountSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setDeleteError(null);
+    if (hasLinkedMicrosoftProvider && !deleteReauthVerified) {
+      setDeleteError('Verify your Microsoft identity first before permanently deleting your account.');
+      return;
+    }
     setDeleteBusy(true);
     try {
       const res = await deleteOwnAccount({
         confirmText: deleteConfirmInput,
+        ...(deleteReauthToken ? {reauthToken: deleteReauthToken} : {}),
       });
       if (!res.ok) {
         setDeleteError(res.error ?? 'Could not delete account.');
+        if (/verification|expired|already been used|match/i.test(res.error ?? '')) {
+          setDeleteReauthToken(null);
+          setDeleteReauthExpiresAt(null);
+        }
         return;
       }
-      setDeleteModalOpen(false);
-      setDeleteConfirmInput('');
+      closeDeleteModal();
       setStatusBanner({
         ok: true,
         text: res.message ?? 'Your Maple Account has been permanently deleted.',
@@ -900,6 +951,7 @@ export function AccountPage() {
 
   const activeTab = route.accountTab;
   const isSettingsTab = activeTab === 'security';
+  const isTodosTab = activeTab === 'todos';
   const isStaff =
     account.role === 'admin' || account.role === 'staff' || account.role === 'moderator';
 
@@ -942,7 +994,10 @@ export function AccountPage() {
                       <span className="text-xs font-normal text-slate-600 dark:text-[#A5A09B]">
                         ({botLinkSession.discordUsername})
                       </span>{' '}
-                      → Maple Account <span className="text-[#E25303] dark:text-[#F09A5A]">{account.handle}</span>
+                      →{' '}
+                      <span className="text-[#E25303] dark:text-[#F09A5A]">
+                        {account.linkedMinecraft?.currentUsername ?? account.email ?? 'Microsoft Account'}
+                      </span>
                     </p>
                     <p className="mt-1 text-xs text-slate-600 dark:text-[#A5A09B]">
                       {botLinkSession.alreadyLinkedToAnotherAccount
@@ -1033,39 +1088,30 @@ export function AccountPage() {
         {account.mapleAccountCompleted === false && (
           <div className="mb-5 rounded-2xl border border-[#E25303]/30 bg-[#FFF8F3] p-5 text-xs dark:border-[#C65A24]/40 dark:bg-[#24130A]">
             <p className="font-display text-sm font-bold text-slate-950 dark:text-white">
-              Complete Your Maple Account
+              Add Your Support Email
             </p>
             <p className="mt-1 text-slate-600 dark:text-[#D2CCC6]">
-              Finish configuring your Maple Account username and support email to unlock opening
-              linked Support Tickets. Your Minecraft purchases stay safely anchored to your verified
-              Minecraft UUID.
+              Add a support email address to unlock opening linked Support Tickets. Your Minecraft
+              purchases stay safely anchored to your verified Minecraft UUID.
             </p>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 setCompleteBusy(true);
                 void completeMapleAccount({
-                  handle: completeHandleInput.trim() || account.handle.replace(/^@+/, ''),
                   email: completeEmailInput.trim() || account.email || undefined,
                 }).then((res) => {
                   setCompleteBusy(false);
                   setStatusBanner({
                     ok: res.ok,
                     text: res.ok
-                      ? (res.message ?? 'Maple Account completed.')
-                      : (res.error ?? 'Could not complete Maple Account.'),
+                      ? (res.message ?? 'Support email saved.')
+                      : (res.error ?? 'Could not save support email.'),
                   });
                 });
               }}
-              className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3"
+              className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2"
             >
-              <input
-                type="text"
-                placeholder={`Username (${account.handle.replace(/^@+/, '')})`}
-                value={completeHandleInput}
-                onChange={(e) => setCompleteHandleInput(e.target.value)}
-                className="rounded-xl border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-950 dark:border-white/15 dark:bg-[#141416] dark:text-white"
-              />
               <input
                 type="email"
                 required={!account.email}
@@ -1079,7 +1125,7 @@ export function AccountPage() {
                 disabled={completeBusy}
                 className="rounded-xl bg-[#E25303] px-4 py-2 font-semibold text-white hover:bg-[#C74602] disabled:opacity-60 dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
               >
-                {completeBusy ? 'Completing...' : 'Complete Account'}
+                {completeBusy ? 'Saving...' : 'Save Support Email'}
               </button>
             </form>
           </div>
@@ -1158,9 +1204,7 @@ export function AccountPage() {
                   sizeClassName="h-6 w-6"
                 />
                 <h1 className="font-display text-xl font-extrabold text-slate-950 dark:text-white">
-                  {account.linkedMinecraft
-                    ? account.linkedMinecraft.currentUsername
-                    : account.handle}
+                  {account.linkedMinecraft?.currentUsername ?? account.email ?? 'Microsoft Account'}
                 </h1>
                 {(account.maplePlus || account.maplePlusActive) && <MaplePlusGoldTag />}
                 {account.equippedBadge && (
@@ -1168,11 +1212,6 @@ export function AccountPage() {
                     badge={account.equippedBadge}
                     sizeClassName="h-6 w-6"
                   />
-                )}
-                {account.linkedMinecraft && (
-                  <span className="font-mono text-xs font-medium text-slate-500 dark:text-[#A5A09B]">
-                    {account.handle}
-                  </span>
                 )}
               </div>
               <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-[#A5A09B]">
@@ -1387,7 +1426,12 @@ export function AccountPage() {
             >
               {ACCOUNT_TABS.map((tab) => {
                 const Icon = tab.icon;
-                const isActive = tab.id === 'overview' ? !isSettingsTab : isSettingsTab;
+                const isActive =
+                  tab.id === 'overview'
+                    ? !isSettingsTab && !isTodosTab
+                    : tab.id === 'todos'
+                      ? isTodosTab
+                      : isSettingsTab;
                 return (
                   <button
                     key={tab.id}
@@ -1414,7 +1458,8 @@ export function AccountPage() {
           </aside>
 
           <div className="lg:col-span-9">
-            {!isSettingsTab && (
+            {isTodosTab && <PersonalTodoPanel />}
+            {!isSettingsTab && !isTodosTab && (
               <div className="space-y-6">
                 <div className="rounded-2xl border border-slate-900/10 bg-white/95 p-6 dark:border-white/[0.12] dark:bg-[#19191D]/90">
                   <h2 className="font-display text-base font-bold text-slate-950 dark:text-white">
@@ -1422,32 +1467,39 @@ export function AccountPage() {
                   </h2>
                   <dl className="mt-4 grid grid-cols-1 gap-4 text-xs sm:grid-cols-2">
                     <div>
-                      <dt className="text-slate-500 dark:text-[#A5A09B]">Maple ID</dt>
-                      <dd className="mt-1 flex items-center gap-2 font-mono font-semibold text-slate-950 dark:text-white">
-                        <span>{account.mapleId ?? account.id}</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const idVal = account.mapleId ?? account.id;
-                            void navigator.clipboard?.writeText(idVal);
-                            setCopiedMapleId(true);
-                            window.setTimeout(() => setCopiedMapleId(false), 1800);
-                          }}
-                          aria-label="Copy Maple ID"
-                          className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-slate-900/10 bg-slate-50 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:bg-[#202024] dark:text-[#A5A09B] dark:hover:bg-[#2A2A30] dark:hover:text-white"
-                        >
-                          {copiedMapleId ? (
-                            <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                          ) : (
-                            <Copy className="h-3 w-3" aria-hidden="true" />
-                          )}
-                        </button>
+                      <dt className="text-slate-500 dark:text-[#A5A09B]">Minecraft Username</dt>
+                      <dd className="mt-1 font-mono font-semibold text-slate-950 dark:text-white">
+                        {account.linkedMinecraft?.currentUsername ?? 'Not linked'}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-slate-500 dark:text-[#A5A09B]">Username</dt>
-                      <dd className="mt-1 font-mono font-semibold text-slate-950 dark:text-white">
-                        {account.handle}
+                      <dt className="text-slate-500 dark:text-[#A5A09B]">Minecraft UUID</dt>
+                      <dd className="mt-1 flex items-center gap-2 font-mono font-semibold text-slate-950 dark:text-white">
+                        {account.linkedMinecraft?.minecraftUuid ? (
+                          <>
+                            <span className="truncate">{account.linkedMinecraft.minecraftUuid}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const uuidVal = account.linkedMinecraft?.minecraftUuid;
+                                if (!uuidVal) return;
+                                void navigator.clipboard?.writeText(uuidVal);
+                                setCopiedMcUuid(true);
+                                window.setTimeout(() => setCopiedMcUuid(false), 1800);
+                              }}
+                              aria-label="Copy Minecraft UUID"
+                              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-slate-900/10 bg-slate-50 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:bg-[#202024] dark:text-[#A5A09B] dark:hover:bg-[#2A2A30] dark:hover:text-white"
+                            >
+                              {copiedMcUuid ? (
+                                <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                              ) : (
+                                <Copy className="h-3 w-3" aria-hidden="true" />
+                              )}
+                            </button>
+                          </>
+                        ) : (
+                          <span>Not linked</span>
+                        )}
                       </dd>
                     </div>
                     <div>
@@ -1463,7 +1515,7 @@ export function AccountPage() {
                     <div>
                       <dt className="text-slate-500 dark:text-[#A5A09B]">Sign-In Methods</dt>
                       <dd className="mt-1 font-semibold capitalize text-slate-950 dark:text-white">
-                        {account.authProviders.map((p) => p.provider).join(', ') || 'Maple Auth'}
+                        {account.authProviders.map((p) => p.provider).join(', ') || 'Microsoft'}
                       </dd>
                     </div>
                     <div>
@@ -1757,52 +1809,14 @@ export function AccountPage() {
                           Profile &amp; Identity
                         </h3>
                         <p className="mt-0.5 text-xs text-slate-500 dark:text-[#A5A09B]">
-                          Manage your Maple username{isStaff ? ' and staff directory display' : ''}.
+                          {isStaff
+                            ? 'Manage your staff directory display settings.'
+                            : 'Your identity is synced directly from your Microsoft and Minecraft account.'}
                         </p>
                       </div>
                     </header>
 
-                    <form onSubmit={(e) => void handleUpdateHandle(e)} className="space-y-3">
-                      <label
-                        htmlFor="update-handle"
-                        className="block text-xs font-bold text-slate-800 dark:text-[#EFEAE4]"
-                      >
-                        Maple Username{' '}
-                        <span className="font-normal text-slate-500 dark:text-[#A5A09B]">
-                          (currently {account.handle})
-                        </span>
-                      </label>
-                      <div className="flex flex-wrap gap-2">
-                        <input
-                          id="update-handle"
-                          type="text"
-                          value={editHandle}
-                          onChange={(e) => setEditHandle(e.target.value)}
-                          placeholder="New Maple username"
-                          className="w-full max-w-xs rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-slate-900/35 focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white dark:focus:border-white/35 dark:focus:bg-[#19191D]"
-                        />
-                        <button
-                          type="submit"
-                          disabled={!editHandle.trim()}
-                          className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-black"
-                        >
-                          Save Username
-                        </button>
-                      </div>
-                      {handleFeedback && (
-                        <p
-                          className={`text-xs ${
-                            handleFeedback.ok
-                              ? 'text-emerald-700 dark:text-emerald-300'
-                              : 'text-red-600 dark:text-red-400'
-                          }`}
-                        >
-                          {handleFeedback.text}
-                        </p>
-                      )}
-                    </form>
-
-                    <div className="border-t border-slate-900/[0.08] pt-5 dark:border-white/[0.08]">
+                    <div>
                       <StaffCountryFlagCard />
                     </div>
                   </section>
@@ -2108,6 +2122,8 @@ export function AccountPage() {
                         onClick={() => {
                           setDeleteConfirmInput('');
                           setDeleteError(null);
+                          setDeleteReauthToken(null);
+                          setDeleteReauthExpiresAt(null);
                           setDeleteModalOpen(true);
                         }}
                         className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-400"
@@ -2129,8 +2145,8 @@ export function AccountPage() {
           className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-xs dark:bg-black/45"
           role="presentation"
           onClick={(e) => {
-            if (e.target === e.currentTarget && !deleteBusy) {
-              setDeleteModalOpen(false);
+            if (e.target === e.currentTarget && !deleteBusy && !deleteReauthBusy) {
+              closeDeleteModal();
             }
           }}
         >
@@ -2153,15 +2169,15 @@ export function AccountPage() {
                     Delete Account Permanently
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-[#A5A09B]">
-                    {account.handle}
+                    {account.linkedMinecraft?.currentUsername ?? account.email ?? 'Microsoft Account'}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                disabled={deleteBusy}
+                disabled={deleteBusy || deleteReauthBusy}
                 aria-label="Close delete account dialog"
-                onClick={() => setDeleteModalOpen(false)}
+                onClick={closeDeleteModal}
                 className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:text-[#A5A09B] dark:hover:bg-[#202024]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -2170,26 +2186,64 @@ export function AccountPage() {
 
             <p className="mt-4 rounded-xl border border-red-500/25 bg-red-50/80 p-3 text-xs leading-relaxed text-red-900 dark:border-red-400/25 dark:bg-red-950/40 dark:text-red-200">
               All linked profiles, active sessions, Maple+ status, and Maple Shards balance
-              for <strong>{account.handle}</strong> will be permanently deleted.
+              for{' '}
+              <strong>
+                {account.linkedMinecraft?.currentUsername ?? account.email ?? 'your account'}
+              </strong>{' '}
+              will be permanently deleted.
             </p>
 
             <form onSubmit={(e) => void handleDeleteOwnAccountSubmit(e)} className="mt-4 space-y-3">
+              {hasLinkedMicrosoftProvider && (
+                <div className="rounded-xl border border-slate-900/12 bg-white/80 p-3.5 dark:border-white/15 dark:bg-[#141416]/90">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wide text-slate-700 dark:text-[#D2CCC6]">
+                      Step 1 — Verify with Microsoft
+                    </span>
+                    {deleteReauthVerified && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                        Verified ({Math.floor(deleteReauthRemainingSec / 60)}:
+                        {String(deleteReauthRemainingSec % 60).padStart(2, '0')})
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-600 dark:text-[#A5A09B]">
+                    For your security, sign in again with the same Microsoft account linked to this profile before deleting it.
+                  </p>
+                  {!deleteReauthVerified && (
+                    <button
+                      type="button"
+                      disabled={deleteReauthBusy || deleteBusy}
+                      onClick={() => void handleStartDeleteReauth()}
+                      className="mt-2.5 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-900/15 bg-slate-950 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 dark:border-white/20 dark:bg-white dark:text-black dark:hover:bg-slate-100"
+                    >
+                      <MicrosoftIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {deleteReauthBusy ? 'Waiting for Microsoft...' : 'Verify with Microsoft'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
 
               <div>
                 <label
                   htmlFor="delete-own-confirm"
                   className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
                 >
-                  Type <span className="font-mono font-bold text-red-600 dark:text-red-300">DELETE</span> to confirm
+                  {hasLinkedMicrosoftProvider ? 'Step 2 — ' : ''}Type{' '}
+                  <span className="font-mono font-bold text-red-600 dark:text-red-300">DELETE</span> to confirm
                 </label>
                 <input
                   id="delete-own-confirm"
                   type="text"
                   required
+                  disabled={hasLinkedMicrosoftProvider && !deleteReauthVerified}
                   value={deleteConfirmInput}
                   onChange={(e) => setDeleteConfirmInput(e.target.value)}
                   placeholder="DELETE"
-                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 focus:border-red-500 focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-950 focus:border-red-500 focus:bg-white disabled:opacity-50 dark:focus:bg-[#19191D] focus:outline-none dark:border-white/15 dark:bg-[#141416] dark:text-white"
                 />
               </div>
 
@@ -2200,15 +2254,20 @@ export function AccountPage() {
               <div className="flex flex-wrap justify-end gap-2 pt-1">
                 <button
                   type="button"
-                  disabled={deleteBusy}
-                  onClick={() => setDeleteModalOpen(false)}
+                  disabled={deleteBusy || deleteReauthBusy}
+                  onClick={closeDeleteModal}
                   className="rounded-xl border border-slate-900/15 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#2A2A31] dark:border-white/15 dark:bg-[#202024] dark:text-[#D2CCC6]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={deleteBusy || deleteConfirmInput.trim() !== 'DELETE'}
+                  disabled={
+                    deleteBusy ||
+                    deleteReauthBusy ||
+                    (hasLinkedMicrosoftProvider && !deleteReauthVerified) ||
+                    deleteConfirmInput.trim() !== 'DELETE'
+                  }
                   className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-400"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />

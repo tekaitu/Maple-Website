@@ -1008,3 +1008,195 @@ test('Max-offense overflow policy supports repeat_last, custom, multiply_duratio
     await db.close();
   }
 });
+
+test('Regression: punishment reason update repairs missing max_offense_policy_json via 0056, supports PUT/PATCH, preserves omitted fields, handles 400/403/404/409, and logs audit entries', async () => {
+  const cfg = buildPunishmentTestConfig();
+  const db = createDatabase(cfg);
+  try {
+    await runMigrations(db);
+    await ensureSupportSeeded(db);
+
+    // Simulate a legacy DB that recorded migration 0030 before max_offense_policy_json existed,
+    // verify migration 0056 backfills/restores the column safely on re-run.
+    await db.execute(`DELETE FROM schema_migrations WHERE version = '0056'`);
+    const hasColRes = await db.queryAll<{name: string}>(`PRAGMA table_info(maple_punishment_reasons)`);
+    assert.ok(hasColRes.some((c) => c.name === 'max_offense_policy_json'));
+    await db.execute(
+      `UPDATE maple_punishment_reasons SET max_offense_policy_json = '' WHERE id = 'pr_discord_spam'`,
+    );
+    await runMigrations(db);
+    const repaired = await db.queryOne<{max_offense_policy_json: string}>(
+      `SELECT max_offense_policy_json FROM maple_punishment_reasons WHERE id = 'pr_discord_spam'`,
+    );
+    assert.equal(repaired?.max_offense_policy_json, '{"mode":"repeat_last"}');
+
+    const {app} = await createMapleApp({config: cfg, db, skipFrontend: true});
+    const srv = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const adminJar = new CookieJar();
+      const staffJar = new CookieJar();
+
+      const adminUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'ReasonFixAdmin',
+        email: 'reasonfixadmin@mapleclient.net',
+        role: 'admin',
+      });
+      adminJar.capture(new Response(null, {headers: {'set-cookie': adminUser.cookieHeader!}}));
+
+      const staffUser = await createVerifiedMicrosoftUser(db, {
+        handle: 'ReasonFixStaff',
+        email: 'reasonfixstaff@mapleclient.net',
+        role: 'staff',
+      });
+      staffJar.capture(new Response(null, {headers: {'set-cookie': staffUser.cookieHeader!}}));
+
+      // Create two reasons with explicit custom maxOffensePolicy & sortOrder
+      const r1Res = await apiFetch(base, adminJar, '/api/v1/staff/punishments/reasons', {
+        method: 'POST',
+        body: JSON.stringify({
+          platform: 'discord',
+          label: 'Original Reason One',
+          description: 'Initial desc',
+          sortOrder: 5,
+          isActive: true,
+          escalationSteps: [
+            {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Warn'},
+          ],
+          maxOffensePolicy: {
+            mode: 'custom',
+            punishmentType: 'perm_ban',
+            durationMinutes: null,
+            label: 'Final Perm',
+          },
+        }),
+      });
+      assert.equal(r1Res.status, 201);
+      const r1Id = (r1Res.json.reason as {id: string}).id;
+
+      const r2Res = await apiFetch(base, adminJar, '/api/v1/staff/punishments/reasons', {
+        method: 'POST',
+        body: JSON.stringify({
+          platform: 'discord',
+          label: 'Existing Reason Two',
+          sortOrder: 6,
+          escalationSteps: [
+            {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Warn'},
+          ],
+        }),
+      });
+      assert.equal(r2Res.status, 201);
+
+      // PUT omitting maxOffensePolicy and isActive preserves existing values; sortOrder 0 is preserved
+      const putRes = await apiFetch(base, adminJar, `/api/v1/staff/punishments/reasons/${r1Id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          platform: 'discord',
+          label: 'Updated Reason One',
+          description: 'Updated desc',
+          sortOrder: 0,
+          escalationSteps: [
+            {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Warn'},
+            {offenseNumber: 2, punishmentType: 'mute', durationMinutes: 60, label: '1h Mute'},
+          ],
+        }),
+      });
+      assert.equal(putRes.status, 200);
+      const updated1 = putRes.json.reason as {
+        label: string;
+        sortOrder: number;
+        isActive: boolean;
+        maxOffensePolicy: {mode: string; punishmentType?: string};
+      };
+      assert.equal(updated1.label, 'Updated Reason One');
+      assert.equal(updated1.sortOrder, 0);
+      assert.equal(updated1.isActive, true);
+      assert.equal(updated1.maxOffensePolicy.mode, 'custom');
+      assert.equal(updated1.maxOffensePolicy.punishmentType, 'perm_ban');
+
+      // PATCH works identically and respects explicit isActive: false
+      const patchRes = await apiFetch(base, adminJar, `/api/v1/staff/punishments/reasons/${r1Id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          platform: 'discord',
+          label: 'Patched Reason One',
+          isActive: false,
+          sortOrder: 0,
+          escalationSteps: [
+            {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Warn'},
+          ],
+        }),
+      });
+      assert.equal(patchRes.status, 200);
+      assert.equal((patchRes.json.reason as {isActive: boolean}).isActive, false);
+      assert.equal((patchRes.json.reason as {label: string}).label, 'Patched Reason One');
+
+      // Duplicate label on same platform returns 409 Conflict instead of generic 500
+      const dupRes = await apiFetch(base, adminJar, `/api/v1/staff/punishments/reasons/${r1Id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          platform: 'discord',
+          label: 'Existing Reason Two',
+          escalationSteps: [
+            {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Warn'},
+          ],
+        }),
+      });
+      assert.equal(dupRes.status, 409);
+
+      // Nonexistent reason ID returns 404
+      const missingRes = await apiFetch(base, adminJar, '/api/v1/staff/punishments/reasons/does_not_exist_123', {
+        method: 'PUT',
+        body: JSON.stringify({
+          platform: 'discord',
+          label: 'Ghost Reason',
+          escalationSteps: [
+            {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Warn'},
+          ],
+        }),
+      });
+      assert.equal(missingRes.status, 404);
+
+      // Non-admin staff receives 403
+      const forbiddenRes = await apiFetch(base, staffJar, `/api/v1/staff/punishments/reasons/${r1Id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          platform: 'discord',
+          label: 'Unauthorized Edit',
+          escalationSteps: [
+            {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Warn'},
+          ],
+        }),
+      });
+      assert.equal(forbiddenRes.status, 403);
+
+      // Invalid platform or sortOrder returns 400
+      const badSortRes = await apiFetch(base, adminJar, `/api/v1/staff/punishments/reasons/${r1Id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          platform: 'discord',
+          label: 'Bad Sort',
+          sortOrder: 'not-a-number',
+          escalationSteps: [
+            {offenseNumber: 1, punishmentType: 'warning', durationMinutes: null, label: 'Warn'},
+          ],
+        }),
+      });
+      assert.equal(badSortRes.status, 400);
+
+      // Audit logs preserved
+      const auditCount = await db.queryOne<{cnt: number}>(
+        `SELECT COUNT(*) AS cnt FROM admin_audit_logs WHERE target_user_id = $1 AND action_type = 'punishment_reason_updated'`,
+        [r1Id],
+      );
+      assert.ok(Number(auditCount?.cnt ?? 0) >= 2, 'Expected audit log entries for reason updates');
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  } finally {
+    await db.close();
+  }
+});
+

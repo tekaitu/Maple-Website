@@ -2,9 +2,13 @@ import type {Express, NextFunction, Request, Response} from 'express';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
 import {
+  completeDeleteReauthIntent,
   consumeOAuthStateRecord,
+  createDeleteReauthIntent,
   createOAuthStateRecord,
   createSession,
+  findDeleteReauthIntentByStateHash,
+  getLinkedMicrosoftSubjectForUser,
   linkOrSignInWithDiscord,
   linkOrSignInWithMicrosoftAndMinecraft,
   resolveSession,
@@ -12,6 +16,7 @@ import {
   SESSION_TTL_SECONDS,
   updateDiscordGuildJoinOutcome,
 } from '../services/accountRepo.ts';
+import {reportBugSafe} from '../services/bugTrackerRepo.ts';
 import {
   buildDiscordAuthorizeUrl,
   checkDiscordGuildMember,
@@ -23,6 +28,7 @@ import type {DiscordGuildJoinOutcome, DiscordUserProfile} from '../services/disc
 import {
   authenticateMicrosoftAndCheckMinecraft,
   buildMicrosoftAuthorizeUrl,
+  exchangeMicrosoftCodeForToken,
 } from '../services/minecraftOAuth.ts';
 import type {
   MicrosoftAuthOutcome,
@@ -37,6 +43,7 @@ import {
   setAuthCookie,
 } from '../utils/cookies.ts';
 import {generatePkcePair, generateRandomToken} from '../utils/crypto.ts';
+import {createRateLimiter} from '../utils/rateLimit.ts';
 
 export interface OAuthProviderOverrides {
   exchangeDiscord?: (
@@ -75,9 +82,11 @@ function escapeHtml(text: string): string {
 function renderPopupResultHtml(payload: {
   ok: boolean;
   provider: 'discord' | 'microsoft';
-  mode?: 'login' | 'link';
+  mode?: 'login' | 'link' | 'delete_reauth';
   notice?: string | null;
   error?: string;
+  reauthToken?: string;
+  expiresAtIso?: string;
 }): string {
   const safeJson = JSON.stringify({
     type: 'MAPLE_OAUTH_RESULT',
@@ -86,6 +95,8 @@ function renderPopupResultHtml(payload: {
     mode: payload.mode ?? 'login',
     notice: payload.notice ?? null,
     error: payload.error ?? null,
+    ...(payload.reauthToken ? {reauthToken: payload.reauthToken} : {}),
+    ...(payload.expiresAtIso ? {expiresAtIso: payload.expiresAtIso} : {}),
   }).replace(/</g, '\\u003c');
 
   const headline = payload.ok
@@ -162,6 +173,11 @@ export function registerOAuthRoutes(
   const {config, db, csrfMiddleware, discordFetch} = deps;
   const exchangeDiscord = deps.overrides?.exchangeDiscord ?? exchangeDiscordCodeForIdentity;
   const joinGuild = deps.overrides?.joinDiscordGuild ?? joinMapleDiscordGuild;
+  const reauthStartLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    maxRequests: 10,
+    keyPrefix: 'maple-del-reauth',
+  });
 
   const resolveMicrosoftOutcome = async (
     cfg: ServerConfig,
@@ -425,6 +441,16 @@ export function registerOAuthRoutes(
         console.error('Discord OAuth callback error:', error);
         const message =
           error instanceof Error ? error.message : 'Discord authentication failed.';
+        reportBugSafe(db, {
+          source: 'external_integration',
+          service: 'maple-oauth',
+          component: 'discord_callback',
+          httpMethod: req.method,
+          httpPath: req.path,
+          errorName: error instanceof Error ? error.name : 'Error',
+          message,
+          stack: error instanceof Error ? error.stack : null,
+        });
         res
           .status(400)
           .type('html')
@@ -498,9 +524,104 @@ export function registerOAuthRoutes(
       res.json({configured: true, authorizationUrl});
     } catch (error) {
       console.error('Microsoft OAuth start failed:', error);
+      reportBugSafe(db, {
+        source: 'auth_anomaly',
+        service: 'maple-oauth',
+        component: 'microsoft_start',
+        httpMethod: req.method,
+        httpPath: req.path,
+        httpStatus: 500,
+        errorName: error instanceof Error ? error.name : 'Error',
+        message: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : null,
+      });
       res.status(500).json({error: 'Unable to initialize Microsoft OAuth.'});
     }
   });
+
+  app.post(
+    '/api/v1/account/delete/reauth/start',
+    csrfMiddleware,
+    reauthStartLimiter,
+    async (req: Request, res: Response) => {
+      try {
+        const session = await resolveSession(
+          db,
+          req.cookies?.[SESSION_COOKIE_NAME] as string | undefined,
+        );
+        if (!session) {
+          res.status(401).json({error: 'Sign in to your Maple Account before confirming deletion.'});
+          return;
+        }
+
+        const expectedMsSubject = await getLinkedMicrosoftSubjectForUser(db, session.userId);
+        if (!expectedMsSubject) {
+          res.status(400).json({
+            error: 'No Microsoft identity is linked to this Maple Account.',
+          });
+          return;
+        }
+
+        if (!config.microsoft.configured) {
+          res.status(503).json({
+            configured: false,
+            provider: 'microsoft',
+            error: 'Microsoft OAuth is not configured on this server yet.',
+          });
+          return;
+        }
+
+        const redirectUri = resolveCallbackUrl(
+          req,
+          config,
+          config.microsoft.redirectUri,
+          '/api/auth/microsoft/callback',
+        );
+        const {codeVerifier, codeChallenge} = generatePkcePair();
+        const nonce = generateRandomToken(32);
+        // Reuse oauth_states with mode='link' for strict session/cookie/PKCE/nonce binding;
+        // pair with account_delete_reauth_intents to distinguish from account linking.
+        const {state, bindingCookie} = await createOAuthStateRecord(db, config.sessionSecret, {
+          provider: 'microsoft',
+          mode: 'link',
+          userId: session.userId,
+          redirectUri,
+          codeVerifier,
+          nonce,
+        });
+        await createDeleteReauthIntent(db, {
+          userId: session.userId,
+          state,
+          expectedMicrosoftSubject: expectedMsSubject,
+        });
+
+        setAuthCookie(req, res, config, OAUTH_BIND_COOKIE_NAME, bindingCookie, 300);
+        const authorizationUrl = buildMicrosoftAuthorizeUrl(config, {
+          state,
+          codeChallenge,
+          redirectUri,
+          nonce,
+          prompt: 'login',
+        });
+
+        res.json({configured: true, authorizationUrl});
+      } catch (error) {
+        console.error('Microsoft delete-reauth start failed:', error);
+        reportBugSafe(db, {
+          source: 'auth_anomaly',
+          service: 'maple-oauth',
+          component: 'delete_reauth_start',
+          httpMethod: req.method,
+          httpPath: req.path,
+          httpStatus: 500,
+          errorName: error instanceof Error ? error.name : 'Error',
+          message: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? error.stack : null,
+        });
+        res.status(500).json({error: 'Unable to initialize Microsoft deletion verification.'});
+      }
+    },
+  );
 
   const msCallbackPaths = Array.from(
     new Set([
@@ -551,6 +672,7 @@ export function registerOAuthRoutes(
           return;
         }
 
+        const deleteReauthIntent = await findDeleteReauthIntentByStateHash(db, state);
         const currentSession = await resolveSession(
           db,
           req.cookies?.[SESSION_COOKIE_NAME] as string | undefined,
@@ -567,7 +689,14 @@ export function registerOAuthRoutes(
           res
             .status(400)
             .type('html')
-            .send(renderPopupResultHtml({ok: false, provider: 'microsoft', error: stateCheck.error}));
+            .send(
+              renderPopupResultHtml({
+                ok: false,
+                provider: 'microsoft',
+                mode: deleteReauthIntent ? 'delete_reauth' : undefined,
+                error: stateCheck.error,
+              }),
+            );
           return;
         }
 
@@ -579,7 +708,88 @@ export function registerOAuthRoutes(
               renderPopupResultHtml({
                 ok: false,
                 provider: 'microsoft',
+                mode: deleteReauthIntent ? 'delete_reauth' : stateCheck.mode,
                 error: 'Missing OIDC nonce binding for Microsoft sign-in. Please restart sign-in.',
+              }),
+            );
+          return;
+        }
+
+        // Dedicated branch for Account Deletion fresh Microsoft reauthentication:
+        // verifies signed Microsoft ID token, nonce, and exact linked subject without
+        // mutating links, rotating sessions, or failing on transient Mojang profile outages.
+        if (deleteReauthIntent) {
+          let verifiedSubject: string | null = null;
+          if (deps.overrides?.authenticateMicrosoft || deps.overrides?.exchangeMicrosoft) {
+            const overrideOutcome = await resolveMicrosoftOutcome(config, {
+              code,
+              codeVerifier: stateCheck.codeVerifier,
+              redirectUri: stateCheck.redirectUri,
+              expectedNonceHash: stateCheck.nonceHash ?? null,
+              requireVerifiedIdToken: true,
+            });
+            verifiedSubject = overrideOutcome.microsoftSubject;
+          } else {
+            const tokenRes = await exchangeMicrosoftCodeForToken(config, {
+              code,
+              codeVerifier: stateCheck.codeVerifier,
+              redirectUri: stateCheck.redirectUri,
+              expectedNonceHash: stateCheck.nonceHash ?? null,
+              requireVerifiedIdToken: true,
+            });
+            if (!tokenRes.idTokenVerified || !tokenRes.microsoftSubject) {
+              throw new Error('Could not cryptographically verify Microsoft identity token.');
+            }
+            verifiedSubject = tokenRes.microsoftSubject;
+          }
+
+          if (!currentSession?.userId) {
+            res
+              .status(401)
+              .type('html')
+              .send(
+                renderPopupResultHtml({
+                  ok: false,
+                  provider: 'microsoft',
+                  mode: 'delete_reauth',
+                  error: 'Your Maple session expired before verification completed. Sign in and try again.',
+                }),
+              );
+            return;
+          }
+
+          const verified = await completeDeleteReauthIntent(db, {
+            intentId: deleteReauthIntent.id,
+            expectedUserId: currentSession.userId,
+            verifiedMicrosoftSubject: verifiedSubject,
+          });
+          if (!verified.ok) {
+            res
+              .status(verified.status)
+              .type('html')
+              .send(
+                renderPopupResultHtml({
+                  ok: false,
+                  provider: 'microsoft',
+                  mode: 'delete_reauth',
+                  error: verified.error,
+                }),
+              );
+            return;
+          }
+
+          res
+            .status(200)
+            .type('html')
+            .send(
+              renderPopupResultHtml({
+                ok: true,
+                provider: 'microsoft',
+                mode: 'delete_reauth',
+                reauthToken: verified.reauthToken,
+                expiresAtIso: verified.expiresAtIso,
+                notice:
+                  'Microsoft identity verified for permanent account deletion. Return to Maple Account Settings to finish.',
               }),
             );
           return;
@@ -696,6 +906,16 @@ export function registerOAuthRoutes(
           error instanceof Error
             ? error.message
             : 'Microsoft or Minecraft Java verification failed.';
+        reportBugSafe(db, {
+          source: 'auth_anomaly',
+          service: 'maple-oauth',
+          component: 'microsoft_callback',
+          httpMethod: req.method,
+          httpPath: req.path,
+          errorName: error instanceof Error ? error.name : 'Error',
+          message,
+          stack: error instanceof Error ? error.stack : null,
+        });
         res
           .status(400)
           .type('html')

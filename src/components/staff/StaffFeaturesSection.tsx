@@ -492,7 +492,7 @@ export function StaffFeaturesSection({actorRole, onFeedback}: StaffFeaturesSecti
                     htmlFor="blacklist-player-query"
                     className="mb-1 block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]"
                   >
-                    Player (Maple ID, username, email, or MC name) *
+                    Player (Minecraft IGN, UUID, or email) *
                   </label>
                   <input
                     id="blacklist-player-query"
@@ -502,7 +502,7 @@ export function StaffFeaturesSection({actorRole, onFeedback}: StaffFeaturesSecti
                     maxLength={120}
                     value={blacklistQuery}
                     onChange={(e) => setBlacklistQuery(e.target.value)}
-                    placeholder="M-7K9P2X or username"
+                    placeholder="Steve or user@example.com"
                     className="w-full rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs text-slate-900 focus:border-slate-900/35 focus:outline-none dark:border-white/12 dark:bg-[#141416] dark:text-white dark:focus:border-white/35"
                   />
                 </div>

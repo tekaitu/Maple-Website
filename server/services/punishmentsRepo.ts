@@ -1292,15 +1292,10 @@ export async function upsertPunishmentReason(
     };
   }
 
-  const overflowCheck = validateMaxOffensePolicy(input.maxOffensePolicy, input.platform);
-  if (!overflowCheck.ok) {
-    return {ok: false, status: 400, error: overflowCheck.error};
-  }
-  const maxOffensePolicy = overflowCheck.policy;
-
   const description = (input.description ?? '').trim().slice(0, 400);
-  const sortOrder = Number.isFinite(Number(input.sortOrder))
-    ? Math.max(0, Math.min(9999, Math.round(Number(input.sortOrder))))
+  const sortOrderNum = Number(input.sortOrder);
+  const sortOrder = Number.isFinite(sortOrderNum)
+    ? Math.max(0, Math.min(9999, Math.round(sortOrderNum)))
     : 10;
   const isActive = input.isActive !== false ? 1 : 0;
   const nowIso = new Date().toISOString();
@@ -1314,6 +1309,17 @@ export async function upsertPunishmentReason(
     return {ok: false, status: 404, error: 'Punishment reason not found.'};
   }
 
+  // If updating without specifying maxOffensePolicy, preserve the existing policy instead of resetting it.
+  const effectiveOverflowInput =
+    existingById && input.maxOffensePolicy === undefined
+      ? parseJson<MaxOffensePolicy | null>(existingById.max_offense_policy_json, null) ?? {mode: 'repeat_last'}
+      : input.maxOffensePolicy;
+  const overflowCheckResolved = validateMaxOffensePolicy(effectiveOverflowInput, input.platform);
+  if (!overflowCheckResolved.ok) {
+    return {ok: false, status: 400, error: overflowCheckResolved.error};
+  }
+  const effectiveMaxOffensePolicy = overflowCheckResolved.policy;
+
   const dup = await db.queryOne<{id: string}>(
     `SELECT id FROM maple_punishment_reasons WHERE platform = $1 AND LOWER(label) = LOWER($2) AND id <> $3`,
     [input.platform, label, cleanId],
@@ -1326,68 +1332,91 @@ export async function upsertPunishmentReason(
     };
   }
 
-  await db.transaction(async (tx) => {
-    if (existingById) {
-      await tx.execute(
-        `UPDATE maple_punishment_reasons
-         SET platform = $1,
-             label = $2,
-             description = $3,
-             escalation_steps_json = $4,
-             max_offense_policy_json = $5,
-             sort_order = $6,
-             is_active = $7,
-             updated_at = $8
-         WHERE id = $9`,
-        [
-          input.platform,
-          label,
-          description,
-          JSON.stringify(steps),
-          JSON.stringify(maxOffensePolicy),
-          sortOrder,
-          isActive,
-          nowIso,
-          cleanId,
-        ],
-      );
-    } else {
-      await tx.execute(
-        `INSERT INTO maple_punishment_reasons (
-           id, platform, label, description, escalation_steps_json, max_offense_policy_json, sort_order, is_active, created_at, updated_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [
-          cleanId,
-          input.platform,
-          label,
-          description,
-          JSON.stringify(steps),
-          JSON.stringify(maxOffensePolicy),
-          sortOrder,
-          isActive,
-          nowIso,
-          nowIso,
-        ],
-      );
-    }
+  try {
+    const updateMissing = await db.transaction(async (tx) => {
+      if (existingById) {
+        const updateRes = await tx.execute(
+          `UPDATE maple_punishment_reasons
+           SET platform = $1,
+               label = $2,
+               description = $3,
+               escalation_steps_json = $4,
+               max_offense_policy_json = $5,
+               sort_order = $6,
+               is_active = $7,
+               updated_at = $8
+           WHERE id = $9`,
+          [
+            input.platform,
+            label,
+            description,
+            JSON.stringify(steps),
+            JSON.stringify(effectiveMaxOffensePolicy),
+            sortOrder,
+            isActive,
+            nowIso,
+            cleanId,
+          ],
+        );
+        if (updateRes.rowCount === 0) {
+          return true;
+        }
+      } else {
+        await tx.execute(
+          `INSERT INTO maple_punishment_reasons (
+             id, platform, label, description, escalation_steps_json, max_offense_policy_json, sort_order, is_active, created_at, updated_at
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          [
+            cleanId,
+            input.platform,
+            label,
+            description,
+            JSON.stringify(steps),
+            JSON.stringify(effectiveMaxOffensePolicy),
+            sortOrder,
+            isActive,
+            nowIso,
+            nowIso,
+          ],
+        );
+      }
 
-    await tx.execute(
-      `INSERT INTO admin_audit_logs (
-         id, actor_user_id, actor_handle, target_user_id, target_handle,
-         action_type, previous_balance, amount_removed, new_balance, reason, created_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, 0, 0, 0, $7, $8)`,
-      [
-        `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
-        actor.userId ?? 'system',
-        stripLeadingAt(actor.handle || 'MapleAdmin'),
-        cleanId,
-        `${input.platform}:${label}`,
-        existingById ? 'punishment_reason_updated' : 'punishment_reason_created',
-        `${steps.length} escalation tier(s) · overflow: ${maxOffensePolicy.mode}`.slice(0, 500),
-        nowIso,
-      ],
-    );
-  });
+      await tx.execute(
+        `INSERT INTO admin_audit_logs (
+           id, actor_user_id, actor_handle, target_user_id, target_handle,
+           action_type, previous_balance, amount_removed, new_balance, reason, created_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, 0, 0, 0, $7, $8)`,
+        [
+          `aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+          actor.userId ?? 'system',
+          stripLeadingAt(actor.handle || 'MapleAdmin'),
+          cleanId,
+          `${input.platform}:${label}`,
+          existingById ? 'punishment_reason_updated' : 'punishment_reason_created',
+          `${steps.length} escalation tier(s) · overflow: ${effectiveMaxOffensePolicy.mode}`.slice(0, 500),
+          nowIso,
+        ],
+      );
+      return false;
+    });
+    if (updateMissing) {
+      return {ok: false, status: 404, error: 'Punishment reason not found or was deleted.'};
+    }
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && typeof (err as {code?: unknown}).code === 'string'
+        ? (err as {code: string}).code
+        : '';
+    const msg = err instanceof Error ? err.message : String(err);
+    if (code === '23505' || /unique constraint/i.test(msg)) {
+      return {
+        ok: false,
+        status: 409,
+        error: `A reason named "${label}" already exists for ${input.platform}.`,
+      };
+    }
+    throw err;
+  }
 
   const saved = await db.queryOne<RawReasonRow>(`SELECT * FROM maple_punishment_reasons WHERE id = $1`, [
     cleanId,

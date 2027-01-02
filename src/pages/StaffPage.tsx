@@ -2,14 +2,20 @@ import {FormEvent, useCallback, useEffect, useRef, useState} from 'react';
 import {
   AlertTriangle,
   Ban,
+  Bell,
+  Bug,
   CheckCircle2,
+  CheckSquare,
+  ClipboardList,
   Coins,
+  CreditCard,
   Crown,
   ExternalLink,
   FileText,
   FolderKanban,
   Gavel,
   ImagePlus,
+  LayoutTemplate,
   Link2,
   Lock,
   Paperclip,
@@ -17,10 +23,16 @@ import {
   RefreshCw,
   Search,
   Send,
+  Server,
   Settings2,
+  Shield,
   ShieldAlert,
+  Sliders,
+  Sparkles,
+  Tag,
   Trash2,
   UserPlus,
+  Users,
   Video,
   X,
 } from 'lucide-react';
@@ -32,21 +44,16 @@ import {
 import {MapleSelect} from '../components/MapleSelect';
 import {StaffAnnouncementsSection} from '../components/staff/StaffAnnouncementsSection';
 import {StaffBadgesSection} from '../components/staff/StaffBadgesSection';
+import {StaffBugTrackerSection} from '../components/staff/StaffBugTrackerSection';
 import {StaffCosmeticsSection} from '../components/staff/StaffCosmeticsSection';
 import {StaffFeaturesSection} from '../components/staff/StaffFeaturesSection';
 import {StaffHomepageSection} from '../components/staff/StaffHomepageSection';
 import {StaffModerationSection} from '../components/staff/StaffModerationSection';
-import {ReportPunishmentModal} from '../components/staff/moderation/ReportPunishmentModal';
 import {StaffPartnersSection} from '../components/staff/StaffPartnersSection';
+import {StaffTodoSection} from '../components/staff/StaffTodoSection';
 import {PunishmentReasonConfigModal} from '../components/staff/PunishmentReasonConfigModal';
 import {StaffRolesSection} from '../components/staff/StaffRolesSection';
 import {StaffShardsPackagesSection} from '../components/staff/StaffShardsPackagesSection';
-import {StaffOverviewBento} from '../components/staff/StaffOverviewBento';
-import {
-  getStaffNavSectionLabel,
-  StaffSidebarNav,
-  type StaffNavSection,
-} from '../components/staff/StaffSidebarNav';
 import {StaffTeamSection} from '../components/staff/StaffTeamSection';
 import {mapleApiRequest, usePlatform} from '../context/PlatformContext';
 import {getMainSiteAbsoluteUrl, getSupportAbsoluteUrl} from '../lib/surface';
@@ -83,7 +90,27 @@ import {
 } from '../types/platform';
 import type {DiscordReportPunishmentPrefill} from '../../shared/discordReports';
 
-type StaffSection = StaffNavSection | 'support';
+type StaffSection =
+  | 'payments'
+  | 'webhooks'
+  | 'financial'
+  | 'players'
+  | 'roles'
+  | 'badges'
+  | 'partners'
+  | 'cosmetics'
+  | 'homepage'
+  | 'features'
+  | 'punishments'
+  | 'moderation'
+  | 'shards'
+  | 'support'
+  | 'team'
+  | 'announcements'
+  | 'bugs'
+  | 'todos'
+  | 'audit'
+  | 'access';
 
 type ActivePunishmentEvidenceType = 'image' | 'file' | 'video' | 'text' | 'link';
 
@@ -156,16 +183,13 @@ function formatPaymentAmount(
 export function StaffPage() {
   const {account, supportAccess, isLoadingAuth, refreshSession} = usePlatform();
 
-  const [section, setSection] = useState<StaffSection>('overview');
+  const [section, setSection] = useState<StaffSection>('payments');
   const [panelAccessEntries, setPanelAccessEntries] = useState<PanelAccessEmailRecord[]>([]);
   const [rootAccessEmails, setRootAccessEmails] = useState<string[]>([]);
   const [accessEmailInput, setAccessEmailInput] = useState('');
   const [accessRoleInput, setAccessRoleInput] = useState<'moderator' | 'staff' | 'admin'>('staff');
 
   const [overview, setOverview] = useState<StaffOverviewStats | null>(null);
-  const [isLoadingDashboard, setIsLoadingDashboard] = useState(false);
-  const [dashboardLoadError, setDashboardLoadError] = useState<string | null>(null);
-  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
 
   // Payments state
   const [payments, setPayments] = useState<StaffPaymentRecord[]>([]);
@@ -267,7 +291,6 @@ export function StaffPage() {
   const [punishModalError, setPunishModalError] = useState<string | null>(null);
   const [punishSourceReport, setPunishSourceReport] =
     useState<DiscordReportPunishmentPrefill | null>(null);
-  const [reportReasonsLoading, setReportReasonsLoading] = useState(false);
   const [moderationRefreshTick, setModerationRefreshTick] = useState(0);
 
   // Admin Reason & Escalation Editor Modal state
@@ -312,13 +335,7 @@ export function StaffPage() {
 
   const loadOverview = useCallback(async () => {
     const res = await mapleApiRequest<{stats: StaffOverviewStats}>('/api/v1/staff/overview');
-    if (res.ok) {
-      setOverview(res.data.stats);
-      setDashboardLoadError(null);
-      return true;
-    }
-    setDashboardLoadError(res.data.error ?? 'Could not refresh dashboard overview metrics.');
-    return false;
+    if (res.ok) setOverview(res.data.stats);
   }, []);
 
   const loadPayments = useCallback(async () => {
@@ -533,6 +550,7 @@ export function StaffPage() {
 
   const openNewPunishmentModalFromReport = (prefill: DiscordReportPunishmentPrefill) => {
     const defaultPlatform: PunishmentPlatform = 'discord';
+    const firstReason = reasonsList.find((r) => r.platform === defaultPlatform && r.isActive);
     const verifiedCandidate =
       prefill.identityLinkStatus === 'linked' ? prefill.candidate : null;
 
@@ -550,8 +568,7 @@ export function StaffPage() {
     setPunishManualMinecraftUuid(verifiedCandidate?.minecraftUuid ?? '');
     setPunishManualEmail(verifiedCandidate?.email ?? '');
     setPunishPlatform(defaultPlatform);
-    // Start unselected so staff explicitly choose the violation reason
-    setPunishSelectedReasonId(null);
+    setPunishSelectedReasonId(firstReason?.id ?? null);
     setPunishEscalationPreview(null);
     setPunishReasonText(prefill.suggestedNote);
     setPunishDraftEvidences([]);
@@ -562,24 +579,15 @@ export function StaffPage() {
     setDraftEvDataUrl('');
     setDraftEvFileName('');
     setNewPunishModalOpen(true);
-
-    const hasDiscordReasons = reasonsList.some((r) => r.platform === 'discord' && r.isActive);
-    if (!hasDiscordReasons) {
-      setReportReasonsLoading(true);
-      void mapleApiRequest<{reasons: PunishmentReasonDto[]}>(
-        '/api/v1/staff/punishments/reasons?platform=discord',
-      )
-        .then((res) => {
-          if (res.ok && Array.isArray(res.data.reasons)) {
-            setReasonsList((prev) => {
-              const others = prev.filter((item) => item.platform !== 'discord');
-              return [...res.data.reasons, ...others];
-            });
-          }
-        })
-        .finally(() => {
-          setReportReasonsLoading(false);
-        });
+    if (firstReason) {
+      void fetchEscalationPreview({
+        reasonId: firstReason.id,
+        candidate: verifiedCandidate,
+        discordId: prefill.targetDiscordId,
+        mcUuid: verifiedCandidate?.minecraftUuid ?? '',
+        email: verifiedCandidate?.email ?? '',
+        ident: verifiedCandidate?.handle ?? '',
+      });
     }
   };
 
@@ -775,41 +783,37 @@ export function StaffPage() {
     setBusy(true);
     try {
       const selectedReasonObj = reasonsList.find((r) => r.id === punishSelectedReasonId);
-      const payload = punishSourceReport
-        ? {
-            platform: 'discord' as const,
-            reasonId: punishSelectedReasonId,
-            reasons: selectedReasonObj ? [selectedReasonObj.label] : [],
-            sourceReportId: punishSourceReport.reportId,
-            sourceType: 'discord_report' as const,
-          }
-        : {
-            targetUserId: punishSelectedCandidate?.userId ?? null,
-            targetIdentifier: targetIdent || undefined,
-            targetEmail: emailTarget,
-            targetDiscordId: discordId,
-            targetDiscordUsername: punishSelectedCandidate?.discordUsername ?? null,
-            targetMinecraftUuid: mcUuid,
-            targetMinecraftUsername: punishSelectedCandidate?.minecraftUsername ?? null,
-            platform: punishPlatform,
-            reasonId: punishSelectedReasonId,
-            reasons: selectedReasonObj ? [selectedReasonObj.label] : [],
-            reasonText: punishReasonText.trim(),
-            evidences: punishDraftEvidences.map((ev) => ({
-              evidenceType: ev.evidenceType,
-              title: ev.title,
-              url: ev.url,
-              note: ev.note,
-              dataUrl: ev.dataUrl,
-              originalName: ev.originalName,
-            })),
-          };
       const res = await mapleApiRequest<{
         punishment: PunishmentRecordDto;
         linkedPunishments: PunishmentRecordDto[];
       }>('/api/v1/staff/punishments', {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          targetUserId: punishSelectedCandidate?.userId ?? null,
+          targetIdentifier: targetIdent || undefined,
+          targetEmail: emailTarget,
+          targetDiscordId: discordId,
+          targetDiscordUsername:
+            punishSelectedCandidate?.discordUsername ??
+            punishSourceReport?.targetDiscordUsername ??
+            null,
+          targetMinecraftUuid: mcUuid,
+          targetMinecraftUsername: punishSelectedCandidate?.minecraftUsername ?? null,
+          platform: punishPlatform,
+          reasonId: punishSelectedReasonId,
+          reasons: selectedReasonObj ? [selectedReasonObj.label] : [],
+          reasonText: punishReasonText.trim(),
+          sourceReportId: punishSourceReport?.reportId ?? null,
+          sourceType: punishSourceReport ? 'discord_report' : null,
+          evidences: punishDraftEvidences.map((ev) => ({
+            evidenceType: ev.evidenceType,
+            title: ev.title,
+            url: ev.url,
+            note: ev.note,
+            dataUrl: ev.dataUrl,
+            originalName: ev.originalName,
+          })),
+        }),
       });
       if (!res.ok) {
         setPunishModalError(res.data.error ?? 'Could not issue punishment.');
@@ -897,7 +901,10 @@ export function StaffPage() {
           platform: reasonManagerPlatform,
           label: reasonFormLabel.trim(),
           description: reasonFormDesc.trim(),
-          sortOrder: Number.parseInt(reasonFormSortOrder, 10) || 10,
+          sortOrder: (() => {
+            const parsed = Number.parseInt(reasonFormSortOrder, 10);
+            return Number.isFinite(parsed) ? parsed : 10;
+          })(),
           isActive: reasonFormActive,
           escalationSteps: reasonFormSteps.map((s, idx) => ({
             offenseNumber: idx + 1,
@@ -1036,23 +1043,17 @@ export function StaffPage() {
 
   const loadAllStaffData = useCallback(async () => {
     if (!isStaff) return;
-    setIsLoadingDashboard(true);
-    try {
-      await Promise.all([
-        loadOverview(),
-        loadPayments(),
-        loadPlayers(),
-        loadPunishments(),
-        loadTickets(),
-        loadAuditLogs(),
-        loadWebhookEvents(),
-        loadFinancialLogs(),
-        loadPanelAccess(),
-      ]);
-      setLastRefreshedAt(new Date());
-    } finally {
-      setIsLoadingDashboard(false);
-    }
+    await Promise.all([
+      loadOverview(),
+      loadPayments(),
+      loadPlayers(),
+      loadPunishments(),
+      loadTickets(),
+      loadAuditLogs(),
+      loadWebhookEvents(),
+      loadFinancialLogs(),
+      loadPanelAccess(),
+    ]);
   }, [
     isStaff,
     loadOverview,
@@ -1467,38 +1468,18 @@ export function StaffPage() {
   }
 
   return (
-    <section className="py-7 sm:py-8">
+    <section className="py-8 sm:py-10">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         {/* Top Ops Header */}
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-900/[0.08] pb-5 dark:border-white/[0.08]">
-          <div className="min-w-0">
-            <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-[#9A948E]">
-              <button
-                type="button"
-                onClick={() => setSection('overview')}
-                className="transition-colors hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303]/45 motion-reduce:transition-none dark:hover:text-[#F5F3F1]"
-              >
-                Maple Panel
-              </button>
-              <span aria-hidden="true">/</span>
-              <span className="font-medium text-slate-900 dark:text-[#D2CCC6]">
-                {getStaffNavSectionLabel(section)}
-              </span>
-            </nav>
-            <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h1 className="font-display text-2xl font-bold tracking-[-0.02em] text-slate-950 dark:text-[#F5F3F1]">
-                {section === 'overview' ? 'Overview' : getStaffNavSectionLabel(section)}
-              </h1>
-              <p className="font-mono text-xs tabular-nums text-slate-500 dark:text-[#8E8882]">
-                {account.handle} · {account.role.charAt(0).toUpperCase() + account.role.slice(1)}
-                {lastRefreshedAt
-                  ? ` · Updated ${lastRefreshedAt.toLocaleTimeString(undefined, {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}`
-                  : ''}
-              </p>
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-900/10 pb-5 dark:border-white/10">
+          <div>
+            <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#E25303] dark:text-[#F09A5A]">
+              <Shield className="h-3.5 w-3.5" />
+              <span>Maple Operations · {account.handle} · {account.role.toUpperCase()}</span>
+            </p>
+            <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+              Panel
+            </h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1506,7 +1487,7 @@ export function StaffPage() {
               <button
                 type="button"
                 onClick={() => window.location.assign(getSupportAbsoluteUrl('/agent'))}
-                className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#E25303] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303]/45 focus-visible:ring-offset-2 motion-reduce:transition-none dark:bg-[#C65A24] dark:hover:bg-[#A64819] dark:focus-visible:ring-offset-[#0D0D0F]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#E25303] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#C74602] dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
               >
                 <FolderKanban className="h-3.5 w-3.5" />
                 <span>Agent Workspace</span>
@@ -1516,7 +1497,7 @@ export function StaffPage() {
               <button
                 type="button"
                 onClick={() => window.location.assign(getSupportAbsoluteUrl('/admin'))}
-                className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-900/[0.1] bg-white px-3.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-900/20 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303]/45 focus-visible:ring-offset-2 motion-reduce:transition-none dark:border-white/[0.12] dark:bg-[#141417] dark:text-[#D2CCC6] dark:hover:border-white/25 dark:hover:text-[#F5F3F1] dark:focus-visible:ring-offset-[#0D0D0F]"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#232329] dark:border-white/15 dark:bg-[#19191D] dark:text-[#D2CCC6]"
               >
                 <Settings2 className="h-3.5 w-3.5" />
                 <span>Support Admin</span>
@@ -1524,17 +1505,67 @@ export function StaffPage() {
             )}
             <button
               type="button"
-              disabled={isLoadingDashboard}
               onClick={() => void loadAllStaffData()}
-              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-900/[0.1] bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-slate-900/20 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E25303]/45 focus-visible:ring-offset-2 disabled:opacity-60 motion-reduce:transition-none dark:border-white/[0.12] dark:bg-[#141417] dark:text-[#D2CCC6] dark:hover:border-white/25 dark:hover:text-[#F5F3F1] dark:focus-visible:ring-offset-[#0D0D0F]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-900/12 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:hover:bg-[#232329] dark:border-white/15 dark:bg-[#19191D] dark:text-[#D2CCC6]"
             >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${isLoadingDashboard ? 'animate-spin motion-reduce:animate-none' : ''}`}
-              />
-              <span>{isLoadingDashboard ? 'Refreshing…' : 'Refresh'}</span>
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Refresh Data</span>
             </button>
           </div>
         </div>
+
+        {/* KPI Overview Strip */}
+        {overview && (
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#19191D]/90">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
+                Completed Tebex Revenue
+              </p>
+              <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+                {formatMoney(overview.completedRevenueCents, 'USD')}
+              </p>
+              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                {overview.completedPaymentsCount} completed · {overview.pendingPaymentsCount} pending
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#19191D]/90">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
+                Players
+              </p>
+              <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+                {overview.totalPlayers.toLocaleString()}
+              </p>
+              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                {overview.betaTesters} beta · {overview.maplePlusSubscribersCount} Maple+ · {overview.suspendedPlayers + overview.bannedPlayers} restricted
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#19191D]/90">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
+                Maple Shards in Circulation
+              </p>
+              <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-[#E25303] dark:text-[#F09A5A]">
+                {overview.totalShardsIssued.toLocaleString()}
+              </p>
+              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                {overview.discordLinkedCount} Discord · {overview.minecraftLinkedCount} Minecraft
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-slate-900/10 bg-white/95 p-4 dark:border-white/12 dark:bg-[#19191D]/90">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#A5A09B]">
+                Support Queue
+              </p>
+              <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+                {overview.openTicketsCount} open
+              </p>
+              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-[#A5A09B]">
+                {overview.inProgressTicketsCount} in progress
+              </p>
+            </div>
+          </div>
+        )}
 
         {actionFeedback && (
           <div
@@ -1548,91 +1579,56 @@ export function StaffPage() {
           </div>
         )}
 
-        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[212px_minmax(0,1fr)] lg:gap-7">
-          {/* Unboxed Editorial Sidebar Rail */}
-          <aside className="min-w-0">
-            <StaffSidebarNav activeSection={section} onSelect={setSection} />
+        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Sidebar Navigation */}
+          <aside className="lg:col-span-2">
+            <nav className="flex flex-row gap-1 overflow-x-auto rounded-xl border border-slate-900/10 bg-white/95 p-1.5 lg:flex-col dark:border-white/12 dark:bg-[#19191D]/90">
+              {[
+                {id: 'payments' as const, label: 'Payments', icon: CreditCard},
+                {id: 'webhooks' as const, label: 'Tebex Webhooks', icon: RefreshCw},
+                {id: 'financial' as const, label: 'Financial Audit', icon: Coins},
+                {id: 'players' as const, label: 'Players', icon: Users},
+                {id: 'roles' as const, label: 'Roles & Icons', icon: Crown},
+                {id: 'badges' as const, label: 'Badges', icon: Tag},
+                {id: 'partners' as const, label: 'Partner Servers', icon: Server},
+                {id: 'cosmetics' as const, label: 'Cosmetics', icon: Sparkles},
+                {id: 'homepage' as const, label: 'Homepage', icon: LayoutTemplate},
+                {id: 'features' as const, label: 'Sections & Beta', icon: Sliders},
+                {id: 'punishments' as const, label: 'Punishments', icon: Gavel},
+                {id: 'moderation' as const, label: 'Maple Moderation', icon: ShieldAlert},
+                {id: 'shards' as const, label: 'Shard Packages', icon: Coins},
+                {id: 'team' as const, label: 'Team Page', icon: Users},
+                {id: 'announcements' as const, label: 'Notifications', icon: Bell},
+                ...(account.role === 'admin' || account.role === 'staff'
+                  ? [{id: 'bugs' as const, label: 'Bug Tracker', icon: Bug}]
+                  : []),
+                {id: 'todos' as const, label: 'Tasks', icon: CheckSquare},
+                {id: 'audit' as const, label: 'Balance Audit', icon: ClipboardList},
+                {id: 'access' as const, label: 'Panel Access', icon: UserPlus},
+              ].map((item) => {
+                const Icon = item.icon;
+                const active = section === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSection(item.id)}
+                    className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors ${
+                      active
+                        ? 'bg-[#E25303] text-white dark:bg-white dark:text-black'
+                        : 'text-slate-700 hover:bg-slate-100 dark:text-[#D2CCC6] dark:hover:bg-[#202024]'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
           </aside>
 
           {/* Main Workspace */}
-          <div className="min-w-0 space-y-5">
-            {/* Compact KPI Ledger (sub-sections only; Overview displays full dashboard) */}
-            {section !== 'overview' && overview && (
-              <div className="overflow-hidden rounded-xl border border-slate-900/[0.08] bg-white dark:border-white/[0.09] dark:bg-[#141417]">
-                <div className="grid grid-cols-2 divide-y divide-slate-900/[0.07] sm:grid-cols-4 sm:divide-x sm:divide-y-0 dark:divide-white/[0.08]">
-                  <div className="px-4 py-3">
-                    <p className="text-[11px] font-medium text-slate-500 dark:text-[#9A948E]">
-                      Completed revenue
-                    </p>
-                    <p className="mt-0.5 font-mono text-base font-bold tabular-nums text-slate-950 dark:text-[#F5F3F1]">
-                      {formatMoney(overview.completedRevenueCents, 'USD')}
-                    </p>
-                    <p className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#8E8882]">
-                      {overview.completedPaymentsCount} paid · {overview.pendingPaymentsCount} pending
-                    </p>
-                  </div>
-                  <div className="px-4 py-3">
-                    <p className="text-[11px] font-medium text-slate-500 dark:text-[#9A948E]">
-                      Players
-                    </p>
-                    <p className="mt-0.5 font-mono text-base font-bold tabular-nums text-slate-950 dark:text-[#F5F3F1]">
-                      {overview.totalPlayers.toLocaleString()}
-                    </p>
-                    <p className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#8E8882]">
-                      {overview.maplePlusSubscribersCount} Maple+ · {overview.suspendedPlayers + overview.bannedPlayers} restricted
-                    </p>
-                  </div>
-                  <div className="px-4 py-3">
-                    <p className="text-[11px] font-medium text-slate-500 dark:text-[#9A948E]">
-                      Shards issued
-                    </p>
-                    <p className="mt-0.5 font-mono text-base font-bold tabular-nums text-slate-950 dark:text-[#F5F3F1]">
-                      {overview.totalShardsIssued.toLocaleString()}
-                    </p>
-                    <p className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#8E8882]">
-                      {overview.discordLinkedCount} DC · {overview.minecraftLinkedCount} MC
-                    </p>
-                  </div>
-                  <div className="px-4 py-3">
-                    <p className="text-[11px] font-medium text-slate-500 dark:text-[#9A948E]">
-                      Support queue
-                    </p>
-                    <p className="mt-0.5 font-mono text-base font-bold tabular-nums text-slate-950 dark:text-[#F5F3F1]">
-                      {overview.openTicketsCount} open
-                    </p>
-                    <p className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-[#8E8882]">
-                      {overview.inProgressTicketsCount} in progress
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
-            {section === 'overview' && (
-              <StaffOverviewBento
-                overview={overview}
-                payments={payments}
-                punishments={punishments}
-                webhookEvents={webhookEvents}
-                auditLogs={auditLogs}
-                financialLogs={financialLogs}
-                panelAccessEntries={panelAccessEntries}
-                rootAccessEmails={rootAccessEmails}
-                canAccessSupportAgent={supportAccess.isSupportStaff || isStaff}
-                canAccessSupportAdmin={supportAccess.isAdminPanelEligible || account.role === 'admin'}
-                isLoading={isLoadingDashboard}
-                loadError={dashboardLoadError}
-                lastRefreshedAt={lastRefreshedAt}
-                onSelectSection={setSection}
-                onRefresh={() => void loadAllStaffData()}
-                onOpenSupportAgent={() => window.location.assign(getSupportAbsoluteUrl('/agent'))}
-                onOpenSupportAdmin={() => window.location.assign(getSupportAbsoluteUrl('/admin'))}
-                onOpenPartnershipsAdmin={() => {
-                  window.history.pushState({}, '', '/partnerships/admin');
-                  window.dispatchEvent(new PopStateEvent('popstate'));
-                }}
-                formatPaymentLabel={formatPaymentAmount}
-              />
-            )}
+          <div className="lg:col-span-10">
             {section === 'payments' && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2942,9 +2938,9 @@ export function StaffPage() {
                         {/* Cross-Platform Identity Snapshot */}
                         <dl className="grid grid-cols-2 gap-2.5 rounded-lg border border-slate-900/10 bg-slate-50 p-3 text-[11px] dark:border-white/10 dark:bg-[#141416]">
                           <div>
-                            <dt className="text-slate-500 dark:text-[#A5A09B]">Maple Handle / Email</dt>
+                            <dt className="text-slate-500 dark:text-[#A5A09B]">Email</dt>
                             <dd className="truncate font-semibold text-slate-950 dark:text-white">
-                              {selectedPunishment.targetHandle ?? selectedPunishment.targetEmail ?? '—'}
+                              {selectedPunishment.targetEmail ?? selectedPunishment.targetMinecraftUsername ?? '—'}
                             </dd>
                           </div>
                           <div>
@@ -3765,6 +3761,14 @@ export function StaffPage() {
                 }}
               />
             )}
+
+            {section === 'bugs' && (
+              <StaffBugTrackerSection actorRole={account.role} onFeedback={setActionFeedback} />
+            )}
+
+            {section === 'todos' && (
+              <StaffTodoSection actorRole={account.role} onFeedback={setActionFeedback} />
+            )}
           </div>
         </div>
       </div>
@@ -4001,37 +4005,7 @@ export function StaffPage() {
         </div>
       )}
 
-      {newPunishModalOpen && punishSourceReport && (
-        <ReportPunishmentModal
-          report={punishSourceReport}
-          reasons={reasonsList}
-          reasonsLoading={reportReasonsLoading}
-          selectedReasonId={punishSelectedReasonId}
-          escalationPreview={punishEscalationPreview}
-          error={punishModalError}
-          busy={busy}
-          onSelectReason={(reasonId) => {
-            setPunishSelectedReasonId(reasonId);
-            setPunishModalError(null);
-            void fetchEscalationPreview({
-              reasonId,
-              candidate: punishSelectedCandidate,
-              discordId: punishSourceReport.targetDiscordId,
-              mcUuid: punishSelectedCandidate?.minecraftUuid ?? '',
-              email: punishSelectedCandidate?.email ?? '',
-              ident: punishSelectedCandidate?.handle ?? '',
-            });
-          }}
-          onSubmit={(e) => void handleCreatePunishment(e)}
-          onClose={() => {
-            setNewPunishModalOpen(false);
-            setPunishSourceReport(null);
-            setPunishEscalationPreview(null);
-          }}
-        />
-      )}
-
-      {newPunishModalOpen && !punishSourceReport && (
+      {newPunishModalOpen && (
         <div
           className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-slate-950/65 p-4 backdrop-blur-xs"
           role="presentation"
@@ -4090,6 +4064,73 @@ export function StaffPage() {
               className="flex min-h-0 flex-1 flex-col"
             >
               <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-6 py-4">
+              {punishSourceReport && (
+                <div className="space-y-2.5 rounded-xl border border-[#E25303]/35 bg-[#FFF3EC]/85 p-3.5 text-xs dark:border-[#F09A5A]/35 dark:bg-[#2A1407]/55">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded bg-[#E25303] px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-white">
+                        Source: Discord Report
+                      </span>
+                      <span className="font-mono text-[11px] font-bold text-[#C74602] dark:text-[#F09A5A]">
+                        {punishSourceReport.reportId}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[10.5px] text-slate-600 dark:text-[#D2CCC6]">
+                      DC: {punishSourceReport.targetDiscordUsername} ({punishSourceReport.targetDiscordId})
+                    </span>
+                  </div>
+
+                  {punishSourceReport.identityLinkStatus !== 'linked' && punishSourceReport.identityWarning && (
+                    <div className="rounded-lg border border-amber-500/45 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900 dark:border-amber-400/35 dark:bg-amber-950/60 dark:text-amber-100">
+                      {punishSourceReport.identityWarning}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto]">
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-[11px] font-semibold text-slate-800 dark:text-white">
+                        Reported Reason: <span className="font-normal">{punishSourceReport.reason}</span>
+                      </p>
+                      {(punishSourceReport.channelName || punishSourceReport.channelId || punishSourceReport.messageId) && (
+                        <p className="font-mono text-[10.5px] text-slate-600 dark:text-[#D2CCC6]">
+                          {punishSourceReport.channelName
+                            ? `#${punishSourceReport.channelName}`
+                            : punishSourceReport.channelId
+                              ? `Channel ${punishSourceReport.channelId}`
+                              : ''}
+                          {punishSourceReport.messageId ? ` · Msg ${punishSourceReport.messageId}` : ''}
+                          {punishSourceReport.messageTimestampIso
+                            ? ` · ${new Date(punishSourceReport.messageTimestampIso).toLocaleString()}`
+                            : ''}
+                        </p>
+                      )}
+                      {(punishSourceReport.messageContent || punishSourceReport.evidenceText) && (
+                        <blockquote className="rounded-lg border border-slate-900/10 bg-white/95 px-2.5 py-2 text-[11px] whitespace-pre-wrap text-slate-800 dark:border-white/10 dark:bg-[#0D0D0F] dark:text-[#EAE5E0]">
+                          {punishSourceReport.messageContent ?? punishSourceReport.evidenceText}
+                        </blockquote>
+                      )}
+                      <p className="text-[10.5px] text-slate-600 dark:text-[#D2CCC6]">
+                        Original report transcript{punishSourceReport.hasEvidenceImage ? ' and screenshot' : ''} will be attached and preserved automatically on this punishment.
+                      </p>
+                    </div>
+                    {punishSourceReport.hasEvidenceImage && punishSourceReport.evidenceImageUrl && (
+                      <a
+                        href={punishSourceReport.evidenceImageUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="shrink-0 self-start overflow-hidden rounded-lg border border-slate-900/15 bg-black/10 dark:border-white/15"
+                      >
+                        <img
+                          src={punishSourceReport.evidenceImageUrl}
+                          alt={`Screenshot evidence for report ${punishSourceReport.reportId}`}
+                          className="h-20 w-32 object-cover"
+                        />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* 1. Punishment Platform */}
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-slate-950 dark:text-white">
@@ -4098,10 +4139,12 @@ export function StaffPage() {
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   {PUNISHMENT_PLATFORM_ORDER.map((plat) => {
                     const active = punishPlatform === plat;
+                    const lockedByReport = Boolean(punishSourceReport && plat !== 'discord');
                     return (
                       <button
                         key={plat}
                         type="button"
+                        disabled={lockedByReport}
                         onClick={() => {
                           setPunishPlatform(plat);
                           const firstForPlat = reasonsList.find(
@@ -4153,10 +4196,10 @@ export function StaffPage() {
                     }}
                     placeholder={`Search target (${
                       punishPlatform === 'discord'
-                        ? 'Discord ID, username, handle'
+                        ? 'Discord ID, username'
                         : punishPlatform === 'account'
-                          ? 'Maple handle, Minecraft UUID/IGN, email'
-                          : 'Email address, handle'
+                          ? 'Minecraft UUID/IGN, email'
+                          : 'Email address'
                     })...`}
                     className="w-full rounded-lg border border-slate-900/12 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-950 focus:border-[#E25303] focus:outline-none dark:border-white/15 dark:bg-[#0D0D0F] dark:text-white"
                   />

@@ -1,6 +1,7 @@
 import type {Express, NextFunction, Request, Response} from 'express';
 import type {ServerConfig} from '../config/env.ts';
 import type {MapleDatabase} from '../db/client.ts';
+import {reportBugSafe} from '../services/bugTrackerRepo.ts';
 import {listBadgeCatalog} from '../services/badgesRepo.ts';
 import {
   syncMapleDiscordRoles,
@@ -372,6 +373,17 @@ export function registerTebexRoutes(
         });
       } catch (error) {
         console.error('[Maple Tebex] Checkout session creation error:', error);
+        reportBugSafe(db, {
+          source: 'payment_webhook',
+          service: 'maple-tebex',
+          component: 'checkout_create',
+          httpMethod: req.method,
+          httpPath: req.path,
+          httpStatus: 500,
+          errorName: error instanceof Error ? error.name : 'Error',
+          message: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? error.stack : null,
+        });
         res.status(500).json({error: 'Unable to start Tebex checkout right now.'});
       }
     },
@@ -396,6 +408,17 @@ export function registerTebexRoutes(
         res.json({session: result.session});
       } catch (error) {
         console.error('[Maple Tebex] Checkout session lookup error:', error);
+        reportBugSafe(db, {
+          source: 'payment_webhook',
+          service: 'maple-tebex',
+          component: 'checkout_lookup',
+          httpMethod: req.method,
+          httpPath: req.path,
+          httpStatus: 500,
+          errorName: error instanceof Error ? error.name : 'Error',
+          message: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? error.stack : null,
+        });
         res.status(500).json({error: 'Unable to check checkout status.'});
       }
     },
@@ -432,6 +455,17 @@ export function registerTebexRoutes(
       res.status(result.status).json(result.body);
     } catch (error) {
       console.error('[Maple Tebex] Webhook route error:', error);
+      reportBugSafe(db, {
+        source: 'payment_webhook',
+        service: 'maple-tebex',
+        component: 'webhook',
+        httpMethod: req.method,
+        httpPath: req.path,
+        httpStatus: 500,
+        errorName: error instanceof Error ? error.name : 'Error',
+        message: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : null,
+      });
       res.status(500).json({error: 'Unable to process Tebex webhook.'});
     }
   });

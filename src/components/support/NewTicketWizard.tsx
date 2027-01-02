@@ -89,7 +89,6 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
     code: string | null;
     existingTicketCode: string | null;
   } | null>(null);
-  const [completeHandle, setCompleteHandle] = useState('');
   const [completeEmail, setCompleteEmail] = useState('');
   const [completingAccount, setCompletingAccount] = useState(false);
   const [completeError, setCompleteError] = useState<string | null>(null);
@@ -119,14 +118,12 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
     setGuestLookupTicket(null);
     setGuestLookupError(null);
     if (account) {
-      setSenderName(account.handle);
+      setSenderName(account.linkedMinecraft?.currentUsername ?? account.email ?? account.handle.replace(/^@+/, ''));
       setSenderEmail(account.email || '');
-      setCompleteHandle(account.handle.replace(/^@+/, ''));
       setCompleteEmail(account.email || '');
     } else {
       setSenderName('');
       setSenderEmail('');
-      setCompleteHandle('');
       setCompleteEmail('');
     }
   }, [account?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -271,12 +268,11 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
     setCompleteError(null);
     setCompletingAccount(true);
     const res = await completeMapleAccount({
-      handle: completeHandle.trim() || undefined,
       email: completeEmail.trim(),
     });
     setCompletingAccount(false);
     if (!res.ok) {
-      setCompleteError(res.error ?? 'Could not complete your Maple Account.');
+      setCompleteError(res.error ?? 'Could not save your support email.');
       return;
     }
   };
@@ -295,11 +291,10 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
             <ShieldCheck className="mt-0.5 h-7 w-7 shrink-0 text-[#E25303] dark:text-[#F09A5A]" />
             <div>
               <h1 className="font-display text-xl font-bold text-slate-950 dark:text-[#F5F3F1]">
-                Complete Your Maple Account to Open Linked Tickets
+                Add Your Support Email to Open Linked Tickets
               </h1>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-[#A5A09B]">
-                Add a handle and reply email so our support team can verify your Maple identity and
-                notify you of replies.
+                Add a reply email so our support team can notify you when your ticket is updated.
               </p>
             </div>
           </div>
@@ -312,21 +307,6 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
           )}
 
           <form onSubmit={(e) => void handleCompleteMapleAccount(e)} className="mt-5 space-y-3.5">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
-                Maple Handle
-              </label>
-              <input
-                type="text"
-                required
-                minLength={3}
-                maxLength={24}
-                value={completeHandle}
-                onChange={(e) => setCompleteHandle(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-900/12 bg-slate-50 px-3 py-2 text-xs text-slate-950 focus:border-[#E25303] focus:bg-white dark:focus:bg-[#19191D] focus:outline-none dark:border-[#302A27] dark:bg-[#141416] dark:text-[#F5F3F1]"
-              />
-            </div>
-
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-[#D2CCC6]">
                 Support &amp; Account Email
@@ -347,7 +327,7 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
                 disabled={completingAccount}
                 className="rounded-xl bg-[#E25303] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C74602] disabled:opacity-60 dark:bg-[#C65A24] dark:hover:bg-[#8F3518]"
               >
-                {completingAccount ? 'Completing Account…' : 'Complete Maple Account & Continue'}
+                {completingAccount ? 'Saving…' : 'Save Email & Continue'}
               </button>
             </div>
           </form>
@@ -604,13 +584,11 @@ export function NewTicketWizard({config}: NewTicketWizardProps) {
           <div className="flex items-center gap-2.5 text-xs">
             <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
             <span className="font-semibold text-slate-900 dark:text-[#F5F3F1]">
-              Verified Account: {account.handle.replace(/^@+/, '')}
+              Verified Account:{' '}
+              {account.linkedMinecraft?.currentUsername ??
+                account.email ??
+                account.handle.replace(/^@+/, '')}
             </span>
-            {account.linkedMinecraft && (
-              <span className="rounded border border-slate-900/10 bg-slate-50 px-2 py-0.5 font-mono text-[11px] text-slate-700 dark:border-[#302A27] dark:bg-[#141416] dark:text-[#D2CCC6]">
-                MC: {account.linkedMinecraft.currentUsername}
-              </span>
-            )}
             {(account.maplePlus || account.maplePlusActive) && (
               <span className="rounded border border-[#C65A24]/40 bg-[#FFF0E6] px-2 py-0.5 text-[11px] font-bold text-[#B44100] dark:bg-[#C65A24]/20 dark:text-[#F09A5A]">
                 Maple+

@@ -9,6 +9,7 @@ import {
   type MapleAccountStatus,
   type MapleUserRole,
 } from '../services/accountRepo.ts';
+import {reportBugSafe} from '../services/bugTrackerRepo.ts';
 import {
   hasSupportPermission,
   resolveSupportStaffContext,
@@ -1215,57 +1216,102 @@ export function registerStaffAndSupportRoutes(
     },
   );
 
+  const updatePunishmentReasonHandler = async (req: AuthedRequest, res: Response): Promise<void> => {
+    try {
+      if (req.mapleSession!.account.role !== 'admin') {
+        res.status(403).json({error: 'Only administrators can manage punishment reasons.'});
+        return;
+      }
+      const body = (req.body ?? {}) as {
+        platform?: unknown;
+        label?: unknown;
+        description?: unknown;
+        escalationSteps?: unknown;
+        maxOffensePolicy?: unknown;
+        sortOrder?: unknown;
+        isActive?: unknown;
+      };
+      const platform = normalizePunishmentPlatform(body.platform);
+      if (!platform) {
+        res.status(400).json({
+          error: 'Select a valid platform (discord, account, or support).',
+        });
+        return;
+      }
+      let parsedSortOrder: number | undefined;
+      if (body.sortOrder !== undefined && body.sortOrder !== null && body.sortOrder !== '') {
+        const candidate = Number(body.sortOrder);
+        if (!Number.isFinite(candidate)) {
+          res.status(400).json({error: 'Sort order must be a valid number.'});
+          return;
+        }
+        parsedSortOrder = candidate;
+      }
+      const result = await upsertPunishmentReason(
+        db,
+        {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
+        {
+          id: paramStr(req.params.id),
+          platform,
+          label: typeof body.label === 'string' ? body.label : '',
+          description: typeof body.description === 'string' ? body.description : '',
+          escalationSteps: body.escalationSteps,
+          maxOffensePolicy: body.maxOffensePolicy,
+          sortOrder: parsedSortOrder,
+          isActive: typeof body.isActive === 'boolean' ? body.isActive : undefined,
+        },
+      );
+      if (!result.ok) {
+        res.status(result.status).json({error: result.error});
+        return;
+      }
+      res.json({reason: result.reason});
+    } catch (error) {
+      console.error('Admin update punishment reason error:', error);
+      const errMsg = error instanceof Error ? error.message : '';
+      const errCode =
+        error && typeof error === 'object' ? String((error as {code?: unknown}).code ?? '') : '';
+      if (errCode === '23505' || /unique constraint/i.test(errMsg)) {
+        res.status(409).json({
+          error: 'A punishment reason with that name already exists on this platform.',
+        });
+        return;
+      }
+      (res.locals as {__bugReported?: boolean}).__bugReported = true;
+      reportBugSafe(db, {
+        source: 'api_error',
+        service: 'maple-api',
+        component: 'punishment_reason_update',
+        httpMethod: req.method,
+        httpPath: req.path,
+        httpStatus: 500,
+        errorName: error instanceof Error ? error.name : 'DatabaseError',
+        message: errMsg || 'Unable to update punishment reason.',
+        stack: error instanceof Error ? error.stack : null,
+      });
+      res.status(500).json({
+        error:
+          /no such column|does not exist/i.test(errMsg)
+            ? 'Unable to update punishment reason because the database schema is outdated. Run migrations and try again.'
+            : 'Unable to update punishment reason due to a server error. Please try again.',
+      });
+    }
+  };
+
   app.put(
     '/api/v1/staff/punishments/reasons/:id',
     csrfMiddleware,
     requireSession,
     requireStaff,
-    async (req: AuthedRequest, res: Response) => {
-      try {
-        if (req.mapleSession!.account.role !== 'admin') {
-          res.status(403).json({error: 'Only administrators can manage punishment reasons.'});
-          return;
-        }
-        const body = (req.body ?? {}) as {
-          platform?: unknown;
-          label?: unknown;
-          description?: unknown;
-          escalationSteps?: unknown;
-          maxOffensePolicy?: unknown;
-          sortOrder?: unknown;
-          isActive?: unknown;
-        };
-        const platform = normalizePunishmentPlatform(body.platform);
-        if (!platform) {
-          res.status(400).json({
-            error: 'Select a valid platform (discord, account, or support).',
-          });
-          return;
-        }
-        const result = await upsertPunishmentReason(
-          db,
-          {userId: req.mapleSession!.userId, handle: req.mapleSession!.account.handle},
-          {
-            id: paramStr(req.params.id),
-            platform,
-            label: typeof body.label === 'string' ? body.label : '',
-            description: typeof body.description === 'string' ? body.description : '',
-            escalationSteps: body.escalationSteps,
-            maxOffensePolicy: body.maxOffensePolicy,
-            sortOrder: typeof body.sortOrder === 'number' ? body.sortOrder : undefined,
-            isActive: typeof body.isActive === 'boolean' ? body.isActive : true,
-          },
-        );
-        if (!result.ok) {
-          res.status(result.status).json({error: result.error});
-          return;
-        }
-        res.json({reason: result.reason});
-      } catch (error) {
-        console.error('Admin update punishment reason error:', error);
-        res.status(500).json({error: 'Unable to update punishment reason.'});
-      }
-    },
+    updatePunishmentReasonHandler,
+  );
+
+  app.patch(
+    '/api/v1/staff/punishments/reasons/:id',
+    csrfMiddleware,
+    requireSession,
+    requireStaff,
+    updatePunishmentReasonHandler,
   );
 
   app.delete(

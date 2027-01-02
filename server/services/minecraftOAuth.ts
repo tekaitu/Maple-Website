@@ -417,7 +417,13 @@ function formatXboxError(xerr: number | undefined): string {
 
 export function buildMicrosoftAuthorizeUrl(
   config: ServerConfig,
-  params: {state: string; codeChallenge: string; redirectUri: string; nonce?: string},
+  params: {
+    state: string;
+    codeChallenge: string;
+    redirectUri: string;
+    nonce?: string;
+    prompt?: 'select_account' | 'login';
+  },
 ): string {
   const clientId = config.microsoft.clientId?.trim();
   if (!clientId) {
@@ -438,7 +444,7 @@ export function buildMicrosoftAuthorizeUrl(
   if (params.nonce) {
     url.searchParams.set('nonce', params.nonce);
   }
-  url.searchParams.set('prompt', 'select_account');
+  url.searchParams.set('prompt', params.prompt === 'login' ? 'login' : 'select_account');
   return url.toString();
 }
 

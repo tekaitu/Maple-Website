@@ -674,12 +674,14 @@ export function registerAuthAndAccountRoutes(
       try {
         const body = (req.body ?? {}) as {
           currentPassword?: unknown;
+          reauthToken?: unknown;
           confirmText?: unknown;
         };
         const result = await deleteOwnAccount(db, {
           userId: req.mapleSession!.userId,
           currentPassword:
             typeof body.currentPassword === 'string' ? body.currentPassword : undefined,
+          reauthToken: typeof body.reauthToken === 'string' ? body.reauthToken : undefined,
           confirmText: typeof body.confirmText === 'string' ? body.confirmText : '',
         });
         if (!result.ok) {
