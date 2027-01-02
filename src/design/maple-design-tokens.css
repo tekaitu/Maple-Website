@@ -1,5 +1,6 @@
 /* Generated from maple-design-tokens.json. Run npm run tokens:generate. */
 :root {
+/* BEGIN MAPLE WEBSITE SHARED TOKENS */
   --maple-web-font-sans: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
   --maple-web-font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
   --maple-web-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
@@ -52,4 +53,5 @@
   --maple-web-dark-border-argb: #FF302A27;
   --maple-web-dark-focus: rgba(228, 119, 53, 0.28);
   --maple-web-dark-shadow: 0 22px 54px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+/* END MAPLE WEBSITE SHARED TOKENS */
 }

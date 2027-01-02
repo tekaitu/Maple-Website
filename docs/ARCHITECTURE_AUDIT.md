@@ -1,5 +1,7 @@
 # Maple Platform — Architecture Audit (`tekaitu/Maple-Website`)
 
+> This file is an integration audit snapshot. Use the repository-root [ARCHITECTURE.md](../ARCHITECTURE.md) for current verified boundaries, and re-check every historical status claim against source and CI before relying on it.
+
 **Role of this repository:** Single authoritative backend for Maple identity, Minecraft Java ownership verification, purchases (Tebex Headless & Shards), Maple+ subscriptions, unified entitlements, 3D cosmetics & bundles, staff/partner/player badges, and player profiles across:
 1. Maple Website (`tekaitu/Maple-Website`)
 2. Maple Launcher (`tekaitu/Maple-Client` — separate repository)

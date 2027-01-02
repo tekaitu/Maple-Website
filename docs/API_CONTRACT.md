@@ -1,5 +1,7 @@
 # Maple Client Platform — API Contract
 
+> This is a maintained API reference, not generated proof of current behavior. For changes, verify route and service implementation plus the runtime schema in server/docs/openApiSpec.ts; see the repository-root [API-CONTRACTS.md](../API-CONTRACTS.md) for the contract workflow.
+
 **Machine-readable OpenAPI 3.1.0 spec:**
 - Static file: `docs/openapi.json`
 - Live endpoints: `GET /api/v1/openapi.json` and `GET /api/v1/client/openapi.json`

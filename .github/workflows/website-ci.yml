@@ -8,7 +8,39 @@ permissions:
   contents: read
 
 jobs:
+  toolkit-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: Maple-Website
+          persist-credentials: false
+      - name: Check shared toolkit parity across public Maple repositories
+        working-directory: Maple-Website
+        env:
+          MAPLE_TOOLKIT_HEAD_REF: ${{ github.head_ref || github.ref_name }}
+          MAPLE_TOOLKIT_BASE_REF: ${{ github.base_ref || 'main' }}
+        shell: bash
+        run: |
+          client_url=https://github.com/tekaitu/Maple-Client.git
+          ui_url=https://github.com/tekaitu/Maple-UI.git
+          ref="$MAPLE_TOOLKIT_BASE_REF"
+          if [[ -n "$MAPLE_TOOLKIT_HEAD_REF" ]] \
+            && git ls-remote --exit-code --heads "$client_url" "refs/heads/$MAPLE_TOOLKIT_HEAD_REF" >/dev/null 2>&1 \
+            && git ls-remote --exit-code --heads "$ui_url" "refs/heads/$MAPLE_TOOLKIT_HEAD_REF" >/dev/null 2>&1; then
+            ref="$MAPLE_TOOLKIT_HEAD_REF"
+          fi
+          echo "Checking Maple-Client and Maple-UI at refs/heads/$ref"
+          git clone --depth 1 --no-tags --single-branch --branch "$ref" "$client_url" ../Maple-Client
+          git clone --depth 1 --no-tags --single-branch --branch "$ref" "$ui_url" ../Maple-UI
+          node scripts/maple-toolkit.mjs check
+          node scripts/generate-design-tokens.mjs --check --client-dir ../Maple-Client --ui-dir ../Maple-UI
+
   website:
+    needs: toolkit-parity
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -26,11 +58,15 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          node-version: 24
-      - uses: oven-sh/setup-bun@v2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.24.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - name: Fetch and verify the pinned Maple-UI runtime compiler
